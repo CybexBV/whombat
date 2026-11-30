@@ -216,6 +216,13 @@ export interface LoopCacheOptions {
   lateBlock?: string;
 }
 
+/** Snapshot of the previous model call's reported token usage (anchor for compaction checks). */
+export interface BeforeModelCallUsageAnchor {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly measuredMessageCount: number;
+}
+
 /** Snapshot passed to `beforeModelCall` right before each model request (compression seam). */
 export interface BeforeModelCallContext {
   readonly session: DiggerSession;
@@ -225,6 +232,7 @@ export interface BeforeModelCallContext {
   readonly model: string;
   readonly modelCalls: number;
   readonly usage: LoopTurnUsage;
+  readonly lastCallUsage?: BeforeModelCallUsageAnchor | null;
   readonly signal: AbortSignal;
 }
 
@@ -233,6 +241,8 @@ export interface BeforeModelCallPatch {
   messages?: readonly ModelMessage[];
   system?: string | readonly ModelTextBlock[];
   tools?: readonly ModelToolDefinition[];
+  /** Optional auxiliary model usage spent inside `beforeModelCall` (such as in-turn compaction). */
+  usage?: LoopTurnUsage;
 }
 
 /** Hook invoked before each model call (for context compression or request shaping). */

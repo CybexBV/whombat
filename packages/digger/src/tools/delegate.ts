@@ -41,6 +41,7 @@ import type {
   ToolContext,
   ToolPolicyInput,
 } from './types';
+import { toolResultModelContent } from './vision';
 import { noopWriteRecorder } from './writes';
 
 /** Canonical tool name matching Whombat's policy rules and Hermes's delegation tool. */
@@ -222,6 +223,7 @@ class EphemeralChildSessionStore extends SessionStore {
       entries: [],
       messages: [],
       nextSeq: 1,
+      revision: 0,
       lastResumeInfo: { fromWarmCache: false, recoveredTornLine: false },
     };
     return new DiggerSession(this, state);
@@ -631,9 +633,10 @@ export function adaptDiggerToolToLoopTool(
         recordWrite: noopWriteRecorder,
       });
       return {
-        content: result.output,
+        content: toolResultModelContent(result),
         isError: !result.ok,
         outcome: result.outcome,
+        ...(result.usage ? { usage: result.usage } : {}),
       };
     },
   };
@@ -1011,11 +1014,14 @@ export function createDelegateDiggerTool(options: DelegateDiggerToolOptions): Di
         attempt,
       });
 
-      return makeToolResult({
-        ok: !res.isError,
-        output: typeof res.content === 'string' ? res.content : JSON.stringify(res.content),
-        ...(res.outcome?.error ? { error: res.outcome.error } : {}),
-      });
+      return {
+        ...makeToolResult({
+          ok: !res.isError,
+          output: typeof res.content === 'string' ? res.content : JSON.stringify(res.content),
+          ...(res.outcome?.error ? { error: res.outcome.error } : {}),
+        }),
+        ...(res.usage ? { usage: res.usage } : {}),
+      };
     },
   };
 }

@@ -50,6 +50,8 @@ export interface BackgroundSessionSnapshot {
 
 /** Callbacks binding a background compaction pass to the session store without coupling to it. */
 export interface BackgroundSessionJob {
+  /** Optional per-job transport override when different sessions run on different routes. */
+  transport?: ModelTransport;
   /** Returns the session's current snapshot, or null if the session is gone. */
   getSnapshot(): BackgroundSessionSnapshot | null | Promise<BackgroundSessionSnapshot | null>;
   /**
@@ -82,8 +84,8 @@ export interface BackgroundCompressionResult {
 }
 
 export interface BackgroundCompressorOptions {
-  /** Model transport used for background summary calls. */
-  transport: ModelTransport;
+  /** Default model transport used for background summary calls (optional when supplied per job). */
+  transport?: ModelTransport;
   /** Option flag turning background compression on or off (default true). */
   enabled?: boolean;
   /** Lower threshold fraction of the context window (default 0.65). */
@@ -129,7 +131,7 @@ function normalizeId(sessionId: string): string {
  * background pass never runs concurrently with, or commits over, an active turn of the same session.
  */
 export class BackgroundCompressor {
-  readonly #transport: ModelTransport;
+  readonly #transport?: ModelTransport;
   #enabled: boolean;
   readonly #thresholdRatio: number;
   readonly #reserveTokens?: number;
@@ -391,8 +393,13 @@ export class BackgroundCompressor {
         return complete({ sessionId: originalSessionId, status: 'skipped_nothing_to_compact' });
       }
 
+      const transport = job.transport ?? this.#transport;
+      if (!transport) {
+        return complete({ sessionId: originalSessionId, status: 'skipped_disabled' });
+      }
+
       const outcome = await compactHistory({
-        transport: this.#transport,
+        transport,
         model: snapshot.model,
         system: snapshot.system,
         messages: snapshotMessages,

@@ -381,6 +381,8 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   let modelCalls = 0;
   let lastFinalText = '';
   let activeSessionId: string | null = resumeSessionId ?? null;
+  let lastCallUsage: { inputTokens: number; outputTokens: number; measuredMessageCount: number } | null =
+    null;
 
   const finishCancelled = (): DiggerLoopResult => {
     queue?.close();
@@ -580,12 +582,19 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           model: options.model,
           modelCalls,
           usage: usageAcc.snapshotOrZero(),
+          lastCallUsage,
           signal,
         });
         if (signal.aborted) {
           return finishCancelled();
         }
-        if (patch?.messages) messagesSnapshot = patch.messages;
+        if (patch?.usage) {
+          usageAcc.recordSubRun(patch.usage);
+        }
+        if (patch?.messages) {
+          if (patch.messages !== messagesSnapshot) lastCallUsage = null;
+          messagesSnapshot = patch.messages;
+        }
         if (patch?.system !== undefined) currentSystem = patch.system;
         if (patch?.tools) toolDefs = patch.tools;
       }
@@ -636,6 +645,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       }
 
       usageAcc.recordCall(streamResult.usage);
+      lastCallUsage = {
+        inputTokens: streamResult.usage.inputTokens,
+        outputTokens: streamResult.usage.outputTokens,
+        measuredMessageCount: messagesSnapshot.length,
+      };
 
       if (streamResult.stopReason === 'refusal') {
         const refusalText =

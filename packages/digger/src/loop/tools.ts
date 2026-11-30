@@ -402,6 +402,46 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     }
 
     if (!tool) {
+      if (beforeToolCall) {
+        const ctx: LoopToolContext = {
+          callId: call.id,
+          signal,
+          dispatchId,
+          sessionId,
+          attempt,
+        };
+        const raced = await runWithAbort(() => beforeToolCall(call, undefined, ctx), signal);
+        if (!raced.aborted && !signal.aborted && !raced.value.allow) {
+          const decision = raced.value;
+          await emit({
+            type: 'permission',
+            id: call.id,
+            tool: eventName,
+            allowed: false,
+            reason: decision.reason,
+            ...(decision.target !== undefined ? { target: decision.target } : {}),
+          });
+          const errorKind = decision.errorKind ?? 'denied';
+          await emit({
+            type: 'tool_result',
+            id: call.id,
+            name: eventName,
+            ok: false,
+            outcome: { error: errorKind, output: contentToOutputTail(decision.reason) },
+          });
+          return {
+            kind: 'immediate',
+            item,
+            outcome: {
+              message: { role: 'tool', toolCallId: call.id, content: decision.reason, isError: true },
+              repeatBlocked: false,
+              repeatStopVerdict: null,
+              terminate: decision.terminate === true,
+              aborted: false,
+            },
+          };
+        }
+      }
       const text = `Tool "${call.name}" is not available.`;
       await emit({
         type: 'tool_result',

@@ -485,6 +485,8 @@ function defaultParseJsonlLine(raw: Record<string, unknown>, idx: number): Parse
     };
   }
 
+  if (kind === 'aux_usage') return null;
+
   if (kind === 'compaction' || kind === 'summary') {
     const content = flattenContent(raw.summary ?? raw.content);
     if (!content) return null;
@@ -600,7 +602,22 @@ async function parseDiggerJsonlFile(
       continue;
     }
     if (typeof parsedRaw !== 'object' || parsedRaw === null || Array.isArray(parsedRaw)) continue;
-    const entry = parseLine(parsedRaw as Record<string, unknown>, i);
+    const rawObj = parsedRaw as Record<string, unknown>;
+    if (
+      typeof rawObj.type === 'string' &&
+      rawObj.type.toLowerCase() === 'compaction' &&
+      typeof rawObj.compactedBeforeSeq === 'number' &&
+      Number.isFinite(rawObj.compactedBeforeSeq)
+    ) {
+      const cutoff = rawObj.compactedBeforeSeq;
+      for (let m = 0; m < messages.length; m += 1) {
+        const prev = messages[m];
+        if (prev && prev.id <= cutoff && !prev.compacted) {
+          messages[m] = { ...prev, compacted: true };
+        }
+      }
+    }
+    const entry = parseLine(rawObj, i);
     if (!entry) continue;
 
     if (entry.kind === 'meta') {
