@@ -1,7 +1,8 @@
 /**
  * Digger's unix-socket server inside the person's pod: frames and validates JSON lines, negotiates the
- * `hello`/`ready` handshake, runs strictly one turn at a time through a `TurnRunner`, relays steers, cancels
- * and keyed asks, and handles `session.forget` by evicting the session's warm copy.
+ * `hello`/`ready` handshake, runs turns through a `TurnRunner` (up to `maxConcurrentTurns` across
+ * distinct sessions, never two turns of the same session at once; pilot default 1), relays steers,
+ * cancels and keyed asks, and handles `session.forget` by evicting the session's warm copy.
  */
 import { randomUUID } from 'node:crypto';
 import { chmod, rm } from 'node:fs/promises';
@@ -14,6 +15,7 @@ import {
   type DiggerTurnStart,
   type DiggerTurnSteer,
   parseDiggerClientLine,
+  stripDiggerSessionPrefix,
 } from '@whombat/core';
 import { attachLineReader, writeDiggerMessage } from './framing';
 import {
@@ -26,6 +28,10 @@ import {
 import { SkeletonTurnRunner } from './skeleton';
 
 export const DIGGER_VERSION = '0.0.0';
+/** Pilot default per-engine turn concurrency (one turn at a time until raised). */
+export const DEFAULT_MAX_CONCURRENT_TURNS = 1;
+/** Maximum supported concurrent turns per Digger engine (matches Hermes's 4-thread pod cap). */
+export const MAX_CONCURRENT_TURNS = 4;
 
 export interface DiggerServerOptions {
   /** Unix socket path to listen on. */
@@ -38,7 +44,20 @@ export interface DiggerServerOptions {
   version?: string;
   /** Maximum JSON line size in bytes (default `DIGGER_LINE_MAX`). */
   maxLineBytes?: number;
+  /** Maximum concurrent turns across distinct sessions (default 1, clamped to 1..4). */
+  maxConcurrentTurns?: number;
   log?: (message: string) => void;
+}
+
+function normalizeMaxConcurrentTurns(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_MAX_CONCURRENT_TURNS;
+  return Math.min(MAX_CONCURRENT_TURNS, Math.max(1, Math.floor(value)));
+}
+
+function sessionKeyOf(sessionId: string | null | undefined): string | null {
+  const trimmed = sessionId?.trim();
+  if (!trimmed) return null;
+  return stripDiggerSessionPrefix(trimmed);
 }
 
 interface PendingAsk {
@@ -52,6 +71,8 @@ interface ManagedTurn {
   readonly steerListeners: Set<(steer: DiggerTurnSteer) => void>;
   readonly pendingSteers: DiggerTurnSteer[];
   readonly pendingAsks: Map<string, PendingAsk>;
+  /** Normalized bare session ids owned by this turn while it runs (prevents overlapping same-session turns). */
+  readonly sessionKeys: Set<string>;
   state: 'queued' | 'running' | 'done';
 }
 
@@ -68,13 +89,15 @@ export class DiggerServer {
   readonly #runner: TurnRunner;
   readonly #version: string;
   readonly #maxLineBytes: number;
+  readonly #maxConcurrentTurns: number;
   readonly #log: (message: string) => void;
   readonly #clients = new Set<ClientConn>();
   readonly #queue: ManagedTurn[] = [];
-  #active: ManagedTurn | null = null;
+  readonly #active = new Set<ManagedTurn>();
+  readonly #activeSessions = new Set<string>();
+  readonly #activeDone = new Set<Promise<void>>();
   #server: Server | null = null;
   #closing: Promise<void> | null = null;
-  #activeDone: Promise<void> = Promise.resolve();
 
   constructor(options: DiggerServerOptions) {
     this.socketPath = options.socketPath;
@@ -82,12 +105,18 @@ export class DiggerServer {
     this.#runner = options.runner ?? new SkeletonTurnRunner();
     this.#version = options.version ?? DIGGER_VERSION;
     this.#maxLineBytes = options.maxLineBytes ?? DIGGER_LINE_MAX;
+    this.#maxConcurrentTurns = normalizeMaxConcurrentTurns(options.maxConcurrentTurns);
     this.#log = options.log ?? (() => {});
   }
 
-  /** Number of turns currently running (0 or 1). */
+  /** Configured maximum concurrent turns across distinct sessions (default 1, up to 4). */
+  get maxConcurrentTurns(): number {
+    return this.#maxConcurrentTurns;
+  }
+
+  /** Number of turns currently running (0 to `maxConcurrentTurns`). */
   get activeCount(): number {
-    return this.#active ? 1 : 0;
+    return this.#active.size;
   }
 
   /** Starts listening on `socketPath` (0600). */
@@ -110,8 +139,8 @@ export class DiggerServer {
   close(): Promise<void> {
     this.#closing ??= (async () => {
       for (const queued of this.#queue.splice(0)) this.#cancelTurn(queued, 'shutdown');
-      if (this.#active) this.#cancelTurn(this.#active, 'shutdown');
-      await this.#activeDone.catch(() => {});
+      for (const active of [...this.#active]) this.#cancelTurn(active, 'shutdown');
+      await Promise.allSettled([...this.#activeDone]);
       for (const client of [...this.#clients]) {
         client.closed = true;
         client.socket.destroy();
@@ -211,6 +240,9 @@ export class DiggerServer {
           });
           return;
         }
+        const sessionKeys = new Set<string>();
+        const initialKey = sessionKeyOf(msg.resumeSessionId);
+        if (initialKey) sessionKeys.add(initialKey);
         const turn: ManagedTurn = {
           conn,
           start: msg,
@@ -218,6 +250,7 @@ export class DiggerServer {
           steerListeners: new Set(),
           pendingSteers: [],
           pendingAsks: new Map(),
+          sessionKeys,
           state: 'queued',
         };
         conn.turn = turn;
@@ -283,23 +316,47 @@ export class DiggerServer {
     this.#resolvePendingAsks(turn, reason);
   }
 
-  #drain(): void {
-    if (this.#active || this.#closing) return;
-    const next = this.#queue.shift();
-    if (!next) return;
-    if (next.state !== 'queued' || next.conn.closed) {
-      this.#drain();
-      return;
+  #canStart(turn: ManagedTurn): boolean {
+    for (const key of turn.sessionKeys) {
+      if (this.#activeSessions.has(key)) return false;
     }
-    next.state = 'running';
-    this.#active = next;
-    this.#activeDone = this.#execute(next).finally(() => {
-      if (this.#active === next) this.#active = null;
-      next.state = 'done';
-      if (next.conn.turn === next) next.conn.turn = null;
-      this.#resolvePendingAsks(next, 'turn ended');
-      this.#drain();
-    });
+    return true;
+  }
+
+  #drain(): void {
+    if (this.#closing) return;
+    while (this.#active.size < this.#maxConcurrentTurns && this.#queue.length > 0) {
+      let pickedIndex = -1;
+      for (let i = 0; i < this.#queue.length; i++) {
+        const candidate = this.#queue[i];
+        if (!candidate) continue;
+        if (candidate.state !== 'queued' || candidate.conn.closed) {
+          this.#queue.splice(i, 1);
+          i -= 1;
+          continue;
+        }
+        if (this.#canStart(candidate)) {
+          pickedIndex = i;
+          break;
+        }
+      }
+      if (pickedIndex < 0) break;
+      const [next] = this.#queue.splice(pickedIndex, 1);
+      if (!next) break;
+      next.state = 'running';
+      this.#active.add(next);
+      for (const key of next.sessionKeys) this.#activeSessions.add(key);
+      const done = this.#execute(next).finally(() => {
+        this.#active.delete(next);
+        for (const key of next.sessionKeys) this.#activeSessions.delete(key);
+        next.state = 'done';
+        if (next.conn.turn === next) next.conn.turn = null;
+        this.#resolvePendingAsks(next, 'turn ended');
+        this.#activeDone.delete(done);
+        this.#drain();
+      });
+      this.#activeDone.add(done);
+    }
   }
 
   async #execute(turn: ManagedTurn): Promise<void> {
@@ -309,6 +366,13 @@ export class DiggerServer {
       signal: turn.controller.signal,
       emit: (event) => {
         if (turn.state !== 'running' || turn.conn.closed) return;
+        if (event.type === 'session') {
+          const key = sessionKeyOf(event.sessionId);
+          if (key && !this.#activeSessions.has(key)) {
+            turn.sessionKeys.add(key);
+            this.#activeSessions.add(key);
+          }
+        }
         this.#send(turn.conn, { type: 'turn.event', dispatchId, event });
       },
       steered: (id) => {

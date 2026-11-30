@@ -27,6 +27,7 @@ import {
   type LoopToolContext,
   type LoopToolOutcome,
   type LoopToolResult,
+  type LoopTurnUsage,
   TOOL_OUTPUT_TAIL,
 } from './types.js';
 
@@ -233,6 +234,8 @@ export interface ExecutedToolBatch {
   repeatHalted: RepeatVerdict | null;
   /** True when every call in the batch asked to terminate the tool loop early. */
   terminate: boolean;
+  /** Nested model usage reported by tools in this batch (for example delegated subagent runs). */
+  usages: LoopTurnUsage[];
 }
 
 interface SlotOutcome {
@@ -241,6 +244,7 @@ interface SlotOutcome {
   repeatStopVerdict: RepeatVerdict | null;
   terminate: boolean;
   aborted: boolean;
+  usage?: LoopTurnUsage;
 }
 
 interface PreparedCall {
@@ -316,7 +320,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       });
       messages.push({ role: 'tool', toolCallId: call.id, content: text, isError: true });
     }
-    return { messages, aborted: signal.aborted, repeatHalted: null, terminate: false };
+    return { messages, aborted: signal.aborted, repeatHalted: null, terminate: false, usages: [] };
   }
 
   const slots = new Array<SlotOutcome | undefined>(toolCalls.length);
@@ -755,6 +759,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       repeatStopVerdict: null,
       terminate: toolResult.terminate === true,
       aborted: false,
+      ...(toolResult.usage ? { usage: toolResult.usage } : {}),
     };
   };
 
@@ -792,6 +797,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
 
   // Assemble results in the exact order the model requested.
   const messages: ModelToolResultMessage[] = [];
+  const usages: LoopTurnUsage[] = [];
   let aborted = signal.aborted;
   let allRepeatBlocked = toolCalls.length > 0;
   let lastRepeatStop: RepeatVerdict | null = null;
@@ -809,6 +815,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       continue;
     }
     messages.push(slot.message);
+    if (slot.usage) usages.push(slot.usage);
     if (slot.aborted) aborted = true;
     if (!slot.repeatBlocked) allRepeatBlocked = false;
     if (slot.repeatStopVerdict) lastRepeatStop = slot.repeatStopVerdict;
@@ -820,5 +827,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     aborted,
     repeatHalted: allRepeatBlocked ? lastRepeatStop : null,
     terminate: allTerminate,
+    usages,
   };
 }

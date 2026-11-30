@@ -116,4 +116,11 @@ describe('runner config', () => {
     chmodSync(creds, 0o755);
     expect(() => loadRunnerConfig({ CREDENTIALS_DIRECTORY: creds })).toThrow(/chmod 600/);
   });
+
+  it('defaults WHOMBAT_POD_DIGGER_TURNS to 1 and accepts 1..4', () => {
+    expect(loadRunnerConfig({}).WHOMBAT_POD_DIGGER_TURNS).toBe(1);
+    expect(loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '4' }).WHOMBAT_POD_DIGGER_TURNS).toBe(4);
+    expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '0' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
+    expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '5' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
+  });
 });
