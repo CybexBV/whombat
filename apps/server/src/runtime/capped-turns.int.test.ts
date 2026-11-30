@@ -481,7 +481,7 @@ describe('a capped turn’s commands', () => {
     expect((await authorize(own.id)).body).toMatchObject({ outcome: 'run' });
   });
 
-  it('binds a yes to the turn that asked, and lets it run that command once, whatever scope was picked', async () => {
+  it('binds a yes to the turn that asked, and lets it run that command once, whatever scope was sent', async () => {
     await grantKey(t, IDS.dusty, 'deploy', 'ask');
     const authorize = (dispatchId: string) =>
       runnerCall(
@@ -519,12 +519,22 @@ describe('a capped turn’s commands', () => {
     expect((await wait(second.id, asked.approvalId)).status).toBe(404);
 
     const [card] = await t.services.db.select().from(approvals).where(eq(approvals.id, asked.approvalId));
+    // Its card offers only a yes for once; an app that offers more still allows it once, and always nothing.
+    expect(card?.scope).toBe('once');
     const decided = await t.commit(IDS.mara, decideApproval, {
       number: card?.number,
       decision: 'approve',
-      scope: 'task',
+      scope: 'agent',
     } as never);
     expect(decided.status).toBe('ok');
+    const [answered] = await t.services.db.select().from(approvals).where(eq(approvals.id, asked.approvalId));
+    expect(answered?.scope).toBe('once');
+    expect(
+      await t.services.db
+        .select()
+        .from(commandAllowances)
+        .where(eq(commandAllowances.command, 'npm publish --tag next')),
+    ).toEqual([]);
     expect((await wait(first.id, asked.approvalId)).body).toMatchObject({ outcome: 'run', scope: 'once' });
     const [pass] = await t.services.db
       .select()

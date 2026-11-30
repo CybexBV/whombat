@@ -409,7 +409,9 @@ export const authorizeCommand = defineCommand({
       question: '',
       target: '',
       whatHappens: [],
-      explainer: `${agent} holds “${label}”, a key that only turns when a person approves. If you allow it, the command runs on your Whombat — once, for the rest of this task, or always.`,
+      explainer: dispatch.capped
+        ? `${agent} holds “${label}”, a key that only turns when a person approves. If you allow it, the command runs on your Whombat once.`
+        : `${agent} holds “${label}”, a key that only turns when a person approves. If you allow it, the command runs on your Whombat — once, for the rest of this task, or always.`,
       summary: '',
       conditions: [],
       involvedIds: [],
@@ -420,6 +422,8 @@ export const authorizeCommand = defineCommand({
       where: input.target ? `${input.target} · ${label}` : label,
       command: null,
       onBehalfOfAccountId: dispatch.onBehalfOfAccountId ?? null,
+      // Someone who may only ask started the turn: the owner's yes lets this one command run once.
+      ...(dispatch.capped ? { onlyOnce: true } : {}),
     });
     await tx.insert(commandPasses).values({
       approvalId: approval.id,

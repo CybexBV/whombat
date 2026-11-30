@@ -433,7 +433,8 @@ export const Approval = z.object({
   /**
    * How long a yes to a `run_command` lasts (agent-computer.md AC-42, 0.36.0): `once`, `task` or `agent`, as the person
    * chose with `approvals.decide`; a risk-row action's `once` or `agent`
-   * (“Always allow”, 0.44.0, RA-06). Null while pending, after a decline and for every other action.
+   * (“Always allow”, 0.44.0, RA-06). Null while pending, after a decline and for every other action, except a command
+   * that can only be allowed once (a capped turn's): `once` from the start, and its card offers no other scope.
    */
   scope: CommandScope.nullable().optional(),
   /**

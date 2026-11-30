@@ -161,7 +161,10 @@ export const decideApproval = defineCommand({
       throw new ApiError('validation_failed', 'This is allowed once or always: its scope is once or agent.', {
         fields: { scope: ['This is allowed once or always: its scope is once or agent.'] },
       });
-    const scope = scoped && input.decision === 'approve' ? (input.scope ?? 'once') : null;
+    // A command that can only be allowed once (a capped turn's card) is allowed once, whatever an older app offered.
+    const onlyOnce = command !== null && approval.scope === 'once';
+    const scope =
+      scoped && input.decision === 'approve' ? (onlyOnce ? 'once' : (input.scope ?? 'once')) : null;
     // Stop asking on a server is the person's (SA-05), whoever asked.
     if (askServer && scope === 'agent' && !actorManagesServers(ctx.actor))
       throw forbidden(ONLY_YOU_CHANGE_SERVERS_TEXT);

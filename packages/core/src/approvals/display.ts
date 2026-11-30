@@ -733,6 +733,8 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
   const mayNow = (row: KeyTierRow) => ` ${tr.t(`key.risk.${row}.mayNow`, { agent: R })}`;
   const alwaysSentence = riskRow && approval.scope === 'agent' ? mayNow(riskRow) : stopAskingSentence;
   const scopeLabels = command ? commandScopeLabels(R, locale) : null;
+  // A command that can only be allowed once (a capped turn's) is asked with its scope set: no wider yes to offer.
+  const onlyOnce = command !== null && approval.state === 'pending' && approval.scope === 'once';
   const why = commandWhyOf(approval.action);
   // The assistant's draft report to the Whombat Team: exactly what would be sent, wherever the card can be answered.
   const reportWords =
@@ -962,19 +964,21 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
         ? scopeLabels.once
         : tr.t('approval.cta.approve'),
     declineCta: command ? commandDeclineCta(locale) : tr.t('approval.cta.decline'),
-    scopeChoices: scopeLabels
-      ? COMMAND_SCOPES.map((scope) => ({ scope, label: scopeLabels[scope] }))
-      : offersAlways && riskRow
-        ? [
-            { scope: 'once', label: approveAnd },
-            { scope: 'agent', label: alwaysAllowLabel(R, riskRow, locale) },
-          ]
-        : offersStopAsking && askServer
+    scopeChoices: onlyOnce
+      ? null
+      : scopeLabels
+        ? COMMAND_SCOPES.map((scope) => ({ scope, label: scopeLabels[scope] }))
+        : offersAlways && riskRow
           ? [
               { scope: 'once', label: approveAnd },
-              { scope: 'agent', label: stopAskingLabel(askServer.name, locale) },
+              { scope: 'agent', label: alwaysAllowLabel(R, riskRow, locale) },
             ]
-          : null,
+          : offersStopAsking && askServer
+            ? [
+                { scope: 'once', label: approveAnd },
+                { scope: 'agent', label: stopAskingLabel(askServer.name, locale) },
+              ]
+            : null,
     message: messages[phase],
     mobileMessage: mobileMessages[phase],
     short: shorts[phase],

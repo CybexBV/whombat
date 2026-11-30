@@ -91,6 +91,8 @@ export interface NewApproval {
   onBehalfOfAccountId?: string | null;
   /** The card is posted by a run outsiders' input started (`messages.outsiders_run`). */
   outsidersRun?: boolean;
+  /** A command that can only be allowed once (a capped turn's): its card offers no wider yes. */
+  onlyOnce?: boolean;
 }
 
 /**
@@ -257,6 +259,7 @@ export async function createApproval(
     actionHash: hash,
     actionBinding: a.binding ?? null,
     onBehalfOfAccountId: forAccountId,
+    ...(a.onlyOnce ? { scope: 'once' as const } : {}),
     createdAt: ctx.now,
   });
 
