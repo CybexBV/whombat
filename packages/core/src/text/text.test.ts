@@ -147,6 +147,7 @@ describe('mentions', () => {
     expect(mentionQueryAt('@', 1)).toEqual({ query: '', start: 0 });
     expect(mentionQueryAt('mara@x', 6)).toBeNull();
     expect(mentionQueryAt('hey @Banjo go', 13)).toBeNull();
+    expect(mentionQueryAt('hey @Øy', 7)).toEqual({ query: 'Øy', start: 4 });
   });
 });
 

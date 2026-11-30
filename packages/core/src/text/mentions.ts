@@ -115,8 +115,8 @@ export function mentionInsertName(target: MentionTarget, targets: readonly Menti
 
 /* Mentions in any letter case (0.33, Whombat messaging.md MS-C01…MS-C03) ------------------------------------------- */
 
-/** The canonical shape of a mention name (`Banjo`): what `MENTION_PATTERN` finds. */
-const CANONICAL_NAME = /^[A-Z][a-z]+$/;
+/** The canonical shape of a mention name (`Banjo`, `Øystein`): what `MENTION_PATTERN` finds. */
+const CANONICAL_NAME = MENTION_WORD;
 
 /**
  * `@` + a word, in any letter case. Group 1 is what precedes the `@` (start of text, or a character that isn't a letter,
@@ -181,9 +181,9 @@ function canonicalNames(targets: readonly MentionTarget[]): Map<string, string> 
 
 /**
  * Every `@word` in `text` that mentions one of `targets` in another letter case than its canonical one (MS-C01):
- * `@banjo`, `@BANJO`, `@bAnJo` for Banjo; in order. Words in code, unknown words
- * and canonical `@Banjo` are not corrections. The word is compared ASCII letter by letter (a target's mention name is
- * `[A-Z][a-z]+`), so no Unicode case folding can make a lookalike match.
+ * `@banjo`, `@BANJO`, `@bAnJo` for Banjo, `@øystein` for Øystein; in order. Words in code, unknown words
+ * and canonical `@Banjo` are not corrections. Each letter typed must be the name's own letter, its lowercase or its
+ * uppercase, so a lookalike that only folds to it (the Kelvin sign for `K`, a Turkish dotted `İ` for `i`) names nobody.
  */
 export function mentionCorrections(text: string, targets: readonly MentionTarget[]): MentionCorrection[] {
   const source = String(text);
@@ -194,13 +194,24 @@ export function mentionCorrections(text: string, targets: readonly MentionTarget
   const out: MentionCorrection[] = [];
   for (const m of blanked.matchAll(ANY_CASE_MENTION)) {
     const word = m[2] as string;
-    if (!/^[A-Za-z]+$/.test(word)) continue;
     const name = names.get(word.toLowerCase());
-    if (!name || name === word) continue;
+    if (!name || name === word || !sameLettersAnyCase(word, name)) continue;
     const start = (m.index as number) + (m[1] as string).length;
     out.push({ start, end: start + 1 + word.length, from: `@${word}`, to: `@${name}` });
   }
   return out;
+}
+
+/** `typed` is `name` letter by letter, each letter as it is, lowercased or uppercased, and of the same length. */
+function sameLettersAnyCase(typed: string, name: string): boolean {
+  if (typed.length !== name.length) return false;
+  const a = Array.from(typed);
+  const b = Array.from(name);
+  if (a.length !== b.length) return false;
+  return a.every((c, i) => {
+    const n = b[i] as string;
+    return c === n || c === n.toLowerCase() || c === n.toUpperCase();
+  });
 }
 
 /**
@@ -251,7 +262,7 @@ export function autocorrectMentionAt(
 /** The `@` query being typed at the caret, for composer autocomplete: "hey @Ba|" → "Ba". */
 export function mentionQueryAt(text: string, caret: number): { query: string; start: number } | null {
   const before = text.slice(0, caret);
-  const m = /(^|\s)@([A-Za-z]*)$/.exec(before);
+  const m = /(^|\s)@([\p{L}\p{M}]*)$/u.exec(before);
   if (!m) return null;
   return { query: m[2] as string, start: before.length - (m[2] as string).length - 1 };
 }

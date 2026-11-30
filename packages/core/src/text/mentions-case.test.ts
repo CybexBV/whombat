@@ -116,7 +116,16 @@ describe('canonicalizeMentions (MS-C01, MS-C02)', () => {
     expect(fix('@r2d2 @jp @Jp @anne @code', odd)).toBe('@r2d2 @jp @Jp @anne @code');
   });
 
-  it('compares ASCII letters only: no Unicode case folding', () => {
+  it('corrects names in any script, letter by letter', () => {
+    const world: MentionTarget[] = [
+      { id: 'prn_oy', kind: 'person', name: 'Øystein Berg' },
+      { id: 'prn_ines', kind: 'person', name: 'Inès Lopez' },
+    ];
+    expect(fix('@øystein @ØYSTEIN @inès @INÈS', world)).toBe('@Øystein @Øystein @Inès @Inès');
+    expect(resolveMentions('hi @øystein', world)).toEqual(['prn_oy']);
+  });
+
+  it('lets no lookalike that only folds to a letter through', () => {
     // U+212A KELVIN SIGN lowercases to “k”; U+0130 and U+0131 are Turkish i's.
     const kate: MentionTarget[] = [{ id: 'prn_kate', kind: 'person', name: 'Kate Bos' }, ...targets];
     expect(fix('@Kate', kate)).toBe('@Kate');
