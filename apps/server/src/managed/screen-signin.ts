@@ -76,7 +76,10 @@ export interface ScreenEndpoint {
 
 /** What the screen sign-in needs from the database (and the push), so its rules can be tested without one. */
 export interface ScreenSignInStore {
-  /** The box's device id once it is claimed (the PAKE's `deviceId`); null before the claim. */
+  /**
+   * The box's device id once it is claimed (the PAKE's `deviceId`): provisioning's, or its PeerId when it was claimed on
+   * its own page; null before the claim.
+   */
   claimedDeviceId(): Promise<string | null>;
   /** This key's endpoint here, if it is one already (revoked or not), and whose it is. */
   endpointState(peerId: string): Promise<{ accountId: string; revoked: boolean } | null>;
@@ -387,7 +390,10 @@ export class DbScreenSignInStore implements ScreenSignInStore {
       .select({ consumed: applianceState.claimConsumedAt, deviceId: applianceState.claimDeviceId })
       .from(applianceState)
       .where(eq(applianceState.id, 1));
-    return row?.consumed && row.deviceId ? row.deviceId : null;
+    if (!row?.consumed) return null;
+    // A box claimed on its own page (every self-installed one) has no device id from provisioning: the apps and its
+    // page name it by its PeerId, so the screen's exchange binds that.
+    return row.deviceId ?? this.trust.appliancePeerId;
   }
 
   async endpointState(peerId: string): Promise<{ accountId: string; revoked: boolean } | null> {
