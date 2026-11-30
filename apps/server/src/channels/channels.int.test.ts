@@ -309,6 +309,34 @@ describe('what a member hears besides', () => {
   });
 });
 
+describe('reading a channel’s thread', () => {
+  it('reads the reader’s notifications of it on all their devices and clears them from their phones', async () => {
+    const id = await newChannel('read-notes');
+    const root = await post(ask, id, 'Lunch?');
+    const named = await post(IDS.mara, id, '@Wim are you in?', root);
+    const clears: { to: readonly string[]; clear?: boolean }[] = [];
+    t.services.push.control = async (to, _payload, options) => {
+      clears.push({ to, ...(options?.clear ? { clear: true } : {}) });
+    };
+    try {
+      frames.length = 0;
+      await ok(call(work, 'POST', `/channels/${id}/threads/${root}/read`, { messageId: named }));
+      await t.services.background.settle();
+      const [row] = await t.services.db
+        .select({ readAt: notifications.readAt })
+        .from(notifications)
+        .where(and(eq(notifications.messageId, named), eq(notifications.principalId, work)));
+      expect(row?.readAt).not.toBeNull();
+      expect(frames.filter((f) => f.event.type === 'notification.read').map((f) => f.topic)).toEqual([
+        topics.me(work),
+      ]);
+      expect(clears).toContainEqual({ to: [work], clear: true });
+    } finally {
+      t.services.push.control = async () => {};
+    }
+  });
+});
+
 describe('when the assistant answers in a channel', () => {
   it('wakes for a mention by the owner or a member who may ask, never for a member who may only talk', async () => {
     const id = await newChannel('wakes');

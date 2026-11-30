@@ -5,9 +5,13 @@
  * showing as new on the web.
  */
 import { MessageId, topics } from '@whombat/core';
+import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
+import { messages, notifications } from '../db/schema/index';
 import { unreadKey } from '../domain/messages';
+import { publishNotificationsRead } from '../domain/notification-read';
+import { clearReadThreads } from '../domain/notify';
 import { standingIn } from '../domain/people-on-whombat';
 import { notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
@@ -53,6 +57,50 @@ export async function publishReaderUnread(
   });
 }
 
+/**
+ * A channel's thread read: the reader's notifications about its messages up to there are read too, on every device of
+ * theirs, and their phones drop the thread's notifications, as when the owner's app reads a thread of their own room.
+ * A member's app can't mark notifications read itself (it never sees an Inbox), so the server does it here.
+ */
+async function readChannelNotifications(
+  ctx: ApplyContext,
+  conversationId: string,
+  rootId: string,
+  upToOrd: number,
+): Promise<void> {
+  const readerId = ctx.actor.id;
+  const inThread = ctx.tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        or(eq(messages.id, rootId), eq(messages.threadRootId, rootId)),
+        lte(messages.ord, upToOrd),
+      ),
+    );
+  const read = await ctx.tx
+    .update(notifications)
+    .set({ readAt: ctx.now })
+    .where(
+      and(
+        eq(notifications.principalId, readerId),
+        isNull(notifications.readAt),
+        inArray(notifications.messageId, inThread),
+      ),
+    )
+    .returning({ id: notifications.id });
+  if (read.length === 0) return;
+  const ids = read.map((r) => r.id);
+  await publishNotificationsRead(ctx, readerId, { ids });
+  const services = ctx.services;
+  ctx.after(() =>
+    clearReadThreads(services, readerId, ids).catch((err) =>
+      services.log.warn({ err: String(err) }, 'could not clear read threads'),
+    ),
+  );
+}
+
 export const readThread = defineCommand({
   name: 'read_thread',
   schema: z.object({ rootId: MessageId, messageId: MessageId }),
@@ -66,6 +114,7 @@ export const readThread = defineCommand({
     // Only a thread of the caller's own room, or of a channel; anything else isn't theirs to name.
     if (!row || !conv || !(await readsThreads(ctx, conv))) throw notFound('Thread');
     await moveThreadReadMark(tx, ctx.actor.id, input.rootId, row.ord, ctx.now);
+    if (isChannel(conv)) await readChannelNotifications(ctx, conv.id, input.rootId, row.ord);
     const [unread, room] = await Promise.all([
       unreadInThread(tx, ctx.actor.id, conv.id, input.rootId),
       unreadCounts(tx, ctx.actor.id, [conv.id]),
