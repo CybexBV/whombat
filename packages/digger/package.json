@@ -19,7 +19,8 @@
     "./usage": "./src/usage/index.ts",
     "./readiness": "./src/readiness.ts",
     "./routes": "./src/routes/index.ts",
-    "./compress": "./src/compress/index.ts"
+    "./compress": "./src/compress/index.ts",
+    "./browser": "./src/browser/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
