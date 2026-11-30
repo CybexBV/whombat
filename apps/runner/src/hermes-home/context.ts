@@ -61,6 +61,8 @@ export interface HermesHomeOptions {
 export interface ProfilePods {
   quiesce(signal?: AbortSignal): Promise<() => void>;
   busy(): boolean;
+  /** Drops a Digger session's warm in-memory copy from a running pod without waking a cold one. */
+  forgetDiggerSession?(podKey: string, sessionId: string, signal?: AbortSignal): Promise<boolean>;
 }
 
 export class HermesHomeContext {

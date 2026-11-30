@@ -9,9 +9,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DIGGER_PROTOCOL_VERSION, parseDiggerServerLine } from '@whombat/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { resolveDiggerPodConfig } from '../../digger/entry';
+import { attachDiggerLineReader, sendDiggerClientMessage } from '../../digger/framing';
 import { SystemdUserCgroups } from './cgroup';
-import { podAcpProcess, podRequest } from './pod';
+import { podAcpProcess, podDiggerConnect, podRequest } from './pod';
 import { ManagedSandbox, POD_INIT_PATH, type SandboxSession } from './sandbox';
 
 const testing = fileURLToPath(new URL('./testing/', import.meta.url));
@@ -168,5 +171,100 @@ describe.runIf(availability.ok)('a pod in the managed sandbox', () => {
       await podRequest(pod.socket, 'stop');
       expect(await exited).toBe(0);
     }
+  }, 60_000);
+
+  it('starts Digger lazily inside the real managed pod sandbox and completes a protocol handshake', async () => {
+    const digger = resolveDiggerPodConfig(process.env);
+    expect(digger).not.toBeNull();
+    if (!digger) return;
+    mkdirSync(join(root, 'persist', 'hermes', 'profiles', 'digger'), { recursive: true });
+    const run = join(root, 'pods', 'digger', 'run');
+    mkdirSync(run, { recursive: true });
+    const profile = join(root, 'persist', 'hermes', 'profiles', 'digger');
+    const session = await sandbox.open({
+      id: 'pod_digger',
+      cwd: run,
+      writeCwd: true,
+      stateDirs: [profile],
+      installs: [testing, dirname(POD_INIT_PATH), ...digger.installs],
+      denied: [join(root, 'persist')],
+      egress: { allow: [] },
+      env: { HERMES_HOME: profile },
+      readable: [join(root, 'workspaces'), ...digger.readable],
+      pod: true,
+    });
+    opened.push(session);
+    const socket = join(run, 'pod.sock');
+    const stderr: string[] = [];
+    const init = session.spawn(
+      process.execPath,
+      [
+        POD_INIT_PATH,
+        JSON.stringify({
+          socket,
+          hermes: FAKE,
+          gateway: ['gateway', 'run'],
+          acp: ['acp'],
+          spares: 1,
+          lazyHermes: true,
+          cwd: run,
+          digger: {
+            node: process.execPath,
+            args: digger.args,
+            socket: join(run, 'dg.sock'),
+          },
+        }),
+      ],
+      { cwd: run, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', WHOMBAT_MCP_TOKEN: '' } },
+    );
+    init.stdin.end();
+    init.stderr.setEncoding('utf8');
+    init.stderr.on('data', (chunk: string) => stderr.push(chunk));
+    expect(JSON.parse(await nextLine(init.stdout))).toEqual({ ready: true });
+
+    // Neither Hermes nor Digger is running at boot when lazyHermes is set.
+    const before = await podRequest(socket, 'status');
+    expect(before).toMatchObject({
+      ok: true,
+      gateway: { up: false, starts: 0 },
+      spares: 0,
+      digger: { up: false, ready: false, starts: 0 },
+    });
+
+    const { socket: conn } = await podDiggerConnect(socket, { cwd: join(root, 'workspaces', 'repo') });
+    const ready = await new Promise<ReturnType<typeof parseDiggerServerLine>>((resolve, reject) => {
+      const detach = attachDiggerLineReader(conn, {
+        onLine: (line) => {
+          detach();
+          resolve(parseDiggerServerLine(line));
+        },
+        onOversized: (limit) => {
+          detach();
+          reject(new Error(`oversized: ${limit}`));
+        },
+        onClose: () => {
+          detach();
+          reject(new Error(`closed before ready; stderr=${stderr.join('')}`));
+        },
+      });
+      sendDiggerClientMessage(conn, { type: 'hello', v: DIGGER_PROTOCOL_VERSION });
+    });
+    expect(ready).toEqual({
+      ok: true,
+      message: expect.objectContaining({ type: 'ready', v: DIGGER_PROTOCOL_VERSION }),
+    });
+    conn.destroy();
+
+    const after = await podRequest(socket, 'status');
+    expect(after).toMatchObject({
+      ok: true,
+      gateway: { up: false, starts: 0 },
+      spares: 0,
+      digger: { up: true, ready: true, starts: 1 },
+    });
+
+    const exited = new Promise((r) => init.once('exit', (code) => r(code)));
+    await podRequest(socket, 'stop');
+    expect(await exited).toBe(0);
   }, 60_000);
 });

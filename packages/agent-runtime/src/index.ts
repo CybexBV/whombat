@@ -29,6 +29,7 @@ export {
   type AgentProvider,
   type Availability,
   BASIC_CAPABILITIES,
+  type PodDiggerConnection,
   type PodNeeds,
   type ProviderCapabilities,
   TIMING_PHASES,
@@ -44,6 +45,7 @@ export {
   unavailableKind,
 } from './contract';
 export * from './credentials';
+export * from './digger/index';
 export {
   classifyTurnFailure,
   claudePlanResetAt,

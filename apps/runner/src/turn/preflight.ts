@@ -5,7 +5,12 @@
  */
 
 import type { AgentProvider } from '@whombat/agent-runtime';
-import type { DispatchContext, GatewayDispatchContext, TurnFailureReport } from '@whombat/core';
+import {
+  DEFAULT_AGENT_ENGINE,
+  type DispatchContext,
+  type GatewayDispatchContext,
+  type TurnFailureReport,
+} from '@whombat/core';
 import { feedbackRefusal } from '../feedback';
 import { gatewayRouteOf } from '../gateway';
 import { complete } from './complete';
@@ -37,9 +42,20 @@ export function preflight(ctx: DispatchContext, deps: Pick<TurnDeps, 'registry'>
     return { ok: false, error: route.refusal, refusal: route.refusal, failure: { code: 'provider' } };
   const viaGateway = route?.gateway ?? null;
 
-  // A gateway turn needs the CLI, not its sign-in (AIG-16).
-  const provider = deps.registry.for(ctx.agent.runtime.provider, viaGateway ? { gateway: true } : undefined);
-  if (!provider) return { ok: false, error: `No ${ctx.agent.runtime.provider} provider on this runner` };
+  // A gateway turn needs the gateway route, not a CLI sign-in; pick the engine requested by the dispatch.
+  const engine = ctx.dispatch.engine ?? DEFAULT_AGENT_ENGINE;
+  const routeOptions =
+    viaGateway || engine !== DEFAULT_AGENT_ENGINE
+      ? {
+          ...(viaGateway ? { gateway: true } : {}),
+          ...(engine !== DEFAULT_AGENT_ENGINE ? { engine } : {}),
+        }
+      : undefined;
+  const provider = deps.registry.for(ctx.agent.runtime.provider, routeOptions);
+  if (!provider) {
+    const suffix = engine === DEFAULT_AGENT_ENGINE ? '' : ` (${engine})`;
+    return { ok: false, error: `No ${ctx.agent.runtime.provider} provider on this runner${suffix}` };
+  }
   return { ok: true, provider, viaGateway };
 }
 

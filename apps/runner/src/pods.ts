@@ -26,22 +26,27 @@
  */
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import {
   type EgressPolicy,
+  forgetDiggerSessionOnPod,
   HERMES_REVIEW_DIR,
   joinPolicies,
   lockHermesProfile,
   POD_INIT_PATH,
+  type PodDiggerConfig,
+  type PodDiggerConnection,
   podAcpProcess,
+  podDiggerConnect,
   podRequest,
   type SandboxSession,
   type SandboxTask,
 } from '@whombat/agent-runtime';
+import { type AgentEngine, DEFAULT_AGENT_ENGINE } from '@whombat/core';
 import type { RunnerApi } from './api';
 import { Browser, type BrowserHost } from './browser';
 import type { BrowserWatchTimings } from './browser-watch';
@@ -88,28 +93,39 @@ export interface PodCredential {
   env: Readonly<Record<string, string>>;
 }
 
-/** What a turn brings to the pod: the things routed to it by its Hermes session (HN-W04…HN-W08). */
+/** Prefix on every per-connection attempt reference issued to Digger turns in a pod. */
+export const DIGGER_ATTEMPT_REF_PREFIX = 'digger-att-';
+
+/** What a turn brings to the pod: routed by Hermes session or by a Digger connection's attempt reference. */
 export interface PodTurnRoutes {
   dispatchId: string;
+  /** The dispatch attempt number (1-based), carried for per-attempt binding diagnostics. */
+  attempt?: number;
   /** The turn's part of its commands (`commands/turn.ts`): the pod's commands service routes its session's there. */
   commands: TurnCommands | null;
   logins: Pick<LoginsRoute, 'entries' | 'fetchSecret' | 'ask'> | null;
   /** The agent's kept sites in this turn (kept-sites.md: a person's turn with the pod's browser); none: refused. */
   keptSites?: TurnKeptSites | null;
-  /** The agent token, for a turn through the AI gateway (HN-W08). */
+  /** The agent token, for a turn through the AI gateway. */
   gatewayToken: string | null;
-  /** What the turn's model, keys and web access need to reach (HN-W15). */
+  /** What the turn's model, keys and web access need to reach. */
   egress: EgressPolicy;
 }
 
 /** A turn admitted to the pod. */
 export interface PodTurn {
   readonly profile: string;
-  /** Whombat's MCP endpoint as Hermes reaches it inside the pod. */
+  /** Whombat's MCP endpoint as processes inside the pod reach it. */
   readonly mcpUrl: string | undefined;
-  /** The pod's spare `hermes acp`, its session's folder (`cwd`) made as a placeholder (HN-W02, HN-W03). */
+  /** The pod's spare `hermes acp`, its session's folder (`cwd`) made as a placeholder. */
   spawnAcp(cwd: string): ChildProcessWithoutNullStreams;
-  /** The Hermes session the turn runs in: from now on its tool calls reach this turn's things (HN-W04). */
+  /**
+   * Opens one JSON-lines connection to the pod's warm Digger engine, starting Digger lazily if needed.
+   * Binds commands, logins and gateway credential routing to a fresh attempt reference that is revoked as soon as
+   * the connection closes.
+   */
+  connect(cwd: string, signal?: AbortSignal): Promise<PodDiggerConnection>;
+  /** The Hermes session the turn runs in: from now on its tool calls reach this turn's things. */
   bind(session: string): void;
   /** Where the pod's commands are (a turn's own folder for its sockets, the browser's host); null without commands. */
   readonly commands: CommandsPlace | null;
@@ -121,7 +137,7 @@ export interface PodTurn {
   readonly waited: boolean;
   /** The pod's cgroup directory on the host, for memory sampling; null when unavailable. */
   readonly cgroupPath: string | null;
-  /** The turn ended: its session reaches nothing of it any more, and its slot is free. */
+  /** The turn ended: its session and attempt references reach nothing of it any more, and its slot is free. */
   release(): Promise<void>;
 }
 
@@ -132,6 +148,8 @@ export interface PodManagerDeps {
    * Hermes, which has none.
    */
   hermes: () => { gateway: readonly string[] | null; acp: readonly string[] };
+  /** How the pod's Digger engine starts and what paths it reads; null when Digger isn't available here. */
+  digger?: () => PodDiggerConfig | null;
   /** The runner's private folder for the pods' control files (`<runner tmp>/pods`). */
   stateDir: string;
   /** Hermes's root (`WHOMBAT_HERMES_ROOT`): the profile lock. */
@@ -139,14 +157,14 @@ export interface PodManagerDeps {
   /** Roots where turn folders live (the workspaces): at their own paths in the pod and the commands' holder. */
   roots: () => readonly string[];
   /**
-   * The box's side of the agent's commands (one-person.md OP-07): with it the pod runs them; without (tests on an
-   * unwalled sandbox) Hermes's terminal is off.
+   * The box's side of the agent's commands: with it the pod runs them; without (tests on an unwalled sandbox)
+   * Hermes's terminal is off.
    */
   commands?: CommandsBox;
   /** Whether a Chromium is where the commands run (the person's browser). */
   chromium?: boolean;
   /**
-   * The server's kept sites for the pod's browser (kept-sites.md): restore into each fresh Chromium, renew a used site.
+   * The server's kept sites for the pod's browser: restore into each fresh Chromium, renew a used site.
    * None: nothing is restored or renewed, and no turn keeps a site.
    */
   keptSites?: Required<Pick<RunnerApi, 'keptSiteRestore' | 'keptSiteRenew'>> | null;
@@ -157,8 +175,10 @@ export interface PodManagerDeps {
   /** The server's origin, for the pod's AI-gateway forwarder. */
   serverUrl: string;
   log: Log;
-  /** Live turns at once (HN-W10, HN-W20; default 4). */
+  /** Live turns at once across the pod (default 4). */
   cap?: number;
+  /** Live Digger turns at once per pod (default 1). */
+  diggerCap?: number;
   /** How long an ended turn's egress and gateway token stay for Hermes's review after its answer (default 2 min). */
   lingerMs?: number;
   /** Stop a pod after this long with no live turn (default 15 minutes). */
@@ -228,15 +248,26 @@ async function credentialStamp(credential: PodCredential | null): Promise<string
   return st ? `${st.dev}:${st.ino}:${st.birthtimeNs}` : null;
 }
 
-interface LiveTurn {
-  routes: PodTurnRoutes;
-  session: string | null;
-  admitted: number;
-  /** Its thread (HN-W10: one turn per thread). */
-  threads: readonly string[];
+interface AttemptBinding {
+  readonly ref: string;
+  readonly turn: LiveTurn;
+  revoked: boolean;
 }
 
-/** What a turn leaves for Hermes's review after its answer (HN-W13): its egress and gateway token, for a while. */
+interface LiveTurn {
+  routes: PodTurnRoutes;
+  engine: AgentEngine;
+  session: string | null;
+  admitted: number;
+  /** Its thread (one turn per thread). */
+  threads: readonly string[];
+  /** Active per-connection attempt bindings for Digger turns, revoked immediately on close or release. */
+  readonly bindings: Set<AttemptBinding>;
+  /** Open Digger connections for this turn, closed on release if still open. */
+  readonly connections: Set<PodDiggerConnection>;
+}
+
+/** What a turn leaves for Hermes's review after its answer: its egress and gateway token, for a while. */
 interface Lingering {
   egress: EgressPolicy;
   gatewayToken: string | null;
@@ -253,6 +284,8 @@ class Pod {
   startedAt = 0;
   readonly turns = new Set<LiveTurn>();
   readonly sessions = new Map<string, LiveTurn>();
+  /** Per-connection Digger attempt bindings, removed immediately when the connection closes. */
+  readonly attemptBindings = new Map<string, AttemptBinding>();
   lingering: Lingering[] = [];
   /** A sign-in of the person changed (`retire`): no new turn here, the pod stops once idle. */
   retiring = false;
@@ -266,10 +299,10 @@ class Pod {
   stopped: Promise<void> | null = null;
   idleTimer: NodeJS.Timeout | null = null;
   readonly closers: (() => Promise<void>)[] = [];
-  /** The agent's commands here, and the person's browser (one-person.md OP-07, OP-S113). */
+  /** The agent's commands here, and the person's browser. */
   commands: CommandsPlace | null = null;
   browser: Browser | null = null;
-  /** The sites its browser keeps signed in (kept-sites.md), with the browser; and the renewal running now. */
+  /** The sites its browser keeps signed in, with the browser; and the renewal running now. */
   kept: PodKeptSites | null = null;
   keptWork: Promise<void> = Promise.resolve();
   /** The last lines of its log (journal on a failure). */
@@ -282,18 +315,36 @@ class Pod {
   }
 
   /**
-   * The newest live turn's agent token through the AI gateway (HN-W08); none live: the newest that ended a moment ago,
-   * for Hermes's review after its answer (HN-W13; the server may have revoked it by then and refuse).
+   * Resolves the gateway agent token for a pod request:
+   * - A Digger attempt reference (`digger-att-*`) resolves strictly to that live attempt binding and never falls back.
+   * - Otherwise (Hermes's placeholder key), returns the newest live Hermes turn's token or a lingering Hermes turn's.
    */
-  gatewayToken(now: number): string | null {
+  gatewayToken(now: number, presented: string | null = null): string | null {
+    if (presented?.startsWith(DIGGER_ATTEMPT_REF_PREFIX)) {
+      const binding = this.attemptBindings.get(presented);
+      if (!binding || binding.revoked) return null;
+      return binding.turn.routes.gatewayToken;
+    }
     let best: LiveTurn | null = null;
-    for (const t of this.turns) if (t.routes.gatewayToken && (!best || t.admitted >= best.admitted)) best = t;
+    for (const t of this.turns) {
+      if (t.engine === 'digger') continue;
+      if (t.routes.gatewayToken && (!best || t.admitted >= best.admitted)) best = t;
+    }
     if (best?.routes.gatewayToken) return best.routes.gatewayToken;
     const left = this.lingering.filter((l) => l.until > now && l.gatewayToken);
     return left.at(-1)?.gatewayToken ?? null;
   }
 
-  /** The person's egress, the live turns' grants and those of turns whose review may still run (HN-W15). */
+  /** Resolves a `PodLogins` session key to its live turn (supports both Hermes session ids and Digger attempt refs). */
+  turnForRoute(session: string): LiveTurn | undefined {
+    if (session.startsWith(DIGGER_ATTEMPT_REF_PREFIX)) {
+      const binding = this.attemptBindings.get(session);
+      return binding && !binding.revoked ? binding.turn : undefined;
+    }
+    return this.sessions.get(session);
+  }
+
+  /** The person's egress, the live turns' grants and those of turns whose review may still run. */
   egress(now: number): EgressPolicy {
     return joinPolicies([
       this.shape.egress,
@@ -301,6 +352,26 @@ class Pod {
       ...this.lingering.filter((l) => l.until > now).map((l) => l.egress),
     ]);
   }
+}
+
+/** Active `PodManager` instances that currently hold a running pod, used by standalone `forgetDiggerSession`. */
+const activePodManagers = new Set<PodManager>();
+
+/**
+ * Runner-side hook to drop a Digger session's warm in-memory copy from whichever active pod matches `podKey`
+ * (the person's profile directory path, `podName(profile)`, or `'person'`). Never starts a stopped pod or a cold
+ * Digger engine; returns true if a running Digger evicted a warm copy.
+ */
+export async function forgetDiggerSession(
+  podKey: string,
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  let dropped = false;
+  for (const manager of [...activePodManagers]) {
+    if (await manager.forgetDiggerSession(podKey, sessionId, signal)) dropped = true;
+  }
+  return dropped;
 }
 
 /** A folder for unix sockets: `want`, or a short private one under /tmp when a socket there would be too long. */
@@ -330,6 +401,11 @@ export class PodManager {
 
   get cap(): number {
     return Math.max(1, this.#deps.cap ?? 4);
+  }
+
+  /** Maximum live Digger turns per pod (pilot cap is 1). */
+  get diggerCap(): number {
+    return Math.max(1, this.#deps.diggerCap ?? 1);
   }
 
   #now(): number {
@@ -366,17 +442,19 @@ export class PodManager {
   }
 
   /**
-   * A slot in the pod for a turn (HN-W10, HN-W11): the pod started when there is none, restarted when idle and of
-   * another shape, with another sign-in or too old; waits while `cap` turns live, the pod restarts or a Hermes-home step
-   * runs. Rejects when `signal` aborts or the pod can't start.
+   * A slot in the pod for a turn: the pod started when there is none, restarted when idle and of
+   * another shape, with another sign-in or too old; waits while `cap` turns live, while a Digger turn is already
+   * running (`diggerCap`), while the pod restarts, or while a Hermes-home step runs. Rejects when `signal` aborts or
+   * the pod can't start.
    */
   async admit(
     shape: PodShape,
     routes: PodTurnRoutes,
     signal?: AbortSignal,
-    options: { threads?: readonly string[] } = {},
+    options: { threads?: readonly string[]; engine?: AgentEngine } = {},
   ): Promise<PodTurn> {
     const threads = options.threads ?? [];
+    const engine: AgentEngine = options.engine ?? DEFAULT_AGENT_ENGINE;
     const stamp = shape.credential?.home ? await credentialStamp(shape.credential) : null;
     let waited = false;
     let opened = false;
@@ -400,18 +478,28 @@ export class PodManager {
         await this.#stop(pod);
         continue;
       }
-      // One turn per thread (HN-W10): Hermes would queue a second prompt, and refuse its token on a busy session.
+      // One turn per thread, and at most `diggerCap` live Digger turns per pod.
       const sameThread = pod && [...pod.turns].some((t) => t.threads.some((x) => threads.includes(x)));
-      if (pod && (!fitting || pod.turns.size >= this.cap || sameThread)) {
+      const diggerTurns = pod ? [...pod.turns].filter((t) => t.engine === 'digger').length : 0;
+      const atDiggerCap = engine === 'digger' && diggerTurns >= this.diggerCap;
+      if (pod && (!fitting || pod.turns.size >= this.cap || atDiggerCap || sameThread)) {
         waited = true;
         await this.#change(signal);
         continue;
       }
       if (pod && pod.state === 'starting') waited = true;
       const startedHere = !pod;
-      const target = pod ?? this.#start(shape);
+      const target = pod ?? this.#start(shape, { lazyHermes: engine === 'digger' });
       if (startedHere) opened = true;
-      const live: LiveTurn = { routes, session: null, admitted: this.#now(), threads };
+      const live: LiveTurn = {
+        routes,
+        engine,
+        session: null,
+        admitted: this.#now(),
+        threads,
+        bindings: new Set(),
+        connections: new Set(),
+      };
       target.turns.add(live);
       if (target.idleTimer) clearTimeout(target.idleTimer);
       target.idleTimer = null;
@@ -443,6 +531,38 @@ export class PodManager {
       profile: pod.shape.profile,
       mcpUrl: pod.session?.mcpUrl,
       spawnAcp: (cwd) => podAcpProcess(pod.socket, cwd),
+      connect: async (cwd, signal) => {
+        if (released) throw new Error('this turn has already ended');
+        const { socket } = await podDiggerConnect(pod.socket, { cwd, ...(signal ? { signal } : {}) });
+        if (released || pod.state !== 'running') {
+          socket.destroy();
+          throw new Error('this turn has already ended');
+        }
+        const ref = `${DIGGER_ATTEMPT_REF_PREFIX}${randomBytes(18).toString('hex')}`;
+        const binding: AttemptBinding = { ref, turn: live, revoked: false };
+        pod.attemptBindings.set(ref, binding);
+        live.bindings.add(binding);
+        if (live.routes.commands) pod.commands?.bind(ref, live.routes.commands);
+        const revoke = () => {
+          if (binding.revoked) return;
+          binding.revoked = true;
+          pod.attemptBindings.delete(ref);
+          live.bindings.delete(binding);
+          if (live.routes.commands) pod.commands?.unbind(ref, live.routes.commands);
+          live.connections.delete(conn);
+        };
+        const conn: PodDiggerConnection = {
+          socket,
+          attemptRef: ref,
+          close: () => {
+            revoke();
+            if (!socket.destroyed) socket.destroy();
+          },
+        };
+        live.connections.add(conn);
+        socket.once('close', revoke);
+        return conn;
+      },
       commands: pod.commands,
       browser: pod.browser,
       opened: meta.opened,
@@ -452,7 +572,7 @@ export class PodManager {
         if (released) return;
         if (live.session) pod.sessions.delete(live.session);
         const other = pod.sessions.get(session);
-        // One live turn per session (HN-W10): a turn naming a session another live turn has takes nothing of it.
+        // One live turn per session: a turn naming a session another live turn has takes nothing of it.
         if (other && other !== live) {
           this.#deps.log('warn', `pod ${pod.name}: session already bound to ${other.routes.dispatchId}`, {
             dispatchId: live.routes.dispatchId,
@@ -466,6 +586,15 @@ export class PodManager {
       release: async () => {
         if (released) return;
         released = true;
+        // Close any still-open Digger connections and revoke every attempt binding before freeing the slot.
+        for (const conn of [...live.connections]) conn.close();
+        for (const binding of [...live.bindings]) {
+          binding.revoked = true;
+          pod.attemptBindings.delete(binding.ref);
+          if (live.routes.commands) pod.commands?.unbind(binding.ref, live.routes.commands);
+        }
+        live.bindings.clear();
+        live.connections.clear();
         if (live.session && pod.sessions.get(live.session) === live) pod.sessions.delete(live.session);
         if (live.routes.commands) pod.commands?.release(live.routes.commands);
         pod.turns.delete(live);
@@ -510,8 +639,10 @@ export class PodManager {
     return pod.keptWork;
   }
 
-  /** Keeps an ended turn's egress and gateway token for the review after its answer (HN-W13), then drops them. */
+  /** Keeps an ended Hermes turn's egress and gateway token for the review after its answer, then drops them. */
   #linger(pod: Pod, live: LiveTurn): void {
+    // Digger turns never run a post-answer Hermes review and must not keep gateway credentials lingering.
+    if (live.engine === 'digger') return;
     const ms = this.#deps.lingerMs ?? 2 * 60_000;
     if (ms <= 0) return;
     const until = this.#now() + ms;
@@ -593,17 +724,30 @@ export class PodManager {
     return (this.#pod?.turns.size ?? 0) > 0;
   }
 
+  /**
+   * Asks the running Digger engine in this pod (when `podKey` matches the profile path, `podName(profile)` or
+   * `'person'`) to drop its warm copy of `sessionId`. Never starts a stopped pod or a cold Digger engine.
+   */
+  async forgetDiggerSession(podKey: string, sessionId: string, signal?: AbortSignal): Promise<boolean> {
+    const pod = this.#pod;
+    if (pod?.state !== 'running' || !pod.socket) return false;
+    if (podKey !== pod.shape.profile && podKey !== pod.name && podKey !== 'person') return false;
+    return forgetDiggerSessionOnPod(pod.socket, sessionId, { ...(signal ? { signal } : {}) });
+  }
+
   /** The pod stops (runner shutdown). */
   async close(): Promise<void> {
     this.#closed = true;
     this.#changed();
     if (this.#pod) await this.#stop(this.#pod);
+    activePodManagers.delete(this);
   }
 
-  #start(shape: PodShape): Pod {
+  #start(shape: PodShape, options: { lazyHermes?: boolean } = {}): Pod {
     const pod = new Pod(shape);
     this.#pod = pod;
-    pod.ready = this.#boot(pod).then(
+    activePodManagers.add(this);
+    pod.ready = this.#boot(pod, options).then(
       () => {
         if (pod.state !== 'starting') return;
         pod.state = 'running';
@@ -624,7 +768,7 @@ export class PodManager {
     return pod;
   }
 
-  async #boot(pod: Pod): Promise<void> {
+  async #boot(pod: Pod, options: { lazyHermes?: boolean } = {}): Promise<void> {
     const deps = this.#deps;
     const { shape } = pod;
     const started = this.#now();
@@ -651,9 +795,9 @@ export class PodManager {
     const node = deps.sandboxes.node;
     // The agent's commands and the person's browser (one-person.md OP-07, OP-S113).
     const commands = await this.#commands(pod, base, ctl);
-    // The routers (HN-W04…HN-W08).
+    // The routers: Hermes sessions and Digger per-attempt references both route through here.
     const logins = await PodLogins.open(join(ctl, 'logins.sock'), deps.log, (session) => {
-      const turn = pod.sessions.get(session);
+      const turn = pod.turnForRoute(session);
       if (!turn) return null;
       const { logins, keptSites } = turn.routes;
       // Kept sites need the pod's browser and the turn's say (a person's turn); logins aren't needed for them.
@@ -673,23 +817,27 @@ export class PodManager {
         serverUrl: deps.serverUrl,
         tmpRoot: base,
         log: deps.log,
-        authToken: () => pod.gatewayToken(this.#now()),
+        authToken: (presented) => pod.gatewayToken(this.#now(), presented),
       },
       pod.name,
     );
     pod.closers.push(() => forwarder.close());
     const place = commands.place;
+    const digger = deps.digger?.() ?? null;
     const task: SandboxTask = {
       id: pod.name,
       cwd: run,
       writeCwd: true,
       stateDirs: [shape.profile, ...(place?.stateDirs ?? [])],
-      installs: [...shape.installs],
+      installs: [...new Set([...shape.installs, ...(digger?.installs ?? [])])],
       readable: [
-        ...shape.readable,
-        ...(shape.credential?.files ?? []),
-        dirname(POD_INIT_PATH),
-        ...(place?.readable ?? []),
+        ...new Set([
+          ...shape.readable,
+          ...(shape.credential?.files ?? []),
+          dirname(POD_INIT_PATH),
+          ...(place?.readable ?? []),
+          ...(digger?.readable ?? []),
+        ]),
       ],
       denied: [...shape.denied],
       ...(shape.credential?.home ? { credentialHome: shape.credential.home } : {}),
@@ -717,7 +865,17 @@ export class PodManager {
       acp: hermes.acp,
       spares: 1,
       cwd: run,
-      // The commands' holder and wrapper (OP-07), once the sandbox made the commands' cgroup (a stand-in sandbox of
+      ...(options.lazyHermes ? { lazyHermes: true } : {}),
+      ...(digger
+        ? {
+            digger: {
+              node,
+              args: digger.args,
+              socket: join(run, 'dg.sock'),
+            },
+          }
+        : {}),
+      // The commands' holder and wrapper, once the sandbox made the commands' cgroup (a stand-in sandbox of
       // tests makes none: no holder there).
       ...(place && session.commandsCgroup() !== null
         ? {
@@ -840,6 +998,11 @@ export class PodManager {
     if (pod.idleTimer) clearTimeout(pod.idleTimer);
     pod.idleTimer = null;
     pod.sessions.clear();
+    for (const binding of pod.attemptBindings.values()) {
+      binding.revoked = true;
+      if (binding.turn.routes.commands) pod.commands?.unbind(binding.ref, binding.turn.routes.commands);
+    }
+    pod.attemptBindings.clear();
     this.#changed();
     pod.stopped = (async () => {
       // A review of an ended turn runs on in the gateway (HN-W13): it gets its time before the pod goes.
@@ -867,7 +1030,10 @@ export class PodManager {
       // What the pod's sessions had of their turns (policies, logins) goes with the pod.
       await rm(join(pod.shape.profile, 'whombat-turns'), { recursive: true, force: true }).catch(() => {});
       pod.state = 'stopped';
-      if (this.#pod === pod) this.#pod = null;
+      if (this.#pod === pod) {
+        this.#pod = null;
+        activePodManagers.delete(this);
+      }
       this.#deps.log('info', `pod ${pod.name}: stopped`);
       this.#changed();
     })();

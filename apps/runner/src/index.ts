@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { controlSocketOf } from '@whombat/agent-net';
-import { clearLentLogin, hermesBin } from '@whombat/agent-runtime';
+import { clearLentLogin, hermesBin, resolveDiggerPodConfig } from '@whombat/agent-runtime';
 import { privateDir, runnerTmpRoot, sdNotifier } from '@whombat/agent-runtime/host';
 import { checkProviderDrift, clientCommandSync } from '@whombat/agent-runtime/providers';
 import { createRunnerApi } from './api';
@@ -160,6 +160,8 @@ const registry = await createRegistry({
     ...(managed.policy.sandbox ? { node: managed.policy.sandbox.node } : {}),
     log: (m) => log('info', m),
   },
+  // Digger runs inside the person's pod; disable claiming Digger turns when no sandbox is available.
+  ...(managed.policy.sandbox ? {} : { digger: false }),
   log: (m) => log('info', `provider ${m}`),
   // The models each CLI offers (ME-04), listed with the executable a turn would run: the installed client.
   modelsExecutable: (kind) => clientCommandSync(kind, clientOptions),
@@ -167,16 +169,17 @@ const registry = await createRegistry({
   ...clients.registryOptions(),
 });
 log('info', `hermes · ${hermesBin(process.env)} · profiles in ${hermesRootDir}`);
-// One Hermes per person (hermes-native.md HN-09, HN-W01…HN-W16): a pod per Hermes profile, started by the person's
-// first turn, with the task sandbox's walls. Turns of a provider that has pods run there.
+// One pod per person, shared by Hermes and Digger with one pod shape; started by the person's
+// first turn, with the task sandbox's walls.
 const pods = managed.policy.sandbox
   ? new PodManager({
       sandboxes: managed.policy.sandbox,
-      // The scripted Hermes (HE-46) has no gateway: its viewer is all there is.
+      // The scripted Hermes has no gateway: its viewer is all there is.
       hermes: () => ({
         gateway: registry.hermesScripted?.() ? null : ['gateway', 'run', '--quiet'],
         acp: ['acp'],
       }),
+      digger: () => resolveDiggerPodConfig(process.env),
       stateDir: join(runnerTmpRoot(), 'pods'),
       hermesRoot: hermesRootDir,
       // Where turn folders live: at their own paths in the pod and the commands' holder (OP-07).

@@ -23,6 +23,7 @@ import {
 import { runnerTmpRoot } from '@whombat/agent-runtime/host';
 import { CLAUDE_KEY_FILE } from '@whombat/agent-runtime/providers';
 import { COMMANDS_INIT_PATH } from '@whombat/commands';
+import { DEFAULT_AGENT_ENGINE } from '@whombat/core';
 import { Browser, turnBrowserPlan } from '../browser';
 import { type CommandsContext, commandsContextOf, type TurnKeys } from '../commands/api';
 import { turnBinds } from '../commands/binds';
@@ -434,7 +435,7 @@ export function podThreads(ctx: TurnScope['ctx']): string[] {
  * Hermes's viewer from the pod (`TurnPod.spawnAcp`). The pod holds nothing of the turn (HN-W03).
  */
 async function admitToPod(
-  turn: Pick<TurnScope, 'ctx' | 'deps' | 'id' | 'resources' | 'stop' | 'timing'>,
+  turn: Pick<TurnScope, 'ctx' | 'deps' | 'id' | 'lease' | 'resources' | 'stop' | 'timing'>,
   plan: SandboxPlan,
   task: SandboxTask,
   needs: PodNeeds,
@@ -443,7 +444,7 @@ async function admitToPod(
     keptSites: TurnKeptSites | null;
   },
 ): Promise<void> {
-  const { ctx, deps, id, resources, stop } = turn;
+  const { ctx, deps, id, lease, resources, stop } = turn;
   const { managed, input, step } = plan;
   const pods = deps.pods;
   if (!pods) throw new Error('no pods here');
@@ -462,20 +463,22 @@ async function admitToPod(
       ...(managed.grants?.length ? { grants: managed.grants } : {}),
     },
   };
+  const engine = ctx.dispatch.engine ?? DEFAULT_AGENT_ENGINE;
   const waited = Date.now();
   const podTurn = await pods.admit(
     shape,
     {
       dispatchId: id,
+      attempt: lease.attempt ?? Math.max(1, ctx.dispatch.attempts ?? 1),
       commands: resources.commands,
       logins: extra.logins,
       keptSites: extra.keptSites,
-      // The agent token for the pod's AI-gateway forwarder (HN-W08); Hermes holds a placeholder.
+      // The agent token for the pod's AI-gateway forwarder; Hermes holds a placeholder and Digger presents its attempt reference.
       gatewayToken: plan.gateway ? input.mcp.token : null,
       egress: podTurnEgress(task),
     },
     stop.signal,
-    { threads: podThreads(ctx) },
+    { threads: podThreads(ctx), engine },
   );
   resources.pod = podTurn;
   turn.timing.attachPod(podTurn);
@@ -485,6 +488,7 @@ async function admitToPod(
   input.pod = {
     mcpUrl: podTurn.mcpUrl,
     spawnAcp: (cwd) => podTurn.spawnAcp(cwd),
+    connect: (cwd, sig) => podTurn.connect(cwd, sig),
     bind: (session) => podTurn.bind(session),
   };
   input.host = { ...input.host, spawn: (_c, _a, o) => podTurn.spawnAcp(o.cwd ?? input.cwd) };

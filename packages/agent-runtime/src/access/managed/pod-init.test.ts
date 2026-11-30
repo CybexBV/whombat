@@ -4,12 +4,12 @@
  * whose folder isn't there, starts a crashed gateway again and ends everything on stop.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { podAcpProcess, podRequest } from './pod';
+import { PodDiggerNotRunningError, podAcpProcess, podDiggerConnect, podRequest } from './pod';
 import { POD_INIT_PATH } from './sandbox';
 
 const FAKE = fileURLToPath(new URL('./testing/fake-pod-hermes.mjs', import.meta.url));
@@ -162,5 +162,142 @@ describe('pod-init', () => {
     expect(await exited).toBe(0);
     expect(alive(pid)).toBe(false);
     expect(existsSync(pod.socket)).toBe(false);
+  });
+
+  function writeFakeDigger(dir: string): string {
+    const script = join(dir, 'fake-digger.mjs');
+    writeFileSync(
+      script,
+      `
+import { appendFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+const idx = process.argv.indexOf('--socket');
+const sock = process.argv[idx + 1];
+const pidFile = join(process.env.FAKE_POD_DIR, 'digger.pids');
+appendFileSync(pidFile, process.pid + '\\n');
+try { rmSync(sock, { force: true }); } catch {}
+const srv = createServer((conn) => {
+  let buf = '';
+  conn.on('data', (d) => {
+    buf += d.toString();
+    let nl = buf.indexOf('\\n');
+    while (nl >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      conn.write(JSON.stringify({ echo: line, pid: process.pid }) + '\\n');
+      nl = buf.indexOf('\\n');
+    }
+  });
+});
+srv.listen(sock, () => {
+  process.stdout.write(JSON.stringify({ ready: true, pid: process.pid }) + '\\n');
+});
+process.on('SIGTERM', () => srv.close(() => process.exit(0)));
+`,
+    );
+    return script;
+  }
+
+  const diggerPids = (dir: string) =>
+    existsSync(join(dir, 'digger.pids'))
+      ? readFileSync(join(dir, 'digger.pids'), 'utf8').trim().split('\n').filter(Boolean).map(Number)
+      : [];
+
+  it('starts Hermes lazily when lazyHermes is set and starts Digger on demand with crash restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-pod-digger-'));
+    const roots = join(dir, 'workspaces');
+    mkdirSync(roots);
+    const diggerScript = writeFakeDigger(dir);
+    const diggerSock = join(dir, 'digger.sock');
+    const socket = join(dir, 'pod.sock');
+    const child = spawn(
+      process.execPath,
+      [
+        POD_INIT_PATH,
+        JSON.stringify({
+          socket,
+          hermes: FAKE,
+          gateway: ['gateway', 'run', '--quiet'],
+          acp: ['acp'],
+          spares: 1,
+          lazyHermes: true,
+          digger: { node: process.execPath, args: [diggerScript], socket: diggerSock },
+          cwd: dir,
+          backoffMs: [10, 20],
+          killGraceMs: 500,
+        }),
+      ],
+      {
+        env: { PATH: process.env.PATH ?? '', FAKE_POD_DIR: dir, FAKE_POD_MARK: 'pod-env' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let log = '';
+    child.stderr?.on('data', (d: Buffer) => {
+      log += d.toString();
+    });
+    started.push({ child, dir, socket, roots, log: () => log });
+    expect(JSON.parse(await nextLine(child.stdout as NodeJS.ReadableStream))).toEqual({ ready: true });
+
+    // Neither Hermes nor Digger started at boot.
+    expect(await podRequest(socket, 'status')).toMatchObject({
+      ok: true,
+      gateway: { up: false, starts: 0 },
+      spares: 0,
+      digger: { up: false, ready: false, starts: 0 },
+    });
+    expect(gatewayPids(dir)).toEqual([]);
+    expect(diggerPids(dir)).toEqual([]);
+
+    // ifRunning does not spawn Digger when cold.
+    await expect(podDiggerConnect(socket, { ifRunning: true })).rejects.toBeInstanceOf(
+      PodDiggerNotRunningError,
+    );
+    expect(diggerPids(dir)).toEqual([]);
+
+    // First Digger connection starts Digger, keeps Hermes unstarted.
+    const { socket: conn, pid } = await podDiggerConnect(socket, { cwd: roots });
+    expect(pid).toBeTypeOf('number');
+    conn.write('{"type":"hello","v":1}\n');
+    const echoed = JSON.parse(await nextLine(conn));
+    expect(echoed).toEqual({ echo: '{"type":"hello","v":1}', pid });
+    conn.destroy();
+    expect(gatewayPids(dir)).toEqual([]);
+    expect(await podRequest(socket, 'status')).toMatchObject({
+      gateway: { up: false, starts: 0 },
+      spares: 0,
+      digger: { up: true, ready: true, starts: 1 },
+    });
+
+    // Crash Digger: supervisor restarts it with backoff.
+    process.kill(pid as number, 'SIGKILL');
+    await vi.waitFor(() => expect(diggerPids(dir)).toHaveLength(2));
+    await vi.waitFor(async () =>
+      expect(await podRequest(socket, 'status')).toMatchObject({
+        digger: { up: true, ready: true, starts: 2 },
+      }),
+    );
+
+    // Now a Hermes turn arrives: gateway and spare start on demand.
+    const viewer = podAcpProcess(socket, roots);
+    viewer.stdin.write('hi\n');
+    expect(JSON.parse(await nextLine(viewer.stdout))).toMatchObject({ echo: 'hi' });
+    await vi.waitFor(async () =>
+      expect(await podRequest(socket, 'status')).toMatchObject({
+        gateway: { up: true, starts: 1 },
+        spares: 1,
+        viewers: 1,
+      }),
+    );
+    viewer.stdin.destroy();
+
+    // Stop shuts down Digger as well.
+    const restartedPid = diggerPids(dir)[1] as number;
+    const exited = new Promise((r) => child.once('exit', (code) => r(code)));
+    expect(await podRequest(socket, 'stop')).toMatchObject({ ok: true });
+    expect(await exited).toBe(0);
+    expect(alive(restartedPid)).toBe(false);
+    expect(existsSync(diggerSock)).toBe(false);
   });
 });

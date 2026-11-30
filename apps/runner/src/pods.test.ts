@@ -10,15 +10,35 @@ import { createServer as createHttpServer, type IncomingHttpHeaders, request } f
 import { connect, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { EgressPolicy, SandboxSession, SandboxTask } from '@whombat/agent-runtime';
+import {
+  attachDiggerLineReader,
+  type EgressPolicy,
+  podRequest,
+  resolveDiggerPodConfig,
+  type SandboxSession,
+  type SandboxTask,
+  sendDiggerClientMessage,
+} from '@whombat/agent-runtime';
 import { FAKE_POD_HERMES } from '@whombat/agent-runtime/testing/hermes';
+import {
+  DIGGER_PROTOCOL_VERSION,
+  type DiggerServerMessage,
+  isDiggerSessionId,
+  parseDiggerServerLine,
+} from '@whombat/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandGuard } from './commands/api';
 import { FakeServer } from './commands/fakes';
 import { AgentNet } from './commands/net';
 import type { CommandsBox } from './commands/place';
 import { TurnCommands } from './commands/turn';
-import { PodManager, type PodShape, type PodTurnRoutes } from './pods';
+import {
+  DIGGER_ATTEMPT_REF_PREFIX,
+  forgetDiggerSession,
+  PodManager,
+  type PodShape,
+  type PodTurnRoutes,
+} from './pods';
 import { StandInChromium, StandInChromiumHost, StandInKeptServer } from './test-devtools';
 import { unwalledSandbox } from './test-sandbox';
 
@@ -614,5 +634,305 @@ describe('PodManager', () => {
     expect(third.opened).toBe(false);
     expect(third.waited).toBe(false);
     await third.release();
+  });
+
+  /** Runs a Digger protocol handshake over an open pod connection and returns the `ready` message. */
+  function diggerHandshake(socket: NodeJS.ReadWriteStream): Promise<DiggerServerMessage> {
+    return new Promise((resolve, reject) => {
+      const detach = attachDiggerLineReader(socket as import('node:stream').Duplex, {
+        onLine: (line) => {
+          detach();
+          const parsed = parseDiggerServerLine(line);
+          if (!parsed.ok) return reject(new Error(parsed.error));
+          resolve(parsed.message);
+        },
+        onOversized: (limit) => {
+          detach();
+          reject(new Error(`oversized: ${limit}`));
+        },
+        onClose: () => {
+          detach();
+          reject(new Error('closed before ready'));
+        },
+      });
+      sendDiggerClientMessage(socket as import('node:stream').Duplex, {
+        type: 'hello',
+        v: DIGGER_PROTOCOL_VERSION,
+      });
+    });
+  }
+
+  it('shares one pod shape across Digger and Hermes, starting Hermes lazily only when a Hermes turn arrives', async () => {
+    const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
+    const diggerTurn = await pods.admit(shape(root), routes('d-dig'), undefined, { engine: 'digger' });
+    expect(tasks).toHaveLength(1);
+    const podSocket = join(tasks[0]?.cwd as string, 'pod.sock');
+    // Pod opened for Digger starts neither Hermes nor Digger until first use.
+    expect(await podRequest(podSocket, 'status')).toMatchObject({
+      ok: true,
+      gateway: { up: false, starts: 0 },
+      spares: 0,
+      digger: { up: false, ready: false, starts: 0 },
+    });
+
+    mkdirSync(join(root, 'workspaces', 'repo'), { recursive: true });
+    const conn = await diggerTurn.connect(join(root, 'workspaces', 'repo'));
+    expect(await diggerHandshake(conn.socket)).toMatchObject({
+      type: 'ready',
+      v: DIGGER_PROTOCOL_VERSION,
+    });
+    expect(await podRequest(podSocket, 'status')).toMatchObject({
+      ok: true,
+      gateway: { up: false, starts: 0 },
+      spares: 0,
+      digger: { up: true, ready: true, starts: 1 },
+    });
+    conn.close();
+    await diggerTurn.release();
+
+    // Switching to a Hermes turn reuses the same pod (same shape) and starts Hermes lazily now.
+    const hermesTurn = await pods.admit(shape(root), routes('d-her'), undefined, { engine: 'hermes' });
+    expect(tasks).toHaveLength(1);
+    const viewer = hermesTurn.spawnAcp(join(root, 'workspaces', 'repo'));
+    viewer.stdin.write('hello-hermes\n');
+    expect(JSON.parse(await nextLine(viewer.stdout))).toMatchObject({ echo: 'hello-hermes' });
+    expect(await podRequest(podSocket, 'status')).toMatchObject({
+      ok: true,
+      gateway: { up: true, starts: 1 },
+      digger: { up: true, ready: true, starts: 1 },
+    });
+    viewer.stdin.destroy();
+    await hermesTurn.release();
+  });
+
+  it('caps live Digger turns at 1 per pod while still letting a Hermes turn share the pod', async () => {
+    const pods = manager({ cap: 4, digger: () => resolveDiggerPodConfig(process.env) });
+    const first = await pods.admit(shape(root), routes('d1'), undefined, {
+      threads: ['c/t1'],
+      engine: 'digger',
+    });
+    let secondAdmitted = false;
+    const waiting = pods
+      .admit(shape(root), routes('d2'), undefined, { threads: ['c/t2'], engine: 'digger' })
+      .then((t) => {
+        secondAdmitted = true;
+        return t;
+      });
+    // A Hermes turn on another thread does not wait behind the Digger cap.
+    const hermes = await pods.admit(shape(root), routes('h1'), undefined, {
+      threads: ['c/t3'],
+      engine: 'hermes',
+    });
+    expect(secondAdmitted).toBe(false);
+    await first.release();
+    const second = await waiting;
+    expect(secondAdmitted).toBe(true);
+    await second.release();
+    await hermes.release();
+  });
+
+  it('binds commands, logins and gateway tokens per Digger attempt and revokes them immediately on close', async () => {
+    const seenGateway: IncomingHttpHeaders[] = [];
+    const upstream = createHttpServer((req, res) => {
+      seenGateway.push(req.headers);
+      res.end('{}');
+    });
+    servers.push(upstream);
+    await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+    const port = (upstream.address() as { port: number }).port;
+
+    const commandsBox: CommandsBox = {
+      guard: commandGuard,
+      notify: async () => {},
+      net: new AgentNet({ control: join(root, 'net.ctl'), log: () => {} }),
+      proxySocket: join(root, 'net.sock'),
+      log: () => {},
+      agentHome: join(root, 'agent-home'),
+      tools: null,
+      nixLd: { ld: null, libraryPath: null },
+      hostPath: '/usr/bin:/bin',
+      containers: null,
+    };
+    const pods = manager({
+      cap: 4,
+      serverUrl: `http://127.0.0.1:${port}`,
+      lingerMs: 60_000,
+      commands: commandsBox,
+      chromium: false,
+      digger: () => resolveDiggerPodConfig(process.env),
+    });
+
+    const cmdHermes = await TurnCommands.open(
+      { api: new FakeServer(), guard: commandGuard, net: null, log: () => {} },
+      {
+        dispatchId: 'dh',
+        lease: { runnerId: 'rnr_test', attempt: 1 },
+        context: null,
+        binds: [],
+        cwd: '/',
+        env: { TURN_TAG: 'hermes-turn' },
+        readOnlyInside: [],
+        wantsKeys: false,
+      },
+    );
+    const cmdDigger = await TurnCommands.open(
+      { api: new FakeServer(), guard: commandGuard, net: null, log: () => {} },
+      {
+        dispatchId: 'dd',
+        lease: { runnerId: 'rnr_test', attempt: 1 },
+        context: null,
+        binds: [],
+        cwd: '/',
+        env: { TURN_TAG: 'digger-turn' },
+        readOnlyInside: [],
+        wantsKeys: false,
+      },
+    );
+    const logins = (entry: string) => ({
+      entries: new Set([entry]),
+      fetchSecret: async (id: string) => ({ password: `pw-${id}`, otp: null }),
+    });
+
+    const hermesTurn = await pods.admit(
+      shape(root),
+      routes('dh', { commands: cmdHermes, logins: logins('vlt_h'), gatewayToken: 'tok-hermes' }),
+      undefined,
+      { threads: ['c/h'], engine: 'hermes' },
+    );
+    hermesTurn.bind('hermes:h1');
+
+    const diggerTurn = await pods.admit(
+      shape(root),
+      routes('dd', { attempt: 1, commands: cmdDigger, logins: logins('vlt_d'), gatewayToken: 'tok-digger' }),
+      undefined,
+      { threads: ['c/d'], engine: 'digger' },
+    );
+    mkdirSync(join(root, 'workspaces', 'repo'), { recursive: true });
+    const conn = await diggerTurn.connect(join(root, 'workspaces', 'repo'));
+    expect(conn.attemptRef.startsWith(DIGGER_ATTEMPT_REF_PREFIX)).toBe(true);
+
+    const gatewaySock = tasks[0]?.gateway?.socket as string;
+    const loginsSock = tasks[0]?.logins?.socket as string;
+    const commandsSock = tasks[0]?.commands?.socket as string;
+    const postGateway = (headers: Record<string, string>) =>
+      new Promise<number>((r) => {
+        const req = request(
+          { socketPath: gatewaySock, path: '/ai-gateway/claude/v1/messages', method: 'POST', headers },
+          (res) => {
+            res.resume();
+            r(res.statusCode ?? 0);
+          },
+        );
+        req.end('{}');
+      });
+
+    // While the connection is open: Digger's attemptRef routes to Digger's own gateway token, logins and commands.
+    expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(200);
+    expect(seenGateway.at(-1)?.['x-api-key']).toBe('tok-digger');
+    // Hermes placeholder resolves to Hermes's token, never Digger's.
+    expect(await postGateway({ 'x-api-key': 'hermes-placeholder' })).toBe(200);
+    expect(seenGateway.at(-1)?.['x-api-key']).toBe('tok-hermes');
+    expect(await askLogin(loginsSock, { entry: 'vlt_d', session: conn.attemptRef })).toEqual({
+      password: 'pw-vlt_d',
+      otp: null,
+    });
+    expect((await askLogin(loginsSock, { entry: 'vlt_h', session: conn.attemptRef })).error).toBeTruthy();
+    expect(
+      ((await command(commandsSock, conn.attemptRef)).run as { env: Record<string, string> }).env.TURN_TAG,
+    ).toBe('digger-turn');
+
+    // Closing the connection revokes all three immediately even before `diggerTurn.release()` and while Hermes is live.
+    conn.close();
+    expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(503);
+    expect((await askLogin(loginsSock, { entry: 'vlt_d', session: conn.attemptRef })).error).toBeTruthy();
+    expect(
+      ((await command(commandsSock, conn.attemptRef)).run as { env: Record<string, string> }).env.TURN_TAG,
+    ).toBeUndefined();
+
+    // Releasing Hermes leaves Digger live, yet Hermes's placeholder still cannot steal Digger's gateway token.
+    await hermesTurn.release();
+    // Releasing Digger leaves no lingering Digger gateway token even with lingerMs > 0.
+    await diggerTurn.release();
+    expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(503);
+  });
+
+  it('quiesce stops Digger and restarts it afterwards; forgetDiggerSession evicts warm copies without waking cold Digger', async () => {
+    const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
+    const profile = shape(root).profile;
+    const turn1 = await pods.admit(shape(root), routes('d1'), undefined, { engine: 'digger' });
+    const podSocket1 = join(tasks[0]?.cwd as string, 'pod.sock');
+    // Before Digger starts, forgetDiggerSession returns false without booting Digger.
+    expect(await forgetDiggerSession(profile, 'digger:11111111-1111-4111-8111-111111111111')).toBe(false);
+    expect(await podRequest(podSocket1, 'status')).toMatchObject({
+      ok: true,
+      digger: { up: false, starts: 0 },
+    });
+
+    // Run a turn over the connection so Digger warms a session id.
+    mkdirSync(join(root, 'workspaces', 'repo'), { recursive: true });
+    const conn1 = await turn1.connect(join(root, 'workspaces', 'repo'));
+    expect(await diggerHandshake(conn1.socket)).toMatchObject({ type: 'ready' });
+    const sessionId = await new Promise<string>((resolve, reject) => {
+      let sid = '';
+      const detach = attachDiggerLineReader(conn1.socket, {
+        onLine: (line) => {
+          const parsed = parseDiggerServerLine(line);
+          if (!parsed.ok) return reject(new Error(parsed.error));
+          if (parsed.message.type === 'turn.event' && parsed.message.event.type === 'session') {
+            sid = parsed.message.event.sessionId;
+          }
+          if (parsed.message.type === 'turn.done') {
+            detach();
+            resolve(sid);
+          }
+        },
+        onOversized: (limit) => reject(new Error(`oversized ${limit}`)),
+        onClose: () => reject(new Error('closed before turn.done')),
+      });
+      sendDiggerClientMessage(conn1.socket, {
+        type: 'turn.start',
+        dispatchId: 'd1',
+        attempt: 1,
+        resumeSessionId: null,
+        prompt: 'hello',
+        attachments: [],
+        model: null,
+        effort: null,
+        fast: null,
+        cwd: join(root, 'workspaces', 'repo'),
+        sandbox: 'workspace-write',
+        network: false,
+        mcp: { url: 'http://127.0.0.1:9/mcp', token: 'tok' },
+        policy: { rules: [], default: 'allow' },
+        persona: { soul: 'soul', whombat: 'whombat' },
+        replyLanguage: 'English',
+        braveApiKey: null,
+        disabledSkills: [],
+        route: { kind: 'none' },
+        attemptRef: conn1.attemptRef,
+      });
+    });
+    expect(isDiggerSessionId(sessionId)).toBe(true);
+    conn1.close();
+
+    // Standalone forgetDiggerSession drops the warm copy on the first call and returns false on the second.
+    expect(await forgetDiggerSession(profile, sessionId)).toBe(true);
+    expect(await forgetDiggerSession(profile, sessionId)).toBe(false);
+    await turn1.release();
+
+    // Quiesce stops the pod (and Digger with it); forgetDiggerSession returns false without starting a pod.
+    const lift = await pods.quiesce();
+    expect(pods.pods()).toEqual([]);
+    expect(await forgetDiggerSession(profile, sessionId)).toBe(false);
+    expect(tasks).toHaveLength(1);
+    lift();
+
+    // A subsequent Digger turn starts a fresh pod and starts Digger again on connect.
+    const turn2 = await pods.admit(shape(root), routes('d2'), undefined, { engine: 'digger' });
+    expect(tasks).toHaveLength(2);
+    const conn2 = await turn2.connect(join(root, 'workspaces', 'repo'));
+    expect(await diggerHandshake(conn2.socket)).toMatchObject({ type: 'ready' });
+    conn2.close();
+    await turn2.release();
   });
 });

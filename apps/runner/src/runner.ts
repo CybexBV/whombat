@@ -67,8 +67,9 @@ interface Claiming {
   restarted: boolean;
 }
 
-/** What a claim asks for: its providers, in a comparable form. */
-const claimKey = (providers: readonly string[]): string => JSON.stringify([...providers].sort());
+/** What a claim asks for: its providers and engines, in a comparable form. */
+const claimKey = (providers: readonly string[], engines: readonly string[] | undefined): string =>
+  JSON.stringify([[...providers].sort(), ...(engines?.length ? [[...engines].sort()] : [])]);
 
 const quiet: TurnDeps['log'] = () => {};
 
@@ -171,9 +172,10 @@ export class Runner {
         // The server learns what this runner can run from its claims only, and a claim waits up to `waitMs`:
         // a re-check that changes the list ends this one (`reclaimIfChanged`), so a provider that just became
         // ready (a client the manager installed) is claimable at once, not after the wait (SUB-53).
+        const engines = this.options.registry.engines?.();
         if (beatFirst) beatFirst = !(await this.beat());
         claim = {
-          key: claimKey(providers),
+          key: claimKey(providers, engines),
           controller: new AbortController(),
           restarted: false,
         };
@@ -182,6 +184,7 @@ export class Runner {
           {
             runnerId: this.runnerId,
             providers,
+            ...(engines?.length ? { engines } : {}),
             waitMs: this.options.waitMs ?? 25_000,
             ...(this.options.name ? { name: this.options.name } : {}),
           },
@@ -309,7 +312,7 @@ export class Runner {
     const claim = this.claiming;
     if (!claim || claim.restarted) return;
     const registry = this.options.registry;
-    if (claimKey(registry.claims()) === claim.key) return;
+    if (claimKey(registry.claims(), registry.engines?.()) === claim.key) return;
     claim.restarted = true;
     claim.controller.abort('claims changed');
   }

@@ -137,10 +137,25 @@ export interface GatewayForwarderDeps {
   /** A connection with no traffic for this long is closed (default `GATEWAY_IDLE_MS`). */
   idleMs?: number;
   /**
-   * A person's pod (hermes-native.md HN-W08): Hermes holds a placeholder key, and the forwarder puts in the agent token
-   * of the pod's newest live turn through the gateway, in the header the client used (none live: refused).
+   * A person's pod: Hermes holds a placeholder key and the forwarder puts in the agent token of the newest live Hermes
+   * turn through the gateway; Digger sends its per-attempt reference and the forwarder resolves only that attempt's
+   * live token (none live or revoked: refused).
    */
-  authToken?: () => string | null;
+  authToken?: (presented: string | null) => string | null;
+}
+
+/** Reads the credential a client presented to the forwarder (`x-api-key` or `Authorization: Bearer …`). */
+export function presentedGatewayToken(headers: IncomingHttpHeaders): string | null {
+  const apiKey = headers['x-api-key'];
+  const rawKey = Array.isArray(apiKey) ? apiKey[0] : apiKey;
+  if (typeof rawKey === 'string' && rawKey.trim()) return rawKey.trim();
+  const auth = headers.authorization;
+  const rawAuth = Array.isArray(auth) ? auth[0] : auth;
+  if (typeof rawAuth === 'string') {
+    const match = /^\s*Bearer\s+(\S+)\s*$/i.exec(rawAuth);
+    if (match?.[1]) return match[1];
+  }
+  return null;
 }
 
 /** The headers to send on for a pod's request: the client's key header(s) carrying `token` instead (HN-W08). */
@@ -246,7 +261,7 @@ export class GatewayForwarder {
     // newest live turn's token in their place (HN-W08).
     let headers = endToEndHeaders(req.headers, origin.host);
     if (this.#deps.authToken) {
-      const token = this.#deps.authToken();
+      const token = this.#deps.authToken(presentedGatewayToken(req.headers));
       if (!token) {
         req.resume();
         res
