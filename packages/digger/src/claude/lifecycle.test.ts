@@ -162,13 +162,17 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
         command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
         env: { PATH: process.env.PATH, HOME: dir },
       });
-      const done = await collectCompletion(
-        client.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'hi' }] }),
-      );
-      expect(done.text).toBe('REFRESHED');
-      expect(done.usage.admission?.upstreamRequests).toBe(1);
-      expect(done.usage.admission?.blockedRequests).toBe(0);
-      expect(peer1.hits()).toBe(2);
+      try {
+        const done = await collectCompletion(
+          client.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'hi' }] }),
+        );
+        expect(done.text).toBe('REFRESHED');
+        expect(done.usage.admission?.upstreamRequests).toBe(1);
+        expect(done.usage.admission?.blockedRequests).toBe(0);
+        expect(peer1.hits()).toBe(2);
+      } finally {
+        await client.close();
+      }
     } finally {
       await peer1.close();
     }
@@ -240,11 +244,18 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
       usageProbe: async () => ({ limits: { extra_usage: { is_enabled: false }, limits: [] }, reason: null }),
     });
 
-    // close() is a non-destructive no-op; subsequent requests still succeed.
-    client.close();
+    // close() is a non-destructive no-op before a call; subsequent requests still succeed.
+    await client.close();
     const events: ModelEvent[] = [];
-    for await (const ev of client.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'go' }] })) {
-      events.push(ev);
+    try {
+      for await (const ev of client.stream({
+        model: 'sonnet',
+        messages: [{ role: 'user', content: 'go' }],
+      })) {
+        events.push(ev);
+      }
+    } finally {
+      await client.close();
     }
     const done = events.find(
       (e): e is Extract<ModelEvent, { type: 'message_complete' }> => e.type === 'message_complete',
@@ -273,10 +284,18 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
       extraUsageStore: new ExtraUsageStore(),
       usageProbe: async () => ({ limits: { extra_usage: { is_enabled: false }, limits: [] }, reason: null }),
     });
-    const done = await collectCompletion(
-      liveClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'stream' }], timeoutMs: 180 }),
-    );
-    expect(done.text).toBe('abcde');
+    try {
+      const done = await collectCompletion(
+        liveClient.stream({
+          model: 'sonnet',
+          messages: [{ role: 'user', content: 'stream' }],
+          timeoutMs: 180,
+        }),
+      );
+      expect(done.text).toBe('abcde');
+    } finally {
+      await liveClient.close();
+    }
 
     // Hanging child exceeds short timeout -> cleanly times out and kills child.
     const stallCfg = writeFakeConfig(dir, 'stall.json', { hangAfterQuery: true });

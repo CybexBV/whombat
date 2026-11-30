@@ -18,10 +18,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FAKE_CLAUDE = join(here, 'testing', 'fake-claude.mjs');
 
 const temps: string[] = [];
+const clients: ClaudeModelTransport[] = [];
 function makeTemp(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   temps.push(dir);
   return dir;
+}
+
+function trackClient(client: ClaudeModelTransport): ClaudeModelTransport {
+  clients.push(client);
+  return client;
 }
 
 function writeFakeConfig(dir: string, name: string, cfg: Record<string, unknown>): string {
@@ -116,8 +122,9 @@ async function startUpstream(
   };
 }
 
-afterEach(() => {
+afterEach(async () => {
   resetBufferedToolInputSessions();
+  await Promise.allSettled(clients.splice(0).map((c) => c.close()));
   while (temps.length > 0) {
     rmSync(temps.pop() as string, { recursive: true, force: true });
   }
@@ -140,18 +147,23 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
       },
     });
     const store = new ExtraUsageStore();
-    const client1 = new ClaudeModelTransport({
-      mode: 'subscription',
-      command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg1],
-      env: {
-        PATH: process.env.PATH,
-        HOME: dir,
-        CLAUDE_CONFIG_DIR: join(dir, 'login'),
-        WHOMBAT_MCP_TOKEN: 'secret',
-      },
-      extraUsageStore: store,
-      usageProbe: async () => ({ limits: { extra_usage: { is_enabled: false }, limits: [] }, reason: null }),
-    });
+    const client1 = trackClient(
+      new ClaudeModelTransport({
+        mode: 'subscription',
+        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg1],
+        env: {
+          PATH: process.env.PATH,
+          HOME: dir,
+          CLAUDE_CONFIG_DIR: join(dir, 'login'),
+          WHOMBAT_MCP_TOKEN: 'secret',
+        },
+        extraUsageStore: store,
+        usageProbe: async () => ({
+          limits: { extra_usage: { is_enabled: false }, limits: [] },
+          reason: null,
+        }),
+      }),
+    );
 
     const tools = [
       {
@@ -193,15 +205,17 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     // Turn 2 replays turn 1's user frame (with shouldQuery: false), signed assistant carrier, and tool result!
     const record2 = join(dir, 'rec2.json');
     const cfg2 = writeFakeConfig(dir, 'cfg2.json', { recordPath: record2, text: 'The file says hello.' });
-    const client2 = new ClaudeModelTransport({
-      mode: 'subscription',
-      command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg2],
-      env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: join(dir, 'login') },
-      extraUsageStore: store,
-      usageProbe: async () => {
-        throw new Error('should have hit 15-minute cache');
-      },
-    });
+    const client2 = trackClient(
+      new ClaudeModelTransport({
+        mode: 'subscription',
+        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg2],
+        env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: join(dir, 'login') },
+        extraUsageStore: store,
+        usageProbe: async () => {
+          throw new Error('should have hit 15-minute cache');
+        },
+      }),
+    );
 
     const turn2 = await collectCompletion(
       client2.stream({
@@ -275,13 +289,15 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
         alwaysRetryEvenAfter200: true,
         injectDateTrailer: true,
       });
-      const client = new ClaudeModelTransport({
-        mode: 'gateway',
-        gatewayBaseUrl: upstream.url,
-        gatewayToken: 'turn-token-123',
-        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
-        env: { PATH: process.env.PATH, HOME: dir },
-      });
+      const client = trackClient(
+        new ClaudeModelTransport({
+          mode: 'gateway',
+          gatewayBaseUrl: upstream.url,
+          gatewayToken: 'turn-token-123',
+          command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+          env: { PATH: process.env.PATH, HOME: dir },
+        }),
+      );
 
       const done = await collectCompletion(
         client.stream({
@@ -296,6 +312,7 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
         upstreamRequests: 1,
         blockedRequests: 2,
         requestId: 'req_onecall01',
+        usedSpare: false,
       });
       // Auth token from gateway config reached upstream.
       expect(upstream.headers[0]?.authorization).toBe('Bearer turn-token-123');
@@ -406,16 +423,18 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     // 15-minute cache: probe once, run twice within 15 min, re-probe after 15 min.
     let probes = 0;
     const cacheStore = new ExtraUsageStore({ now: () => nowMs });
-    const okClient = new ClaudeModelTransport({
-      mode: 'subscription',
-      command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
-      env: { PATH: process.env.PATH, HOME: dir },
-      extraUsageStore: cacheStore,
-      usageProbe: async () => {
-        probes += 1;
-        return { limits: { extra_usage: { is_enabled: false }, limits: [] }, reason: null };
-      },
-    });
+    const okClient = trackClient(
+      new ClaudeModelTransport({
+        mode: 'subscription',
+        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+        env: { PATH: process.env.PATH, HOME: dir },
+        extraUsageStore: cacheStore,
+        usageProbe: async () => {
+          probes += 1;
+          return { limits: { extra_usage: { is_enabled: false }, limits: [] }, reason: null };
+        },
+      }),
+    );
     await collectCompletion(okClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: '1' }] }));
     nowMs += RECHECK_MS - 5_000;
     await collectCompletion(okClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: '2' }] }));
@@ -431,20 +450,22 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     const personalDir = join(dir, 'personal-login');
     const cfg = writeFakeConfig(dir, 'cfg.json', { recordPath: record, text: 'gateway ok' });
 
-    const client = new ClaudeModelTransport({
-      mode: 'gateway',
-      gatewayBaseUrl: 'http://127.0.0.1:47104/ai-gateway/claude',
-      gatewayToken: 'whombat-pod',
-      command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
-      env: {
-        PATH: process.env.PATH,
-        HOME: dir,
-        CLAUDE_CONFIG_DIR: personalDir,
-        WHOMBAT_MCP_TOKEN: 'leaked-mcp-token',
-        ANTHROPIC_API_KEY: 'leaked-api-key',
-      },
-      tmpRoot: dir,
-    });
+    const client = trackClient(
+      new ClaudeModelTransport({
+        mode: 'gateway',
+        gatewayBaseUrl: 'http://127.0.0.1:47104/ai-gateway/claude',
+        gatewayToken: 'whombat-pod',
+        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+        env: {
+          PATH: process.env.PATH,
+          HOME: dir,
+          CLAUDE_CONFIG_DIR: personalDir,
+          WHOMBAT_MCP_TOKEN: 'leaked-mcp-token',
+          ANTHROPIC_API_KEY: 'leaked-api-key',
+        },
+        tmpRoot: dir,
+      }),
+    );
 
     const done = await collectCompletion(
       client.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'hello gateway' }] }),
@@ -546,13 +567,15 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
 
     try {
       const cfg = writeFakeConfig(dir, 'cfg.json', { mode: 'relay' });
-      const client = new ClaudeModelTransport({
-        mode: 'gateway',
-        gatewayBaseUrl: upstream.url,
-        gatewayToken: 'tok',
-        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
-        env: { PATH: process.env.PATH, HOME: dir },
-      });
+      const client = trackClient(
+        new ClaudeModelTransport({
+          mode: 'gateway',
+          gatewayBaseUrl: upstream.url,
+          gatewayToken: 'tok',
+          command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+          env: { PATH: process.env.PATH, HOME: dir },
+        }),
+      );
 
       const req = {
         model: 'sonnet',
@@ -628,15 +651,17 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     try {
       const cfg = writeFakeConfig(dir, 'cfg.json', { mode: 'relay', hangAfterResult: true, readyFile });
       const pool = new SlotPool();
-      const client = new ClaudeModelTransport({
-        mode: 'gateway',
-        gatewayBaseUrl: upstream.url,
-        gatewayToken: 'tok',
-        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
-        env: { PATH: process.env.PATH, HOME: dir },
-        drainGraceMs: 120,
-        slotPool: pool,
-      });
+      const client = trackClient(
+        new ClaudeModelTransport({
+          mode: 'gateway',
+          gatewayBaseUrl: upstream.url,
+          gatewayToken: 'tok',
+          command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+          env: { PATH: process.env.PATH, HOME: dir },
+          drainGraceMs: 120,
+          slotPool: pool,
+        }),
+      );
 
       const started = performance.now();
       const done = await collectCompletion(

@@ -20,6 +20,7 @@ import {
 } from '@whombat/core';
 import { buildSteerUserMessage, buildTurnUserMessage, capabilitiesForRoute } from './attachments/index.js';
 import type { BrowserDriver, BrowserTurnAccess, HostResolver } from './browser/index.js';
+import { ClaudeModelTransport, ClaudeSparePool, isClaudeSpareEnabled } from './claude/index.js';
 import { BackgroundCompressor } from './compress/index.js';
 import { buildSystemPrompt, loadSoulMd } from './context/index.js';
 import {
@@ -101,6 +102,10 @@ export interface DiggerTurnRunnerOptions {
   env?: Readonly<NodeJS.ProcessEnv>;
   /** Development-only opt-in to run `route: { kind: 'none' }` on the scripted fake model (ignored in production). */
   allowScriptedFake?: boolean;
+  /** Keep one credential-free prewarmed spare `claude` per pod on Claude routes (default true; `WHOMBAT_DIGGER_CLAUDE_SPARE=0` disables). */
+  claudeSpare?: boolean;
+  /** Idle timeout in milliseconds for the pod's prewarmed Claude spare (default 5 minutes). */
+  claudeSpareIdleMs?: number;
   /** Optional injectable `SessionStore` (defaults to `new SessionStore(profileDir)`). */
   sessionStore?: SessionStore;
   /** Optional injectable `WriteRecordStore` (defaults to `new WriteRecordStore(profileDir)`). */
@@ -202,6 +207,8 @@ export class DiggerTurnRunner implements TurnRunner {
   readonly #whombatSkillsDir: string;
   readonly #baseEnv: Readonly<NodeJS.ProcessEnv>;
   readonly #allowScriptedFake: boolean;
+  readonly #claudeSpareEnabled: boolean;
+  readonly #claudeSparePool: ClaudeSparePool;
   readonly #sessionStore: SessionStore;
   readonly #writeStore: WriteRecordStore;
   readonly #sessionMemories = new Map<string, MemoryStore>();
@@ -232,6 +239,12 @@ export class DiggerTurnRunner implements TurnRunner {
     this.#baseEnv = options.env ?? process.env;
     this.#whombatSkillsDir = options.whombatSkillsDir ?? defaultWhombatSkillsDir(this.#baseEnv);
     this.#allowScriptedFake = options.allowScriptedFake === true;
+    this.#claudeSpareEnabled = isClaudeSpareEnabled(options.claudeSpare, this.#baseEnv);
+    this.#claudeSparePool = new ClaudeSparePool({
+      enabled: this.#claudeSpareEnabled,
+      ...(options.claudeSpareIdleMs !== undefined ? { idleMs: options.claudeSpareIdleMs } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    });
     this.#sessionStore = options.sessionStore ?? new SessionStore(options.profileDir);
     this.#writeStore = options.writeStore ?? new WriteRecordStore(options.profileDir);
     if (options.resolveTransport) this.#resolveTransport = options.resolveTransport;
@@ -313,13 +326,21 @@ export class DiggerTurnRunner implements TurnRunner {
     return this.#backgroundCompressor;
   }
 
-  /** Stops all running reviews and background compression passes when the engine shuts down. */
+  get claudeSparePool(): ClaudeSparePool {
+    return this.#claudeSparePool;
+  }
+
+  /** Stops all running reviews, background compression passes, and any waiting Claude spare on shutdown. */
   close(): Promise<void> {
     this.#closing ??= (async () => {
       if (!this.#engineAbort.signal.aborted) {
         this.#engineAbort.abort('engine_stopped');
       }
-      await Promise.allSettled([this.#reviewer.stop(), this.#backgroundCompressor.close()]);
+      await Promise.allSettled([
+        this.#reviewer.stop(),
+        this.#backgroundCompressor.close(),
+        this.#claudeSparePool.close(),
+      ]);
     })();
     return this.#closing;
   }
@@ -329,6 +350,7 @@ export class DiggerTurnRunner implements TurnRunner {
     await Promise.allSettled([
       this.#reviewer.forgetSession(sessionId),
       this.#backgroundCompressor.forgetSession(sessionId),
+      this.#claudeSparePool.discard('session_forgotten'),
     ]);
     const hadMemory = this.#sessionMemories.delete(sessionId);
     const hadTodos = this.#sessionTodos.delete(sessionId);
@@ -413,6 +435,7 @@ export class DiggerTurnRunner implements TurnRunner {
 
   async run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult> {
     if (ctx.signal.aborted || this.#engineAbort.signal.aborted) {
+      if (ctx.signal.aborted) await this.#claudeSparePool.discard('cancelled');
       return { stopReason: 'cancelled' };
     }
 
@@ -445,6 +468,8 @@ export class DiggerTurnRunner implements TurnRunner {
     const turnProfileDir = resolvedProfile.profileDir;
     const sameProfile = turnProfileDir === defaultProfileAbs;
     const outside = resolvedProfile.outside;
+    // Never share a spare between people or profiles; only owner turns on the pod's profile use the pod pool.
+    const useOwnerSpare = sameProfile && !outside && this.#claudeSpareEnabled;
     const isolatedStores = sameProfile ? null : createTurnStores(start, profileOptions);
     const turnSessionStore = isolatedStores?.sessions ?? this.#sessionStore;
     const turnWriteStore = isolatedStores?.writes ?? this.#writeStore;
@@ -468,12 +493,15 @@ export class DiggerTurnRunner implements TurnRunner {
           profileDir: turnProfileDir,
           env: turnEnv,
           allowScriptedFake: this.#allowScriptedFake,
+          claudeSpare: useOwnerSpare,
+          ...(useOwnerSpare ? { claudeSparePool: this.#claudeSparePool } : {}),
           ...(this.#routeFetch ? { fetch: this.#routeFetch } : {}),
           now: this.#now,
         },
         this.#resolveTransport,
       );
     } catch (err) {
+      if (useOwnerSpare) await this.#claudeSparePool.discard('route_error');
       const info =
         err instanceof ModelTransportError
           ? err.toErrorInfo()
@@ -485,6 +513,11 @@ export class DiggerTurnRunner implements TurnRunner {
       const mapped = mapModelErrorInfo(info, { model, now: new Date(this.#now()) });
       ctx.emit(mapped);
       return { stopReason: 'error', error: mapped.message };
+    }
+
+    // Leaving a Claude route immediately drops any waiting Claude spare so it never sits idle across routes.
+    if (useOwnerSpare && !(transport instanceof ClaudeModelTransport)) {
+      await this.#claudeSparePool.discard('route_changed');
     }
 
     // Ref-count transport closing so post-answer review & between-turn compression can finish safely
@@ -510,6 +543,16 @@ export class DiggerTurnRunner implements TurnRunner {
     };
 
     const closers: (() => Promise<void> | void)[] = [];
+    const onTurnAbort = () => {
+      if (useOwnerSpare) void this.#claudeSparePool.discard('cancelled');
+    };
+    ctx.signal.addEventListener('abort', onTurnAbort, { once: true });
+    closers.push(async () => {
+      ctx.signal.removeEventListener('abort', onTurnAbort);
+      if (useOwnerSpare && ctx.signal.aborted) {
+        await this.#claudeSparePool.discard('cancelled');
+      }
+    });
     const closeAll = async () => {
       for (let i = closers.length - 1; i >= 0; i -= 1) {
         try {

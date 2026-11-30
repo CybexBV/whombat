@@ -288,6 +288,32 @@ describe('TurnTiming (fake clock)', () => {
     timing.observe({ type: 'timing', phase: TIMING_PHASES.waitedSetup, atMs: 5200 });
     expect(timing.snapshot('done').waited).toBe(true);
   });
+
+  it('records per-call usedSpare on Digger timing events while omitting it on Hermes', () => {
+    const clock = fakeClock(20_000);
+    const timing = new TurnTiming(
+      makeContext({ dispatch: { id: 'dsp_spare_1', trigger: 'dm', attempts: 1 } }),
+      {
+        now: clock.now,
+      },
+    );
+    timing.attachPod({ opened: false, waited: false, cgroupPath: null });
+    timing.observe({ type: 'session', sessionId: 'digger:s_spare' });
+    timing.observe({ type: 'timing', phase: TIMING_PHASES.firstModelRequest, atMs: 20_050 });
+    timing.observe({ type: 'timing', phase: TIMING_PHASES.modelResponse, atMs: 20_500, usedSpare: false });
+    timing.observe({ type: 'timing', phase: TIMING_PHASES.modelRequest, atMs: 20_550 });
+    timing.observe({ type: 'timing', phase: TIMING_PHASES.modelResponse, atMs: 20_900, usedSpare: true });
+    timing.observe({ type: 'final', text: 'Done' });
+
+    const rec = timing.snapshot('done');
+    expect(rec.modelCalls[0]?.usedSpare).toBe(false);
+    expect(rec.modelCalls[1]?.usedSpare).toBe(true);
+
+    const hermesTiming = new TurnTiming(testContext(), { now: clock.now });
+    hermesTiming.observe({ type: 'timing', phase: TIMING_PHASES.firstModelRequest, atMs: 20_100 });
+    hermesTiming.observe({ type: 'timing', phase: TIMING_PHASES.modelResponse, atMs: 20_600 });
+    expect('usedSpare' in (hermesTiming.snapshot('done').modelCalls[0] ?? {})).toBe(false);
+  });
 });
 
 describe('runDispatch turn.timing integration', () => {

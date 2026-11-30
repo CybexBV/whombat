@@ -191,6 +191,7 @@ const pods = managed.policy.sandbox
       log,
       cap: config.WHOMBAT_POD_TURNS,
       diggerCap: config.WHOMBAT_POD_DIGGER_TURNS,
+      diggerClaudeSpare: config.WHOMBAT_DIGGER_CLAUDE_SPARE,
       idleMs: config.WHOMBAT_POD_IDLE_MINUTES * 60_000,
       maxAgeMs: config.WHOMBAT_POD_MAX_HOURS * 3_600_000,
       limits: { memoryBytes: config.WHOMBAT_POD_MEMORY_MB * 1024 * 1024 },

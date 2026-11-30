@@ -239,6 +239,8 @@ describe('digger wire protocol', () => {
         code: 'rate_limit',
       },
       { type: 'timing', phase: 'first_request', atMs: 1796050000123 },
+      { type: 'timing', phase: 'model_response', atMs: 1796050000456, usedSpare: true },
+      { type: 'timing', phase: 'model_response', atMs: 1796050000789, usedSpare: false },
     ];
     const messages: DiggerServerMessage[] = [
       { type: 'ready', v: DIGGER_PROTOCOL_VERSION, version: '0.0.0' },

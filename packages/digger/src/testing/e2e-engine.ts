@@ -29,6 +29,7 @@ function parseCli(argv: string[]): { socketPath: string; profileDir: string; max
       profile: { type: 'string' },
       // The pod starts every engine with its turn cap, as it does the real one.
       'max-turns': { type: 'string' },
+      'no-claude-spare': { type: 'boolean' },
     },
     allowPositionals: true,
   });

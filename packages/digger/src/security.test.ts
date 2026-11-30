@@ -915,6 +915,7 @@ describe('Security 9: Extra usage protection and 15-minute cache', () => {
     ).rejects.toMatchObject({ code: 'extra_usage_blocked', statusCode: 429, retryable: false });
     expect(probes).toBe(2);
     expect(existsSync(spawnMarker)).toBe(false);
+    await cachedClient.close();
 
     // 4. Gateway form NEVER runs extra-usage checks even when a personal login is present in ambient env.
     const gwClient = new ClaudeModelTransport({
@@ -925,10 +926,14 @@ describe('Security 9: Extra usage protection and 15-minute cache', () => {
       env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: join(dir, 'personal') },
       tmpRoot: dir,
     });
-    const gwDone = await collectCompletion(
-      gwClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'gateway ok' }] }),
-    );
-    expect(gwDone.text).toBe('ok');
+    try {
+      const gwDone = await collectCompletion(
+        gwClient.stream({ model: 'sonnet', messages: [{ role: 'user', content: 'gateway ok' }] }),
+      );
+      expect(gwDone.text).toBe('ok');
+    } finally {
+      await gwClient.close();
+    }
   });
 });
 

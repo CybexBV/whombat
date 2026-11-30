@@ -1,7 +1,7 @@
 /**
  * Entry point for the warm Digger engine process started inside the person's pod by `pod-init.mjs`.
  *
- *   node digger.mjs --socket /path/to/digger.sock [--profile /path/to/profile] [--max-turns 1..4]
+ *   node digger.mjs --socket /path/to/digger.sock [--profile /path/to/profile] [--max-turns 1..4] [--no-claude-spare]
  *
  * Prints one JSON readiness line on stdout (`{"ready":true,...}`) once the unix socket is listening; diagnostics go
  * to stderr. Shuts down gracefully on SIGTERM, SIGINT or SIGHUP.
@@ -9,6 +9,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { isClaudeSpareEnabled } from './claude/spare.js';
 import {
   DEFAULT_MAX_CONCURRENT_TURNS,
   DIGGER_VERSION,
@@ -21,6 +22,7 @@ interface ParsedCli {
   socketPath: string | null;
   profileDir: string;
   maxConcurrentTurns: number;
+  claudeSpare: boolean;
 }
 
 function defaultProfileDir(): string {
@@ -30,6 +32,7 @@ function defaultProfileDir(): string {
 }
 
 function parseCli(argv: string[]): ParsedCli {
+  const defaultSpare = isClaudeSpareEnabled(undefined, process.env);
   try {
     const { values } = parseArgs({
       args: argv,
@@ -37,6 +40,7 @@ function parseCli(argv: string[]): ParsedCli {
         socket: { type: 'string' },
         profile: { type: 'string' },
         'max-turns': { type: 'string' },
+        'no-claude-spare': { type: 'boolean' },
       },
       allowPositionals: true,
     });
@@ -47,18 +51,20 @@ function parseCli(argv: string[]): ParsedCli {
     const maxConcurrentTurns = Number.isFinite(parsedMax)
       ? Math.min(MAX_CONCURRENT_TURNS, Math.max(1, Math.floor(parsedMax)))
       : DEFAULT_MAX_CONCURRENT_TURNS;
-    return { socketPath, profileDir, maxConcurrentTurns };
+    const claudeSpare = values['no-claude-spare'] ? false : defaultSpare;
+    return { socketPath, profileDir, maxConcurrentTurns, claudeSpare };
   } catch {
     return {
       socketPath: null,
       profileDir: defaultProfileDir(),
       maxConcurrentTurns: DEFAULT_MAX_CONCURRENT_TURNS,
+      claudeSpare: defaultSpare,
     };
   }
 }
 
 async function main(): Promise<void> {
-  const { socketPath, profileDir, maxConcurrentTurns } = parseCli(process.argv.slice(2));
+  const { socketPath, profileDir, maxConcurrentTurns, claudeSpare } = parseCli(process.argv.slice(2));
   if (!socketPath) {
     process.stderr.write('digger: --socket <path> (or DIGGER_SOCKET) is required\n');
     process.exit(2);
@@ -70,6 +76,7 @@ async function main(): Promise<void> {
   const runner = new DiggerTurnRunner({
     profileDir,
     allowScriptedFake,
+    claudeSpare,
     log,
   });
   const server = new DiggerServer({

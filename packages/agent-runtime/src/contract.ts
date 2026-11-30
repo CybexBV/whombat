@@ -330,7 +330,7 @@ export type TurnEvent =
   /** Provider session id, so a paused run can resume on the same session. */
   | { type: 'session'; sessionId: string }
   /** Engine-reported phase timestamp (epoch ms), for phases the runner cannot observe directly. */
-  | { type: 'timing'; phase: string; atMs: number }
+  | { type: 'timing'; phase: string; atMs: number; usedSpare?: boolean }
   /** Still working: keeps "{name} is thinking" alive. */
   | { type: 'thinking' }
   | { type: 'text_delta'; text: string }
@@ -390,9 +390,7 @@ export type TurnEvent =
        * `rate_limit`, …), Codex's `codexErrorInfo` (`badRequest`, `other`, …). Read with the message (`modelRefused`).
        */
       code?: string;
-    }
-  /** Engine-reported phase timestamp for turn latency measurements. */
-  | { type: 'timing'; phase: string; atMs: number };
+    };
 
 /**
  * What a turn's model calls used, as the provider bills them (docs/decisions/prompt-efficiency.md PE-04). Every call

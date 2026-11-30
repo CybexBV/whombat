@@ -78,8 +78,32 @@ export interface AdmissionRelayOptions {
   onFirstRequest?: () => void;
   /**
    * Optional authorization bearer token substituted by the relay at send time.
-   * Used by the spare-claude gate experiment so a prewarmed process holds no turn token while idle.
+   * Used by prewarmed spares so an idle process holds no turn token while waiting.
    */
+  overrideAuthToken?: () => string | null;
+  /**
+   * Start unbound for a prewarmed spare: refuses any `/v1/messages` POST without forwarding
+   * upstream until `bind()` attaches the live call's request settings and credential.
+   */
+  unbound?: boolean;
+}
+
+export interface AdmissionRelayBindOptions {
+  /** Request timeout in milliseconds for the live call. */
+  timeoutMs: number;
+  /** Queried user frame content blocks (for cache-breakpoint pinning and tool-result restoration). */
+  queried?: readonly Record<string, unknown>[] | null;
+  /** Explicit HTTP CONNECT proxy override; omit to keep the proxy resolved at start. */
+  proxy?: ConnectProxyConfig | null;
+  /** Additional PEM CA certificate buffer; omit to keep the CA configured at start. */
+  ca?: string | Buffer;
+  /** Auxiliary one-shot call: drops message cache breakpoints while keeping system/tools marks. */
+  oneShot?: boolean;
+  /** Whether to inject `eager_input_streaming: true` on tool definitions (default true). */
+  eager?: boolean;
+  /** Called once when the relay accepts the first `/v1/messages` POST. */
+  onFirstRequest?: () => void;
+  /** Authorization bearer token substituted by the relay at send time (gateway route). */
   overrideAuthToken?: () => string | null;
 }
 
@@ -177,17 +201,18 @@ function openConnectTunnel(
 
 export class AdmissionRelay {
   readonly upstream: URL;
-  readonly timeoutMs: number;
-  readonly queried: readonly Record<string, unknown>[] | null;
-  readonly proxy: ConnectProxyConfig | null;
-  readonly ca: string | Buffer | undefined;
+  timeoutMs: number;
+  queried: readonly Record<string, unknown>[] | null;
+  proxy: ConnectProxyConfig | null;
+  ca: string | Buffer | undefined;
   readonly prefix: string;
   oneShot: boolean;
   eager: boolean;
   readonly #idleTimeoutMs: number;
   readonly #env: NodeJS.ProcessEnv;
-  readonly #onFirstRequest?: () => void;
-  readonly #overrideAuthToken?: () => string | null;
+  #onFirstRequest?: () => void;
+  #overrideAuthToken?: () => string | null;
+  #bound: boolean;
 
   readonly #server: http.Server;
   readonly #sockets = new Set<net.Socket>();
@@ -240,6 +265,7 @@ export class AdmissionRelay {
     this.#idleTimeoutMs = options.idleTimeoutMs ?? UPSTREAM_IDLE_MS;
     this.#onFirstRequest = options.onFirstRequest;
     this.#overrideAuthToken = options.overrideAuthToken;
+    this.#bound = !options.unbound;
     this.prefix = `/admit/${randomBytes(24).toString('base64url')}`;
 
     this.#server = http.createServer((req, res) => {
@@ -281,6 +307,51 @@ export class AdmissionRelay {
 
   get port(): number {
     return this.#port;
+  }
+
+  /** Whether this relay has been bound to a live call (always true unless started `unbound: true`). */
+  get bound(): boolean {
+    return this.#bound;
+  }
+
+  /** Allows an idle unbound spare relay to avoid holding the Node event loop open. */
+  unref(): void {
+    this.#server.unref();
+  }
+
+  /** Keeps the Node event loop alive while serving an active call. */
+  ref(): void {
+    this.#server.ref();
+  }
+
+  /**
+   * Binds an unbound spare relay to a live call right before writing the call's prompt to stdin.
+   * Refuses if the relay is already bound, cancelled, or closed.
+   */
+  bind(options: AdmissionRelayBindOptions): void {
+    if (this.cancelled || this.#closed) {
+      throw new Error('Cannot bind a closed or cancelled AdmissionRelay');
+    }
+    if (this.#bound) {
+      throw new Error('AdmissionRelay is already bound');
+    }
+    this.timeoutMs = options.timeoutMs;
+    this.queried = options.queried ?? null;
+    if (options.proxy !== undefined) this.proxy = options.proxy;
+    if (options.ca !== undefined) this.ca = options.ca;
+    this.oneShot = options.oneShot ?? false;
+    this.eager = options.eager ?? true;
+    this.#onFirstRequest = options.onFirstRequest;
+    this.#overrideAuthToken = options.overrideAuthToken;
+    this.#bound = true;
+    this.#server.ref();
+    for (const sock of this.#sockets) {
+      try {
+        sock.setTimeout(this.timeoutMs);
+      } catch {
+        // ignore
+      }
+    }
   }
 
   /** Extracts upstream's own error message for a non-200 answer, or `''` when none was captured. */
@@ -366,6 +437,20 @@ export class AdmissionRelay {
       return;
     }
 
+    if (!this.#bound) {
+      const body = Buffer.from(
+        '{"type":"error","error":{"type":"invalid_request_error","message":"DIGGER_SPARE_UNBOUND"}}',
+        'utf8',
+      );
+      res.writeHead(503, {
+        'Content-Type': 'application/json',
+        'Content-Length': String(body.length),
+        Connection: 'close',
+      });
+      res.end(body);
+      return;
+    }
+
     if (this.cancelled || (this.used && !this.#allowsAuthRetry())) {
       this.denied += 1;
       const body = Buffer.from(
@@ -411,9 +496,20 @@ export class AdmissionRelay {
 
       if (this.#overrideAuthToken) {
         const boundToken = this.#overrideAuthToken();
-        if (boundToken) {
-          forwardHeaders.authorization = `Bearer ${boundToken}`;
+        if (!boundToken) {
+          const body = Buffer.from(
+            '{"type":"error","error":{"type":"authentication_error","message":"DIGGER_SPARE_NO_TOKEN"}}',
+            'utf8',
+          );
+          res.writeHead(401, {
+            'Content-Type': 'application/json',
+            'Content-Length': String(body.length),
+            Connection: 'close',
+          });
+          res.end(body);
+          return;
         }
+        forwardHeaders.authorization = `Bearer ${boundToken}`;
       }
 
       const basePath = this.upstream.pathname.replace(/\/+$/, '');

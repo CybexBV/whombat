@@ -8,7 +8,7 @@
  */
 import { join } from 'node:path';
 import type { DiggerRoute, DiggerTurnStart } from '@whombat/core';
-import { CLAUDE_DEFAULT_MODEL } from './claude/index.js';
+import { CLAUDE_DEFAULT_MODEL, type ClaudeSparePool } from './claude/index.js';
 import { type ModelTransport, ModelTransportError } from './model/types.js';
 import {
   chooseRouteTransport,
@@ -27,6 +27,12 @@ export interface TransportChooserContext {
   readonly env: Readonly<NodeJS.ProcessEnv>;
   /** True only on a development box when scripted stand-in turns are explicitly allowed (never production). */
   readonly allowScriptedFake: boolean;
+  /** Whether Claude routes may use a prewarmed spare process (defaults to enabled unless disabled by env). */
+  readonly claudeSpare?: boolean;
+  /** Pod/engine-scoped spare pool for same-profile owner Claude turns (never shared across profiles). */
+  readonly claudeSparePool?: ClaudeSparePool;
+  /** Optional idle timeout override for an instance-owned Claude spare. */
+  readonly claudeSpareIdleMs?: number;
   /** Optional HTTP fetch override forwarded to HTTP-based parity transports (tests). */
   readonly fetch?: typeof globalThis.fetch;
   /** Optional clock override forwarded to parity transports (tests). */
@@ -156,7 +162,12 @@ export async function chooseModelTransport(
     case 'api_key':
     case 'local': {
       const base = turnRouteDataFromDiggerRoute(route, {
-        claude: { env },
+        claude: {
+          env,
+          ...(ctx.claudeSpare !== undefined ? { spare: ctx.claudeSpare } : {}),
+          ...(ctx.claudeSparePool ? { sparePool: ctx.claudeSparePool } : {}),
+          ...(ctx.claudeSpareIdleMs !== undefined ? { spareIdleMs: ctx.claudeSpareIdleMs } : {}),
+        },
         ...(fetch ? { fetch } : {}),
         ...(now ? { now } : {}),
       });

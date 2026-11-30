@@ -221,6 +221,7 @@ function createTransport(
     rawEnv: options.rawEnv,
     timeoutMs: options.timeoutMs ?? 60_000,
     tmpRoot: options.tmpRoot,
+    spare: false,
     onMetrics: extras.onMetrics,
   };
   if (options.route === 'gateway') {

@@ -46,6 +46,8 @@ export interface ModelCallTiming {
    * (or previous model response when no tools ran) to this call's request start.
    */
   overheadMs: number | null;
+  /** True when this call used a prewarmed spare `claude` process, false when spawned fresh; omitted for Hermes and other routes. */
+  usedSpare?: boolean;
 }
 
 export interface ToolTiming {
@@ -104,6 +106,7 @@ interface RawToolCall {
 interface RawModelCall {
   startAtMs: number;
   endAtMs: number | null;
+  usedSpare?: boolean;
 }
 
 function offsetFrom(atMs: number | null, baseMs: number | null): number | null {
@@ -268,7 +271,7 @@ export class TurnTiming {
         break;
       }
       case 'timing':
-        this.#observeTiming(ev.phase, ev.atMs);
+        this.#observeTiming(ev.phase, ev.atMs, ev.usedSpare);
         break;
       case 'text_delta':
         if (ev.text.trim().length > 0) this.markVisibleText(at);
@@ -307,7 +310,7 @@ export class TurnTiming {
     }
   }
 
-  #observeTiming(phase: string, rawAtMs: number): void {
+  #observeTiming(phase: string, rawAtMs: number, usedSpare?: boolean): void {
     if (!Number.isFinite(rawAtMs)) return;
     const atMs = Math.round(rawAtMs);
     switch (phase) {
@@ -321,17 +324,28 @@ export class TurnTiming {
         if (this.#firstModelRequestAtMs === null || atMs < this.#firstModelRequestAtMs) {
           this.#firstModelRequestAtMs = atMs;
         }
-        this.#modelCalls.push({ startAtMs: atMs, endAtMs: null });
+        this.#modelCalls.push({
+          startAtMs: atMs,
+          endAtMs: null,
+          ...(usedSpare !== undefined ? { usedSpare } : {}),
+        });
         break;
       case TIMING_PHASES.modelRequest:
         if (this.#firstModelRequestAtMs === null || atMs < this.#firstModelRequestAtMs) {
           this.#firstModelRequestAtMs = atMs;
         }
-        this.#modelCalls.push({ startAtMs: atMs, endAtMs: null });
+        this.#modelCalls.push({
+          startAtMs: atMs,
+          endAtMs: null,
+          ...(usedSpare !== undefined ? { usedSpare } : {}),
+        });
         break;
       case TIMING_PHASES.modelResponse: {
         const open = this.#modelCalls.findLast((c) => c.endAtMs === null);
-        if (open) open.endAtMs = atMs;
+        if (open) {
+          open.endAtMs = atMs;
+          if (usedSpare !== undefined) open.usedSpare = usedSpare;
+        }
         break;
       }
       case TIMING_PHASES.waitedSetup:
@@ -379,6 +393,7 @@ export class TurnTiming {
         endFromSendMs: offsetFrom(call.endAtMs, send),
         endFromClaimMs: offsetFrom(call.endAtMs, claim),
         overheadMs,
+        ...(call.usedSpare !== undefined ? { usedSpare: call.usedSpare } : {}),
       };
     });
     const tools: ToolTiming[] = this.#tools.map((t) => ({

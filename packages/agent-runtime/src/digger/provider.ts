@@ -525,7 +525,11 @@ export class DiggerProvider implements AgentProvider {
     await rm(socketPath, { force: true });
     const node = this.#options.node ?? cfg.node ?? process.execPath;
     const args = [...cfg.args, '--socket', socketPath];
-    const env = this.#processEnv(input, profile);
+    // Ephemeral task-sandbox Digger processes serve one turn and exit immediately, so never warm a spare.
+    const env: NodeJS.ProcessEnv = {
+      ...this.#processEnv(input, profile),
+      WHOMBAT_DIGGER_CLAUDE_SPARE: '0',
+    };
     const detached = !input.host?.spawn;
     const child = input.host?.spawn
       ? input.host.spawn(node, args, { cwd: input.cwd, env })

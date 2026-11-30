@@ -6,7 +6,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
@@ -232,7 +232,20 @@ saveRecord();
 
 async function runThroughRelay(frames) {
   const baseUrl = process.env.ANTHROPIC_BASE_URL;
-  const auth = process.env.ANTHROPIC_AUTH_TOKEN;
+  let auth = process.env.ANTHROPIC_AUTH_TOKEN;
+  if (!auth && config.readCredentialsAtQuery && process.env.CLAUDE_CONFIG_DIR) {
+    const credsPath = join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json');
+    if (existsSync(credsPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(credsPath, 'utf8'));
+        if (typeof parsed?.claudeAiOauth?.accessToken === 'string') {
+          auth = parsed.claudeAiOauth.accessToken;
+        }
+      } catch {
+        // ignore malformed fixture
+      }
+    }
+  }
   const body = {
     ...(recorded.extraBody ?? {}),
     model: optValue('--model') ?? 'sonnet',

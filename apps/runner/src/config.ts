@@ -115,6 +115,19 @@ const RunnerConfigShape = z.object({
   WHOMBAT_POD_TURNS: z.coerce.number().int().min(1).max(16).default(4),
   /** Live Digger turns at once in the person's pod (pilot default 1, up to 4). */
   WHOMBAT_POD_DIGGER_TURNS: z.coerce.number().int().min(1).max(4).default(1),
+  /** Keep one prewarmed credential-free spare `claude` per pod in Digger (default on; set `0`/`false` to disable). */
+  WHOMBAT_DIGGER_CLAUDE_SPARE: z
+    .string()
+    .optional()
+    .refine(
+      (v) =>
+        v === undefined ||
+        ['0', '1', 'false', 'true', 'off', 'on', 'no', 'yes'].includes(v.trim().toLowerCase()),
+      'must be a boolean flag (1, 0, true, false, on, off, yes, no)',
+    )
+    .transform((v) =>
+      v === undefined ? true : !['0', 'false', 'off', 'no'].includes(v.trim().toLowerCase()),
+    ),
   WHOMBAT_POD_MEMORY_MB: z.coerce.number().int().min(512).default(6144),
   WHOMBAT_POD_IDLE_MINUTES: z.coerce.number().int().min(1).default(15),
   WHOMBAT_POD_MAX_HOURS: z.coerce.number().int().min(1).default(12),

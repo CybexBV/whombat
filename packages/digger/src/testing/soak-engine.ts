@@ -26,6 +26,7 @@ function parseCli(argv: string[]): { socketPath: string; profileDir: string; max
       socket: { type: 'string' },
       profile: { type: 'string' },
       'max-turns': { type: 'string' },
+      'no-claude-spare': { type: 'boolean' },
     },
     allowPositionals: true,
   });
