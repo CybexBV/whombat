@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- On your Claude plan, your assistant stops at the plan's limit and never runs up paid extra usage. It picks up
+  again when the plan resets.
 - Emails your Whombat sends are less likely to land in Junk.
 - Your assistant no longer asks for your OK just to check something again, like whether Claude and ChatGPT are
   ready: it checks straight away and tells you what it found.

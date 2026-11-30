@@ -39,6 +39,8 @@ decision gets a row in the section it belongs to.
 | HE-01, HE-32 | **Every turn runs on Hermes Agent** (pinned, driven over ACP), always on Hermes's own loop. (`hermes-engine.md`) |
 | HU-01…HU-07, HU-09, HU-10 | Hermes updates only to versions Whombat tested, inside a release; there is no update button. (`hermes-updates.md`) |
 | CDS-01…CDS-03 | Claude subscriptions use Nous's pinned DirectSDK provider on unpatched Hermes. (`claude-directsdk.md`) |
+| CDS-05, HU-11 | DirectSDK is the version the pinned Hermes release names; the Hermes job moves both together. (`claude-directsdk.md`) |
+| CDS-06 | Claude runs as on anyone's computer: its own caller name, its reporting on, and never paid extra usage. (`claude-directsdk.md`) |
 | HN-02, HN-03 | **ChatGPT runs on Hermes's built-in `openai-codex`** with Hermes's own login in the person's profile; there is no Codex CLI. (`hermes-native.md`) |
 | HN-07 | **A thread keeps the provider it started with**; one Chat thread is one Hermes session. (`hermes-native.md`) |
 | ME-01…ME-10 | The person picks the agent's model, an optional background model and effort, or a custom AI model. (`model-effort.md`) |
@@ -48,6 +50,7 @@ decision gets a row in the section it belongs to.
 | OP-13 | **Tools come with the image**; the agent installs only in user space and says when a tool is missing. (`one-person.md`) |
 | OP-16, OP-19 | Docker is rootless Podman as its own user; the agent may keep at most 5 labelled containers running. (`one-person.md`) |
 | OP-09, SUB-01 | Every turn runs on the person's own Claude or ChatGPT sign-in, or an API key they added. (`one-person.md`) |
+| SUB-60 | **Settled**: Whombat uses a person's own subscription the way OpenClaw and Hermes Agent do; not reopened. (`provider-subscriptions.md`) |
 | AIG-22 | When the AI gateway doesn't answer, turns fall back to the person's own subscription, never an API key. (`ai-gateway.md`) |
 | HSK-01 | The agent's skills are Hermes's own; Whombat ships only `whombat:settings`. (`hermes-skills.md`, `assistant-settings.md`) |
 | ASG-01…ASG-19 | The assistant finds, reads and changes every setting for the person, through the settings map. (`assistant-settings.md`) |

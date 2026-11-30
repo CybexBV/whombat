@@ -45,6 +45,7 @@ export {
 export * from './credentials';
 export {
   classifyTurnFailure,
+  claudePlanResetAt,
   gatewayRoomAt,
 } from './failures';
 export {

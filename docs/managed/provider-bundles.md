@@ -12,7 +12,8 @@ HN-C08). The Codex rows below are history.
 Claude Code runs as the unmodified binary for every auth mode, without the Agent SDK
 (`docs/decisions/provider-subscriptions.md` SUB-10, SUB-12, SUB-15). Since 2026-10-24 Hermes runs Claude's turns through
 Nous's DirectSDK, which drives that binary per model request (`docs/decisions/claude-directsdk.md` CDS-01); the pin is the
-newest version DirectSDK 0.3.3 handles (`docs/decisions/hermes-native.md` HN-K08).
+newest version DirectSDK 0.3.3 was known to handle (`docs/decisions/hermes-native.md` HN-K08). DirectSDK itself is the
+version the pinned Hermes release names (`docs/decisions/claude-directsdk.md` CDS-05).
 
 | Runtime | Version (`--version`) | Artifact | Digest | Executable sha256 | Linkage |
 |---|---|---|---|---|---|

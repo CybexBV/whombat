@@ -171,6 +171,13 @@ export const WEB_SEARCH_KEY_FILE = 'whombat-web-search.key';
 /** Whombat's plugin as Hermes knows it (its entry point). */
 const WHOMBAT_PLUGIN = 'whombat';
 
+/**
+ * DirectSDK's settings for the person's own Claude sign-in. Claude Code reports to Anthropic as it does on anyone's
+ * computer (OpenClaw leaves it on too; without it the plan's usage can't be read). A request that would be billed as
+ * paid extra usage is never sent: Claude stops at the plan's limit until it resets.
+ */
+export const CLAUDE_SUBSCRIPTION_SETTINGS = { claude_code_telemetry: true, extra_usage: 'stop' } as const;
+
 /** The plugins: Whombat's, and Nous's DirectSDK provider where a Claude session may run (a Claude turn, a pod). */
 export function hermesPlugins(directsdk: boolean, pod = false): Record<string, unknown> {
   // Whombat's plugin wraps `browser_vault` so Hermes's prompts ask the person on a card (VLT-45): Hermes's override door,
@@ -183,7 +190,7 @@ export function hermesPlugins(directsdk: boolean, pod = false): Record<string, u
     ? {
         enabled: [WHOMBAT_PLUGIN, CLAUDE_DIRECTSDK_PROVIDER],
         auto_update_check_hours: 0,
-        entries: { ...whombat, [CLAUDE_DIRECTSDK_PROVIDER]: { settings: { claude_code_telemetry: false } } },
+        entries: { ...whombat, [CLAUDE_DIRECTSDK_PROVIDER]: { settings: CLAUDE_SUBSCRIPTION_SETTINGS } },
       }
     : { enabled: [WHOMBAT_PLUGIN], auto_update_check_hours: 0, entries: whombat };
   // Every session in a pod can use the gateway, including a review after a turn on another provider (HN-W09).

@@ -119,9 +119,9 @@ in
       # nix-ld's variables are session-only; services need them explicitly.
       NIX_LD = "/run/current-system/sw/share/nix-ld/lib/ld.so";
       NIX_LD_LIBRARY_PATH = "/run/current-system/sw/share/nix-ld/lib";
-      # Self-updaters off (the installs are read-only anyway; the runtime sets the per-home settings, SUB-17).
+      # Self-updaters off (the installs are read-only anyway; the runtime sets the per-home settings, SUB-17). Claude
+      # Code's other traffic stays on: it reads the person's plan usage with it (Whombat claude-directsdk.md).
       DISABLE_AUTOUPDATER = "1";
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
     };
   };
 }

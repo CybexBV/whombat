@@ -6,6 +6,9 @@ John asked to fully replace the custom Claude runtime with Nous’s DirectSDK me
 authentication. This supersedes the whole-turn Claude runtime and its source patch in the Hermes engine decisions.
 Codex, API-key, gateway and local-model transports retain their existing choices.
 
+**Superseded in part by CDS-05 and CDS-06**: the version follows the pinned Hermes's plugin catalog, and Claude Code's
+reporting is on for the person's own sign-in.
+
 Bundle the official `claude-subscription-directsdk` plugin 0.3.3 from
 `NousResearch/hermes-official-plugins@54afaf5014db23346148436c4883eb64095e8060`, with licence and file checksums,
 inside the existing `hermes-whombat` distribution. It runs on pinned, unpatched Hermes 0.22.5. No plugin downloads occur
@@ -63,3 +66,36 @@ expired. The ordinary host `claude -p` uses `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_
 `--setting-sources ''` it reports the same expired OAuth session as DirectSDK. No credential contents were read or
 copied, and that gateway configuration was not imported into subscription turns. A live subscription answer therefore
 remains unverified on this host; existing valid Whombat sign-ins use their unchanged private config directories.
+
+## CDS-05 — DirectSDK follows the pinned Hermes release (2026-11-30)
+
+John asked for a way to keep DirectSDK up to date. Every Hermes release carries a plugin catalog
+(`plugin-catalog/claude-subscription-directsdk.yaml`) naming the DirectSDK commit Nous reviewed for it. Whombat vendors
+exactly that one: `pnpm hermes:directsdk` reads the catalog of the Hermes tag in `pin.ts` and copies the provider's
+runtime files unchanged, with `UPSTREAM.json` recording the Hermes tag, commit, version and checksums
+(`packages/hermes-whombat/scripts/vendor_directsdk.py`; `--check` is the offline test). The latest-tested Hermes job
+runs it when it moves the Hermes pin, so both are tested and shipped in one commit (HU-11), and the review of a new
+Hermes reads the DirectSDK changelog too. Hermes 0.23.5 names DirectSDK 0.4.1.
+
+## CDS-06 — Claude as on anyone's computer, never paid extra usage (2026-11-30)
+
+Matching how OpenClaw and Hermes run Claude Code (SUB-60):
+
+- Claude Code names its own caller (`sdk-cli` under `-p`), as OpenClaw leaves it. DirectSDK's `hermes-agent` name drew
+  Anthropic's “third-party apps draw from extra usage” refusal on Team and Enterprise plans
+  (hermes-official-plugins#296), so Whombat's plugin removes it at load; nothing pretends to be Claude Code.
+- Claude Code's reporting to Anthropic stays on for the person's own sign-in (`claude_code_telemetry: true`), as on
+  anyone's computer; the runner, the sign-in and the turn's credential environment no longer set
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. Updates stay off (`DISABLE_AUTOUPDATER`, `DISABLE_UPDATES`). It also lets
+  Claude Code read the plan's usage, which the next point needs.
+- `extra_usage: stop`: a request that would be billed as paid extra usage is never sent; the turn ends as a usage
+  limit until the plan resets. The plugin checks the plan's usage before a request (at most every 15 minutes).
+- The AI gateway route keeps its own rules: no extra-usage check (the gateway's accounts and billing are its own) and
+  Claude Code's reporting off (no Anthropic account behind the relay).
+
+## CDS-07 — Several Claude plans go into DirectSDK's own login pool (2026-11-30)
+
+One person's several Claude plans belong in DirectSDK's login pool (0.5.0: Claude Code keeps each login, Hermes moves
+to the next when one reaches its limit), not behind a gateway: OpenClaw and Hermes never send subscription logins
+through another server. The pool needs a Hermes that serves pools to plugins (after 0.23.5); when the job brings that
+Hermes and DirectSDK 0.5.0, Settings gets more than one Claude sign-in and the Fusebox route is for API keys only.
