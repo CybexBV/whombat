@@ -236,7 +236,7 @@ describe('what a member’s turn leads to, asked again', () => {
     expect(capped?.providerSessionId ?? null).not.toBe('hermes:wes-work');
   });
 
-  it('More detail on a capped turn’s reply stays capped, even when the owner asks', async () => {
+  it('More detail on a capped turn’s reply stays capped, even when the owner asks it as their own turn', async () => {
     await settleQueued();
     const turn = await turnFor(await post(ask, '@Dusty what changed this week?'));
     const res = await runInDispatchScope(dispatchScopeOf(turn), () =>
@@ -254,7 +254,7 @@ describe('what a member’s turn leads to, asked again', () => {
       .select()
       .from(dispatches)
       .where(and(eq(dispatches.messageId, short), eq(dispatches.trigger, 'expand')));
-    expect(more).toMatchObject({ capped: true, askedById: ask });
+    expect(more).toMatchObject({ capped: true, askedById: IDS.mara });
   });
 });
 
