@@ -592,4 +592,27 @@ describe('PodManager', () => {
     );
     await turn.release();
   });
+
+  it('reports whether each turn opened the pod, joined warm, or waited behind another turn', async () => {
+    const pods = manager({ cap: 1 });
+    const first = await pods.admit(shape(root), routes('d1'));
+    expect(first.opened).toBe(true);
+    expect(first.waited).toBe(false);
+    expect(first.cgroupPath).toBe('/sys/fs/cgroup/whombat-test');
+
+    // Second turn arrives while cap=1 is held: waits behind the first turn.
+    const waiting = pods.admit(shape(root), routes('d2'));
+    await new Promise((r) => setImmediate(r));
+    await first.release();
+    const second = await waiting;
+    expect(second.opened).toBe(false);
+    expect(second.waited).toBe(true);
+    await second.release();
+
+    // Third turn enters the now-idle warm pod immediately without waiting.
+    const third = await pods.admit(shape(root), routes('d3'));
+    expect(third.opened).toBe(false);
+    expect(third.waited).toBe(false);
+    await third.release();
+  });
 });

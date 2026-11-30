@@ -308,9 +308,28 @@ export interface ToolEventIds {
   parentId?: string;
 }
 
+/**
+ * Standard phase names carried by `{ type: 'timing'; phase: string; atMs: number }` events so
+ * Hermes and Digger report the same milestones to the runner's turn timer.
+ */
+export const TIMING_PHASES = {
+  /** Session opened or resumed inside the engine. */
+  ready: 'ready',
+  /** First model request of the turn leaves the engine. */
+  firstModelRequest: 'first_model_request',
+  /** A model request leaves the engine (first or subsequent calls in the turn). */
+  modelRequest: 'model_request',
+  /** A model response finished returning to the engine. */
+  modelResponse: 'model_response',
+  /** The turn waited behind another turn's per-pod setup lock before starting. */
+  waitedSetup: 'waited_setup',
+} as const;
+
 export type TurnEvent =
   /** Provider session id, so a paused run can resume on the same session. */
   | { type: 'session'; sessionId: string }
+  /** Engine-reported phase timestamp (epoch ms), for phases the runner cannot observe directly. */
+  | { type: 'timing'; phase: string; atMs: number }
   /** Still working: keeps "{name} is thinking" alive. */
   | { type: 'thinking' }
   | { type: 'text_delta'; text: string }

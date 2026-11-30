@@ -42,7 +42,9 @@ export async function runDispatch(
   const start = preflight(ctx, deps);
   if (!start.ok) {
     stop.unfollow();
-    return refuseStart(turn, start);
+    const outcome = await refuseStart(turn, start);
+    turn.timing.log(outcome.outcome);
+    return outcome;
   }
   const task = guardTask(turn);
   progress.start();
@@ -51,12 +53,14 @@ export async function runDispatch(
       provider: start.provider,
       viaGateway: start.viaGateway,
     });
+    turn.timing.onPrepared(ready, deps.registry);
     await progress.beat();
     ready.step('ready');
     await runProvider(turn, ready);
   } catch (err) {
     verdict.caught(err, stop.aborted);
   } finally {
+    await turn.timing.stopMemory();
     progress.stopTimers();
     task.clear();
     stop.unfollow();
@@ -72,7 +76,12 @@ export async function runDispatch(
   // before the next progress beat fails and breaks the turn. Ask the server before calling it a crash.
   if (verdict.failure && !verdict.refusal && !stop.aborted) await progress.beat();
   try {
-    return await finishTurn(turn);
+    const outcome = await finishTurn(turn);
+    turn.timing.log(outcome.outcome, {
+      usage: turn.reply.usage,
+      model: turn.ran.facts?.sent.model,
+    });
+    return outcome;
   } finally {
     // The task's processes are all gone before the runner touches its workspace again (cleanup).
     await resources.release();

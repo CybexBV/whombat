@@ -115,6 +115,12 @@ export interface PodTurn {
   readonly commands: CommandsPlace | null;
   /** The person's browser (`browser_preview` drives it too); null without one. */
   readonly browser: Browser | null;
+  /** True when this turn started or restarted the pod; false when it joined a warm running pod. */
+  readonly opened: boolean;
+  /** True when this turn waited behind another turn, pod boot, restart, or quiesce before entering. */
+  readonly waited: boolean;
+  /** The pod's cgroup directory on the host, for memory sampling; null when unavailable. */
+  readonly cgroupPath: string | null;
   /** The turn ended: its session reaches nothing of it any more, and its slot is free. */
   release(): Promise<void>;
 }
@@ -371,16 +377,20 @@ export class PodManager {
     options: { threads?: readonly string[] } = {},
   ): Promise<PodTurn> {
     const threads = options.threads ?? [];
-    const stamp = await credentialStamp(shape.credential);
+    const stamp = shape.credential?.home ? await credentialStamp(shape.credential) : null;
+    let waited = false;
+    let opened = false;
     for (;;) {
       if (this.#closed) throw new Error('the runner is stopping');
       if (signal?.aborted) throw signal.reason ?? new Error('aborted');
       if (this.#draining) {
+        waited = true;
         await this.#change(signal);
         continue;
       }
       const pod = this.#pod;
       if (pod && (pod.state === 'stopping' || pod.state === 'stopped')) {
+        waited = true;
         await pod.stopped;
         continue;
       }
@@ -393,10 +403,14 @@ export class PodManager {
       // One turn per thread (HN-W10): Hermes would queue a second prompt, and refuse its token on a busy session.
       const sameThread = pod && [...pod.turns].some((t) => t.threads.some((x) => threads.includes(x)));
       if (pod && (!fitting || pod.turns.size >= this.cap || sameThread)) {
+        waited = true;
         await this.#change(signal);
         continue;
       }
+      if (pod && pod.state === 'starting') waited = true;
+      const startedHere = !pod;
       const target = pod ?? this.#start(shape);
+      if (startedHere) opened = true;
       const live: LiveTurn = { routes, session: null, admitted: this.#now(), threads };
       target.turns.add(live);
       if (target.idleTimer) clearTimeout(target.idleTimer);
@@ -415,7 +429,7 @@ export class PodManager {
         continue;
       }
       target.session?.setEgress(target.egress(this.#now()));
-      return this.#lease(target, live);
+      return this.#lease(target, live, { opened, waited });
     }
   }
 
@@ -423,7 +437,7 @@ export class PodManager {
     return pod.state === 'running' && this.#now() - pod.startedAt >= (this.#deps.maxAgeMs ?? 12 * 3_600_000);
   }
 
-  #lease(pod: Pod, live: LiveTurn): PodTurn {
+  #lease(pod: Pod, live: LiveTurn, meta: { opened: boolean; waited: boolean }): PodTurn {
     let released = false;
     return {
       profile: pod.shape.profile,
@@ -431,6 +445,9 @@ export class PodManager {
       spawnAcp: (cwd) => podAcpProcess(pod.socket, cwd),
       commands: pod.commands,
       browser: pod.browser,
+      opened: meta.opened,
+      waited: meta.waited,
+      cgroupPath: pod.session?.cgroupPath() ?? null,
       bind: (session) => {
         if (released) return;
         if (live.session) pod.sessions.delete(live.session);
