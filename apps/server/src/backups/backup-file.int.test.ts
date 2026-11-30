@@ -28,7 +28,10 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAutomation, publishAutomationDraft, saveAutomationDraft } from '../automations/commands';
 import { automationGrants } from '../automations/store';
+import { createChannel } from '../channels/commands';
+import { addTestMember } from '../channels/testing';
 import { createBurrow } from '../commands/burrows';
+import { sendMessage } from '../commands/messages';
 import { openConnectionSecret } from '../connections/crypto';
 import {
   automations,
@@ -36,6 +39,7 @@ import {
   backupRestores,
   burrows,
   catalogConnections,
+  channelMembers,
   conversations,
   messages,
   principals,
@@ -243,6 +247,22 @@ beforeAll(async () => {
   });
   expect(
     (await t.commit(IDS.mara, createLocalRepo, { name: 'website', originPath: origin.path })).status,
+  ).toBe('ok');
+  // A channel open only to the member picked for it: who sees it comes back with it.
+  const noor = await addTestMember(t, 'Noor', 'ask', IDS.mara);
+  const design = await t.commit(IDS.mara, createChannel, {
+    name: 'design',
+    visibility: 'picked',
+    memberIds: [noor],
+  });
+  if (design.status !== 'ok') throw new Error('no channel');
+  expect(
+    (
+      await t.commit(IDS.mara, sendMessage, {
+        conversationId: design.result.conversationId,
+        text: 'Sketches',
+      })
+    ).status,
   ).toBe('ok');
   const second = await createBurrow(t.services, mara?.accountId as string, 'Restored Place', {
     besideOwn: true,
@@ -454,6 +474,19 @@ describe('restoring it', () => {
       .from(principals)
       .where(eq(principals.id, sourceMsg?.authorId as string));
     expect(author?.name).toBe(sourceAuthor?.name);
+    // The picked channel shows only to its member (back removed, so invited again first).
+    const [design] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.burrowId, target.burrowId), eq(conversations.slug, 'design')));
+    expect(design?.channelVisibility).toBe('picked');
+    const picked = await db
+      .select({ name: principals.name, removedAt: principals.memberRemovedAt })
+      .from(channelMembers)
+      .innerJoin(principals, eq(principals.id, channelMembers.principalId))
+      .where(eq(channelMembers.conversationId, design?.id as string));
+    expect(picked.map((p) => p.name)).toEqual(['Noor']);
+    expect(picked[0]?.removedAt).not.toBeNull();
     // The agent's notes, Mara's own memory (here already: her profile is her account's), and the repository.
     expect((await agentNotesOf(db, target.burrowId))?.text).toBe('Deploys go out on Tuesdays.');
     expect((await hermesHome(t.services).call('memory.read', {})).user.entries).toEqual([

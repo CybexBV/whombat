@@ -21,7 +21,7 @@ const thread = {
 describe('a channel’s thread as people see it', () => {
   it('keeps the repository’s picture for the owner, and only its name for a member', () => {
     expect(toChannelThread(thread, { role: 'owner', access: null }).repo).toEqual(thread.repo);
-    const member = toChannelThread(thread, { role: 'member', access: 'ask' });
+    const member = toChannelThread(thread, { role: 'member', access: 'ask', admin: false });
     expect(member.repo).toEqual({ fullName: 'acme/site', name: 'site' });
     expect(member).not.toHaveProperty('room');
   });

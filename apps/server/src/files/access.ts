@@ -16,24 +16,17 @@
  *   server handed over from what started its run (`outsidersFileIds`), never one the person or anyone else added to
  *   its thread. Besides those, the files in its conversation's Files (FS-08; `dispatchFileRows`), not in an
  *   assessment, a search answer or an outsiders' turn: they are the person's files.
- * - a member the owner invited (docs/decisions/members-channels.md): only files on messages of channels that aren't
- *   archived, their own uploads for such a channel not sent yet, and people's photos. Never a file of the owner's rooms,
+ * - a member the owner invited (docs/decisions/members-channels.md): only files on messages of channels they see
+ *   (`channels/access.ts`), their own uploads for such a channel not sent yet, and people's photos. Never a file of the owner's rooms,
  *   their Files or a repository's icon.
  * Everything else is “not found”, so nobody can probe for ids.
  */
 import type { AttachmentRef } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { stepTurnFileIds } from '../automations/handed-files';
+import { memberSeesChannel } from '../channels/access';
 import type { Db } from '../db/client';
-import {
-  attachments,
-  conversations,
-  events,
-  feedbackReports,
-  messages,
-  principals,
-  repoIcons,
-} from '../db/schema/index';
+import { attachments, events, feedbackReports, messages, principals, repoIcons } from '../db/schema/index';
 import { outsidersTurn } from '../runtime/person';
 import { isBurrowAvatar } from './avatars';
 import type { AttachmentRow } from './service';
@@ -88,7 +81,9 @@ async function isMember(db: Db, viewerId: string): Promise<boolean> {
   return !!viewer?.access;
 }
 
-/** A member's rules: a channel's file, their own unsent upload for a channel, or a person's photo. */
+/**
+ * A member's rules: a file in a channel they see, their own unsent upload for such a channel, or a person's photo.
+ */
 async function memberReadable(
   db: Db,
   burrowId: string,
@@ -106,28 +101,27 @@ async function memberReadable(
       !row.filedAt &&
       row.uploadedById === viewerId &&
       row.conversationId !== null &&
-      (await liveChannel(db, burrowId, row.conversationId))
+      (await liveChannel(db, burrowId, viewerId, row.conversationId))
     );
   const [message] = await db
     .select({ conversationId: messages.conversationId, burrowId: messages.burrowId })
     .from(messages)
     .where(eq(messages.id, row.messageId));
   return (
-    !!message && message.burrowId === burrowId && (await liveChannel(db, burrowId, message.conversationId))
+    !!message &&
+    message.burrowId === burrowId &&
+    (await liveChannel(db, burrowId, viewerId, message.conversationId))
   );
 }
 
-/** A channel of the burrow that isn't archived. */
-async function liveChannel(db: Db, burrowId: string, conversationId: string): Promise<boolean> {
-  const [c] = await db
-    .select({
-      burrowId: conversations.burrowId,
-      kind: conversations.kind,
-      archived: conversations.chatArchivedAt,
-    })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId));
-  return !!c && c.burrowId === burrowId && c.kind === 'channel' && c.archived === null;
+/** A channel of the burrow the member sees now. */
+async function liveChannel(
+  db: Db,
+  burrowId: string,
+  viewerId: string,
+  conversationId: string,
+): Promise<boolean> {
+  return memberSeesChannel(db, { id: viewerId, burrowId }, conversationId);
 }
 
 /** Whether the attachment is the icon kept for one of the burrow's repositories. */

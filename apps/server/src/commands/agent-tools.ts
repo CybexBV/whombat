@@ -532,7 +532,9 @@ const MINE_TYPES = ['MESSAGE', 'THREAD', 'RUN'] as const;
 
 export const agentSearch = defineCommand({
   name: 'agent_search',
-  schema: MCP_TOOLS.search.input,
+  // The channels the member who asked for the turn doesn't see are left out (set by the server from the turn, never by
+  // the agent).
+  schema: MCP_TOOLS.search.input.extend({ hiddenChannelIds: z.array(z.string()).max(10_000).optional() }),
   async apply(tx, ctx, input) {
     const viewer = await loadPrincipalRow(tx, ctx.actor.id);
     if (!viewer) throw notFound('Principal');
@@ -546,6 +548,7 @@ export const agentSearch = defineCommand({
         limit: input.limit,
         // `mine` (resourceful-agents.md RA-26): only its own earlier messages and runs.
         ...(input.mine ? { authorId: viewer.id, types: MINE_TYPES } : {}),
+        ...(input.hiddenChannelIds?.length ? { hiddenChannelIds: input.hiddenChannelIds } : {}),
         log: ctx.services.log,
       },
       ctx.now,

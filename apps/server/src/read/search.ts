@@ -468,6 +468,7 @@ async function searchScope(
     authorId?: string;
     types?: readonly SearchResultType[];
     withoutChannels?: boolean;
+    hiddenChannelIds?: readonly string[];
   },
   tsq: string | null,
   zone: string,
@@ -511,6 +512,7 @@ async function searchScope(
       .from(conversations)
       .where(and(eq(conversations.burrowId, burrow.id), eq(conversations.kind, 'channel'))))
       visible.delete(r.id);
+  for (const id of input.hiddenChannelIds ?? []) visible.delete(id);
   // With `in` the gate is one question, answered here: whether that conversation is visible. Kept out of the query,
   // the planner estimates the room's size right (an index for a small room, a parallel scan to count a big one).
   if (input.in) {
@@ -766,6 +768,11 @@ export interface SearchInput {
   locale?: string;
   /** Leave channels out: an app from before channels doesn't know the kind (set by the server, never a client filter). */
   withoutChannels?: boolean;
+  /**
+   * Leave these conversations out: the channels the member who asked for an assistant's turn doesn't see (set by the
+   * server, never a client filter).
+   */
+  hiddenChannelIds?: readonly string[];
   /** Rows this request may read (default `SEARCH_SCAN_BUDGET`; tests set less). */
   scanBudget?: number;
   /** Leave the chip counts out (all zero): readers that only want results (SRP-09). */

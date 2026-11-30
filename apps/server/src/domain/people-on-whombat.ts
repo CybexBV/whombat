@@ -12,8 +12,13 @@ import { ApiError } from '../lib/errors';
 import type { PrincipalRow } from '../read/principals';
 import { thePerson } from './the-person';
 
-/** Where a person stands on the Whombat: its owner, or a member with what they may do with the assistant. */
-export type Standing = { role: 'owner'; access: null } | { role: 'member'; access: MemberAccess };
+/**
+ * Where a person stands on the Whombat: its owner, or a member with what they may do with the assistant and whether the
+ * owner made them an admin (who sees every channel, makes channels and invites members).
+ */
+export type Standing =
+  | { role: 'owner'; access: null; admin?: undefined }
+  | { role: 'member'; access: MemberAccess; admin: boolean };
 
 /** The members who are still on the Whombat, in join order. */
 export async function liveMembers(db: Db | Tx, burrowId: string): Promise<PrincipalRow[]> {
@@ -39,12 +44,16 @@ export async function peopleOnWhombat(db: Db | Tx, burrowId: string): Promise<Pr
 
 /** A principal's standing from its row and the owner's id: null for anyone who isn't on the Whombat now. */
 export function standingOf(
-  row: Pick<PrincipalRow, 'id' | 'kind' | 'memberAccess' | 'memberRemovedAt'> | undefined | null,
+  row:
+    | Pick<PrincipalRow, 'id' | 'kind' | 'memberAccess' | 'memberRemovedAt' | 'memberRole'>
+    | undefined
+    | null,
   ownerId: string | null,
 ): Standing | null {
   if (row?.kind !== 'person') return null;
   if (row.id === ownerId) return { role: 'owner', access: null };
-  if (row.memberAccess && !row.memberRemovedAt) return { role: 'member', access: row.memberAccess };
+  if (row.memberAccess && !row.memberRemovedAt)
+    return { role: 'member', access: row.memberAccess, admin: row.memberRole === 'admin' };
   return null;
 }
 

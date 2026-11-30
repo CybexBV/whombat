@@ -247,6 +247,7 @@ export abstract class TrustBase {
         burrowId: principals.burrowId,
         principalId: principals.id,
         memberAccess: principals.memberAccess,
+        memberRole: principals.memberRole,
       })
       .from(principals)
       .where(and(eq(principals.accountId, account.id), eq(principals.kind, 'person')))
@@ -262,6 +263,8 @@ export abstract class TrustBase {
         burrowId: r.burrowId,
         principalId: r.principalId,
         ...(roles ? { role: isMemberRow(r) ? ('member' as const) : ('owner' as const) } : {}),
+        // An admin's session also resolves the admin's ops: their app offers them.
+        ...(roles && isMemberRow(r) && r.memberRole === 'admin' ? { admin: true } : {}),
       })),
     };
   }

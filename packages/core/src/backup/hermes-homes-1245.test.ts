@@ -16,8 +16,8 @@ import {
 const sha = (c: string) => c.repeat(64).slice(0, 64);
 
 describe('Hermes homes in a backup file (CT-1245)', () => {
-  it('is schema version 7 (3.0: one person, CT-1512; minor 24: members and channels)', () => {
-    expect(BACKUP_SCHEMA_VERSION).toBe(7);
+  it('is schema version 8 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access)', () => {
+    expect(BACKUP_SCHEMA_VERSION).toBe(8);
   });
 
   it('holds a home each for the person and the outside turns, and the skills, counted by home and by skill', () => {

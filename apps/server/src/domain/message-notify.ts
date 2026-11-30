@@ -17,6 +17,7 @@ import {
   plainMessageText,
 } from '@whombat/core';
 import { eq, inArray, or } from 'drizzle-orm';
+import { channelAudience } from '../channels/access';
 import { accounts, messages, principals } from '../db/schema/index';
 import { deskReaderOf } from '../desk/talk-mark';
 import { isLookThread } from '../looks/threads';
@@ -31,7 +32,6 @@ import {
   planMessageNotifications,
 } from './message-notify-rules';
 import { type NotificationDraft, notify } from './notify';
-import { liveMembers } from './people-on-whombat';
 import { threadPushGroup, withoutCodeBlocks } from './push-preview';
 import { thePerson } from './the-person';
 
@@ -137,11 +137,11 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
       inThread: inThread.has(person.id),
     },
   ];
-  // In a channel every member on the Whombat hears about a mention of them and a reply in a thread they wrote in, on
-  // their own devices; the level there is the owner's, so theirs is the default. An archived channel is gone for them:
-  // nobody but the owner hears about it.
-  if (channel && !conversation.chatArchivedAt) {
-    const members = await liveMembers(db, conversation.burrowId);
+  // In a channel every member who sees it hears about a mention of them and a reply in a thread they wrote in, on their
+  // own devices; the level there is the owner's, so theirs is the default. Someone who doesn't see the channel (an
+  // archived one, or one they weren't picked for) hears nothing about it, not even when named there.
+  if (channel) {
+    const members = (await channelAudience(db, conversation)).filter((p) => p.id !== person.id);
     const replies = await threadRepliesOf(services, members);
     for (const m of members)
       recipients.push({

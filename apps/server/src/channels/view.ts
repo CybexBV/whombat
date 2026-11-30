@@ -1,7 +1,7 @@
 /**
- * Channels as people see them (docs/decisions/members-channels.md): conversations of kind `channel` that
- * everyone on the Whombat shares, with each viewer's own unread threads and mentions, and the people their messages come
- * from. Reads only; the changes are `./commands.ts`.
+ * Channels as people see them (docs/decisions/members-channels.md): conversations of kind `channel`, open to everyone
+ * on the Whombat or only to the members picked, with each viewer's own unread threads and mentions, and the people their
+ * messages come from. Who sees which channel is `./access.ts`. Reads only; the changes are `./commands.ts`.
  */
 import {
   type Channel,
@@ -13,6 +13,7 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
 import type { ThreadPlace } from '../chats/read';
+import { workingRooms } from '../chats/thread-state';
 import type { Db, Tx } from '../db/client';
 import { conversations, principals } from '../db/schema/index';
 import { type Standing, standingIn } from '../domain/people-on-whombat';
@@ -21,6 +22,15 @@ import { notFound } from '../lib/errors';
 import { iso, isoOrNull } from '../lib/time';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadAgentRow, type PrincipalRow, shortName } from '../read/principals';
+import {
+  type ChannelViewer,
+  channelMemberIds,
+  channelRoleOf,
+  pickedChannelIds,
+  seesChannel,
+  seesChannelRow,
+  viewerOf,
+} from './access';
 
 /** The session minor whose apps know channels: older ones are never sent one. */
 export const CHANNELS_MINOR = 24;
@@ -30,8 +40,17 @@ export function knowsChannels(protocolMinor: number | undefined): boolean {
   return protocolMinor === undefined || protocolMinor >= CHANNELS_MINOR;
 }
 
-/** A channel row as everyone sees it, with the viewer's counts. */
-export function toChannel(row: ConversationRow, counts: { unread: number; mentions: number }): Channel {
+/** What a channel says besides its row: the viewer's counts, the members picked and whether the assistant works there. */
+export interface ChannelExtras {
+  unread: number;
+  mentions: number;
+  memberIds?: readonly string[];
+  working?: boolean;
+}
+
+/** A channel row as the viewer sees it. */
+export function toChannel(row: ConversationRow, extras: ChannelExtras): Channel {
+  const picked = row.channelVisibility === 'picked';
   return {
     id: row.id,
     slug: row.slug.slice(0, 60),
@@ -41,8 +60,11 @@ export function toChannel(row: ConversationRow, counts: { unread: number; mentio
     archived: row.chatArchivedAt !== null,
     createdAt: iso(row.createdAt),
     lastMessageAt: isoOrNull(row.lastMessageAt),
-    unread: counts.unread,
-    mentions: counts.mentions,
+    unread: extras.unread,
+    mentions: extras.mentions,
+    visibility: picked ? 'picked' : 'everyone',
+    memberIds: picked ? [...(extras.memberIds ?? [])] : [],
+    working: extras.working ?? false,
   };
 }
 
@@ -65,42 +87,78 @@ export async function channelRows(
     .orderBy(asc(conversations.title), asc(conversations.id));
 }
 
-/** `channels.list` for a viewer: their own unread threads and mentions on each. */
-export async function listChannels(db: Db, burrowId: string, viewerId: string, archived: boolean) {
-  const rows = await channelRows(db, burrowId, archived);
-  const counts = await unreadCounts(
-    db,
-    viewerId,
-    rows.map((r) => r.id),
+/** The channels as the viewer sees them: their counts, the members picked and whether the assistant works there. */
+async function channelsAsSeen(
+  db: Db,
+  viewerId: string,
+  rows: readonly ConversationRow[],
+): Promise<Channel[]> {
+  const ids = rows.map((r) => r.id);
+  const picked = rows.filter((r) => r.channelVisibility === 'picked').map((r) => r.id);
+  const [counts, members, working] = await Promise.all([
+    unreadCounts(db, viewerId, ids),
+    channelMemberIds(db, picked),
+    workingRooms(db, ids),
+  ]);
+  return rows.map((r) =>
+    toChannel(r, {
+      ...(counts.get(r.id) ?? { unread: 0, mentions: 0 }),
+      memberIds: members.get(r.id) ?? [],
+      working: working.has(r.id),
+    }),
   );
-  return rows.map((r) => toChannel(r, counts.get(r.id) ?? { unread: 0, mentions: 0 }));
+}
+
+/**
+ * `channels.list` for a viewer: the channels they see (a member never an archived one), with their own unread threads
+ * and mentions on each.
+ */
+export async function listChannels(db: Db, burrowId: string, viewer: ChannelViewer, archived: boolean) {
+  const rows = await channelRows(db, burrowId, archived);
+  const picked =
+    viewer.role === 'member' ? await pickedChannelIds(db, viewer.principalId) : new Set<string>();
+  const seen = rows.filter((r) => seesChannelRow(r, viewer, picked.has(r.id)));
+  return channelsAsSeen(db, viewer.principalId, seen);
 }
 
 /** One channel as the viewer sees it. */
 export async function channelFor(db: Db, viewerId: string, row: ConversationRow): Promise<Channel> {
-  const counts = await unreadCounts(db, viewerId, [row.id]);
-  return toChannel(row, counts.get(row.id) ?? { unread: 0, mentions: 0 });
+  const [channel] = await channelsAsSeen(db, viewerId, [row]);
+  if (!channel) throw notFound('Channel');
+  return channel;
 }
 
-/** A channel of the burrow, or `not_found`: anything else is never named. */
+/**
+ * A channel of the burrow, or `not_found`: anything else is never named. With a viewer, also `not_found` for a channel
+ * they don't see, as for one that doesn't exist.
+ */
 export async function channelRow(
   db: Db | Tx,
   burrowId: string,
   conversationId: string,
+  viewer?: ChannelViewer,
 ): Promise<ConversationRow> {
   const row = await loadConversationRow(db as Db, conversationId);
   if (!row || row.burrowId !== burrowId || row.kind !== 'channel') throw notFound('Channel');
+  if (viewer && !(await seesChannel(db, viewer, row))) throw notFound('Channel');
   return row;
 }
+
+/** Where the caller stands and how they see the channels. */
+export type ChannelReader = Standing & { viewer: ChannelViewer };
 
 /**
  * Where the caller stands, or `not_found`: only people on the Whombat (the owner and its members) read channels; the
  * agent's own reads go through its tools.
  */
-export async function channelReader(db: Db | Tx, burrowId: string, principalId: string): Promise<Standing> {
+export async function channelReader(
+  db: Db | Tx,
+  burrowId: string,
+  principalId: string,
+): Promise<ChannelReader> {
   const standing = await standingIn(db, burrowId, principalId);
   if (!standing) throw notFound('Channel');
-  return standing;
+  return { ...standing, viewer: viewerOf(principalId, standing) };
 }
 
 /** A channel's threads are its owner's with the Whombat's agent: what waits in them waits for the owner. */
@@ -138,6 +196,9 @@ function channelPerson(row: PrincipalRow, ownerId: string | null): ChannelPerson
     role: agent ? null : row.id === ownerId ? 'owner' : 'member',
     access: agent || row.id === ownerId ? null : (row.memberAccess ?? null),
     ...(!agent && row.memberRemovedAt ? { removed: true } : {}),
+    ...(!agent && row.id !== ownerId && row.memberAccess && channelRoleOf(row) === 'admin'
+      ? { admin: true }
+      : {}),
   };
 }
 

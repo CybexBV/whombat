@@ -23,8 +23,10 @@ import {
 } from '@whombat/control-contracts/local';
 import { newId } from '@whombat/core';
 import {
+  adminSessionOp,
   assistantAccessFor,
   BackupScope,
+  CHANNEL_ACCESS_MINOR,
   createOperationAllowlist,
   EPHEMERAL_MAX_PER_MINUTE,
   MEMBERS_MINOR,
@@ -197,13 +199,21 @@ type SessionHandler = (ctx: SessionOpContext, input: any) => Promise<unknown>;
 const identityOf = (p: SessionPrincipal) => ({ peerId: p.peerId, publicKey: p.publicKey });
 
 /**
+ * Whether a member's session resolves the admin's ops too: an admin's, from an app that knows them (an older app's
+ * admin works as a member).
+ */
+const adminSession = (p: SessionPrincipal): boolean =>
+  isMemberSession(p) && p.member.admin && (p.protocolMinor ?? 0) >= CHANNEL_ACCESS_MINOR;
+
+/**
  * What the allowlist asks of a session: enrolled, whether it is a screen's (only the `screen` channel), and whether it
- * is a member's (only the member ops).
+ * is a member's (only the member ops) or an admin's (also the admin's).
  */
 const sessionOf = (p: SessionPrincipal) => ({
   enrolled: p.endpoint !== null || p.assistant !== undefined,
   screen: isScreenSession(p),
   member: isMemberSession(p),
+  admin: adminSession(p),
 });
 
 /**
@@ -402,7 +412,8 @@ function checkChannel(spec: OperationSpec, principal: SessionPrincipal): void {
     throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
   // A member's session: only the member ops, and only from an app that knows members.
   if (isMemberSession(principal)) {
-    if (!memberSessionOp(spec.op)) throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
+    if (!(adminSession(principal) ? adminSessionOp(spec.op) : memberSessionOp(spec.op)))
+      throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
     if ((principal.protocolMinor ?? 0) < MEMBERS_MINOR)
       throw new SessionOpError('unavailable', 'Update the Whombat app, then try again.');
   }
