@@ -294,6 +294,8 @@ export interface ApplianceRootProps {
    * connection, which dials it first. The old one keeps working for 30 days, so nothing breaks meanwhile.
    */
   onOwnAddress?: (url: string) => void;
+  /** The box's own name, when it differs from the one this phone keeps. */
+  onName?: (name: string) => void;
   /** Other Whombats this phone knows (they'll ask to let it in again too). */
   hasOthers: boolean;
   /** Switch Whombat's sheet (whombat-switcher.md AP-3084). */
@@ -593,6 +595,9 @@ function Shell({
       },
       signOut: () => cb.current.onSignOut(),
       ownAddressSeen: keepOwnAddress,
+      nameSeen: (name: string) => {
+        if (name !== cb.current.appliance.name) cb.current.onName?.(name);
+      },
     }),
     [hasKit, hasBringBack, keepOwnAddress],
   );

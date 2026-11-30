@@ -259,8 +259,8 @@ export function SettingsScreen() {
           </Text>
         ) : null}
 
-        {/* Which Whombat this phone talks to: its sheet lists the organization's Whombats. The demo
-            world has nothing to sign out of or switch. */}
+        {/* Which Whombat this phone talks to: its sheet lists the organization's Whombats, or on a community box the
+            ones this phone joined. The demo world has nothing to sign out of or switch. */}
         {managed && !searching ? (
           <>
             <Button
@@ -269,14 +269,11 @@ export function SettingsScreen() {
               size="lg"
               onPress={() => managed.signOut()}
             />
-            {/* A community box has no organization's list to switch through. */}
-            {managed.community ? null : (
-              <Button
-                label={managedCopyHere.whombat.switch}
-                variant="quiet"
-                onPress={() => setSwitching(true)}
-              />
-            )}
+            <Button
+              label={managedCopyHere.whombat.switch}
+              variant="quiet"
+              onPress={() => setSwitching(true)}
+            />
           </>
         ) : null}
       </ScrollView>

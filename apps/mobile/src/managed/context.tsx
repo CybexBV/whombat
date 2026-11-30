@@ -156,6 +156,11 @@ export interface ManagedContextValue {
    * changed, so the next connection dials the current one.
    */
   ownAddressSeen?(own: { host: string; url: string } | null): void;
+  /**
+   * The Whombat's own name as the box gave it: a phone without the organization's list keeps it, so its switcher
+   * names the Whombat.
+   */
+  nameSeen?(name: string): void;
 }
 
 export const ManagedContext = createContext<ManagedContextValue | null>(null);

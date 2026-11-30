@@ -211,6 +211,10 @@ export function CommunityApp(props: CommunityAppProps) {
         const k = registry.get(active.device);
         if (k) registry.put({ ...k, ownAddress });
       }}
+      onName={(name) => {
+        const k = registry.get(active.device);
+        if (k && k.name !== name) registry.put({ ...k, name });
+      }}
       onAccount={(accountId) => {
         const k = registry.get(active.device);
         if (k && k.accountId !== accountId) registry.put({ ...k, accountId });

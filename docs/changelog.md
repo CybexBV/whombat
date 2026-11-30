@@ -10,6 +10,8 @@ them once they have been tried on Beta.
 - In the phone app, the name of your Whombat sits at the top of every tab. Tap it to switch to another Whombat. A red
   number on it says something waits on another Whombat, and tapping that Whombat’s notification opens it there.
   Feedback moved from beside Chat’s title into ☰.
+- The Whombat’s name at the top of the phone app also shows on a phone that joined without an account, with Switch
+  Whombat in Settings.
 - Rename your Whombat under Settings → Help and about. The new name shows in the side bar, on its screen and in
   your Whombat Link account.
 - Once you make a channel, your chats with your assistant move under Channels as Private, at the top, with the same

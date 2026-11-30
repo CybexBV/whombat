@@ -2,12 +2,13 @@
  * The open Whombat in a tab's top row (docs/app/decisions/whombat-switcher.md): its first letter in a round mark, its
  * name and a chevron, between the title and Search. A tap opens the switcher's sheet. A count on it says how much
  * waits on the person's other Whombats (the notifications they sent, `push/elsewhere.ts`), so it is clear when to
- * switch. Where the row is narrow or the text large, the mark alone stands for it. Only in the managed app, and not on
- * a community box, which has no organization's list to switch through.
+ * switch. Where the row is narrow or the text large, the mark alone stands for it. On every Whombat the app opens,
+ * joined with an account or without one (a community box lists the Whombats this phone joined); not in the demo world.
  */
 import { switcherCopy } from '@whombat/client/managed';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
+import { useBurrowName } from '../data/BurrowProvider';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useElsewhere } from '../push/useElsewhere';
@@ -25,7 +26,7 @@ const LARGE_TEXT = 1.3;
 
 export function WhombatButton() {
   const managed = useManaged();
-  if (!managed || managed.community) return null;
+  if (!managed) return null;
   return <Button />;
 }
 
@@ -38,8 +39,16 @@ function Button() {
   const { fontScale } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const elsewhere = useElsewhere(managed?.applianceId ?? null);
+  const own = useBurrowName()?.trim() || null;
+  const listed = managed?.applianceName?.trim() || null;
+  // Where the organization's list names the Whombat, that name (as the switcher's rows say it); else the box's own,
+  // which the phone keeps from then on so its list says it too.
+  const nameSeen = managed?.community ? managed.nameSeen : undefined;
+  useEffect(() => {
+    if (own && nameSeen) nameSeen(own);
+  }, [own, nameSeen]);
   if (!managed) return null;
-  const name = managed.applianceName?.trim() || managed.applianceId;
+  const name = (managed.community ? (own ?? listed) : (listed ?? own)) || managed.applianceId;
   const compact = page.right - page.left < NARROW_PAGE || fontScale > LARGE_TEXT;
   const waiting = elsewhere.total;
   const label = switcherCopy(rawLocale).label(name);
