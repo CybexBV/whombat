@@ -19,8 +19,9 @@ them once they have been tried on Beta.
   says when Whombat restarts and is back, and ends with “Update installed” and a link to what’s new.
 - In the phone app, Chat opens on a list of your rooms when you have channels, each with its signs, instead of a row
   you had to scroll sideways. Press and hold a room to mark it all as read, copy its link or open its settings.
-- Chat stays in the menu when you have channels: your channels sit under it, each with how many threads have
-  something new, an @ when someone named you, and a dot while your assistant is working there.
+- Chat stays in the menu when you have channels: under it sit Private, your own chats with your assistant, and your
+  channels, each with how many threads have something new, an @ when someone named you, and a dot while your
+  assistant is working there.
 - A channel can be for everyone or only for the people you pick. Choose the channels when you invite someone, or
   switch people on and off in the channel’s settings; someone you switch off no longer sees it.
 - You can make someone an admin: they see every channel, make channels and invite people. Your own chat and settings
@@ -33,8 +34,8 @@ them once they have been tried on Beta.
   none. It’s the way in at a new address before you have a passkey there.
 - Add a connection no longer jumps while Whombat looks around your network: what it finds sits in one line at the
   top, and See all shows the full list.
-- An automation can post in a channel: ask your assistant to put it there, and each run becomes a thread in that
-  channel that everyone on your Whombat can follow. Only you answer its approvals.
+- An automation can post in a channel: ask your assistant to put it there, and each run becomes a thread there that
+  everyone who sees the channel can follow. Only you answer its approvals.
 - Connecting Google or Microsoft from your Whombat’s own address now finishes signing in instead of landing on Not
   found.
 - Connecting Google now uses Google’s Personal mode by default: three steps in about two minutes, with no
@@ -61,8 +62,6 @@ them once they have been tried on Beta.
   Whombat in Settings.
 - Rename your Whombat under Settings → Help and about. The new name shows in the side bar, on its screen and in
   your Whombat Link account.
-- Once you make a channel, your chats with your assistant move under Channels as Private, at the top, with the same
-  menu. Chat no longer shows twice in the side bar.
 - A new Whombat gets its updates from Production, whichever installer you used. Before, many new Whombats were on
   Beta from the start. You can still choose Beta under Settings → This Whombat → About → Updates.
 - Right-click Chat in the side bar to make a new channel. Feedback's items left that menu: Feedback still opens from
