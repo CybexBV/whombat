@@ -43,8 +43,20 @@ export interface MailAttachment {
 }
 
 export interface MailTransport {
-  sendMail(message: MailMessage & { from: string; attachments?: MailAttachment[] }): Promise<unknown>;
+  sendMail(
+    message: MailMessage & { from: string; attachments?: MailAttachment[]; headers?: Record<string, string> },
+  ): Promise<unknown>;
 }
+
+/**
+ * Asks a sending service (Mailgun reads these; others ignore them) not to rewrite links or add an open pixel: a rewritten
+ * link points at the service's domain, which spam filters count against the mail, and nobody learns when mail is read.
+ */
+export const NO_TRACKING_HEADERS: Record<string, string> = {
+  'X-Mailgun-Track': 'no',
+  'X-Mailgun-Track-Clicks': 'no',
+  'X-Mailgun-Track-Opens': 'no',
+};
 
 /** The logo the HTML template shows (`cid:`), attached inline when the HTML uses it (email-templates.md ET-02). */
 export function inlineParts(message: MailMessage): MailAttachment[] {
@@ -111,6 +123,7 @@ export function createMailer(
           .sendMail({
             from: own?.from ?? config.MAIL_FROM,
             ...message,
+            headers: NO_TRACKING_HEADERS,
             ...(attachments.length ? { attachments } : {}),
           })
           .catch((err: unknown) => {

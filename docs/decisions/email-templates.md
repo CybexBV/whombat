@@ -1,4 +1,4 @@
-# Email templates (ET-01 … ET-08)
+# Email templates (ET-01 … ET-09)
 
 John, 2026-10-04: “Can you make some nice email templates that we are sending based on the email that's being sent?
 Make them identifiable with Whombat and create them for the different types of email we send, for example, forgotten
@@ -16,3 +16,4 @@ got the same layout there (control `docs/decisions/email.md`).
 | ET-06 | **Everything put into the HTML is escaped** (names, burrow names, quotes from messages, links). | Names and message text come from people; the notification email quotes them. |
 | ET-07 | **The hidden preview line is the preview text alone**, with no padding of invisible characters after it. | Spam filters count hidden runs of zero-width and blank characters against a mail (a sign-in mail landed in iCloud's Junk). |
 | ET-08 | **The mailer greets its SMTP server (EHLO) with `SMTP_HELO_NAME`, else `MAIL_FROM`'s domain**, never `[127.0.0.1]` or the machine's own name. The person's own mail server keeps `[127.0.0.1]`, as Thunderbird does. | A loopback greeting counts against the mail; the sender's domain names nothing about the box. |
+| ET-09 | **Every mail asks its sending service not to track it** (`X-Mailgun-Track`, `-Clicks`, `-Opens`: `no`). | A tracked link points at the service's domain and breaks a one-time link's look; no third party learns when mail is opened. |

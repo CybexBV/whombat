@@ -85,3 +85,30 @@ describe('the SMTP greeting', () => {
     expect(await greetingOf({ SMTP_HELO_NAME: 'mx1.example.com' })).toBe('mx1.example.com');
   });
 });
+
+describe('link tracking', () => {
+  it('asks the mail service not to rewrite links or count opens, through the configured and the person’s own server', async () => {
+    const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    const sent: { headers?: Record<string, string> }[] = [];
+    const capture = {
+      sendMail: async (m: { headers?: Record<string, string> }) => {
+        sent.push(m);
+      },
+    };
+    const config = loadConfig(productionTestEnv());
+    await createMailer(config, () => quiet, capture).send(SIGN_IN);
+    await createMailer(
+      config,
+      () => quiet,
+      null,
+      () => ({ transport: capture, from: 'me@example.com' }),
+    ).send(SIGN_IN);
+    expect(sent).toHaveLength(2);
+    for (const m of sent)
+      expect(m.headers).toMatchObject({
+        'X-Mailgun-Track': 'no',
+        'X-Mailgun-Track-Clicks': 'no',
+        'X-Mailgun-Track-Opens': 'no',
+      });
+  });
+});
