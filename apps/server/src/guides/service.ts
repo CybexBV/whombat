@@ -11,6 +11,7 @@ import {
   type ConnectorService,
   clientIdHint,
   connectHereLocked,
+  type GoogleUserType,
   type GuideActBody,
   type GuideCard,
   type ReauthReason,
@@ -296,7 +297,9 @@ export class GuideService {
     const { card, place } = await guideTarget(this.services.db, burrowId, messageId, personId);
     const form = card.blocks.find((b) => b.type === 'form' && b.id === body.actionId);
     if (!form || card.guide !== 'google_app') return undefined;
-    const audience = card.node.split('.')[1] === 'internal' ? 'internal' : 'external';
+    const audiencePart = card.node.split('.')[1];
+    const audience: GoogleUserType =
+      audiencePart === 'personal' || audiencePart === 'internal' ? audiencePart : 'external';
     const services = this.services;
     if (services.google.mode === 'off')
       throw guideError('google_unavailable', 'Google is turned off on this Whombat (WHOMBAT_GOOGLE=off).');

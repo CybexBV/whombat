@@ -241,7 +241,7 @@ export async function collectConnections(scope: CollectScope, out: CategoryOut):
         provider: app.provider,
         clientId: app.clientId.slice(0, 500),
         clientSecret: secret ? secret.slice(0, 2000) : null,
-        userType: app.userType === 'internal' ? 'internal' : 'external',
+        userType: app.userType === 'internal' || app.userType === 'personal' ? app.userType : 'external',
         needsSignIn: !secret,
       }),
     );

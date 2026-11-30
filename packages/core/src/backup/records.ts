@@ -517,7 +517,7 @@ export const BackupConnectorAppRecord = rec('connector_app', {
   provider: Slug,
   clientId: z.string().min(1).max(500),
   clientSecret: z.string().min(1).max(2000).nullable().default(null),
-  userType: z.enum(['external', 'internal']).default('external'),
+  userType: z.enum(['personal', 'external', 'internal']).default('external'),
   needsSignIn: z.boolean().default(false),
 });
 export type BackupConnectorAppRecord = z.infer<typeof BackupConnectorAppRecord>;

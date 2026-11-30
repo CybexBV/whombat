@@ -42,6 +42,8 @@ export const CONN_ACCOUNTS_WORDS = treeCatalogs(
       exchange_failed:
         'Google didn’t finish the sign-in. Try again; if it keeps failing, check the Client ID and secret.',
       no_app: 'Google isn’t set up on this Whombat. Set it up in Settings → Connections first.',
+      client_user_mismatch:
+        'Google didn’t connect: sign in with the same Google account that created this Whombat’s Google client.',
     },
     check: {
       ok: 'Working',
@@ -99,6 +101,8 @@ export const CONN_ACCOUNTS_WORDS = treeCatalogs(
       exchange_failed:
         'Google heeft de aanmelding niet afgerond. Probeer het opnieuw; lukt het steeds niet, controleer dan de Client ID en het secret.',
       no_app: 'Google is niet ingesteld op deze Whombat. Stel het eerst in bij Instellingen → Koppelingen.',
+      client_user_mismatch:
+        'Google is niet gekoppeld: log in met hetzelfde Google-account waarmee de Google-client van deze Whombat is gemaakt.',
     },
     check: {
       ok: 'Werkt',

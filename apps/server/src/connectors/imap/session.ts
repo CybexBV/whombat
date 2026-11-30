@@ -99,6 +99,10 @@ export interface MessageMeta {
   prefix: Buffer | null;
   /** Attachment metadata parsed from IMAP BODYSTRUCTURE when `bodyStructure: true` was requested. */
   attachments?: MailHeaderAttachment[];
+  /** Gmail thread id (X-GM-THRID) when the server advertises X-GM-EXT-1. */
+  gmailThreadId?: string | null;
+  /** Gmail labels (X-GM-LABELS) when the server advertises X-GM-EXT-1. */
+  gmailLabels?: string[];
 }
 
 export interface MetaOptions {
@@ -127,6 +131,8 @@ export interface ImapSession {
     date?: Date,
   ): Promise<{ uid: number | null; uidValidity: string | null }>;
   flags(uids: readonly number[], add: readonly string[], remove: readonly string[]): Promise<void>;
+  /** Adds or removes Gmail labels via X-GM-LABELS when the server advertises X-GM-EXT-1. */
+  labels?(uids: readonly number[], add: readonly string[], remove: readonly string[]): Promise<void>;
   move(uids: readonly number[], destination: string): Promise<void>;
   /** Removes messages from the open folder (expunged by UID with UIDPLUS, else only marked `\Deleted`). */
   remove(uids: readonly number[]): Promise<void>;
@@ -199,6 +205,7 @@ function metaOf(
   m: FetchMessageObject,
   prefixBytes: number | undefined,
   includeStructure: boolean | undefined,
+  gmail: boolean,
 ): MessageMeta {
   const e = m.envelope ?? {};
   return {
@@ -217,6 +224,12 @@ function metaOf(
     bcc: addresses(e.bcc),
     prefix: prefixBytes ? (m.source ?? null) : null,
     ...(includeStructure ? { attachments: attachmentsFromBodyStructure(m.bodyStructure) } : {}),
+    ...(gmail
+      ? {
+          gmailThreadId: m.threadId ?? null,
+          ...(m.labels ? { gmailLabels: [...m.labels] } : {}),
+        }
+      : {}),
   };
 }
 
@@ -282,6 +295,7 @@ class ImapflowSession implements ImapSession {
 
   meta(uids: readonly number[], options: MetaOptions = {}): Promise<MessageMeta[]> {
     if (uids.length === 0) return Promise.resolve([]);
+    const gmail = this.capabilities.has('X-GM-EXT-1');
     return this.run(async () => {
       const found = await this.client.fetchAll(
         range(uids),
@@ -292,12 +306,13 @@ class ImapflowSession implements ImapSession {
           internalDate: true,
           size: true,
           headers: ['references'],
+          ...(gmail ? { threadId: true, labels: true } : {}),
           ...(options.bodyStructure ? { bodyStructure: true } : {}),
           ...(options.prefixBytes ? { source: { start: 0, maxLength: options.prefixBytes } } : {}),
         },
         { uid: true },
       );
-      return found.map((m) => metaOf(m, options.prefixBytes, options.bodyStructure));
+      return found.map((m) => metaOf(m, options.prefixBytes, options.bodyStructure, gmail));
     });
   }
 
@@ -328,6 +343,22 @@ class ImapflowSession implements ImapSession {
         throw this.failed('change the message');
       if (remove.length && !(await this.client.messageFlagsRemove(range(uids), [...remove], { uid: true })))
         throw this.failed('change the message');
+    });
+  }
+
+  labels(uids: readonly number[], add: readonly string[], remove: readonly string[]): Promise<void> {
+    if (uids.length === 0 || (!add.length && !remove.length)) return Promise.resolve();
+    return this.run(async () => {
+      if (
+        add.length &&
+        !(await this.client.messageFlagsAdd(range(uids), [...add], { uid: true, useLabels: true }))
+      )
+        throw this.failed('label the message');
+      if (
+        remove.length &&
+        !(await this.client.messageFlagsRemove(range(uids), [...remove], { uid: true, useLabels: true }))
+      )
+        throw this.failed('unlabel the message');
     });
   }
 

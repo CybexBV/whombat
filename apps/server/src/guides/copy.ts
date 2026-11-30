@@ -87,10 +87,35 @@ export const CONNECT_BODY =
   'Google asks you to sign in and to allow what’s ticked. I use it only for you, and I always ask before I send anything or change your calendar.';
 export const RECONNECT_TITLE = 'Reconnect Google';
 
-/* The Google app setup (AG-06, CN-03) ----------------------------------------------------------- */
+/* The Google app setup -------------------------------------------------------------------------- */
+
+export const GMAIL_APP_PASSWORD_URL = 'https://myaccount.google.com/apppasswords';
+export const IMAP_SETTINGS_HREF = '/settings?tab=connections&connection=imap';
 
 export const APP_INTRO_TEXT =
-  'First, Google needs to know about this Whombat. It’s a one-time setup and takes about ten minutes. I’ll give you every link and value you need.';
+  'First, Google needs to know about this Whombat. It’s a one-time setup and takes about two minutes. I’ll give you every link and value you need.';
+export const APP_EMAIL_CHOICE_TITLE = 'How do you want to connect Gmail?';
+export const APP_EMAIL_OPTIONS = {
+  personal: {
+    title: 'Google (mail, calendar and Drive)',
+    description: 'One Google page, about two minutes. Stays signed in with no warning screen.',
+  },
+  app_password: {
+    title: 'Gmail only (app password)',
+    description: 'Mail only, using a Google app password. Works on personal Gmail with 2-Step Verification.',
+  },
+  advanced: {
+    title: 'Workspace domain or multiple accounts',
+    description: 'The full Google Cloud setup if Personal mode is blocked or you share one app.',
+  },
+} as const;
+export const APP_PASSWORD_TITLE = 'Gmail with an app password';
+export const APP_PASSWORD_BODY =
+  'Turn on 2-Step Verification in your Google account, make an app password, then enter your Gmail address and that 16-letter password in Email (IMAP).\n\nGoogle hides app passwords on some work accounts, security-key-only accounts and Advanced Protection. If you don’t see it, use the Google setup instead.';
+export const APP_PASSWORD_LINK = 'Make a Google app password';
+export const APP_PASSWORD_OPEN_IMAP = 'Open Email (IMAP)';
+export const APP_PASSWORD_USE_GOOGLE = 'Use Google setup instead';
+
 export const APP_AUDIENCE_TITLE = 'Who will connect their accounts?';
 export const AUDIENCE_OPTIONS = {
   external: { title: 'A personal Gmail account', description: 'Anyone with a Google account can connect.' },
@@ -101,8 +126,22 @@ export const APP_IN_CONFIG_TEXT =
 export const APP_ALREADY_TEXT = 'Google is already set up on this Whombat.';
 
 export const DONE_NEXT = 'Done, next step';
+export const OTHER_WAY = 'Workspace or multiple accounts';
 export const STUCK = 'I’m stuck';
 export const SHOW_AGAIN = 'Show the step again';
+
+export const PERSONAL_STEP_TITLES = [
+  'Create your Google client',
+  'Paste the Client ID and secret',
+  'Test it',
+] as const;
+export const PERSONAL_STEP_BODIES = {
+  create:
+    'Copy this redirect URI, then open Google below. Paste it under Authorized redirect URIs, tick the boxes and continue.\n\nCopy the Client ID and secret — or download the JSON — before you close Google’s window. Google only shows the secret once.',
+  paste:
+    'Paste them from Google, or drop the client_secret_….json you downloaded. They go straight to this Whombat and never into this chat.',
+  test: 'Sign in with the same Google account you used in step 1. Personal mode only allows that account.',
+} as const;
 
 export const STEP_TITLES = [
   'Create a project',
@@ -126,6 +165,7 @@ export const STEP_BODIES = {
   test: 'Connect your own Google account. This step is done once a connection works.',
 } as const;
 export const STEP_LINKS = {
+  personalSetup: 'Open Google',
   createProject: 'Create a project',
   enableApis: 'Turn on the APIs',
   consentScreen: 'Open the consent screen',
@@ -146,13 +186,13 @@ export const NOT_A_CLIENT_FILE = 'That isn’t the client_secret JSON file Googl
 export const CLIENT_ID_MISSING = 'Paste the Client ID from Google.';
 export const CLIENT_SECRET_MISSING = 'Paste the client secret too.';
 export function redirectMismatchText(redirectUri: string): string {
-  return `This client doesn’t list ${redirectUri} as an authorized redirect URI. Add it in Google Cloud (step 4), or Google will answer redirect_uri_mismatch.`;
+  return `This client doesn’t list ${redirectUri} as an authorized redirect URI. Add it to your OAuth client in Google Cloud, or Google will answer redirect_uri_mismatch.`;
 }
 export function savedLabel(hint: string): string {
   return `Client ID ${hint} saved`;
 }
 
-/** TROUBLESHOOTING (CN-03) as status rows. */
+/** Common Google setup problems as status rows. */
 export const TROUBLE_TITLE = 'Common problems and their fixes';
 export const TROUBLE_BODY = 'These are the messages Google shows most often during the setup.';
 export const TROUBLE_ROWS = [
@@ -160,6 +200,11 @@ export const TROUBLE_ROWS = [
     label: 'redirect_uri_mismatch',
     detail:
       'Google shows this on its own page when the client doesn’t list this Whombat’s redirect URI. In the OAuth client, add exactly the URI below.',
+  },
+  {
+    label: 'client_user_mismatch',
+    detail:
+      'A Personal mode client only works with the Google account that created it. Sign in with that account, or create a client with the account you want to connect.',
   },
   {
     label: 'access_denied · “has not completed the Google verification process”',
@@ -211,13 +256,15 @@ export function checkDetail(check: ConnectionCheck | undefined): string {
       return 'Couldn’t check';
   }
 }
-/** What the callback's `connect_error=` means, and what to do (whombat-app `CONNECT_ERROR_TEXT`). */
+/** What the callback's `connect_error=` means, and what to do. */
 export const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, string> = {
   access_denied: 'Google didn’t connect: access wasn’t allowed. Try again and choose Allow.',
   invalid_state: 'That sign-in expired or was already used. Try connecting again.',
   exchange_failed:
     'Google didn’t finish the sign-in. Try again; if it keeps failing, check the Client ID and secret.',
   no_app: 'Google isn’t set up on this Whombat yet. Ask me and I’ll walk you through it.',
+  client_user_mismatch:
+    'Google didn’t connect: sign in with the same Google account that created this Whombat’s Google client.',
 };
 export const RETRY_TITLE = 'Try again';
 export const CONNECT_ERROR_FIX: Record<ConnectErrorCode, string> = {
@@ -227,6 +274,8 @@ export const CONNECT_ERROR_FIX: Record<ConnectErrorCode, string> = {
   exchange_failed:
     'If Google showed redirect_uri_mismatch, add this Whombat’s redirect URI to the OAuth client exactly as Settings → Connections shows it.',
   no_app: 'Google is set up once on this Whombat.',
+  client_user_mismatch:
+    'A Personal mode Google client only allows the account that created it. Try again and pick that account, or replace the client with one from the account you want to connect.',
 };
 
 /* Suggestions (AG-11) --------------------------------------------------------------------------- */

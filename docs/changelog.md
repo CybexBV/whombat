@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Connecting Google now uses Google’s Personal mode by default: three steps in about two minutes, with no
+  unverified-app warning and no 7-day sign-out. If you only want personal Gmail, you can also connect with a Google
+  app password under Email (IMAP), with full Gmail search, threads, labels and archiving.
 - If your passkey can’t be found on any Whombat, Use your passkey here too now offers to make a new one instead of
   asking you to try again. A passkey whose setup stopped halfway is taken off your device again.
 - With Whombat Link, a new update reaches your Whombat within minutes of its release instead of within the hour.

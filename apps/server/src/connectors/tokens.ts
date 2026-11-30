@@ -39,8 +39,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * Why `invalid_grant`: a Testing app's grant dies after 7 days (so 6–8 days old, allowing for clocks and
- * when the refresh happened), and never for an `internal` app. A config app's audience is unknown (null),
- * so its 7-day deaths count as Testing too.
+ * when the refresh happened), and never for an `internal` or `personal` app (neither expires after 7 days).
+ * A config app's audience is unknown (null), so its 7-day deaths count as Testing too.
  */
 export function invalidGrantReason(
   grantedAt: Date,
@@ -48,7 +48,9 @@ export function invalidGrantReason(
   userType: GoogleUserType | null,
 ): ReauthReason {
   const age = now.getTime() - grantedAt.getTime();
-  return userType !== 'internal' && age >= 6 * DAY_MS && age <= 8 * DAY_MS ? 'testing_expired' : 'revoked';
+  return userType !== 'internal' && userType !== 'personal' && age >= 6 * DAY_MS && age <= 8 * DAY_MS
+    ? 'testing_expired'
+    : 'revoked';
 }
 
 /** The token store over the `connections` table. */

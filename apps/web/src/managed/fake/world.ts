@@ -3333,6 +3333,8 @@ export async function createFakeWorld(): Promise<FakeWorld> {
                 redirectUri: `${origin}/connect/google`,
                 enableApisUrl: 'https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com',
                 links: {
+                  personalSetup:
+                    'https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true',
                   createProject: 'https://console.cloud.google.com/projectcreate',
                   consentScreen: 'https://console.cloud.google.com/auth/branding',
                   audience: 'https://console.cloud.google.com/auth/audience',

@@ -97,16 +97,24 @@ export async function personalAccess(
         c.found.connection.services.includes(service) &&
         providerMode(services, c.provider) !== 'off',
     );
-    if (usable.length > 1)
+    // Same mailbox connected over both Google and Email (IMAP) (e.g. upgraded from a Gmail app password):
+    // prefer Google so mail calls don't stall on ambiguity for a single inbox.
+    const sameGoogleImap =
+      usable.length === 2 &&
+      usable.some((u) => u.provider === 'google') &&
+      usable.some((u) => u.provider === 'imap') &&
+      usable[0]?.found?.connection?.email.toLowerCase() === usable[1]?.found?.connection?.email.toLowerCase();
+    if (usable.length > 1 && !sameGoogleImap)
       throw refusal(ambiguousText(usable.map((u) => u.provider)), {
         connector: service,
         reason: 'ambiguous_provider',
       });
     // Nothing usable: the one connected (it says why: needs a new password, the service missing), else Google's words.
-    provider =
-      usable[0]?.provider ??
-      connected.find((c) => c.found?.connection?.services.includes(service))?.provider ??
-      'google';
+    provider = sameGoogleImap
+      ? 'google'
+      : (usable[0]?.provider ??
+        connected.find((c) => c.found?.connection?.services.includes(service))?.provider ??
+        'google');
   }
   const found = await connectionForAgent(db, agentId, provider, forAccountId);
   if (!found) throw refusal(NOT_PERSONAL_TEXT, { connector: service, reason: 'not_personal' });

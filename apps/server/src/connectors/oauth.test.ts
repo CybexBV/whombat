@@ -338,11 +338,12 @@ describe('invalidGrantReason', () => {
   const granted = new Date('2026-09-01T00:00:00Z');
   const days = (n: number) => new Date(granted.getTime() + n * 86_400_000);
 
-  it('is testing_expired only for a 6–8 day old grant of an app that isn’t internal', () => {
+  it('is testing_expired only for a 6–8 day old grant of an app that isn’t internal or personal', () => {
     expect(invalidGrantReason(granted, days(7), 'external')).toBe('testing_expired');
     expect(invalidGrantReason(granted, days(6), null)).toBe('testing_expired');
     expect(invalidGrantReason(granted, days(8), 'external')).toBe('testing_expired');
     expect(invalidGrantReason(granted, days(7), 'internal')).toBe('revoked');
+    expect(invalidGrantReason(granted, days(7), 'personal')).toBe('revoked');
     expect(invalidGrantReason(granted, days(2), 'external')).toBe('revoked');
     expect(invalidGrantReason(granted, days(30), 'external')).toBe('revoked');
   });

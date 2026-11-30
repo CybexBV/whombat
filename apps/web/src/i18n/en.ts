@@ -904,6 +904,7 @@ export const EN = {
   'settings.notifications.browserBusy': 'One moment…',
   'settings.notifications.browserUnknown': 'Checking this browser…',
   'settings.notifications.browserLabel': 'THIS BROWSER',
+  'settings.google.audiencePersonal': 'Personal mode',
   'settings.google.audienceExternal': 'Personal Gmail (External)',
   'settings.google.audienceInternal': 'Workspace domain (Internal)',
   'settings.google.label': 'GOOGLE APP',
@@ -915,8 +916,7 @@ export const EN = {
   'settings.google.details': 'Technical details',
   'settings.google.off': 'Google is turned off on this Whombat.',
   'settings.google.inConfig': 'Set in this Whombat’s config',
-  'settings.google.intro':
-    'Set up Google once, then you can connect your account. Six steps, about ten minutes.',
+  'settings.google.intro': 'Set up Google once, then connect your account. Three steps, about two minutes.',
   'settings.google.forThisWhombat': 'For this Whombat',
   'settings.google.hideSteps': 'Hide setup steps',
   'settings.google.showSteps': 'Show setup steps',
@@ -931,6 +931,22 @@ export const EN = {
   'settings.google.stepToDo': 'To do',
   'settings.google.audienceSaved': 'Audience saved.',
   'settings.google.stepsLabel': 'Set up Google',
+  'settings.google.personalStep1': 'Create your Google client',
+  'settings.google.personalStep1Text':
+    'Copy this redirect URI, then open Google below. Paste it under {uris}, tick the boxes and choose {cont}.',
+  'settings.google.personalStep1Secret':
+    'Copy the Client ID and secret — or download the JSON — before you close Google’s window. Google only shows the secret once.',
+  'settings.google.openPersonal': 'Open Google',
+  'settings.google.personalTestIt':
+    'Connect the same Google account you used in step 1 under YOUR ACCOUNTS. Personal mode only allows that account.',
+  'settings.google.switchAdvanced': 'Using a Workspace team or multiple accounts? Use the 6-step setup',
+  'settings.google.switchPersonal': 'Setting up for one Google account? Use the 3-step Personal mode',
+  'settings.google.gmailOnlyHint':
+    'Only want email? You can connect personal Gmail with a Google app password in {link}.',
+  'settings.google.gmailOnlyLink': 'Email (IMAP)',
+  'settings.google.duplicateImap':
+    '{email} is also connected over Email (IMAP). Now that Gmail is connected, you can remove the duplicate IMAP connection.',
+  'settings.google.disconnectImap': 'Disconnect Email (IMAP)',
   'settings.google.step1': 'Create a project',
   'settings.google.step1Text':
     'Create a Google Cloud project for this Whombat, or pick one you already use. It holds the app people see when they connect.',
@@ -984,10 +1000,12 @@ export const EN = {
   'settings.google.troubleLabel': 'TROUBLESHOOTING',
   'settings.google.troubleRedirect':
     'Google shows this on its own page when the client doesn’t list this Whombat’s redirect URI. In the OAuth client, add exactly {uri}',
+  'settings.google.troubleMismatch':
+    'A Personal mode client only works with the Google account that created it. Sign in with that account, or replace the client with one from the account you want to connect.',
   'settings.google.troubleTesting':
     'The app is still in Testing. Publish it under Audience, or add yourself as a test user there.',
   'settings.google.troubleApi':
-    'An API is turned off in your project. The check under YOUR ACCOUNTS links to the exact page, or turn them all on with the link in step 2.',
+    'An API is turned off in your project. The check under YOUR ACCOUNTS links to the exact page, or turn them all on in Google Cloud.',
   'settings.google.troubleSignedOut': 'Signed out after 7 days',
   'settings.google.troubleSignedOutFix':
     'The app is still in Testing, so Google ends every sign-in after a week. Publish it under Audience so connections last.',

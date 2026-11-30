@@ -159,8 +159,17 @@ export function googleEnableApisUrl(): string {
   return `https://console.cloud.google.com/flows/enableapi?apiid=${GOOGLE_API_IDS.join(',')}`;
 }
 
-/** Links of the guided setup (CN-03). */
+/**
+ * Google Auth Platform's one-page Personal mode setup: creates a project, enables the Workspace APIs and MCP
+ * endpoints, and creates a Web OAuth client owned by one Google account, with no verification screen and no
+ * 7-day Testing sign-out.
+ */
+export const GOOGLE_PERSONAL_SETUP_URL =
+  'https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true';
+
+/** Links of the guided setup. */
 export const GOOGLE_CONSOLE_LINKS = {
+  personalSetup: GOOGLE_PERSONAL_SETUP_URL,
   createProject: 'https://console.cloud.google.com/projectcreate',
   enableApis: googleEnableApisUrl(),
   consentScreen: 'https://console.cloud.google.com/auth/branding',
@@ -209,8 +218,11 @@ export const CONNECT_ERROR_PARAM = 'connect_error';
 /** The app name the consent screen should show (a copy button in step 3). */
 export const GOOGLE_APP_NAME = 'Whombat';
 
-/** Consent screen audience: `external` (personal Gmail: publish the app) or `internal` (a Workspace domain). */
-export const GoogleUserType = z.enum(['external', 'internal']);
+/**
+ * Google OAuth app mode: `personal` (one Google account via Personal mode, no verification or 7-day expiry),
+ * `external` (any Google account, publish the app) or `internal` (a Workspace domain).
+ */
+export const GoogleUserType = z.enum(['personal', 'external', 'internal']);
 export type GoogleUserType = z.infer<typeof GoogleUserType>;
 
 /** Which Google the server talks to (`WHOMBAT_GOOGLE`): the real one, the in-memory fake, or none. */
@@ -293,8 +305,14 @@ export const Connection = z.object({
 });
 export type Connection = z.infer<typeof Connection>;
 
-/** Codes the callback redirects with (`?connect_error=`) when connecting fails (CN-04). */
-export const ConnectErrorCode = z.enum(['access_denied', 'invalid_state', 'exchange_failed', 'no_app']);
+/** Codes the callback redirects with (`?connect_error=`) when connecting fails. */
+export const ConnectErrorCode = z.enum([
+  'access_denied',
+  'invalid_state',
+  'exchange_failed',
+  'no_app',
+  'client_user_mismatch',
+]);
 export type ConnectErrorCode = z.infer<typeof ConnectErrorCode>;
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -324,6 +342,8 @@ export const GoogleSetupFacts = z.object({
   /** `googleEnableApisUrl()` (step 2). */
   enableApisUrl: z.string().url(),
   links: z.object({
+    /** Optional so older boxes that don't send it still parse; clients fall back to `GOOGLE_PERSONAL_SETUP_URL`. */
+    personalSetup: z.string().url().optional(),
     createProject: z.string().url(),
     consentScreen: z.string().url(),
     audience: z.string().url(),

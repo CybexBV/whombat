@@ -49,6 +49,7 @@ export function googleSetupFacts(config: SetupConfig, supportEmail: string | nul
     redirectUri: googleRedirectUriFor(config),
     enableApisUrl: googleEnableApisUrl(),
     links: {
+      personalSetup: GOOGLE_CONSOLE_LINKS.personalSetup,
       createProject: GOOGLE_CONSOLE_LINKS.createProject,
       consentScreen: GOOGLE_CONSOLE_LINKS.consentScreen,
       audience: GOOGLE_CONSOLE_LINKS.audience,

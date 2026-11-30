@@ -63,7 +63,7 @@ export const NL_ACTIONS = {
   'actionText.google.notAClientFile':
     'Dat is niet het client_secret-JSON-bestand dat Google je laat downloaden.',
   'actionText.google.redirectMismatch':
-    'Deze client heeft {uri} niet als geautoriseerde omleidings-URI. Voeg die toe in Google Cloud (stap 4), anders antwoordt Google met redirect_uri_mismatch.',
+    'Deze client heeft {uri} niet als geautoriseerde omleidings-URI. Voeg die toe aan je OAuth-client in Google Cloud, anders antwoordt Google met redirect_uri_mismatch.',
   'actionText.googleStartFailed': 'Google koppelen kon niet starten. Probeer het zo nog eens.',
   'actionText.guide.chose': 'Je koos {choice}',
   'actionText.guide.expired': 'Dit is verlopen. Vraag het me wanneer je wilt.',

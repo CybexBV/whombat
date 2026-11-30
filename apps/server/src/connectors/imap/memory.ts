@@ -23,6 +23,8 @@ interface StoredMessage {
   flags: Set<string>;
   internalDate: Date;
   parsed?: ParsedMail;
+  gmailThreadId?: string | null;
+  gmailLabels?: Set<string>;
 }
 
 interface Folder {
@@ -90,7 +92,11 @@ export class MemoryMailServer {
   }
 
   /** Puts a message in a folder; its UID. Notifies any active IMAP IDLE sessions on that folder. */
-  add(path: string, raw: string | Buffer, options: { flags?: string[]; date?: Date } = {}): number {
+  add(
+    path: string,
+    raw: string | Buffer,
+    options: { flags?: string[]; date?: Date; gmailThreadId?: string; gmailLabels?: string[] } = {},
+  ): number {
     const f = this.folder(path);
     const uid = f.nextUid++;
     f.messages.push({
@@ -98,6 +104,8 @@ export class MemoryMailServer {
       raw: Buffer.isBuffer(raw) ? raw : Buffer.from(raw.replace(/\r?\n/g, '\r\n')),
       flags: new Set(options.flags ?? []),
       internalDate: options.date ?? new Date(),
+      ...(options.gmailThreadId ? { gmailThreadId: options.gmailThreadId } : {}),
+      ...(options.gmailLabels ? { gmailLabels: new Set(options.gmailLabels) } : {}),
     });
     const listeners = this.idleListeners.get(f.path);
     if (listeners) for (const fn of [...listeners]) fn();
@@ -212,11 +220,59 @@ async function matches(m: StoredMessage, c: SearchObject): Promise<boolean> {
         checks.push(Promise.all(list.map((o) => matches(m, o))).then((r) => r.some(Boolean)));
         break;
       }
+      case 'threadId':
+        check(m.gmailThreadId === String(value));
+        break;
+      case 'gmraw':
+        check(matchesGmraw(m, p, String(value)));
+        break;
       default:
         throw new Error(`The memory server doesn't search by ${key}.`);
     }
   }
   return (await Promise.all(checks)).every(Boolean);
+}
+
+/** Minimal X-GM-RAW evaluator for the in-memory test server. */
+function matchesGmraw(m: StoredMessage, p: ParsedMail, query: string): boolean {
+  const hasFlag = (flag: string) => [...m.flags].some((f) => lower(f) === lower(flag));
+  const hasLabel = (name: string) => {
+    const target = lower(name);
+    const labels = [...(m.gmailLabels ?? [])].map(lower);
+    if (target === 'inbox') return labels.includes('\\inbox');
+    if (target === 'sent') return labels.includes('\\sent');
+    if (target === 'trash' || target === 'bin') return labels.includes('\\trash');
+    if (target === 'spam' || target === 'junk') return labels.includes('\\spam') || labels.includes('\\junk');
+    if (target === 'important') return labels.includes('\\important');
+    if (target === 'starred') return hasFlag('\\flagged') || labels.includes('\\starred');
+    return labels.includes(target);
+  };
+  for (const token of query.matchAll(/(-)?(?:([A-Za-z_]+):)?(?:"([^"]*)"|(\S+))/g)) {
+    const [, minus, rawKey, quoted, plain] = token;
+    const key = rawKey ? lower(rawKey) : null;
+    const val = quoted ?? plain ?? '';
+    if (!val) continue;
+    let ok = true;
+    if (!key) {
+      ok = lower(m.raw.toString('utf8')).includes(lower(val)) || lower(p.text).includes(lower(val));
+    } else if (key === 'from' || key === 'to' || key === 'cc' || key === 'subject') {
+      ok = lower(headerText(p, key)).includes(lower(val));
+    } else if (key === 'label' || key === 'in') {
+      ok = lower(val) === 'anywhere' || lower(val) === 'all' ? true : hasLabel(val);
+    } else if (key === 'is') {
+      const v = lower(val);
+      if (v === 'unread') ok = !hasFlag('\\seen');
+      else if (v === 'read') ok = hasFlag('\\seen');
+      else if (v === 'starred') ok = hasFlag('\\flagged') || hasLabel('starred');
+      else if (v === 'important') ok = hasLabel('important');
+    } else if (key === 'has' && lower(val) === 'attachment') {
+      ok = attachmentsOf(p).length > 0;
+    } else if (key === 'filename') {
+      ok = attachmentsOf(p).some((a) => lower(a.name).includes(lower(val)));
+    }
+    if (minus ? ok : !ok) return false;
+  }
+  return true;
 }
 
 class MemorySession implements ImapSession {
@@ -287,6 +343,12 @@ class MemorySession implements ImapSession {
         bcc: list(p.bcc),
         prefix: options.prefixBytes ? m.raw.subarray(0, options.prefixBytes) : null,
         ...(options.bodyStructure ? { attachments: attachmentsOf(p) } : {}),
+        ...(this.capabilities.has('X-GM-EXT-1')
+          ? {
+              gmailThreadId: m.gmailThreadId ?? null,
+              ...(m.gmailLabels ? { gmailLabels: [...m.gmailLabels] } : {}),
+            }
+          : {}),
       });
     }
     return out;
@@ -310,6 +372,24 @@ class MemorySession implements ImapSession {
       if (!uids.includes(m.uid)) continue;
       for (const f of add) m.flags.add(f);
       for (const f of remove) for (const x of [...m.flags]) if (lower(x) === lower(f)) m.flags.delete(x);
+    }
+  }
+
+  async labels(uids: readonly number[], add: readonly string[], remove: readonly string[]): Promise<void> {
+    const folder = this.here();
+    const removingInbox = remove.some((l) => lower(l) === '\\inbox');
+    for (const m of folder.messages) {
+      if (!uids.includes(m.uid)) continue;
+      if (!m.gmailLabels) m.gmailLabels = new Set();
+      for (const l of add) m.gmailLabels.add(l);
+      for (const l of remove) {
+        for (const x of [...m.gmailLabels]) if (lower(x) === lower(l)) m.gmailLabels.delete(x);
+      }
+    }
+    // Removing \Inbox while INBOX is selected takes the message out of INBOX while All Mail keeps it.
+    if (removingInbox && lower(folder.path) === 'inbox') {
+      const hasAll = [...this.server.folders.values()].some((f) => f.specialUse === '\\All');
+      if (hasAll) folder.messages = folder.messages.filter((m) => !uids.includes(m.uid));
     }
   }
 

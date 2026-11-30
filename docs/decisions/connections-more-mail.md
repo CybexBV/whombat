@@ -115,6 +115,14 @@ are not repeated; what this stream decided while building is below.
   first megabyte, marked cut, without its files.
 - **CM-M17 Packages**: `imapflow` 2.5 and `mailparser` 3.9 on the server, `smtp-server` for the tests' SMTP server
   (nodemailer was there).
+- **CM-M19 Gmail IMAP extensions (`X-GM-EXT-1`, 2026-11-30).** When an IMAP server advertises `X-GM-EXT-1`,
+  `ImapWorkspace` searches `[Gmail]/All Mail` (or Trash/Spam when named) with `X-GM-RAW` so Gmail search syntax works
+  across archived mail, fetches `X-GM-THRID` (`base64url(G\0<thrid>)`) for single-query thread reads and `X-GM-LABELS`
+  for multi-label summaries, and applies label additions/removals via `X-GM-LABELS` (allowing multiple labels and
+  `IMPORTANT`, still refusing `CATEGORY_*`). Archiving on Gmail removes `\Inbox` via `X-GM-LABELS` (and on any
+  `\All`-only server without an Archive folder removes from `INBOX` directly) instead of creating a stray `Archive`
+  folder. When Google mail and IMAP share the same address, `personalAccess` prefers Google so upgrading from a Gmail
+  app password never hits `ambiguous_provider`.
 
 ## Left for later
 

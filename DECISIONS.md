@@ -233,7 +233,7 @@ decision gets a row in the section it belongs to.
 | OP-S50…OP-S54 | Connections are the person's: at most 50, every change signed, none in an outsiders' turn. (`one-person.md`, `connections-catalog.md`) |
 | SA-10 | The agent acts on the person's servers without asking, unless a server is set to ask first. (`server-asks.md`) |
 | SN-01…SN-09 | Servers and connections can be renamed where they are listed. (`server-names.md`) |
-| CN-01…CN-08 | Google first, provider-neutral: tokens stay on the server, and sending or sharing always asks. (`connectors.md`, `accounts.md`) |
+| CN-01…CN-09 | Google first (Personal mode default + Gmail app-password option), provider-neutral: tokens stay on the server, and sending or sharing always asks. (`connectors.md`, `accounts.md`) |
 | ACC-01…ACC-05 | The person's accounts are connections, each page saying what the assistant may do with it. (`accounts.md`) |
 | VT-01, OP-S60 | Vault entries are the person's, sealed and write-only, reaching the agent only in the person's turns. (`vault.md`, `vault-self-serve.md`, `one-person.md`) |
 | VLT-01…VLT-03 | The Vault is Whombat's one sealed store for what the agent signs in with. (`vault-simplify.md`) |

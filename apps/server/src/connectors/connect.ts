@@ -234,7 +234,15 @@ export async function finishGoogle(
   };
   if (taken.kind !== 'taken' || !accountId) return fail('invalid_state');
   const row = taken.row;
-  if (query.error) return fail(query.error === 'access_denied' ? 'access_denied' : 'exchange_failed');
+  if (query.error) {
+    const code: ConnectErrorCode =
+      query.error === 'access_denied'
+        ? 'access_denied'
+        : query.error === 'client_user_mismatch'
+          ? 'client_user_mismatch'
+          : 'exchange_failed';
+    return fail(code);
+  }
   if (!query.code) return fail('invalid_state');
   if (providerMode(services, provider) === 'off') return fail('no_app');
   const app = await appFor(services, provider);

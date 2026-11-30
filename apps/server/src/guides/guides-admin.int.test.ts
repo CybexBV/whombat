@@ -98,8 +98,8 @@ beforeAll(async () => {
   mara = await personOf(IDS.mara);
 });
 
-describe('the person sets Google up in chat (AG-06)', () => {
-  it('walks the steps from the start to the form', async () => {
+describe('the person sets Google up in chat', () => {
+  it('walks Personal mode from email to the form', async () => {
     const started = await t.services.pipeline.commit(
       startGuide,
       { topic: 'email' },
@@ -108,17 +108,22 @@ describe('the person sets Google up in chat (AG-06)', () => {
     expect(started.status).toBe('ok');
     await ok(mara, { actionId: 'provider', optionIds: ['google'] });
     expect((await lastCard(mara)).card.node).toBe('intro.email');
-    await ok(mara, { actionId: 'audience', optionIds: ['external'] });
-    for (let step = 1; step <= 4; step++) {
-      expect((await lastCard(mara)).card.step).toEqual({ index: step, total: 6 });
-      await ok(mara, { actionId: 'next' });
-    }
-    expect((await lastCard(mara)).card).toMatchObject({ node: 'step_5.external.email', state: 'open' });
+    await ok(mara, { actionId: 'audience', optionIds: ['personal'] });
+    expect((await lastCard(mara)).card).toMatchObject({
+      node: 'step_1.personal.email',
+      step: { index: 1, total: 3 },
+    });
+    await ok(mara, { actionId: 'next' });
+    expect((await lastCard(mara)).card).toMatchObject({
+      node: 'step_2.personal.email',
+      step: { index: 2, total: 3 },
+      state: 'open',
+    });
     // The whole walk stays in one thread, under the guide's first card.
     const first = started.status === 'ok' ? started.result.messageId : '';
     const rows = await dmMessages(mara);
     const after = rows.slice(rows.findIndex((m) => m.id === first) + 1);
-    expect(after.length).toBeGreaterThan(5);
+    expect(after.length).toBeGreaterThanOrEqual(3);
     expect(after.every((m) => m.threadRootId === first)).toBe(true);
   });
 
@@ -192,21 +197,21 @@ describe('the person sets Google up in chat (AG-06)', () => {
     const [app] = await t.services.db.select().from(connectorApps);
     expect(app).toMatchObject({
       clientId: '1234567890-abc.apps.googleusercontent.com',
-      userType: 'external',
+      userType: 'personal',
     });
     expect(app?.clientSecretEnc).not.toContain(SECRET);
 
-    const five = (await dmMessages(mara)).find(
-      (m) => m.card?.kind === 'guide' && m.card.node === 'step_5.external.email',
+    const formCard = (await dmMessages(mara)).find(
+      (m) => m.card?.kind === 'guide' && m.card.node === 'step_2.personal.email',
     );
-    expect(five?.card).toMatchObject({
+    expect(formCard?.card).toMatchObject({
       state: 'done',
       answer: { actionId: 'app', label: 'Client ID 1234567890-a… saved' },
     });
-    const six = await lastCard(mara);
-    expect(six.card).toMatchObject({
-      node: 'step_6.external.email',
-      step: { index: 6, total: 6 },
+    const finalStep = await lastCard(mara);
+    expect(finalStep.card).toMatchObject({
+      node: 'step_3.personal.email',
+      step: { index: 3, total: 3 },
       title: 'Test it',
     });
     expect((await dmMessages(mara)).at(-1)?.text).toBe(

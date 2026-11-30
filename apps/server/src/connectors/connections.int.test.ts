@@ -122,7 +122,11 @@ describe('connectors with the fake Google', () => {
     expect(row?.clientSecretEnc).not.toContain('GOCSPX');
     expect(openAppSecret(t.services.custody, 'google', row?.clientSecretEnc ?? '')).toBe('GOCSPX-secret');
 
-    // The audience changes without pasting the secret again.
+    // The audience changes without pasting the secret again, including Personal mode.
+    const personal = await call(api.connectors.setGoogleApp, {
+      body: { userType: 'personal' },
+    });
+    expect(personal.body.google.app.userType).toBe('personal');
     const again = await call(api.connectors.setGoogleApp, {
       body: { userType: 'internal' },
     });
@@ -224,12 +228,19 @@ describe('connectors with the fake Google', () => {
     expect(await callback(made)).toContain('connect_error=invalid_state');
   });
 
-  it('access_denied comes back as connect_error=access_denied', async () => {
+  it('access_denied and client_user_mismatch come back as their connect_error codes', async () => {
     const url = await start();
     const denied = new URL(url);
     denied.searchParams.delete('code');
     denied.searchParams.set('error', 'access_denied');
     expect(await callback(denied)).toBe('/burrow-hq/settings?tab=connections&connect_error=access_denied');
+
+    const mismatch = new URL(await start());
+    mismatch.searchParams.delete('code');
+    mismatch.searchParams.set('error', 'client_user_mismatch');
+    expect(await callback(mismatch)).toBe(
+      '/burrow-hq/settings?tab=connections&connect_error=client_user_mismatch',
+    );
   });
 
   it('refuses a returnTo on another origin', async () => {
@@ -367,6 +378,13 @@ describe('connectors with the fake Google', () => {
     await callback(await start());
     expect(await maraConnection()).toMatchObject({ status: 'active', reauthReason: null });
     await expire(1);
+    await expect(tokens.accessFor(maraAccount, 'google')).rejects.toMatchObject({ reason: 'needs_reauth' });
+    expect(await maraConnection()).toMatchObject({ reauthReason: 'revoked' });
+
+    // A 7-day invalid_grant on a Personal mode app also reads `revoked`, never `testing_expired`.
+    await call(api.connectors.setGoogleApp, { body: { userType: 'personal' } });
+    await callback(await start());
+    await expire(7);
     await expect(tokens.accessFor(maraAccount, 'google')).rejects.toMatchObject({ reason: 'needs_reauth' });
     expect(await maraConnection()).toMatchObject({ reauthReason: 'revoked' });
 

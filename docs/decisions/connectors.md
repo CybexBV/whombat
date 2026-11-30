@@ -102,7 +102,7 @@ notice, Settings tabs, the profile pane, key rows).
   - Tools and keys are named by service, never by provider.
 - **CN-02 The Google app is per Whombat, set by an admin.** **Superseded in part by one-person.md OP-S06, OP-S50**: the Google app stays per Whombat, and the person saves, replaces or removes it.
   - Table `connector_apps`: `provider` (pk), `client_id`, `client_secret_enc`, `user_type`
-    (`external` | `internal`), `updated_by_account_id`, `updated_at`.
+    (`personal` | `external` | `internal`), `updated_by_account_id`, `updated_at`.
   - The secret is encrypted with AES-256-GCM under `WHOMBAT_MASTER_KEY` (same format as key custody, AAD
     `connector_app:google`). It is never sent to clients; they get `clientIdHint` (the id's first 12 characters
     and `…`) and `secretSet`.
@@ -110,34 +110,7 @@ notice, Settings tabs, the profile pane, key rows).
     says “Set in this Whombat’s config” and is read-only.
   - Saving, replacing or removing the app is for **admins of this Whombat** (AH-01) only. Removing it marks every
     Google connection `needs_reauth`.
-- **CN-03 The guided setup panel.** Settings → **Connections** tab (`?tab=connections`), section GOOGLE, card
-  “For everyone on this Whombat”. Admins see numbered steps, each with a status dot:
-  1. **Create a project.** Link `https://console.cloud.google.com/projectcreate`.
-  2. **Turn on the APIs.** One link that turns on all of them:
-     `https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,calendar-json.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com,people.googleapis.com`
-     (`googleEnableApisUrl()`).
-  3. **Configure the consent screen** (`https://console.cloud.google.com/auth/branding`). A choice sets the
-     path:
-     - “A personal Gmail account” → Audience **External**, then **Publish app** (“In production”). The copy
-       explains that in Testing, Google signs everyone out after 7 days, and that the “Google hasn’t verified
-       this app” screen is expected (Advanced → Go to …).
-     - “A Google Workspace domain” → **Internal**: no warning, no publishing.
-     Copy buttons for app name (“Whombat”), support email (the admin's) and authorized domain (the
-     `PUBLIC_URL` host).
-  4. **Create the OAuth client** (`https://console.cloud.google.com/auth/clients/create`): type **Web
-     application**, with a copy button for the authorized redirect URI
-     `{PUBLIC_URL}/api/v1/connectors/google/callback`.
-  5. **Paste the Client ID and secret**, or drop the downloaded `client_secret_*.json`, parsed in the browser.
-     A JSON with an `installed` key is a Desktop client: “This is a Desktop app client. Create one of type
-     Web application.” Save.
-  6. **Test it** by connecting your own Google account (CN-04). The step turns green once any connection works.
-  
-  Then a TROUBLESHOOTING list maps Google's messages to fixes: `redirect_uri_mismatch` (Google shows it on its
-  own page: paste this exact URI), `access_denied` / “has not completed the Google verification process”
-  (publish the app, or add yourself as a test user), “API has not been used in project … or it is disabled”
-  (the per-service check gives the exact link), signed out after 7 days (the app is still in Testing).
-  Non-admins see the state only: “Google is set up on this Whombat.” or “Ask an admin of this Whombat to set up
-  Google.”
+- **CN-03 The guided setup panel** (amended 2026-11-30 by **CN-09**). Settings → **Connections** tab (`?tab=connections`), section GOOGLE, card “For this Whombat”. Defaults to **Google Auth Platform Personal mode** (3 steps: copy the redirect URI and create the client on Google's Personal setup page, paste the Client ID and secret or drop the downloaded JSON, connect and test) with a switch to the 6-step External / Workspace Internal flow (project → APIs → consent screen → OAuth client → paste → test) when a Workspace team blocks project creation or shares one client across accounts. Troubleshooting covers `redirect_uri_mismatch`, `client_user_mismatch` (signing in with a different account than created a Personal-mode client), `access_denied` / Testing verification, disabled APIs (with direct enable link), and 7-day Testing sign-outs.
 - **CN-04 Connecting your account.** Section YOUR ACCOUNTS: a Google row with Connect / Reconnect / Disconnect,
   the Google email, and one line per service (dot + state). Connect works like this:
   - The person first ticks services (all on by default).
@@ -150,7 +123,7 @@ notice, Settings tabs, the profile pane, key rows).
   - `GET /api/v1/connectors/google/callback` checks the state, exchanges the code, reads the userinfo (`sub`,
     `email`, `name`), stores the connection and runs the service checks (CN-06). It then redirects to the return
     path (`/{burrow}/settings?tab=connections`) with `connected=google`, or with `connect_error=<code>`
-    (`access_denied`, `invalid_state`, `exchange_failed`, `no_app`). The UI turns that into a toast or inline
+    (`access_denied`, `invalid_state`, `exchange_failed`, `no_app`, `client_user_mismatch`). The UI turns that into a toast or inline
     message.
   - Table `connections`: `id`, `account_id`, `provider`, `external_id` (Google `sub`), `email`, `name`,
     `services` text[], `scopes` text[], `refresh_token_enc`, `access_token_enc`, `access_expires_at`, `status`
@@ -158,6 +131,7 @@ notice, Settings tabs, the profile pane, key rows).
     `scope_missing`), `checks` jsonb, `created_at`, `updated_at`, `last_used_at`.
   - The table is unique on (`account_id`, `provider`) for now. Reconnecting updates the row and adds services.
   - Disconnect revokes the token at Google (`https://oauth2.googleapis.com/revoke`, best effort) and deletes
+- **CN-09 Personal mode default and Gmail app-password shortcut (2026-11-30).** Google Auth Platform's Personal mode (`https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true`) creates the project, enables the Workspace APIs and MCP endpoints, and creates a Web OAuth client owned by one Google account with no verification screen and no 7-day Testing token expiry; `GoogleUserType` gains `'personal'`, `invalidGrantReason` treats `'personal'` like `'internal'` (always `revoked`, never `testing_expired`), backups preserve `'personal'`, and `client_user_mismatch` is surfaced directly. Starting email setup also offers a personal-Gmail app-password shortcut over Email (IMAP) alongside full Google, and upgrading the same address from IMAP to Google prefers Google in `personalAccess` and offers a one-click disconnect of the duplicate IMAP connection. A shared Whombat Google OAuth app (token custody, Web secret on boxes, `drive.file` limits, CASA/AI Tools Addendum) and wrapping GNOME Online Accounts (missing Drive/Docs/Sheets/People scopes and spoofed client identity) remain rejected.
     the row.
   - The same Connect button (a shared component) sits in the personal agent's profile pane (for its owner) and
     in the empty state of the owner's DM with it, while nothing is connected.
