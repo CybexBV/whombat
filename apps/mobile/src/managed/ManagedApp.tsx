@@ -667,6 +667,7 @@ export function ManagedApp() {
         registry={communityRegistry}
         start={community}
         onLeave={() => setCommunity(null)}
+        {...(signedIn && { onSignOut: signOut })}
         rekey={rekey}
         taps={taps}
         links={links}

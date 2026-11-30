@@ -44,8 +44,8 @@ import { PASSKEYS, PERSONAL_LIST, PERSONAL_NUDGE } from './passkeyEnv';
 import { Card, Frame, Row } from './ui';
 import {
   missingPasskey,
-  ownAddressOf,
   type PersonalOutcomeRow,
+  personalPasskeyHere,
   phonePersonalProblem,
   yourPasskeyText,
 } from './yourPasskey';
@@ -55,7 +55,7 @@ function accountOf(state: ConnectionState): string | null {
   return state.status === 'open' ? (state.info.account?.id ?? null) : null;
 }
 
-/** The caller's own passkeys of yours in `list` (a member's list holds only theirs; the person's, everyone's). */
+/** The caller's own passkeys of yours in `list` (`passkeys.list` holds only the caller's). */
 export function myPersonalPasskeys(list: PasskeysList | null, me: string | null) {
   return (list?.passkeys ?? []).filter((p) => isPersonalPasskey(p) && p.accountId === me);
 }
@@ -456,7 +456,7 @@ export function usePersonalNudge(input: {
   const { rawLocale } = useI18n();
   const { session, appliance, endpoint, open, me, owner } = input;
   const W = personalPasskeyWords(rawLocale);
-  const here = !!ownAddressOf(hostOfUrl(appliance.ownAddress));
+  const here = personalPasskeyHere(appliance.ownAddress);
   const due = !!PASSKEYS?.prf && open && !!me && here && PERSONAL_NUDGE.shows(appliance.device, endpoint);
   const [shown, setShown] = useState(false);
   const hide = useCallback(() => {
@@ -495,11 +495,6 @@ export function usePersonalNudge(input: {
     add: () => void setup.run(),
     later: hide,
   };
-}
-
-/** `https://name.whombat.app/` → `name.whombat.app`; null for anything else. */
-function hostOfUrl(url: string | null | undefined): string | null {
-  return /^https:\/\/([^/:]+)\/?$/.exec(url ?? '')?.[1] ?? null;
 }
 
 /* Signing in with it ---------------------------------------------------------------------------------------- */

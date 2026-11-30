@@ -247,6 +247,16 @@ function PersonalPasskeyNudge({
       >
         {make ? T.make : T.use}
       </button>
+      {make ? (
+        <button
+          type="button"
+          className={cx(styles.noticeButton, styles.noticeQuiet)}
+          disabled={ps.busy}
+          onClick={ps.again}
+        >
+          {PERSONAL_PASSKEY_TEXT.setup.again}
+        </button>
+      ) : null}
       <button
         type="button"
         className={cx(styles.noticeButton, styles.noticeQuiet)}

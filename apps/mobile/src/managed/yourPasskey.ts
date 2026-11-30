@@ -30,6 +30,11 @@ export function ownAddressOf(host: string | null | undefined): string | null {
   return h && personalPasskeyRpIdFor(h) ? `https://${h}/` : null;
 }
 
+/** Whether your passkey can be used with a Whombat whose own address this phone kept (`https://name.whombat.app/`). */
+export function personalPasskeyHere(ownAddress: string | null | undefined): boolean {
+  return !!ownAddressOf(/^https:\/\/([^/:]+)\/?$/.exec(ownAddress ?? '')?.[1] ?? null);
+}
+
 /**
  * How the phone reaches a Whombat of the list to let itself in: at the own address control's hint names, else the one
  * this phone kept for it, and the direct ways it kept. Null when there is no way at all (it reads as not reached). The

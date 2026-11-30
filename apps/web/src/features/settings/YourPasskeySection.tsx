@@ -118,6 +118,11 @@ export function YourPasskeyRows({
           </span>
         ) : null}
       </span>
+      {make ? (
+        <Button variant="link" disabled={ps.busy} onClick={ps.again}>
+          {PERSONAL_PASSKEY_TEXT.setup.again}
+        </Button>
+      ) : null}
       <Button variant="secondary" size="sm" disabled={ps.busy || !list} onClick={() => void ps.run()}>
         {make ? PERSONAL_PASSKEY_TEXT.here.make : P.setUp}
       </Button>

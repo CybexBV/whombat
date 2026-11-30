@@ -73,6 +73,11 @@ export interface CommunityAppProps {
   start: CommunityRoute;
   /** Back to the first screen (signed out of this box here; it stays known). */
   onLeave: () => void;
+  /**
+   * The phone also holds an account's session (one your passkey signed in with): Sign out ends it first, so the app
+   * doesn't fall back into that account with Whombats it never joined there.
+   */
+  onSignOut?: () => Promise<void>;
   /** This phone's key was removed there: a new key (the box is joined again with a new link, AP-39). */
   rekey: () => Promise<void>;
   taps: ReturnType<typeof createPushTaps>;
@@ -174,7 +179,11 @@ export function CommunityApp(props: CommunityAppProps) {
       taps={props.taps}
       links={props.links}
       addSignOutTask={props.addSignOutTask}
-      onSignOut={leave}
+      onSignOut={() => {
+        const { onSignOut } = props;
+        if (!onSignOut) return leave();
+        void onSignOut().finally(leave);
+      }}
       onSwitch={leave}
       onNotEnrolled={() => {
         registry.put({ ...active, enrolled: false });

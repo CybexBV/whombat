@@ -23,6 +23,7 @@ import {
   ownAddressOf,
   personalNeedsResult,
   personalOutcomeRows,
+  personalPasskeyHere,
   personalSignInSummary,
   phonePersonalProblem,
   signedInRecord,
@@ -89,6 +90,14 @@ describe('where a Whombat of the list answers', () => {
     expect(ownAddressOf('home.tail1234.ts.net')).toBeNull();
     expect(ownAddressOf('192.168.1.20')).toBeNull();
     expect(ownAddressOf(null)).toBeNull();
+  });
+
+  it('can use your passkey only on a Whombat whose kept address is an own address', () => {
+    expect(personalPasskeyHere('https://home.whombat.app/')).toBe(true);
+    expect(personalPasskeyHere('https://home.whombat.app')).toBe(true);
+    expect(personalPasskeyHere('https://home.whombat.app/x')).toBe(false);
+    expect(personalPasskeyHere('https://home.tail1234.ts.net/')).toBe(false);
+    expect(personalPasskeyHere(null)).toBe(false);
   });
 
   it('takes control’s hint first, then what this phone kept; none at all is not reached', () => {
