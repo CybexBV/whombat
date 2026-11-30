@@ -34,6 +34,7 @@ export * from './passkey-backup-key';
 export { passkeyPrfBytes } from './passkey-backup-key';
 export * from './passkey-setup';
 export * from './passkeys';
+export * from './personal-passkeys';
 export * from './phone-handoff';
 export * from './pin';
 export * from './push';

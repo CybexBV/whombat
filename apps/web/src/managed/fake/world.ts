@@ -116,11 +116,17 @@ import {
   localLinkFor,
   type OwnerPasskeyRecord,
   PASSKEYS_PER_ACCOUNT_MAX,
+  PERSONAL_PASSKEY_RP_ID,
+  PERSONAL_PASSKEY_TIMEOUT_MS,
+  type PersonalPasskeyList,
+  type PersonalPasskeyPlace,
   pairingFingerprint,
   passkeyEnrollChallengeBase64url,
   passkeyLinkChallenge,
   passkeyRegisterChallengeBase64url,
   passkeyUserHandleBase64url,
+  personalPasskeyLinkChallengeBase64url,
+  personalPasskeyRegisterChallengeBase64url,
   RECOVERY_KIT_CONFIRM_PURPOSE,
   RECOVERY_ROTATE_PURPOSE,
   REMOTE_HELP_TRANSCRIPT_CONTENT_TYPE,
@@ -638,6 +644,8 @@ interface WorldState {
   trialUsed?: string[];
   /** The passkeys control keeps for Mara's account (CL-11, CL-117). */
   controlPasskeys?: FakeControlPasskey[];
+  /** Your passkey's lists as control keeps them, by credential id (Whombat one-passkey.md). */
+  personalLists?: Record<string, PersonalPasskeyList>;
   /** The passkey-locked recovery kits control keeps for the account (backup-options.md AP-6815). */
   kitEnvelopes?: (KitEnvelopeInput & { id: string; createdAt: string; whombatName?: string | null })[];
   /** Link codes control made for the account (`orgs.createWhombatLink`); the fake keeps the code, control its hash. */
@@ -2063,7 +2071,12 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           if (!a.own) return err(503, 'unavailable', 'No own address.', { code: 'own_address_unavailable' });
           const nonce = hex(32);
           passkeyBegins.set(`${device}|${me}|join`, { nonce, accountId: '' });
-          return json(200, { nonce, rpId: a.own.host, timeoutMs: 120_000 });
+          return json(200, {
+            nonce,
+            rpId: a.own.host,
+            timeoutMs: 120_000,
+            personalRpId: PERSONAL_PASSKEY_RP_ID,
+          });
         }
         case 'boxPasskey.enroll': {
           const begin = passkeyBegins.get(`${device}|${me}|join`);
@@ -2082,7 +2095,9 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             !a.own ||
             begin.nonce !== r.nonce ||
             !p ||
-            p.rpId !== a.own.host ||
+            (p.rpId !== a.own.host && p.rpId !== PERSONAL_PASSKEY_RP_ID) ||
+            // Your passkey is the person's only with their own user handle.
+            (p.rpId === PERSONAL_PASSKEY_RP_ID && r.response.response.userHandle !== p.ownerHandle) ||
             data?.type !== 'webauthn.get' ||
             data.challenge !== passkeyEnrollChallengeBase64url({ nonce: r.nonce, endpoint: me })
           )
@@ -2102,6 +2117,107 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           p.lastUsedAt = now;
           save();
           return json(200, enrolled(a, me));
+        }
+        /* Your passkey, one for every Whombat you're in (Whombat one-passkey.md): made or linked here. */
+        case 'personalPasskey.begin': {
+          const accountId = a.endpoints[me]?.accountId;
+          const acc = accountId ? accountOf(a, accountId) : null;
+          if (!accountId || !acc) return err(403, 'forbidden', 'Enrolled devices only.');
+          if (!a.own) return err(503, 'unavailable', 'No own address.', { code: 'own_address_unavailable' });
+          const nonce = hex(32);
+          passkeyBegins.set(`${device}|${me}|personal`, { nonce, accountId });
+          return json(200, {
+            nonce,
+            rpId: PERSONAL_PASSKEY_RP_ID,
+            appliance: peers[device] as string,
+            host: a.own.host,
+            user: { name: acc.email || acc.name },
+            excludeCredentialIds: (a.passkeys ?? [])
+              .filter((x) => x.accountId === accountId && !x.removed && x.rpId === PERSONAL_PASSKEY_RP_ID)
+              .map((x) => x.id),
+            timeoutMs: PERSONAL_PASSKEY_TIMEOUT_MS,
+          });
+        }
+        case 'personalPasskey.register':
+        case 'personalPasskey.link': {
+          const begin = passkeyBegins.get(`${device}|${me}|personal`);
+          passkeyBegins.delete(`${device}|${me}|personal`);
+          const peer = peers[device] as string;
+          const r = input as unknown as {
+            nonce: string;
+            name: string;
+            items?: { appliance: string; nonce: string }[];
+            record: OwnerPasskeyRecord;
+            places?: PersonalPasskeyPlace[];
+            response: { id: string; response: { clientDataJSON: string; userHandle?: string } };
+          };
+          const record = verifyOwnerPasskey(r.record, r.record.userHandle);
+          const data = clientData(r.response.response.clientDataJSON);
+          const linking = op === 'personalPasskey.link';
+          const challenge = linking
+            ? r.items?.some((i) => i.appliance === peer && i.nonce === begin?.nonce) &&
+              personalPasskeyLinkChallengeBase64url({ items: r.items ?? [], endpoint: me })
+            : personalPasskeyRegisterChallengeBase64url({ nonce: r.nonce, appliance: peer, endpoint: me });
+          const here = a.passkeys?.find((x) => x.id === r.response.id);
+          if (
+            !begin ||
+            !a.own ||
+            begin.nonce !== r.nonce ||
+            !record?.appliances.includes(peer) ||
+            record.credentialId !== r.response.id ||
+            data?.type !== (linking ? 'webauthn.get' : 'webauthn.create') ||
+            data.challenge !== challenge ||
+            (linking && r.response.response.userHandle !== record.userHandle) ||
+            (here && here.accountId !== begin.accountId)
+          )
+            return err(403, 'forbidden', 'The passkey didn’t verify.', { code: 'passkey_invalid' });
+          if (here && !linking)
+            return err(409, 'conflict', 'That passkey is here already.', { code: 'passkey_exists' });
+          const passkey: FakeWhombatPasskey = here ?? {
+            id: record.credentialId,
+            name: r.name,
+            accountId: begin.accountId,
+            createdAt: now,
+            lastUsedAt: null,
+            synced: true,
+            removed: false,
+            rpId: PERSONAL_PASSKEY_RP_ID,
+            ownerHandle: record.userHandle,
+            publicKey: record.publicKey,
+          };
+          passkey.removed = false;
+          if (!here) a.passkeys = [...(a.passkeys ?? []), passkey];
+          // Control keeps the newest list, and answers places from the addresses it gave each box.
+          const kept = state.personalLists?.[record.credentialId];
+          if (!kept || kept.record.revision < record.revision) {
+            const others = (kept?.places ?? []).filter((x) => x.appliance !== peer);
+            state.personalLists = {
+              ...state.personalLists,
+              [record.credentialId]: { record, places: [...others, { appliance: peer, host: a.own.host }] },
+            };
+          }
+          save();
+          return json(200, passkeySummary(passkey, accountOf(a, begin.accountId)?.name ?? '', false));
+        }
+        case 'personalPasskey.record': {
+          const begin = passkeyBegins.get(`${device}|${me}|personal`);
+          const r = input as unknown as {
+            nonce: string;
+            items: { appliance: string; nonce: string }[];
+            response: { id: string; response: { clientDataJSON: string } };
+          };
+          const data = clientData(r.response.response.clientDataJSON);
+          if (
+            !begin ||
+            begin.nonce !== r.nonce ||
+            !r.items.some((i) => i.appliance === peers[device] && i.nonce === r.nonce) ||
+            data?.type !== 'webauthn.get' ||
+            data.challenge !== personalPasskeyLinkChallengeBase64url({ items: r.items, endpoint: me })
+          )
+            return err(403, 'forbidden', 'The passkey didn’t verify.', { code: 'passkey_invalid' });
+          if (state.passkeyFaults?.controlDown)
+            return err(503, 'unavailable', 'Whombat Link can’t be reached.', { code: 'unavailable' });
+          return json(200, state.personalLists?.[r.response.id] ?? { record: null, places: [] });
         }
         /* The claim on a community box's own page (CT-1301; AP-5430), the runtime's checks in its order. */
         case 'enroll.claim.local.start': {

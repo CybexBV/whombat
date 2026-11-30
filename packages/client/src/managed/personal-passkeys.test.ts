@@ -1,0 +1,694 @@
+/** Your passkey (one-passkey.md): made, linked on several Whombats with one touch, and signing in on a page and a phone. */
+import { kitKeyFromPrf, toBase64url } from '@whombat/core/backup';
+import { base64urlEncode } from '@whombat/protocol';
+import {
+  newPasskeyOwner,
+  type OwnerPasskeyRecord,
+  openPasskeyOwner,
+  PERSONAL_PASSKEY_RP_ID,
+  passkeyEnrollChallengeBase64url,
+  personalPasskeyLinkChallengeBase64url,
+  personalPasskeyRegisterChallengeBase64url,
+  sealPasskeyOwner,
+  signOwnerPasskey,
+  verifyOwnerPasskey,
+} from '@whombat/protocol/session';
+import { describe, expect, it } from 'vitest';
+import { fakePeerId } from '../session/fake';
+import { type ApplianceSession, NotDeliveredError } from '../session/types';
+import { passkeySetupView } from './passkey-setup';
+import { PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
+import {
+  createPersonalPasskeyListStore,
+  joinWithPersonalPasskey,
+  linkPersonalPasskey,
+  makePersonalPasskey,
+  PersonalPasskeyListMissing,
+  personalPasskeyCreationOptions,
+  personalPasskeyOutcomeWords,
+  personalPasskeyProblem,
+  preparePersonalSignIn,
+  setUpPersonalPasskeyHere,
+  signInWithPersonalPasskey,
+} from './personal-passkeys';
+import { coseKeyOfAuthenticatorData, credentialPublicKeyOf } from './webauthn-cose';
+
+const HOME = fakePeerId('home');
+const CABIN = fakePeerId('cabin');
+const SHED = fakePeerId('shed');
+const ME = fakePeerId('this-browser');
+const CRED = 'Y3JlZGVudGlhbC1wZXJzb25hbA';
+const PRF = new Uint8Array(32).fill(7);
+const nonce = (c: string) => c.repeat(64);
+
+/* WebAuthn bytes ------------------------------------------------------------------------------------------------ */
+
+/** A CBOR byte string's head and bytes. */
+function cborBytes(bytes: Uint8Array): Uint8Array {
+  const head =
+    bytes.length < 24
+      ? [0x40 | bytes.length]
+      : bytes.length < 256
+        ? [0x58, bytes.length]
+        : [0x59, bytes.length >> 8, bytes.length & 0xff];
+  return new Uint8Array([...head, ...bytes]);
+}
+const text = (s: string) => {
+  const b = new TextEncoder().encode(s);
+  return new Uint8Array([0x60 | b.length, ...b]);
+};
+/** An EC2 P-256 COSE key: {1: 2, 3: -7, -1: 1, -2: x, -3: y}. */
+const COSE = new Uint8Array([
+  0xa5,
+  0x01,
+  0x02,
+  0x03,
+  0x26,
+  0x20,
+  0x01,
+  0x21,
+  ...cborBytes(new Uint8Array(32).fill(1)),
+  0x22,
+  ...cborBytes(new Uint8Array(32).fill(2)),
+]);
+/** Authenticator data with attested credential data (and extensions, when `ed`). */
+function authData(ed = false): Uint8Array {
+  const id = new TextEncoder().encode('credential-personal');
+  const ext = ed ? [0xa1, ...text('credProtect'), 0x02] : [];
+  return new Uint8Array([
+    ...new Uint8Array(32),
+    0x45 | (ed ? 0x80 : 0),
+    0,
+    0,
+    0,
+    0,
+    ...new Uint8Array(16),
+    id.length >> 8,
+    id.length & 0xff,
+    ...id,
+    ...COSE,
+    ...ext,
+  ]);
+}
+function attestationObject(data: Uint8Array): string {
+  return base64urlEncode(
+    new Uint8Array([
+      0xa3,
+      ...text('fmt'),
+      ...text('none'),
+      ...text('attStmt'),
+      0xa0,
+      ...text('authData'),
+      ...cborBytes(data),
+    ]),
+  );
+}
+
+describe('a new passkey’s public key', () => {
+  it('is the COSE key in its authenticator data, with or without extensions after it', () => {
+    expect(coseKeyOfAuthenticatorData(authData())).toBe(base64urlEncode(COSE));
+    expect(coseKeyOfAuthenticatorData(authData(true))).toBe(base64urlEncode(COSE));
+  });
+
+  it('comes from the attestation object when the browser gave no authenticator data', () => {
+    expect(
+      credentialPublicKeyOf({ response: { attestationObject: attestationObject(authData(true)) } }),
+    ).toBe(base64urlEncode(COSE));
+    expect(credentialPublicKeyOf({ response: { attestationObject: 'o2NmbXRkbm9uZQ' } })).toBeNull();
+  });
+});
+
+/* A fake Whombat ------------------------------------------------------------------------------------------------- */
+
+type Answer = (
+  input: never,
+) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
+const ok = (body: unknown) => ({ status: 200, body });
+const summary = (id = CRED) => ({
+  id,
+  name: 'Chrome',
+  accountId: 'acc_mara',
+  personName: 'Mara',
+  createdAt: '2026-11-30T10:00:00Z',
+  lastUsedAt: null,
+  synced: true,
+  current: false,
+  rpId: PERSONAL_PASSKEY_RP_ID,
+});
+
+function whombat(peer: string, host: string, answers: Record<string, Answer> = {}) {
+  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const all: Record<string, Answer> = {
+    'personalPasskey.begin': () =>
+      ok({
+        nonce: nonce(peer === HOME ? 'a' : peer === CABIN ? 'b' : 'c'),
+        rpId: PERSONAL_PASSKEY_RP_ID,
+        appliance: peer,
+        host,
+        user: { name: 'mara@example.com' },
+        excludeCredentialIds: ['b2xk'],
+        timeoutMs: 120_000,
+      }),
+    'personalPasskey.register': () => ok(summary()),
+    'personalPasskey.link': () => ok(summary()),
+    'personalPasskey.record': () => ok({ record: null, places: [] }),
+    'backup.passkeyKey.set': () =>
+      ok({
+        bringBack: {
+          state: 'ready',
+          setup: 'saving',
+          passkeys: 1,
+          lockedAt: null,
+          nasCopyAt: null,
+          paperAt: null,
+        },
+      }),
+    ...answers,
+  };
+  const session = {
+    state: () => ({ status: 'open', info: { appliance: { id: peer } } }),
+    invoke: async (op: string, input: unknown) => {
+      calls.push({ op, input: input as Record<string, unknown> });
+      const a = all[op];
+      return a ? a(input as never) : { status: 404, body: { error: { code: 'unknown_op' } } };
+    },
+    close: () => {},
+  } as unknown as ApplianceSession;
+  const of = (op: string) => calls.filter((c) => c.op === op).map((c) => c.input);
+  return { session, calls, of };
+}
+
+/** An authenticator holding your passkey (its owner handle), PRF given at creation or on use as told. */
+function authenticator(
+  options: {
+    prfAtCreate?: boolean;
+    prfOnGet?: boolean;
+    handle?: string;
+    cancelGet?: number;
+    refused?: boolean;
+  } = {},
+) {
+  const seen = {
+    create: [] as Record<string, unknown>[],
+    get: [] as Record<string, unknown>[],
+    prf: [] as { rpId?: string }[],
+  };
+  let cancels = options.cancelGet ?? 0;
+  const platform: PasskeyPlatform = {
+    isAvailable: async () => true,
+    supportsConditional: async () => false,
+    async create(o) {
+      seen.create.push(o as unknown as Record<string, unknown>);
+      return {
+        id: CRED,
+        rawId: CRED,
+        type: 'public-key',
+        response: { clientDataJSON: 'e30', attestationObject: attestationObject(authData()) },
+        clientExtensionResults: options.refused
+          ? { prf: { enabled: false } }
+          : options.prfAtCreate
+            ? { prf: { enabled: true, results: { first: toBase64url(PRF) } } }
+            : { prf: { enabled: true } },
+      };
+    },
+    async get(o) {
+      seen.get.push(o as unknown as Record<string, unknown>);
+      if (cancels > 0) {
+        cancels--;
+        throw new PasskeyCancelled();
+      }
+      return {
+        id: CRED,
+        rawId: CRED,
+        type: 'public-key',
+        response: {
+          clientDataJSON: 'e30',
+          authenticatorData: 'AAAA',
+          signature: 'AAAA',
+          ...(options.handle && { userHandle: options.handle }),
+        },
+        clientExtensionResults:
+          options.prfOnGet === false ? {} : { prf: { results: { first: toBase64url(PRF) } } },
+      };
+    },
+    async prf(input) {
+      seen.prf.push({ ...(input.rpId && { rpId: input.rpId }) });
+      return {
+        credentialId: input.credentialIds[0] as string,
+        output: new Uint8Array(PRF),
+        ...(options.handle && { userHandle: options.handle }),
+      };
+    },
+  };
+  return { platform, seen };
+}
+
+/** Your passkey's list as a device made it: naming `appliances`, sealed with `PRF`. */
+function listOf(appliances: string[], revision = 1) {
+  const owner = newPasskeyOwner();
+  const record = signOwnerPasskey(
+    {
+      kind: 'whombat.owner-passkey/1',
+      credentialId: CRED,
+      userHandle: owner.userHandle,
+      publicKey: base64urlEncode(COSE),
+      revision,
+      appliances,
+      sealedSeed: sealPasskeyOwner(owner.seed, PRF, CRED),
+    },
+    owner.seed,
+  );
+  return { owner, record };
+}
+
+/* Making it ----------------------------------------------------------------------------------------------------- */
+
+describe('making your passkey', () => {
+  const begin = {
+    nonce: nonce('a'),
+    rpId: PERSONAL_PASSKEY_RP_ID,
+    appliance: HOME,
+    host: 'home.whombat.app',
+    user: { name: 'mara@example.com' },
+    excludeCredentialIds: ['b2xk'],
+    timeoutMs: 120_000,
+  };
+
+  it('asks under whombat.app with the owner handle, the box’s challenge and the PRF', () => {
+    const o = personalPasskeyCreationOptions(begin, {
+      appliance: HOME,
+      endpoint: ME,
+      userHandle: 'h'.repeat(63),
+    });
+    expect(o.rp.id).toBe('whombat.app');
+    expect(o.user).toEqual({ id: 'h'.repeat(63), name: 'mara@example.com', displayName: 'Your Whombats' });
+    expect(o.challenge).toBe(
+      personalPasskeyRegisterChallengeBase64url({ nonce: begin.nonce, appliance: HOME, endpoint: ME }),
+    );
+    expect(o.excludeCredentials).toEqual([{ id: 'b2xk', type: 'public-key' }]);
+    expect(o.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' });
+    expect(o.extensions).toHaveProperty('prf.eval.first');
+  });
+
+  it('refuses a begin for another Whombat or another RP ID, before anything is made', () => {
+    expect(() =>
+      personalPasskeyCreationOptions(begin, { appliance: CABIN, endpoint: ME, userHandle: 'h'.repeat(63) }),
+    ).toThrow(PasskeyError);
+    expect(() =>
+      personalPasskeyCreationOptions(
+        { ...begin, rpId: 'home.whombat.app' },
+        { appliance: HOME, endpoint: ME, userHandle: 'h'.repeat(63) },
+      ),
+    ).toThrow(PasskeyError);
+  });
+
+  it('signs a list naming this Whombat and its key, seals the owner key, and arms the backups in one touch', async () => {
+    const box = whombat(HOME, 'home.whombat.app');
+    const { platform, seen } = authenticator({ prfAtCreate: true });
+    const made = await makePersonalPasskey({
+      session: box.session,
+      platform,
+      appliance: HOME,
+      endpoint: ME,
+      name: 'Chrome on Linux',
+      armBackups: true,
+    });
+    expect(seen.create).toHaveLength(1);
+    expect(seen.prf).toHaveLength(0);
+    const sent = box.of('personalPasskey.register')[0] as { record: OwnerPasskeyRecord; places: unknown };
+    const record = verifyOwnerPasskey(sent.record, sent.record.userHandle);
+    expect(record).toMatchObject({
+      credentialId: CRED,
+      revision: 1,
+      appliances: [HOME],
+      publicKey: base64urlEncode(COSE),
+    });
+    expect(openPasskeyOwner(sent.record, PRF)).not.toBeNull();
+    expect(sent.places).toEqual([{ appliance: HOME, host: 'home.whombat.app' }]);
+    expect(made.list.record).toEqual(sent.record);
+    // The Whombat's own backup key, bound to it: never the PRF output itself.
+    const key = box.of('backup.passkeyKey.set')[0] as { key: string };
+    expect(key.key).toBe(toBase64url(kitKeyFromPrf(new Uint8Array(PRF), HOME)));
+    expect(made.backups).toBe('armed');
+  });
+
+  it('asks once more under whombat.app where the platform gives the PRF only on use; a member’s arms nothing', async () => {
+    const box = whombat(HOME, 'home.whombat.app');
+    const { platform, seen } = authenticator({ prfAtCreate: false });
+    const made = await makePersonalPasskey({
+      session: box.session,
+      platform,
+      appliance: HOME,
+      endpoint: ME,
+      name: 'x',
+    });
+    expect(seen.prf).toEqual([{ rpId: 'whombat.app' }]);
+    expect(box.of('backup.passkeyKey.set')).toHaveLength(0);
+    expect(made.backups).toBe('skipped');
+  });
+
+  it('keeps nothing when the passkey can’t give the PRF', async () => {
+    const box = whombat(HOME, 'home.whombat.app');
+    const { platform } = authenticator({ refused: true });
+    await expect(
+      makePersonalPasskey({ session: box.session, platform, appliance: HOME, endpoint: ME, name: 'x' }),
+    ).rejects.toMatchObject({ code: 'unsupported' });
+    expect(box.of('personalPasskey.register')).toHaveLength(0);
+  });
+});
+
+/* Linking it ------------------------------------------------------------------------------------------------------ */
+
+describe('linking your passkey', () => {
+  it('links every Whombat that answers with one touch, and says which one didn’t', async () => {
+    const { owner, record } = listOf([HOME]);
+    const home = whombat(HOME, 'home.whombat.app', {
+      'personalPasskey.record': () => ok({ record, places: [{ appliance: HOME, host: 'home.whombat.app' }] }),
+    });
+    const cabin = whombat(CABIN, 'cabin.whombat.app');
+    const shed = whombat(SHED, 'shed.whombat.app', {
+      'personalPasskey.begin': () => {
+        throw new NotDeliveredError('personalPasskey.begin', 'r');
+      },
+    });
+    const { platform, seen } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: [
+        { appliance: HOME, session: home.session, armBackups: true },
+        { appliance: CABIN, session: cabin.session, name: 'Cabin' },
+        { appliance: SHED, session: shed.session, name: 'Shed' },
+      ],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+    });
+    // One touch, over both Whombats that answered, the person picking theirs.
+    expect(seen.get).toHaveLength(1);
+    expect(seen.prf).toHaveLength(0);
+    const items = [
+      { appliance: HOME, nonce: nonce('a') },
+      { appliance: CABIN, nonce: nonce('b') },
+    ];
+    expect(seen.get[0]).toMatchObject({
+      rpId: 'whombat.app',
+      challenge: personalPasskeyLinkChallengeBase64url({ items, endpoint: ME }),
+      userVerification: 'required',
+    });
+    expect(seen.get[0]).not.toHaveProperty('allowCredentials');
+    // A new revision adds the cabin; both get the same list.
+    const linked = cabin.of('personalPasskey.link')[0] as { record: OwnerPasskeyRecord; places: unknown[] };
+    expect(verifyOwnerPasskey(linked.record, owner.userHandle)).toMatchObject({
+      revision: 2,
+      appliances: [HOME, CABIN],
+    });
+    expect((home.of('personalPasskey.link')[0] as { record: unknown }).record).toEqual(linked.record);
+    expect(linked.places).toEqual([
+      { appliance: HOME, host: 'home.whombat.app' },
+      { appliance: CABIN, host: 'cabin.whombat.app' },
+    ]);
+    expect(done.outcomes.map((o) => o.kind)).toEqual(['linked', 'linked', 'offline']);
+    // Only the person's own Whombat gets its backup key.
+    expect(home.of('backup.passkeyKey.set')).toHaveLength(1);
+    expect(cabin.of('backup.passkeyKey.set')).toHaveLength(0);
+    expect(done.list.record.revision).toBe(2);
+    expect(personalPasskeyOutcomeWords(done.outcomes)).toContain('Shed');
+  });
+
+  it('uses this device’s list, taking control’s Whombats too when it knows a newer one', async () => {
+    const { owner, record: mine } = listOf([HOME]);
+    const { signature: _, ...doc } = mine;
+    const newer = signOwnerPasskey({ ...doc, revision: 3, appliances: [HOME, SHED] }, owner.seed);
+    const cabin = whombat(CABIN, 'cabin.whombat.app', {
+      'personalPasskey.record': () => ok({ record: newer, places: [] }),
+    });
+    const { platform, seen } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: [{ appliance: CABIN, session: cabin.session }],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+      list: { record: mine, places: [] },
+    });
+    expect(seen.get[0]).toMatchObject({ allowCredentials: [{ id: CRED, type: 'public-key' }] });
+    expect(done.list.record).toMatchObject({ revision: 4, appliances: [HOME, SHED, CABIN] });
+  });
+
+  it('can’t add a Whombat without a list, and says so', async () => {
+    const { owner } = listOf([HOME]);
+    const cabin = whombat(CABIN, 'cabin.whombat.app');
+    const { platform } = authenticator({ handle: owner.userHandle });
+    const failed = linkPersonalPasskey({
+      targets: [{ appliance: CABIN, session: cabin.session }],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+    });
+    await expect(failed).rejects.toBeInstanceOf(PersonalPasskeyListMissing);
+    await failed.catch((e) => expect(personalPasskeyProblem(e)).toMatch(/Whombats your passkey opens/));
+    expect(cabin.of('personalPasskey.link')).toHaveLength(0);
+  });
+
+  it('links nothing when the prompt was dismissed; setup then offers to make one', async () => {
+    const home = whombat(HOME, 'home.whombat.app');
+    const { platform } = authenticator({ cancelGet: 1 });
+    await expect(
+      setUpPersonalPasskeyHere({
+        session: home.session,
+        platform,
+        appliance: HOME,
+        endpoint: ME,
+        name: 'Chrome',
+        way: 'link',
+      }),
+    ).rejects.toBeInstanceOf(PasskeyCancelled);
+    expect(home.of('personalPasskey.link')).toHaveLength(0);
+    const made = await setUpPersonalPasskeyHere({
+      session: home.session,
+      platform: authenticator({ prfAtCreate: true }).platform,
+      appliance: HOME,
+      endpoint: ME,
+      name: 'Chrome',
+      way: 'make',
+    });
+    expect(made.way).toBe('made');
+  });
+
+  it('asks one more touch for the PRF only when a Whombat has to be added', async () => {
+    const { owner, record } = listOf([HOME]);
+    const home = whombat(HOME, 'home.whombat.app');
+    const { platform, seen } = authenticator({ handle: owner.userHandle, prfOnGet: false });
+    const done = await linkPersonalPasskey({
+      targets: [{ appliance: HOME, session: home.session }],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+      list: { record, places: [] },
+    });
+    // Already on the list: linked with it as it is, no second touch.
+    expect(seen.prf).toHaveLength(0);
+    expect(done.list.record).toEqual(record);
+  });
+});
+
+/** What a Whombat answers when it let this device in. */
+const enrolled = {
+  accountId: 'acc_mara',
+  name: 'Mara',
+  principals: [],
+  endpoint: {
+    endpointId: 'end_1',
+    peerId: ME,
+    label: 'Chrome',
+    platform: 'web',
+    accountId: 'acc_mara',
+    createdAt: '2026-11-30T10:00:00Z',
+    lastSeenAt: '2026-11-30T10:00:00Z',
+    current: true,
+    revokedAt: null,
+    revocation: 'none',
+  },
+  authzGeneration: 1,
+};
+
+/* Signing in on a page ---------------------------------------------------------------------------------------- */
+
+describe('signing in on a Whombat’s page', () => {
+  const page = (personal: boolean) =>
+    whombat(HOME, 'home.whombat.app', {
+      'boxPasskey.enroll.begin': () =>
+        ok({
+          nonce: nonce('d'),
+          rpId: 'home.whombat.app',
+          timeoutMs: 120_000,
+          ...(personal && { personalRpId: PERSONAL_PASSKEY_RP_ID }),
+        }),
+      'boxPasskey.enroll': () => ok(enrolled),
+    });
+  const input = (session: ApplianceSession, platform: PasskeyPlatform) => ({
+    session,
+    platform,
+    endpointPeerId: ME,
+    endpoint: { label: 'Chrome', platform: 'web' as const },
+    appliance: HOME,
+  });
+
+  it('asks for your passkey first, bound to this browser’s key, and keeps the backup key for the app', async () => {
+    const box = page(true);
+    const { platform, seen } = authenticator({ handle: 'h' });
+    const joined = await joinWithPersonalPasskey(input(box.session, platform));
+    expect(seen.get[0]).toMatchObject({
+      rpId: 'whombat.app',
+      challenge: passkeyEnrollChallengeBase64url({ nonce: nonce('d'), endpoint: ME }),
+      userVerification: 'required',
+    });
+    expect(seen.get[0]).not.toHaveProperty('allowCredentials');
+    expect(joined.via).toBe('personal');
+    expect(joined.backupKey?.key).toBe(toBase64url(kitKeyFromPrf(new Uint8Array(PRF), HOME)));
+    // The PRF's output never goes to the box.
+    expect(JSON.stringify(box.of('boxPasskey.enroll'))).not.toContain(toBase64url(PRF));
+  });
+
+  it('falls back to the address’s own passkey when the person has none of theirs, unless told not to', async () => {
+    const box = page(true);
+    const { platform, seen } = authenticator({ cancelGet: 1 });
+    const joined = await joinWithPersonalPasskey(input(box.session, platform));
+    expect(seen.get.map((o) => o.rpId)).toEqual(['whombat.app', 'home.whombat.app']);
+    expect(joined).toMatchObject({ via: 'box', backupKey: null });
+    await expect(
+      joinWithPersonalPasskey({
+        ...input(page(true).session, authenticator({ cancelGet: 1 }).platform),
+        fallback: false,
+      }),
+    ).rejects.toBeInstanceOf(PasskeyCancelled);
+  });
+
+  it('asks only for the address’s own passkey on a box that names no RP ID of yours', async () => {
+    const { platform, seen } = authenticator();
+    const joined = await joinWithPersonalPasskey(input(page(false).session, platform));
+    expect(seen.get.map((o) => o.rpId)).toEqual(['home.whombat.app']);
+    expect(joined.via).toBe('box');
+  });
+});
+
+/* Signing in on a phone ----------------------------------------------------------------------------------------- */
+
+describe('signing in on a phone through control', () => {
+  const ENDPOINT = { peerId: ME, label: 'Pixel 9', platform: 'android' as const };
+  const options = (
+    n = nonce('e'),
+    challenge = passkeyEnrollChallengeBase64url({ nonce: nonce('e'), endpoint: ME }),
+  ) => ({
+    challengeId: 'ch_1',
+    nonce: n,
+    options: { challenge, rpId: 'whombat.app', allowCredentials: [{ id: 'x', type: 'public-key' }] },
+  });
+
+  it('refuses control’s options unless they let in this device’s key and no other', async () => {
+    await expect(
+      preparePersonalSignIn({ personalPasskeyOptions: async () => options(nonce('e'), 'not-it') }, ME),
+    ).rejects.toMatchObject({ code: 'challenge_mismatch' });
+    const ready = await preparePersonalSignIn({ personalPasskeyOptions: async () => options() }, ME);
+    expect(ready.options).not.toHaveProperty('allowCredentials');
+    expect(ready.options).toMatchObject({ rpId: 'whombat.app', userVerification: 'required' });
+  });
+
+  it('pins each Whombat of the signed list, lets the touch in at each, and reports one that doesn’t answer', async () => {
+    const { owner, record } = listOf([HOME, CABIN, SHED]);
+    const home = whombat(HOME, 'home.whombat.app', { 'enroll.passkey': () => ok(enrolled) });
+    const cabin = whombat(CABIN, 'cabin.whombat.app', {
+      'enroll.passkey': () => ({
+        status: 409,
+        body: { error: { code: 'conflict', details: { code: 'endpoint_enrolled' } } },
+      }),
+    });
+    const opened: { appliance: string; host: string | null }[] = [];
+    const { platform } = authenticator({ handle: owner.userHandle });
+    const done = await signInWithPersonalPasskey({
+      control: {
+        personalPasskeyOptions: async () => options(),
+        personalPasskeyVerify: async () => ({
+          list: {
+            record,
+            places: [
+              { appliance: HOME, host: 'home.whombat.app' },
+              { appliance: fakePeerId('not-on-the-list'), host: 'other.whombat.app' },
+            ],
+          },
+          session: null,
+        }),
+      },
+      platform,
+      endpoint: ENDPOINT,
+      openEnroll: async (target) => {
+        opened.push(target);
+        if (target.appliance === SHED) throw new Error('offline');
+        return target.appliance === HOME ? home.session : cabin.session;
+      },
+    });
+    expect(opened.map((o) => o.appliance).sort()).toEqual([HOME, CABIN, SHED].sort());
+    expect(opened.find((o) => o.appliance === HOME)?.host).toBe('home.whombat.app');
+    expect(done.outcomes.map((o) => o.kind)).toEqual(['open', 'open', 'offline']);
+    expect(home.of('enroll.passkey')[0]).toMatchObject({
+      nonce: nonce('e'),
+      endpoint: { label: 'Pixel 9', platform: 'android' },
+    });
+    // A place for a Whombat the list doesn't name is dropped.
+    expect(done.list.places).toEqual([{ appliance: HOME, host: 'home.whombat.app' }]);
+    const first = done.outcomes[0];
+    expect(first?.kind === 'open' && first.backupKey?.key).toBe(
+      toBase64url(kitKeyFromPrf(new Uint8Array(PRF), HOME)),
+    );
+  });
+
+  it('trusts no list control sends unless the touch’s own user handle signed it', async () => {
+    const { record } = listOf([HOME]);
+    const { platform } = authenticator({ handle: listOf([HOME]).owner.userHandle });
+    await expect(
+      signInWithPersonalPasskey({
+        control: {
+          personalPasskeyOptions: async () => options(),
+          personalPasskeyVerify: async () => ({ list: { record, places: [] }, session: null }),
+        },
+        platform,
+        endpoint: ENDPOINT,
+        openEnroll: async () => null,
+      }),
+    ).rejects.toMatchObject({ code: 'options_mismatch' });
+  });
+});
+
+/* The list on this device and the status ---------------------------------------------------------------------- */
+
+describe('the list this device keeps', () => {
+  it('keeps the newest revision of a credential and drops one that isn’t signed', () => {
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    };
+    const store = createPersonalPasskeyListStore(storage);
+    const { owner, record } = listOf([HOME], 2);
+    store.put({ record, places: [] });
+    const { signature: _, ...doc } = record;
+    store.put({ record: signOwnerPasskey({ ...doc, revision: 1 }, owner.seed), places: [] });
+    expect(store.get()?.record.revision).toBe(2);
+    data.set(
+      'whombat:personal-passkey-list',
+      JSON.stringify({ record: { ...record, revision: 9 }, places: [] }),
+    );
+    expect(store.get()).toBeNull();
+  });
+});
+
+describe('the one setup status', () => {
+  it('reads “Set up your passkey” until your passkey is linked here', () => {
+    const base = { hasPasskey: true, linked: true, allLinked: true, bringBack: null };
+    expect(passkeySetupView({ ...base, personal: 'missing' }).phase).toBe('empty');
+    expect(
+      passkeySetupView({ ...base, hasPasskey: false, linked: false, allLinked: false, personal: 'linked' })
+        .phase,
+    ).toBe('ready');
+    expect(passkeySetupView(base).phase).toBe('ready');
+  });
+});

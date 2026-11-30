@@ -21,7 +21,7 @@ async function ownBoxSetUp(page: Page) {
   await page.getByLabel('Your name').fill('Mara Visser');
   await page.getByLabel('Email').fill('mara@lumio.example.org');
   await page.getByRole('button', { name: 'Claim it' }).click();
-  await expect(page.getByRole('heading', { name: 'Make a passkey for this Whombat' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Set up your passkey' })).toBeVisible({
     timeout: 20_000,
   });
   await page.getByRole('button', { name: 'Later' }).click();

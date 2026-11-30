@@ -93,6 +93,7 @@ import {
   ownNameText,
   passkeyCopy,
   passkeySetupText,
+  personalPasskeyWords,
   reachChoiceText,
   reachText,
   remoteHelpText,
@@ -291,6 +292,7 @@ export const GUEST_STATE_WORDS = liveText(guestStateWords);
 export const TASK_STATUS_WORDS = liveText(taskStatusWords);
 export const OWN_ADDRESS_TEXT = liveText(ownAddressWords);
 export const PASSKEY_COPY = liveText(passkeyCopy);
+export const PERSONAL_PASSKEY_TEXT = liveText(personalPasskeyWords);
 export const SIGNIN_STATES = liveText(signinStates);
 export const DEPLOYMENT_HOW_LABELS = liveText(deploymentHowLabels);
 export const DEVICE_TIER_LABELS = liveText(deviceTierLabels);
