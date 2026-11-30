@@ -54,6 +54,7 @@ paths = [
   '''^apps/server/src/vault/ssh-keys\.test\.ts$''',
   '''^apps/server/src/vault/totp-code\.test\.ts$''',
   '''^apps/web/e2e-managed/bko-shots\.spec\.ts$''',
+  '''^apps/web/src/app/channelsFixtures\.ts$''',
   '''^apps/web/src/features/feedback/sources\.test\.tsx$''',
   '''^apps/web/src/features/vault/ssh\.test\.tsx$''',
   '''^apps/web/src/managed/bringBack\.test\.tsx$''',
