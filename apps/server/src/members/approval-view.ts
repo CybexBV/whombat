@@ -14,7 +14,8 @@
  * The message the card sits on says the same in the requester's words (“I need your yes before I run …”), so a member's
  * copy of it says only that the owner's yes is needed, for the member's card's title.
  * Applied to reads, live frames, notifications, thread rows and the assistant's reads in a member's turn alike, so no
- * path shows more than another.
+ * path shows more than another. The assistant's activity rows reach a member without what they worked on (the command
+ * line, path or query) and what came back.
  */
 import {
   type Approval,
@@ -190,6 +191,10 @@ export function eventForMember(event: RealtimeEvent, locale?: string | null): Re
   if (event.type === 'message.created' || event.type === 'message.updated')
     return { ...event, message: messageForMember(event.message, locale) };
   if (event.type === 'approval.updated') return { ...event, approval: approvalForMember(event.approval) };
+  // The assistant's work as it goes says what it did (“Running ssh”, “Waiting for approval”), never the command line,
+  // path or query it worked on, nor what came back: a command waiting for the owner's yes is among them.
+  if (event.type === 'activity.updated')
+    return { ...event, activity: { ...event.activity, object: null, evidence: null } };
   return event;
 }
 
