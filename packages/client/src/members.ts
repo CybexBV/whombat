@@ -92,6 +92,7 @@ const ERROR_CODES = [
   'rate_limited',
   'endpoint_enrolled',
   'members_later',
+  'name_taken',
 ] as const;
 type MembersErrorCode = (typeof ERROR_CODES)[number];
 

@@ -25,6 +25,7 @@ import { toAccount } from '../auth/service';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type AccountAvatar, accounts, principals, uploadReservations } from '../db/schema/index';
+import { refuseTakenName } from '../domain/members';
 import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { ensureChatWithAgent } from '../domain/the-agent';
 import { AVATAR_CHANGES_PER_HOUR, AVATAR_REFUSALS, checkAvatar, replaceAvatar } from '../files/avatars';
@@ -59,6 +60,7 @@ export const updateMemberProfile = defineCommand({
     const set: Partial<typeof principals.$inferInsert> = {};
     const texts: string[] = [];
     if (input.name !== undefined && input.name !== row.name) {
+      if (row.memberAccess) await refuseTakenName(tx, ctx.burrow.id, input.name);
       set.name = input.name;
       set.initials = initialsOf(input.name);
       set.shortName = null;
@@ -251,6 +253,17 @@ export async function updateProfile(
   accountId: string,
   body: UpdateProfileBody,
 ): Promise<ProfileResponse> {
+  const persons = () =>
+    services.db
+      .select()
+      .from(principals)
+      .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')))
+      .orderBy(asc(principals.createdAt));
+  // A member's name taken by the owner or the assistant is refused before the account keeps it.
+  if (body.name !== undefined)
+    for (const person of await persons())
+      if (person.memberAccess && body.name !== person.name)
+        await refuseTakenName(services.db, person.burrowId, body.name);
   const account = await services.pipeline.transactAccount(async (tx) => {
     const [row] = await tx
       .update(accounts)
@@ -263,12 +276,6 @@ export async function updateProfile(
     if (!row) throw notFound('Account');
     return row;
   });
-  const persons = () =>
-    services.db
-      .select()
-      .from(principals)
-      .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')))
-      .orderBy(asc(principals.createdAt));
   for (const person of await persons()) {
     await services.pipeline.commit(updateMemberProfile, body, {
       burrowId: person.burrowId,

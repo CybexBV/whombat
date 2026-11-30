@@ -6256,6 +6256,7 @@
   "client:members.errors.link_unavailable": "6225f28e27ec0a8c",
   "client:members.errors.members_full": "2b16b304d3957256",
   "client:members.errors.members_later": "a41ed8b67bcc2337",
+  "client:members.errors.name_taken": "3feabe23fc518a1f",
   "client:members.errors.owner_only": "30c64fc9bf398f5e",
   "client:members.errors.rate_limited": "0473b36c3fcf2f00",
   "client:members.firstChannel": "b58567dd92e227eb",

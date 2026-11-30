@@ -1,5 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { avatarErrorText, quietChoiceOf, settleNote, settleQuietChoices } from '@whombat/client';
+import {
+  avatarErrorText,
+  membersErrorText,
+  quietChoiceOf,
+  settleNote,
+  settleQuietChoices,
+} from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import {
   useApiMutation,
@@ -162,9 +168,16 @@ function ProfileSection({ burrow }: { burrow: string }) {
       return;
     }
     setError(null);
-    const result = await updateProfile.mutateAsync({
-      body: { name: parsedName.data, title: parsedTitle.data },
-    });
+    let result: Awaited<ReturnType<typeof updateProfile.mutateAsync>>;
+    try {
+      result = await updateProfile.mutateAsync({
+        body: { name: parsedName.data, title: parsedTitle.data },
+      });
+    } catch (err) {
+      // A refused name (a member taking the owner's or the assistant's) is said under the field.
+      setError(membersErrorText(err, currentLocale()));
+      return;
+    }
     if (result.status === 'ok') {
       refreshProfile();
       toast.show(t('profile.saved'));

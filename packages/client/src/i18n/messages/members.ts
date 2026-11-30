@@ -50,6 +50,8 @@ export const MEMBERS_WORDS = treeCatalogs(
       endpoint_enrolled: 'This device is already in.',
       /** Inviting, joining and new channels wait until the update that keeps them safe. */
       members_later: 'That comes with the next update of this Whombat.',
+      /** A member's name may not be the owner's or the assistant's. */
+      name_taken: 'Someone here has that name already. Pick another one.',
       failed: 'That didn’t work. Try again.',
     },
   },
@@ -95,6 +97,7 @@ export const MEMBERS_WORDS = treeCatalogs(
       rate_limited: 'Te veel pogingen. Wacht een paar minuten en probeer het dan opnieuw.',
       endpoint_enrolled: 'Dit apparaat is al binnen.',
       members_later: 'Dat komt met de volgende update van deze Whombat.',
+      name_taken: 'Iemand hier heeft die naam al. Kies een andere.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
     },
   },

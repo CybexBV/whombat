@@ -601,6 +601,26 @@ describe('what a member may and may not ask for besides channels', () => {
     bo.c.send({ t: 'unsubscribe', sub: 'mine' });
   });
 
+  it('takes neither the owner’s nor the assistant’s name, on joining or later', async () => {
+    const secret = await invite('Sam');
+    for (const name of [' mara okafor ', 'DUSTY'])
+      expect((await join(secret, name)).answer, name).toMatchObject({
+        t: 'error',
+        details: { code: 'name_taken' },
+      });
+    expect(await bo.c.request('me.updateProfile', { body: { name: 'Mara Okafor' } })).toMatchObject({
+      t: 'error',
+      details: { code: 'name_taken' },
+    });
+    const [account] = await m.t.services.db
+      .select({ name: accounts.name })
+      .from(accounts)
+      .innerJoin(principals, eq(principals.accountId, accounts.id))
+      .where(eq(principals.id, bo.principalId));
+    expect(account?.name).not.toBe('Mara Okafor');
+    expect((await join(secret, 'Sam')).answer).toMatchObject({ t: 'result' });
+  });
+
   it('judges an invitation under the members’ lock: one that ran out while it waited is refused', async () => {
     const secret = await invite('Lou');
     const db = m.t.services.db;

@@ -37,7 +37,7 @@ import {
   memberInvites,
   principals,
 } from '../db/schema/index';
-import { insertPerson } from '../domain/members';
+import { insertPerson, refuseTakenName } from '../domain/members';
 import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
@@ -457,6 +457,7 @@ export class MembersService {
       this.refuseClosed(row, identity.peerId);
       // An invitation made before the box went back to an older release waits too (it isn't a failed try).
       if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
+      await refuseTakenName(tx, row.burrowId, input.name);
       const now = this.now();
       const accountId = newId('account');
       await tx.insert(accounts).values({
