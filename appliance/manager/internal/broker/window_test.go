@@ -73,7 +73,14 @@ func TestFactsCarryTheWindow(t *testing.T) {
 		f.Waiting.Until == nil || *f.Waiting.Until != "2026-09-26T03:00:00Z" {
 		t.Fatalf("facts %s", body)
 	}
-	if !strings.Contains(body, `"until":"2026-09-26T03:00:00Z"`) {
+	if !strings.Contains(body, `"until":"2026-09-26T03:00:00Z"`) || strings.Contains(body, `"rollout"`) {
 		t.Fatalf("facts %s", body)
+	}
+	// Held by the rollout's start instead: still a window, marked so the app leaves out Update now.
+	st := w.State()
+	st.Candidate.Deferral.Rollout = true
+	if f, body := factsOf(t, st); f.Waiting == nil || f.Waiting.Reason != release.UpdateWaitReasonWindow ||
+		f.Waiting.Rollout == nil || !*f.Waiting.Rollout {
+		t.Fatalf("rollout facts %s", body)
 	}
 }

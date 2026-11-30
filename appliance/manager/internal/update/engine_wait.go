@@ -44,8 +44,9 @@ func (e *Engine) retireOffChannel(st *State) (bool, error) {
 }
 
 // blocked reports a reason activation must not start now: hold, the owner's approval (Ask before updating), another
-// maintenance lock, or a window: the owner's “When to update” or the assignment's notBefore. Only a candidate on its way to activation asks:
-// a rollback to known-good and an activation already under way never come here.
+// maintenance lock, the owner's “When to update” (window) or the assignment's notBefore (rollout, recorded as a
+// window: noteWait). Only a candidate on its way to activation asks: a rollback to known-good and an activation
+// already under way never come here.
 func (e *Engine) blocked(st *State) (string, time.Duration) {
 	if st.Hold || channelPaused(st, st.Candidate) {
 		return "hold", e.Policy.IdleInterval
@@ -60,9 +61,26 @@ func (e *Engine) blocked(st *State) (string, time.Duration) {
 		return "window", min(max(next.Sub(e.now()), time.Second), e.Policy.IdleInterval)
 	}
 	if nb := time.Unix(st.Candidate.NotBefore, 0); e.now().Before(nb) {
-		return "window", min(nb.Sub(e.now()), e.Policy.IdleInterval)
+		return "rollout", min(nb.Sub(e.now()), e.Policy.IdleInterval)
 	}
 	return "", 0
+}
+
+// noteWait records why the candidate waits (blocked's reason) and reports whether that changed. A wait for the
+// rollout's start is recorded as a window, the word control, the apps and an older manager already know, with Rollout
+// set so the apps don't offer “Update now” for it.
+func (e *Engine) noteWait(st *State, why string) bool {
+	d := st.Candidate.Deferral
+	word, rollout := why, why == "rollout"
+	if rollout {
+		word = "window"
+	}
+	until := e.untilOf(st, word)
+	if d.Waiting == word && d.Until.Equal(until) && d.Rollout == rollout {
+		return false
+	}
+	d.Waiting, d.Until, d.Rollout, d.Explanation = word, until, rollout, e.explainWait(st, why)
+	return true
 }
 
 // untilOf is when a wait for why ends at the earliest, where that is known: the opening of a window.
@@ -87,6 +105,8 @@ func (e *Engine) explainWait(st *State, why string) string {
 		return fmt.Sprintf("Update staged; waiting because %s holds maintenance (%s) until %s.", l.Holder, l.Reason, l.Expires.UTC().Format(time.RFC3339))
 	case "window":
 		return fmt.Sprintf("Update staged; the maintenance window opens at %s.", e.windowUntil(st).UTC().Format(time.RFC3339))
+	case "rollout":
+		return fmt.Sprintf("Update staged; its rollout reaches this Whombat at %s.", e.windowUntil(st).UTC().Format(time.RFC3339))
 	}
 	return ""
 }
@@ -141,9 +161,8 @@ func (e *Engine) waiting(ctx context.Context, st *State) (time.Duration, error) 
 			}
 			d.Draining = false
 		}
-		if until := e.untilOf(st, why); d.Waiting != why || !d.Until.Equal(until) {
-			d.Waiting, d.Until, d.Explanation = why, until, e.explainWait(st, why)
-			if why == "window" && d.ShutSince.IsZero() {
+		if e.noteWait(st, why) {
+			if d.Waiting == "window" && d.ShutSince.IsZero() {
 				d.ShutSince = now
 			}
 			return wait, e.persist(st, WaitingForSafeBoundary, d.Explanation)
@@ -153,7 +172,7 @@ func (e *Engine) waiting(ctx context.Context, st *State) (time.Duration, error) 
 	if d.Waiting != "" && d.Waiting != "boundary" && d.Waiting != "checkpoint" && d.Waiting != "metadata" {
 		// What held it is over (a hold lifted, the owner's yes, the window open, …): the journal says so now, so the
 		// owner's facts and control's reports don't show the old reason until the next change.
-		d.Waiting, d.Explanation, d.Until = "", "", time.Time{}
+		d.Waiting, d.Explanation, d.Until, d.Rollout = "", "", time.Time{}, false
 		if !d.ShutSince.IsZero() {
 			// The hours the window was shut don't count towards holding new work back for a quiet moment.
 			d.ProbeFrom, d.ShutSince = probeFrom(c).Add(now.Sub(d.ShutSince)), time.Time{}

@@ -177,9 +177,13 @@ type Deferral struct {
 	// quiet moment counts from once it opened again (PhaseSince when zero): hours outside the window don't count
 	// towards holding new work back for it.
 	ShutSince time.Time `json:"shutSince,omitempty"`
-	// Until is when a wait for a window ends: its next opening.
+	// Until is when a wait for a window ends: the first moment the owner's hours and the rollout's start both allow.
 	Until     time.Time `json:"until,omitempty"`
 	ProbeFrom time.Time `json:"probeFrom,omitempty"`
+	// Rollout marks a window wait held by the rollout's start (the assignment's notBefore) rather than the owner's
+	// hours. Everyone who reads the journal still sees a window; the apps use this to leave out “Update now”, which
+	// can't skip it.
+	Rollout bool `json:"rollout,omitempty"`
 }
 
 // Candidate is the release being installed.
