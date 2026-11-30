@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- When an automation asks your OK to fix something, its card now says what will change, and a customer's report is
+  named by that change instead of the customer's own title. Automations you already have get the new card by
+  themselves.
 - On a Whombat you installed yourself, Use its screen now shows the code on its screen instead of saying it has
   none. It’s the way in at a new address before you have a passkey there.
 - Add a connection no longer jumps while Whombat looks around your network: what it finds sits in one line at the

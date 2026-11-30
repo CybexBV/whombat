@@ -13,6 +13,7 @@ import {
 } from '../domain/automation.js';
 import { evaluateCondition } from './expr.js';
 import {
+  assessmentChange,
   assessmentOffer,
   assessmentQuestion,
   recipeConditionStory,
@@ -105,6 +106,8 @@ describe('an assessment says whether it recommends a change (AR-51)', () => {
     expect(schema.required).toContain('recommends');
     expect(schema.properties.recommends?.enum).toEqual(['change', 'nothing']);
     expect(schema.properties.recommends?.description).toMatch(/^change: you recommend changing the code/);
+    // The plan is what a person reads on the approval card before saying yes.
+    expect(schema.properties.recommends?.description).toContain('says yes');
     expect(MCP_TOOLS.report_assessment.description).toContain(
       'recommends: change when you recommend changing the code — a fix, an improvement or a feature — with fixPlan saying what; nothing for a question, a duplicate, something unclear or a report that needs no change.',
     );
@@ -131,6 +134,18 @@ describe('an assessment says whether it recommends a change (AR-51)', () => {
       expect(assessmentQuestion({ kind })).toBe('Make this change?');
       expect(assessmentOffer({ kind })).toBe('Suggested change for');
     }
+  });
+
+  it('says what a yes changes: the fix plan, else the change’s title, never nothing', () => {
+    expect(assessmentChange(assessed({ fixPlan: 'Round once, at the end.' }))).toBe(
+      'Round once, at the end.',
+    );
+    expect(assessmentChange(assessed({ fixPlan: ' ', title: 'Round totals once' }))).toBe(
+      'Round totals once',
+    );
+    expect(
+      assessmentChange(assessed({ fixPlan: '', title: '', summary: 'Totals round twice. Twice!' })),
+    ).toBe('Totals round twice');
   });
 });
 
@@ -192,7 +207,9 @@ describe('anything it recommends gets the card (AR-52)', () => {
     // The pull request's title stays as it was.
     expect(step(d, 'pr')).toMatchObject({ title: 'Fix #{{trigger.number}}: {{trigger.title}}' });
     expect(approve.details.split('\n\n')).toEqual([
-      '{{steps.ask.assessment.question}} {{steps.ask.assessment.summary}}',
+      // What a yes is for first, then what the agent found.
+      '{{steps.ask.assessment.question}} The change: {{steps.ask.assessment.change}}',
+      '{{steps.ask.assessment.line}}. {{steps.ask.assessment.summary}}',
       'If you say yes, the agent works on feat/issue-{{trigger.number}} in acme/web: for a bug, a failing test first; for another change, tests that cover it.',
       'A fresh review turn checks the work and a pull request is opened that closes the issue. Nothing is merged: that stays with a person.',
     ]);
@@ -217,8 +234,8 @@ describe('anything it recommends gets the card (AR-52)', () => {
       const approve = step(v, 'approve');
       if (approve.kind !== 'request_approval') throw new Error('approve');
       const paragraphs = approve.details.split('\n\n');
-      expect(paragraphs).toHaveLength(3);
-      expect(paragraphs[1]).toContain(long);
+      expect(paragraphs).toHaveLength(4);
+      expect(paragraphs[2]).toContain(long);
       // The templates are longer than what they render (`{{trigger.number}}`, `{{trigger.ref}}`).
       for (const p of paragraphs) expect(p.length, p).toBeLessThanOrEqual(280);
     }
@@ -262,14 +279,15 @@ describe('anything it recommends gets the card (AR-52)', () => {
     expect(holds(t, 'worth_fixing', scope(assessed({ importance: 'medium' }), {}, 'report'))).toBe(false);
     const approve = step(t, 'approve');
     if (approve.kind !== 'request_approval') throw new Error('approve');
+    // Named by the change: the report's own title is the customer's, in their language and cut short.
     expect(approve.title).toBe(
-      '{{steps.ask.assessment.offer}} {{trigger.connection}} #{{trigger.number}}: {{trigger.title}}',
+      '{{steps.ask.assessment.offer}} {{trigger.connection}} #{{trigger.number}}: {{steps.ask.assessment.prTitle}}',
     );
     expect(step(t, 'pr')).toMatchObject({
       title: 'Fix {{trigger.connection}} #{{trigger.number}}: {{steps.ask.assessment.prTitle}}',
     });
     expect(approve.details).toMatch(
-      /^\{\{steps\.ask\.assessment\.question\}\} \{\{steps\.ask\.assessment\.summary\}\}\n\n/,
+      /^\{\{steps\.ask\.assessment\.question\}\} The change: \{\{steps\.ask\.assessment\.change\}\}\n\n/,
     );
     expect(approve.details).toContain(
       'If you say yes, the agent works on feat/{{trigger.ref}} in lumio/tracker: for a bug, a failing test first; for another change, tests that cover it.',
