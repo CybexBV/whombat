@@ -129,6 +129,9 @@ test_version() {
       pnpm --filter @whombat/agent-runtime provider:fixtures --only "$p"
     fi
     pnpm --filter @whombat/agent-runtime test
+    if [ "$p" = claude ] && [ -d packages/digger ]; then
+      pnpm --filter @whombat/digger test
+    fi
     if [ -n "$fixture" ]; then
       digest="sha256:$(sha256sum "$fixture" | cut -d' ' -f1)"
     else

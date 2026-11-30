@@ -42,7 +42,8 @@ Script: `release-tools/clients/latest-tested` (with `bump-pins.mjs` and the Go p
    `pnpm --filter @whombat/agent-runtime provider:fixtures --only claude` regenerates it from the new executable
    (offline: an empty network namespace, a fake Messages API); `pnpm --filter @whombat/agent-runtime test` runs the
    agent-runtime tests, the offline binary tests included (Whombat `bundles.test.ts`: `initialize`, `get_usage`, no
-   self-update, `apiKeyHelper`). Any failure stops here: nothing is published and the log says why.
+   self-update, `apiKeyHelper`), and `pnpm --filter @whombat/digger test` runs Digger's Claude client tests against
+   the new executable when `packages/digger` is present. Any failure stops here: nothing is published and the log says why.
 4. **Bundle.** `clientchannel bundle`: the unmodified executable in a reproducible tar.gz, unpacked with the manager's
    own code to hash the executable; `fixturesDigest` = sha256 of the regenerated fixture, or, for a Whombat without
    one, the executable's own sha256 (what the tests ran against, IN-432); `adapter` = Whombat's
