@@ -275,10 +275,15 @@ export function ticketOf(raw: unknown): FreshTicket | null {
   };
 }
 
-/** The tickets of an answer: Freshdesk's list is a bare array, its search `results`, Freshservice's `tickets`. */
+/** The rows of an answer: Freshdesk's list is a bare array, its search `results`, Freshservice's `tickets`. */
+const rowsIn = (json: unknown): unknown[] =>
+  Array.isArray(json) ? json : list(rec(json).results ?? rec(json).tickets);
+
+/** The tickets of an answer. */
 export function ticketsIn(json: unknown): FreshTicket[] {
-  const items = Array.isArray(json) ? json : list(rec(json).results ?? rec(json).tickets);
-  return items.map(ticketOf).filter((t): t is FreshTicket => t !== null);
+  return rowsIn(json)
+    .map(ticketOf)
+    .filter((t): t is FreshTicket => t !== null);
 }
 
 /** The ticket of a single ticket's answer: Freshdesk answers it bare, Freshservice in `ticket`. */
@@ -294,11 +299,17 @@ export interface Counted {
   capped: boolean;
 }
 
-/** A search's or filter's pages as one count. */
+/**
+ * A search's or filter's pages as one count. Pages are read one after another, so a ticket that came or went between
+ * two reads shifts the later page: one may show twice and another slip past both. A later page that counts a
+ * different total, or fewer tickets than the total once each is counted once, leaves the count short of whole.
+ */
 export function countedOf(pages: readonly unknown[]): Counted {
-  const tickets = pages.flatMap(ticketsIn);
-  const total = Math.max(num(rec(pages[0]).total) ?? tickets.length, tickets.length);
-  return { total, tickets, capped: total > tickets.length };
+  const tickets = mergeTickets(...pages.map(ticketsIn));
+  const totals = pages.map((p) => num(rec(p).total));
+  const total = Math.max(totals[0] ?? tickets.length, tickets.length);
+  const moved = totals.some((t) => t !== totals[0]);
+  return { total, tickets, capped: moved || total > tickets.length };
 }
 
 /**
@@ -329,32 +340,85 @@ export interface Recent {
   ended: boolean;
 }
 
-/** The recent list's pages as read; pure. */
+/** The recent list's pages as `listPages` read them; pure. */
 export function recentOf(pages: readonly unknown[], since: Date): Recent {
-  const tickets = pages.flatMap(ticketsIn);
-  const last = pages.at(-1);
-  const ended = !last || ticketsIn(last).length < LIST_PAGE;
+  // Each later page reads a few of the page before again.
+  const tickets = mergeTickets(...pages.map(ticketsIn));
+  const ended = listEnded(pages);
   // Newest made first: once one made before `since` shows, the rest are older still.
   const reached = tickets.some((t) => t.createdAt !== null && t.createdAt < since);
   return { tickets, since, whole: ended || reached, ended };
 }
 
 /**
- * Every page of the recent list up to `pages` (100 a page), stopping once it reaches past `since` or the read's budget
- * runs out (the list then isn't whole).
+ * How many rows a later page of a list reads again from the page before. The pages are read one after another, and a
+ * ticket deleted meanwhile from what was read moves every later one up a place, so a page that started right after the
+ * last row read would pass one by; a page that shows one of those rows again shows nothing slipped between them.
+ */
+export const LIST_OVERLAP = 5;
+
+/** One read of a list: its page, of `perPage` rows, the first of them row `start` (from 0). */
+export interface ListBlock {
+  page: number;
+  perPage: number;
+  start: number;
+}
+
+/**
+ * The read after the first `position` rows of a list: one that reads at least `LIST_OVERLAP` of them again and reaches
+ * as far past them as a page size from half a page to a whole one allows (a list pages only by whole pages of one size).
+ */
+export function listBlock(position: number): ListBlock {
+  let best: ListBlock = { page: 1, perPage: LIST_PAGE, start: 0 };
+  if (position <= 0) return best;
+  const from = Math.max(0, position - LIST_OVERLAP);
+  for (let perPage = LIST_PAGE; perPage >= LIST_PAGE / 2; perPage--) {
+    const page = Math.floor(from / perPage) + 1;
+    const start = (page - 1) * perPage;
+    if (start + perPage > best.start + best.perPage) best = { page, perPage, start };
+  }
+  return best;
+}
+
+/** Whether a list `listPages` read ended: its last read held fewer rows than it asked for. */
+function listEnded(pages: readonly unknown[]): boolean {
+  let block = listBlock(0);
+  for (const [i, answer] of pages.entries()) {
+    const rows = rowsIn(answer).length;
+    if (i === pages.length - 1) return rows < block.perPage;
+    block = listBlock(block.start + rows);
+  }
+  return true;
+}
+
+/**
+ * Every page of the recent list up to `pages` (100 rows, then each later read as `listBlock` says), stopping once it
+ * reaches past `since` or the read's budget runs out (the list then isn't whole). A later read that doesn't show again
+ * one of the rows the read before it showed isn't kept: something before them was deleted meanwhile and a ticket may
+ * have slipped past both, so the list counts as stopped where the earlier read ended.
  */
 export async function listPages(
-  get: (page: number) => Promise<unknown>,
+  get: (page: number, perPage: number) => Promise<unknown>,
   pages: number,
   since: Date,
 ): Promise<unknown[]> {
   const out: unknown[] = [];
-  for (let page = 1; page <= pages; page++) {
-    const answer = page === 1 ? await get(page) : await laterPage(get, page);
+  let position = 0;
+  let before: ReadonlySet<string> = new Set();
+  for (let read = 0; read < pages; read++) {
+    const block = listBlock(position);
+    const answer =
+      read === 0
+        ? await get(block.page, block.perPage)
+        : await laterPage((page) => get(page, block.perPage), block.page);
     if (answer === SPENT) break;
+    const tickets = ticketsIn(answer);
+    if (read > 0 && !tickets.some((t) => before.has(t.id))) break;
     out.push(answer);
-    const read = ticketsIn(answer);
-    if (read.length < LIST_PAGE || read.some((t) => t.createdAt !== null && t.createdAt < since)) break;
+    const rows = rowsIn(answer).length;
+    if (rows < block.perPage || tickets.some((t) => t.createdAt !== null && t.createdAt < since)) break;
+    position = block.start + rows;
+    before = new Set(tickets.map((t) => t.id));
   }
   return out;
 }
@@ -363,7 +427,8 @@ export async function listPages(
  * Tickets from several reads as one list, each once. A ticket can change between two reads of one page read (promoted,
  * taken, resolved), so the version that changed last (`updated_at`) says how it is, the first one read on a tie. Who
  * asked and the stats, which only some reads carry, fill in from the other: a first reply that went out stays out, but
- * an older “no reply yet” isn't carried onto a newer version, since a reply may be what changed it.
+ * an older “no reply yet” isn't carried onto a newer version, since a reply may be what changed it. The type fills in
+ * only from a version as new.
  */
 export function mergeTickets(
   ...lists: readonly (readonly FreshTicket[] | null | undefined)[]
@@ -390,6 +455,8 @@ export function mergeTickets(
       const { firstReplyAt: _f, doneAt: _d, ...rest } = now;
       byId.set(t.id, {
         ...rest,
+        // A read of every workspace may leave the type out; an older read's type may be what changed since.
+        type: now.type ?? (otherOlder ? null : other.type),
         requester: now.requester ?? other.requester,
         ...(firstReplyAt !== undefined ? { firstReplyAt } : {}),
         ...(doneAt !== undefined ? { doneAt } : {}),

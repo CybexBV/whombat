@@ -14,8 +14,8 @@
  *   open with nobody on them, and open tickets that are high or urgent or due by the end of today (every overdue one
  *   is among them; two pages): six requests, a credit each;
  * - the tickets changed in two weeks, newest made first, with who asked and when the first reply went out (two
- *   embeds; up to two pages of 100, 5 credits each): the week's new tickets, who asked, and which ones still wait for a
- *   first reply;
+ *   embeds; up to two pages, 5 credits each, the second reading the first's last few again to show none slipped
+ *   between them): the week's new tickets, who asked, and which ones still wait for a first reply;
  * - kept 15 minutes: who the key is (`/api/v2/agents/me`) and the status names, a credit each;
  * - once the recent list is read, the open tickets past their first reply's time that it didn't carry: changed before
  *   it starts, or, when it stopped before its end, made before the oldest one it read (a credit).
@@ -145,13 +145,16 @@ export function deskQueries(now: Date) {
   };
 }
 
-/** The recent list's query: changed since `since`, newest made first, with who asked and the stats. */
-export function recentQuery(since: Date, page = 1): Record<string, string> {
+/**
+ * The recent list's query: changed since `since`, newest made first, with who asked and the stats. Made first, since a
+ * ticket's place then stays put however it changes.
+ */
+export function recentQuery(since: Date, page = 1, perPage = LIST_PAGE): Record<string, string> {
   return {
     updated_since: isoSecond(since),
     order_by: 'created_at',
     order_type: 'desc',
-    per_page: String(LIST_PAGE),
+    per_page: String(perPage),
     include: 'requester,stats',
     ...(page > 1 ? { page: String(page) } : {}),
   };
@@ -303,10 +306,14 @@ export async function deskAnswers(r: FreshReader, now: Date, timeZone: string): 
     optional(search(q.pending)(1)),
     optional(searchPages(search(q.unassigned), 1)),
     optional(searchPages(search(q.due), 2)),
-    optional(listPages((page) => r.get('/api/v2/tickets', recentQuery(since, page)), 2, since)),
+    optional(
+      listPages((page, perPage) => r.get('/api/v2/tickets', recentQuery(since, page, perPage)), 2, since),
+    ),
   ]);
   // The late first replies the recent list didn't carry, asked once it is known where the list stopped. Without the
-  // list nothing says which ones it carries, and the check can't be whole anyway.
+  // list nothing says which ones it carries, and the check can't be whole anyway. A ticket untouched for two weeks
+  // that changes just after the list was read is in neither by its new date, but the search takes a few minutes to
+  // see a change (its guide says so) and still finds it by its old one.
   const read = recent ? recentOf(recent, since) : null;
   const firstLate = read
     ? await optional(search(q.firstLate(since, recentUnreadBefore(read, now)))(1))

@@ -13,10 +13,13 @@ import { type ButtonSpec, optional } from './common';
 import {
   budgetedGet,
   canTake,
+  countedOf,
   creditsOf,
   type FreshReader,
   freshProblem,
   freshUrl,
+  LIST_OVERLAP,
+  listBlock,
   markTaken,
   mergeTickets,
   OverBudget,
@@ -509,6 +512,13 @@ const answered = {
   fr_due_by: '2026-11-11T09:00:00Z',
 };
 const withStats = (t: object, first: string | null) => ({ ...t, stats: { first_responded_at: first } });
+
+/** A list's page as Freshdesk pages `rows` as they are now, by `page` and `per_page`. */
+const pageOf = (rows: readonly unknown[], query: Record<string, string>) => {
+  const per = Number(query.per_page ?? 100);
+  const page = Number(query.page ?? 1);
+  return rows.slice((page - 1) * per, page * per);
+};
 const lateSearch = { total: 2, results: [forgotten, answered] };
 
 describe('First replies on tickets older than the recent list', () => {
@@ -624,15 +634,14 @@ describe('First replies past where the recent list stopped', () => {
     updated_at: '2026-11-30T09:00:00Z',
     fr_due_by: '2026-11-02T09:00:00Z',
   };
-  /** Two full pages, newest made first, the second reaching a ticket made before the list starts. */
-  const page = (n: number) =>
-    Array.from({ length: 100 }, (_, i) => ({
-      id: 4000 + n * 100 + i,
-      status: 4,
-      created_at: n === 2 && i === 99 ? '2026-11-10T09:00:00Z' : '2026-11-29T09:00:00Z',
-      updated_at: '2026-11-30T09:00:00Z',
-      stats: { first_responded_at: '2026-11-29T10:00:00Z' },
-    }));
+  /** More than two pages, newest made first, the second reaching tickets made before the list starts. */
+  const listed = Array.from({ length: 250 }, (_, i) => ({
+    id: 4000 + i,
+    status: 4,
+    created_at: i >= 185 ? '2026-11-10T09:00:00Z' : '2026-11-29T09:00:00Z',
+    updated_at: '2026-11-30T09:00:00Z',
+    stats: { first_responded_at: '2026-11-29T10:00:00Z' },
+  }));
   const day = (q: string, field: string) => q.match(new RegExp(`${field}:<'([\\d-]+)'`))?.[1] ?? null;
   /** Freshdesk's search, for the two dates the first-reply search compares. */
   const searchLate = (q: string) => {
@@ -646,7 +655,7 @@ describe('First replies past where the recent list stopped', () => {
   const route = (path: string, query: Record<string, string>) => {
     if (path === '/api/v2/search/tickets' && query.query?.includes('fr_due_by'))
       return searchLate(query.query);
-    if (path === '/api/v2/tickets') return page(Number(query.page ?? 1));
+    if (path === '/api/v2/tickets') return pageOf(listed, query);
     if (path === '/api/v2/tickets/950') return withStats(hidden, null);
     return busyDesk(path);
   };
@@ -669,5 +678,112 @@ describe('First replies past where the recent list stopped', () => {
     const late = deskNotices(input(s)).filter((n) => n.check === FRESHDESK_CHECKS.firstReply);
     expect(late.map((n) => n.subject?.id)).toContain('ticket:950');
     expect(deskSkipped(s)).not.toContain(FRESHDESK_CHECKS.firstReply);
+  });
+});
+
+describe('The recent list’s pages, one after another', () => {
+  // Made a few days ago and never answered: the 101st of the list, the first row of its second page.
+  const hidden = {
+    id: 3100,
+    subject: 'Invoice address wrong',
+    status: 2,
+    priority: 1,
+    responder_id: 77,
+    created_at: '2026-11-26T05:00:00Z',
+    updated_at: '2026-11-30T09:00:00Z',
+    fr_due_by: '2026-11-27T09:00:00Z',
+    stats: { first_responded_at: null },
+  };
+  /** 150 tickets changed lately, newest made first, an hour apart; the 101st is `hidden`. */
+  const listed = () =>
+    Array.from({ length: 150 }, (_, i) =>
+      i === 100
+        ? hidden
+        : {
+            id: 3000 + i,
+            status: 4,
+            created_at: new Date(Date.UTC(2026, 10, 30, 9) - i * 3_600_000).toISOString(),
+            updated_at: '2026-11-30T09:00:00Z',
+            stats: { first_responded_at: '2026-11-30T08:00:00Z' },
+          },
+    );
+  const day = (q: string, field: string) => q.match(new RegExp(`${field}:<'([\\d-]+)'`))?.[1] ?? null;
+  /** A help desk where `deleted` tickets of the first page go just after it was read. */
+  const desk = (deleted: number) => {
+    let rows: unknown[] = listed();
+    let reads = 0;
+    return (path: string, query: Record<string, string>) => {
+      if (path === '/api/v2/tickets') {
+        const page = pageOf(rows, query);
+        if (++reads === 1) rows = rows.slice(deleted);
+        return page;
+      }
+      if (path === '/api/v2/search/tickets' && query.query?.includes('fr_due_by')) {
+        const created = day(query.query, 'created_at');
+        const hit = created !== null && hidden.created_at.slice(0, 10) <= created;
+        return { total: hit ? 1 : 0, results: hit ? [hidden] : [] };
+      }
+      if (path === `/api/v2/tickets/${hidden.id}`) return hidden;
+      return busyDesk(path);
+    };
+  };
+  const lateIds = (s: DeskSnapshot) =>
+    deskNotices(input(s))
+      .filter((n) => n.check === FRESHDESK_CHECKS.firstReply)
+      .map((n) => n.subject?.id);
+
+  it('reads the second page over the first one’s last few rows', () => {
+    expect(listBlock(0)).toEqual({ page: 1, perPage: 100, start: 0 });
+    const next = listBlock(100);
+    expect(next.start).toBeLessThanOrEqual(100 - LIST_OVERLAP);
+    expect(next.start + next.perPage).toBeGreaterThan(100);
+    expect(next.start).toBe((next.page - 1) * next.perPage);
+  });
+
+  it('doesn’t pass by a ticket when one before it goes between the two pages', async () => {
+    const { asked, reader } = reading(desk(1), 40);
+    const s = deskSnapshot(await deskAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(asked.filter((r) => r.path === '/api/v2/tickets')).toHaveLength(2);
+    expect(s.recent?.ended).toBe(true);
+    expect(lateIds(s)).toContain('ticket:3100');
+    expect(deskSkipped(s)).not.toContain(FRESHDESK_CHECKS.firstReply);
+  });
+
+  it('counts the list as stopped after the first page when the second shows none of its rows', async () => {
+    const { asked, reader } = reading(desk(LIST_OVERLAP + 1), 40);
+    const s = deskSnapshot(await deskAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(asked.filter((r) => r.path === '/api/v2/tickets')).toHaveLength(2);
+    expect(s.recent?.ended).toBe(false);
+    expect(s.recent?.tickets).toHaveLength(100);
+    // The search then reaches back from the first page's oldest ticket, and finds it there.
+    expect(asked.find((r) => r.query.query?.includes('fr_due_by'))?.query.query).toContain(
+      "created_at:<'2026-11-26'",
+    );
+    expect(lateIds(s)).toContain('ticket:3100');
+  });
+
+  it('doesn’t count a search as whole when its pages disagree or repeat a ticket', () => {
+    const rows = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: from + i, status: 2 }));
+    expect(
+      countedOf([
+        { total: 31, results: rows(1, 30) },
+        { total: 31, results: rows(31, 1) },
+      ]).capped,
+    ).toBe(false);
+    // A ticket came between the reads: the second page counts one more.
+    expect(
+      countedOf([
+        { total: 31, results: rows(1, 30) },
+        { total: 32, results: rows(31, 2) },
+      ]).capped,
+    ).toBe(true);
+    // One went: the second page shows the first one's last again, and the 31st is past both.
+    expect(
+      countedOf([
+        { total: 32, results: rows(1, 30) },
+        { total: 32, results: rows(30, 2) },
+      ]).capped,
+    ).toBe(true);
   });
 });

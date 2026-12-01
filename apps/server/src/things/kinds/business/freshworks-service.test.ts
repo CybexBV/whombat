@@ -13,11 +13,14 @@ import { type ButtonSpec, optional } from './common';
 import {
   budgetedGet,
   type FreshReader,
+  type FreshTicket,
   freshProblem,
+  mergeTickets,
   READ_CREDITS,
   ReadBudget,
   takeAction,
   takeTarget,
+  ticketIn,
 } from './freshworks';
 import {
   approvalsIn,
@@ -25,10 +28,7 @@ import {
   comingChanges,
   FRESHSERVICE_CHECKS,
   FRESHSERVICE_KIND,
-  learnMajorsList,
   majorsKnown,
-  majorsListTrusted,
-  majorsQuery,
   type ServiceAnswers,
   type ServiceInput,
   type ServiceSnapshot,
@@ -47,6 +47,7 @@ import {
   serviceVerdict,
   serviceView,
 } from './freshworks-service';
+import { learnMajorsList, majorsListTrusted, majorsQuery } from './freshworks-service-majors';
 
 // Take it reads the ticket and gives it through these; the page's own tests never reach them.
 const net = vi.hoisted(() => ({ fetch: vi.fn() }));
@@ -74,6 +75,7 @@ const answers = (over: Partial<ServiceAnswers> = {}): ServiceAnswers => ({
   changeApprovals: fixture('approvals-change.json'),
   changes: fixture('changes.json'),
   problems: fixture('problems.json'),
+  typed: [],
   ...over,
 });
 const snapshot = (over: Partial<ServiceAnswers> = {}): ServiceSnapshot =>
@@ -404,14 +406,17 @@ describe('Major incidents past the pages read', () => {
 
   it('trusts the list once it answered with major incidents only, until it answers with another type', () => {
     const key = 'con_fs_trust:https://example.freshservice.com';
-    learnMajorsList(key, { tickets: [] });
+    const shows = (majors: unknown) => read(majors).majors?.shows ?? null;
+    learnMajorsList(key, shows({ tickets: [] }));
     expect(majorsListTrusted(key)).toBe(false);
-    learnMajorsList(key, fixture('list-majors.json'));
+    learnMajorsList(key, shows(fixture('list-majors.json')));
     expect(majorsListTrusted(key)).toBe(true);
-    learnMajorsList(key, { tickets: [] });
+    learnMajorsList(key, shows({ tickets: [] }));
     learnMajorsList(key, null);
+    // A row without its type tells nothing either way.
+    learnMajorsList(key, shows({ tickets: [{ id: 1, status: 2 }] }));
     expect(majorsListTrusted(key)).toBe(true);
-    learnMajorsList(key, { tickets: [{ id: 1, type: 'Incident', status: 2 }] });
+    learnMajorsList(key, shows({ tickets: [{ id: 1, type: 'Incident', status: 2 }] }));
     expect(majorsListTrusted(key)).toBe(false);
   });
 });
@@ -464,6 +469,136 @@ describe('The major incidents’ own list, checked', () => {
     expect(s.majors).toBeNull();
     expect(serviceSkipped(s)).toContain(FRESHSERVICE_CHECKS.major);
     expect(serviceFigures(input(s)).find((k) => k.key === 'majors')?.value).toBe('1+');
+  });
+});
+
+describe('Major incidents across the two reads that cover them', () => {
+  // Pending since spring, and nobody changed it in half a year: until someone edits it during the read.
+  const old = {
+    id: 300,
+    subject: 'Badge readers down in the warehouse',
+    status: 3,
+    priority: 3,
+    type: 'Major Incident',
+    responder_id: 9002,
+    created_at: '2026-03-01T09:00:00Z',
+    updated_at: '2026-04-01T09:00:00Z',
+  };
+  const day = (q: string) => q.match(/updated_at:<'([\d-]+)'/)?.[1] ?? '';
+
+  it('starts the major incidents’ list a day or more before the day the filter reads up to', () => {
+    const upTo = Date.parse(day(serviceQueries(now).stale));
+    expect(Date.parse(majorsQuery(now).updated_since as string)).toBeLessThanOrEqual(upTo - 86_400_000);
+  });
+
+  it('finds a major incident someone edits between the two reads', async () => {
+    let edited: typeof old | null = null;
+    const route = (path: string, query: Record<string, string>) => {
+      const ticket = edited ?? old;
+      const stale = path === '/api/v2/tickets/filter' && query.query?.includes('updated_at');
+      const list = path === '/api/v2/tickets' && query.type;
+      if (!stale && !list) return busyDesk(path, query);
+      // Whichever of the two is read first sees it untouched; the other sees it edited just now.
+      edited = { ...old, updated_at: '2026-12-01T08:59:00Z' };
+      if (stale) {
+        const hit = ticket.updated_at.slice(0, 10) <= day(query.query ?? '');
+        return { total: hit ? 1 : 0, tickets: hit ? [ticket] : [] };
+      }
+      const majors = fixture('list-majors.json') as { tickets: unknown[] };
+      const since = query.updated_since ?? '';
+      return { tickets: ticket.updated_at >= since ? [...majors.tickets, ticket] : majors.tickets };
+    };
+    const { reader } = reading(route);
+    const s = serviceSnapshot(await serviceAnswers(reader, now, TZ, true), BASE, now, TZ);
+    const lines = serviceNotices(input(s)).filter((n) => n.check === FRESHSERVICE_CHECKS.major);
+    expect(lines.map((n) => n.subject?.id)).toContain('ticket:300');
+    expect(majorsKnown(s)).toBe(true);
+  });
+});
+
+describe('Tickets read without their type', () => {
+  // A read of every workspace returns only the global fields: this one came without its type.
+  const untyped = {
+    id: 700,
+    subject: 'Payroll system down',
+    status: 2,
+    priority: 4,
+    responder_id: 9002,
+    created_at: '2026-12-01T07:00:00Z',
+    updated_at: '2026-12-01T07:30:00Z',
+  };
+  const typed = { ticket: { ...untyped, type: 'Major Incident' } };
+  const few = {
+    total: 2,
+    tickets: [{ id: 7, status: 2, priority: 2, type: 'Incident', responder_id: 5 }, untyped],
+  };
+  const quiet = (path: string, query: Record<string, string>) =>
+    path === '/api/v2/tickets/filter'
+      ? few
+      : path === '/api/v2/tickets'
+        ? { tickets: [] }
+        : path === '/api/v2/tickets/700'
+          ? typed
+          : busyDesk(path, query);
+
+  it('isn’t sure there is no major incident while an unresolved ticket’s type is unknown', () => {
+    const s = snapshot({ unresolved: [few], recent: null });
+    expect(majorsKnown(s)).toBe(false);
+    expect(serviceSkipped(s)).toContain(FRESHSERVICE_CHECKS.major);
+    expect(serviceVerdict(input(s))).toMatch(/couldn’t tell/);
+    // Late and open, it may be an incident: the overdue count isn't sure either.
+    const late = snapshot({
+      unresolved: [{ ...few, tickets: [{ ...untyped, due_by: '2026-11-30T09:00:00Z' }] }],
+    });
+    expect(serviceSkipped(late)).toContain(FRESHSERVICE_CHECKS.overdue);
+  });
+
+  it('reads such a ticket on its own and counts it once its type is known', async () => {
+    const { asked, reader } = reading(quiet);
+    const s = serviceSnapshot(await serviceAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(asked.some((r) => r.path === '/api/v2/tickets/700')).toBe(true);
+    expect(majorsKnown(s)).toBe(true);
+    expect(serviceCounts(s).majors).toBe(1);
+    const lines = serviceNotices(input(s)).filter((n) => n.check === FRESHSERVICE_CHECKS.major);
+    expect(lines.map((n) => n.subject?.id)).toEqual(['ticket:700']);
+  });
+
+  it('stays unsure when the budget can’t pay for that read', async () => {
+    const { reader } = reading(quiet, 9);
+    const s = serviceSnapshot(await serviceAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(majorsKnown(s)).toBe(false);
+  });
+
+  it('isn’t sure of a busy desk while a row of the major incidents’ reads comes without its type', () => {
+    const majors = fixture('list-majors.json') as { tickets: unknown[] };
+    const busy = (over: Partial<ServiceAnswers>) =>
+      snapshot({
+        unresolved: capped(),
+        majors,
+        majorsTrusted: true,
+        stale: [{ total: 0, tickets: [] }],
+        ...over,
+      });
+    for (const s of [
+      busy({ majors: { tickets: [...majors.tickets, untyped] } }),
+      busy({ stale: [{ total: 1, tickets: [untyped] }] }),
+    ]) {
+      expect(majorsKnown(s)).toBe(false);
+      expect(serviceSkipped(s)).toContain(FRESHSERVICE_CHECKS.major);
+    }
+    // Its own read tells: one more major incident, and sure again.
+    const told = busy({ stale: [{ total: 1, tickets: [untyped] }], typed: [typed] });
+    expect(majorsKnown(told)).toBe(true);
+    expect(serviceCounts(told).majors).toBe(3);
+  });
+
+  it('takes a type only from a read as new as the ticket listed', () => {
+    const at = (t: object, updated: string) => ticketIn({ ...t, updated_at: updated }) as FreshTicket;
+    const listed = at(untyped, '2026-12-01T07:30:00Z');
+    expect(mergeTickets([listed], [at(typed.ticket, '2026-12-01T07:30:00Z')])[0]?.type).toBe(
+      'Major Incident',
+    );
+    expect(mergeTickets([listed], [at(typed.ticket, '2026-11-30T07:30:00Z')])[0]?.type).toBeNull();
   });
 });
 
