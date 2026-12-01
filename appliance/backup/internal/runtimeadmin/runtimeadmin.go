@@ -7,7 +7,8 @@
 //     background workers that delete or move files (blob sweeps, workspace cleanup). Running turns
 //     continue. Safe = barrier held.
 //   - reason "backup" with scope "all": the update-style drain (no new turns or jobs, running work
-//     finishes, outbound effects paused) plus the write barrier; used by the copy fallback.
+//     finishes, outbound effects paused); used by the copy fallback. It holds no write barrier: the
+//     runtime's own housekeeping and watchers can still write (Whombat's tidy-writes.md TW-05).
 //
 // The lease bounds every hold: without renewal the runtime resumes on its own, so a crashed backup can
 // never leave writes paused.
