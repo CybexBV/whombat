@@ -128,17 +128,19 @@ export function parsePayrollCsv(input: string | Uint8Array, currency: string): P
     }
     const net = (debit ?? 0) - (credit ?? 0);
     if (net === 0) continue;
-    let run = runs.get(runRef);
+    // A run is kept under the reference as stored, so two that differ only past it are one run here too.
+    const ref = runRef.slice(0, 80);
+    let run = runs.get(ref);
     if (!run) {
       run = {
-        runRef: runRef.slice(0, 80),
+        runRef: ref,
         period,
         lines: [],
         totals: { debit: 0, credit: 0 },
         balanced: true,
         firstLine: line,
       };
-      runs.set(runRef, run);
+      runs.set(ref, run);
     } else if (run.period !== period) {
       problems.add('wrong_format', at);
       continue;

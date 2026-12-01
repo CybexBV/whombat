@@ -376,7 +376,10 @@ async function storeReferenceVat(
 
 /**
  * Each run once (by administration, provider and run), with one draft proposal for the owner to approve. A run that is
- * there already is skipped; the preview says when its period or lines changed since (`payrollChanges`).
+ * there already with the same period and lines is a repeat and is skipped. One that is there with another period or
+ * other lines is skipped only when the preview said so (`payrollChanges`); otherwise it came in after the preview,
+ * which then showed it as new, and the chunk is refused as stale with the run named, so a new preview says it.
+ * Compared under the box's lock, so nothing comes in between.
  */
 async function storePayrollRuns(
   tx: Tx,
@@ -384,6 +387,9 @@ async function storePayrollRuns(
   work: Extract<ChunkWork, { type: 'payroll' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
+  const said = new Set(importNext(c.imp.progress.next).depends?.payrollChanged ?? []);
+  const { known, changed } = await payrollChanges(tx, c.admin.id, work.runs);
+  refuseUnsaidChanges(work.runs, changed, said);
   const chart = await chartOf(tx, c.admin.id);
   const counts = { payrollRuns: 0, payrollRunsSkipped: 0, proposals: 0 };
   for (const run of work.runs) {
@@ -406,6 +412,9 @@ async function storePayrollRuns(
       })
       .returning();
     if (!row) {
+      // Compared above under the same lock; a run met only now is compared before it counts as a repeat.
+      if (!known.has(run.runRef))
+        refuseUnsaidChanges([run], (await payrollChanges(tx, c.admin.id, [run])).changed, said);
       counts.payrollRunsSkipped++;
       continue;
     }
@@ -437,6 +446,28 @@ async function storePayrollRuns(
   }
   return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [] };
 }
+
+/** A run that changed since it was imported, which the preview didn't say: stale, with each such run named. */
+function refuseUnsaidChanges(
+  runs: readonly { runRef: string }[],
+  changed: ReadonlySet<string>,
+  said: ReadonlySet<string>,
+): void {
+  const unsaid = runs.filter((r) => changed.has(r.runRef) && !said.has(r.runRef));
+  if (unsaid.length > 0)
+    throw financeError(
+      'stale',
+      'A payroll run in this file was imported since its preview, with other figures. Look at the preview again.',
+      {
+        problems: unsaid
+          .slice(0, 200)
+          .map((r) => ({ code: 'duplicate', at: changedRunAt(r.runRef), blocking: true })),
+      },
+    );
+}
+
+/** Where a run that changed since it was imported is said, by the preview and by the chunk that refuses it. */
+export const changedRunAt = (runRef: string) => `${`run ${runRef}`.slice(0, 80)} changed`.slice(0, 80);
 
 /**
  * The runs of a payroll file whose reference this business imported before with another period or other lines: a

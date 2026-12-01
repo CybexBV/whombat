@@ -13,7 +13,7 @@ import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
 import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import type { AdministrationRow } from '../views';
-import { payrollChanges } from './apply';
+import { changedRunAt, payrollChanges } from './apply';
 import { chartOf } from './chart';
 import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
@@ -30,7 +30,7 @@ import {
 } from './read';
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import { CHUNK_ROWS } from './sizes';
-import { type ImportDepends, previewOf } from './work';
+import { type ImportDepends, PAYROLL_CHANGED_MAX, previewOf } from './work';
 
 /** Which kinds go where: an audit file either way, a VAT return only as the accountant's figures, the rest into the books. */
 export function kindFits(kind: ImportKind, target: 'books' | 'reference'): boolean {
@@ -99,7 +99,7 @@ async function previewOfKind(db: Db, request: PreviewRequest): Promise<PreviewRe
       return { preview: read.preview, depends: { bankAccounts: read.bankAccounts } };
     }
     case 'payroll_csv':
-      return only(previewPayroll(db, admin, bytes));
+      return previewPayroll(db, admin, bytes);
     case 'reference_vat_csv':
       return only(previewReferenceVat(db, admin, bytes, request.period));
   }
@@ -195,7 +195,7 @@ async function previewXafReference(
   });
 }
 
-async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Array): Promise<ImportPreview> {
+async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Array): Promise<PreviewRead> {
   const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
   const problems: ImportProblem[] = [
     ...parsed.problems,
@@ -215,7 +215,7 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
       continue;
     }
     if (changed.has(run.runRef))
-      problems.push({ code: 'duplicate', at: `${at} changed`.slice(0, 80), blocking: false });
+      problems.push({ code: 'duplicate', at: changedRunAt(run.runRef), blocking: false });
     if (known.has(run.runRef)) continue;
     lines += proposal.lines.length;
     if (proposal.unplaced > 0) problems.push({ code: 'unknown_account', at, blocking: false });
@@ -224,17 +224,24 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
     else if (await inClosedPeriod(db as Tx, admin.id, proposal.entryDate))
       problems.push({ code: 'closed_period', at, blocking: false });
   }
+  // The runs said changed are kept, so running it skips those as said and refuses one that changed after this read.
+  // First in the list, which is cut at 200.
+  if (changed.size > PAYROLL_CHANGED_MAX)
+    problems.unshift({ code: 'too_large', at: 'payroll runs changed', blocking: true });
   const periods = parsed.runs.map((r) => r.period).sort();
-  return previewOf({
-    from: periods[0] ? periodRange(periods[0]).from : null,
-    to: periods.at(-1) ? periodRange(periods.at(-1) as string).to : null,
-    counts: { payrollRuns: parsed.runs.length, lines },
-    totals: {
-      debit: sumMinor(parsed.runs.map((r) => r.totals.debit)),
-      credit: sumMinor(parsed.runs.map((r) => r.totals.credit)),
-    },
-    problems,
-  });
+  return {
+    preview: previewOf({
+      from: periods[0] ? periodRange(periods[0]).from : null,
+      to: periods.at(-1) ? periodRange(periods.at(-1) as string).to : null,
+      counts: { payrollRuns: parsed.runs.length, lines },
+      totals: {
+        debit: sumMinor(parsed.runs.map((r) => r.totals.debit)),
+        credit: sumMinor(parsed.runs.map((r) => r.totals.credit)),
+      },
+      problems,
+    }),
+    depends: { payrollChanged: [...changed].slice(0, PAYROLL_CHANGED_MAX) },
+  };
 }
 
 async function previewReferenceVat(
