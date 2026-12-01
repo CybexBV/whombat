@@ -189,15 +189,27 @@ describe('a member’s open thread', () => {
 });
 
 describe('the automatic settle round', () => {
-  it('settles a channel’s quiet threads by the owner’s preferences', async () => {
+  it('settles a channel’s quiet threads by the owner’s preferences, once everyone in it has read them', async () => {
     const root = await post(IDS.mara, 'Notes from Monday');
     await t.services.db
       .update(dispatches)
       .set({ state: 'done', finishedAt: new Date() })
       .where(and(eq(dispatches.conversationId, channelId), eq(dispatches.state, 'queued')));
     const later = new Date(t.services.clock().getTime() + 30 * 24 * 3600_000);
+    const settledHow = async () =>
+      (await t.services.db.select().from(messages).where(eq(messages.id, root)))[0]?.settledHow ?? null;
+    // The owner wrote it, but Noor hasn't read it yet: it stays open for her.
     await settleRound(t.services, later);
-    const [row] = await t.services.db.select().from(messages).where(eq(messages.id, root));
-    expect(row?.settledHow).toBe('quiet');
+    expect(await settledHow()).toBeNull();
+    const { cookie } = await sessionFor(t.services, ask);
+    const read = await t.api.inject({
+      method: 'POST',
+      url: `/api/v1/burrows/burrow-hq/channels/${channelId}/threads/${root}/read`,
+      headers: { cookie },
+      payload: { messageId: root },
+    });
+    expect(read.statusCode, read.body).toBe(200);
+    await settleRound(t.services, later);
+    expect(await settledHow()).toBe('quiet');
   });
 });
