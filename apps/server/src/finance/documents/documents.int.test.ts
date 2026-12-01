@@ -471,6 +471,42 @@ describe('a document Whombat can’t place', () => {
   });
 });
 
+describe('a placed document the assistant corrects', () => {
+  it('stays in its business and asks the owner when the assistant’s fields point to another one', async () => {
+    const placed = await dossierOf(
+      await upload('acme-placed.pdf', invoicePdf({ number: 'AC-3001', buyer: TO_TRADING })),
+    );
+    expect(placed).toMatchObject({ administrationId: trading });
+    await t.services.background.settle();
+    const now = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
+    const fields = { ...now.fields, buyer: { ...now.fields.buyer, vatId: 'NL000099998B57' } };
+    const out = await t.services.pipeline.commit(
+      financeUpdateDossierFields,
+      { dossierId: placed.id, expectedVersion: now.version, fields },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.dusty, onBehalfOf: { principalId: IDS.mara } },
+    );
+    expect(out.status).toBe('ok');
+    const after = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
+    expect(after).toMatchObject({
+      administrationId: trading,
+      status: 'needs_review',
+      routing: { decision: 'ask', reason: 'conflict' },
+    });
+    expect([...after.routing.candidates].sort()).toEqual([holding, trading].sort());
+    expect(openReasons(after)).toEqual(['choose_administration']);
+    expect(await liveProposals(placed.id)).toEqual([]);
+
+    // The owner keeps it where it was: the question is answered and it carries on.
+    const kept = await call('POST', `/dossiers/${placed.id}/route`, {
+      expectedVersion: after.version,
+      administrationId: trading,
+    });
+    expect(kept.statusCode, kept.body).toBe(200);
+    expect(kept.json().dossier).toMatchObject({ administrationId: trading, status: 'ready' });
+    expect(openReasons(kept.json().dossier)).toEqual([]);
+  });
+});
+
 describe('after a restart and for abandoned uploads', () => {
   it('reads a document stored while nobody listened', async () => {
     stop();

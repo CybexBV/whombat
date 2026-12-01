@@ -242,11 +242,21 @@ export const financeUpdateDossierFields = financeCommand({
     if (!chosen && (kindChanged || ourSideTouched || !adminId)) {
       const admins = await routingAdministrations(tx, ctx.burrow.id);
       const found = routeFor(kind, fields, admins, await hintsOf(tx, row.id));
+      const to = routedAdministration(found);
       // Which business an invoice is for is the owner's to choose, on a card when the assistant asks: fields the
       // assistant filled in never move it, and the routing question stays open for that card.
-      if (source === 'person' || routedAdministration(found) === row.adminId) {
+      if (source === 'person' || to === row.adminId) {
         routing = found;
-        adminId = routedAdministration(found);
+        adminId = to;
+      } else if (row.adminId && found.reason !== 'no_evidence') {
+        // They point away from the business it is in: it stays there, and the owner is asked which it is for.
+        routing = {
+          decision: 'ask',
+          rule: null,
+          evidence: found.evidence,
+          candidates: [...new Set([row.adminId, ...found.candidates])].slice(0, 50),
+          reason: 'conflict',
+        };
       }
     }
 

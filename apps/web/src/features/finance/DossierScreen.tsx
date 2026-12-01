@@ -437,7 +437,8 @@ function BusinessCard({
   const [choice, setChoice] = useState<string | null>(null);
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
   const routing = dossier.routing;
-  if (admin && !choosing) {
+  // A dossier in a business can still ask, when what was filled in later points to another one.
+  if (admin && !choosing && routing?.decision !== 'ask') {
     const rule = routing?.rule ?? null;
     const value = routing?.evidence[0]?.value ?? '';
     const evidence = routing?.evidence[0]?.field ? dossier.evidence[routing.evidence[0].field] : undefined;
