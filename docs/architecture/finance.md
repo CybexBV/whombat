@@ -136,9 +136,15 @@ an app that doesn't know Finance still shows the gap. Code: `appliance/backup` (
 A backup file (Settings → Backups, `apps/server/src/backups/`) holds no Finance data, but its messages may hold the
 assistant's Finance answers and its Hermes homes sessions with what Finance gave back. A Finance answer's record carries
 `finance: true`, and each `hermes_home` record carries it when the box ever had Finance (both optional members in
-`@whombat/core`'s backup records, which an older release drops). A restore puts the mark back on the message, so it
-stays unsearchable and reads as the fixed line elsewhere, and either record writes a switched-off `finance_module` row
-when there is none (`financeWasHere` in `module.ts`), so the rules for a box that had Finance hold there too.
+`@whombat/core`'s backup records). A file holding either is written as schema 9 (`CollectOut.schemaVersion`,
+`backupSchemaVersionFor`), which a release before Finance refuses as `newer_format` rather than drop the mark; a file
+without it stays 8 or lower. A restore puts the mark back on the message, so it stays unsearchable and reads as the
+fixed line elsewhere, and either record writes a switched-off `finance_module` row when there is none
+(`financeWasHere` in `module.ts`), so the rules for a box that had Finance hold there too. Bringing something back from
+an opened backup (`backups/look/`) runs the same collectors against the backup's own database, which keeps the schema
+it was made with: the messages collector reads the mark only when that database's `messages` has the column, and reads
+every message of an older backup as unmarked. Going back to a release without Finance isn't blocked (its migrations
+are `expand` only): that release treats Finance answers like any message.
 
 `FinanceArchive.stage` streams bytes into staging outside any transaction. It enforces the 50 MB limit
 (`FINANCE_DOCUMENT_MAX_BYTES`) and works out the media type from the bytes and the name: PDF and pictures by their
@@ -235,7 +241,9 @@ The owner answers through three commands (`documents/commands.ts`), each against
   *Ready* on a dossier that is already ready hands it to booking again: the page's *Propose a booking* after the
   owner rejected its draft. An invoice in another currency than the books' gets no draft from booking alone, which has
   no rate: *Ready* with the owner's `fxRate` (books' currency per unit of the invoice's) drafts it at once at that rate
-  (`fxSource: manual`), as the owner's own draft (`booking/dossiers.ts` `draftAtOwnersRate`).
+  (`fxSource: manual`), as the owner's own draft (`booking/dossiers.ts` `draftAtOwnersRate`). The assistant's card for
+  it refuses a rate that isn't above zero, names the rate in what the yes does, and the draft its yes makes is the
+  assistant's (`madeBy`).
 
 A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
 itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
@@ -693,7 +701,8 @@ served.
 **Finance answers.** A turn has what Finance gave back in view (`financeInView` in `runtime/finance-view.ts`) when a
 Finance tool ran in it, when the session it continues had one called (`financeCalledIn` in `runtime/sessions.ts`, from
 the session's activity rows), when it carries on after a yes to a Finance card, or when its request, its whole thread,
-or without a thread the room's latest 30 messages hold a Finance answer or a Finance card. Such a turn gets
+or without a thread the room's latest 30 messages as of the turn's start, and every message since, hold a Finance
+answer or a Finance card (so what its window showed stays in view until the turn ends). Such a turn gets
 `memoryWrites: false` in its dispatch context, and its policy closes memory, skill files and the review from the start.
 What the assistant posts in such a turn is a Finance answer: `postMessage` stores `messages.finance` (migration 0066),
 asking the same question as it posts, so a reply before the first Finance call isn't one and every reply after is. The
@@ -714,7 +723,9 @@ channel, and one in a flat room (a task chat) whose window of 30 has moved past 
 question shows: Home's Inbox (`questionItems` in `home/overview.ts`) without its quick replies or its chat's title, the
 work list (`read/work-overview.ts`) with only *Open*, and the Desk Display (`questionAsk` in `desk/glance.ts`) with no
 detail, answered on the phone (`onDesk: false`, `phoneReason: 'money'`). A turn with Finance in view lists nothing in
-Done today: its `report_done` answers ok and records nothing, so its words never reach the desk.
+Done today: its `report_done` answers ok and records nothing, so its words never reach the desk. Its `report_change`
+answers ok without a `changeId` and records nothing for Home's Done recently or the signed log, and `set_chat_title`
+keeps the chat's title (`mcp/tools.ts`).
 
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
@@ -875,7 +886,8 @@ search, a member's copy and a no's signed note, that a Finance session goes on o
 others read along with gets `pastSessions: false` once Finance was on (also after it is turned off), that a session a
 Finance tool was called in gets `memoryWrites: false`, that a card is said yes to only on the approval (the Inbox
 offers Open with the fixed line, *Approve later* is refused, the work list asks no yes and shows none of its words),
-that a draft with problems gets no card, and that
+that a draft with problems gets no card, that a card to mark a document in another currency ready names its rate (a
+rate of zero is refused before it) and its yes drafts as the assistant, and that
 Finance's signers run only their own commands. `mcp/served.test.ts` checks where the tools are served, and
 `mcp/failure-log.test.ts` what a failure logs. The policy's tests (`hermes/policy.test.ts`, `digger/digger.test.ts`)
 and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused, and that Digger neither
@@ -885,7 +897,10 @@ reviewed, and one that didn't is. The Hermes plugin's tests (`packages/hermes-wh
 plugin's also that `session_search` never runs where the policy closes it. `runtime/finance-view.int.test.ts` checks what makes a Finance answer (a reply after a
 Finance call, a reminder in that thread), that a turn with one in view or after a yes to a Finance card gets
 `memoryWrites: false`, that every turn, the owner's Chat included, gets `pastSessions: false` once Finance was here, and that
-a Finance answer is never indexed, reads as one line from another thread or a channel, and is told by its fixed line. `desk/desk.int.test.ts` checks that the Desk Display shows a Finance card
+a Finance answer is never indexed, reads as one line from another thread or a channel, and is told by its fixed line,
+that an answer at the edge of a flat room's window stays in view when a newer message pushes it out, and that such a
+turn reports no change and keeps its chat's title. `backups/look/look.int.test.ts` brings a chat back from a backup
+whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9. `desk/desk.int.test.ts` checks that the Desk Display shows a Finance card
 without its words or a yes, and the web's `needsYou.test.tsx` that its Inbox offers only *Open approval*.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:

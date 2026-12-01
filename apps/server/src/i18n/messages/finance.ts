@@ -112,6 +112,10 @@ export const FINANCE = splitPairs({
     'Whombat drafts its booking for you to post.',
     'Whombat maakt er een conceptboeking van, die jij boekt.',
   ],
+  'finance.card.ready.afterAtRate': [
+    'Whombat drafts its booking at {rate} {base} per 1 {currency}, for you to post.',
+    'Whombat maakt er een conceptboeking van tegen {rate} {base} voor 1 {currency}, die jij boekt.',
+  ],
   'finance.card.not_invoice.title': [
     'Mark a document as not an invoice',
     'Een document markeren als geen factuur',

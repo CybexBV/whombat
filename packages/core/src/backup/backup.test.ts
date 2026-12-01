@@ -30,6 +30,7 @@ import {
   BACKUP_FORMAT,
   BACKUP_NOTE_CODES,
   BACKUP_RECORD_SCHEMAS,
+  BACKUP_SCHEMA_BEFORE_FINANCE,
   BACKUP_SCHEMA_VERSION,
   type BackupCategoryId,
   BackupEntryOrder,
@@ -55,6 +56,7 @@ import {
   backupRestoredText,
   backupRestoreHint,
   backupRestoreSummaryLines,
+  backupSchemaVersionFor,
   classifyBackupEntry,
   collectBackupIds,
   createBackupFileKeys,
@@ -471,7 +473,7 @@ describe('backup records (CT-335)', () => {
     expect(root.MessageProvenance.options).toEqual(['feedback_assessment', 'feedback_handoff']);
   });
 
-  it('carries the Finance mark on a message and a Hermes home as members an older release drops', () => {
+  it('carries the Finance mark on a message and a Hermes home, in a file of a schema an older release refuses', () => {
     const message = RECORDS.messages.find((r) => (r as { type: string }).type === 'message') as object;
     const plain = parseBackupRecord('messages', message);
     if (!plain.ok || plain.record.type !== 'message') throw new Error('message');
@@ -483,12 +485,15 @@ describe('backup records (CT-335)', () => {
     const home = parseBackupRecord('memories', { ...RECORDS.memories[0], finance: true });
     if (!home.ok || home.record.type !== 'hermes_home') throw new Error('home');
     expect(home.record.finance).toBe(true);
-    // A release before the mark reads both without the member.
-    const before = backup.BackupMessageRecord.omit({ finance: true }).safeParse({
-      ...message,
-      finance: true,
-    });
-    expect(before.success && before.data).not.toHaveProperty('finance');
+    // A release before the mark reads up to the schema before it and refuses a newer file (`newer_format`) rather than
+    // drop the mark, so a file holding it is written as the newest; one without it stays readable there.
+    expect(backupSchemaVersionFor({ channels: false, members: false, finance: true })).toBe(
+      BACKUP_SCHEMA_VERSION,
+    );
+    expect(BACKUP_SCHEMA_VERSION).toBeGreaterThan(BACKUP_SCHEMA_BEFORE_FINANCE);
+    expect(backupSchemaVersionFor({ channels: true, members: true, access: true })).toBe(
+      BACKUP_SCHEMA_BEFORE_FINANCE,
+    );
   });
 
   it('every counted type exists in its category', () => {

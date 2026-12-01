@@ -382,6 +382,8 @@ describe('making a file', () => {
     const homes = lines.filter((l) => l.type === 'hermes_home');
     expect(homes.length).toBeGreaterThan(0);
     for (const home of homes) expect(home.finance).toBe(true);
+    // So the file is of the schema a release before Finance (which reads up to 8) refuses rather than drop the mark.
+    expect(manifest.schemaVersion).toBe(9);
     // Nothing readable outside the encryption.
     expect(fileBytes.includes(Buffer.from('sk_live_mara'))).toBe(false);
     expect(fileBytes.includes(Buffer.from('Burrow HQ'))).toBe(false);

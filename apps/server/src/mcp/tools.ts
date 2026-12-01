@@ -803,9 +803,17 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       messageId: r.messageId,
     })),
   // One Whombat (contracts 0.80): task chat titles and widgets (stream SW), device skills (stream SD).
-  // The chat the turn is in (one-whombat-assistant.md ONE-DW15): once per task chat, never the default chat.
-  set_chat_title: async (ctx, input) =>
-    run(ctx, setChatTitle, { conversationId: ctx.dispatch.conversationId, title: input.title }, () => ({})),
+  // The chat the turn is in (one-whombat-assistant.md ONE-DW15): once per task chat, never the default chat. A turn
+  // with what Finance gave back in view keeps the title: chat lists, the work list and backups show it.
+  set_chat_title: async (ctx, input) => {
+    if (await postedWithFinance(ctx.services.db, ctx.dispatch.id)) return { status: 'ok' as const };
+    return run(
+      ctx,
+      setChatTitle,
+      { conversationId: ctx.dispatch.conversationId, title: input.title },
+      () => ({}),
+    );
+  },
   // A widget on the person's Home, refreshed without the model (one-whombat-assistant.md ONE-DW22).
   pin_widget: async (ctx, input) =>
     run(ctx, pinWidget, { ...input, conversationId: ctx.dispatch.conversationId }, (r) => ({
@@ -813,9 +821,12 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     })),
   device_probe: (ctx, input) => deviceProbeTool(ctx, input),
   propose_device_skill: (ctx, input) => proposeDeviceSkillTool(ctx, input),
-  // A change the agent made outside connection_call, for Done recently with an Undo (home-redesign.md HR-03): no key.
-  report_change: (ctx, input) =>
-    reportChange(
+  // A change the agent made outside connection_call, for Done recently with an Undo (home-redesign.md HR-03): no key. A
+  // turn with what Finance gave back in view records nothing: its title would carry the owner's books to Home and the
+  // signed log.
+  report_change: async (ctx, input) => {
+    if (await postedWithFinance(ctx.services.db, ctx.dispatch.id)) return { status: 'ok' as const };
+    return reportChange(
       {
         services: ctx.services,
         burrowId: ctx.burrowId,
@@ -824,7 +835,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         personId: ctx.onBehalfOf.principalId ?? null,
       },
       input,
-    ),
+    );
+  },
   // What the agent finished in this thread, for the desk's Done today (done-today.md DN-01): no key, one per thread. A
   // turn with what Finance gave back in view lists nothing: its words would carry the owner's books to the desk.
   report_done: async (ctx, input) => {

@@ -8,7 +8,7 @@
  * goes through the commit pipeline.
  */
 import { IDLE_EXECUTION, newId } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { createChannel } from '../channels/commands';
@@ -16,9 +16,11 @@ import { sendMessage } from '../commands/messages';
 import { loadBurrowRow } from '../commit/pipeline';
 import {
   approvals,
+  changes,
   conversations,
   dispatches,
   doneTasks,
+  events,
   financeModule,
   messages,
   notifications,
@@ -30,6 +32,7 @@ import { financeSetEnabled } from '../finance/commands/settings';
 import { needsYou } from '../home/overview';
 import { tServer } from '../i18n/catalog';
 import { callTool } from '../mcp/server';
+import { onBehalfOf, TOOL_HANDLERS } from '../mcp/tools';
 import { loadAgentRow, loadPrincipalRow } from '../read/principals';
 import { workOverview } from '../read/work-overview';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
@@ -113,6 +116,27 @@ async function flatTurn(conversationId: string): Promise<AgentAuth> {
     threadRootId: null,
   });
   return { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+}
+
+/** A task chat: one of the owner's flat rooms with the assistant. */
+async function taskChat(taskKey: string): Promise<string> {
+  const room = newId('conversation');
+  await db()
+    .insert(conversations)
+    .values({
+      id: room,
+      burrowId: TEST_BURROW_ID,
+      kind: 'dm',
+      slug: `dusty--mara--${taskKey}`,
+      title: 'Dusty',
+      topic: '',
+      dmAgentId: IDS.dusty,
+      dmPersonId: IDS.mara,
+      taskKey,
+      chatTitle: 'The books',
+      createdAt: new Date(),
+    });
+  return room;
 }
 
 async function readRoom(auth: AgentAuth, conversationId: string) {
@@ -301,6 +325,68 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     const again = await flatTurn(room);
     await readBooks(again);
     expect((await readRoom(again, room)).find((m) => m.id === secret)?.text).toContain(FIGURE);
+  });
+
+  it('a flat room’s Finance answer at the edge of a turn’s window stays in view when a new message pushes it out', async () => {
+    const room = await taskChat('tsk_edge');
+    const books = await flatTurn(room);
+    await readBooks(books);
+    const res = await callTool(t.services, books, 'post_message', {
+      conversationId: room,
+      text: `You owe ${FIGURE}.`,
+    });
+    expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+    const secret = (res.structuredContent as { messageId: string }).messageId;
+    // With the new turn's request the answer is the oldest of the room's latest messages its window shows.
+    for (let i = 0; i < FINANCE_VIEW_ROOM - 2; i++) await said(room, `Note ${i}`);
+    const edge = await flatTurn(room);
+    expect((await context(edge)).memoryWrites).toBe(false);
+
+    // The owner says one more thing before the reply: the answer is past the room's latest messages now.
+    await said(room, 'One more thing');
+    expect((await readRoom(edge, room)).find((m) => m.id === secret)?.text).toContain(FIGURE);
+    const reply = await callTool(t.services, edge, 'post_message', { conversationId: room, text: 'Noted.' });
+    expect(reply.isError, JSON.stringify(reply.structuredContent)).not.toBe(true);
+    const [row] = await db()
+      .select()
+      .from(messages)
+      .where(eq(messages.id, (reply.structuredContent as { messageId: string }).messageId));
+    expect(row?.finance).toBe(true);
+  });
+
+  it('a turn with Finance in view reports no change and keeps its task chat’s title', async () => {
+    const room = await taskChat('tsk_title');
+    const books = await flatTurn(room);
+    await readBooks(books);
+    const changed = await callTool(t.services, books, 'report_change', {
+      title: `Paid Acme Supplies B.V. ${FIGURE}`,
+    });
+    expect(changed.isError, JSON.stringify(changed.structuredContent)).not.toBe(true);
+    expect(changed.structuredContent).toMatchObject({ status: 'ok' });
+    expect(await db().select().from(changes).where(like(changes.title, '%Acme%'))).toEqual([]);
+    expect(
+      await db()
+        .select()
+        .from(events)
+        .where(and(eq(events.type, 'change.reported'), like(events.text, '%Acme%'))),
+    ).toEqual([]);
+
+    // The assistant isn't served set_chat_title in a person's turn; should it ever be, the title stays.
+    const [row] = await db().select().from(dispatches).where(eq(dispatches.id, books.dispatchId));
+    if (!row) throw new Error('no turn');
+    const named = await TOOL_HANDLERS.set_chat_title(
+      {
+        services: t.services,
+        agentId: IDS.dusty,
+        burrowId: TEST_BURROW_ID,
+        dispatch: row,
+        onBehalfOf: await onBehalfOf(t.services, row),
+      },
+      { title: 'Acme Supplies B.V. invoice' },
+    );
+    expect(named).toMatchObject({ status: 'ok' });
+    const [chat] = await db().select().from(conversations).where(eq(conversations.id, room));
+    expect(chat).toMatchObject({ chatTitle: 'The books', chatRetitledAt: null });
   });
 
   it('a Finance question shows in the Inbox, the work list and on the desk by its fixed line only; its done words stay', async () => {

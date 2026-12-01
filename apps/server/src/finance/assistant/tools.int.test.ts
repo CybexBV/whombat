@@ -28,6 +28,7 @@ import {
   dispatches,
   events,
   financeAccounts,
+  financeCounterparties,
   financeDocumentPages,
   financeDocuments,
   financeDossierDocuments,
@@ -401,6 +402,86 @@ describe('in the owner’s own turn', () => {
     expect(asked.isError).toBe(true);
     expect(asked.body.error.details).toMatchObject({ code: 'draft_outdated' });
     expect((await db().select({ id: approvals.id }).from(approvals)).length).toBe(cardsBefore);
+  });
+
+  it('names the rate on a card that drafts an invoice in another currency; a rate of zero isn’t asked; the draft is the assistant’s', async () => {
+    const party = newId('financeCounterparty');
+    await db()
+      .insert(financeCounterparties)
+      .values({
+        id: party,
+        burrowId: TEST_BURROW_ID,
+        name: 'Example Trading B.V.',
+        nameNorm: 'example trading',
+        country: 'NL',
+        defaultAccountCode: { [holding]: expense },
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    const dollars = newId('financeDossier');
+    const empty = emptyInvoiceFields();
+    await db()
+      .insert(financeDossiers)
+      .values({
+        id: dollars,
+        burrowId: TEST_BURROW_ID,
+        adminId: holding,
+        kind: 'purchase_invoice',
+        // Checked, and waiting only for its rate: booking drafts nothing in another currency without one.
+        status: 'ready',
+        counterpartyId: party,
+        fields: {
+          ...empty,
+          documentType: 'invoice',
+          currency: 'USD',
+          invoiceNumber: 'US-2027-7',
+          issueDate: '2026-11-20',
+          supplier: { ...empty.supplier, name: 'Example Trading B.V.' },
+          totalNet: 2000,
+          totalVat: 420,
+          totalGross: 2420,
+          vat: [{ vatCode: null, rate: '21', base: 2000, vat: 420 }],
+        },
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, dollars));
+    const expectedVersion = row?.version ?? 0;
+    const mine = await turn();
+    const cards = async () => (await db().select({ id: approvals.id }).from(approvals)).length;
+    const before = await cards();
+    const zero = await call(mine, 'finance_dossier_act', {
+      dossierId: dollars,
+      act: { action: 'ready', expectedVersion, fxRate: '0' },
+    });
+    expect(zero.isError).toBe(true);
+    expect(await cards()).toBe(before);
+
+    const asked = await call(mine, 'finance_dossier_act', {
+      dossierId: dollars,
+      act: { action: 'ready', expectedVersion, fxRate: '0.9' },
+    });
+    expect(asked.body.status, JSON.stringify(asked.body)).toBe('pending_approval');
+    const [card] = await db().select().from(approvals).where(eq(approvals.id, asked.body.approvalId));
+    // What the yes does names the rate it drafts at.
+    const rate = card?.whatHappens.find((line) => line.includes(' 0.9 '));
+    expect(rate).toContain('EUR');
+    expect(rate).toContain('USD');
+
+    const yes = await t.commit(IDS.mara, decideApproval, { number: card?.number, decision: 'approve' });
+    expect(yes.status).toBe('ok');
+    await t.services.background.settle();
+    const [done] = await db()
+      .select()
+      .from(approvals)
+      .where(eq(approvals.id, card?.id ?? ''));
+    expect(done?.execution.state, JSON.stringify(done?.execution)).toBe('succeeded');
+    const drafts = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, dollars), eq(financeProposals.status, 'draft')));
+    expect(drafts.map((d) => d.madeBy)).toEqual(['assistant']);
+    expect(drafts[0]?.lines.some((l) => l.fxRate === '0.9' && l.fxSource === 'manual')).toBe(true);
   });
 
   it('keeps the amounts, names and numbers out of the signed log', async () => {

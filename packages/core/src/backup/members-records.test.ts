@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   BACKUP_SCHEMA_BEFORE_MEMBERS,
-  BACKUP_SCHEMA_VERSION,
   BackupConversationRecord,
   BackupDirectoryEntry,
   backupSchemaVersionFor,
@@ -49,10 +48,7 @@ describe('backup records with members and channels', () => {
   });
 
   it('is written as 8 only when it holds a picked channel or an admin, and reads older files as open to everyone', () => {
-    expect(backupSchemaVersionFor({ channels: true, members: true, access: true })).toBe(
-      BACKUP_SCHEMA_VERSION,
-    );
-    expect(BACKUP_SCHEMA_VERSION).toBe(8);
+    expect(backupSchemaVersionFor({ channels: true, members: true, access: true })).toBe(8);
     const c = BackupConversationRecord.parse({ ...conversation, kind: 'channel' });
     expect([c.visibility, c.memberIds]).toEqual(['everyone', []]);
     const p = BackupDirectoryEntry.parse({ ...person, member: { access: 'ask' } });

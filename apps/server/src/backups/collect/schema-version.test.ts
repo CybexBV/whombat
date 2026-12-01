@@ -69,6 +69,40 @@ describe('the schema version a new backup file is written as', () => {
     expect(admins.schemaVersion()).toBe(8);
   });
 
+  it('is 9 with a Finance answer or a Finance Hermes home, so a release that would drop the mark refuses it', async () => {
+    const all = new CollectOut(services, () => {});
+    const messages = new CategoryOut('messages', spool, all);
+    await messages.record({
+      type: 'message',
+      id: 'msg_plain',
+      conversation: 'cnv_dm',
+      author: 'prn_noor',
+      authorName: 'Noor',
+      createdAt: '2026-11-01T10:00:00.000Z',
+      text: 'Hello',
+    });
+    expect(all.schemaVersion()).toBe(6);
+    await messages.record({
+      type: 'message',
+      id: 'msg_books',
+      conversation: 'cnv_dm',
+      author: 'prn_noor',
+      authorName: 'Noor',
+      createdAt: '2026-11-01T10:00:00.000Z',
+      text: 'The books',
+      finance: true,
+    });
+    expect(all.schemaVersion()).toBe(9);
+    const homes = new CollectOut(services, () => {});
+    await new CategoryOut('memories', spool, homes).record({
+      type: 'hermes_home',
+      home: 'person',
+      archive: { sha256: 'a'.repeat(64), size: 1, files: 1 },
+      finance: true,
+    });
+    expect(homes.schemaVersion()).toBe(9);
+  });
+
   it('counts only the channels a category kept (a backup look brings back what was picked)', async () => {
     const all = new CollectOut(services, () => {});
     await new CategoryOut('messages', spool, all, () => false).record(conversation('channel'));

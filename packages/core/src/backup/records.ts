@@ -116,24 +116,30 @@ import { BackupFileError } from './errors.js';
  * it always did, and nothing in it is lost on the way. 8 since session minor 26 (Whombat members-channels.md): who sees
  * a channel (a channel's `visibility` and `memberIds`) and admins (a member's `role`); a reader of 7 refuses the file
  * rather than open every picked channel to everyone or make an admin a member. A file with no picked channel and no
- * admin is still written as 7 (or 6).
+ * admin is still written as 7 (or 6). 9 with Whombat Finance (Whombat finance.md): the Finance mark on a message or a
+ * Hermes home; a reader of 8 refuses the file rather than drop the mark and let search and memory have what Finance
+ * gave back. A file without the mark is still written as 8 (or 7, or 6).
  */
-export const BACKUP_SCHEMA_VERSION = 8;
+export const BACKUP_SCHEMA_VERSION = 9;
 /** The schema version before members and channels, what a file without either is still written as. */
 export const BACKUP_SCHEMA_BEFORE_MEMBERS = 6;
 /** The schema version before who sees which channel, what a file without a picked channel or an admin is written as. */
 export const BACKUP_SCHEMA_BEFORE_CHANNEL_ACCESS = 7;
+/** The schema version before the Finance mark, what a file without a marked message or Hermes home is written as. */
+export const BACKUP_SCHEMA_BEFORE_FINANCE = 8;
 
 /**
- * The schema version a new file is written as: 8 only when it holds a picked channel or an admin, 7 when it holds a
- * channel or a member, else 6.
+ * The schema version a new file is written as: 9 only when it holds the Finance mark, 8 when it holds a picked channel
+ * or an admin, 7 when it holds a channel or a member, else 6.
  */
 export function backupSchemaVersionFor(holds: {
   channels: boolean;
   members: boolean;
   access?: boolean;
+  finance?: boolean;
 }): number {
-  if (holds.access) return BACKUP_SCHEMA_VERSION;
+  if (holds.finance) return BACKUP_SCHEMA_VERSION;
+  if (holds.access) return BACKUP_SCHEMA_BEFORE_FINANCE;
   return holds.channels || holds.members ? BACKUP_SCHEMA_BEFORE_CHANNEL_ACCESS : BACKUP_SCHEMA_BEFORE_MEMBERS;
 }
 /** Longest line of a `.jsonl` entry, bytes (a message with a big card, an automation definition). */
@@ -345,7 +351,7 @@ export const BackupHermesHomeRecord = rec('hermes_home', {
   /**
    * The Whombat had Finance when the home was saved (Whombat finance.md), so its sessions may hold what Finance gave
    * back: a restore records that Finance was here, switched off, and the engines' search of past sessions stays closed.
-   * Written only when true; a release before it drops the member.
+   * Written only when true, and the file is then schema 9, which a release before it refuses.
    */
   finance: z.literal(true).optional(),
 });
@@ -869,8 +875,8 @@ export const BackupMessageRecord = rec('message', {
   outsidersRun: z.boolean().default(false),
   /**
    * A Finance answer (`messages.finance` on the server, Whombat finance.md): restored with its mark, so search, notices
-   * and other turns' reads keep leaving its words out, and Finance counts as having been here. Written only when true;
-   * a release before it drops the member.
+   * and other turns' reads keep leaving its words out, and Finance counts as having been here. Written only when true,
+   * and the file is then schema 9, which a release before it refuses.
    */
   finance: z.literal(true).optional(),
   /** Link previews as shown (`LinkPreview[]`). */

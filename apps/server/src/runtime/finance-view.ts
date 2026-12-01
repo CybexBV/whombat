@@ -8,9 +8,10 @@
  * show one fixed line, and the next turn that reads it has it in view in turn.
  *
  * What a turn reads is told by its place, not its session, so an engine that shortens a session under a new id keeps
- * the rule, and so does a fresh session started where Finance answers are.
+ * the rule, and so does a fresh session started where Finance answers are. In a room without threads it is the room as
+ * of the turn's start and everything since, so what was in view when its context was built stays in view until it ends.
  */
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { activities, approvals, dispatches, messages } from '../db/schema/index';
 import { financeExisted } from '../finance/module';
@@ -28,7 +29,7 @@ export const FINANCE_VIEW_ROOM = 30;
 /** What of a turn tells what it has in view. */
 export type FinanceViewTurn = Pick<
   typeof dispatches.$inferSelect,
-  'id' | 'agentId' | 'burrowId' | 'conversationId' | 'threadRootId' | 'messageId' | 'approvalId'
+  'id' | 'agentId' | 'burrowId' | 'conversationId' | 'threadRootId' | 'messageId' | 'approvalId' | 'createdAt'
 >;
 
 /**
@@ -77,7 +78,9 @@ async function financeApproval(db: Queryable, approvalId: string): Promise<boole
 
 /**
  * Whether what the turn reads holds a Finance answer or card: its request, the whole of its thread (more than the
- * window shows, so nothing older in the thread slips by), or without a thread the room's latest messages.
+ * window shows, so nothing older in the thread slips by), or without a thread the room's latest messages as of the
+ * turn's start and every one since. The window its context showed is always among them, so a message that arrives
+ * before the reply can't push an answer out of view and leave the reply unmarked.
  */
 async function financeMessagesInView(db: Queryable, turn: FinanceViewTurn): Promise<boolean> {
   if (turn.messageId) {
@@ -101,16 +104,19 @@ async function financeMessagesInView(db: Queryable, turn: FinanceViewTurn): Prom
       .limit(1);
     return !!found;
   }
-  const latest = db
+  const room = and(eq(messages.conversationId, turn.conversationId), isNull(messages.threadRootId));
+  const before = db
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.conversationId, turn.conversationId), isNull(messages.threadRootId)))
+    .where(and(room, lt(messages.createdAt, turn.createdAt)))
     .orderBy(desc(messages.createdAt), desc(messages.ord))
     .limit(FINANCE_VIEW_ROOM);
   const [found] = await db
     .select({ id: messages.id })
     .from(messages)
-    .where(and(inArray(messages.id, latest), financeMessage))
+    .where(
+      and(room, or(inArray(messages.id, before), gte(messages.createdAt, turn.createdAt)), financeMessage),
+    )
     .limit(1);
   return !!found;
 }
