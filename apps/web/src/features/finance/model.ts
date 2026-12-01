@@ -622,6 +622,22 @@ export function rowsWithVat(
   });
 }
 
+/**
+ * The rows once the owner typed a row's amount. A row under reverse charge has its VAT due and input VAT worked out
+ * again from the amount as it is now, so its VAT never stays at an amount the line no longer has.
+ */
+export function rowsWithAmount(
+  rows: readonly DraftRow[],
+  key: number,
+  amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>,
+  accounts: readonly FinanceAccount[],
+  locale: string,
+): DraftRow[] {
+  const next = rows.map((r) => (r.key === key ? { ...r, ...amount } : r));
+  const code = next.find((r) => r.key === key)?.vatCode;
+  return code && isReverseCharge(code) ? rowsWithVat(next, key, code, accounts, locale) : next;
+}
+
 /* Reports --------------------------------------------------------------------------------------------------------- */
 
 /** The return's totals, shown even when they are zero. */

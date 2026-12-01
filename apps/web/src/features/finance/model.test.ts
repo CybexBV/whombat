@@ -8,7 +8,7 @@ import type {
   QuestionReason,
   VatRubricRow,
 } from '@whombat/core';
-import { vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
+import { reverseChargeMisfits, vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   amountOf,
@@ -33,6 +33,7 @@ import {
   reasonsByDossier,
   refusalKey,
   rowsToLines,
+  rowsWithAmount,
   rowsWithVat,
   sourceMark,
   VAT_CHOICES,
@@ -476,6 +477,32 @@ describe('a draft the owner changes', () => {
     // The same for a draft that came with its VAT rows already.
     const saved = draftRows(rowsToLines(eu, 'x') ?? [], '1990', 'en-GB');
     expect(rowsWithVat(saved, 1, '', CHART, 'en-GB')).toHaveLength(2);
+  });
+
+  it('works a reverse-charge line’s VAT rows out again when its amount changes', () => {
+    // Saved with its VAT rows and opened again, as the editor gets it.
+    const saved = draftRows(
+      rowsToLines(rowsWithVat(onExpense(), 1, 'eu_services', CHART, 'en-GB'), 'x') ?? [],
+      '1990',
+      'en-GB',
+    );
+    const pay = (rows: DraftRow[], amount: string) =>
+      rows.map((r) => (r.account === '1600' ? { ...r, credit: amount } : r));
+    const typed = pay(rowsWithAmount(saved, 1, { debit: '200.00' }, CHART, 'en-GB'), '200.00');
+    expect(typed).toHaveLength(4);
+    expect(boxes(typed)).toEqual({ '4a': [0, 0], '4b': [20000, 4200], '5b': 4200, toReview: 0 });
+    expect(reverseChargeMisfits(rowsToLines(typed, 'x') ?? [], CHART)).toEqual([]);
+    // Typed again: still one pair, at the newest amount.
+    const again = pay(rowsWithAmount(typed, 1, { debit: '150.00' }, CHART, 'en-GB'), '150.00');
+    expect(boxes(again)).toEqual({ '4a': [0, 0], '4b': [15000, 3150], '5b': 3150, toReview: 0 });
+    // Only the amount changed, the old VAT would stay: what posting holds back.
+    const stale = pay(
+      saved.map((r) => (r.key === 1 ? { ...r, debit: '200.00' } : r)),
+      '200.00',
+    );
+    expect(reverseChargeMisfits(rowsToLines(stale, 'x') ?? [], CHART)).toEqual([0]);
+    // A row under any other code only takes its amount.
+    expect(rowsWithAmount(onExpense(), 1, { debit: '50.00' }, CHART, 'en-GB')).toHaveLength(2);
   });
 
   it('adds the VAT rows with a blank row elsewhere, and sends the supplier’s VAT to review', () => {

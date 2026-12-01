@@ -1141,6 +1141,37 @@ describe('a bank line’s draft books the statement as it is', () => {
     expect(view.problems).toEqual(['choose_account']);
   });
 
+  it('refuses to post a purchase under reverse charge whose VAT stayed at an earlier amount', async () => {
+    const rc = (accountCode: string, debit: number, credit: number) =>
+      line(accountCode, debit, credit, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 });
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'purchase',
+      entryDate: '2027-03-06',
+      description: 'EU service',
+      lines: [rc('4220', 10000, 0), rc('1520', 2100, 0), rc('1530', 0, 2100), line('1600', 0, 10000)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const proposal = made.json().proposal as { id: string; version: number; problems: string[] };
+    expect(proposal.problems).toEqual([]);
+    // The amount doubled and the VAT pair stayed: 4b would show €200 with €21 VAT due.
+    const changed = await call('PATCH', `/proposals/${proposal.id}`, {
+      expectedVersion: proposal.version,
+      lines: [
+        line('4220', 20000, 0, { vatCode: 'eu_services', vatRate: '21' }),
+        rc('1520', 2100, 0),
+        rc('1530', 0, 2100),
+        line('1600', 0, 20000),
+      ],
+    });
+    expect(changed.json().proposal.problems).toEqual(['vat_review']);
+    const refused = await approve(proposal.id, changed.json().proposal.version);
+    expect(refused.json().error.details).toMatchObject({
+      code: 'proposal_problems',
+      problems: ['vat_review'],
+    });
+  });
+
   it('refuses to reverse a reversal', async () => {
     const made = await call('POST', '/proposals', {
       administrationId: holding,

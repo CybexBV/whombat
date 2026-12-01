@@ -14,6 +14,7 @@ import {
   openAmountOf,
   proposalLine,
   proposalProblems,
+  reverseChargeMisfits,
   scoreBankMatch,
   settlesPastOpen,
   signedAmount,
@@ -879,6 +880,67 @@ describe('VAT the owner chooses', () => {
       'eu_services',
       null,
     ]);
+  });
+
+  it('holds back a purchase under reverse charge whose VAT doesn’t fit its amount and rate', () => {
+    const draft = ok(book({ fields: eu, reverseChargeRate: '21' })).lines;
+    const check = (lines: ProposalLine[]) =>
+      proposalProblems({ lines, entryDate: '2027-01-12', accounts: ACCOUNTS });
+    expect(reverseChargeMisfits(draft, ACCOUNTS)).toEqual([]);
+    expect(check(draft)).toEqual([]);
+    const amount = (lines: ProposalLine[], debit: number, over: Partial<ProposalLine> = {}) =>
+      lines.map((l, i) =>
+        i === 0 ? { ...l, debit, ...over } : l.accountCode === '1600' ? { ...l, credit: debit } : l,
+      );
+    // The amount doubled and the VAT stayed: 4b would show €200 with €21 VAT.
+    const doubled = amount(draft, 20000, { vatBase: null });
+    expect(reverseChargeMisfits(doubled, ACCOUNTS)).toEqual([0]);
+    expect(check(doubled)).toEqual(['vat_review']);
+    // The same with the old base kept on the line: no longer its own amount.
+    expect(reverseChargeMisfits(amount(draft, 20000), ACCOUNTS)).toEqual([0]);
+    // A pair typed over, both ways so the entry still balances.
+    const typed = draft.map((l) =>
+      l.accountCode === '1520'
+        ? { ...l, debit: 1900 }
+        : l.accountCode === '1530'
+          ? { ...l, credit: 1900 }
+          : l,
+    );
+    expect(reverseChargeMisfits(typed, ACCOUNTS)).toEqual([0]);
+    // Only the code chosen, no pair at all.
+    expect(reverseChargeMisfits(choose(ok(book({ fields: eu })).lines, 0, 'eu_services'), ACCOUNTS)).toEqual([
+      0,
+    ]);
+    // Worked out again from the new amount, it fits.
+    const redone = withReverseChargeVat(
+      doubled.filter((l) => l.accountCode !== '1520' && l.accountCode !== '1530'),
+      0,
+      { accounts: ACCOUNTS },
+    );
+    expect(redone.ok && reverseChargeMisfits(redone.lines, ACCOUNTS)).toEqual([]);
+    // A sale under a reverse-charge code has no pair to check.
+    expect(
+      reverseChargeMisfits(
+        [proposalLine('1300', 10000), proposalLine('8000', -10000, { vatCode: 'eu_services' })],
+        ACCOUNTS,
+      ),
+    ).toEqual([]);
+  });
+
+  it('checks a foreign purchase’s pair in its own currency, so a converted cent never counts', () => {
+    const foreign = fields({
+      ...eu,
+      currency: 'USD',
+      totalNet: 7,
+      totalGross: 7,
+      vat: [{ vatCode: 'eu_services', rate: '21', base: 7, vat: 0 }],
+    });
+    const lines = ok(book({ fields: foreign, fx: { rate: '3', source: 'document' } })).lines;
+    // 21% of the converted base is a cent more than the converted 21%: in dollars the pair is right.
+    const main = lines[0] as ProposalLine;
+    const input = lines.find((l) => l.accountCode === '1520') as ProposalLine;
+    expect(input.debit).not.toBe(Math.round((main.debit * 21) / 100));
+    expect(reverseChargeMisfits(lines, ACCOUNTS)).toEqual([]);
   });
 
   it('says what it needs when it can’t add them', () => {

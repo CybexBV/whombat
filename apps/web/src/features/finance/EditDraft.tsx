@@ -24,6 +24,7 @@ import {
   newDraftRow,
   rateFor,
   rowsToLines,
+  rowsWithAmount,
   rowsWithVat,
   VAT_CHOICES,
 } from './model';
@@ -66,6 +67,9 @@ export function EditDraft({
   const [bad, setBad] = useState(false);
   const set = (key: number, patch: Partial<DraftRow>) =>
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  // A line under reverse charge takes its VAT rows along with its amount.
+  const setAmount = (key: number, amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>) =>
+    setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale));
   // The bank's own line counts and goes back as it came, even if it was typed in before the bank accounts were known.
   const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale) : r));
   const totals = bookingTotals(rowsToLines(kept, description) ?? []);
@@ -165,7 +169,7 @@ export function EditDraft({
                         aria-label={t('fin.jr.lineDebit')}
                         inputMode="decimal"
                         value={r.debit}
-                        onChange={(e) => set(r.key, { debit: e.target.value })}
+                        onChange={(e) => setAmount(r.key, { debit: e.target.value })}
                       />
                     </td>
                     <td>
@@ -174,7 +178,7 @@ export function EditDraft({
                         aria-label={t('fin.jr.lineCredit')}
                         inputMode="decimal"
                         value={r.credit}
-                        onChange={(e) => set(r.key, { credit: e.target.value })}
+                        onChange={(e) => setAmount(r.key, { credit: e.target.value })}
                       />
                     </td>
                     <td>

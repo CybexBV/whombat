@@ -55,6 +55,7 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
               adminId: financeAccounts.adminId,
               id: financeAccounts.id,
               code: financeAccounts.code,
+              type: financeAccounts.type,
               role: financeAccounts.role,
               activeFrom: financeAccounts.activeFrom,
               activeUntil: financeAccounts.activeUntil,
