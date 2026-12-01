@@ -8,8 +8,8 @@
  *   words), how its run went wrong, where its result is and a connection call's arguments;
  * - a command card leaves out the command and the agent's note about it, a connection call the server's own words for it
  *   (a Servers command is in them) and the server it names: it reads “Use <tool> on <connection>”;
- * - a card about the owner's own mail, calendar or files says only what kind of change it is (no recipient, subject,
- *   file or message);
+ * - a card about the owner's own mail, calendar, files or Finance says only what kind of change it is (no recipient,
+ *   subject, file, message, business or amount);
  * - a message to someone outside leaves out its words, a refund its reason, any other action the data it carries.
  * The message the card sits on says the same in the requester's words (“I need your yes before I run …”), so a member's
  * copy of it says only that the owner's yes is needed, for the member's card's title.
@@ -38,6 +38,7 @@ import {
 } from '@whombat/core';
 import { safeLocaleOrNull } from '@whombat/core/i18n';
 import { eq } from 'drizzle-orm';
+import { isFinanceAction } from '../approvals/finance-card';
 import type { Db, Tx } from '../db/client';
 import { accounts, activities, principals } from '../db/schema/index';
 import { memberTaskStep } from '../delegate/card';
@@ -99,9 +100,14 @@ function actionForMember(action: ApprovalAction): ApprovalAction {
 
 type MemberCopy = Pick<Approval, 'action' | 'title' | 'question' | 'target'>;
 
-/** A card about the owner's own mail, calendar or files: only what kind of change it is. */
+/** A card about the owner's own mail, calendar, files or Finance: only what kind of change it is. */
 function personalCopy(approval: Approval): MemberCopy | null {
-  if (!isPersonalAction(approval.action) && KEY_CATALOG[approval.keyId]?.group !== 'personal') return null;
+  if (
+    !isPersonalAction(approval.action) &&
+    !isFinanceAction(approval.action) &&
+    KEY_CATALOG[approval.keyId]?.group !== 'personal'
+  )
+    return null;
   // A connector's own ask under such a key is named by what it does (“create a file”), never by its input.
   const what = (
     approval.action.type === 'custom' ? approval.action.params.name : describeActionForLog(approval.action)

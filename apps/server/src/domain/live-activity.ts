@@ -23,6 +23,7 @@ import {
   runLiveActivity,
   runLiveActivityAudience,
 } from '@whombat/core';
+import { financeCardOutside } from '../approvals/finance-card';
 import type { Database, Db } from '../db/client';
 import { burrowLocale } from '../i18n/locale';
 import { devicesForActivity } from '../push/devices';
@@ -113,8 +114,13 @@ export class LiveActivityBroadcaster {
   async onApprovalChanged(approval: Approval, burrowSlug: string): Promise<void> {
     await this.handle(`approval:${approval.id}`, isApprovalActivityEnded(approval), {
       // The requester's name is looked up only when something is sent.
+      // A Finance card's words stay on the card: the lock screen says only that a Finance step waits.
       build: async (locale) =>
-        approvalLiveActivity(approval, await this.lookups.name(this.db, approval.requesterId), locale),
+        approvalLiveActivity(
+          financeCardOutside(approval, locale),
+          await this.lookups.name(this.db, approval.requesterId),
+          locale,
+        ),
       recipients: async () => approverIdsOf(approval),
       burrowId: approval.burrowId,
       burrowSlug,

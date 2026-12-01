@@ -61,6 +61,7 @@ import { refreshApprovalActivity } from '../runtime/activity';
 import { type DispatchScope, runInDispatchScope } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { approvalActionHash } from './create';
+import { financeAct, isFinanceAction } from './finance-card';
 import { PUSH_ALLOWANCE_MS, pushLapsedText } from './push';
 import { nothingHappened } from './unavailable';
 
@@ -158,9 +159,12 @@ export function executedText(approval: Approval, names: ExecutedNames = {}): str
       return `Merged PR #${a.params.prNumber} into ${a.params.base}`;
     case 'message_external':
       return `Messaged ${a.params.to}`;
-    // A yes to a custom request is a person's agreement, never “done” (EA-02).
+    // A yes to a custom request is a person's agreement, never “done” (EA-02). A Finance card is named by its act only.
     case 'custom':
-      return `${names.approver ?? 'A person'} approved: ${approval.title}`.slice(0, 500);
+      return `${names.approver ?? 'A person'} approved: ${isFinanceAction(a) ? financeAct(a) : approval.title}`.slice(
+        0,
+        500,
+      );
     // Personal actions: the audit log holds no content (docs/decisions/connectors.md PA-09).
     case 'mail_send':
       return 'Sent an email';
@@ -772,6 +776,8 @@ export class ApprovalEngine {
         else if (isPersonalAction(running.action)) logError = null;
       }
       if ('deferred' in outcome) return;
+      // Why a Finance command refused can quote the books (an amount, a name): the card keeps it, the log doesn't.
+      if (logError === undefined && !outcome.ok && isFinanceAction(running.action)) logError = null;
       await pipeline.commit(
         CompleteExecution,
         {

@@ -17,6 +17,7 @@ import {
   type Tone,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { isFinanceAction } from '../approvals/finance-card';
 import { outsidersRun } from '../automations/runs';
 import { markdownPlainText } from '../collab/document';
 import type { ApplyContext } from '../commit/types';
@@ -421,7 +422,8 @@ export async function indexApproval(db: Db, approvalId: string): Promise<void> {
 
 export async function approvalDoc(db: Db, approvalId: string): Promise<SearchDoc | null> {
   const [row] = await db.select().from(approvals).where(eq(approvals.id, approvalId));
-  if (!row || (await outsidersCard(db, row.messageId))) return null;
+  // A Finance card's words (amounts, names, invoice numbers, IBANs) are read on the card only, never found by search.
+  if (!row || isFinanceAction(row.action) || (await outsidersCard(db, row.messageId))) return null;
   const conversation = await loadConversationRow(db, row.conversationId);
   if (!conversation) return null;
   const approval = toApproval(row);

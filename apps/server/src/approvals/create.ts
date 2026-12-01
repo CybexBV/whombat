@@ -41,11 +41,13 @@ import { approvalPushGroup } from '../domain/push-preview';
 import { indexApproval } from '../domain/search-index';
 import { thePerson, thePersonAccountId } from '../domain/the-person';
 import { publishApprovalChanged } from '../home/notify';
+import { burrowLocale } from '../i18n/locale';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { type ActorInfo, loadPrincipalRow, nameInfo } from '../read/principals';
 import { toApproval } from '../read/work';
 import { currentDispatchScope, turnChannel, turnThread } from '../runtime/dispatch-scope';
+import { financeCardWaits, isFinanceAction } from './finance-card';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -311,7 +313,10 @@ export async function createApproval(
       number: next,
       // The agent's own ask and a personal action keep recipients, subjects, file names and a re-run command's input
       // out of the signed log (PA-09); only the action's type.
-      action: own || isPersonalAction(a.action) ? { type: a.action.type } : toJsonObject(a.action),
+      action:
+        own || isPersonalAction(a.action) || isFinanceAction(a.action)
+          ? { type: a.action.type }
+          : toJsonObject(a.action),
       // A Vault ask: the entry by id only (VT-51); its name is the owner's detail.
       messageId: posted.id,
       // The exact action + input + binding this approval covers; execution recomputes it (BP-C09). A hash
@@ -353,7 +358,10 @@ export async function createApproval(
         ]),
       );
     const byId = new Map(names.map((n) => [n.id, nameInfo(n)]));
-    const text = approvalInboxText(approval, { names: (pid) => byId.get(pid) });
+    // A Finance card's own words stay on the card: the Inbox and the push say only that a Finance step waits.
+    const text = isFinanceAction(approval.action)
+      ? financeCardWaits(await burrowLocale(services, burrow.id))
+      : approvalInboxText(approval, { names: (pid) => byId.get(pid) });
     const drafts: NotificationDraft[] = approverIds.map((principalId) => ({
       burrowId: burrow.id,
       burrowSlug: burrow.slug,
