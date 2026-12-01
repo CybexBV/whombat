@@ -204,6 +204,48 @@ describe('a Chat thread’s Hermes session', () => {
     await complete(retry, { outcome: 'done', providerSessionId: 'hermes:local-printer' });
   });
 
+  it('a turn the server never handed to the runner doesn’t hide from the next one what came after the session ran', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Look at the garage.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-garage' });
+    await say(IDS.mara, IDS.dmDusty, 'Fix the garage door.', root);
+    // Its context couldn't be made, twice: it fails for good without the runner ever having had it.
+    const error = 'context: the agent’s grants could not be read';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const turn = await claim();
+      expect(turn.dispatch.providerSessionId).toBe('hermes:local-garage');
+      await t.services.runtime.finalize(turn.dispatch.id, { outcome: 'failed', error }, { unsent: true });
+      await t.services.db
+        .update(dispatches)
+        .set({ notBefore: null })
+        .where(eq(dispatches.id, turn.dispatch.id));
+    }
+    await say(IDS.mara, IDS.dmDusty, 'And the lights.', root);
+    const next = await claim();
+    expect(next.dispatch.providerSessionId).toBe('hermes:local-garage');
+    expect(shown(next)).toEqual(expect.arrayContaining(['Fix the garage door.', 'And the lights.']));
+    await complete(next, { outcome: 'done', providerSessionId: 'hermes:local-garage' });
+  });
+
+  it('a turn that failed for good in a session doesn’t hide from the next one what came before it', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Look at the shed.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
+    await say(IDS.mara, IDS.dmDusty, 'Paint the shed.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:local-shed');
+    // Failed for good after its claim, as a refusal at the gateway leaves it: the session never read the message.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'failed', finishedAt: new Date(), error: 'refused' })
+      .where(eq(dispatches.id, second.dispatch.id));
+    await say(IDS.mara, IDS.dmDusty, 'And the fence.', root);
+    const third = await claim();
+    expect(third.dispatch.providerSessionId).toBe('hermes:local-shed');
+    expect(shown(third)).toEqual(expect.arrayContaining(['Paint the shed.', 'And the fence.']));
+    await complete(third, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
+  });
+
   it('a thread with outsiders’ messages starts each turn afresh and keeps the sessions its turns ran in', async () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'Answer the plumber’s mail with me.');
     const first = await claim();
@@ -243,6 +285,59 @@ describe('a Chat thread’s Hermes session', () => {
     expect(third.session).toMatchObject({ resumed: true });
     expect(shown(third)).toEqual(expect.arrayContaining(['Book the hotel.', 'And the train.']));
     await complete(third, { outcome: 'done', providerSessionId: 'hermes:local-trip' });
+  });
+
+  it('a run carried on in a thread with outsiders’ messages starts fresh and leaves the run’s session to its turn', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Start the photo backup run.');
+    const started = await claim();
+    await complete(started, { outcome: 'done', providerSessionId: 'hermes:local-run' });
+    const quote = await say(IDS.mara, IDS.dmDusty, 'The photo service wrote back.', root);
+    await t.services.db.update(messages).set({ outsidersRun: true }).where(eq(messages.id, quote));
+    await complete(await claim(), { outcome: 'done' });
+    const [turn] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, started.dispatch.id));
+    const runId = newId('run');
+    await t.services.db.insert(runs).values({
+      id: runId,
+      burrowId: t.burrowId,
+      number: 9102,
+      agentId: IDS.dusty,
+      title: 'back up the photos',
+      branch: 'feat/photo-backup',
+      status: 'live',
+      askedById: IDS.mara,
+      conversationId: IDS.dmDusty,
+      dispatchId: started.dispatch.id,
+      startedAt: t.services.clock(),
+    });
+    const id = newId('dispatch');
+    await t.services.db.insert(dispatches).values({
+      id,
+      burrowId: t.burrowId,
+      agentId: IDS.dusty,
+      trigger: 'run_control',
+      mode: 'run',
+      conversationId: IDS.dmDusty,
+      threadRootId: root,
+      runId,
+      state: 'queued',
+      onBehalfOfAccountId: turn?.onBehalfOfAccountId ?? null,
+      createdAt: t.services.clock(),
+    });
+    const claimed = await t.services.runtime.claimOne('rnr_sessions', ['claude']);
+    expect(claimed).toMatchObject({ id, providerSessionId: null });
+    const [origin] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, started.dispatch.id));
+    expect(origin?.providerSessionId).toBe('hermes:local-run');
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.id, id));
+    await t.services.db.update(runs).set({ status: 'done' }).where(eq(runs.id, runId));
   });
 
   it('a turn served a tool its session never had starts a fresh one', async () => {
@@ -312,6 +407,31 @@ describe('a Chat thread’s Hermes session', () => {
     const next = await claim();
     expect(next.dispatch.providerSessionId).toBeNull();
     expect(shown(next)).toContain('My door code is secret.');
+    await complete(next, { outcome: 'done' });
+  });
+
+  it('an edited message drops the session of a turn that was at work when it was written', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Set up the NAS.');
+    const turn = await claim();
+    await beat(turn, 'hermes:local-nas');
+    const file = hermesSession('local-nas');
+    // Written while the turn works: the runner may hand it to that turn as a follow-up.
+    const followUp = await say(IDS.mara, IDS.dmDusty, 'The admin password is hunter2.', root);
+    expect(
+      (
+        await t.commit(IDS.mara, editMessage, {
+          messageId: followUp,
+          text: 'The admin password is in the vault.',
+        })
+      ).status,
+    ).toBe('ok');
+    await complete(turn, { outcome: 'done', providerSessionId: 'hermes:local-nas' });
+    await t.services.background.settle();
+    await home.idle();
+    await waitFor(() => !existsSync(file), 5_000, 'the session deleted');
+    // The follow-up's own turn starts fresh.
+    const next = await claim();
+    expect(next.dispatch.providerSessionId).toBeNull();
     await complete(next, { outcome: 'done' });
   });
 

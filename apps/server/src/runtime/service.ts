@@ -23,11 +23,7 @@
  */
 
 import { isScriptedHermes } from '@whombat/agent-runtime';
-import {
-  claudeExtraUsageRequired,
-  hermesProfileBusy,
-  providerDeclinedContent,
-} from '@whombat/agent-runtime/failures';
+import { claudeExtraUsageRequired, providerDeclinedContent } from '@whombat/agent-runtime/failures';
 import {
   type AgentEngine,
   type AgentProvider,
@@ -104,8 +100,8 @@ import {
 import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
 import { noteModelFallback } from './model-fallback';
 import { outsidersWrote } from './outsiders-marks';
-import { outsidersTurn } from './person';
 import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
+import { attemptsAfterRequeue, waitedForProfile } from './requeue';
 import { afterRunTurn, reconcileLiveRuns } from './run-recovery';
 import {
   chooseSession,
@@ -165,12 +161,6 @@ export const DEFAULT_RUNTIME_OPTIONS: RuntimeOptions = {
   unrunnableSoon: true,
   noRunnerMs: 60_000,
 };
-
-/**
- * How long after it was queued an outsiders' turn that found its Hermes profile busy is still queued again rather than
- * failed (`finalizeIn`).
- */
-export const OUTSIDERS_PROFILE_WAIT_MAX_MS = 24 * 3_600_000;
 
 /** The runner stopped on purpose (shutdown): requeue at once, without counting it as a crash. */
 export { RUNNER_SHUTDOWN };
@@ -1075,6 +1065,8 @@ export class RunnerRuntime {
         : undefined;
       const base = {
         leaseExpiresAt: null,
+        // An attempt the runner never got didn't run: its claim time would say a session holds what it never read.
+        ...(guard.unsent ? { claimedAt: null } : {}),
         ...(await sessionReport(ctx, row, body)),
         ...(usage ? { usage } : {}),
       };
@@ -1100,15 +1092,7 @@ export class RunnerRuntime {
         return { row, state: 'cancelled' as const, final: true, changed: true, cache };
       }
       const shutdown = body.error === RUNNER_SHUTDOWN;
-      // An outsiders' turn whose Hermes profile something else kept busy past the runner's wait (the claim lets one such
-      // turn run at a time, but a Hermes-home step or a sign-in may hold the profile too) is queued again without
-      // counting it, after the backoff: it never fails only for waiting. Up to a day after it was queued, so a profile
-      // that never comes free still ends it.
-      const waitedForProfile =
-        outsidersTurn(row) &&
-        hermesProfileBusy(body.error) &&
-        now.getTime() - row.createdAt.getTime() < OUTSIDERS_PROFILE_WAIT_MAX_MS;
-      const uncounted = shutdown || waitedForProfile;
+      const uncounted = shutdown || waitedForProfile(row, body.error, now);
       // A refusal (the host needs fixing first) is final: retrying would only refuse again. So is a usage limit that
       // resets after the retry would run, like the AI gateway's “no room until …” (ai-gateway.md AIG-D31).
       const resetsAt =
@@ -1144,7 +1128,7 @@ export class RunnerRuntime {
             // turn's token stays live and, without a claim to cap it, slides with every call of the old attempt.
             tokenExpiresAt: null,
             error: body.error ?? 'failed',
-            attempts: uncounted ? Math.max(0, row.attempts - 1) : row.attempts,
+            attempts: attemptsAfterRequeue(row, uncounted),
             notBefore: shutdown ? null : new Date(now.getTime() + this.options.retryBackoffMs),
           })
           .where(eq(dispatches.id, id));

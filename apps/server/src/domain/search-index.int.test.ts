@@ -8,6 +8,7 @@ import { api, endpointUrl } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { deleteMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
 import { messages, searchDocuments } from '../db/schema/index';
@@ -141,5 +142,46 @@ describe('a message edited while its older words were being indexed', () => {
       .where(eq(searchDocuments.id, id));
     expect(doc?.text).toContain('secret');
     expect(doc?.text).not.toContain('quillamore');
+  });
+  it('stays out of search when the message was deleted while its older words were being indexed', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The safe code is brambleworth.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    const real = t.services.db;
+    const db = new Proxy(real, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const gate = {
+      writesHeld: true,
+      activeWrites: 0,
+      async writeBarrier() {
+        expect((await t.commit(IDS.mara, deleteMessage, { messageId: id })).status).toBe('ok');
+        gate.writesHeld = false;
+      },
+    };
+    guardWrites(db, gate);
+    await indexMessage(db, id);
+    const docs = await real.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(docs).toEqual([]);
+  });
+  it('loses its entry when an edit left it no words (an attachment kept)', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The locker code is fernhollow.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    const [before] = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(before?.text).toContain('fernhollow');
+    await t.services.db.update(messages).set({ text: '' }).where(eq(messages.id, id));
+    await indexMessage(t.services.db, id);
+    const docs = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(docs).toEqual([]);
   });
 });

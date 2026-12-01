@@ -156,10 +156,7 @@ export async function chooseSession(
   d: DispatchRow,
   served: readonly string[] | null,
 ): Promise<string | null> {
-  if (!usesSessions(d)) return null;
-  // Where outsiders' messages are, the person's turns start afresh every time (`buildDispatchContext`): naming the
-  // session the runner won't get would make the turn leave it, and its own turn still names it.
-  if (!outsidersTurn(d) && (await hasOutsidersMessages(tx, d.conversationId, d.threadRootId))) return null;
+  if (!usesSessions(d) || (await startsAfresh(tx, d))) return null;
   const [last] = await tx
     .select({ session: dispatches.providerSessionId, servedTools: dispatches.servedTools })
     .from(dispatches)
@@ -184,6 +181,18 @@ export async function chooseSession(
   if (!(await mayCarryOn(tx, d, last.session, hidden))) return null;
   if (d.engine === 'digger') return last.session;
   return !served || servesNoMore(last.servedTools, served) ? last.session : null;
+}
+
+/**
+ * Where outsiders' messages are, the person's turns start afresh every time (`buildDispatchContext`): a session another
+ * turn ran in (the thread's, a run's) would never reach the runner, and the turn would then leave it, deleting a session
+ * its own turn still names.
+ */
+async function startsAfresh(
+  tx: Queryable,
+  d: Pick<DispatchRow, 'onBehalfOfAccountId' | 'conversationId' | 'threadRootId'>,
+): Promise<boolean> {
+  return !outsidersTurn(d) && (await hasOutsidersMessages(tx, d.conversationId, d.threadRootId));
 }
 
 /**
@@ -298,7 +307,10 @@ async function carriedSession(
       ? d.providerSessionId
       : null;
   const carried =
-    kept ?? (d.runId ? await previousSessionForRun(tx, d.runId, d.id, claim.capped, claim.engine) : null);
+    kept ??
+    (d.runId && !(await startsAfresh(tx, d))
+      ? await previousSessionForRun(tx, d.runId, d.id, claim.capped, claim.engine)
+      : null);
   return carried && (await mayCarryOn(tx, { ...d, capped: claim.capped }, carried, claim.hidden))
     ? carried
     : null;
@@ -354,8 +366,13 @@ export function servesNoMore(before: readonly string[] | null, served: readonly 
   return served.every((name) => had.has(name));
 }
 
-/** The last turn a session ran before this one (another dispatch), or null when the session is this dispatch's own. */
-async function lastTurnOf(db: Queryable, row: DispatchRow) {
+/**
+ * The last turn a session ran before this one (another dispatch), or null when the session is this dispatch's own.
+ * By default only a turn that ran and ended as a session turn does (done or stopped): one that failed may never have
+ * reached the session (a refusal at the gateway, a runner that never started it), so it says nothing about what the
+ * session read. `ranOnly` false counts any turn that named it.
+ */
+async function lastTurnOf(db: Queryable, row: DispatchRow, ranOnly = true) {
   if (!row.providerSessionId) return null;
   const [last] = await db
     .select({
@@ -375,7 +392,8 @@ async function lastTurnOf(db: Queryable, row: DispatchRow) {
         ne(dispatches.id, row.id),
         isNotNull(dispatches.finishedAt),
         // One queued again after an attempt and ended before its next claim doesn't say when that attempt ran.
-        isNotNull(dispatches.claimedAt),
+        ranOnly ? isNotNull(dispatches.claimedAt) : undefined,
+        ranOnly ? inArray(dispatches.state, ['done', 'cancelled']) : undefined,
       ),
     )
     .orderBy(desc(dispatches.finishedAt))
@@ -426,7 +444,8 @@ export function turnSession(row: DispatchRow, since: { before: Date } | null): D
 
 /** Whether a failed attempt had resumed an earlier turn's session: its retry then starts fresh (BP-B17). */
 export async function resumedEarlierSession(db: Queryable, row: DispatchRow): Promise<boolean> {
-  return (await lastTurnOf(db, row)) !== null;
+  // Any other turn that named it, claimed again or not: the session was there before this attempt.
+  return (await lastTurnOf(db, row, false)) !== null;
 }
 
 /**
@@ -482,16 +501,16 @@ async function sessionsWhere(db: Queryable, where: ReturnType<typeof and>): Prom
 }
 
 /**
- * The sessions of a conversation's turns that began after `since`: what may hold a message from then on (a thread's
- * own turns, and later threads whose opening window showed it, CH-03). A turn queued again after a failed attempt keeps
- * its session but not when that attempt began, so its session counts too.
+ * The sessions of a conversation's turns that hadn't ended by `since`: what may hold a message from then on. A turn that
+ * began after it read it in its window or thread (later threads too, CH-03); one at work then may have been handed it as
+ * a follow-up or read it with its tools; one queued again after a failed attempt keeps its session for the next.
  */
 export function sessionsSince(db: Queryable, conversationId: string, since: Date) {
   return sessionsWhere(
     db,
     and(
       eq(dispatches.conversationId, conversationId),
-      or(gte(dispatches.claimedAt, since), isNull(dispatches.claimedAt)),
+      or(isNull(dispatches.finishedAt), gte(dispatches.finishedAt, since)),
     ),
   );
 }

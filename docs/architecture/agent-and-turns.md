@@ -163,7 +163,8 @@ Automations. Code finds it by kind
   choice.
 - **Sessions**: one Chat thread is one Hermes or `digger:` session, resumed on its own engine, provider and model (a
   Digger thread whose route Digger lacks, or when `diggerNewChats` turns off, continues on a fresh Hermes session); a turn sends only what
-  is new since the session's last turn, a new session gets the window (the thread's first message and last 60 replies,
+  is new since the session's last turn that ran (done or stopped; a turn that failed may never have reached the
+  session), a new session gets the window (the thread's first message and last 60 replies,
   in a channel after the room's last 30 top-level messages; a flat room's last 30 messages), and a failed resume is
   retried on a fresh session. Hermes keeps the tools a session began with, so a turn served a tool its session's last
   turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too, and so does a turn a member
