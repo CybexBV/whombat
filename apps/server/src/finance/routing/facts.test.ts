@@ -142,3 +142,35 @@ describe('kind', () => {
     expect(dossierKindFor(emptyInvoiceFields(), ADMINS, none)).toBe('other');
   });
 });
+
+describe('a business that changed its VAT id', () => {
+  const OLD = 'NL000099970B01';
+  // Holding's VAT id was OLD until 1 December 2026.
+  const changed = [{ ...HOLDING, earlierVatIds: [{ vatId: OLD, until: '2026-12-01' }] }, TRADING];
+  const buyerOnly = (vatId: string, issueDate: string): InvoiceFields => ({
+    ...invoice(SUPPLIER, { vatId }),
+    issueDate,
+  });
+
+  it('is found by its earlier VAT id on an invoice dated before the change', () => {
+    const routing = routeFor('purchase_invoice', buyerOnly(OLD, '2026-11-20'), changed, sourceHints([]));
+    expect(routing).toMatchObject({ decision: 'assigned', rule: 'buyer_vat_id', candidates: [HOLDING.id] });
+    expect(dossierKindFor(buyerOnly(OLD, '2026-11-20'), changed, sourceHints([]))).toBe('purchase_invoice');
+  });
+
+  it('is found by its VAT id of now from the day of the change', () => {
+    expect(
+      routeFor(
+        'purchase_invoice',
+        buyerOnly(HOLDING.vatId as string, '2026-12-01'),
+        changed,
+        sourceHints([]),
+      ),
+    ).toMatchObject({ decision: 'assigned', candidates: [HOLDING.id] });
+    expect(
+      routeFor('purchase_invoice', buyerOnly(OLD, '2026-12-02'), changed, sourceHints([])),
+    ).toMatchObject({
+      decision: 'ask',
+    });
+  });
+});

@@ -6,32 +6,81 @@
  * - A document that came by mail may go only to the administrations its mail source allows (mail intake writes them
  *   into the source's `source_ref.adminIds`). A mail source never decides on its own: that is weak evidence.
  * - The administration a person uploaded a document in is a hint: it orders the choices, it never assigns.
+ * - An invoice dated before a business changed its VAT id is compared with the VAT id the business had on that day.
  */
-import type { DossierKind, FinanceRouting, InvoiceFields, JsonObject } from '@whombat/core';
-import { type RoutingAdministration, routeDossier } from '@whombat/core/finance';
-import { asc, eq } from 'drizzle-orm';
+import type { DossierKind, FinanceDate, FinanceRouting, InvoiceFields, JsonObject } from '@whombat/core';
+import { type RoutingAdministration as CoreAdministration, routeDossier } from '@whombat/core/finance';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeAdministrations } from '../../db/schema/index';
+import { financeAdminChanges, financeAdministrations } from '../../db/schema/index';
+
+/** An administration as routing compares it, with the VAT ids it had before each change (oldest change first). */
+export interface RoutingAdministration extends CoreAdministration {
+  earlierVatIds?: readonly { vatId: string | null; until: FinanceDate }[];
+}
 
 /** Every administration of the burrow, as routing compares them. */
 export async function routingAdministrations(
   db: Pick<Db | Tx, 'select'>,
   burrowId: string,
 ): Promise<RoutingAdministration[]> {
-  const rows = await db
-    .select({
-      id: financeAdministrations.id,
-      legalName: financeAdministrations.legalName,
-      formerNames: financeAdministrations.formerNames,
-      tradeNames: financeAdministrations.tradeNames,
-      vatId: financeAdministrations.vatId,
-      registrationId: financeAdministrations.registrationId,
-      addresses: financeAdministrations.addresses,
-    })
-    .from(financeAdministrations)
-    .where(eq(financeAdministrations.burrowId, burrowId))
-    .orderBy(asc(financeAdministrations.createdAt), asc(financeAdministrations.id));
-  return rows;
+  const [rows, changes] = await Promise.all([
+    db
+      .select({
+        id: financeAdministrations.id,
+        legalName: financeAdministrations.legalName,
+        formerNames: financeAdministrations.formerNames,
+        tradeNames: financeAdministrations.tradeNames,
+        vatId: financeAdministrations.vatId,
+        registrationId: financeAdministrations.registrationId,
+        addresses: financeAdministrations.addresses,
+      })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.burrowId, burrowId))
+      .orderBy(asc(financeAdministrations.createdAt), asc(financeAdministrations.id)),
+    db
+      .select({
+        adminId: financeAdminChanges.adminId,
+        effectiveFrom: financeAdminChanges.effectiveFrom,
+        vatId: sql<{ from: unknown }>`${financeAdminChanges.changed} -> 'vatId'`,
+      })
+      .from(financeAdminChanges)
+      .where(
+        and(
+          eq(financeAdminChanges.burrowId, burrowId),
+          isNotNull(financeAdminChanges.effectiveFrom),
+          sql`${financeAdminChanges.changed} ? 'vatId'`,
+        ),
+      )
+      .orderBy(asc(financeAdminChanges.version)),
+  ]);
+  const earlier = new Map<string, { vatId: string | null; until: FinanceDate }[]>();
+  for (const c of changes) {
+    if (!c.effectiveFrom) continue;
+    const from = c.vatId?.from;
+    const list = earlier.get(c.adminId) ?? [];
+    list.push({ vatId: typeof from === 'string' ? from : null, until: c.effectiveFrom });
+    earlier.set(c.adminId, list);
+  }
+  return rows.map((r) => {
+    const list = earlier.get(r.id);
+    return list ? { ...r, earlierVatIds: list } : r;
+  });
+}
+
+/**
+ * The administrations as they were on an invoice's day: one whose VAT id changed after that day is compared with the
+ * VAT id it had then. Without a day (or with no change after it) they are as they are now.
+ */
+export function asOnDay(
+  admins: readonly RoutingAdministration[],
+  day: string | null,
+): RoutingAdministration[] {
+  if (!day) return [...admins];
+  return admins.map((a) => {
+    const then = a.earlierVatIds?.find((c) => day < c.until);
+    return then ? { ...a, vatId: then.vatId } : a;
+  });
 }
 
 /** What a document's sources say about where it may go. */
@@ -86,7 +135,8 @@ export function routeFor(
   admins: readonly RoutingAdministration[],
   hints: SourceHints,
 ): FinanceRouting {
-  const routing = routeDossier({ kind, fields, administrations: routingPool(admins, hints) });
+  const pool = asOnDay(routingPool(admins, hints), fields.issueDate);
+  const routing = routeDossier({ kind, fields, administrations: pool });
   if (routing.decision !== 'ask' || hints.preferred.length === 0) return routing;
   const first = routing.candidates.filter((id) => hints.preferred.includes(id));
   const rest = routing.candidates.filter((id) => !hints.preferred.includes(id));
@@ -114,7 +164,7 @@ export function dossierKindFor(
   const credit = fields.documentType === 'credit_note';
   const purchase: DossierKind = credit ? 'purchase_credit_note' : 'purchase_invoice';
   const sale: DossierKind = credit ? 'sales_credit_note' : 'sales_invoice';
-  const pool = routingPool(admins, hints);
+  const pool = asOnDay(routingPool(admins, hints), fields.issueDate);
   const asSale = routeDossier({ kind: sale, fields, administrations: pool });
   if (!ours(asSale)) return purchase;
   const asPurchase = routeDossier({ kind: purchase, fields, administrations: pool });

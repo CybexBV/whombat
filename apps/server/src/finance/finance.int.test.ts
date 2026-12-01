@@ -10,6 +10,7 @@
  */
 import { writeFile } from 'node:fs/promises';
 import { api, newId } from '@whombat/core';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { and, count, eq, like } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
@@ -30,6 +31,7 @@ import { sessionFor } from '../test/tokens';
 import { financeArchive } from './archive';
 import { dayIn } from './dates';
 import { financeRoutes } from './routes/index';
+import { routeFor, routingAdministrations, sourceHints } from './routing/facts';
 import { financeDownloadable, financeUploadTarget } from './uploads';
 
 const t = useTestServer({ seed: true, app: true });
@@ -198,7 +200,7 @@ describe('administrations and their chart', () => {
     const chart = await call('PUT', `/administrations/${adminRowId}/accounts`, {
       expectedVersion: 2,
       accounts: [{ code: '4250', name: 'Hosting', type: 'expense', defaultVatCode: 'nl_high' }],
-      effectiveFrom: '2027-02-01',
+      effectiveFrom: '2026-11-01',
     });
     expect(chart.statusCode, chart.body).toBe(200);
     expect(chart.json()).toMatchObject({ administrationVersion: 3, accounts: [{ code: '4250' }] });
@@ -213,6 +215,46 @@ describe('administrations and their chart', () => {
     });
     // Everything the template has is there already.
     expect(template.json()).toMatchObject({ administrationVersion: 3, accounts: [] });
+  });
+
+  it('refuses a change that counts from a later day, and still knows the business by its earlier VAT id', async () => {
+    const tomorrow = dayIn(new Date(t.services.clock().getTime() + 86_400_000), 'UTC');
+    const detail = (await call('GET', `/administrations/${adminRowId}`)).json();
+    const version = detail.administration.version as number;
+    const later = await call('PATCH', `/administrations/${adminRowId}`, {
+      expectedVersion: version,
+      changes: { vatId: 'NL000099970B01' },
+      effectiveFrom: tomorrow,
+    });
+    expect(later.statusCode, later.body).toBe(400);
+    const laterChart = await call('PUT', `/administrations/${adminRowId}/accounts`, {
+      expectedVersion: version,
+      accounts: [{ code: '4251', name: 'Software', type: 'expense' }],
+      effectiveFrom: tomorrow,
+    });
+    expect(laterChart.statusCode, laterChart.body).toBe(400);
+    expect((await call('GET', `/administrations/${adminRowId}`)).json().administration.version).toBe(version);
+
+    const changed = await call('PATCH', `/administrations/${adminRowId}`, {
+      expectedVersion: version,
+      changes: { vatId: 'NL000099970B01' },
+      effectiveFrom: '2026-11-01',
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    const admins = await routingAdministrations(t.services.db, TEST_BURROW_ID);
+    const fields = (issueDate: string) => ({
+      ...emptyInvoiceFields(),
+      documentType: 'invoice' as const,
+      issueDate,
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+      buyer: { ...emptyInvoiceFields().buyer, vatId: HOLDING.vatId },
+    });
+    // An October invoice names the VAT id the business had then.
+    expect(routeFor('purchase_invoice', fields('2026-10-15'), admins, sourceHints([]))).toMatchObject({
+      decision: 'assigned',
+      candidates: [adminRowId],
+    });
+    expect(routeFor('purchase_invoice', fields('2026-11-02'), admins, sourceHints([])).decision).toBe('ask');
   });
 
   it('names the template a chart that started empty took later', async () => {
@@ -523,6 +565,20 @@ describe('the journal', () => {
     expect(open.json().items).toEqual([
       expect.objectContaining({ itemRef: 'fcp_aaaaaaaaaaaa:2027-001', original: 10000, open: 10000 }),
     ]);
+  });
+
+  it('keeps the month the fiscal year starts in once something is booked', async () => {
+    const version = (await call('GET', `/administrations/${adminRowId}`)).json().administration.version;
+    const moved = await call('PATCH', `/administrations/${adminRowId}`, {
+      expectedVersion: version,
+      changes: { fiscalYearStartMonth: 7 },
+    });
+    expect(moved.statusCode, moved.body).toBe(409);
+    expect(moved.json().error.details).toMatchObject({ code: 'in_use' });
+    expect((await call('GET', `/administrations/${adminRowId}`)).json().administration).toMatchObject({
+      version,
+      fiscalYearStartMonth: 1,
+    });
   });
 
   it('keeps the kind and role of an account with bookings in a closed month', async () => {
