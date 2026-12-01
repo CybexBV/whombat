@@ -290,7 +290,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 
 - **`post`** first answers the earlier result if the idempotency key was used before, and refuses a key used for
   another proposal. It checks the lines with `proposalProblems` (`ledger/problems.ts`). That check is pure, and its
-  facts (accounts, closed month, start date) are read in the transaction. It then takes the administration's journal
+  facts (accounts with their roles, closed month, start date) are read in the transaction. Besides the journal's own
+  rules it refuses a line Whombat marked as its guess (`placeholder`) while that line is still on the suspense account
+  (`choose_account`). It then takes the administration's journal
   lock, numbers the entry (highest plus one), and writes the posting, the entry and its lines.
 - **`reverse`** writes a new entry with each line's sides swapped and its VAT base and source amount negated. Its
   description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
@@ -391,8 +393,9 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 
 - the account is the counterparty's default in that administration;
 - the VAT code is the counterparty's default there, else that account's own;
-- without a default account, the main lines go to the suspense account with VAT code `review`, so the draft can't be
-  approved until the owner chooses.
+- without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
+  Whombat's guess (`placeholder`), so the draft can't be approved until the owner chooses an account and the VAT. A
+  difference between the totals too big for rounding goes to suspense marked the same way.
 
 The draft is stored with `storeDraftProposal`, made by `rule`, and the dossier becomes `proposed`. A dossier that isn't
 `ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A booking
@@ -419,8 +422,9 @@ A drafted line becomes `proposed` with its proposal. A line that has a live draf
 **Proposals** (`booking/proposals.ts`, `commands/booking.ts`). The owner lists, reads, makes, changes and rejects
 proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and the start date. A
 proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A change needs
-`expectedVersion` and keeps the draft a draft; a changed draft becomes the changer's, so a later draft run leaves it
-alone. After a posting:
+`expectedVersion` and keeps the draft a draft; it may carry the whole set of lines. A changed draft becomes the
+changer's, so a later draft run leaves it alone. The list pages by `createdAt|id` and refuses a cursor it never gave.
+After a posting:
 
 - the dossier and the bank line become `booked`;
 - the main line's account and VAT code of an invoice become the counterparty's defaults in that administration.
@@ -430,11 +434,14 @@ line as `new`. Reversing an entry does the same for
 the dossier and bank line it booked.
 
 **`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
-for a draft (`propose`). A draft asked for is matched as above; a line with no sure match goes to the suspense account.
-A booked line refuses all three.
+for a draft (`propose`). A draft asked for is matched as above; a line with no sure match goes to the suspense account,
+and so does what a payment takes beyond its item, each marked as Whombat's guess (`placeholder`): the draft waits until
+someone chooses where the money goes. A payroll line Whombat can't place is marked the same way. A booked line refuses
+all three.
 
-**The journal** (`booking/entries.ts`). Entries list newest number first, filtered by date and by account. One entry
-comes with its trail:
+**The journal** (`booking/entries.ts`). Entries list newest number first, filtered by date and by account. Each names
+the number of the entry it reverses and of its reversal (`reversesNumber`, `reversedByNumber`), which may fall outside
+the list. One entry comes with its trail:
 
 - the proposal as approved;
 - its dossier;
@@ -558,11 +565,17 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
   business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, and a line whose VAT is `review` has *Choose VAT*, which changes the
-  draft against its version (and the VAT line of the same base and rate with it).
+  draft against its version (and the VAT line of the same base and rate with it). Reverse charge on a purchase line
+  adds the input VAT and VAT due beside it, at the invoice's rate or the one the owner picks (core's
+  `withReverseChargeVat`). *Change* opens the draft's form (`EditDraft.tsx`): its day, words and lines, each line's
+  account, debit or credit and VAT, lines added and taken out. A line Whombat parked on suspense shows “Choose an
+  account” until the owner picks one.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
-  lines add up and nothing is missing before it; a gap says how much is missing, from which day.
-- **Journal**: entries, a reversal with the owner's reason, and drafts that wait. *Where it came from* opens an entry's
-  trail: who approved it and when, its document, its bank lines, its import and its files to save.
+  lines add up and nothing is missing before it; a gap says how much is missing, from which day. A line whose draft
+  waits has *Change the booking* under *Choose…*, the same form.
+- **Journal**: entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
+  *Where it came from* opens an entry's trail: who approved it and when, its document, its bank lines, its import and
+  its files to save. Amounts are in the business's own currency.
 - **Reports**: trial balance, ledger, open items with their due date or how late they are, the VAT return with a note on
   the rubrics Whombat counts only in part or not, and the comparison with the accountant's figures, with Explain, the
   explanation given, and a CSV of each.
