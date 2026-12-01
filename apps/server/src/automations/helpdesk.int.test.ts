@@ -294,7 +294,9 @@ describe('help desk automations', () => {
           },
         })
         .where(eq(automationVersions.automationId, autoId));
+      // The first read may be this automation's baseline; the ticket comes after it either way.
       await pass();
+      w.advance(5_000);
       desk.open(++ticket, w.now());
       await pass();
       const [runRow] = await runsOf(autoId);
