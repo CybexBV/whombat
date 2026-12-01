@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- Finance keeps your businesses' books on your Whombat, in the web app: invoices sorted per business, bookings you
+  approve, the bank matched and your accountant's figures compared. It's off until you turn it on in Settings →
+  Finance.
 - Voice typing in a chat now works on Android: pressing the mic no longer stops at once with “The recording
   stopped”.
 - A new message or reply now reaches your phone or browser with its text when you aren't looking at that
