@@ -87,6 +87,19 @@ export function unicodeLength(text: string): number {
   return count;
 }
 
+/** An entry without a lone `§` line at its start or end, the leftover of a separator. */
+function withoutEdgeSeparators(entry: string): string {
+  let out = entry;
+  for (;;) {
+    const next = out
+      .replace(/^§\r?\n/, '')
+      .replace(/\r?\n§$/, '')
+      .trim();
+    if (next === out) return out;
+    out = next;
+  }
+}
+
 /** Parses raw memory file text into trimmed, non-empty, order-preserving unique entries. */
 export function parseMemoryEntries(raw: string): string[] {
   const normalized = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -835,8 +848,13 @@ export class MemoryStore {
           };
         }
 
-        this.#setEntries(target, outcome.entries);
-        await writeEntriesAtomic(filePath, outcome.entries);
+        // An older entry (written by hand or by an older version) can still start or end on a lone separator line.
+        // That line is only part of a separator, and kept it would split the entry next to it on reload.
+        const written = [
+          ...new Set(outcome.entries.map((e) => (unchanged.has(e) ? withoutEdgeSeparators(e) : e))),
+        ].filter((e) => e.length > 0);
+        this.#setEntries(target, written);
+        await writeEntriesAtomic(filePath, written);
         return this.#successResponse(target, outcome.message, extra);
       },
       this.#lockOptions,
