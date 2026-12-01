@@ -130,10 +130,16 @@ months.
   closed month carries the account's balance: a line on or before the last closed day finds the first closed month
   from it (`account_in_closed_month`, with the `month`). An account a bank account is booked on stays an asset with
   the `bank` role or none, whether or not anything is booked on it (`in_use`, with the `field` and the
-  `bankAccountId`).
+  `bankAccountId`). The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
+  account is booked on, or leaves one, only while it holds no posted line the return would read: one with a VAT code
+  other than `none` or a VAT base, or any line of revenue (`in_use`, `field` `role`, `vatBooked`, and `bank` saying
+  what the change would make it).
 - **Bank accounts.** One administration per IBAN on the box, each booked on one of that administration's asset
-  accounts, with the `bank` role or none. Once a statement is in, its IBAN, currency and ledger account stay
-  (`in_use`); its name may change. A change may carry the bank account as the device showed it (`expected`); one that
+  accounts, with the `bank` role or none. A bank account added on, or moved to, an account that isn't the bank yet (no
+  `bank` role, no bank account on it) makes it the bank, so it is refused while that account holds a line the return
+  reads, as above (`in_use`, `field` `accountCode`, `vatBooked`): the return would lose purchases it already counted,
+  closed months too. Posting keeps VAT codes off the bank, so an account a bank account leaves counts nothing new. Once
+  a statement is in, its IBAN, currency and ledger account stay (`in_use`); its name may change. A change may carry the bank account as the device showed it (`expected`); one that
   differs from now is refused as `stale` with the bank account as it is now.
 - **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
   No month closes while an opening import is unfinished (`import_unfinished`), since that would make half an opening
@@ -409,7 +415,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   and VAT under a reverse-charge code that no purchase's pair holds. A foreign purchase's pair that names a foreign
   amount is in the purchase's currency at the purchase's own rate, each line's amount in the books' currency being its
   foreign amount at that rate; a pair at another rate is `vat_review`, since the return counts the books' amounts. A
-  pair kept in the books' currency alone is checked against the purchase's amount there. It then takes the administration's journal lock, numbers
+  pair kept in the books' currency alone is its rate of what the purchase books there, never of a base its lines name
+  (a foreign purchase's named base isn't held to its euros); so is whether a purchase is small enough to need no pair.
+  It then takes the administration's journal lock, numbers
   the entry (highest plus one), and writes the posting, the entry and its lines.
 - **`reverse`** writes a new entry with each line's sides swapped; its VAT base and source amount stay as the original
   has them. Its description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
@@ -731,7 +739,9 @@ the list. One entry comes with its trail:
   the tax office, a transfer between the VAT accounts), which carry VAT an earlier return counted; an entry merely
   labelled `opening` counts. A line whose VAT code doesn't fit where it stands (core's `vatLineMisfits`, as posting
   checks it) is listed to review and counts nowhere. An account a bank account books on is the bank, whatever role the
-  chart gives it: its lines count nowhere, and one with a VAT code is listed to review. The return is read in one
+  chart gives it: its lines count nowhere, and one with a VAT code is listed to review. Settings change which accounts
+  are the bank only while the return reads none of their lines, so a mapping never changes a return already counted.
+  A base is always the line's booked amount, never the VAT base the line names. The return is read in one
   snapshot. Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
   rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
@@ -1012,8 +1022,8 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   which changes the draft against its version (and the VAT line of the same base and rate with it); a choice that would
   change nothing says so and saves nothing. Reverse charge is the purchase's,
   chosen on its line or on the VAT line beside it: the code goes onto the purchase line alone, which gets the input
-  VAT and VAT due beside it at its own rate when that is Dutch, else the 21% or 9% the owner picks (core's
-  `withReverseChargeVat`), unless an input VAT and a VAT due line of the line's code and base are there already; the
+  VAT and VAT due beside it at its own rate when that is Dutch, else the 21% or 9% the owner picks, of what the line
+  books (core's `withReverseChargeVat`), unless an input VAT and a VAT due line of the line's code and base are there already; the
   supplier's VAT line of that base stays or goes to `review`. *Change* opens the draft's form (`EditDraft.tsx`): its day,
   words and lines, each line's account, debit or credit and VAT, lines added and taken out. A line Whombat parked on
   suspense shows “Choose an account” until the owner picks one. A line's reverse-charge VAT rows follow it: a changed
@@ -1114,8 +1124,11 @@ that no longer books its statement line or pays more than is open (whatever its 
 with lines that carry no link), the assistant's edit keeping a placeholder (also after the suspense role moved), a
 reverse-charge pair left at an earlier amount, a payment against an item past the exact range, a foreign bank line's
 draft whose amount isn't the bank's at its rate, a reversal that can't be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `ledger/bank-vat.int.test.ts` checks a foreign
-reverse-charge pair at another rate than its purchase's, an account a bank account books on as the bank at saving,
-posting and in the return, and a statement line on an account a chart edit made something else. `booking/line-links.int.test.ts` checks a line's
+reverse-charge pair at another rate than its purchase's or kept in euros against a base its lines name, an account
+with a reverse-charge purchase in a closed quarter that no bank account, move or bank role can make the bank (the
+return as it was), a clean one that can, the bank role kept on revenue the return would start counting, an account a
+bank account books on as the bank at saving and posting, and a statement line on an account a chart edit made
+something else. `booking/line-links.int.test.ts` checks a line's
 counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
