@@ -1,0 +1,239 @@
+/**
+ * One chunk of a running import, as the runner hands it to `finance_import_chunk` (`../commands/imports.ts`): the rows
+ * the runner read from the file outside the lock, a few hundred at a time, in the shape the chunk writes them.
+ */
+import {
+  AccountType,
+  FinanceDate,
+  type ImportPreview,
+  type ImportProblem,
+  MinorAmount,
+  PeriodKey,
+  VatRubric,
+} from '@whombat/core';
+import { z } from 'zod';
+
+const Code = z.string().min(1).max(20);
+const Day = FinanceDate;
+
+const CounterpartyFactsIn = z.object({
+  name: z.string().min(1).max(200),
+  vatId: z.string().max(40).nullable().optional(),
+  registrationId: z.string().max(40).nullable().optional(),
+  iban: z.string().max(40).nullable().optional(),
+  country: z.string().max(2).nullable().optional(),
+});
+
+const ItemKeyIn = z.object({ code: Code, ref: z.string().min(1).max(140) });
+
+export const OpeningBalancesWork = z.object({
+  lo: Code.nullable(),
+  hi: Code.nullable(),
+  figures: z
+    .array(z.object({ accountCode: Code, name: z.string().max(200).nullable(), amount: MinorAmount }))
+    .max(2000),
+});
+
+export const OpeningItemsWork = z.object({
+  lo: ItemKeyIn.nullable(),
+  hi: ItemKeyIn.nullable(),
+  figures: z
+    .array(
+      z.object({
+        accountCode: Code,
+        itemRef: z.string().min(1).max(140),
+        counterpartyId: z.string().min(1).max(40),
+        invoiceNumber: z.string().max(80),
+        amount: MinorAmount,
+      }),
+    )
+    .max(2000),
+});
+
+export const StatementHead = z.object({
+  /** Whether this is the statement's first chunk (it is counted once). */
+  first: z.boolean(),
+  ref: z.string().min(1).max(80),
+  iban: z.string().min(1).max(40),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  fromDate: Day,
+  toDate: Day,
+  openingBalance: MinorAmount,
+  closingBalance: MinorAmount,
+});
+
+export const BankLineIn = z.object({
+  /** The statement's place in the chunk's `statements`. */
+  statement: z.number().int().min(0),
+  bookingDate: Day,
+  valueDate: Day.nullable(),
+  amount: MinorAmount,
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  counterpartyName: z.string().max(200).nullable(),
+  counterpartyIban: z.string().max(40).nullable(),
+  description: z.string().max(500),
+  endToEndId: z.string().max(80).nullable(),
+  bankRef: z.string().max(80).nullable(),
+  lineHash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+export const PayrollRunIn = z.object({
+  runRef: z.string().min(1).max(80),
+  period: PeriodKey,
+  lines: z
+    .array(z.object({ description: z.string().max(200), debit: MinorAmount, credit: MinorAmount }))
+    .max(2000),
+});
+
+export const ChunkWork = z.discriminatedUnion('type', [
+  /** Accounts of the file's chart the administration lacks. */
+  z.object({
+    type: z.literal('accounts'),
+    accounts: z
+      .array(
+        z.object({
+          code: Code,
+          name: z.string().min(1).max(200),
+          type: AccountType,
+          rgsCode: z.string().max(40).nullable(),
+        }),
+      )
+      .max(500),
+  }),
+  /** Counterparties of the open items, found or made before the items name them. */
+  z.object({ type: z.literal('counterparties'), facts: z.array(CounterpartyFactsIn).max(500) }),
+  /** A range of an opening balance's accounts, of its open items, or both. */
+  z.object({
+    type: z.literal('opening'),
+    date: Day,
+    balances: OpeningBalancesWork.nullable(),
+    items: OpeningItemsWork.nullable(),
+  }),
+  /** The accountant's month-end balances; the first chunk clears the months the file covers. */
+  z.object({
+    type: z.literal('reference_balances'),
+    clear: z.object({ from: Day, to: Day }).nullable(),
+    rows: z
+      .array(
+        z.object({
+          periodEnd: Day,
+          accountCode: Code,
+          accountName: z.string().max(200).nullable(),
+          rgsCode: z.string().max(40).nullable(),
+          balance: MinorAmount,
+        }),
+      )
+      .max(2000),
+  }),
+  /** The accountant's VAT return for a period, replacing an earlier import of it. */
+  z.object({
+    type: z.literal('reference_vat'),
+    period: PeriodKey,
+    rows: z
+      .array(z.object({ rubric: VatRubric, base: MinorAmount.nullable(), vat: MinorAmount.nullable() }))
+      .max(100),
+  }),
+  /** Bank statements and their lines. */
+  z.object({
+    type: z.literal('bank'),
+    statements: z.array(StatementHead).max(500),
+    lines: z.array(BankLineIn).max(2000),
+  }),
+  /** Payroll runs, each stored once with one draft proposal. */
+  z.object({ type: z.literal('payroll'), runs: z.array(PayrollRunIn).max(200) }),
+]);
+export type ChunkWork = z.infer<typeof ChunkWork>;
+
+/** A chunk with how many of the file's rows it carries (for the import's progress). */
+export interface Chunk {
+  work: ChunkWork;
+  rows: number;
+}
+
+/** What chunks add up to; kept in the import's progress until it is done. */
+export interface ImportCounts {
+  entries: number;
+  accountsAdded: number;
+  openItems: number;
+  statements: number;
+  statementsSkipped: number;
+  bankLines: number;
+  bankLinesSkipped: number;
+  payrollRuns: number;
+  payrollRunsSkipped: number;
+  proposals: number;
+  referenceRows: number;
+}
+
+export const NO_COUNTS: ImportCounts = {
+  entries: 0,
+  accountsAdded: 0,
+  openItems: 0,
+  statements: 0,
+  statementsSkipped: 0,
+  bankLines: 0,
+  bankLinesSkipped: 0,
+  payrollRuns: 0,
+  payrollRunsSkipped: 0,
+  proposals: 0,
+  referenceRows: 0,
+};
+
+export function addCounts(a: ImportCounts, b: Partial<ImportCounts>): ImportCounts {
+  const out = { ...a };
+  for (const key of Object.keys(NO_COUNTS) as (keyof ImportCounts)[]) out[key] = a[key] + (b[key] ?? 0);
+  return out;
+}
+
+/** What a running import keeps in `progress.next`: where to continue, who ran it, what it did so far. */
+export interface ImportNext {
+  chunk: number;
+  /** The person who ran it: its chunks are committed and its bookings approved as them. */
+  ranBy: string | null;
+  /** Rows per chunk, fixed when it started, so a restart cuts the same chunks. */
+  chunkRows: number;
+  counts: ImportCounts;
+  entryIds: string[];
+  /** What the preview was asked besides the file (the VAT period). */
+  options: { period?: string | null };
+}
+
+export function importNext(raw: unknown): ImportNext {
+  const n = (raw ?? {}) as Partial<ImportNext>;
+  return {
+    chunk: n.chunk ?? 0,
+    ranBy: n.ranBy ?? null,
+    chunkRows: n.chunkRows ?? 0,
+    counts: { ...NO_COUNTS, ...(n.counts ?? {}) },
+    entryIds: n.entryIds ?? [],
+    options: n.options ?? {},
+  };
+}
+
+/** A preview with every count it doesn't set at zero; problems are capped as the contract caps them. */
+export function previewOf(parts: {
+  from?: string | null;
+  to?: string | null;
+  counts?: Partial<ImportPreview['counts']>;
+  totals?: ImportPreview['totals'];
+  problems: readonly ImportProblem[];
+}): ImportPreview {
+  return {
+    from: parts.from ?? null,
+    to: parts.to ?? null,
+    counts: {
+      accounts: 0,
+      accountsNew: 0,
+      entries: 0,
+      lines: 0,
+      openItems: 0,
+      statements: 0,
+      bankLines: 0,
+      bankLinesNew: 0,
+      payrollRuns: 0,
+      ...parts.counts,
+    },
+    totals: parts.totals ?? { debit: 0, credit: 0 },
+    problems: parts.problems.slice(0, 200),
+  };
+}

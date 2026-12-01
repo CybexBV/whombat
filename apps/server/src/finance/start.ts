@@ -4,7 +4,8 @@
  * - the listener that reads each stored document into a dossier, and the round that reads what a restart left unread;
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked;
- * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts.
+ * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts;
+ * - imports that were running when the server stopped, which go on from their next chunk.
  * Each part checks the switch itself, so a box with Finance off reads and drafts nothing. Returns what stops the
  * listeners and rounds, for tests.
  */
@@ -15,6 +16,7 @@ import { listenForReadyDossiers } from './booking/dossiers';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
+import { resumeFinanceImports } from './imports/runner';
 import { registerFinanceInboxSource } from './inbox';
 import { financeMailIntakeFor } from './mail/intake';
 
@@ -38,6 +40,9 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     listenForReadyDossiers(),
     listenForBankLines(),
   ];
+  void resumeFinanceImports(services)
+    .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))
+    .catch((err) => services.log.warn({ err: String(err) }, 'finance imports did not go on'));
   return () => {
     for (const stop of stops) stop();
   };

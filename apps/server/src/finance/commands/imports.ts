@@ -1,7 +1,374 @@
 /**
- * Imports (audit files, opening balances, bank statements, payroll, the accountant's VAT figures): preview and run in chunks (docs/architecture/finance.md). Built by a later part of Finance: its commands are made with
- * `financeCommand` (`../module`), so they check the owner and the switch, and are listed here.
+ * Imports as commands (docs/architecture/finance.md, Imports): audit files, opening balances, bank statements, payroll
+ * runs and the accountant's VAT return. The file is read outside any transaction; these commands only keep what was
+ * read.
+ *
+ * - `finance_store_import_preview` keeps a preview. The same document, kind, administration and target again answers
+ *   the import made of it before, unchanged once it ran (a preview not run yet is read again).
+ * - `finance_run_import` starts it (`running`), or goes on with one that failed, and hands it to the runner after the
+ *   commit (`../imports/runner.ts`).
+ * - `finance_import_chunk` writes one chunk and says where the next starts; `finance_finish_import` and
+ *   `finance_fail_import` end it. Each chunk emits one event with ids and counts only.
  */
+import {
+  FinanceAdministrationId,
+  FinanceDocumentId,
+  FinanceImportId,
+  ImportKind,
+  ImportPreview,
+  type ImportProblem,
+  type JsonObject,
+  newId,
+  PeriodKey,
+} from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import type { CommandDef } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import type { FinanceImportProgress } from '../../db/schema/finance';
+import { financeAdministrations, financeDocuments, financeImports } from '../../db/schema/index';
+import { notFound } from '../../lib/errors';
+import { applyChunk } from '../imports/apply';
+import { otherOpeningImports } from '../imports/posted';
+import { scheduleImport } from '../imports/runner';
+import type { ImportRow } from '../imports/views';
+import {
+  addCounts,
+  ChunkWork,
+  type ImportCounts,
+  type ImportNext,
+  importNext,
+  NO_COUNTS,
+} from '../imports/work';
+import { financeCommand, financeError, publishFinanceChanged } from '../module';
 
-export const FINANCE_IMPORTS_COMMANDS: CommandDef[] = [];
+/** The most entry ids an import keeps in its summary (an opening balance posts a handful). */
+const ENTRY_IDS_MAX = 200;
+
+async function lockImport(tx: Tx, burrowId: string, id: string): Promise<ImportRow> {
+  const [row] = await tx
+    .select()
+    .from(financeImports)
+    .where(and(eq(financeImports.id, id), eq(financeImports.burrowId, burrowId)))
+    .for('update');
+  if (!row) throw notFound('Import');
+  return row;
+}
+
+function progressOf(
+  row: ImportRow,
+  next: ImportNext,
+  patch: Partial<FinanceImportProgress> = {},
+): FinanceImportProgress {
+  return {
+    done: row.progress.done,
+    total: row.progress.total,
+    ...patch,
+    next: next as unknown as JsonObject,
+  };
+}
+
+export const financeStoreImportPreview = financeCommand({
+  name: 'finance_store_import_preview',
+  schema: z.object({
+    administrationId: FinanceAdministrationId,
+    kind: ImportKind,
+    documentId: FinanceDocumentId,
+    target: z.enum(['books', 'reference']),
+    period: PeriodKey.nullable(),
+    preview: ImportPreview,
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const burrowId = ctx.burrow.id;
+    const [admin] = await tx
+      .select({ id: financeAdministrations.id })
+      .from(financeAdministrations)
+      .where(
+        and(
+          eq(financeAdministrations.id, input.administrationId),
+          eq(financeAdministrations.burrowId, burrowId),
+        ),
+      );
+    if (!admin) throw notFound('Administration');
+    const [document] = await tx
+      .select({ id: financeDocuments.id })
+      .from(financeDocuments)
+      .where(and(eq(financeDocuments.id, input.documentId), eq(financeDocuments.burrowId, burrowId)));
+    if (!document) throw notFound('Document');
+    const [earlier] = await tx
+      .select()
+      .from(financeImports)
+      .where(
+        and(
+          eq(financeImports.adminId, admin.id),
+          eq(financeImports.kind, input.kind),
+          eq(financeImports.documentId, document.id),
+          eq(financeImports.target, input.target),
+        ),
+      )
+      .for('update');
+    // The same file into the same place again: the import made of it before, so nothing is imported twice.
+    if (earlier && earlier.status !== 'previewed') return earlier;
+    const next: ImportNext = { ...importNext(null), options: { period: input.period } };
+    if (earlier) {
+      const [row] = await tx
+        .update(financeImports)
+        .set({ preview: input.preview, progress: progressOf(earlier, next), updatedAt: ctx.now })
+        .where(eq(financeImports.id, earlier.id))
+        .returning();
+      publishFinanceChanged(ctx, ownerId, admin.id, ['imports']);
+      return row ?? earlier;
+    }
+    const [row] = await tx
+      .insert(financeImports)
+      .values({
+        id: newId('financeImport'),
+        burrowId,
+        adminId: admin.id,
+        kind: input.kind,
+        documentId: document.id,
+        target: input.target,
+        status: 'previewed',
+        preview: input.preview,
+        progress: { done: 0, total: 0, next: next as unknown as JsonObject },
+        createdBy: ctx.actor.id,
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      })
+      .returning();
+    if (!row) throw new Error('import not stored');
+    publishFinanceChanged(ctx, ownerId, admin.id, ['imports']);
+    return row;
+  },
+});
+
+export const financeRunImport = financeCommand({
+  name: 'finance_run_import',
+  schema: z.object({
+    importId: FinanceImportId,
+    /** Rows per chunk; absent: the defaults (tests cut small chunks). */
+    chunkRows: z.number().int().min(1).max(5000).optional(),
+    /** False: the caller runs it itself (tests, and the restart path). */
+    start: z.boolean().default(true),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await lockImport(tx, ctx.burrow.id, input.importId);
+    if (row.status === 'running' || row.status === 'done') return row;
+    const blocking =
+      row.status === 'previewed' ? (row.preview?.problems ?? []).filter((p) => p.blocking) : [];
+    if (blocking.length > 0)
+      throw financeError('import_problems', 'This import has a problem that keeps it from running.', {
+        problems: blocking as unknown as JsonObject[],
+      });
+    const before = importNext(row.progress.next);
+    // A failed import goes on where it stopped, with the chunks it was cut into.
+    const next: ImportNext =
+      row.status === 'failed'
+        ? { ...before, ranBy: ctx.actor.id }
+        : {
+            ...before,
+            chunk: 0,
+            ranBy: ctx.actor.id,
+            chunkRows: input.chunkRows ?? 0,
+            counts: NO_COUNTS,
+            entryIds: [],
+          };
+    const [running] = await tx
+      .update(financeImports)
+      .set({
+        status: 'running',
+        error: null,
+        finishedAt: null,
+        progress: progressOf(row, next, row.status === 'failed' ? {} : { done: 0, total: 0 }),
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeImports.id, row.id))
+      .returning();
+    if (!running) throw notFound('Import');
+    await ctx.emit({
+      type: 'finance.import_started',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: {
+        administrationId: row.adminId,
+        importId: row.id,
+        documentId: row.documentId,
+        kind: row.kind,
+        target: row.target,
+        resumed: row.status === 'failed',
+      },
+    });
+    publishFinanceChanged(ctx, ownerId, row.adminId, ['imports']);
+    if (input.start) scheduleImport(ctx, ctx.burrow.id, row.id);
+    return running;
+  },
+});
+
+/** Whether a command is late: the import moved on (or ended) since its runner read it. */
+function stale(row: ImportRow, chunk: number): boolean {
+  return row.status !== 'running' || importNext(row.progress.next).chunk !== chunk;
+}
+
+export const financeImportChunk = financeCommand({
+  name: 'finance_import_chunk',
+  schema: z.object({
+    importId: FinanceImportId,
+    chunk: z.number().int().min(0),
+    total: z.number().int().min(0),
+    rows: z.number().int().min(0),
+    work: ChunkWork,
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await lockImport(tx, ctx.burrow.id, input.importId);
+    if (stale(row, input.chunk)) return { import: row, skipped: true };
+    const [admin] = await tx
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, row.adminId));
+    if (!admin) throw notFound('Administration');
+    const [document] = await tx
+      .select({ name: financeDocuments.originalName })
+      .from(financeDocuments)
+      .where(eq(financeDocuments.id, row.documentId));
+    const done = await applyChunk(tx, ctx, input.work, {
+      imp: row,
+      admin,
+      chunk: input.chunk,
+      ownerId,
+      documentName: document?.name ?? '',
+    });
+    const before = importNext(row.progress.next);
+    const next: ImportNext = {
+      ...before,
+      chunk: input.chunk + 1,
+      counts: addCounts(before.counts, done.counts),
+      entryIds: [...before.entryIds, ...done.entryIds].slice(0, ENTRY_IDS_MAX),
+    };
+    const [updated] = await tx
+      .update(financeImports)
+      .set({
+        progress: progressOf(row, next, {
+          done: Math.min(row.progress.done + input.rows, input.total),
+          total: input.total,
+        }),
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeImports.id, row.id))
+      .returning();
+    await ctx.emit({
+      type: 'finance.import_chunk',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: {
+        administrationId: row.adminId,
+        importId: row.id,
+        chunk: input.chunk,
+        part: input.work.type,
+        rows: input.rows,
+        ...countsPayload(done.counts),
+        ...(done.entryIds.length > 0 ? { entryIds: done.entryIds } : {}),
+      },
+    });
+    publishFinanceChanged(ctx, ownerId, row.adminId, ['imports', ...done.areas]);
+    return { import: updated ?? row, skipped: false };
+  },
+});
+
+/** Only the counts that moved, so an event says what the chunk did and nothing else. */
+function countsPayload(counts: Partial<ImportCounts>): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(counts).filter(([, n]) => typeof n === 'number' && n > 0),
+  ) as Record<string, number>;
+}
+
+export const financeFinishImport = financeCommand({
+  name: 'finance_finish_import',
+  schema: z.object({ importId: FinanceImportId, chunk: z.number().int().min(0) }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await lockImport(tx, ctx.burrow.id, input.importId);
+    if (stale(row, input.chunk)) return row;
+    const next = importNext(row.progress.next);
+    const [admin] = await tx
+      .select({ startDate: financeAdministrations.startDate })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, row.adminId));
+    // A difference entry is linked to this import (its `import_id`) and to the imports it corrected (here).
+    const corrects =
+      next.counts.entries > 0 &&
+      admin &&
+      row.target === 'books' &&
+      (row.kind === 'xaf' || row.kind === 'opening_csv')
+        ? await otherOpeningImports(tx, row.adminId, admin.startDate, row.id)
+        : [];
+    const summary = { ...next.counts, entryIds: next.entryIds, corrects: corrects.slice(0, 50) };
+    const [done] = await tx
+      .update(financeImports)
+      .set({
+        status: 'done',
+        summary,
+        progress: progressOf(row, next, { done: row.progress.total }),
+        finishedAt: ctx.now,
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeImports.id, row.id))
+      .returning();
+    await ctx.emit({
+      type: 'finance.import_finished',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: {
+        administrationId: row.adminId,
+        importId: row.id,
+        status: 'done',
+        chunks: input.chunk,
+        ...countsPayload(next.counts),
+        ...(corrects.length > 0 ? { corrects } : {}),
+      },
+    });
+    publishFinanceChanged(ctx, ownerId, row.adminId, ['imports']);
+    return done ?? row;
+  },
+});
+
+export const financeFailImport = financeCommand({
+  name: 'finance_fail_import',
+  schema: z.object({
+    importId: FinanceImportId,
+    code: z.string().min(1).max(60),
+    problems: z.array(z.custom<ImportProblem>()).max(200).default([]),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await lockImport(tx, ctx.burrow.id, input.importId);
+    if (row.status !== 'running') return row;
+    const [failed] = await tx
+      .update(financeImports)
+      .set({
+        status: 'failed',
+        error: { code: input.code, ...(input.problems.length > 0 ? { problems: input.problems } : {}) },
+        finishedAt: ctx.now,
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeImports.id, row.id))
+      .returning();
+    await ctx.emit({
+      type: 'finance.import_finished',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: row.adminId, importId: row.id, status: 'failed', code: input.code },
+    });
+    publishFinanceChanged(ctx, ownerId, row.adminId, ['imports']);
+    return failed ?? row;
+  },
+});
+
+export const FINANCE_IMPORTS_COMMANDS: CommandDef[] = [
+  financeStoreImportPreview,
+  financeRunImport,
+  financeImportChunk,
+  financeFinishImport,
+  financeFailImport,
+] as CommandDef[];

@@ -16,7 +16,7 @@
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
-import { type FinanceBankLine, newId, type ProposalLine } from '@whombat/core';
+import { newId, type ProposalLine } from '@whombat/core';
 import { type BankLineFacts, type BookingMissing, buildPaymentProposal } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
@@ -55,26 +55,6 @@ export function bankLineFacts(row: BankLineRow): BankLineFacts {
     counterpartyIban: row.counterpartyIban,
     description: row.description,
     endToEndId: row.endToEndId,
-  };
-}
-
-/** A bank line as the apps see it. */
-export function toFinanceBankLine(row: BankLineRow): FinanceBankLine {
-  return {
-    id: row.id,
-    administrationId: row.adminId,
-    bankAccountId: row.bankAccountId,
-    statementId: row.statementId,
-    bookingDate: row.bookingDate,
-    valueDate: row.valueDate,
-    amount: row.amount,
-    currency: row.currency,
-    counterpartyName: row.counterpartyName,
-    counterpartyIban: row.counterpartyIban,
-    description: row.description,
-    endToEndId: row.endToEndId,
-    status: row.status,
-    proposalId: row.proposalId,
   };
 }
 

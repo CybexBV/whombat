@@ -21,6 +21,8 @@ export interface PostRequest {
   description: string;
   lines: readonly ProposalLine[];
   idempotencyKey: string;
+  /** The import that brought the booking (an opening balance), kept on the entry. */
+  importId?: string | null;
 }
 
 export interface PostResult {

@@ -22,6 +22,8 @@ export interface ApproveInput {
   idempotencyKey: string;
   /** The card or decision the approval came through, when it came through one. */
   decisionRef?: string | null;
+  /** The import whose booking this is (an opening balance), kept on the entry. */
+  importId?: string | null;
 }
 
 export interface ApproveResult {
@@ -113,6 +115,7 @@ export async function approveAndPost(
     description: snapshot.description,
     lines: snapshot.lines,
     idempotencyKey: input.idempotencyKey,
+    importId: input.importId ?? null,
   });
   const [proposal] = await tx
     .update(financeProposals)

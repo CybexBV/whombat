@@ -1,0 +1,580 @@
+/**
+ * Finance's imports (docs/architecture/finance.md, Imports): the same file into the same place again changes nothing;
+ * an opening balance posts only its difference with what earlier imports posted; an audit file's month-end balances
+ * tie to the books posted from it to the cent; the same bank statements twice store nothing twice and are checked;
+ * a payroll run is stored once with one draft; an import stopped mid-run goes on where it stopped; events carry no
+ * amounts, names or IBANs; members and admins are refused. Needs Postgres: imports run through the commit pipeline in
+ * chunks, the books they post are held to the journal's triggers, and statements, lines, payroll runs and reference
+ * figures are rows kept unique by their keys.
+ */
+import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { newId } from '@whombat/core';
+import { proposalLine } from '@whombat/core/finance';
+import { and, count, eq, like } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { addTestMember } from '../channels/testing';
+import {
+  burrows,
+  events,
+  financeBankLines,
+  financeBankStatements,
+  financeCounterparties,
+  financeEntries,
+  financeImports,
+  financePayrollRuns,
+  financeProposals,
+  financeReferenceBalances,
+  financeReferenceVat,
+  principals,
+} from '../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { useTestServer } from '../test/harness';
+import { sessionFor } from '../test/tokens';
+import { financeImportChunk, financeRunImport } from './commands/imports';
+import { parseOpenItemsCsv } from './formats/opening-csv';
+import { parsePayrollCsv } from './formats/payroll-csv';
+import { parseXaf } from './formats/xaf';
+import { resumeFinanceImports, runImport } from './imports/runner';
+import { financeUploadTarget } from './uploads';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+const fixture = (name: string) => readFileSync(new URL(`./formats/fixtures/${name}`, import.meta.url));
+/** The fixtures' own run references and invoice numbers, which must never reach an event. */
+const payrollRuns = parsePayrollCsv(fixture('payroll.csv')).runs;
+const openItems = parseOpenItemsCsv(fixture('open-items.csv')).rows;
+let owner = '';
+let member = '';
+let adminCookie = '';
+
+const call = (method: string, path: string, payload?: unknown, who = owner) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: who },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+/** A made-up administration whose books start on `startDate`, with the template's chart. */
+async function administration(name: string, startDate: string): Promise<string> {
+  const made = await call('POST', '/administrations', {
+    name,
+    legalName: `${name} Voorbeeld B.V.`,
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: null,
+    vatId: null,
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate,
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+  });
+  expect(made.statusCode, made.body).toBe(201);
+  return made.json().administration.id;
+}
+
+/** Uploads a file for an import, as the apps do: the archive keeps one document per content. */
+async function upload(name: string, bytes: Buffer): Promise<string> {
+  const reserved = await call('POST', '/document-uploads', { name, size: bytes.length, purpose: 'import' });
+  expect(reserved.statusCode, reserved.body).toBe(201);
+  const [burrow] = await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+  const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+  if (!burrow || !person) throw new Error('seed');
+  const target = await financeUploadTarget(
+    t.services,
+    { burrow, principal: person },
+    reserved.json().upload.id,
+    { size: bytes.length },
+  );
+  await writeFile(target.path, bytes);
+  return (await target.complete(undefined)).document.id;
+}
+
+interface Preview {
+  administrationId: string;
+  kind: string;
+  documentId: string;
+  target?: 'books' | 'reference';
+  period?: string;
+}
+
+async function preview(body: Preview) {
+  const res = await call('POST', '/imports', body);
+  expect(res.statusCode, res.body).toBe(201);
+  return res.json().import;
+}
+
+/** Runs an import and waits for the runner to finish it. */
+async function run(importId: string) {
+  const res = await call('POST', `/imports/${importId}/run`);
+  expect(res.statusCode, res.body).toBe(200);
+  await t.services.background.settle();
+  return (await call('GET', `/imports/${importId}`)).json().import;
+}
+
+/** Each account's balance in the books on a day (debit positive), without the accounts that stand at nothing. */
+async function booksOn(adminId: string, day: string): Promise<Record<string, number>> {
+  const rows = (await t.services.sql`
+    select a.code, sum(l.debit - l.credit)::bigint as balance
+    from finance_lines l
+    join finance_entries e on e.id = l.entry_id
+    join finance_accounts a on a.id = l.account_id
+    where l.admin_id = ${adminId} and e.entry_date <= ${day}
+    group by a.code
+  `) as unknown as { code: string; balance: string }[];
+  return Object.fromEntries(
+    rows.filter((r) => Number(r.balance) !== 0).map((r) => [r.code, Number(r.balance)]),
+  );
+}
+
+const entriesOf = async (adminId: string) =>
+  (
+    await t.services.db.select({ n: count() }).from(financeEntries).where(eq(financeEntries.adminId, adminId))
+  )[0]?.n ?? 0;
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  const memberId = await addTestMember(t, 'Noor', 'work', IDS.mara);
+  const adminId = await addTestMember(t, 'Ada', 'work', IDS.mara);
+  await t.services.db.update(principals).set({ memberRole: 'admin' }).where(eq(principals.id, adminId));
+  member = (await sessionFor(t.services, memberId)).cookie;
+  adminCookie = (await sessionFor(t.services, adminId)).cookie;
+  const on = await call('PUT', '/enabled', { enabled: true });
+  expect(on.statusCode, on.body).toBe(200);
+});
+
+describe('an opening balance', () => {
+  let adminId = '';
+  let provisional = '';
+
+  beforeAll(async () => {
+    adminId = await administration('Opening', '2027-01-01');
+  });
+
+  it('posts a provisional balance once, however often the same file comes in', async () => {
+    const doc = await upload('beginbalans-voorlopig.csv', fixture('opening-balance-nl.csv'));
+    const first = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    expect(first).toMatchObject({ status: 'previewed', preview: { counts: { entries: 1, lines: 4 } } });
+    expect(first.preview.problems).toEqual([]);
+    const done = await run(first.id);
+    expect(done).toMatchObject({ status: 'done', summary: { entries: 1, corrects: [] } });
+    provisional = first.id;
+    expect(await booksOn(adminId, '2027-01-01')).toEqual({
+      '0100': 500000,
+      '0500': -821000,
+      '1100': 200000,
+      '1300': 121000,
+    });
+    // The same document again answers with the import made of it, and running that changes nothing.
+    const again = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    expect(again).toMatchObject({ id: first.id, status: 'done' });
+    expect(await run(first.id)).toMatchObject({ id: first.id, status: 'done' });
+    expect(await entriesOf(adminId)).toBe(1);
+  });
+
+  it('posts nothing for another file with the same figures', async () => {
+    const doc = await upload('opening.csv', fixture('opening-balance-en.csv'));
+    const same = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    expect(same.preview.counts).toMatchObject({ entries: 0, lines: 0 });
+    expect(await run(same.id)).toMatchObject({ status: 'done', summary: { entries: 0 } });
+    expect(await entriesOf(adminId)).toBe(1);
+  });
+
+  it('posts only the difference for the definitive balance, linked to the import it corrects', async () => {
+    const definitive = Buffer.from(
+      'Rekening;Omschrijving;Debet;Credit\n0100;Inventaris;5.000,00;\n1100;Bank;2.500,00;\n1300;Debiteuren;1.210,00;\n0500;Eigen vermogen;;8.710,00\n',
+    );
+    const doc = await upload('beginbalans-definitief.csv', definitive);
+    const next = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    expect(next.preview.counts).toMatchObject({ entries: 1, lines: 2 });
+    const done = await run(next.id);
+    expect(done).toMatchObject({ status: 'done', summary: { entries: 1, corrects: [provisional] } });
+    const [entry] = await t.services.db
+      .select()
+      .from(financeEntries)
+      .where(eq(financeEntries.id, done.summary.entryIds[0]));
+    expect(entry).toMatchObject({ kind: 'opening', importId: next.id, entryDate: '2027-01-01' });
+    expect(await booksOn(adminId, '2027-01-01')).toEqual({
+      '0100': 500000,
+      '0500': -871000,
+      '1100': 250000,
+      '1300': 121000,
+    });
+    expect(await entriesOf(adminId)).toBe(2);
+  });
+
+  it('splits the receivables and payables into open items without changing their balances', async () => {
+    const doc = await upload('openstaande-posten.csv', fixture('open-items.csv'));
+    const items = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    expect(items.preview.counts).toMatchObject({ openItems: 3, entries: 1 });
+    expect(await run(items.id)).toMatchObject({ status: 'done', summary: { entries: 1, openItems: 3 } });
+    const refs = (await t.services.sql`
+      select a.code, l.item_ref, l.counterparty_id from finance_lines l
+      join finance_accounts a on a.id = l.account_id
+      where l.admin_id = ${adminId} and l.item_ref is not null order by a.code, l.item_ref
+    `) as unknown as { code: string; item_ref: string; counterparty_id: string }[];
+    expect(refs.map((r) => r.code)).toEqual(['1300', '1600', '1600']);
+    for (const r of refs) expect(r.item_ref.startsWith(`${r.counterparty_id}:`)).toBe(true);
+    const [made] = await t.services.db
+      .select({ n: count() })
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.burrowId, TEST_BURROW_ID));
+    expect(made?.n).toBeGreaterThanOrEqual(2);
+    // The receivables keep their balance; the payables, which the balance file didn't name, stay at nothing.
+    expect(await booksOn(adminId, '2027-01-01')).toEqual({
+      '0100': 500000,
+      '0500': -871000,
+      '1100': 250000,
+      '1300': 121000,
+    });
+  });
+});
+
+describe('an audit file', () => {
+  it('ties a closed month of the accountant’s balances to the books, to the cent', async () => {
+    const adminId = await administration('Audit', '2026-01-01');
+    const bytes = fixture('xaf32-opening-two-journals.xaf');
+    const doc = await upload('auditfile-2026.xaf', bytes);
+    const books = await preview({ administrationId: adminId, kind: 'xaf', documentId: doc });
+    expect(books.preview.counts).toMatchObject({ accountsNew: 1, entries: 1 });
+    expect(await run(books.id)).toMatchObject({ status: 'done', summary: { accountsAdded: 1, entries: 1 } });
+
+    // The year's bookings as the owner approves them.
+    const xaf = parseXaf(bytes);
+    for (const journal of xaf.journals)
+      for (const tr of journal.transactions) {
+        const id = newId('financeProposal');
+        await t.services.db.insert(financeProposals).values({
+          id,
+          burrowId: TEST_BURROW_ID,
+          adminId,
+          kind: 'memorial',
+          status: 'draft',
+          version: 1,
+          entryDate: tr.date ?? '2026-01-01',
+          description: tr.nr,
+          lines: tr.lines.map((l) => proposalLine(l.accountCode, l.debit - l.credit, { description: tr.nr })),
+          madeBy: 'person',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        const approved = await call('POST', `/proposals/${id}/approve`, {
+          expectedVersion: 1,
+          idempotencyKey: `approve-audit-${tr.nr}`,
+        });
+        expect(approved.statusCode, approved.body).toBe(200);
+      }
+    const closed = await call('POST', `/administrations/${adminId}/periods/2026-01/close`);
+    expect(closed.statusCode, closed.body).toBe(200);
+
+    const reference = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: doc,
+      target: 'reference',
+    });
+    expect(reference.id).not.toBe(books.id);
+    const done = await run(reference.id);
+    expect(done.status).toBe('done');
+    expect(done.summary.referenceRows).toBeGreaterThan(0);
+    for (const periodEnd of ['2026-01-31', '2026-02-28']) {
+      const rows = await t.services.db
+        .select()
+        .from(financeReferenceBalances)
+        .where(
+          and(
+            eq(financeReferenceBalances.adminId, adminId),
+            eq(financeReferenceBalances.periodEnd, periodEnd),
+          ),
+        );
+      const accountant = Object.fromEntries(
+        rows.filter((r) => r.balance !== 0).map((r) => [r.accountCode, r.balance]),
+      );
+      expect(Object.keys(accountant).length).toBeGreaterThan(3);
+      expect(await booksOn(adminId, periodEnd), periodEnd).toEqual(accountant);
+    }
+    // The same audit file as the accountant's figures again: the import made of it.
+    const again = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: doc,
+      target: 'reference',
+    });
+    expect(again).toMatchObject({ id: reference.id, status: 'done' });
+  });
+});
+
+describe('bank statements', () => {
+  let adminId = '';
+  const camt = fixture('camt053-two-statements.xml');
+
+  beforeAll(async () => {
+    adminId = await administration('Bank', '2026-01-01');
+    const bank = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
+      iban: 'NL20INGB0001234567',
+      name: 'Zakelijke rekening',
+      accountCode: '1100',
+    });
+    expect(bank.statusCode, bank.body).toBe(200);
+  });
+
+  const stored = async () => ({
+    statements:
+      (
+        await t.services.db
+          .select({ n: count() })
+          .from(financeBankStatements)
+          .where(eq(financeBankStatements.adminId, adminId))
+      )[0]?.n ?? 0,
+    lines:
+      (
+        await t.services.db
+          .select({ n: count() })
+          .from(financeBankLines)
+          .where(eq(financeBankLines.adminId, adminId))
+      )[0]?.n ?? 0,
+  });
+
+  it('stores the statements and their lines, each balanced', async () => {
+    const doc = await upload('afschrift.xml', camt);
+    const first = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
+    expect(first.preview.problems).toEqual([]);
+    expect(first.preview.counts.statements).toBe(2);
+    const done = await run(first.id);
+    expect(done).toMatchObject({ status: 'done', summary: { statements: 2, statementsSkipped: 0 } });
+    expect(done.summary.bankLines).toBe(first.preview.counts.bankLinesNew);
+    expect(await stored()).toEqual({ statements: 2, lines: done.summary.bankLines });
+    const list = await call('GET', `/bank/statements?administrationId=${adminId}`);
+    expect(list.statusCode, list.body).toBe(200);
+    const statements = list.json().statements as { statementRef: string; balanced: boolean }[];
+    expect(statements.map((s) => [s.statementRef, s.balanced])).toEqual([
+      ['STMT-20261203', true],
+      ['STMT-20261202', true],
+    ]);
+    const lines = await call('GET', `/bank/lines?administrationId=${adminId}&limit=100`);
+    expect(lines.json().lines).toHaveLength(done.summary.bankLines);
+  });
+
+  it('stores nothing twice when the same statements come in again', async () => {
+    const before = await stored();
+    // The same bytes are the same document: the import made of it.
+    const same = await upload('afschrift (1).xml', camt);
+    const again = await preview({ administrationId: adminId, kind: 'camt053', documentId: same });
+    expect(again.status).toBe('done');
+    // A copy that differs only in its bytes is a new document with nothing new in it.
+    const copy = await upload('afschrift-kopie.xml', Buffer.concat([camt, Buffer.from('\n<!-- copy -->\n')]));
+    const second = await preview({ administrationId: adminId, kind: 'camt053', documentId: copy });
+    expect(second.id).not.toBe(again.id);
+    expect(second.preview.counts.bankLinesNew).toBe(0);
+    const done = await run(second.id);
+    expect(done).toMatchObject({
+      status: 'done',
+      summary: { statements: 0, statementsSkipped: 2, bankLines: 0 },
+    });
+    expect(await stored()).toEqual(before);
+  });
+
+  it('refuses statements of an account the administration doesn’t have', async () => {
+    const other = Buffer.from(
+      camt
+        .toString('utf8')
+        .replaceAll('NL20INGB0001234567', 'NL02RABO0123456789')
+        .replaceAll('NL20 INGB 0001 2345 67', 'NL02 RABO 0123 4567 89'),
+    );
+    const doc = await upload('onbekend.xml', other);
+    const unknown = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
+    expect(unknown.preview.problems).toContainEqual(
+      expect.objectContaining({ code: 'unknown_account', blocking: true }),
+    );
+    const refused = await call('POST', `/imports/${unknown.id}/run`);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details.code).toBe('import_problems');
+  });
+});
+
+describe('payroll runs', () => {
+  it('stores each run once, with one draft booking', async () => {
+    const adminId = await administration('Payroll', '2026-01-01');
+    const doc = await upload('loonjournaal.csv', fixture('payroll.csv'));
+    const first = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId: doc });
+    expect(first.preview.counts.payrollRuns).toBe(2);
+    expect(await run(first.id)).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 2, payrollRunsSkipped: 0, proposals: 2 },
+    });
+    const copy = await upload(
+      'loonjournaal-kopie.csv',
+      Buffer.concat([fixture('payroll.csv'), Buffer.from('\n')]),
+    );
+    const second = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId: copy });
+    expect(await run(second.id)).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 0, payrollRunsSkipped: 2, proposals: 0 },
+    });
+    const runs = await call('GET', `/payroll-runs?administrationId=${adminId}`);
+    expect(runs.statusCode, runs.body).toBe(200);
+    const list = runs.json().runs as { runRef: string; period: string; proposalId: string | null }[];
+    // Newest period first.
+    expect(list.map((r) => [r.runRef, r.period])).toEqual(
+      payrollRuns.map((r) => [r.runRef, r.period]).reverse(),
+    );
+    const drafts = await t.services.db
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.adminId, adminId), eq(financeProposals.kind, 'payroll')));
+    expect(drafts).toHaveLength(2);
+    expect(drafts.every((d) => d.status === 'draft' && d.madeBy === 'import')).toBe(true);
+    expect(list.map((r) => r.proposalId).sort()).toEqual(drafts.map((d) => d.id).sort());
+    const [stored] = await t.services.db
+      .select({ n: count() })
+      .from(financePayrollRuns)
+      .where(eq(financePayrollRuns.adminId, adminId));
+    expect(stored?.n).toBe(2);
+  });
+});
+
+describe('the accountant’s VAT return', () => {
+  it('needs its period, and replaces an earlier import of the same period', async () => {
+    const adminId = await administration('Return', '2026-01-01');
+    const doc = await upload('aangifte-q1.csv', fixture('reference-vat.csv'));
+    const books = await preview({ administrationId: adminId, kind: 'reference_vat_csv', documentId: doc });
+    expect(books.preview.problems).toContainEqual(expect.objectContaining({ code: 'wrong_format' }));
+    const without = await preview({
+      administrationId: adminId,
+      kind: 'reference_vat_csv',
+      documentId: doc,
+      target: 'reference',
+    });
+    expect(without.preview.problems).toContainEqual(
+      expect.objectContaining({ code: 'missing_field', at: 'period' }),
+    );
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'reference_vat_csv',
+      documentId: doc,
+      target: 'reference',
+      period: '2026-Q1',
+    });
+    expect(first.id).toBe(without.id);
+    expect(first.preview.problems).toEqual([]);
+    expect(await run(first.id)).toMatchObject({ status: 'done', summary: { referenceRows: 8 } });
+    const fewer = await upload(
+      'aangifte-q1-gecorrigeerd.csv',
+      Buffer.from('Rubriek;Omzet;Btw\n1a;10.000;2.100\n'),
+    );
+    const second = await preview({
+      administrationId: adminId,
+      kind: 'reference_vat_csv',
+      documentId: fewer,
+      target: 'reference',
+      period: '2026-Q1',
+    });
+    expect(await run(second.id)).toMatchObject({ status: 'done', summary: { referenceRows: 1 } });
+    const rows = await t.services.db
+      .select()
+      .from(financeReferenceVat)
+      .where(and(eq(financeReferenceVat.adminId, adminId), eq(financeReferenceVat.periodKey, '2026-Q1')));
+    expect(rows.map((r) => [r.rubric, r.base, r.vat, r.importId])).toEqual([
+      ['1a', 1000000, 210000, second.id],
+    ]);
+  });
+});
+
+describe('an import stopped mid-run', () => {
+  it('goes on where it stopped when the server starts again', async () => {
+    const adminId = await administration('Restart', '2027-01-01');
+    const doc = await upload('beginbalans.csv', fixture('opening-balance-nl.csv'));
+    const previewed = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
+    // One account per chunk, and the runner stops after the first, as a restart would stop it.
+    await t.services.pipeline.commit(
+      financeRunImport,
+      { importId: previewed.id, chunkRows: 1, start: false },
+      as,
+    );
+    expect(await runImport(t.services, TEST_BURROW_ID, previewed.id, { maxChunks: 1 })).toBe('stopped');
+    const [halfway] = await t.services.db
+      .select()
+      .from(financeImports)
+      .where(eq(financeImports.id, previewed.id));
+    expect(halfway?.status).toBe('running');
+    expect(halfway?.progress.next).toMatchObject({ chunk: 1 });
+    expect(await entriesOf(adminId)).toBe(1);
+    // A chunk that comes late (its runner was stopped) changes nothing.
+    const late = await t.services.pipeline.commit(
+      financeImportChunk,
+      { importId: previewed.id, chunk: 0, total: 4, rows: 1, work: { type: 'counterparties', facts: [] } },
+      as,
+    );
+    expect(late.status === 'ok' && late.result.skipped).toBe(true);
+
+    expect(await resumeFinanceImports(t.services)).toBe(1);
+    await t.services.background.settle();
+    const [done] = await t.services.db
+      .select()
+      .from(financeImports)
+      .where(eq(financeImports.id, previewed.id));
+    expect(done?.status).toBe('done');
+    expect(done?.summary).toMatchObject({ entries: 4 });
+    expect(await entriesOf(adminId)).toBe(4);
+    expect(await booksOn(adminId, '2027-01-01')).toEqual({
+      '0100': 500000,
+      '0500': -821000,
+      '1100': 200000,
+      '1300': 121000,
+    });
+  });
+});
+
+describe('who may import, and what imports sign', () => {
+  it('refuses a member and an admin', async () => {
+    const body = {
+      administrationId: newId('financeAdministration'),
+      kind: 'xaf',
+      documentId: newId('financeDocument'),
+    };
+    for (const who of [member, adminCookie])
+      for (const [method, path, payload] of [
+        ['GET', '/imports', undefined],
+        ['POST', '/imports', body],
+        ['POST', `/imports/${newId('financeImport')}/run`, undefined],
+        ['GET', '/bank/statements', undefined],
+        ['GET', '/bank/lines', undefined],
+        ['GET', '/payroll-runs', undefined],
+      ] as const) {
+        const res = await call(method, path, payload, who);
+        expect(res.statusCode, `${method} ${path}`).toBe(403);
+        expect(res.json().error.details.code).toBe('owner_only');
+      }
+  });
+
+  it('puts ids and counts in its events, never amounts, names, IBANs or invoice numbers', async () => {
+    const rows = await t.services.db
+      .select({ type: events.type, payload: events.payload })
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), like(events.type, 'finance.import%')));
+    expect(rows.filter((r) => r.type === 'finance.import_chunk').length).toBeGreaterThan(5);
+    const said = JSON.stringify(rows.map((r) => r.payload));
+    for (const secret of [
+      'Example Trading',
+      'Acme',
+      'Voorbeeld',
+      'NL20INGB0001234567',
+      'NL20 INGB',
+      ...openItems.map((r) => r.invoiceNumber),
+      ...payrollRuns.map((r) => r.runRef),
+      'Brutolonen',
+      '821000',
+      '121000',
+      '17350',
+    ])
+      expect(said).not.toContain(secret);
+  });
+});

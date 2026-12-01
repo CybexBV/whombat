@@ -1,0 +1,315 @@
+/**
+ * Bank statements from a CAMT.053 file (docs/architecture/finance.md, Imports): each statement belongs to the
+ * administration's bank account with its IBAN, and is stored once with its lines.
+ *
+ * - The preview checks every statement: its IBAN is one of the administration's bank accounts (another
+ *   administration's, or none, keeps the import from running), its currency is the account's, the opening balance plus
+ *   the lines gives the closing balance, and it follows on from the statement before it (a gap is only said).
+ * - A statement already there from another file (same account and reference) is skipped with its lines; a line
+ *   already there (same account and line hash, so the same line in an overlapping statement) is skipped too. Importing
+ *   the same statements again stores nothing.
+ * - After each chunk, the new lines go to booking (`bankLinesStored`), which matches them with open items.
+ */
+
+import type { ImportPreview, ImportProblem } from '@whombat/core';
+import { newId } from '@whombat/core';
+import { and, desc, eq, inArray, lte, ne } from 'drizzle-orm';
+import type { ApplyContext } from '../../commit/types';
+import type { Db, Tx } from '../../db/client';
+import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
+import { CamtError, type CamtFile, type CamtStatement, parseCamt053 } from '../formats/camt053';
+import { emitFinanceHook } from '../hooks';
+import type { ImportRow } from '../imports/views';
+import type { Chunk, ChunkWork, ImportCounts } from '../imports/work';
+import { previewOf } from '../imports/work';
+import { financeError } from '../module';
+
+/** A statement file, or the problem that keeps it from being read. */
+export function readCamt(bytes: Uint8Array): { file: CamtFile | null; problems: ImportProblem[] } {
+  try {
+    return { file: parseCamt053(bytes), problems: [] };
+  } catch (error) {
+    if (error instanceof CamtError)
+      return {
+        file: null,
+        problems: [
+          {
+            code:
+              error.code === 'not_camt053' || error.code === 'no_statements' ? 'wrong_format' : 'unreadable',
+            at: null,
+            blocking: true,
+          },
+        ],
+      };
+    throw error;
+  }
+}
+
+const where = (s: CamtStatement) => `statement ${s.statementRef}`.slice(0, 80);
+
+/** The statements in the order they are stored and checked: per account, by their days. */
+function ordered(file: CamtFile): CamtStatement[] {
+  return [...file.statements].sort(
+    (a, b) =>
+      (a.iban ?? '').localeCompare(b.iban ?? '') ||
+      (a.fromDate ?? '').localeCompare(b.fromDate ?? '') ||
+      (a.toDate ?? '').localeCompare(b.toDate ?? ''),
+  );
+}
+
+/** What a statement file would store for an administration, and what keeps it from running. */
+export async function previewCamt(
+  db: Db,
+  burrowId: string,
+  adminId: string,
+  bytes: Uint8Array,
+): Promise<ImportPreview> {
+  const read = readCamt(bytes);
+  if (!read.file) return previewOf({ problems: read.problems });
+  const problems: ImportProblem[] = [];
+  const statements = ordered(read.file);
+  const ibans = [...new Set(statements.flatMap((s) => (s.iban ? [s.iban] : [])))];
+  const accounts =
+    ibans.length === 0
+      ? []
+      : await db
+          .select()
+          .from(financeBankAccounts)
+          .where(and(eq(financeBankAccounts.burrowId, burrowId), inArray(financeBankAccounts.iban, ibans)));
+  const byIban = new Map(accounts.map((a) => [a.iban, a]));
+  let lines = 0;
+  let fresh = 0;
+  let moneyIn = 0;
+  let moneyOut = 0;
+  const closingBefore = new Map<string, number>();
+  for (const s of statements) {
+    lines += s.entries.length;
+    for (const e of s.entries)
+      if (e.amount >= 0) moneyIn += e.amount;
+      else moneyOut -= e.amount;
+    const at = where(s);
+    for (const [i, e] of s.entries.entries())
+      if (!e.bookingDate)
+        problems.push({ code: 'missing_field', at: `${at} line ${i + 1}`.slice(0, 80), blocking: true });
+    if (s.balanced === false) problems.push({ code: 'balance_mismatch', at, blocking: true });
+    if (s.openingBalance === null || s.closingBalance === null || !s.fromDate || !s.toDate || !s.currency)
+      problems.push({ code: 'missing_field', at, blocking: true });
+    const account = s.iban ? byIban.get(s.iban) : undefined;
+    if (!account) {
+      problems.push({ code: 'unknown_account', at, blocking: true });
+      fresh += s.entries.length;
+      continue;
+    }
+    if (account.adminId !== adminId) {
+      problems.push({ code: 'other_administration', at, blocking: true });
+      continue;
+    }
+    if (s.currency && s.currency !== account.currency)
+      problems.push({ code: 'other_currency', at, blocking: true });
+    const [known] = await db
+      .select({ id: financeBankStatements.id })
+      .from(financeBankStatements)
+      .where(
+        and(
+          eq(financeBankStatements.bankAccountId, account.id),
+          eq(financeBankStatements.statementRef, s.statementRef),
+        ),
+      );
+    if (known) continue;
+    const hashes = s.entries.map((e) => e.lineHash);
+    const there =
+      hashes.length === 0
+        ? []
+        : await db
+            .select({ hash: financeBankLines.lineHash })
+            .from(financeBankLines)
+            .where(
+              and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
+            );
+    fresh += hashes.length - there.length;
+    // The statement before it: earlier in this file, else the last one stored for the account up to its first day.
+    let before = closingBefore.get(account.id);
+    if (before === undefined && s.fromDate) {
+      const [last] = await db
+        .select({ closing: financeBankStatements.closingBalance })
+        .from(financeBankStatements)
+        .where(
+          and(
+            eq(financeBankStatements.bankAccountId, account.id),
+            lte(financeBankStatements.toDate, s.fromDate),
+            ne(financeBankStatements.statementRef, s.statementRef),
+          ),
+        )
+        .orderBy(desc(financeBankStatements.toDate), desc(financeBankStatements.createdAt))
+        .limit(1);
+      before = last?.closing;
+    }
+    if (before !== undefined && s.openingBalance !== null && before !== s.openingBalance)
+      problems.push({ code: 'balance_mismatch', at: `${at} opening`.slice(0, 80), blocking: false });
+    if (s.closingBalance !== null) closingBefore.set(account.id, s.closingBalance);
+  }
+  const days = statements
+    .flatMap((s) => [s.fromDate, s.toDate])
+    .filter((d): d is string => !!d)
+    .sort();
+  return previewOf({
+    from: days[0] ?? null,
+    to: days.at(-1) ?? null,
+    counts: { statements: statements.length, bankLines: lines, bankLinesNew: fresh },
+    totals: { debit: moneyIn, credit: moneyOut },
+    problems,
+  });
+}
+
+/** The file's statements and lines in chunks of at most `size` lines; a statement's head rides with its lines. */
+export function camtChunks(file: CamtFile, size: number): Chunk[] {
+  const chunks: Chunk[] = [];
+  let statements: Extract<ChunkWork, { type: 'bank' }>['statements'] = [];
+  let lines: Extract<ChunkWork, { type: 'bank' }>['lines'] = [];
+  const close = () => {
+    chunks.push({ work: { type: 'bank', statements, lines }, rows: lines.length });
+    statements = [];
+    lines = [];
+  };
+  for (const s of ordered(file)) {
+    const head = {
+      ref: s.statementRef,
+      iban: s.iban ?? '',
+      currency: s.currency ?? 'EUR',
+      fromDate: s.fromDate ?? '',
+      toDate: s.toDate ?? '',
+      openingBalance: s.openingBalance ?? 0,
+      closingBalance: s.closingBalance ?? 0,
+    };
+    statements.push({ ...head, first: true });
+    for (const e of s.entries) {
+      if (lines.length >= size) {
+        close();
+        statements.push({ ...head, first: false });
+      }
+      lines.push({
+        statement: statements.length - 1,
+        bookingDate: e.bookingDate ?? '',
+        valueDate: e.valueDate,
+        amount: e.amount,
+        currency: e.currency,
+        counterpartyName: e.counterpartyName,
+        counterpartyIban: e.counterpartyIban,
+        description: e.description,
+        endToEndId: e.endToEndId,
+        bankRef: e.bankReference,
+        lineHash: e.lineHash,
+      });
+    }
+  }
+  if (statements.length > 0 || lines.length > 0) close();
+  return chunks;
+}
+
+/** Stores a chunk of statements and lines (inside the chunk's command); new lines go to booking after the commit. */
+export async function applyBankChunk(
+  tx: Tx,
+  ctx: ApplyContext,
+  imp: ImportRow,
+  work: Extract<ChunkWork, { type: 'bank' }>,
+): Promise<Partial<ImportCounts>> {
+  const counts = { statements: 0, statementsSkipped: 0, bankLines: 0, bankLinesSkipped: 0 };
+  // Per statement head: where its lines go, or null when the statement came in with another file.
+  const targets: ({ statementId: string; bankAccountId: string } | null)[] = [];
+  for (const head of work.statements) {
+    const [account] = await tx
+      .select()
+      .from(financeBankAccounts)
+      .where(and(eq(financeBankAccounts.adminId, imp.adminId), eq(financeBankAccounts.iban, head.iban)));
+    if (!account)
+      throw financeError(
+        'import_problems',
+        'A statement belongs to a bank account this administration doesn’t have.',
+        {
+          problems: [{ code: 'unknown_account', at: `statement ${head.ref}`.slice(0, 80), blocking: true }],
+        },
+      );
+    const [known] = await tx
+      .select({ id: financeBankStatements.id, documentId: financeBankStatements.documentId })
+      .from(financeBankStatements)
+      .where(
+        and(
+          eq(financeBankStatements.bankAccountId, account.id),
+          eq(financeBankStatements.statementRef, head.ref),
+        ),
+      );
+    // A statement this import's file stored in an earlier chunk takes the rest of its lines; one from another file
+    // was imported before, and its lines with it.
+    if (known && known.documentId !== imp.documentId) {
+      if (head.first) counts.statementsSkipped++;
+      targets.push(null);
+      continue;
+    }
+    if (known) {
+      targets.push({ statementId: known.id, bankAccountId: account.id });
+      continue;
+    }
+    const id = newId('financeStatement');
+    await tx.insert(financeBankStatements).values({
+      id,
+      burrowId: ctx.burrow.id,
+      adminId: imp.adminId,
+      bankAccountId: account.id,
+      documentId: imp.documentId,
+      statementRef: head.ref,
+      fromDate: head.fromDate,
+      toDate: head.toDate,
+      openingBalance: head.openingBalance,
+      closingBalance: head.closingBalance,
+      currency: head.currency,
+      createdAt: ctx.now,
+    });
+    counts.statements++;
+    targets.push({ statementId: id, bankAccountId: account.id });
+  }
+  const rows = work.lines.flatMap((l) => {
+    const target = targets[l.statement] ?? null;
+    if (!target) {
+      counts.bankLinesSkipped++;
+      return [];
+    }
+    return [{ l, ...target }];
+  });
+  const inserted =
+    rows.length === 0
+      ? []
+      : await tx
+          .insert(financeBankLines)
+          .values(
+            rows.map(({ l, statementId, bankAccountId }) => ({
+              id: newId('financeBankLine'),
+              burrowId: ctx.burrow.id,
+              statementId,
+              bankAccountId,
+              adminId: imp.adminId,
+              bookingDate: l.bookingDate,
+              valueDate: l.valueDate,
+              amount: l.amount,
+              currency: l.currency,
+              counterpartyName: l.counterpartyName,
+              counterpartyIban: l.counterpartyIban,
+              description: l.description,
+              endToEndId: l.endToEndId,
+              bankRef: l.bankRef,
+              lineHash: l.lineHash,
+              status: 'new' as const,
+              createdAt: ctx.now,
+              updatedAt: ctx.now,
+            })),
+          )
+          .onConflictDoNothing({ target: [financeBankLines.bankAccountId, financeBankLines.lineHash] })
+          .returning({ id: financeBankLines.id });
+  counts.bankLines = inserted.length;
+  counts.bankLinesSkipped += rows.length - inserted.length;
+  if (inserted.length > 0)
+    emitFinanceHook(ctx, 'bankLinesStored', {
+      burrowId: ctx.burrow.id,
+      bankLineIds: inserted.map((r) => r.id),
+    });
+  return counts;
+}

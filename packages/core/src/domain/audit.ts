@@ -286,6 +286,7 @@ export const EVENT_TYPES = {
   'finance.proposal_rejected': 'System',
   'finance.entry_reversed': 'System',
   'finance.import_started': 'System',
+  'finance.import_chunk': 'System',
   'finance.import_finished': 'System',
   'finance.difference_explained': 'System',
   'finance.mail_source_saved': 'System',
