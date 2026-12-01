@@ -481,6 +481,19 @@ function readFileResult(output: string): Record<string, unknown> {
   return { content: output, text, total_lines: more ? Number(more[1]) : lastLine };
 }
 
+/** `Glob`'s output when nothing matched, and its note after a list cut at the limit. */
+const GLOB_NONE = '(no matching files)';
+const GLOB_CAPPED_NOTE = /\n\n\[Results capped at \d+ files\.\]$/;
+
+/** The file names `Glob` listed, one per line: none for its "nothing matched", and never its note about the limit. */
+function globFiles(output: string): string[] {
+  if (output.trim() === GLOB_NONE) return [];
+  return output
+    .replace(GLOB_CAPPED_NOTE, '')
+    .split('\n')
+    .filter((line) => line.trim());
+}
+
 async function dispatchSandboxToolViaRegistry(
   sandboxName: SandboxToolName,
   rawArgs: Record<string, unknown>,
@@ -553,13 +566,7 @@ async function dispatchSandboxToolViaRegistry(
     return { status: 'ok', output: res.output };
   }
   if (sandboxName === 'search_files') {
-    if (args.target === 'files') {
-      const files = res.output
-        .split('\n')
-        .map((l) => l.trim())
-        .filter((l) => l && !l.startsWith('['));
-      return { files, output: res.output };
-    }
+    if (args.target === 'files') return { files: globFiles(res.output), output: res.output };
     return { matches: res.output, output: res.output };
   }
 

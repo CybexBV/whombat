@@ -233,6 +233,31 @@ print(parsed["k"], retry(flaky, max_attempts=3, delay=0))
     expect(afters.length).toBe(befores.length);
   });
 
+  it('gives a script’s file search the real file names: none when nothing matches, and names starting with a bracket', async () => {
+    await writeFile(join(work, '[draft] plan.md'), 'x', 'utf8');
+    const ctx = makeCtx();
+    let registry: ToolRegistry | null = null;
+    const execTool = createExecuteCodeTool({ registry: () => registry });
+    registry = createTurnRegistry({
+      policy: ctx.policy,
+      sandbox: ctx.sandbox,
+      hermesHome,
+      extra: [execTool],
+    });
+
+    const script = `
+from hermes_tools import search_files
+import json
+print(json.dumps([search_files("*.none", target="files", path=".")["files"], search_files("*.md", target="files", path=".")["files"]]))
+`;
+    const res = await registry.execute({ name: EXECUTE_CODE_TOOL_NAME, input: { code: script } }, ctx);
+    const body = JSON.parse(res.output) as { status: string; output: string };
+    expect(body.status).toBe('success');
+    const [none, plans] = JSON.parse(body.output.trim()) as string[][];
+    expect(none).toEqual([]);
+    expect(plans).toEqual(['[draft] plan.md']);
+  });
+
   it('excludes web_extract, adapts description to enabled tools, and enforces read-only sandbox, keyed asks, path guards and policy', async () => {
     expect(SANDBOX_ALLOWED_TOOLS).not.toContain('web_extract');
 
