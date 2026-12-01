@@ -234,15 +234,22 @@ export async function mayCarryOn(
  */
 export async function leaveSession(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
-  d: Pick<DispatchRow, 'agentId' | 'onBehalfOfAccountId'>,
+  d: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId'>,
   session: string,
 ): Promise<void> {
   const key = sessionDropKey(session);
   if (key) return await dropSessions(ctx, [{ home: homeOf(d.onBehalfOfAccountId), session: key }]);
+  // The moving turn keeps its own record: what was hidden at its claim stays hidden from it.
   await ctx.tx
     .update(dispatches)
     .set({ hiddenChannels: null })
-    .where(and(eq(dispatches.agentId, d.agentId), eq(dispatches.providerSessionId, session)));
+    .where(
+      and(
+        eq(dispatches.agentId, d.agentId),
+        eq(dispatches.providerSessionId, session),
+        ne(dispatches.id, d.id),
+      ),
+    );
 }
 
 /**
