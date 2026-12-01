@@ -40,12 +40,18 @@ import {
   type CalendarEventsInput,
   type FilesCreateInput,
   type FilesQuota,
+  type FolderChanges,
+  type FolderFeedCursor,
+  type FolderMailReader,
+  type FolderPage,
   GoogleApiError,
   type GoogleWorkspace,
   type InboxUnread,
   type MailChangesOptions,
   type MailChangesResult,
   type MailDraftView,
+  type MailFolder,
+  MailFolderGoneError,
   type MailHeader,
   type MailOrganizeInput,
   type MailProviderCursor,
@@ -131,6 +137,10 @@ export interface FakeGoogleState {
   mailSeq: number;
   /** Tests only: when set, the next `mailChanges` call behaves as if the provider cursor expired and resyncs. */
   expireNextCursor?: boolean;
+  /** Every label put on a message, in order (`deliverMail` and `addLabel`): a label's change feed. */
+  labelLog: { seq: number; messageId: string; labelId: string }[];
+  /** Ids of the messages whose content or attachment metadata a call read (not inbox searches): what was opened. */
+  opened: string[];
   /** The names of calendars other than the main one, by id (“Family”). */
   calendarNames?: Record<string, string>;
   /** Calendars the person can only read (holidays, birthdays). */
@@ -385,6 +395,8 @@ export function seedFakeGoogle(now: Date): FakeGoogleState {
     calls: [],
     nextId: 1,
     mailSeq: 0,
+    labelLog: [],
+    opened: [],
   };
 }
 
@@ -394,11 +406,16 @@ function notFound(what: string): GoogleApiError {
   return new GoogleApiError(404, `${what} not found.`, 'not_found');
 }
 
-const SERVICE_OF: Partial<Record<keyof GoogleWorkspace, ConnectorService>> = {
+const SERVICE_OF: Partial<Record<keyof GoogleWorkspace | keyof FolderMailReader, ConnectorService>> = {
   mailSearch: 'mail',
   inboxUnread: 'mail',
   mailBaseline: 'mail',
   mailChanges: 'mail',
+  mailFolders: 'mail',
+  folderFeedStart: 'mail',
+  folderPage: 'mail',
+  folderChanges: 'mail',
+  folderMessage: 'mail',
   mailRead: 'mail',
   mailDraft: 'mail',
   mailGetDraft: 'mail',
@@ -522,7 +539,7 @@ function cellValue(v: string | undefined): SheetCell {
 
 /* The adapter ----------------------------------------------------------------------------------- */
 
-export class FakeGoogleWorkspace implements GoogleWorkspace {
+export class FakeGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
   private readonly states = new Map<string, FakeGoogleState>();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -571,7 +588,36 @@ export class FakeGoogleWorkspace implements GoogleWorkspace {
       mailSeq: ++state.mailSeq,
     };
     state.messages.push(created);
+    for (const labelId of created.labelIds)
+      state.labelLog.push({ seq: created.mailSeq ?? 0, messageId: id, labelId });
     return created;
+  }
+
+  /** Test helper: a label of the person's own (`Label_<n>`), made when it isn't there. Returns its id. */
+  addUserLabel(accessToken: string, name: string): string {
+    const state = this.stateFor(accessToken);
+    const found = state.labels.find((l) => l.name === name);
+    if (found) return found.id;
+    const label = { id: this.id(state, 'Label'), name };
+    state.labels.push(label);
+    return label.id;
+  }
+
+  /** Test helper: puts a label on a message after it arrived (a filter or the person did), as Gmail's history shows. */
+  addLabel(accessToken: string, messageId: string, labelId: string): void {
+    const state = this.stateFor(accessToken);
+    this.assignMailSeqs(state);
+    const m = state.messages.find((x) => x.id === messageId);
+    if (!m) throw notFound('Message');
+    if (m.labelIds.includes(labelId)) return;
+    m.labelIds.push(labelId);
+    state.labelLog.push({ seq: ++state.mailSeq, messageId, labelId });
+  }
+
+  /** Test helper: the message is deleted for good (it answers “not found” from now on). */
+  deleteMail(accessToken: string, messageId: string): void {
+    const state = this.stateFor(accessToken);
+    state.messages = state.messages.filter((m) => m.id !== messageId);
   }
 
   private assignMailSeqs(state: FakeGoogleState): void {
@@ -643,7 +689,89 @@ export class FakeGoogleWorkspace implements GoogleWorkspace {
     return { cursor: { kind: 'fake', seq: Math.max(maxSeq, state.mailSeq) }, headers };
   }
 
-  private use(accessToken: string, method: keyof GoogleWorkspace): FakeGoogleState {
+  /* One label, for Finance's own mail intake ------------------------------------------------- */
+
+  private inLabel(m: FakeMail, labelId: string): boolean {
+    return (
+      m.labelIds.includes(labelId) &&
+      !m.labelIds.includes('DRAFT') &&
+      !m.labelIds.includes('TRASH') &&
+      !m.labelIds.includes('SPAM')
+    );
+  }
+
+  private labelOf(state: FakeGoogleState, labelId: string): void {
+    if (!state.labels.some((l) => l.id === labelId)) throw new MailFolderGoneError(labelId);
+  }
+
+  private opened(state: FakeGoogleState, messages: readonly FakeMail[]): MailHeader[] {
+    state.opened.push(...messages.map((m) => m.id));
+    return this.fakeMailHeaders(messages);
+  }
+
+  async mailFolders(accessToken: string): Promise<MailFolder[]> {
+    const state = this.use(accessToken, 'mailFolders');
+    return state.labels
+      .filter((l) => l.id.startsWith('Label_'))
+      .map((l) => ({ id: l.id, name: l.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async folderFeedStart(accessToken: string, folderId: string): Promise<FolderFeedCursor> {
+    const state = this.use(accessToken, 'folderFeedStart');
+    this.labelOf(state, folderId);
+    this.assignMailSeqs(state);
+    return { kind: 'fake', seq: state.mailSeq };
+  }
+
+  async folderPage(
+    accessToken: string,
+    folderId: string,
+    input: { since: Date; pageToken: string | null; limit: number },
+  ): Promise<FolderPage> {
+    const state = this.use(accessToken, 'folderPage');
+    this.labelOf(state, folderId);
+    const all = state.messages
+      .filter((m) => this.inLabel(m, folderId) && receivedAtOrAfter(m.date, input.since))
+      .sort((a, b) => b.date.getTime() - a.date.getTime());
+    const offset = Number(input.pageToken ?? 0) || 0;
+    const end = offset + Math.max(1, input.limit);
+    return {
+      headers: this.opened(state, all.slice(offset, end)),
+      nextPageToken: end < all.length ? String(end) : null,
+    };
+  }
+
+  async folderChanges(
+    accessToken: string,
+    folderId: string,
+    cursor: FolderFeedCursor,
+    input: { since: Date },
+  ): Promise<FolderChanges> {
+    const state = this.use(accessToken, 'folderChanges');
+    this.labelOf(state, folderId);
+    this.assignMailSeqs(state);
+    if (cursor.kind !== 'fake' || state.expireNextCursor) {
+      state.expireNextCursor = false;
+      return { cursor: { kind: 'fake', seq: state.mailSeq }, headers: [], reset: true };
+    }
+    const ids = new Set(
+      state.labelLog.filter((e) => e.seq > cursor.seq && e.labelId === folderId).map((e) => e.messageId),
+    );
+    const found = state.messages
+      .filter((m) => ids.has(m.id) && this.inLabel(m, folderId) && receivedAtOrAfter(m.date, input.since))
+      .sort((a, b) => a.date.getTime() - b.date.getTime());
+    return { cursor: { kind: 'fake', seq: state.mailSeq }, headers: this.opened(state, found) };
+  }
+
+  async folderMessage(accessToken: string, folderId: string, messageId: string): Promise<MailHeader | null> {
+    const state = this.use(accessToken, 'folderMessage');
+    const m = state.messages.find((x) => x.id === messageId);
+    if (!m || !this.inLabel(m, folderId)) return null;
+    return this.opened(state, [m])[0] ?? null;
+  }
+
+  private use(accessToken: string, method: keyof GoogleWorkspace | keyof FolderMailReader): FakeGoogleState {
     const state = this.stateFor(accessToken);
     state.calls.push(method);
     const service = SERVICE_OF[method];
@@ -737,6 +865,7 @@ export class FakeGoogleWorkspace implements GoogleWorkspace {
       ? state.messages.filter((m) => m.threadId === input.threadId)
       : state.messages.filter((m) => m.id === input.messageId);
     if (found.length === 0) throw notFound(input.threadId ? 'Thread' : 'Message');
+    state.opened.push(...found.map((m) => m.id));
     return found.sort((a, b) => a.date.getTime() - b.date.getTime()).map((m) => this.message(state, m));
   }
 
@@ -982,6 +1111,7 @@ export class FakeGoogleWorkspace implements GoogleWorkspace {
     input: { messageId: string; attachmentId: string },
   ): Promise<ConnectorBinary> {
     const state = this.use(token, 'mailAttachment');
+    state.opened.push(input.messageId);
     const file = state.messages
       .find((m) => m.id === input.messageId)
       ?.attachments.find((a) => a.id === input.attachmentId);

@@ -314,6 +314,82 @@ export interface MailChangesResult {
   more?: boolean;
 }
 
+/* Reading one folder or label (Finance's own mail intake) -------------------------------------- */
+
+/** A folder (IMAP) or label (Gmail) a person can pick for Finance to read. */
+export interface MailFolder {
+  id: string;
+  name: string;
+}
+
+/** Where a folder's change feed stands: Gmail's history id (with a page to resume), IMAP's UIDs, the fake's count. */
+export type FolderFeedCursor =
+  | { kind: 'gmail'; historyId: string; pageToken?: string }
+  | { kind: 'imap'; mailbox: string; uidValidity: string; lastUid: number }
+  | { kind: 'fake'; seq: number };
+
+/** One page of a folder's mail since a day. */
+export interface FolderPage {
+  headers: MailHeader[];
+  /** Where the next page starts; null on the last page. */
+  nextPageToken: string | null;
+}
+
+/** What came into a folder since a feed cursor. */
+export interface FolderChanges {
+  cursor: FolderFeedCursor;
+  /** Messages that are in the folder now and came into it since the cursor: new mail and mail put in later. */
+  headers: MailHeader[];
+  /**
+   * The provider forgot the cursor (Gmail's history expired, IMAP renumbered the folder): `cursor` is a fresh start
+   * and `headers` is empty, so the reader looks through the folder again from its last good read.
+   */
+  reset?: boolean;
+  /** More changes wait behind this cursor. */
+  more?: boolean;
+}
+
+/** The folder or label is gone from the mailbox (deleted, renamed on IMAP). */
+export class MailFolderGoneError extends Error {
+  constructor(readonly folderId: string) {
+    super('That mail folder isn’t there any more.');
+    this.name = 'MailFolderGoneError';
+  }
+}
+
+/**
+ * Reading one folder or label, for Finance's own mail intake: only that folder's mail is listed, and nothing is sent,
+ * marked, moved or labelled. Headers carry attachment metadata whose ids `mailAttachment` takes (where a provider's
+ * listing can't promise that, `attachments` is null and the reader asks `folderMessage`).
+ */
+export interface FolderMailReader {
+  /** The folders or labels a person may pick: Gmail's own labels, IMAP's folders other than the inbox and Whombat's. */
+  mailFolders(accessToken: string): Promise<MailFolder[]>;
+  /** The folder's change feed as it stands now (reads no mail). Throws `MailFolderGoneError`. */
+  folderFeedStart(accessToken: string, folderId: string): Promise<FolderFeedCursor>;
+  /**
+   * One page of the folder's mail received at or after `since` (with the 5-second skew margin), newest first, at most
+   * `limit`. Throws `MailFolderGoneError`.
+   */
+  folderPage(
+    accessToken: string,
+    folderId: string,
+    input: { since: Date; pageToken: string | null; limit: number },
+  ): Promise<FolderPage>;
+  /**
+   * What came into the folder since `cursor` and was received at or after `since`: new mail, and mail put into the
+   * folder (given the label) after it arrived. Throws `MailFolderGoneError`.
+   */
+  folderChanges(
+    accessToken: string,
+    folderId: string,
+    cursor: FolderFeedCursor,
+    input: { since: Date },
+  ): Promise<FolderChanges>;
+  /** One message's header with attachment ids, or null when it is gone or no longer in the folder. */
+  folderMessage(accessToken: string, folderId: string, messageId: string): Promise<MailHeader | null>;
+}
+
 export interface MailOrganizeInput {
   messageIds: string[];
   addLabels: string[];

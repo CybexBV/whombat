@@ -37,6 +37,7 @@ import {
 import { badRequest } from '../lib/errors';
 import { attachmentDigest, boundedBytes, checkAttachmentTotal } from './binary';
 import { checkGoogleService } from './checks';
+import { GmailFolders } from './gmail-folders';
 import { googleApiError, googleFetch, readJson } from './google-http';
 import {
   base64UrlEncode,
@@ -55,6 +56,10 @@ import {
   type CalendarEventsInput,
   type FilesCreateInput,
   type FilesQuota,
+  type FolderChanges,
+  type FolderFeedCursor,
+  type FolderMailReader,
+  type FolderPage,
   GoogleApiError,
   type GoogleWorkspace,
   type InboxUnread,
@@ -63,6 +68,7 @@ import {
   type MailChangesOptions,
   type MailChangesResult,
   type MailDraftView,
+  type MailFolder,
   type MailHeader,
   type MailOrganizeInput,
   type MailProviderCursor,
@@ -412,7 +418,7 @@ interface RequestOptions {
   headers?: Record<string, string>;
 }
 
-export class RealGoogleWorkspace implements GoogleWorkspace {
+export class RealGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
 
@@ -470,6 +476,42 @@ export class RealGoogleWorkspace implements GoogleWorkspace {
     return new Map((await this.labels(token)).map((l) => [l.id, l.name]));
   }
 
+  /* One label, for Finance's own mail intake (`gmail-folders.ts`) ----------------------------- */
+
+  private readonly folders = new GmailFolders({
+    get: (token, path, query) => this.json(token, 'GET', `${GMAIL_API}${path}`, { query: query ?? {} }),
+    headers: (token, ids, since, label) => this.fetchGmailHeaders(token, ids, since, label),
+  });
+
+  mailFolders(token: string): Promise<MailFolder[]> {
+    return this.folders.mailFolders(token);
+  }
+
+  folderFeedStart(token: string, folderId: string): Promise<FolderFeedCursor> {
+    return this.folders.folderFeedStart(token, folderId);
+  }
+
+  folderPage(
+    token: string,
+    folderId: string,
+    input: { since: Date; pageToken: string | null; limit: number },
+  ): Promise<FolderPage> {
+    return this.folders.folderPage(token, folderId, input);
+  }
+
+  folderChanges(
+    token: string,
+    folderId: string,
+    cursor: FolderFeedCursor,
+    input: { since: Date },
+  ): Promise<FolderChanges> {
+    return this.folders.folderChanges(token, folderId, cursor, input);
+  }
+
+  folderMessage(token: string, folderId: string, messageId: string): Promise<MailHeader | null> {
+    return this.folders.folderMessage(token, folderId, messageId);
+  }
+
   async mailSearch(accessToken: string, input: MailSearchInput): Promise<MailSummary[]> {
     const list = await this.json<{ messages?: { id: string; threadId: string }[] }>(
       accessToken,
@@ -503,10 +545,12 @@ export class RealGoogleWorkspace implements GoogleWorkspace {
     return { count, newest };
   }
 
+  /** Headers of `ids` that carry `label` (the inbox for mail automations, a label for Finance's intake). */
   private async fetchGmailHeaders(
     accessToken: string,
     ids: readonly string[],
     since?: Date | null,
+    label = 'INBOX',
   ): Promise<MailHeader[]> {
     if (ids.length === 0) return [];
     // Partial response omits body.data so Gmail sends only headers, snippet and attachment metadata.
@@ -526,7 +570,7 @@ export class RealGoogleWorkspace implements GoogleWorkspace {
     for (const m of fetched) {
       if (!m) continue;
       const ids = m.labelIds ?? [];
-      if (!ids.includes('INBOX') || ids.includes('DRAFT') || ids.includes('TRASH') || ids.includes('SPAM'))
+      if (!ids.includes(label) || ids.includes('DRAFT') || ids.includes('TRASH') || ids.includes('SPAM'))
         continue;
       const dateIso = isoFromMs(m.internalDate);
       if (!receivedAtOrAfter(dateIso, since)) continue;
