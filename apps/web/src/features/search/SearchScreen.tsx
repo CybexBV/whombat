@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { BrandMark } from '@whombat/brand/react';
 import { appPath, hasLooksAhead } from '@whombat/client';
+import { useFinanceStatus } from '@whombat/client/finance/status';
 import { licenceRefusalText } from '@whombat/client/managed';
 import {
   placeNewsShown,
@@ -173,15 +174,17 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
   const protocol = useSessionProtocol();
   const looksAhead = hasLooksAhead(protocol);
   const news = placeNewsShown(protocol);
+  // Settings → Finance is found by its owner only, as the list shows it only to them.
+  const finance = useFinanceStatus(burrow).available;
   const catalog = useMemo(
     () =>
       searchCatalog({
         things: home?.things,
         agent: words.name,
-        here: { managed: managed !== null, looksAhead },
+        here: { managed: managed !== null, looksAhead, finance },
         news,
       }),
-    [home?.things, words.name, managed, looksAhead, news],
+    [home?.things, words.name, managed, looksAhead, news, finance],
   );
   const found = useMemo(() => matchCatalog(catalog, q), [catalog, q]);
 

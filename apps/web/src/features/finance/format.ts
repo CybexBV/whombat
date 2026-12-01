@@ -1,0 +1,131 @@
+/**
+ * How Finance writes its values (Whombat finance.md): amounts from integer cents in the page's language (€1,391.50 in
+ * English, €1.391,50 in Dutch, a minus as “−” before the sign), the VAT return's whole euros, calendar dates without a
+ * time zone (`9 Apr 2027`), months and VAT periods, an IBAN in groups of four and “10 min ago”. Pure, so it is tested
+ * on its own; `useFinanceFormat` binds it to the page's language.
+ */
+import { formatLocaleCurrency, formatLocaleNumber } from '@whombat/core/i18n';
+import { useMemo } from 'react';
+import { useWebI18n } from '../../i18n/provider';
+
+/** An amount in cents of `currency`, in the page's language. A currency other than EUR or USD carries its code. */
+export function money(cents: number, currency: string | null | undefined, locale: string): string {
+  const code = currency ?? 'EUR';
+  if (code === 'EUR' || code === 'USD') return formatLocaleCurrency(cents, code, locale);
+  const n = formatLocaleNumber(Math.abs(cents) / 100, locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${cents < 0 ? '−' : ''}${code} ${n}`;
+}
+
+/** Whole euros, as on the VAT return (`€12,600`). */
+export function wholeEuros(units: number, locale: string): string {
+  return formatLocaleCurrency(units * 100, 'EUR', locale, { trimWhole: true });
+}
+
+function utc(date: string): number | null {
+  const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(date);
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, m[3] ? Number(m[3]) : 1);
+}
+
+function dateParts(date: string, locale: string, options: Intl.DateTimeFormatOptions): string {
+  const t = utc(date);
+  if (t === null) return date;
+  try {
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(t);
+  } catch {
+    return date;
+  }
+}
+
+/** A calendar date with its year: `9 Apr 2027` (`9 apr 2027`). */
+export function day(date: string, locale: string): string {
+  return dateParts(date.slice(0, 10), locale, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** A calendar date without its year: `9 Apr`. */
+export function dayShort(date: string, locale: string): string {
+  return dateParts(date.slice(0, 10), locale, { day: 'numeric', month: 'short' });
+}
+
+/** A month in full: `April 2027` (`april 2027`). */
+export function monthName(month: string, locale: string): string {
+  return dateParts(month.slice(0, 7), locale, { month: 'long', year: 'numeric' });
+}
+
+/** A month's own name, without the year: `April`. */
+export function monthOnly(month: string, locale: string): string {
+  return dateParts(month.slice(0, 7), locale, { month: 'long' });
+}
+
+/** A month in short: `Jan`. */
+export function monthShort(month: string, locale: string): string {
+  return dateParts(month.slice(0, 7), locale, { month: 'short' });
+}
+
+/** A period key's words: a month (`April 2027`), a quarter (`Q1 2027`, its words from `quarter`) or a year. */
+export function periodName(
+  key: string,
+  locale: string,
+  quarter: (n: number, year: string) => string,
+): string {
+  const q = /^(\d{4})-Q([1-4])$/.exec(key);
+  if (q) return quarter(Number(q[2]), q[1] as string);
+  if (/^\d{4}-\d{2}$/.test(key)) return monthName(key, locale);
+  return key;
+}
+
+/** An IBAN in groups of four, as a bank prints it. */
+export function ibanGroups(iban: string): string {
+  return iban.replace(/\s+/g, '').replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+/** How long ago, in whole minutes or hours; null past a day (then the date is said). */
+export function agoParts(at: string, now: number): { unit: 'now' | 'min' | 'hour'; n: number } | null {
+  const t = Date.parse(at);
+  if (Number.isNaN(t)) return null;
+  const minutes = Math.max(0, Math.floor((now - t) / 60_000));
+  if (minutes < 1) return { unit: 'now', n: 0 };
+  if (minutes < 60) return { unit: 'min', n: minutes };
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? { unit: 'hour', n: hours } : null;
+}
+
+/** A file's size in the page's language (`14 KB`). */
+export function fileSize(bytes: number, locale: string): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${formatLocaleNumber(Math.round(kb), locale)} KB`;
+  return `${formatLocaleNumber(kb / 1024, locale, { maximumFractionDigits: 1 })} MB`;
+}
+
+/** Finance's formatters in the page's language, and its words. */
+export function useFinanceFormat() {
+  const i18n = useWebI18n();
+  const { locale, t } = i18n;
+  return useMemo(
+    () => ({
+      ...i18n,
+      money: (cents: number, currency?: string | null) => money(cents, currency, locale),
+      whole: (units: number) => wholeEuros(units, locale),
+      day: (date: string) => day(date, locale),
+      dayShort: (date: string) => dayShort(date, locale),
+      month: (key: string) => monthName(key, locale),
+      monthOnly: (key: string) => monthOnly(key, locale),
+      monthShort: (key: string) => monthShort(key, locale),
+      period: (key: string) => periodName(key, locale, (n, year) => t('fin.quarter', { n, year })),
+      ago: (at: string, now: number) => {
+        const parts = agoParts(at, now);
+        if (!parts) return day(at, locale);
+        if (parts.unit === 'now') return t('fin.ago.now');
+        return t(parts.unit === 'min' ? 'fin.ago.min' : 'fin.ago.hour', { n: parts.n });
+      },
+      size: (bytes: number) => fileSize(bytes, locale),
+    }),
+    [i18n, locale, t],
+  );
+}
+
+export type FinanceFormat = ReturnType<typeof useFinanceFormat>;

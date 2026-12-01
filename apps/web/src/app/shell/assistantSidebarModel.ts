@@ -3,7 +3,8 @@
  * are unit-tested.
  *
  * - The burrow's name (its switcher), then the places in one order: Chat, Inbox, Servers, Connections, Automations,
- *   Files, Vault (servers-connections-places.md). Settings is in the account menu (and ⌘, / Ctrl ,),
+ *   Finance, Files, Vault (servers-connections-places.md). Finance shows only to the box's owner, once it is on
+ *   (Whombat finance.md). Settings is in the account menu (and ⌘, / Ctrl ,),
  *   Search is ⌘K / Ctrl K, Usage opens only at its address: none is a row of its own. Chat's badge counts its unread
  *   replies and Feedback's (Feedback opens from Chat's head); the Inbox's is the one count of what needs the person
  *   (`summary.needsYou`) in the colour of the worst of them. A count shows once the Whombat has answered and never at
@@ -51,6 +52,7 @@ export type AssistantNavId =
   | 'servers'
   | 'connections'
   | 'automations'
+  | 'finance'
   | 'files'
   | 'vault';
 
@@ -127,6 +129,8 @@ export interface AssistantSidebarInput {
    * conversations list and the Ask button go. Absent: the task chats of before.
    */
   rooms?: ChatRooms | undefined;
+  /** Finance's place: for the box's owner on a box that speaks Finance, once it is on (`useFinanceStatus().shown`). */
+  finance?: boolean | undefined;
 }
 
 export function buildAssistantSidebarModel(
@@ -193,6 +197,16 @@ export function buildAssistantSidebarModel(
     placeRow('connections', connections),
     // Automations without a count: a total says nothing, a failed run is in the Inbox (SB-07, AP-2606).
     row('automations', words.automations.label, '/automations', location.kind === 'automations'),
+    ...(input.finance
+      ? [
+          row(
+            'finance',
+            webTranslator(currentLocale()).t('fin.place'),
+            '/finance',
+            location.kind === 'finance',
+          ),
+        ]
+      : []),
     row('files', words.files.label, '/files', location.kind === 'files'),
     row('vault', words.vault.label, '/vault', location.kind === 'vault'),
   ];

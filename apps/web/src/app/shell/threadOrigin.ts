@@ -31,6 +31,8 @@ export function originLabel(
       return placeWords(currentLocale())[location.place].title;
     case 'automations':
       return liveT('place.automations.label');
+    case 'finance':
+      return liveT('fin.place');
     case 'vault':
       return liveT('place.vault.label');
     case 'files':

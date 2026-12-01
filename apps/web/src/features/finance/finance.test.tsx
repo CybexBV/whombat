@@ -1,0 +1,46 @@
+/**
+ * Finance in the whole app, against the fixture world (Whombat finance.md): its place in the sidebar once it is on,
+ * Settings → Finance where it is turned on, and the Inbox's link to the documents that wait for a business.
+ */
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const navIds = () =>
+  [...document.querySelectorAll<HTMLElement>('nav [data-nav]')].map((el) => el.dataset.nav);
+
+describe('Finance in the app', () => {
+  it('shows both businesses, its place right after Automations', async () => {
+    renderApp('/finance', fixtureServices({ finance: 'seeded' }));
+    expect((await screen.findAllByText('Voorbeeld Holding B.V.')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Example Trading B.V.').length).toBeGreaterThan(0);
+    await waitFor(() => expect(navIds()).toContain('finance'));
+    expect(navIds().indexOf('finance')).toBe(navIds().indexOf('automations') + 1);
+  });
+
+  it('is turned on in Settings → Finance, which the sidebar then shows', async () => {
+    const user = userEvent.setup();
+    renderApp('/settings?tab=finance', fixtureServices({ finance: 'new' }));
+    const toggle = await screen.findByRole('switch', { name: 'Keep books in Whombat' });
+    expect(document.querySelector('[data-settings-row="finance"]')).toBeTruthy();
+    expect(navIds()).not.toContain('finance');
+    await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+    await user.click(toggle);
+    await waitFor(() => expect(navIds()).toContain('finance'));
+    expect(await screen.findByRole('link', { name: 'Add a business' })).toBeTruthy();
+  });
+
+  it('opens the Inbox’s questions on the documents that wait for a business, and only those', async () => {
+    renderApp(
+      '/finance/questions?admin=staging&reason=choose_administration',
+      fixtureServices({ finance: 'seeded' }),
+    );
+    const reason = await screen.findByRole('heading', { name: 'Which business is this for?' });
+    const card = reason.closest('[data-finance-reason]') as HTMLElement;
+    for (const supplier of ['Acme Cloud B.V.', 'Voorbeeld Telecom B.V.', 'Example Print B.V.'])
+      expect(await within(card).findByText(supplier)).toBeTruthy();
+    expect(document.querySelectorAll('[data-finance-reason]').length).toBe(1);
+    expect(screen.queryByRole('heading', { name: 'Check these fields' })).toBeNull();
+  });
+});
