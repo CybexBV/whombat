@@ -651,7 +651,7 @@ export const NL = {
     'De link opent deze app. Opent hij je browser, log daar dan in of open de link opnieuw in deze app.',
   'copy.copy.signIn.scanTitle': 'Inloggen met je computer',
   'copy.copy.signIn.scanSub':
-    'Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp. Scan dan de code.',
+    'Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging. Scan de code op de pagina Telefoonapp op app.whombat.com, of de code die “QR-code tonen” laat zien op het eigen adres van je Whombat.',
   'copy.copy.signIn.scan': 'Scan de QR-code',
   'copy.copy.signIn.scanTip':
     'Met één scan log je in en vraag je toegang voor deze telefoon. Bevestig op je computer.',
@@ -660,7 +660,7 @@ export const NL = {
   'copy.copy.signIn.emailTitle': 'Inloggen via e-mail',
   'copy.copy.phone.scanTitle': 'Richt de camera op de code op je computer',
   'copy.copy.phone.scanWrong':
-    'Dit is geen inlogcode van Whombat. Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp.',
+    'Dit is geen inlogcode van Whombat. Open app.whombat.com op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp.',
   'copy.copy.phone.scanDenied':
     'Whombat heeft geen toegang tot je camera. Geef toegang in Instellingen of log in via e-mail.',
   'copy.copy.phone.scanDeniedSignedIn':
@@ -691,7 +691,7 @@ export const NL = {
   'copy.copy.phone.withEmail': 'Inloggen via e-mail',
   'copy.copy.phone.pairScan': 'Scan de QR-code op je computer',
   'copy.copy.phone.pairScanHint':
-    'Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp. Scan de code om deze telefoon toegang te geven.',
+    'Open app.whombat.com op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp. Scan de code om deze telefoon toegang te geven.',
   'copy.copy.phone.pairOr': 'OF TOON EEN CODE',
   'copy.copy.phone.codeMismatchTitle': 'Deze code hoort niet bij je Whombat',
   'copy.copy.phone.codeMismatch':
