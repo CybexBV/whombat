@@ -556,7 +556,7 @@ function makeModelCacheControl(ttl?: CacheTtl): CacheControl {
  *
  * Layout (max 4 breakpoints):
  * 1. Static system prefix (`system` index 0, or single string; honours up to 2 explicit caller marks).
- * 2. Tool definitions (`tools`) when present, else the session-stable end of a multi-block system prompt.
+ * 2. The session-stable end of a multi-block system prompt, else the tool definitions (`tools`) when present.
  * 3. Remaining budget (up to 2) on the trailing messages in history, skipped when `oneShot` is true.
  */
 export function planModelRequestCache(input: ModelRequestCacheInput): PlannedModelRequestCache {
@@ -591,18 +591,22 @@ export function planModelRequestCache(input: ModelRequestCacheInput): PlannedMod
     }
   }
 
-  if (hasTools && positions.length < MAX_CACHE_BREAKPOINTS) {
-    positions.push({ target: 'tools', cacheControl });
-  } else if (
+  // The model server caches tools, then system, then messages, so the mark on the system's first part already keeps
+  // the tools. A split system prompt's session part (skills, memory, persona) gets the second mark: it stays cached
+  // when the history under it changes, as after a compaction. The tools get one only when the prompt isn't split.
+  const sessionIndex =
     Array.isArray(input.system) &&
     input.system.length > 1 &&
     positions.length < 2 &&
     !input.system[input.system.length - 1]?.cacheControl
-  ) {
-    const idx = input.system.length > 2 ? input.system.length - 2 : input.system.length - 1;
-    if (idx > 0) {
-      positions.push({ target: 'system', index: idx, cacheControl });
-    }
+      ? input.system.length > 2
+        ? input.system.length - 2
+        : input.system.length - 1
+      : 0;
+  if (sessionIndex > 0 && !positions.some((p) => p.target === 'system' && p.index === sessionIndex)) {
+    positions.push({ target: 'system', index: sessionIndex, cacheControl });
+  } else if (hasTools && positions.length < MAX_CACHE_BREAKPOINTS) {
+    positions.push({ target: 'tools', cacheControl });
   }
 
   if (!input.oneShot && messages.length > 0) {

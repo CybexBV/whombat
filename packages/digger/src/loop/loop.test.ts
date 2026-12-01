@@ -247,8 +247,8 @@ describe('Digger agent loop', () => {
   it('places at most four prompt-cache breakpoints and omits message marks for one-shot requests', () => {
     const bp = buildCacheBreakpoints({
       system: [
-        { type: 'text', text: 'Static persona' },
-        { type: 'text', text: 'Volatile timestamp' },
+        { type: 'text', text: 'Shared guidance' },
+        { type: 'text', text: 'Session persona' },
       ],
       tools: [{ name: 'read_file', description: 'Read', inputSchema: { type: 'object' } }],
       messages: [
@@ -260,8 +260,9 @@ describe('Digger agent loop', () => {
     });
     expect(bp.ttl).toBe('5m');
     expect(bp.positions).toHaveLength(4);
-    expect(bp.positions?.map((p) => p.target)).toEqual(['system', 'tools', 'message', 'message']);
+    expect(bp.positions?.map((p) => p.target)).toEqual(['system', 'system', 'message', 'message']);
     expect(bp.positions?.[0]).toMatchObject({ target: 'system', index: 0 });
+    expect(bp.positions?.[1]).toMatchObject({ target: 'system', index: 1 });
     expect(bp.positions?.[2]).toMatchObject({ target: 'message', messageIndex: 1 });
     expect(bp.positions?.[3]).toMatchObject({ target: 'message', messageIndex: 2 });
 
