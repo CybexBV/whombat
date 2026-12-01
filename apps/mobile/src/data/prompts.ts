@@ -13,6 +13,8 @@ import {
   promptRanWord,
   promptsFor,
   promptWords,
+  type SlashCommand,
+  slashCommandsFor,
 } from '@whombat/client';
 import {
   type CouncilProviderOption,
@@ -57,6 +59,14 @@ export function slashRows(prompts: readonly Prompt[] | null | undefined, draft: 
   const q = slashQuery(draft);
   if (q === null || !prompts?.length) return null;
   const rows = promptsFor(prompts, q).map(promptRow);
+  return rows.length ? rows : null;
+}
+
+/** The default slash commands matching a `/` draft; null when the draft isn't a `/` word or nothing matches. */
+export function slashCommandRows(commands: readonly SlashCommand[], draft: string): SlashCommand[] | null {
+  const q = slashQuery(draft);
+  if (q === null || !commands.length) return null;
+  const rows = slashCommandsFor(commands, q);
   return rows.length ? rows : null;
 }
 
@@ -146,8 +156,12 @@ export function promptListLine(p: Prompt, now: Date, locale?: string): PromptLis
   };
 }
 
-/** “Bring back Whombat’s prompts” shows while one Whombat shipped is gone or has other words. */
-export function canRestorePrompts(prompts: readonly Pick<Prompt, 'id' | 'starter' | 'edited'>[]): boolean {
+/** “Bring back Whombat’s prompts” shows while T3 Code is connected and one Whombat shipped is gone or changed. */
+export function canRestorePrompts(
+  prompts: readonly Pick<Prompt, 'id' | 'starter' | 'edited'>[],
+  t3Connected: boolean | null | undefined = true,
+): boolean {
+  if (t3Connected === false) return false;
   const ids = new Set(prompts.map((p) => p.id));
   return (
     STARTER_PROMPTS.some((s) => !ids.has(starterPromptId(s.key))) ||
@@ -167,7 +181,11 @@ export interface PromptDraft {
 }
 
 /** The draft the editor opens on: the prompt, words from a message (titled by their first line), or nothing yet. */
-export function promptDraftFor(prompt: Prompt | null, fromText?: string | null): PromptDraft {
+export function promptDraftFor(
+  prompt: Prompt | null,
+  fromText?: string | null,
+  defaultOnRepository = true,
+): PromptDraft {
   if (prompt)
     return {
       title: prompt.title,
@@ -178,11 +196,11 @@ export function promptDraftFor(prompt: Prompt | null, fromText?: string | null):
       ai: prompt.ai,
     };
   const text = (fromText ?? '').trim().slice(0, PROMPT_TEXT_MAX);
-  // A new prompt is for a repository unless it holds words from a message, which are most often a reply to send again.
+  // Without T3 Code or when saving from a message, a new prompt starts as an everyday prompt.
   return {
     title: text ? promptTitleFrom(text) : '',
     text,
-    onRepository: !text,
+    onRepository: !text && defaultOnRepository,
     ownIt: false,
     merge: false,
     ai: null,

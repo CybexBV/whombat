@@ -550,6 +550,7 @@ const TABLE = {
   'prompts.restore': DESTRUCTIVE,
   'prompts.projects': READ,
   'prompts.use': NEVER,
+  'prompts.run': NEVER,
   'councils.goAhead': RECEIPT,
   'councils.stop': DESTRUCTIVE,
   // The person's council (council.md CNL-50): a read, the one row kept; forgetting it is the person's to resend.

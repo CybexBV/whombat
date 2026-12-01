@@ -1,47 +1,48 @@
 /**
- * The person's prompts in their Chat on the phone (Whombat docs/decisions/prompts.md; app prompts-phone.md). Two ways
- * in: a `/` and one word typed as the whole draft lists the prompts that match over the reply box, and Prompts in the
- * box's “+” opens them all in a sheet. Each row is a prompt's title and its first line.
- * A prompt that isn't for a repository puts its words in the draft, nothing sent. One for a repository asks “Which
- * repository?”: T3 Code's projects with a search, the ones it ran on first with when; choosing one has Whombat post the
- * person's message (“Find what’s broken · Fusebox”) and hand the prompt to a new T3 Code thread there
- * (`prompts.use`), and the draft empties. While T3 Code isn't connected or can't be reached the sheet says so, with
- * “Put its words in the message”. A failure shows as a failed send does. Only in the person's own Chat, and only where
- * the Whombat keeps prompts.
+ * Default `/` commands, `/prompt` (saved everyday prompts) and `/code` (T3 Code launcher) in the person's Chat on the
+ * phone. Typing `/` lists matching commands over the composer pill; `+` also opens Prompts and (when T3 Code is
+ * connected at Manage) Run in T3 Code.
  */
 
-import { problemText, promptWords } from '@whombat/client';
-import type { ChatRoom, Prompt, UsePromptResponse } from '@whombat/core';
+import { chatPrompts, defaultSlashCommands, promptWords, type SlashCommand } from '@whombat/client';
+import type { ChatRoom, UsePromptResponse } from '@whombat/core';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, TextInput, View } from 'react-native';
-import { useBurrowBase } from '../data/BurrowProvider';
-import { type PromptRow, promptChoice, promptPickerView, promptRow, slashRows } from '../data/prompts';
-import { usePromptProjects, usePrompts, useUsePrompt } from '../data/usePrompts';
+import { ScrollView, View } from 'react-native';
+import { CODE_ADD, PROMPTS_ADD, promptsHint } from '../data/chatInbox';
+import { type PromptRow, promptRow, slashCommandRows } from '../data/prompts';
+import { usePrompts } from '../data/usePrompts';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { textMetrics } from '../theme/type';
-import { haptic } from '../ui/haptics';
-import { Button } from '../ui/primitives';
+import type { AddChoice } from '../ui/attachments';
+import { Code2, SquareSlash } from '../ui/icons';
 import { Sheet, useAfterSheet } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
-import { showFailure } from './feedback';
+import { CodeJobSheet } from './CodeJobSheet';
 
 export interface PromptsInChat {
-  /** Opens them all in a sheet: Prompts in the box's “+”. */
+  /** Opens your saved everyday prompts in a sheet (`+` → Prompts). */
   open: () => void;
-  /** Over the pill: the prompts the draft's `/` word matches. */
-  above: (text: string) => ReactNode;
-  /** The sheets: all prompts, and which repository. */
-  sheets: ReactNode;
-  /** The person's own messages here offer Save as prompt. */
+  /** Opens the `/code` launcher sheet (`+` → Run in T3 Code). */
+  openCode: () => void;
+  /** Whether `/code` is offered here (prompts supported and T3 Code connected at Manage). */
+  canCode: boolean;
+  /** The person's own messages here offer Save as prompt (the Whombat supports prompts). */
   canSave: boolean;
+  /** The `+` menu choices contributed by prompts and `/code`. */
+  adds: AddChoice[];
+  /** Handles a `+` menu choice if it belongs to prompts or `/code`. */
+  onAdd: (id: string) => boolean;
+  /** Over the pill: the default `/` commands matching the draft. */
+  above: (text: string) => ReactNode;
+  /** The sheets: saved everyday prompts, and the `/code` T3 Code launcher. */
+  sheets: ReactNode;
 }
 
 /**
- * Prompts in a composer of the person's Chat (`room` 'chat'), its top level or a thread (`threadRootId`); null
- * elsewhere, or where the Whombat doesn't keep them. `fill` puts text in the draft ('' empties it), `onUsed` gets the
- * message Whombat posted.
+ * Slash commands and prompts in a composer of the person's Chat (`room` 'chat'), its top level or a thread
+ * (`threadRootId`); null elsewhere. `fill` puts text in the draft ('' empties it), `onUsed` gets the message posted
+ * by `/code`.
  */
 export function usePromptsInChat({
   room,
@@ -60,31 +61,117 @@ export function usePromptsInChat({
   const promptWordsHere = promptWords(rawLocale);
   const here = usePrompts(room === 'chat');
   const prompts = here.prompts;
+  const promptsAvailable = prompts !== null;
+  const canCode = promptsAvailable && here.t3Connected !== false;
   const [listOpen, setListOpen] = useState(false);
-  const [picking, setPicking] = useState<Prompt | null>(null);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [codeOpening, setCodeOpening] = useState(0);
   const after = useAfterSheet();
-  const byId = useMemo(() => new Map((prompts ?? []).map((p) => [p.id, p])), [prompts]);
 
-  const choose = useCallback(
-    (id: string) => {
-      const prompt = byId.get(id);
-      if (!prompt) return;
-      if (promptChoice(prompt) === 'draft') fill(prompt.text);
-      else setPicking(prompt);
-    },
-    [byId, fill],
+  const commands = useMemo(
+    () =>
+      room === 'chat'
+        ? defaultSlashCommands({
+            promptsAvailable,
+            t3Connected: here.t3Connected !== false,
+            locale: rawLocale,
+          })
+        : [],
+    [room, promptsAvailable, here.t3Connected, rawLocale],
   );
+  const everyday = useMemo(() => chatPrompts(prompts ?? []), [prompts]);
+  const everydayById = useMemo(() => new Map(everyday.map((p) => [p.id, p])), [everyday]);
+
+  const openCode = useCallback(() => {
+    setCodeOpening((n) => n + 1);
+    setCodeOpen(true);
+  }, []);
+
+  const chooseCommand = useCallback(
+    (cmd: SlashCommand) => {
+      if (cmd.kind === 'insert') {
+        fill(cmd.insert ?? '');
+        return;
+      }
+      if (cmd.kind === 'prompt') {
+        fill('');
+        setListOpen(true);
+        return;
+      }
+      if (cmd.kind === 'code') {
+        fill('');
+        openCode();
+      }
+    },
+    [fill, openCode],
+  );
+
   const above = useCallback(
     (text: string) => {
-      const rows = slashRows(prompts, text);
-      return rows ? <SlashList rows={rows} onPick={choose} /> : null;
+      const rows = slashCommandRows(commands, text);
+      return rows ? <SlashList rows={rows} onPick={chooseCommand} /> : null;
     },
-    [prompts, choose],
+    [commands, chooseCommand],
   );
-  if (room !== 'chat' || !prompts || !conversationId) return null;
+
+  const open = useCallback(() => setListOpen(true), []);
+  const adds = useMemo<AddChoice[]>(
+    () => [
+      ...(canCode
+        ? [
+            {
+              id: CODE_ADD,
+              label: promptWordsHere.code.title,
+              hint: promptWordsHere.code.hint,
+              Icon: Code2,
+              symbol: 'chevron.left.forwardslash.chevron.right',
+            },
+          ]
+        : []),
+      ...(promptsAvailable
+        ? [
+            {
+              id: PROMPTS_ADD,
+              label: promptWordsHere.title,
+              hint: promptsHint(rawLocale),
+              Icon: SquareSlash,
+              symbol: 'slash.circle',
+            },
+          ]
+        : []),
+    ],
+    [
+      canCode,
+      promptsAvailable,
+      promptWordsHere.code.hint,
+      promptWordsHere.code.title,
+      promptWordsHere.title,
+      rawLocale,
+    ],
+  );
+  const onAdd = useCallback(
+    (id: string) => {
+      if (id === CODE_ADD) {
+        openCode();
+        return true;
+      }
+      if (id === PROMPTS_ADD) {
+        open();
+        return true;
+      }
+      return false;
+    },
+    [open, openCode],
+  );
+
+  if (room !== 'chat' || !conversationId) return null;
   return {
-    canSave: true,
-    open: () => setListOpen(true),
+    canSave: promptsAvailable,
+    canCode,
+    open,
+    openCode,
+    adds,
+    onAdd,
     above,
     sheets: (
       <>
@@ -92,35 +179,33 @@ export function usePromptsInChat({
           visible={listOpen}
           onClose={() => setListOpen(false)}
           onDismissed={after.onDismissed}
-          label={promptWordsHere.title}
+          label={promptWordsHere.savedPicker.title}
           closeLabel={promptWordsHere.cancel}
           surface="sf"
           maxHeight="80%"
         >
-          <SheetHead title={promptWordsHere.title} subtitle={null} />
-          {prompts.length ? null : <QuietLine text={promptWordsHere.empty} />}
+          <SheetHead title={promptWordsHere.savedPicker.title} subtitle={null} />
+          {everyday.length ? null : <QuietLine text={promptWordsHere.savedPicker.empty} />}
           <ScrollView keyboardShouldPersistTaps="handled">
             <PromptRows
-              rows={prompts.map(promptRow)}
+              rows={everyday.map(promptRow)}
               onPick={(id) => {
+                const chosen = everydayById.get(id);
                 setListOpen(false);
-                // The next sheet waits for this one to go down (iOS shows no sheet under one it still shows).
-                after.later(() => choose(id));
+                if (chosen) fill(chosen.text);
               }}
             />
           </ScrollView>
         </Sheet>
-        <RepositorySheet
-          prompt={picking}
+        <CodeJobSheet
+          visible={codeOpen}
+          opening={codeOpening}
+          prompts={prompts ?? []}
           conversationId={conversationId}
           threadRootId={threadRootId}
-          onClose={() => setPicking(null)}
-          onInstead={(p) => {
-            setPicking(null);
-            fill(p.text);
-          }}
+          onClose={() => setCodeOpen(false)}
           onUsed={(used) => {
-            setPicking(null);
+            setCodeOpen(false);
             fill('');
             onUsed(used);
           }}
@@ -130,14 +215,14 @@ export function usePromptsInChat({
   };
 }
 
-/** Over the pill while the draft is a `/` word: the prompts that match, the first few in sight. */
-function SlashList({ rows, onPick }: { rows: PromptRow[]; onPick: (id: string) => void }) {
+/** Over the pill while the draft is a `/` word: the default commands that match. */
+function SlashList({ rows, onPick }: { rows: readonly SlashCommand[]; onPick: (cmd: SlashCommand) => void }) {
   const { rawLocale } = useI18n();
   const promptWordsHere = promptWords(rawLocale);
   const theme = useTheme();
   return (
     <View
-      accessibilityLabel={promptWordsHere.title}
+      accessibilityLabel={promptWordsHere.commandsGroup}
       style={{
         maxHeight: 232,
         marginBottom: 8,
@@ -158,25 +243,41 @@ function SlashList({ rows, onPick }: { rows: PromptRow[]; onPick: (id: string) =
         accessibilityRole="header"
         style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 }}
       >
-        {promptWordsHere.group}
+        {promptWordsHere.commandsGroup}
       </Text>
       <ScrollView keyboardShouldPersistTaps="always">
-        <PromptRows rows={rows} onPick={onPick} compact />
+        {rows.map((cmd, i) => (
+          <Touchable
+            key={cmd.id}
+            onPress={() => onPick(cmd)}
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityLabel={`/${cmd.name}. ${cmd.description}`}
+            style={{
+              minHeight: 48,
+              justifyContent: 'center',
+              gap: 2,
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderTopWidth: i === 0 ? 0 : 1,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            <Text size={14} weight={600} mono numberOfLines={1}>
+              /{cmd.name}
+            </Text>
+            <Text size={12.5} lh={1.4} color={theme.colors.mut} numberOfLines={1}>
+              {cmd.description}
+            </Text>
+          </Touchable>
+        ))}
       </ScrollView>
     </View>
   );
 }
 
-/** Prompts as rows: the title over its first line, each one button. */
-function PromptRows({
-  rows,
-  onPick,
-  compact = false,
-}: {
-  rows: readonly PromptRow[];
-  onPick: (id: string) => void;
-  compact?: boolean;
-}) {
+/** Saved prompts as rows: the title over its first line, each one button. */
+function PromptRows({ rows, onPick }: { rows: readonly PromptRow[]; onPick: (id: string) => void }) {
   const theme = useTheme();
   return (
     <View>
@@ -188,19 +289,19 @@ function PromptRows({
           accessibilityRole="button"
           accessibilityLabel={r.label}
           style={{
-            minHeight: compact ? 48 : 56,
+            minHeight: 56,
             justifyContent: 'center',
             gap: 2,
-            paddingVertical: compact ? 8 : 11,
-            paddingHorizontal: compact ? 14 : 18,
+            paddingVertical: 11,
+            paddingHorizontal: 18,
             borderTopWidth: i === 0 ? 0 : 1,
             borderTopColor: theme.colors.line,
           }}
         >
-          <Text size={compact ? 14.5 : 15.5} weight={600} numberOfLines={1}>
+          <Text size={15.5} weight={600} numberOfLines={1}>
             {r.title}
           </Text>
-          <Text size={compact ? 12.5 : 13.5} lh={1.4} color={theme.colors.mut} numberOfLines={1}>
+          <Text size={13.5} lh={1.4} color={theme.colors.mut} numberOfLines={1}>
             {r.preview}
           </Text>
         </Touchable>
@@ -233,160 +334,5 @@ function SheetHead({ title, subtitle }: { title: string; subtitle: string | null
         </Text>
       ) : null}
     </View>
-  );
-}
-
-/** “Which repository?”: T3 Code's projects for a prompt, asked as it opens. */
-function RepositorySheet({
-  prompt,
-  conversationId,
-  threadRootId,
-  onClose,
-  onInstead,
-  onUsed,
-}: {
-  prompt: Prompt | null;
-  conversationId: string;
-  threadRootId: string | null;
-  onClose: () => void;
-  onInstead: (prompt: Prompt) => void;
-  onUsed: (used: UsePromptResponse) => void;
-}) {
-  const { rawLocale } = useI18n();
-  const promptWordsHere = promptWords(rawLocale);
-
-  const theme = useTheme();
-  const { slug, clock } = useBurrowBase();
-  const open = prompt !== null;
-  const projects = usePromptProjects(open);
-  const use = useUsePrompt();
-  const [search, setSearch] = useState('');
-  const [shown, setShown] = useState<Prompt | null>(prompt);
-  // The sheet keeps its prompt while it goes down.
-  if (prompt && prompt !== shown) {
-    setShown(prompt);
-    setSearch('');
-  }
-  const view = promptPickerView(shown, projects.data, !!projects.error, search, clock(), rawLocale);
-  const field = textMetrics({ size: 15.5 });
-  const pick = (project: { id: string; title: string }) => {
-    if (!shown || use.isPending) return;
-    use.mutate(
-      {
-        params: { burrow: slug, promptId: shown.id },
-        body: {
-          conversationId,
-          ...(threadRootId ? { rootId: threadRootId } : {}),
-          project,
-        },
-      },
-      {
-        onSuccess: (r) => {
-          if (r.status !== 'ok') return showFailure(promptWordsHere.useFailed, rawLocale);
-          haptic('send');
-          onUsed(r.data);
-        },
-        onError: (error) => showFailure(problemText(error, promptWordsHere.useFailed, rawLocale), rawLocale),
-      },
-    );
-  };
-  return (
-    <Sheet
-      visible={open}
-      onClose={use.isPending ? () => {} : onClose}
-      label={promptWordsHere.pickTitle}
-      closeLabel={promptWordsHere.cancel}
-      surface="sf"
-      maxHeight="85%"
-    >
-      <SheetHead title={promptWordsHere.pickTitle} subtitle={shown?.title ?? null} />
-      {view.kind === 'rows' || (view.kind === 'empty' && search) ? (
-        <View style={{ paddingHorizontal: 18, paddingBottom: 10 }}>
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder={promptWordsHere.pickSearch}
-            accessibilityLabel={promptWordsHere.pickSearch}
-            placeholderTextColor={theme.colors.placeholder}
-            selectionColor={theme.colors.brand}
-            cursorColor={theme.colors.ink}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            style={{
-              minHeight: 44,
-              paddingVertical: 10,
-              paddingHorizontal: 12,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: theme.colors.line2,
-              backgroundColor: theme.colors.bg,
-              color: theme.colors.ink,
-              fontFamily: field.fontFamily,
-              fontSize: field.fontSize,
-            }}
-          />
-        </View>
-      ) : null}
-      {view.kind === 'rows' ? (
-        <ScrollView keyboardShouldPersistTaps="handled">
-          {view.rows.map((r) => (
-            <Touchable
-              key={r.id}
-              onPress={() => pick({ id: r.id, title: r.title })}
-              disabled={use.isPending}
-              feedback="wash"
-              accessibilityRole="button"
-              accessibilityLabel={r.label}
-              style={{
-                minHeight: 56,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                paddingVertical: 11,
-                paddingHorizontal: 18,
-                borderTopWidth: 1,
-                borderTopColor: theme.colors.line,
-                opacity: use.isPending && use.variables?.body.project.id !== r.id ? 0.45 : 1,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text size={15.5} weight={600} numberOfLines={1}>
-                  {r.title}
-                </Text>
-                {r.folder ? (
-                  <Text size={12} mono color={theme.colors.mut} numberOfLines={1}>
-                    {r.folder}
-                  </Text>
-                ) : null}
-              </View>
-              {use.isPending && use.variables?.body.project.id === r.id ? (
-                <ActivityIndicator size="small" color={theme.colors.mut} />
-              ) : r.ran ? (
-                <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
-                  {r.ran}
-                </Text>
-              ) : null}
-            </Touchable>
-          ))}
-        </ScrollView>
-      ) : (
-        <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 18, paddingBottom: 6, gap: 14 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {view.kind === 'loading' ? <ActivityIndicator size="small" color={theme.colors.mut} /> : null}
-            <Text size={13.5} lh={1.45} color={theme.colors.mut} style={{ flex: 1 }}>
-              {view.text}
-            </Text>
-          </View>
-          {view.kind === 't3' && shown ? (
-            <Button
-              label={promptWordsHere.pickInstead}
-              variant="secondary"
-              onPress={() => onInstead(shown)}
-            />
-          ) : null}
-        </View>
-      )}
-    </Sheet>
   );
 }

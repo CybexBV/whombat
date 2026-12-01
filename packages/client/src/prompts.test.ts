@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { promptPreview, promptProjectRows, promptRanWord, promptSlug, promptsFor } from './prompts';
+import {
+  chatPrompts,
+  codePrompts,
+  defaultSlashCommands,
+  promptPreview,
+  promptProjectRows,
+  promptRanWord,
+  promptSlug,
+  promptsFor,
+  settingsPrompts,
+  slashCommandsFor,
+} from './prompts';
 
 const prompts = [{ title: 'Find what’s broken' }, { title: 'Prune the tests' }, { title: 'Hunt for bugs' }];
 
@@ -50,5 +61,38 @@ describe('the projects a prompt can run on', () => {
     expect(promptRanWord(new Date(2026, 10, 11, 23, 0).toISOString(), now)).toBe('Ran yesterday');
     expect(promptRanWord(new Date(2026, 10, 9, 8, 0).toISOString(), now)).toBe('Ran 3 days ago');
     expect(promptRanWord(new Date(2026, 9, 3, 8, 0).toISOString(), now)).toBe('Ran on 3 Oct');
+  });
+});
+
+describe('default slash commands', () => {
+  it('offers /code and /council only when T3 Code is connected, and everyday commands for everyone', () => {
+    const withT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: true });
+    expect(withT3.map((c) => c.id)).toEqual(['code', 'council', 'prompt', 'automate', 'remind', 'remember']);
+
+    const withoutT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: false });
+    expect(withoutT3.map((c) => c.id)).toEqual(['prompt', 'automate', 'remind', 'remember']);
+
+    const olderBox = defaultSlashCommands({ promptsAvailable: false, t3Connected: false });
+    expect(olderBox.map((c) => c.id)).toEqual(['automate', 'remind', 'remember']);
+  });
+
+  it('filters commands by prefix and localizes descriptions and prefixes in Dutch', () => {
+    const nl = defaultSlashCommands({ promptsAvailable: true, t3Connected: true, locale: 'nl-NL' });
+    expect(slashCommandsFor(nl, 'co').map((c) => c.id)).toEqual(['code', 'council']);
+    expect(slashCommandsFor(nl, 'rem').map((c) => c.id)).toEqual(['remind', 'remember']);
+    expect(nl.find((c) => c.id === 'automate')?.insert).toContain('automatisering');
+    expect(nl.find((c) => c.id === 'council')?.insert).toContain('raad');
+  });
+
+  it('separates repository prompts from everyday prompts and hides repo prompts in Settings without T3 Code', () => {
+    const items = [
+      { id: '1', onRepository: true },
+      { id: '2', onRepository: false },
+    ];
+    expect(codePrompts(items).map((p) => p.id)).toEqual(['1']);
+    expect(chatPrompts(items).map((p) => p.id)).toEqual(['2']);
+    expect(settingsPrompts(items, false).map((p) => p.id)).toEqual(['2']);
+    expect(settingsPrompts(items, true).map((p) => p.id)).toEqual(['1', '2']);
+    expect(settingsPrompts(items, null).map((p) => p.id)).toEqual(['1', '2']);
   });
 });

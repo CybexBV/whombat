@@ -2662,7 +2662,7 @@ export const NL = {
   'plans.none':
     'Hier zijn nog geen plannen. Maak er een om te delen wie wat doet, of gebruik “Maak een plan” bij een bericht.',
   'promptsWeb.nothing': 'Niets met die naam.',
-  'promptsWeb.menuLabel': 'Prompts en skills',
+  'promptsWeb.menuLabel': 'Opdrachten en skills',
   'promptsWeb.newTitle': 'Nieuwe prompt',
   'promptsWeb.titleNeeded': 'Geef de prompt een titel.',
   'promptsWeb.textNeeded': 'Schrijf de woorden van de prompt.',

@@ -8,7 +8,7 @@
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { promptWords } from '@whombat/client';
+import { promptWords, settingsPrompts } from '@whombat/client';
 import { useMemo } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -39,10 +39,14 @@ export function PromptsScreen({ navigation }: Props) {
   const { restore } = usePromptWrites();
   const now = clock();
   const day = now.toDateString();
+  const t3Enabled = here.t3Connected !== false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the lines change with the day (“Ran today”), read from the clock then
   const lines = useMemo(
-    () => here.prompts?.map((p) => promptListLine(p, now, rawLocale)) ?? null,
-    [here.prompts, day, rawLocale],
+    () =>
+      here.prompts
+        ? settingsPrompts(here.prompts, here.t3Connected).map((p) => promptListLine(p, now, rawLocale))
+        : null,
+    [here.prompts, here.t3Connected, day, rawLocale],
   );
   const back = <BackBar label={tMobile('managed.back')} onPress={() => navigation.goBack()} />;
   if (!here.prompts)
@@ -84,7 +88,7 @@ export function PromptsScreen({ navigation }: Props) {
       >
         <LargeTitle title={promptWordsHere.title} />
         <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }}>
-          <Note text={promptWordsHere.intro} />
+          <Note text={t3Enabled ? promptWordsHere.introWithCode : promptWordsHere.intro} />
           <Card>
             {!lines?.length ? (
               <Row first title={promptWordsHere.empty} />
@@ -107,7 +111,7 @@ export function PromptsScreen({ navigation }: Props) {
             variant="secondary"
             onPress={() => navigation.navigate('PromptEdit', {})}
           />
-          {canRestorePrompts(here.prompts) ? (
+          {canRestorePrompts(here.prompts, here.t3Connected) ? (
             <View style={{ gap: 6, paddingTop: 4 }}>
               <Button
                 label={promptWordsHere.restore}

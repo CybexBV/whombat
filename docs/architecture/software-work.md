@@ -4,21 +4,26 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
 ## The person's prompts (`apps/server/src/prompts/`)
 
-The person keeps words they use again and again under a title; Chat offers them after `/` and Settings → Skills and prompts
-lists them (`api.prompts.*`). Whombat's shipped prompts are `STARTER_PROMPTS` in `@whombat/core`; the `prompts`
-table holds one row per prompt of the person's own and one per shipped prompt they changed, removed (`hidden`) or ran,
-whose null title or words follow the shipped ones (`prompts/view.ts` reads them together). Keeping, changing, removing
-and bringing back the shipped ones are `prompts.create`, `prompts.save`, `prompts.remove` and `prompts.restore` through
-the pipeline, the person's only. A repository prompt runs on a T3 Code project: `prompts.projects` lists T3 Code's
-projects through the connection at Manage (kept a minute), and `prompts.use`, in one commit, posts the person's line
-(“<title> · <project>”) in their Chat through `send_message`, so the thread and the agent's turn start as for a typed
-message, records a hidden brief for the agent (`domain/agent-brief.ts`) with the prompt's words between marker lines
-(`promptTask`: the words, the ownership line and the merge lines when on, when it last ran on that project), the project, the connection's
-handle and the AI the prompt names as T3 Code takes it, and records the run on the prompt. The agent's turn reads the
-line with the brief and starts the T3 Code thread with `t3_thread_launch`; the T3 Code watch and wakes take it from
-there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the thread decides
-them, and the person gets only what is theirs to choose. A prompt with “Merge into main when it’s done” has its thread
-open a pull request instead of merging: the watch of a thread started with the merge lines is marked
+The person keeps words they use again and again under a title; typing `/` in the owner's Chat lists default commands
+above skills (`/prompt`, `/automate`, `/remind`, `/remember`, plus `/code` and `/council` when T3 Code is connected at
+Manage, `prompts.list` `t3Connected`), and Settings → Skills and prompts lists them (`api.prompts.*`, hiding repository
+prompts when T3 Code isn't connected). Whombat's shipped repository prompts are `STARTER_PROMPTS` in `@whombat/core`;
+the `prompts` table holds one row per prompt of the person's own and one per shipped prompt they changed, removed
+(`hidden`) or ran, whose null title or words follow the shipped ones (`prompts/view.ts` reads them together). Keeping,
+changing, removing and bringing back the shipped ones are `prompts.create`, `prompts.save`, `prompts.remove` and
+`prompts.restore` through the pipeline, the person's only. Everyday prompts (`onRepository: false`) open through
+`/prompt` and fill the draft. Repository work opens through `/code` in a modal (sheet on mobile) that chooses a saved
+repository prompt or custom text, a T3 Code project (`prompts.projects`, cached a minute), a model and effort from
+T3 Code's own providers (`delegations.models`), and Reshape / Merge options pre-filled from the prompt. `prompts.use`
+(with optional per-run `ai`, `ownIt` and `merge` overrides) and `prompts.run` (for custom words), in one commit, post
+the person's line (“<title> · <project>”) in their Chat through `send_message`, so the thread and the agent's turn start
+as for a typed message, record a hidden brief for the agent (`domain/agent-brief.ts`) with the prompt's words between
+marker lines (`promptTask`: the words, the ownership line and the merge lines when on, when it last ran on that
+project), the project, the connection's handle and the AI as T3 Code takes it, and record the run on saved prompts. The
+agent's turn reads the line with the brief and starts the T3 Code thread with `t3_thread_launch`; the T3 Code watch and
+wakes take it from there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the
+thread decides them, and the person gets only what is theirs to choose. A prompt with “Merge into main when it’s done”
+has its thread open a pull request instead of merging: the watch of a thread started with the merge lines is marked
 (`t3_watches.merge`), and once its job is done each watcher pass (`t3code/merge.ts`) waits for the pull request's checks
 as an automation's merge step does, merges it on GitHub at the head they passed on, records it and says in the
 person's thread that it merged or why it left it. Reasons: [prompts.md](../decisions/prompts.md).

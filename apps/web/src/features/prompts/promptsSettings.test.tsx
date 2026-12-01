@@ -71,7 +71,25 @@ describe('Settings → Skills and prompts → Prompts', () => {
     expect(within(part).queryByRole('button', { name: promptWords().restore })).toBeNull();
   });
 
-  it('shows no Prompts on a Whombat that doesn’t have them, and none after `/` in Chat', async () => {
+  it('hides repository starter prompts in Settings and /code in Chat when T3 Code isn’t connected', async () => {
+    const user = userEvent.setup();
+    const { fetch } = recordingWorld({ prompts: { t3: 'not_connected' } });
+    renderApp(PART, mockedServices(fetch));
+    const part = await screen.findByTestId('prompts');
+    await within(part).findByRole('button', { name: /Weekly summary/ });
+    expect(part.querySelector('[data-prompt-row="starter-audit"]')).toBeNull();
+    expect(within(part).queryByRole('button', { name: promptWords().restore })).toBeNull();
+
+    renderApp('/chat?new=1', mockedServices(fetch));
+    const box = await screen.findByRole('textbox', { name: /anything/ });
+    await user.type(box, '/');
+    const commands = await screen.findByRole('group', { name: promptWords().commandsGroup });
+    expect(within(commands).queryByRole('option', { name: /\/code/ })).toBeNull();
+    expect(within(commands).queryByRole('option', { name: /\/council/ })).toBeNull();
+    expect(within(commands).getByRole('option', { name: /\/prompt/ })).toBeTruthy();
+  });
+
+  it('shows no Prompts on a Whombat that doesn’t have them, and hides /prompt and /code in Chat', async () => {
     const user = userEvent.setup();
     const { fetch } = recordingWorld({ prompts: { available: false } });
     renderApp('/settings?tab=skills', mockedServices(fetch));
@@ -82,8 +100,10 @@ describe('Settings → Skills and prompts → Prompts', () => {
     renderApp('/chat?new=1', mockedServices(fetch));
     const box = await screen.findByRole('textbox', { name: /anything/ });
     await user.type(box, '/');
-    await screen.findByRole('listbox', { name: 'Skills' });
-    expect(screen.queryByText(promptWords().group)).toBeNull();
+    const commands = await screen.findByRole('group', { name: promptWords().commandsGroup });
+    expect(within(commands).queryByRole('option', { name: /\/prompt/ })).toBeNull();
+    expect(within(commands).queryByRole('option', { name: /\/code/ })).toBeNull();
+    expect(within(commands).getByRole('option', { name: /\/automate/ })).toBeTruthy();
   });
 });
 
@@ -111,20 +131,26 @@ describe('Save as prompt', () => {
   });
 });
 
-describe('using a prompt in Chat', () => {
-  it('posts it on the chosen repository and opens its thread', async () => {
+describe('using /code in Chat', () => {
+  it('opens the modal, lets you pick prompt, repository and T3 Code model + effort, and opens its thread', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = recordingWorld();
     const { location } = renderApp('/chat?new=1', mockedServices(fetch));
     const box = await screen.findByRole('textbox', { name: /anything/ });
-    await user.type(box, '/find');
-    await screen.findByRole('group', { name: promptWords().group });
+    await user.type(box, '/code');
+    await screen.findByRole('group', { name: promptWords().commandsGroup });
     await user.keyboard('{Enter}');
-    await screen.findAllByRole('option', { name: /Fusebox/ });
-    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: promptWords().code.title });
+    await user.click(await within(dialog).findByRole('option', { name: /Find what’s broken/ }));
+    await user.click(await within(dialog).findByRole('option', { name: /Fusebox/ }));
+    await user.click(await within(dialog).findByRole('radio', { name: /GPT 6\.1 Sol/ }));
+    await user.click(within(dialog).getByRole('button', { name: promptWords().code.start }));
     await waitFor(() => expect(location()).toContain('thread='));
     const used = calls.find((c) => c.path.endsWith('/prompts/starter-audit/use'));
-    expect(used?.body).toMatchObject({ project: { id: 'prj_fusebox', title: 'Fusebox' } });
+    expect(used?.body).toMatchObject({
+      project: { id: 'prj_fusebox', title: 'Fusebox' },
+      ai: { provider: 'codex', model: 'gpt-6.1-sol' },
+    });
     expect((used?.body as { conversationId?: string } | undefined)?.conversationId).toMatch(/^cnv_/);
   });
 });
