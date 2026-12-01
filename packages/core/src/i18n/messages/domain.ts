@@ -210,6 +210,10 @@ export const DOMAIN_MESSAGES = splitPairs({
     'Back up {machines} every Sunday at {at}',
     'Elke zondag om {at} een back-up van {machines} maken',
   ],
+  'carePlan.step.vmBackupSaturday': [
+    'Back up {machines} every Saturday at {at}',
+    'Elke zaterdag om {at} een back-up van {machines} maken',
+  ],
   'carePlan.step.updatesAsk': [
     'Ask you on Sundays at {time} before installing its updates',
     'Op zondag om {time} eerst jou vragen voordat ik de updates installeer',

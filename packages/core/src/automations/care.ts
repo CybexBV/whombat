@@ -12,6 +12,7 @@ import {
 } from '../domain/automation.js';
 import {
   backupTime,
+  backupWeekday,
   type CareAutomationKind,
   type ChangeWindow,
   cronAt,
@@ -94,7 +95,7 @@ export function careAutomation(kind: CareAutomationKind, input: CareAutomationIn
     triggers: [
       {
         kind: 'schedule',
-        schedule: { kind: 'cron', expr: cronAt(time, SUNDAY) },
+        schedule: { kind: 'cron', expr: cronAt(time, updates ? SUNDAY : backupWeekday(window)) },
         timeZone,
         // A Sunday the box was off isn't caught up in the day: changes wait for the next quiet hours.
         missed: 'skip',
@@ -117,7 +118,7 @@ export function careAutomation(kind: CareAutomationKind, input: CareAutomationIn
     ? server.self
       ? `Asks every Sunday at ${window.start} before installing ${server.name}’s system updates.`
       : `Installs ${server.name}’s system updates every Sunday at ${window.start} and restarts it before ${window.end} when it needs one.`
-    : `Backs up the virtual machines on ${server.name} every Sunday at ${time}.`;
+    : `Backs up the virtual machines on ${server.name} every ${backupWeekday(window) === 6 ? 'Saturday' : 'Sunday'} at ${time}.`;
   return { name, description, definition };
 }
 

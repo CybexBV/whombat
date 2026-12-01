@@ -79,6 +79,14 @@ export function backupTime(w: ChangeWindow): string {
 }
 
 /**
+ * The weekday (cron's) of the weekly backup that comes before Sunday's updates: Sunday, or Saturday when the hour before
+ * the quiet hours is still Saturday evening (quiet hours from 00:30 back up at 23:30 the day before).
+ */
+export function backupWeekday(w: ChangeWindow): number {
+  return clockMinutes(backupTime(w)) > clockMinutes(w.start) ? 6 : 0;
+}
+
+/**
  * The weekday (cron's, 0 Sunday … 6 Saturday) on which the quiet hours of Sunday night start: Sunday when they start in
  * the evening (23:00), Monday when they start after midnight (03:00, the night from Sunday to Monday).
  */
@@ -355,7 +363,10 @@ export function careSteps(facts: CareFacts, window: ChangeWindow, locale?: strin
   if (vms.length && !has.vm_backup) {
     out.push({
       id: 'vm_backup',
-      text: tr.t('carePlan.step.vmBackup', { machines: machines(tr, vms.map(nameOf)), at }),
+      text: tr.t(backupWeekday(window) === 6 ? 'carePlan.step.vmBackupSaturday' : 'carePlan.step.vmBackup', {
+        machines: machines(tr, vms.map(nameOf)),
+        at,
+      }),
       step: 'Whombat turns this on as an automation when the person says go ahead: nothing for you to do.',
       automation: 'vm_backup',
       guests: vms.map((g) => g.id),
