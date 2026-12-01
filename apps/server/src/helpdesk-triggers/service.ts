@@ -95,6 +95,7 @@ function cursorWrite(c: HelpdeskCursor): HelpdeskCursorWrite {
 const ANEW = {
   seen: {},
   done: {},
+  newest: {},
   position: 0,
   nextSince: null,
   listSince: null,

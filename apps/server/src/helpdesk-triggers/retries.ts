@@ -9,9 +9,8 @@ import { DeskProblem, PAGE_CREDITS, TICKET_CREDITS } from './client';
 import { type CutReason, CutShort, ownRead, type Thread, type TicketContext, ticketItems } from './tickets';
 
 /**
- * A ticket cut short: the page of its thread to go on from, the tries so far, the next one, its list's start, why it
- * was cut short the last time, and its newest update seen (no older copy is decided on, also once the list that showed
- * it is long past).
+ * A ticket cut short: the page of its thread to go on from, the tries so far, the next one, its list's start, and why
+ * it was cut short the last time. (Its newest update seen is kept with every ticket's, in `NewestCopies`.)
  */
 export interface ThreadRetry {
   ticketId: string;
@@ -20,7 +19,6 @@ export interface ThreadRetry {
   nextAt: string;
   windowStart: string;
   reason?: CutReason;
-  newest?: string;
 }
 
 /** The wait after the first refusal, doubling after each; the tries before giving up; the most kept at once. */
@@ -47,24 +45,19 @@ export function retriesOf(v: unknown): ThreadRetry[] {
       Number.isSafeInteger(r.tries) &&
       !Number.isNaN(Date.parse(r.nextAt)) &&
       !Number.isNaN(Date.parse(r.windowStart)) &&
-      (r.reason === undefined || REASONS.includes(r.reason)) &&
-      (r.newest === undefined || (typeof r.newest === 'string' && !Number.isNaN(Date.parse(r.newest)))),
+      (r.reason === undefined || REASONS.includes(r.reason)),
   );
 }
 
-/** The newest update seen of a ticket kept apart, as a time (0: none kept). */
-const newestOf = (r: ThreadRetry) => (r.newest ? Date.parse(r.newest) : 0);
-
 /**
  * Keeps a ticket cut short apart, tried again in five minutes: one kept already keeps its tries, from the earlier page
- * and list start. `newest`: its newest update seen. Answers the ticket given up to make room, if one was.
+ * and list start. Answers the ticket given up to make room, if one was.
  */
 export function keepApart(
   retries: ThreadRetry[],
   ticketId: string,
   cut: CutShort,
   windowStart: Date,
-  newest: number,
   now: number,
 ): string | null {
   const at = retries.findIndex((r) => r.ticketId === ticketId);
@@ -75,7 +68,6 @@ export function keepApart(
       ...cutTo(kept, cut),
       page: Math.min(kept.page, cut.page),
       windowStart: earlier ? windowStart.toISOString() : kept.windowStart,
-      newest: new Date(Math.max(newestOf(kept), newest)).toISOString(),
     };
     return null;
   }
@@ -87,7 +79,6 @@ export function keepApart(
         tries: 1,
         nextAt: new Date(now + RETRY_FIRST_MS).toISOString(),
         windowStart: windowStart.toISOString(),
-        newest: new Date(newest).toISOString(),
       },
       cut,
     ),
@@ -113,8 +104,6 @@ export interface RetryRound {
   max: number;
   /** Whether this one may borrow, as the cycle's first ticket may (only the first tried does). */
   lend: (r: ThreadRetry) => boolean;
-  /** The newest update of a ticket already seen: nothing is decided on an older copy, which is cut short again. */
-  floor: (ticketId: string) => number;
 }
 
 /**
@@ -147,9 +136,9 @@ export async function retryApart(
     out.tried++;
     out.lent ||= lend;
     const state: { thread: Thread | null } = { thread: { ticketId: r.ticketId, page: r.page } };
-    const newest = Math.max(round.floor(r.ticketId), newestOf(r));
     try {
-      const ticket = await ownRead(ctx.desk, r.ticketId, state, newest);
+      // Its own read, as new as any copy seen of it, or it is cut short again.
+      const ticket = await ownRead(ctx, r.ticketId, state);
       if (await ticketItems(ctx, { windowStart: new Date(r.windowStart), baseline }, ticket, lend, state))
         continue;
       out.retries.push({ ...r, page: state.thread?.page ?? r.page });
@@ -163,7 +152,6 @@ export async function retryApart(
             ...cutTo(r, err),
             tries,
             nextAt: new Date(now + RETRY_FIRST_MS * 2 ** (tries - 1)).toISOString(),
-            newest: new Date(newest).toISOString(),
           });
         continue;
       }

@@ -43,6 +43,12 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
    */
   done: jsonb('done').$type<Record<string, string>>().notNull().default({}),
   /**
+   * The newest update of each ticket any read showed, by id (the list's, a ticket's own, a ticket kept apart's): the
+   * help desk's copies of a ticket can lag behind one another, so nothing is decided on an older one. Those updated
+   * since `since` (less the overlap), two thousand at most, and every ticket kept apart.
+   */
+  newest: jsonb('newest').$type<Record<string, string>>().notNull().default({}),
+  /**
    * How many of that list's tickets, from where it starts now, are looked at. Each read past the start overlaps the
    * last one and must show one of its tickets unchanged (`anchors`), or the list shifted and is read from its start.
    */

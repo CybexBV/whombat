@@ -6,8 +6,9 @@
  * the first page and of the whole account, forgetting when nothing listens, a 429 and the back-off (also across a
  * restart, also on the very first read), the cap per cycle (also on one busy ticket), the budget in API credits, items
  * timed by the box's clock (and none while it can't be told closely), a thread, ticket or group the help desk won't
- * show, copies older than one seen, tickets sharing one time listed in another order, Freshdesk's last page, and what
- * the connection says for a day. The store is kept in memory, deduplicating on the item's key as the database does.
+ * show, copies older than one any read showed (also in an earlier cycle), tickets sharing one time listed in another
+ * order, Freshdesk's last page, and what the connection says for a day. The store is kept in memory, deduplicating on
+ * the item's key as the database does.
  */
 import type { HelpdeskProduct, HelpdeskTrigger } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -1471,6 +1472,118 @@ describe('the help desk poller', () => {
     expect(s.keys()).toEqual(['created:75']);
     expect(s.cursor()).toMatchObject({ retries: [], problemCode: null, noticeCode: 'incomplete' });
     expect(s.cursor()?.notice).toContain('74');
+  });
+
+  it('decides nothing on the list older than a copy a ticket kept apart showed first', async () => {
+    const s = setup('freshdesk', [{ ...replied, priorities: ['urgent'] }]);
+    s.desk.open(86, s.at(-60 * 60_000), { priority: 4 });
+    await s.pass();
+    s.advance(60_000);
+    // The customer answers on an urgent ticket whose answers the key's agent is refused for a while: kept apart.
+    s.desk.answer(86, s.at(-10_000), REQUESTER, 'First.');
+    let refusing = true;
+    s.desk.refuse = (u) => (refusing && u.pathname === '/api/v2/tickets/86/conversations' ? 403 : undefined);
+    await s.pass();
+    expect(s.cursor()?.retries).toMatchObject([{ ticketId: '86' }]);
+    refusing = false;
+    // Before it is due again the customer answers once more, then an agent takes it down to low. Its own read shows
+    // that; the lists still show the urgent copy for a while.
+    s.advance(4 * 60_000);
+    s.desk.answer(86, s.at(-20_000), REQUESTER, 'Second.');
+    const ticket = s.desk.tickets.get(86) as FakeTicket;
+    const urgent = { ...ticket };
+    ticket.priority = 1;
+    s.desk.touch(86, s.at(-5_000));
+    let behind = true;
+    lagging(s.desk, [urgent], (u) => behind && u.pathname === '/api/v2/tickets');
+    await s.passes(1);
+    behind = false;
+    await s.passes(30);
+    expect(s.keys()).toEqual([]);
+  });
+
+  it('decides nothing on the list older than a copy seen while the ticket was kept apart', async () => {
+    const s = setup('freshdesk', [created, { ...replied, groupName: 'Billing' }]);
+    s.desk.open(87, s.at(-60 * 60_000), { groupId: 7 });
+    await s.pass();
+    s.advance(60_000);
+    // The customer answers in Billing; the key's agent is refused the answers for a while: kept apart.
+    s.desk.answer(87, s.at(-10_000), REQUESTER, 'First.');
+    let refusing = true;
+    s.desk.refuse = (u) => (refusing && u.pathname === '/api/v2/tickets/87/conversations' ? 403 : undefined);
+    await s.pass();
+    refusing = false;
+    // Before it is due again the customer answers once more in Billing, then an agent moves it to HR.
+    s.advance(4 * 60_000);
+    s.desk.answer(87, s.at(-50_000), REQUESTER, 'Second.');
+    const ticket = s.desk.tickets.get(87) as FakeTicket;
+    const billing = { ...ticket };
+    ticket.groupId = 8;
+    s.desk.touch(87, s.at(-5_000));
+    // Twenty new tickets fill the cycle it is due in, and its own read still shows it in Billing.
+    for (let i = 0; i < 20; i++) s.desk.open(5000 + i, s.at(-55_000 + i * 100));
+    let lag = (u: URL) => u.pathname === '/api/v2/tickets/87';
+    lagging(s.desk, [billing], (u) => lag(u));
+    await s.passes(1);
+    expect(s.keys()).toHaveLength(20);
+    // The next minute the lists show it in Billing again, and its own read as it is now.
+    lag = (u) => u.pathname === '/api/v2/tickets';
+    await s.passes(1);
+    lag = () => false;
+    await s.passes(30);
+    expect(s.keys().filter((k) => k.startsWith('reply:'))).toEqual([]);
+    expect(s.cursor()?.retries).toEqual([]);
+  });
+
+  it('remembers the copy a ticket was decided on, also when its own read was newer than the list’s', async () => {
+    const s = setup('freshdesk', [{ ...created, priorities: ['urgent'] }]);
+    // Lists without the tickets' text, so a new ticket is read on its own.
+    s.desk.listsDescriptions = false;
+    await s.pass();
+    s.advance(60_000);
+    // A new urgent ticket changes twice, the second time to low. The lists show its first copy, then its second; its
+    // own read shows it as it is now.
+    const ticket = s.desk.open(88, s.at(-40_000), { priority: 4 });
+    const first = { ...ticket };
+    s.desk.touch(88, s.at(-30_000));
+    const second = { ...ticket };
+    ticket.priority = 1;
+    s.desk.touch(88, s.at(-20_000));
+    lagging(s.desk, [first], (u) => u.pathname === '/api/v2/tickets');
+    await s.pass();
+    expect(s.keys()).toEqual([]);
+    // The next minute the lists bring the text, and show the second copy.
+    s.desk.listsDescriptions = true;
+    let behind = true;
+    lagging(s.desk, [second], (u) => behind && u.pathname === '/api/v2/tickets');
+    await s.passes(1);
+    behind = false;
+    await s.passes(3);
+    expect(s.keys()).toEqual([]);
+  });
+
+  it('decides a ticket on the newer copy the read with embeds showed, also when the bare read’s wouldn’t fire', async () => {
+    const s = setup('freshdesk', [{ ...created, priorities: ['urgent'] }]);
+    await s.pass();
+    s.advance(60_000);
+    // A new ticket raised from low to urgent, and another urgent one. For a while the bare reads show the first as low.
+    const raised = s.desk.open(84, s.at(-30_000), { priority: 1 });
+    const low = { ...raised };
+    raised.priority = 4;
+    s.desk.touch(84, s.at(-10_000));
+    s.desk.open(85, s.at(-20_000), { priority: 4 });
+    let behind = true;
+    lagging(
+      s.desk,
+      [low],
+      (u) => behind && u.pathname === '/api/v2/tickets' && !u.searchParams.has('include'),
+    );
+    await s.pass();
+    expect(s.keys()).toEqual(['created:84', 'created:85']);
+    await s.passes(5);
+    behind = false;
+    await s.passes(3);
+    expect(s.keys()).toEqual(['created:84', 'created:85']);
   });
 
   it('decides on the newest copy of a ticket’s group when the list of every workspace leaves it out', async () => {

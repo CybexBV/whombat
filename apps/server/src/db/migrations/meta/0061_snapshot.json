@@ -15243,6 +15243,13 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "newest": {
+          "name": "newest",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "position": {
           "name": "position",
           "type": "integer",

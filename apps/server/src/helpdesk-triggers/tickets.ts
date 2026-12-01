@@ -23,6 +23,7 @@ import {
 } from './client';
 import type { DeskClocks } from './clock';
 import { HELPDESK_EXCERPT_MAX, type HelpdeskNewItem } from './commands';
+import type { NewestCopies } from './copies';
 import type { GroupNames } from './groups';
 import { clipText, HELPDESK_NAME_MAX, HELPDESK_SUBJECT_MAX } from './items';
 import type { Listened } from './store';
@@ -42,6 +43,8 @@ export interface TicketContext {
   collector: Collector;
   clocks: DeskClocks;
   groups: GroupNames;
+  /** The newest update of each ticket seen: every read takes its copies in, and nothing older decides. */
+  copies: NewestCopies;
 }
 
 /** A ticket whose conversations are read over several cycles, and the page to go on from. */
@@ -90,21 +93,19 @@ function cut(ticketId: string, state: { thread: Thread | null }, reason: CutReas
 const forbidden = (err: unknown) => err instanceof DeskProblem && err.code === 'forbidden';
 
 /**
- * A ticket's own read, with its stats when asked. A 403 cuts the ticket short, and so does a copy older than `floor`
- * (the newest update of it already seen): what decides an automation (the priority, group, type and requester) comes
- * from the newest copy, so nothing is decided on an older one.
+ * A ticket's own read, with its stats when asked, taken into `copies`. A 403 cuts the ticket short, and so does a
+ * copy older than one already seen: what decides an automation comes from the newest copy, never an older one.
  */
 export async function ownRead(
-  desk: Desk,
+  ctx: Pick<TicketContext, 'desk' | 'copies'>,
   ticketId: string,
   state: { thread: Thread | null },
-  floor: number,
   stats = false,
 ): Promise<DeskTicket> {
-  const ticket = await desk.ticket(ticketId, stats).catch((err: unknown) => {
+  const ticket = await ctx.desk.ticket(ticketId, stats).catch((err: unknown) => {
     throw forbidden(err) ? cut(ticketId, state, 'forbidden') : err;
   });
-  if (ticket.updatedAt.getTime() < floor) throw cut(ticketId, state, 'lagging');
+  if (!ctx.copies.take(ticket)) throw cut(ticketId, state, 'lagging');
   return ticket;
 }
 
@@ -140,10 +141,11 @@ export function listens(
 }
 
 /**
- * A ticket's new items, into the collector: its creation, and its requester's answers. Whether everything about it
- * was read and every new item fit; `state.thread` keeps where reading a long thread stopped, to go on from there.
- * Throws `CutShort` when the help desk refuses the key's agent this ticket (a 403) or the group an automation needs,
- * shows a copy of it older than the list's, or won't show a later page of its thread.
+ * A ticket's new items, into the collector: its creation, and its requester's answers. When everything about it was
+ * read and every new item fit, the copy it was decided on (its own read's when that is newer than `listedTicket`);
+ * else null. `state.thread` keeps where reading a long thread stopped, to go on from there. Throws `CutShort` when the
+ * help desk refuses the key's agent this ticket (a 403) or the group an automation needs, shows a copy of it older
+ * than one seen, or won't show a later page of its thread.
  */
 export async function ticketItems(
   ctx: TicketContext,
@@ -151,7 +153,7 @@ export async function ticketItems(
   listedTicket: DeskTicket,
   borrow: boolean,
   state: { thread: Thread | null },
-): Promise<boolean> {
+): Promise<DeskTicket | null> {
   const { id, desk, budget, collector } = ctx;
   const { triggers, row } = ctx.listened;
   let ticket = listedTicket;
@@ -167,7 +169,7 @@ export async function ticketItems(
     !!ticket.requesterId &&
     isFor('requester_replied', undefined) &&
     (answered === undefined || (answered !== null && answered >= w.windowStart && answered >= w.baseline));
-  if (!maybeCreated && !maybeReplied) return true;
+  if (!maybeCreated && !maybeReplied) return ticket;
 
   // The ticket itself, for what the list left out: a new ticket's text and who asked, and, from a list of every
   // workspace (which carries only the fields they all share), the group and type a trigger may filter on.
@@ -176,9 +178,9 @@ export async function ticketItems(
     (maybeCreated && (ticket.description === null || !ticket.requesterName)) ||
     (ticket.partial && filters)
   ) {
-    if (!budget.allows(TICKET_CREDITS, borrow)) return false;
-    // A copy older than the list's may say another priority, group, type or requester: the ticket is kept apart.
-    const full = await ownRead(desk, ticket.id, state, ticket.updatedAt.getTime());
+    if (!budget.allows(TICKET_CREDITS, borrow)) return null;
+    // A copy older than one seen may say another priority, group, type or requester: the ticket is kept apart.
+    const full = await ownRead(ctx, ticket.id, state);
     ticket =
       full.updatedAt > ticket.updatedAt
         ? { ...full, requesterName: full.requesterName ?? ticket.requesterName }
@@ -206,12 +208,12 @@ export async function ticketItems(
       if (needed) throw cut(ticket.id, state, 'group');
       return null;
     });
-    if (known === undefined && needed) return false;
+    if (known === undefined && needed) return null;
     groupName = known ?? null;
   }
   const created = maybeCreated && isFor('ticket_created', groupName);
   const replied = maybeReplied && isFor('requester_replied', groupName);
-  if (!created && !replied) return true;
+  if (!created && !replied) return ticket;
 
   const item = (event: HelpdeskTriggerEvent, key: string, text: string, at: Date): HelpdeskNewItem => ({
     key,
@@ -234,8 +236,8 @@ export async function ticketItems(
       item('ticket_created', `created:${ticket.id}`, ticket.description ?? '', ticket.createdAt),
     ]))
   )
-    return false;
-  if (!replied) return true;
+    return null;
+  if (!replied) return ticket;
 
   // Every page to the last the help desk shows, as a long thread's newest answers are on it; the budget decides how
   // many a cycle. A thread read over several cycles goes on from the page before where it stopped, so an answer that
@@ -246,7 +248,7 @@ export async function ticketItems(
   let over = false;
   try {
     for (; ; page++) {
-      if (!budget.allows(PAGE_CREDITS, borrow)) return false;
+      if (!budget.allows(PAGE_CREDITS, borrow)) return null;
       const { conversations, more } = await desk.conversations(ticket.id, page).catch((err: unknown) => {
         // A later page the help desk won't show, or any the key's agent may no longer see: the caller keeps the
         // ticket apart to try again later. (A first page not found means a ticket gone, as its own read would.)
@@ -267,11 +269,11 @@ export async function ticketItems(
         )
         .map((c) => item('requester_replied', `reply:${c.id}`, c.body, c.createdAt));
       // What didn't fit comes next time, from this page.
-      if (!(await collector.add(answers))) return false;
+      if (!(await collector.add(answers))) return null;
       if (!more) break;
     }
     over = true;
-    return true;
+    return ticket;
   } finally {
     if (over) {
       if (state.thread?.ticketId === ticket.id) state.thread = null;

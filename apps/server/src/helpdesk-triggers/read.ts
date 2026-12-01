@@ -1,14 +1,15 @@
 /**
  * One cycle's part of a connection's list of tickets updated since its cursor (docs/decisions/freshworks.md). Each read
- * is bare first, and again with what the triggers need embedded only when a ticket on it may fire; a ticket that read
- * doesn't show as the bare one did is read on its own. Each ticket is remembered with the update it was looked at for;
- * one read within a second or two of that update is looked at once more, as it could change again in that second
- * unseen. The list stays until every ticket on it is looked at, however many cycles that takes; then the cursor moves
- * to the help desk's clock when the list's first page was read, so a ticket that changed after its page was read is in
- * the next list. A ticket that can't be finished now (the budget, a failure, a group's name not known yet) isn't marked
- * looked at, and its read comes again next time; one the help desk won't show in full or as it is now (a page or the
- * ticket refused, a group the key isn't let see, a copy older than one seen) is kept apart (`retries.ts`), so the list
- * goes on. How the reads go on without passing a ticket by is in `paging.ts`.
+ * is bare first, and again with what the triggers need embedded only when a ticket on it may fire; each ticket on it is
+ * decided on the newest copy any read showed (`copies.ts`), read on its own when the cycle has none as new. Each ticket
+ * is remembered with the update it was looked at for; one read within a second or two of that update is looked at
+ * once more, as it could change again in that second unseen. The list stays until every ticket on it is looked at,
+ * however many cycles that takes; then the cursor moves to the help desk's clock when the list's first page was read,
+ * so a ticket that changed after its page was read is in the next list. A ticket that can't be finished now (the
+ * budget, a failure, a group's name not known yet) isn't marked looked at, and its read comes again next time; one
+ * the help desk won't show in full or as it is now (a page or the ticket refused, a group the key isn't let see, a
+ * copy older than one seen) is kept apart (`retries.ts`), so the list goes on. How the reads go on without passing a
+ * ticket by is in `paging.ts`.
  */
 import { HELPDESK_PRODUCT_NAMES } from '@whombat/core';
 import { BORROW_MAX, EVENTS_PER_CYCLE } from './budget';
@@ -24,6 +25,7 @@ import {
   ticketCredits,
 } from './client';
 import type { HelpdeskNewItem } from './commands';
+import { NewestCopies } from './copies';
 import {
   type Block,
   HELPDESK_OVERLAP_MS,
@@ -87,8 +89,8 @@ export const noticeRank = (code: string | null | undefined) =>
 /** The tickets the last lists showed with their embeds, by id, and when that read was (the help desk's clock). */
 export type Embedded = Map<string, { ticket: DeskTicket; readAt: number }>;
 
-/** What reading the list needs besides the ticket context. */
-export interface ListContext extends TicketContext {
+/** What reading the list needs besides the ticket context (whose copies come from the cursor). */
+export interface ListContext extends Omit<TicketContext, 'copies'> {
   /** What the list embeds now; `asked` hears what each read of it asked for. */
   include: DeskListIncludes;
   asked: (include: DeskListIncludes) => void;
@@ -104,6 +106,7 @@ export type ListCursor = Pick<
   | 'since'
   | 'seen'
   | 'done'
+  | 'newest'
   | 'position'
   | 'nextSince'
   | 'listSince'
@@ -129,7 +132,11 @@ export interface Found {
   usable: boolean;
 }
 
-export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baseline: Date): Promise<Found> {
+export async function readList(list: ListContext, cursor: HelpdeskCursor, baseline: Date): Promise<Found> {
+  // The newest update of each ticket seen, in this cycle and the ones before: every read takes its copies in, and
+  // nothing is decided on an older copy (the help desk's copies catching up), whichever read it came from.
+  const copies = new NewestCopies(cursor.newest);
+  const ctx = { ...list, copies };
   const { id, desk, budget, collector, clocks, include, embedded: kept } = ctx;
   const { triggers } = ctx.listened;
   const name = HELPDESK_PRODUCT_NAMES[desk.product];
@@ -151,17 +158,6 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
   // The tickets this cycle looked at, with their update: one to look at once more isn't looked at twice now.
   const handled = new Map<string, string>();
   const mark = (t: DeskTicket) => done[t.id] ?? seen[t.id];
-  // The newest update of each ticket any read showed this cycle. Nothing is decided on an older copy than that or
-  // than the one looked at before (the help desk's copies catching up): what decides an automation (the priority,
-  // group, type and requester) comes from the newest.
-  const newest = new Map<string, number>();
-  const see = (tickets: readonly DeskTicket[]) => {
-    for (const t of tickets) newest.set(t.id, Math.max(newest.get(t.id) ?? 0, t.updatedAt.getTime()));
-  };
-  const floor = (ticketId: string) => {
-    const m = done[ticketId] ?? seen[ticketId];
-    return Math.max(newest.get(ticketId) ?? 0, m ? seenTime(m) : 0);
-  };
   // New to look at: newer than the copy looked at before, or that same one to look at once more (`~`), and not
   // looked at in this cycle.
   const fresh = (t: DeskTicket) => {
@@ -207,21 +203,27 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
   // first again next time, so this way each cycle gets on.
   let borrow = true;
 
-  /** Looks at one ticket by `read`: whether it is done with now, also when it is gone or kept apart. */
-  const settle = async (ticket: DeskTicket, read: () => Promise<boolean>): Promise<boolean> => {
+  /**
+   * Looks at one ticket by `read`: the copy it is done with now (the one decided on, or `ticket` when it is gone or
+   * kept apart), or null when it goes on next time.
+   */
+  const settle = async (
+    ticket: DeskTicket,
+    read: () => Promise<DeskTicket | null>,
+  ): Promise<DeskTicket | null> => {
     try {
       return await read();
     } catch (err) {
       if (err instanceof CutShort) {
-        // Not shown in full (refused to the key's agent, or a later page of its thread): the ticket is tried again
-        // apart, so the list goes on.
-        const dropped = keepApart(retries, ticket.id, err, w.windowStart, floor(ticket.id), ctx.now);
+        // Not shown in full or as it is now (refused to the key's agent, a later page of its thread, a copy older
+        // than one seen): the ticket is tried again apart, so the list goes on.
+        const dropped = keepApart(retries, ticket.id, err, w.windowStart, ctx.now);
         if (dropped) raise(cutNotice(name, dropped));
-        return true;
+        return ticket;
       }
       // Gone since it was listed, or a ticket the help desk won't show (archived): nothing to sign for it, and no
       // reason to stop the others.
-      if (err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected')) return true;
+      if (err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected')) return ticket;
       throw err;
     }
   };
@@ -238,44 +240,52 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
       seen[t.id] = v;
       done[t.id] = v;
     };
-    const waiting = bare.tickets.filter((t) => fresh(t) && mayFire(t));
+    // Read again with embeds when a ticket on it may fire, or shows a copy older than one seen; a copy kept from an
+    // earlier read with embeds does while the ticket is unchanged. The others are looked at now.
+    const waiting = bare.tickets.filter((t) => fresh(t) && (mayFire(t) || !copies.isNewest(t)));
     for (const t of bare.tickets) if (fresh(t) && !waiting.includes(t)) remember(t);
     if (!waiting.length) return true;
-    let tickets = waiting.map(unchanged).filter((t): t is DeskTicket => t !== null);
-    if (tickets.length < waiting.length) {
+    const embedded = new Map<string, DeskTicket>();
+    for (const t of waiting) {
+      const k = unchanged(t);
+      if (k) embedded.set(t.id, k);
+    }
+    if (waiting.some((t) => !embedded.has(t.id))) {
       if (!budget.allows(listCredits(desk.product, include), borrow)) return false;
       ctx.asked(include);
       const full = await desk.tickets(from, block.page, include, block.perPage);
       const fullAt = (full.at ?? clocks.deskNow(id)).getTime();
-      for (const t of full.tickets) kept.set(t.id, { ticket: t, readAt: fullAt });
-      see(full.tickets);
-      // Only the tickets the bare read says may fire, each the newest copy seen: an older one (the help desk's copies
-      // catching up) is read on its own below; one the bare read didn't show waits for a read that does.
-      const mayDecide = new Set(waiting.map((t) => t.id));
-      tickets = full.tickets.filter(
-        (t) => mayDecide.has(t.id) && t.updatedAt.getTime() >= floor(t.id) && fresh(t),
-      );
+      copies.see(full.tickets);
+      for (const t of full.tickets) {
+        kept.set(t.id, { ticket: t, readAt: fullAt });
+        embedded.set(t.id, t);
+      }
     }
-    for (const ticket of tickets) {
+    // Each ticket the bare read showed is decided on the newest copy this cycle has of it, the read with embeds' too
+    // (one the bare read didn't show waits for a read that does). One older than a copy seen, or one that may fire
+    // with only the bare read's copy, is read on its own: the help desk may list tickets that share one time in
+    // another order on each read, and one may change between two reads. One whose own read is older still is kept
+    // apart, so the read goes on.
+    for (const t of bare.tickets) {
+      const e = embedded.get(t.id);
+      const copy = e && e.updatedAt >= t.updatedAt ? e : t;
+      if (!fresh(copy)) continue;
+      const newest = copies.isNewest(copy);
+      if (newest && !mayFire(copy)) {
+        remember(copy);
+        continue;
+      }
       if (collector.full) return false;
-      if (!(await settle(ticket, () => ticketItems(ctx, w, ticket, borrow, state)))) return false;
-      remember(ticket);
-      borrow = false;
-    }
-    // One the embedded read didn't show as the bare read did is read on its own: the help desk may list tickets that
-    // share one time in another order on each read (a page of the same tickets twice, and one never), one may have
-    // changed or gone between the two reads. One whose own read is older still is kept apart, so the page goes on.
-    for (const t of waiting) {
-      const h = handled.get(t.id);
-      if (h !== undefined && Date.parse(h) >= t.updatedAt.getTime()) continue;
-      if (collector.full || !budget.allows(ticketCredits(include.stats), borrow)) return false;
-      let ticket = t;
-      const read = async () => {
-        ticket = await ownRead(desk, t.id, state, floor(t.id), include.stats);
-        return ticketItems(ctx, w, ticket, borrow, state);
-      };
-      if (!(await settle(t, read))) return false;
-      remember(ticket);
+      let decided: DeskTicket | null;
+      if (newest && copy === e) decided = await settle(copy, () => ticketItems(ctx, w, copy, borrow, state));
+      else {
+        if (!budget.allows(ticketCredits(include.stats), borrow)) return false;
+        decided = await settle(copy, async () =>
+          ticketItems(ctx, w, await ownRead(ctx, t.id, state, include.stats), borrow, state),
+        );
+      }
+      if (!decided) return false;
+      remember(decided);
       borrow = false;
     }
     return true;
@@ -286,7 +296,7 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
    * that borrows takes the cycle's borrowing (the list is done with for the cycle).
    */
   const retry = async (max: number, lend: (r: ThreadRetry) => boolean, takes: boolean) => {
-    const retried = await retryApart(ctx, baseline, retries, ctx.now, { max, lend, floor });
+    const retried = await retryApart(ctx, baseline, retries, ctx.now, { max, lend });
     if (takes && retried.lent) borrow = false;
     retries = retried.retries;
     const gaveUp = retried.gaveUp.at(-1);
@@ -319,7 +329,7 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
       ctx.asked(NO_INCLUDES);
       const bare = await clocks.timed(id, () => desk.tickets(from, block.page, NO_INCLUDES, block.perPage));
       listFrom ??= bare.at ?? clocks.deskNow(id);
-      see(bare.tickets);
+      copies.see(bare.tickets);
       // Without a narrow measure of the help desk's clock (just after a start, when its answers are slow), an item's
       // time could seem earlier than it was and miss an automation that began listening just before: nothing is
       // signed until a quicker answer.
@@ -439,6 +449,7 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
       count: groupless,
     });
 
+  const apartIds = () => retries.map((r) => r.ticketId);
   // Signed oldest first, whichever ticket they are on.
   const items = collector.items.sort((a, b) => Date.parse(a.happenedAt) - Date.parse(b.happenedAt));
   if (complete) {
@@ -452,6 +463,7 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
         since: next,
         seen: trimSeen(seen, next),
         done: {},
+        newest: copies.kept(next, apartIds()),
         position: 0,
         nextSince: null,
         listSince: null,
@@ -474,6 +486,7 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
       since,
       seen: trimSeen(seen, since),
       done,
+      newest: copies.kept(since, apartIds()),
       position,
       nextSince: listFrom,
       listSince: from.getTime() !== w.windowStart.getTime() ? from : null,
