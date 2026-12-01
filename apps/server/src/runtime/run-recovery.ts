@@ -14,6 +14,7 @@ import { reportWorkspace, stallRun } from '../commands/run-recovery';
 import { dispatches, pullRequests, repos, runSteps, runs } from '../db/schema/index';
 import { onBehalfOf } from '../mcp/tools';
 import type { Services } from '../services';
+import { runWaitsOn } from './run-waits';
 
 type RunRow = typeof runs.$inferSelect;
 type DispatchRow = typeof dispatches.$inferSelect;
@@ -122,6 +123,10 @@ export async function reconcileLiveRuns(services: Services): Promise<void> {
       .orderBy(desc(dispatches.createdAt), desc(dispatches.id))
       .limit(1);
     if (!turn || !['done', 'failed', 'cancelled'].includes(turn.state)) continue;
+    // A run that still waits on its own work (a turn, a schedule, checks, an approval) is left alone without a commit:
+    // most live runs wait like that, and the sweep passes often. The commit checks again under its lock.
+    const waits = await runWaitsOn(services.db, turn, run);
+    if (waits && !waits.question) continue;
     try {
       await services.pipeline.commit(
         stallRun,

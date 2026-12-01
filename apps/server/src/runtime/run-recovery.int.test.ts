@@ -25,7 +25,7 @@ import {
 import { newId } from '@whombat/core';
 import { createRunnerApi, type ProviderRegistry, Runner, testPolicy } from '@whombat/runner';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { wakeForApproval } from '../approvals/wake';
 import { addTestMember } from '../channels/testing';
 import { finishRun, startRun } from '../commands/agent-runs';
@@ -834,7 +834,17 @@ describe('durable reconciliation after asynchronous work', () => {
         },
       })
       .where(eq(approvals.id, ask.approvalId));
-    await t.services.runtime.sweep();
+    // A run that waits is left alone without a commit.
+    const commits = vi.spyOn(t.services.pipeline, 'commit');
+    try {
+      await t.services.runtime.sweep();
+      const stalls = commits.mock.calls.filter(
+        ([command, input]) => command === stallRun && (input as { runId?: string }).runId === f.runId,
+      );
+      expect(stalls).toEqual([]);
+    } finally {
+      commits.mockRestore();
+    }
     expect((await runRow(f.runId))?.stalledAt).toBeNull();
     expect(await queuedFor(f.runId)).toEqual([]);
     await t.services.approvals.completeDeferred(ask.approvalId, { ok: false, error: 'The action failed.' });
