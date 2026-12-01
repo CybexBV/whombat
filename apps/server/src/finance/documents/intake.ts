@@ -26,6 +26,7 @@ import {
   financeDocuments,
   financeDossierDocuments,
   financeDossiers,
+  financeProposals,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
@@ -142,7 +143,8 @@ export const financeStoreExtraction = financeCommand({
           (e) => e.source === 'person' || e.source === 'assistant',
         );
         // The better copy takes over: a UBL file over a PDF's text, any readable copy over one that couldn't be read.
-        if (!setByPerson && (role === 'ubl' || partner.problem !== null)) {
+        const takesOver = !setByPerson && (role === 'ubl' || partner.problem !== null);
+        if (takesOver) {
           const chosen = partner.routing?.rule === 'person' || partner.routing?.rule === 'assistant';
           next = {
             ...next,
@@ -156,7 +158,12 @@ export const financeStoreExtraction = financeCommand({
             ...(chosen ? {} : { adminId, routing }),
           };
         }
-        if (partner.status === 'proposed' || partner.status === 'booked') {
+        // A PDF and its UBL file usually arrive moments apart, so booking may already have drafted from the PDF's
+        // text. A draft booking made by itself gives way to the better copy (it drafts again once the dossier is
+        // ready); a draft a person or the assistant made, an approval or a booking holds the fields.
+        const redraft =
+          takesOver && partner.status === 'proposed' && (await onlyRuleDraft(tx, partner.id, ctx.now));
+        if (!redraft && (partner.status === 'proposed' || partner.status === 'booked')) {
           // Booking holds its fields: the copy only joins the dossier.
           await tx
             .update(financeDossiers)
@@ -186,6 +193,33 @@ export const financeStoreExtraction = financeCommand({
     return { dossierId: saved.row.id, joined: false, skipped: false };
   },
 });
+
+/**
+ * Whether the dossier's only live proposal is a draft booking made by itself (`rule`); when it is, that draft is
+ * superseded here, in the same transaction, so booking drafts again from the better copy.
+ */
+async function onlyRuleDraft(tx: Tx, dossierId: string, now: Date): Promise<boolean> {
+  const live = await tx
+    .select({ id: financeProposals.id, status: financeProposals.status, madeBy: financeProposals.madeBy })
+    .from(financeProposals)
+    .where(
+      and(
+        eq(financeProposals.dossierId, dossierId),
+        inArray(financeProposals.status, ['draft', 'approved', 'posted']),
+      ),
+    );
+  if (live.length === 0 || live.some((p) => p.status !== 'draft' || p.madeBy !== 'rule')) return false;
+  await tx
+    .update(financeProposals)
+    .set({ status: 'superseded', version: sql`${financeProposals.version} + 1`, updatedAt: now })
+    .where(
+      inArray(
+        financeProposals.id,
+        live.map((p) => p.id),
+      ),
+    );
+  return true;
+}
 
 /** The text of each page that has some, and what was read of the document. */
 async function keepPages(

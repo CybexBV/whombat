@@ -20,6 +20,7 @@ import {
   burrows,
   events,
   financeDossierDocuments,
+  financeProposals,
   financeUploads,
   principals,
   sessionUploads,
@@ -186,6 +187,14 @@ async function mailed(name: string, bytes: Uint8Array, ref: JsonObject): Promise
   return result.result;
 }
 
+/** The dossier's draft proposals that are still live (booking's, made after the dossier became ready). */
+async function liveProposals(dossierId: string) {
+  return t.services.db
+    .select({ id: financeProposals.id, madeBy: financeProposals.madeBy })
+    .from(financeProposals)
+    .where(and(eq(financeProposals.dossierId, dossierId), eq(financeProposals.status, 'draft')));
+}
+
 async function dossierOf(documentId: string) {
   const [link] = await t.services.db
     .select({ id: financeDossierDocuments.dossierId })
@@ -268,23 +277,29 @@ describe('documents Whombat can’t read', () => {
 let invoiceId = '';
 
 describe('invoices', () => {
-  it('makes one dossier of an invoice’s PDF and its UBL file, ready for its business', async () => {
+  it('makes one dossier of an invoice’s PDF and its UBL file, drafted for its business from the UBL file', async () => {
     const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0001', adminIds: [holding, trading] };
     const pdf = await dossierOf(
       await mailed('INV-2026-0042.pdf', invoicePdf({ number: 'INV-2026-0042', buyer: TO_HOLDING }), ref),
     );
-    expect(pdf).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    expect(pdf).toMatchObject({ administrationId: holding, kind: 'purchase_invoice', status: 'proposed' });
+    const fromPdf = await liveProposals(pdf.id);
     const ubl = await dossierOf(await mailed('INV-2026-0042.xml', await readBytes('ubl-invoice.xml'), ref));
     expect(ubl.id).toBe(pdf.id);
     expect(ubl.documents.map((d: { role: string }) => d.role).sort()).toEqual(['pdf', 'ubl']);
+    // Booking drafted from the PDF's text; the UBL file's fields take over and booking drafts again from them.
     expect(ubl).toMatchObject({
-      status: 'ready',
+      status: 'proposed',
       administrationId: holding,
       fields: { invoiceNumber: 'INV-2026-0042', supplier: { vatId: 'NL000099995B12' } },
     });
     expect(ubl.evidence.invoiceNumber).toMatchObject({ source: 'ubl' });
     expect(openReasons(ubl)).toEqual([]);
     expect(ready.flat()).toContain(ubl.id);
+    const fromUbl = await liveProposals(ubl.id);
+    expect(fromPdf).toHaveLength(1);
+    expect(fromUbl).toHaveLength(1);
+    expect(fromUbl[0]?.id).not.toBe(fromPdf[0]?.id);
     invoiceId = ubl.id;
   });
 

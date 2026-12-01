@@ -165,7 +165,8 @@ the pages' text and works out the dossier:
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty`.
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). The UBL file's fields win
-   unless a person set them.
+   unless a person set them. When booking already drafted from the PDF's text and that draft is the only proposal,
+   the draft is superseded and booking drafts again from the UBL file.
 5. A **credit note's invoice**: the live invoice of the same supplier with the number it names, linked through
    `related_dossier_id` when exactly one fits. A credit note that came first is linked when its invoice arrives.
 
