@@ -130,10 +130,65 @@ describe('camt.053.001.02', () => {
     expect(statement?.toDate).toBe('2026-12-01');
   });
 
-  it('counts a line without a readable amount as skipped, so the balance shows it', () => {
+  it('names a line without a readable amount as a problem, never a skipped line', () => {
     const broken = received.replace('<Amt Ccy="EUR">121.00</Amt>', '<Amt Ccy="EUR">12,10</Amt>');
     const [statement] = parseCamt053(v02('111.00', broken)).statements;
-    expect(statement).toMatchObject({ skipped: 1, balanced: false });
+    expect(statement).toMatchObject({ skipped: 0, balanced: null, entries: [] });
+    expect(statement?.problems).toEqual([{ code: 'unreadable', at: 'statement S-1 line 1' }]);
+  });
+});
+
+describe('a statement’s money in its own currency', () => {
+  const problemsOf = (xml: string) => parseCamt053(xml).statements[0]?.problems ?? [];
+
+  it('never adds up an amount in another currency with the rest', () => {
+    // The account says euros, the opening balance yen: read as its own exponent it would make 10 euro of 1000 yen.
+    const yenOpening = v02('111.00', received).replace(
+      '<Amt Ccy="EUR">10.00</Amt><CdtDbtInd>DBIT',
+      '<Amt Ccy="JPY">1000</Amt><CdtDbtInd>DBIT',
+    );
+    const withAccount = yenOpening.replace('</IBAN></Id>', '</IBAN></Id><Ccy>EUR</Ccy>');
+    const [statement] = parseCamt053(withAccount).statements;
+    expect(statement).toMatchObject({ currency: 'EUR', openingBalance: null, balanced: null });
+    expect(statement?.problems).toEqual([{ code: 'other_currency', at: 'statement S-1 opening' }]);
+    const yenLine = received.replace('<Amt Ccy="EUR">121.00</Amt>', '<Amt Ccy="JPY">12100</Amt>');
+    expect(problemsOf(v02('111.00', yenLine))).toEqual([
+      { code: 'other_currency', at: 'statement S-1 line 1' },
+    ]);
+  });
+
+  it('refuses a currency whose decimals Whombat doesn’t know', () => {
+    const clf = v02('111.00', received).replaceAll('Ccy="EUR"', 'Ccy="CLF"');
+    expect(problemsOf(clf).map((p) => p.code)).toEqual(Array(4).fill('other_currency'));
+  });
+
+  it('reads trailing zeros but never rounds a decimal the currency doesn’t have', () => {
+    const zeros = received.replace('<Amt Ccy="EUR">121.00</Amt>', '<Amt Ccy="EUR">121.000</Amt>');
+    expect(parseCamt053(v02('111.00', zeros)).statements[0]).toMatchObject({ balanced: true, problems: [] });
+    const fraction = received.replace('<Amt Ccy="EUR">121.00</Amt>', '<Amt Ccy="EUR">121.004</Amt>');
+    expect(problemsOf(v02('111.00', fraction))).toEqual([{ code: 'unreadable', at: 'statement S-1 line 1' }]);
+  });
+
+  it('refuses a sum past what is counted to the cent rather than rounding it', () => {
+    const huge = received.replace('<Amt Ccy="EUR">121.00</Amt>', '<Amt Ccy="EUR">90071992547409.91</Amt>');
+    const xml = v02('111.00', `${huge}${huge}`);
+    expect(problemsOf(xml)).toEqual([{ code: 'too_large', at: 'statement S-1' }]);
+  });
+});
+
+describe('a statement’s days and reference', () => {
+  it('names a line booked outside the statement’s days', () => {
+    const later = received.replace('<BookgDt><Dt>2026-12-01</Dt>', '<BookgDt><Dt>2026-12-09</Dt>');
+    const [statement] = parseCamt053(v02('111.00', later)).statements;
+    expect(statement?.problems).toEqual([{ code: 'unreadable', at: 'statement S-1 line 1' }]);
+  });
+
+  it('gives a statement without the bank’s id a reference of what it says', () => {
+    const anonymous = (closing: string) => v02(closing, received).replace('<Id>S-1</Id>', '');
+    const ref = (xml: string) => parseCamt053(xml).statements[0]?.statementRef;
+    expect(ref(anonymous('111.00'))).toMatch(/^auto-[0-9a-f]{32}$/);
+    expect(ref(anonymous('111.00'))).toBe(ref(anonymous('111.00')));
+    expect(ref(anonymous('112.00'))).not.toBe(ref(anonymous('111.00')));
   });
 });
 

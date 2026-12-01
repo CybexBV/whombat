@@ -3,17 +3,20 @@
  * administration's bank account with its IBAN, and is stored once with its lines.
  *
  * - The preview checks every statement: its IBAN is one of the administration's bank accounts (another
- *   administration's, or none, keeps the import from running), its currency is the account's, the opening balance plus
- *   the lines gives the closing balance, and it follows on from the statement before it (a gap is only said).
- * - A statement already there from another file (same account and reference) is skipped with its lines; a line
- *   already there (same account and line hash, so the same line in an overlapping statement) is skipped too. Importing
- *   the same statements again stores nothing.
+ *   administration's, or none, keeps the import from running), every amount is in the account's currency with that
+ *   currency's decimals, its lines are booked on its own days, the opening balance plus the lines gives the closing
+ *   balance, and it follows on from the statement before it (a gap is only said).
+ * - A statement already there from another file (same account and reference) is skipped with its lines when it says
+ *   the same (days, balances, currency and lines); one that says something else under that reference is a corrected
+ *   statement, which keeps the import from running, in the preview and again when its chunk is stored. A line already
+ *   there (same account and line hash, so the same line in an overlapping statement) is skipped too. Importing the
+ *   same statements again stores nothing.
  * - After each chunk, the new lines go to booking (`bankLinesStored`), which matches them with open items.
  */
 
 import type { ImportPreview, ImportProblem } from '@whombat/core';
 import { newId } from '@whombat/core';
-import { sumMinor } from '@whombat/core/finance';
+import { MoneyRangeError, sumMinor } from '@whombat/core/finance';
 import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -58,6 +61,84 @@ function ordered(file: CamtFile): CamtStatement[] {
   );
 }
 
+type StatementHead = Omit<Extract<ChunkWork, { type: 'bank' }>['statements'][number], 'first'>;
+
+/** A statement as its chunk carries it: what is stored of it and compared with one stored before. */
+function statementHead(s: CamtStatement): StatementHead | null {
+  let linesTotal: number;
+  try {
+    linesTotal = sumMinor(s.entries.map((e) => e.amount));
+  } catch (error) {
+    if (error instanceof MoneyRangeError) return null;
+    throw error;
+  }
+  return {
+    ref: s.statementRef,
+    iban: s.iban ?? '',
+    currency: s.currency ?? 'EUR',
+    fromDate: s.fromDate ?? '',
+    toDate: s.toDate ?? '',
+    openingBalance: s.openingBalance ?? 0,
+    closingBalance: s.closingBalance ?? 0,
+    linesInFile: s.entries.length,
+    linesTotal,
+  };
+}
+
+type StoredStatement = Pick<
+  typeof financeBankStatements.$inferSelect,
+  | 'id'
+  | 'documentId'
+  | 'fromDate'
+  | 'toDate'
+  | 'currency'
+  | 'openingBalance'
+  | 'closingBalance'
+  | 'linesInFile'
+  | 'linesTotal'
+>;
+
+async function storedStatement(
+  db: Db | Tx,
+  bankAccountId: string,
+  ref: string,
+): Promise<StoredStatement | null> {
+  const t = financeBankStatements;
+  const [row] = await db
+    .select({
+      id: t.id,
+      documentId: t.documentId,
+      fromDate: t.fromDate,
+      toDate: t.toDate,
+      currency: t.currency,
+      openingBalance: t.openingBalance,
+      closingBalance: t.closingBalance,
+      linesInFile: t.linesInFile,
+      linesTotal: t.linesTotal,
+    })
+    .from(t)
+    .where(and(eq(t.bankAccountId, bankAccountId), eq(t.statementRef, ref)));
+  return row ?? null;
+}
+
+/**
+ * Whether a statement stored under a reference says what this one says: the same days, currency and balances, and
+ * the same lines (as many, adding up to the same, and, where the caller knows, each one stored on the account). A
+ * statement stored before its lines were counted is compared on the rest.
+ */
+function sameStatement(known: StoredStatement, head: StatementHead | null, linesThere = true): boolean {
+  if (!head || !linesThere) return false;
+  return (
+    known.fromDate === head.fromDate &&
+    known.toDate === head.toDate &&
+    known.currency === head.currency &&
+    known.openingBalance === head.openingBalance &&
+    known.closingBalance === head.closingBalance &&
+    (known.linesInFile === null || known.linesInFile === head.linesInFile) &&
+    (known.linesTotal === null || known.linesTotal === head.linesTotal)
+  );
+}
+
 /** What a statement file would store for an administration, and what keeps it from running. */
 export async function previewCamt(
   db: Db,
@@ -80,24 +161,21 @@ export async function previewCamt(
   const byIban = new Map(accounts.map((a) => [a.iban, a]));
   let lines = 0;
   let fresh = 0;
-  let moneyIn = 0;
-  let moneyOut = 0;
   let linesIn = 0;
   const closingBefore = new Map<string, number>();
   // Whether the file's first statement follows on from the one stored before it (null: none before, or not known).
   let followsOn: boolean | null = null;
   for (const [index, s] of statements.entries()) {
     lines += s.entries.length;
-    for (const e of s.entries)
-      if (e.amount >= 0) {
-        moneyIn += e.amount;
-        linesIn += 1;
-      } else moneyOut -= e.amount;
+    linesIn += s.entries.filter((e) => e.amount >= 0).length;
     const at = where(s);
+    for (const p of s.problems) problems.push({ code: p.code, at: p.at, blocking: true });
     for (const [i, e] of s.entries.entries())
       if (!e.bookingDate)
         problems.push({ code: 'missing_field', at: `${at} line ${i + 1}`.slice(0, 80), blocking: true });
     if (s.balanced === false) problems.push({ code: 'balance_mismatch', at, blocking: true });
+    const head = statementHead(s);
+    if (!head) problems.push({ code: 'too_large', at, blocking: true });
     if (s.openingBalance === null || s.closingBalance === null || !s.fromDate || !s.toDate || !s.currency)
       problems.push({ code: 'missing_field', at, blocking: true });
     const account = s.iban ? byIban.get(s.iban) : undefined;
@@ -112,16 +190,6 @@ export async function previewCamt(
     }
     if (s.currency && s.currency !== account.currency)
       problems.push({ code: 'other_currency', at, blocking: true });
-    const [known] = await db
-      .select({ id: financeBankStatements.id })
-      .from(financeBankStatements)
-      .where(
-        and(
-          eq(financeBankStatements.bankAccountId, account.id),
-          eq(financeBankStatements.statementRef, s.statementRef),
-        ),
-      );
-    if (known) continue;
     const hashes = s.entries.map((e) => e.lineHash);
     const there =
       hashes.length === 0
@@ -132,6 +200,13 @@ export async function previewCamt(
             .where(
               and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
             );
+    const known = await storedStatement(db, account.id, s.statementRef);
+    if (known) {
+      // The same statement again is skipped; another one under its reference is a correction the owner looks at.
+      if (!sameStatement(known, head, there.length === new Set(hashes).size))
+        problems.push({ code: 'duplicate', at, blocking: true });
+      continue;
+    }
     fresh += hashes.length - there.length;
     // The statement before it: earlier in this file, else the last one stored for the account that ends before its
     // first day (an overlapping export that starts on a day a stored statement covers follows on from the one before).
@@ -156,6 +231,21 @@ export async function previewCamt(
     if (before !== undefined && s.openingBalance !== null && before !== s.openingBalance)
       problems.push({ code: 'balance_mismatch', at: `${at} opening`.slice(0, 80), blocking: false });
     if (s.closingBalance !== null) closingBefore.set(account.id, s.closingBalance);
+  }
+  // Money in and out over the file's lines, added up exactly; a file in several currencies has no one total to show.
+  const currencies = new Set(statements.map((s) => s.currency));
+  let totals = { debit: 0, credit: 0 };
+  if (currencies.size === 1) {
+    const amounts = statements.flatMap((s) => s.entries.map((e) => e.amount));
+    try {
+      totals = {
+        debit: sumMinor(amounts.filter((a) => a >= 0)),
+        credit: -sumMinor(amounts.filter((a) => a < 0)),
+      };
+    } catch (error) {
+      if (!(error instanceof MoneyRangeError)) throw error;
+      problems.push({ code: 'too_large', at: 'lines', blocking: true });
+    }
   }
   const days = statements
     .flatMap((s) => [s.fromDate, s.toDate])
@@ -183,7 +273,7 @@ export async function previewCamt(
     from: days[0] ?? null,
     to: days.at(-1) ?? null,
     counts: { statements: statements.length, bankLines: lines, bankLinesNew: fresh },
-    totals: { debit: moneyIn, credit: moneyOut },
+    totals,
     problems,
     bank,
   });
@@ -200,17 +290,8 @@ export function camtChunks(file: CamtFile, size: number): Chunk[] {
     lines = [];
   };
   for (const s of ordered(file)) {
-    const head = {
-      ref: s.statementRef,
-      iban: s.iban ?? '',
-      currency: s.currency ?? 'EUR',
-      fromDate: s.fromDate ?? '',
-      toDate: s.toDate ?? '',
-      openingBalance: s.openingBalance ?? 0,
-      closingBalance: s.closingBalance ?? 0,
-      linesInFile: s.entries.length,
-      linesTotal: sumMinor(s.entries.map((e) => e.amount)),
-    };
+    // The preview refused a statement whose lines can't be added up exactly, so every head here has its sum.
+    const head = statementHead(s) as StatementHead;
     statements.push({ ...head, first: true });
     for (const e of s.entries) {
       if (lines.length >= size) {
@@ -259,14 +340,15 @@ export async function applyBankChunk(
           problems: [{ code: 'unknown_account', at: `statement ${head.ref}`.slice(0, 80), blocking: true }],
         },
       );
-    const [known] = await tx
-      .select({ id: financeBankStatements.id, documentId: financeBankStatements.documentId })
-      .from(financeBankStatements)
-      .where(
-        and(
-          eq(financeBankStatements.bankAccountId, account.id),
-          eq(financeBankStatements.statementRef, head.ref),
-        ),
+    const known = await storedStatement(tx, account.id, head.ref);
+    // A corrected statement under a reference stored before is refused here too: the preview may be older than it.
+    if (known && !sameStatement(known, head))
+      throw financeError(
+        'import_problems',
+        'A statement with this reference was imported before with other figures.',
+        {
+          problems: [{ code: 'duplicate', at: `statement ${head.ref}`.slice(0, 80), blocking: true }],
+        },
       );
     // A statement this import's file stored in an earlier chunk takes the rest of its lines; one from another file
     // was imported before, and its lines with it.
