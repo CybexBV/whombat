@@ -82,7 +82,6 @@ import { RunnerStatus } from '../domain/providers.js';
 import { Run } from '../domain/run.js';
 import { SCHEDULE_PROMPT_MAX, ScheduleWhen } from '../domain/schedules.js';
 import { SearchResult } from '../domain/search.js';
-import { TaskKey } from '../domain/session.js';
 import {
   ConsoleCols,
   ConsoleInputText,
@@ -150,9 +149,11 @@ import {
   LocalModelDispatchContext,
   WebSearchDispatchContext,
 } from './runner-gateway.js';
+import { DispatchSession, PastSessions } from './runner-sessions.js';
 import { VaultDispatchContext } from './vault.js';
 
 export {
+  DispatchSession,
   GatewayDispatchContext,
   GatewayFallbackContext,
   LocalModelDispatchContext,
@@ -844,21 +845,6 @@ export const DeskDispatchContext = z.object({
 });
 export type DeskDispatchContext = z.infer<typeof DeskDispatchContext>;
 
-/**
- * `DispatchContext.session` (0.125, CT-1207; Whombat hermes-engine.md HE-18, HE-40): the Hermes session of the turn's
- * thread (`dispatch.providerSessionId` names it when there is one). `resumed`: the turn continues it, and the window
- * holds only what is new `since` its last turn; otherwise a new session starts with the conversation's window and
- * `reason` says why (for the log). `scratchKey`: a stable folder name for turns without a working directory.
- */
-export const DispatchSession = z.object({
-  key: TaskKey,
-  resumed: z.boolean(),
-  since: Timestamp.nullable(),
-  reason: z.string().max(200).nullable(),
-  scratchKey: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
-});
-export type DispatchSession = z.infer<typeof DispatchSession>;
-
 /** At most this many logins in one turn, and sites in one turn's browser (0.125, CT-1230, CT-1233). */
 export const DISPATCH_LOGINS_MAX = 32;
 export const DISPATCH_BROWSER_SITES_MAX = 32;
@@ -1028,6 +1014,8 @@ export const DispatchContext = z.object({
    * thread. Null: a turn without one (a search answer).
    */
   session: DispatchSession.nullable().default(null),
+  /** False: the engine doesn't search past sessions in this turn (`PastSessions`). Absent: it does. */
+  pastSessions: PastSessions,
   /** A Whombat Feedback assessment (trigger `feedback`): the report and what the turn may do. */
   feedback: FeedbackDispatchContext.nullable().optional(),
   /** An approved development handoff (the trigger is its message): the report and its assessment as data. */

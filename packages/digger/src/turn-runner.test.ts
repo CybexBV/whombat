@@ -1294,6 +1294,61 @@ describe('DiggerTurnRunner integration', () => {
     }
   });
 
+  it('leaves session_search and its prompt guidance out of a turn whose policy blocks it, and refuses a call anyway', async () => {
+    // A turn a member asked for, or one others read along with while Finance is on: the runner's policy blocks the
+    // search of past sessions, which hold the owner's other conversations.
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      const offered = async (policy: DiggerTurnStart['policy'], dispatchId: string) => {
+        const fake = new FakeModelTransport([
+          fakeToolCallReply([
+            { id: `tc_${dispatchId}`, name: 'session_search', input: { query: 'invoice' } },
+          ]),
+          fakeTextReply('Done.'),
+        ]);
+        const runner = new DiggerTurnRunner({
+          profileDir,
+          resolveTransport: () => fake,
+          compression: { enabled: false, backgroundEnabled: false },
+          review: { enabled: false },
+        });
+        const turn = makeTurnContext();
+        try {
+          await runner.run(makeStart(workspaceDir, mcp.url, { dispatchId, policy }), turn.ctx);
+        } finally {
+          await runner.close();
+        }
+        const first = fake.requests[0]?.request;
+        return {
+          tool: (first?.tools ?? []).some((t) => t.name === 'session_search'),
+          prompt: JSON.stringify(first?.system ?? '').includes('session_search'),
+          refused: turn.events.some(
+            (e) => e.type === 'permission' && e.tool === 'session_search' && !e.allowed,
+          ),
+        };
+      };
+      expect(
+        await offered(
+          {
+            default: 'block',
+            rules: [
+              { tools: ['session_search'], action: 'block', message: 'Not searched now.' },
+              { tools: ['*'], action: 'allow' },
+            ],
+          },
+          'dsp_shared',
+        ),
+      ).toEqual({ tool: false, prompt: false, refused: true });
+      expect(await offered(makeAllowAllPolicy(), 'dsp_own')).toEqual({
+        tool: true,
+        prompt: true,
+        refused: false,
+      });
+    } finally {
+      await mcp.close();
+    }
+  });
+
   it('compacts context near the window keeping tool call/result pairs, active todos, usage, and cold-resume state', async () => {
     const mcp = await startFakeMcpServer(
       [{ name: 'big_read', description: 'Returns a large log chunk.', inputSchema: { type: 'object' } }],

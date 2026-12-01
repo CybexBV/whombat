@@ -11,6 +11,7 @@ import {
   hermesPolicyJson,
   keyOffText,
   MEMBER_SESSIONS_REFUSED,
+  SHARED_ANSWER_SESSIONS_REFUSED,
   WEB_EXTRACT_REFUSED,
 } from './policy';
 
@@ -339,6 +340,37 @@ describe('a turn a member asked for (Whombat members-channels.md)', () => {
   it('keeps it in the owner’s turns, capped by what they carry on too', () => {
     expect(decide(hermesPolicy(turn({})), 'session_search')).toMatchObject({ action: 'allow' });
     expect(decide(hermesPolicy(asked({ access: null, capped: true })), 'session_search')).toMatchObject({
+      action: 'allow',
+    });
+  });
+});
+
+describe('a turn the server keeps out of past sessions (Whombat finance.md)', () => {
+  const shared = (over: Record<string, unknown> = {}) =>
+    DispatchContext.parse({ ...turn({}), pastSessions: false, ...over });
+
+  it('doesn’t search past sessions, and says why; the rest of the owner’s tools stay', () => {
+    const policy = hermesPolicy(shared());
+    expect(decide(policy, 'session_search')).toMatchObject({
+      action: 'block',
+      message: SHARED_ANSWER_SESSIONS_REFUSED,
+    });
+    expect(policy.review).not.toBe(false);
+    for (const tool of ['memory', 'skills_list', 'mcp__whombat__read_conversation', 'terminal'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'allow' });
+  });
+
+  it('a member’s turn keeps its own reason', () => {
+    const asked = shared({ askedBy: { id: 'prn_noor', name: 'Noor', access: 'work', capped: false } });
+    expect(decide(hermesPolicy(asked), 'session_search')).toMatchObject({
+      action: 'block',
+      message: MEMBER_SESSIONS_REFUSED,
+    });
+  });
+
+  it('searches as before when the server says nothing or allows it (an older server, Finance off, the owner’s Chat)', () => {
+    expect(decide(hermesPolicy(turn({})), 'session_search')).toMatchObject({ action: 'allow' });
+    expect(decide(hermesPolicy(shared({ pastSessions: true })), 'session_search')).toMatchObject({
       action: 'allow',
     });
   });

@@ -53,6 +53,7 @@ import { assessorBrowser } from '../feedback/browser';
 import { type FeedbackDispatchParts, feedbackDispatchParts, feedbackHandoffPart } from '../feedback/dispatch';
 import { outsidersFileIds } from '../files/access';
 import { dispatchAttachments, dispatchFiles } from '../files/dispatch';
+import { pastSessionsOpen } from '../finance/module';
 import { ghContextFor } from '../github/agent-gh-context';
 import { undoRequestOf } from '../home/reports';
 import { taskFinishedOf } from '../hosts/followed';
@@ -474,6 +475,7 @@ export async function buildDispatchContext(
     localModel,
     schedule,
     unlandedFix,
+    pastSessions,
   ] = await Promise.all([
     runPart,
     approvalPart,
@@ -566,6 +568,9 @@ export async function buildDispatchContext(
     outside || row.trigger === 'automation' || !row.threadRootId
       ? null
       : side(async () => ((await askedByMember(db, row)) ? null : unlandedFixOf(db, row))),
+    // Whether the engine may search its past sessions: not while Finance is on and others read this turn's answer.
+    // An outsiders' turn has a profile of its own, without the owner's sessions.
+    outside ? true : side(async () => pastSessionsOpen(db, row.burrowId, row, conversation)),
   ]);
   // What a background job of the agent said, from its post (resourceful-agents.md RA-31).
   const notify = outside ? null : notifyContextOf(row, trigger);
@@ -636,6 +641,7 @@ export async function buildDispatchContext(
     files,
     // The thread's Hermes session (HE-40).
     session,
+    ...(pastSessions ? {} : { pastSessions: false }),
     notes,
     vault,
     ...connectionsOfTurn,

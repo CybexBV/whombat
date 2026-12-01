@@ -545,8 +545,15 @@ its version, `finance_reverse` from the entry, so two cards for the same draft o
 (its `served_tools` hold a Finance tool) is carried on only by another turn served Finance: a chat reply's next turn,
 a retry and a run's next turn alike (`financeSession` in `runtime/sessions.ts`). Any other turn there starts a fresh
 session with the thread's recent messages, so turning Finance off, or a turn that isn't the owner's own, never brings
-it back. The engines' own search of past sessions (`session_search`) still reads the owner's whole profile, Finance
-sessions included, in the owner's other turns.
+it back.
+
+The engines' own search of past sessions (`session_search`) reads every session of the owner's profile, Finance's
+included. So while Finance is on, only a turn whose answer the owner alone reads keeps it: one in their private Chat
+with this assistant, whatever woke it. Everywhere else (a channel, a branch room, a member's chat, an automation posting
+there) the server sends `pastSessions: false` in the turn's dispatch context (`pastSessionsOpen` in `module.ts`, called
+from `runtime/context.ts`). The turn's tool policy (`hermes/policy.ts`) then blocks `session_search` with a plain reason
+for Hermes, and Digger, whose tool list follows that policy, neither offers the tool nor names it in its prompt. A turn
+a member asked for has its own block there already. While Finance is off the field is absent and nothing changes.
 
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
@@ -655,9 +662,11 @@ fields with their source, a memorial draft, and a posting asked on a card, check
 owner. It also checks the tools are missing and refused in a member's, a capped, a channel's, a branch room's, an
 automation's and a self-woken turn and while Finance is off, that a retry counts only when its first turn did, that the
 events carry no figures or names, that a card shows every line and its version and keeps its words out of the Inbox,
-search, a member's copy and a no's signed note, that a Finance session goes on only in a Finance turn, and that
-Finance's signers run only their own commands. `mcp/served.test.ts` checks where the tools
-are served.
+search, a member's copy and a no's signed note, that a Finance session goes on only in a Finance turn, that a turn
+others read along with gets `pastSessions: false` while Finance is on, and that Finance's signers run only their own
+commands. `mcp/served.test.ts` checks where the tools are served. The policy's tests (`hermes/policy.test.ts`,
+`digger/digger.test.ts`) and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused,
+and that Digger neither offers nor names it.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
 
