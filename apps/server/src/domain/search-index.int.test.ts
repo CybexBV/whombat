@@ -170,6 +170,22 @@ describe('a message edited while its older words were being indexed', () => {
     const docs = await real.select().from(searchDocuments).where(eq(searchDocuments.id, id));
     expect(docs).toEqual([]);
   });
+  it('is not found once deleted, even when a racing index write left its entry behind', async () => {
+    const cookie = (await sessionFor(t.services, IDS.mara)).cookie;
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The shed code is mossgrave.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    expect((await searchAs(t.api, cookie, 'mossgrave')).results.map((r) => r.id)).toContain(id);
+    // The delete's own removal of the entry ran before the index wrote it: only the message row went.
+    await t.services.db.delete(messages).where(eq(messages.id, id));
+    expect(await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id))).toHaveLength(
+      1,
+    );
+    expect((await searchAs(t.api, cookie, 'mossgrave')).results.map((r) => r.id)).not.toContain(id);
+  });
   it('loses its entry when an edit left it no words (an attachment kept)', async () => {
     const posted = await t.commit(IDS.mara, sendMessage, {
       conversationId: IDS.billing,

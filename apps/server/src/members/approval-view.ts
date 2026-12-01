@@ -34,6 +34,7 @@ import {
   type Message,
   type MessageCard,
   type RealtimeEvent,
+  type T3ThreadUpdate,
 } from '@whombat/core';
 import { safeLocaleOrNull } from '@whombat/core/i18n';
 import { eq } from 'drizzle-orm';
@@ -166,8 +167,8 @@ export function approvalForMember(approval: Approval): Approval {
 
 /**
  * A card as a member reads it: an approval's state without what it would run, and work in T3 Code without its page
- * there (the owner's), the names of files it changes or its thread's latest words (which may quote a command waiting
- * for the owner's yes).
+ * there (the owner's), the names of files it changes or its thread's own words (which may quote a command waiting for
+ * the owner's yes).
  */
 function cardForMember<C extends MessageCard | null | undefined>(card: C): C {
   switch (card?.kind) {
@@ -181,6 +182,8 @@ function cardForMember<C extends MessageCard | null | undefined>(card: C): C {
           step: task.step === null ? null : memberTaskStep(task.step),
           url: null,
           ...(task.said !== undefined ? { said: null } : {}),
+          // A note its thread reported while it worked on the others is the thread's own words, as `said` is.
+          ...(task.reported ? { note: null } : {}),
         })),
       } as C;
     case 'council':
@@ -198,6 +201,14 @@ function cardForMember<C extends MessageCard | null | undefined>(card: C): C {
 }
 
 const MEMBER_CARDS = new Set<string>(['approval', 'delegation', 'council']);
+
+/**
+ * What a T3 Code thread's wake tells a turn a member asked for: what came of the job, without T3 Code's question, what
+ * its permission is for, its page or what the owner wrote to it there (only the owner answers and approves in T3 Code).
+ */
+export function t3ThreadForMember(t: T3ThreadUpdate): T3ThreadUpdate {
+  return { ...t, requestId: null, questions: [], approval: null, url: null, personSaid: [] };
+}
 
 /** Whether a member's copy of the message differs from the owner's (`messageForMember`). */
 export const differsForMember = (message: Message): boolean =>

@@ -246,6 +246,22 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(text).not.toContain('plain sentences, in your own words: what was done');
   });
 
+  it('in a turn a member asked for, says a question or a permission waits for the owner, and nothing else of it', () => {
+    const ctx = DispatchContext.parse({
+      ...woken([
+        moved({ event: 'asks', status: 'running', answer: null, url: null }),
+        moved({ threadId: 'mcp:thread-8', event: 'approval', status: 'running', answer: null, url: null }),
+      ]),
+      askedBy: { id: 'prn_noor', name: 'Noor', access: 'work', capped: false },
+    });
+    const text = t3ThreadTurnLines(ctx, 'NO_REPLY').join('\n');
+    expect(text).toContain('waits for the owner’s permission');
+    expect(text).toContain('asks the owner something');
+    expect(text).not.toContain('t3_pending_request');
+    expect(text).not.toContain('REPLIES:');
+    expect(text).not.toContain('what it wants to do');
+  });
+
   it('points the person to the job’s card for a question it shows, and has the agent answer it, never message it', () => {
     const asks = (card: boolean) =>
       t3ThreadTurnLines(

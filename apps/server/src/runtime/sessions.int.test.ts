@@ -35,6 +35,7 @@ import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { waitFor } from '../test/runner';
 import { CHANNEL_GONE } from './asker';
+import { buildDispatchContext } from './context';
 import { chooseSession } from './sessions';
 
 const t = useTestServer({ seed: true, app: true });
@@ -227,7 +228,7 @@ describe('a Chat thread’s Hermes session', () => {
     await complete(next, { outcome: 'done', providerSessionId: 'hermes:local-garage' });
   });
 
-  it('a turn that failed for good in a session doesn’t hide from the next one what came before it', async () => {
+  it('a turn that failed or was stopped in a session doesn’t hide from the next one what came before it', async () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'Look at the shed.');
     const first = await claim();
     await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
@@ -244,6 +245,18 @@ describe('a Chat thread’s Hermes session', () => {
     expect(third.dispatch.providerSessionId).toBe('hermes:local-shed');
     expect(shown(third)).toEqual(expect.arrayContaining(['Paint the shed.', 'And the fence.']));
     await complete(third, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
+    // Stopped before the AI got its request: the next turn still reads it.
+    await say(IDS.mara, IDS.dmDusty, 'Fix the gutter.', root);
+    const fourth = await claim();
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', finishedAt: new Date(), cancelReason: 'cancelled' })
+      .where(eq(dispatches.id, fourth.dispatch.id));
+    await say(IDS.mara, IDS.dmDusty, 'And the roof.', root);
+    const fifth = await claim();
+    expect(fifth.dispatch.providerSessionId).toBe('hermes:local-shed');
+    expect(shown(fifth)).toEqual(expect.arrayContaining(['Fix the gutter.', 'And the roof.']));
+    await complete(fifth, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
   });
 
   it('a thread with outsiders’ messages starts each turn afresh and keeps the sessions its turns ran in', async () => {
@@ -263,6 +276,28 @@ describe('a Chat thread’s Hermes session', () => {
       .select()
       .from(hermesSessionDrops)
       .where(eq(hermesSessionDrops.sessionId, 'local-plumber'));
+    expect(drops).toHaveLength(0);
+  });
+
+  it('a session the claim took but the turn didn’t get, as outsiders wrote meanwhile, stays with its turn', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Plan the garden.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-garden' });
+    await say(IDS.mara, IDS.dmDusty, 'Add roses.', root);
+    const claimed = await t.services.runtime.claimOne('rnr_sessions', ['claude']);
+    expect(claimed?.providerSessionId).toBe('hermes:local-garden');
+    if (!claimed) throw new Error('nothing claimed');
+    // An outsiders' message lands between the claim and the turn's context: the turn starts fresh.
+    await t.services.db.update(messages).set({ outsidersRun: true }).where(eq(messages.id, root));
+    const ctx = await buildDispatchContext(t.services, claimed, { borrowedSession: true });
+    expect(ctx.dispatch.providerSessionId).toBeNull();
+    await complete(ctx, { outcome: 'done', providerSessionId: 'hermes:local-garden-2' });
+    const [kept] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, first.dispatch.id));
+    expect(kept?.providerSessionId).toBe('hermes:local-garden');
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-garden'));
     expect(drops).toHaveLength(0);
   });
 
@@ -433,6 +468,34 @@ describe('a Chat thread’s Hermes session', () => {
     const next = await claim();
     expect(next.dispatch.providerSessionId).toBeNull();
     await complete(next, { outcome: 'done' });
+  });
+
+  it('an edited message drops a session its turn at work names only after the edit', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'The gate code is 9911.');
+    const turn = await claim();
+    expect(turn.dispatch.providerSessionId).toBeNull();
+    // Edited before the runner said which session the turn began: that session read the old words.
+    expect(
+      (await t.commit(IDS.mara, editMessage, { messageId: root, text: 'The gate code is in the vault.' }))
+        .status,
+    ).toBe('ok');
+    await beat(turn, 'hermes:local-gate');
+    await complete(turn, { outcome: 'done', providerSessionId: 'hermes:local-gate' });
+    const [ended] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.dispatch.id));
+    expect(ended?.providerSessionId).toBeNull();
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-gate'));
+    expect(drops).toHaveLength(1);
+    await say(IDS.mara, IDS.dmDusty, 'And the shed?', root);
+    const next = await claim();
+    expect(next.dispatch.providerSessionId).toBeNull();
+    expect(shown(next)).toContain('The gate code is in the vault.');
+    await complete(next, { outcome: 'done', providerSessionId: 'hermes:local-gate-2' });
+    // A turn claimed after the edit keeps the session it began.
+    const [kept] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, next.dispatch.id));
+    expect(kept?.providerSessionId).toBe('hermes:local-gate-2');
   });
 
   it('an edited message drops the session of a turn waiting to try again', async () => {

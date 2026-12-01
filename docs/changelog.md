@@ -9,7 +9,9 @@ them once they have been tried on Beta.
   your own conversation there, and it never repeats to them a command you said yes to.
 - People you invite no longer see the commands, files, searches or web addresses your assistant works on in a
   channel: only what kind of work it does and how it went.
-- When an answer from your assistant fails, its next answer no longer misses what you wrote before it.
+- When an answer from your assistant fails or you stop it, its next answer no longer misses what you wrote before it.
+- Words you edit out of a message right after sending it no longer stay in your assistant’s conversation.
+- A moment when the AI gateway can’t be reached no longer makes your assistant lose the conversation it was having.
 - Search no longer finds a message by words you edited out or deleted.
 - A restored backup no longer shows what a request for your OK would have run: its message says such a request was
   there. Restoring a backup again also fixes messages an earlier restore brought back with those words.

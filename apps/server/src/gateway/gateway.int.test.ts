@@ -482,6 +482,44 @@ describe('a turn’s route at claim (AIG-07, AIG-12)', () => {
     expect(await lastWords(IDS.dusty)).toContain('Settings → AI sign-in');
   });
 
+  it('keeps the session a turn refused while the gateway was down would have resumed, for the next one through it', async () => {
+    const { dispatchId: earlier } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.incidents, {
+      state: 'queued',
+    });
+    await t.services.db
+      .update(dispatches)
+      .set({
+        state: 'done',
+        claimedAt: new Date(Date.now() - 60_000),
+        finishedAt: new Date(Date.now() - 30_000),
+        providerSessionId: 'hermes:kept-through-fusebox',
+        gatewayProvider: 'claude',
+      })
+      .where(eq(dispatches.id, earlier));
+    const named = async () => {
+      const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.incidents, {
+        state: 'queued',
+      });
+      await t.services.db
+        .update(dispatches)
+        .set({ providerSessionId: 'hermes:kept-through-fusebox' })
+        .where(eq(dispatches.id, dispatchId));
+      return dispatchId;
+    };
+    await fuseboxAnswers(false);
+    const refused = await named();
+    const none = await runner(runnerApi.claim.path, { runnerId: RUNNER, providers: ['claude'], waitMs: 0 });
+    expect(none.body.dispatch).toBeNull();
+    const [failed] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, refused));
+    expect(failed).toMatchObject({ state: 'failed', error: 'gateway.unreachable' });
+    await fuseboxAnswers(true);
+    const next = await named();
+    const res = await runner(runnerApi.claim.path, { runnerId: RUNNER, providers: ['claude'], waitMs: 0 });
+    expect(res.body.dispatch.dispatch.id).toBe(next);
+    expect(res.body.dispatch.dispatch.providerSessionId).toBe('hermes:kept-through-fusebox');
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, next));
+  });
+
   it('runs on the person’s own Claude sign-in while the gateway isn’t answering, in a fresh session', async () => {
     await fuseboxAnswers(false);
     // The thread's last turn ran through Fusebox in this session: Hermes can't carry it onto the person's sign-in.
@@ -492,6 +530,7 @@ describe('a turn’s route at claim (AIG-07, AIG-12)', () => {
       .update(dispatches)
       .set({
         state: 'done',
+        claimedAt: new Date(),
         finishedAt: new Date(),
         providerSessionId: 'hermes:through-fusebox',
         gatewayProvider: 'claude',

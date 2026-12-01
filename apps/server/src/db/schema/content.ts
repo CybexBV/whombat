@@ -184,6 +184,12 @@ export const dispatches = pgTable(
      * `mayCarryOn`). Null: claimed by a release that didn't record it, so what it saw is unknown.
      */
     hiddenChannels: text('hidden_channels').array(),
+    /**
+     * When an edit, a delete or a restore's repair forgot what the assistant read in the conversation while this attempt
+     * was at work (`forgetStaleContext`): a session it reports after that, which may hold the old words, is forgotten
+     * too rather than kept. Cleared at each claim.
+     */
+    contextForgottenAt: ts('context_forgotten_at'),
     /** The plan step this turn was asked to do (work-supervision WS-04); a run it starts is linked to the step. */
     planId: text('plan_id'),
     planStepId: text('plan_step_id'),

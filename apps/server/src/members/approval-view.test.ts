@@ -6,6 +6,7 @@ import {
   type KeyId,
   type Message,
   type RealtimeEvent,
+  T3ThreadUpdate,
 } from '@whombat/core';
 import { deployApproval } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +16,7 @@ import {
   eventForMember,
   type MemberActivityFacts,
   messageForMember,
+  t3ThreadForMember,
 } from './approval-view';
 
 /** A row as the server stores and sends it: its title and detail written from what it worked on. */
@@ -403,7 +405,8 @@ describe('what a member’s devices are sent of an approval card', () => {
       state: 'working',
       step,
       url: 'http://t3.example.com/secret-task',
-      ...(said ? { said } : {}),
+      note: said ? 'Item 1 done: removed secret.env' : null,
+      ...(said ? { said, reported: true } : {}),
     });
     const delegation = {
       id: 'msg_1',
@@ -455,6 +458,27 @@ describe('what a member’s devices are sent of an approval card', () => {
     expect(r).toMatchObject({ text: 'All tests pass now.', jobResult: { url: null, tests: 'passed' } });
     const plain = { id: 'msg_4', text: 'Hello', card: null } as unknown as Message;
     expect(messageForMember(plain)).toBe(plain);
+  });
+
+  it('wakes a member’s turn for a T3 Code job without its question, permission, page or the owner’s words there', () => {
+    const woken = t3ThreadForMember(
+      T3ThreadUpdate.parse({
+        connection: 't3',
+        threadId: 'mcp:thread-7',
+        title: 'Fix the tests',
+        event: 'approval',
+        status: 'running',
+        answer: null,
+        requestId: 'secret-request',
+        questions: [{ id: 'q1', question: 'Use the secret token?', options: [], multiSelect: false }],
+        approval: 'Run psql -h secret.example.com',
+        url: 'http://t3.example.com/secret-thread',
+        personSaid: ['Use the secret staging box'],
+        at: '2026-12-01T10:00:00.000Z',
+      }),
+    );
+    expect(JSON.stringify(woken)).not.toContain('secret');
+    expect(woken).toMatchObject({ title: 'Fix the tests', event: 'approval', status: 'running' });
   });
 
   it('keeps a blocked row blocked, with the key it needed, and an approval’s number', () => {

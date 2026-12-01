@@ -363,6 +363,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Data only (docs/decisions/members-channels.md): every dispatches.hidden_channels record goes back to null, so sessions that ran while a member who sees every channel could still search the owner's past sessions are carried on by no member's turn. No schema change: the release before it reads and writes as it did, and a rollback stays read-write."
+    },
+    "0059_turn_context_forgotten": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "When an edit, a delete or a restore's repair forgot what the assistant read while a turn was at work (docs/decisions/members-channels.md): one nullable timestamptz column dispatches.context_forgotten_at. The release before it reads and writes past it; a session such a turn reports after the edit is then kept, as before. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }
