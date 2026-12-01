@@ -49,4 +49,4 @@ its card had moved: the moved card was a new message without the turn that made 
 
 | ID | Decision | Why |
 |---|---|---|
-| CM-13 | **A moved card keeps the turn that made it, and that turn's label** (`messages.dispatch_id`, `ran_on`), also when a later turn or the watcher moved it. A checklist's and a council's wakes read who asked from their card (and the council's, for a checklist that carries out its plan) with `askedFrom`. | Who asked decides what the turn may do: a card moved by the owner's turn or by the watcher must not turn a member's capped work into the owner's. |
+| CM-13 | **A moved card keeps the turn that made it, and that turn's label** (`messages.dispatch_id`, `ran_on`), also when a later turn or the watcher moved it. A checklist's and a council's wakes, and those of their T3 Code threads, read who asked from their card (and the council's, for a checklist that carries out its plan) with `askedFrom`, not from whoever talked in the thread since. | Who asked decides what the turn may do: a card moved by the owner's turn or by the watcher must not turn a member's capped work into the owner's. |

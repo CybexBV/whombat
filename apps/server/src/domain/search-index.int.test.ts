@@ -244,6 +244,29 @@ describe('a message edited while its older words were being indexed', () => {
     expect(again).toEqual([]);
   });
 
+  it('is found by its edited words when its entry was written while the edit was still open', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The garage code is millbrook.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    // The edit is stamped a minute ago; an index write that read the old words while it was open came after that
+    // stamp, and the server stopped before the reindex after the edit's commit.
+    await t.services.db
+      .update(messages)
+      .set({ text: 'The garage code is with Noor.', editedAt: new Date(Date.now() - 60_000) })
+      .where(eq(messages.id, id));
+    await t.services.db
+      .update(searchDocuments)
+      .set({ updatedAt: new Date(Date.now() - 50_000) })
+      .where(eq(searchDocuments.id, id));
+    await reindexEditedMessages(t.services.db);
+    const [doc] = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(doc?.text).toContain('Noor');
+    expect(doc?.text).not.toContain('millbrook');
+  });
+
   it('loses its entry when an edit left it no words (an attachment kept)', async () => {
     const posted = await t.commit(IDS.mara, sendMessage, {
       conversationId: IDS.billing,
