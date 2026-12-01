@@ -4,6 +4,8 @@
  * re-read as a template, a condition or an instruction to the engine (BP-07: retrieved data is data).
  */
 
+import { headUnits } from '../text/utf8.js';
+
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\s*\}\}/g;
 
 function lookup(scope: Record<string, unknown>, path: string): unknown {
@@ -41,7 +43,7 @@ function parseTemplate(
 function truncateStatic(text: string, max: number): string {
   if (max <= 0) return '';
   if (text.length <= max) return text;
-  return max === 1 ? '…' : `${text.slice(0, max - 1)}…`;
+  return max === 1 ? '…' : `${headUnits(text, max - 1)}…`;
 }
 
 /** Fills placeholders with text from the scope, cut to `max` characters without ever cutting inside a fenced block. */
@@ -58,7 +60,7 @@ export function renderTemplate(template: string, scope: Record<string, unknown>,
   let out = '';
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i] as string;
-    if (out.length + part.length > limit) return `${out}${part.slice(0, limit - out.length)}…`;
+    if (out.length + part.length > limit) return `${out}${headUnits(part, limit - out.length)}…`;
     out += part;
     if (i >= values.length) break;
     const val = values[i] as string;
@@ -68,9 +70,9 @@ export function renderTemplate(template: string, scope: Record<string, unknown>,
     }
     const rem = limit - out.length;
     if (fenceParts(val)) return `${out}${cut(val, rem)}…`;
-    return `${out}${val.slice(0, rem)}…`;
+    return `${out}${headUnits(val, rem)}…`;
   }
-  return `${out.slice(0, limit)}…`;
+  return `${headUnits(out, limit)}…`;
 }
 
 /**
@@ -137,11 +139,11 @@ function cut(value: string, cap: number): string {
     if (cap < empty.length) return '';
     const overhead = fence.opening.length + fence.sep.length * 2 + 1 + fence.closing.length;
     if (cap <= overhead || !fence.inner) return empty;
-    const kept = fence.inner.slice(0, cap - overhead).trimEnd();
+    const kept = headUnits(fence.inner, cap - overhead).trimEnd();
     return kept ? `${fence.opening}${fence.sep}${kept}…${fence.sep}${fence.closing}` : empty;
   }
   if (cap === 1) return '…';
-  return `${value.slice(0, cap - 1).trimEnd()}…`;
+  return `${headUnits(value, cap - 1).trimEnd()}…`;
 }
 
 /** Fills placeholders as JSON string contents (for a JSON body template: `{"text": "{{steps.a.text}}"}`). */

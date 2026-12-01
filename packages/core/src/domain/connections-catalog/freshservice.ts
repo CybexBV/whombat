@@ -14,8 +14,8 @@ const asks = (methods: string[], path: string, reason: string): SensitiveRule =>
   reason,
 });
 
-/** A ticket's notes. */
-const NOTES = '^/api/v2/tickets/[^/]+/notes/?$';
+/** The notes of a ticket, a change, a problem or a release: each can be public or emailed. */
+const NOTES = '^/api/v2/(tickets|changes|problems|releases)/[^/]+/notes/?$';
 
 /**
  * Freshservice, the IT service desk (docs/decisions/freshworks.md): its API v2 under the account's own
@@ -92,13 +92,23 @@ export const entry = {
   sensitive: [
     DELETES_ASK,
     asks(['POST'], '^/api/v2/tickets/[^/]+/(reply|communications)/?$', 'Writes to the requester'),
-    // A note is private unless it says otherwise; a public one shows to the requester.
+    // A note is private unless it says otherwise; a public one shows to the requester on the portal.
     {
       ...asks(['POST'], NOTES, 'Adds a note the requester can see'),
       body: { path: 'private', equals: false },
     },
     { ...asks(['POST'], NOTES, 'Emails the note to people'), body: { path: 'notify_emails' } },
-    asks(['PUT'], '^/api/v2/conversations/[^/]+/?$', 'Changes a reply or a note someone may have seen'),
+    // A note sent as a form can say it is public in a way Whombat doesn't read: it asks.
+    {
+      ...asks(['POST'], NOTES, 'Adds a note Whombat can’t check is private'),
+      arg: 'headers',
+      argValue: 'multipart|x-www-form-urlencoded',
+    },
+    asks(
+      ['PUT'],
+      '^/api/v2/(conversations/[^/]+|(changes|problems|releases)/[^/]+/notes/[^/]+)/?$',
+      'Changes a reply or a note someone may have seen',
+    ),
     asks(
       ['POST'],
       '^/api/v2/(service_catalog/items/[^/]+/place_request|tickets/[^/]+/requested_items)/?$',

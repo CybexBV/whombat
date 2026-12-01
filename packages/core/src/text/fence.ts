@@ -4,6 +4,8 @@
  * Pure: shared by the server, runner and agent-runtime so outsider content is fenced identically everywhere.
  */
 
+import { headUnits } from './utf8.js';
+
 /** Double brackets that read like `[[` / `]]` to a model and that NFKC leaves alone. */
 const DOUBLE_OPENERS = /[⟦〚]/gu;
 const DOUBLE_CLOSERS = /[⟧〛]/gu;
@@ -71,11 +73,7 @@ export interface FencedMailInput {
 function clipText(text: string, max: number): { text: string; clipped: boolean } {
   const trimmed = text.trim();
   if (trimmed.length <= max) return { text: trimmed, clipped: false };
-  // Never between the two halves of an emoji: a lone half is refused where the text is stored as JSON.
-  let end = Math.max(0, max - 1);
-  const last = trimmed.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return { text: `${trimmed.slice(0, end).trimEnd()}…`, clipped: true };
+  return { text: `${headUnits(trimmed, max - 1).trimEnd()}…`, clipped: true };
 }
 
 /**

@@ -103,6 +103,12 @@ export const entry = {
       body: { path: 'private', equals: false },
     },
     { ...asks(['POST'], NOTES, 'Emails the note to people'), body: { path: 'notify_emails' } },
+    // A note sent as a form can say it is public in a way Whombat doesn't read: it asks.
+    {
+      ...asks(['POST'], NOTES, 'Adds a note Whombat can’t check is private'),
+      arg: 'headers',
+      argValue: 'multipart|x-www-form-urlencoded',
+    },
     asks(['PUT'], '^/api/v2/conversations/[^/]+/?$', 'Changes a reply or a note someone may have seen'),
     asks(['POST', 'PUT'], '^/api/v2/(tickets|contacts)/merge/?$', 'Merges records into one'),
     asks(['POST', 'PUT'], '^/api/v2/tickets/bulk_(update|delete)/?$', 'Changes many tickets at once'),

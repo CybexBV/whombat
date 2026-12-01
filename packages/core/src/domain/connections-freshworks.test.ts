@@ -60,6 +60,20 @@ describe('what always asks in Freshdesk', () => {
     expect(asks('freshdesk', 'POST', notes, { body: 'Seen', private: true })).toBe(false);
   });
 
+  it('asks for a note sent as a form, which can say it is public where Whombat doesn’t look', () => {
+    for (const id of ['freshdesk', 'freshservice']) {
+      const form = {
+        method: 'POST',
+        path: '/api/v2/tickets/12/notes',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'body=Seen&private=false',
+      };
+      expect(sensitiveReason(entry(id), REQUEST_TOOL_NAME, form), id).not.toBeNull();
+      const multipart = { ...form, headers: { 'content-type': 'multipart/form-data; boundary=x' } };
+      expect(sensitiveReason(entry(id), REQUEST_TOOL_NAME, multipart), id).not.toBeNull();
+    }
+  });
+
   it('lets ordinary work through', () => {
     expect(asks('freshdesk', 'PUT', '/api/v2/tickets/12', { status: 4 })).toBe(false);
     expect(asks('freshdesk', 'POST', '/api/v2/tickets', { subject: 'Hi' })).toBe(false);
@@ -97,12 +111,18 @@ describe('what always asks in Freshservice', () => {
   });
 
   it('asks for a public note or one that emails people, never for a private one', () => {
-    const notes = '/api/v2/tickets/12/notes';
-    expect(asks('freshservice', 'POST', notes, { body: 'Seen', private: false })).toBe(true);
-    expect(asks('freshservice', 'POST', notes, { body: 'Seen', notify_emails: ['a@example.com'] })).toBe(
-      true,
-    );
-    expect(asks('freshservice', 'POST', notes, { body: 'Seen' })).toBe(false);
+    for (const notes of [
+      '/api/v2/tickets/12/notes',
+      '/api/v2/changes/12/notes',
+      '/api/v2/problems/12/notes',
+      '/api/v2/releases/12/notes',
+    ]) {
+      expect(asks('freshservice', 'POST', notes, { body: 'Seen', private: false }), notes).toBe(true);
+      const emailed = { body: 'Seen', notify_emails: ['a@example.com'] };
+      expect(asks('freshservice', 'POST', notes, emailed), notes).toBe(true);
+      expect(asks('freshservice', 'POST', notes, { body: 'Seen' }), notes).toBe(false);
+    }
+    expect(asks('freshservice', 'PUT', '/api/v2/changes/12/notes/3', { body: 'Edited' })).toBe(true);
   });
 
   it('reads the journeys’ requests and the audit log without asking', () => {
