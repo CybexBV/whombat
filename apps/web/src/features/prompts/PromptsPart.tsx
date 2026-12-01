@@ -3,7 +3,7 @@
  * each with its first line, a quiet mark when it is for a repository and where it last ran; New prompt; a row opens the
  * editor. Bring back Whombat’s prompts shows while one of them is missing or changed. Shared links' layout.
  */
-import { promptPreview } from '@whombat/client';
+import { promptPreview, settingsPrompts } from '@whombat/client';
 import type { Prompt } from '@whombat/core';
 import { useState } from 'react';
 import { Button } from '../../components/Button';
@@ -28,7 +28,8 @@ export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
   const writes = usePromptWrites(burrow);
   const toast = useToast();
   const [editing, setEditing] = useState<Editing>(null);
-  const prompts = list.prompts;
+  const t3Enabled = list.t3Connected !== false;
+  const prompts = settingsPrompts(list.prompts, list.t3Connected);
   return (
     <section className={styles.section} aria-label={PROMPT_WORDS.title} id="prompts" data-testid="prompts">
       <div className={own.head}>
@@ -39,7 +40,7 @@ export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
           </Button>
         )}
       </div>
-      <p className={links.intro}>{PROMPT_WORDS.intro}</p>
+      <p className={links.intro}>{t3Enabled ? PROMPT_WORDS.introWithCode : PROMPT_WORDS.intro}</p>
       <div className={styles.card}>
         {list.error ? (
           <div className={cx(styles.row, styles.lastRow)}>
@@ -89,7 +90,7 @@ export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
           </ul>
         )}
       </div>
-      {list.available && restoreOffered(prompts) && (
+      {list.available && restoreOffered(list.prompts, list.t3Connected) && (
         <div className={own.restore}>
           <span className={own.restoreHint}>{PROMPT_WORDS.restoreHint}</span>
           <Button

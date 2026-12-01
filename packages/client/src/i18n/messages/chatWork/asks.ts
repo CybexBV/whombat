@@ -6,8 +6,10 @@ export const ASKS_AREA_WORDS = treeCatalogs(
   {
     prompts: {
       group: 'PROMPTS',
+      commandsGroup: 'COMMANDS',
       title: 'Prompts',
-      intro: 'Words you use again and again. Type / in Chat to use one.',
+      intro: 'Words you use again and again. Type /prompt in Chat to use one.',
+      introWithCode: 'Words you use again and again. Type /prompt or /code in Chat to use one.',
       add: 'New prompt',
       edit: 'Edit prompt',
       fieldTitle: 'Title',
@@ -44,6 +46,53 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         unreachable: 'T3 Code can’t be reached now.',
       },
       useFailed: 'Couldn’t start it. Try again.',
+      slash: {
+        code: {
+          description: 'Run a prompt on a repository in T3 Code',
+        },
+        council: {
+          description: 'Ask several AI models to review, research or improve something',
+          insert: 'Ask the council: ',
+        },
+        prompt: {
+          description: 'Use one of your saved prompts',
+        },
+        automate: {
+          description: 'Turn a task into a recurring automation',
+          insert: 'Create an automation: ',
+        },
+        remind: {
+          description: 'Set a reminder or scheduled check',
+          insert: 'Remind me: ',
+        },
+        remember: {
+          description: 'Save a fact or preference to memory',
+          insert: 'Remember: ',
+        },
+      },
+      savedPicker: {
+        title: 'Saved prompts',
+        search: 'Find a prompt',
+        empty:
+          'No saved prompts yet. Save a message from its menu, or add one in Settings → Skills and prompts.',
+        none: 'No prompt by that name.',
+      },
+      code: {
+        title: 'Run in T3 Code',
+        hint: 'Opens the T3 Code launcher',
+        promptLabel: 'Prompt',
+        savedTab: 'Saved',
+        customTab: 'Custom',
+        promptSearch: 'Find a prompt',
+        promptEmpty: 'No repository prompts yet.',
+        promptNone: 'No prompt by that name.',
+        customPlaceholder: 'What should T3 Code work on?',
+        projectLabel: 'Project',
+        modelLabel: 'Model and effort',
+        optionsLabel: 'Options',
+        start: 'Start in T3 Code',
+        starting: 'Starting…',
+      },
       ranToday: 'Ran today',
       ranYesterday: 'Ran yesterday',
       ranDaysAgo: 'Ran {days} days ago',
@@ -139,8 +188,11 @@ export const ASKS_AREA_WORDS = treeCatalogs(
   {
     prompts: {
       group: 'PROMPTS',
+      commandsGroup: 'OPDRACHTEN',
       title: 'Prompts',
-      intro: 'Woorden die je steeds opnieuw gebruikt. Typ / in Chat om er een te gebruiken.',
+      intro: 'Woorden die je steeds opnieuw gebruikt. Typ /prompt in Chat om er een te gebruiken.',
+      introWithCode:
+        'Woorden die je steeds opnieuw gebruikt. Typ /prompt of /code in Chat om er een te gebruiken.',
       add: 'Nieuwe prompt',
       edit: 'Prompt bewerken',
       fieldTitle: 'Titel',
@@ -177,6 +229,53 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         unreachable: 'T3 Code is nu niet bereikbaar.',
       },
       useFailed: 'Het kon niet worden gestart. Probeer het opnieuw.',
+      slash: {
+        code: {
+          description: 'Draai een prompt op een repository in T3 Code',
+        },
+        council: {
+          description: 'Vraag meerdere AI-modellen om iets te reviewen, uit te zoeken of te verbeteren',
+          insert: 'Vraag de raad: ',
+        },
+        prompt: {
+          description: 'Gebruik een van je opgeslagen prompts',
+        },
+        automate: {
+          description: 'Maak van een taak een terugkerende automatisering',
+          insert: 'Maak een automatisering: ',
+        },
+        remind: {
+          description: 'Zet een herinnering of geplande check',
+          insert: 'Herinner me: ',
+        },
+        remember: {
+          description: 'Sla een feit of voorkeur op in het geheugen',
+          insert: 'Onthoud: ',
+        },
+      },
+      savedPicker: {
+        title: 'Opgeslagen prompts',
+        search: 'Zoek een prompt',
+        empty:
+          'Nog geen opgeslagen prompts. Sla een bericht op via het menu, of voeg er een toe bij Instellingen → Skills en prompts.',
+        none: 'Geen prompt met die naam.',
+      },
+      code: {
+        title: 'Draaien in T3 Code',
+        hint: 'Opent het T3 Code-venster',
+        promptLabel: 'Prompt',
+        savedTab: 'Opgeslagen',
+        customTab: 'Eigen tekst',
+        promptSearch: 'Zoek een prompt',
+        promptEmpty: 'Nog geen repository-prompts.',
+        promptNone: 'Geen prompt met die naam.',
+        customPlaceholder: 'Waar moet T3 Code aan werken?',
+        projectLabel: 'Project',
+        modelLabel: 'Model en denkniveau',
+        optionsLabel: 'Opties',
+        start: 'Starten in T3 Code',
+        starting: 'Starten…',
+      },
       ranToday: 'Vandaag gedraaid',
       ranYesterday: 'Gisteren gedraaid',
       ranDaysAgo: '{days} dagen geleden gedraaid',

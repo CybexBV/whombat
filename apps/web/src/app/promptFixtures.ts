@@ -9,6 +9,7 @@ import {
   newId,
   type Prompt,
   promptLine,
+  promptTitleFrom,
   STARTER_PROMPTS,
   starterPromptId,
   starterPromptOf,
@@ -16,6 +17,7 @@ import {
 import type {
   PromptProject,
   PromptProjectsResponse,
+  RunCodePromptBody,
   SavePromptBody,
   UsePromptBody,
 } from '@whombat/core/contracts';
@@ -94,7 +96,7 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
     return (text ? JSON.parse(text) : {}) as T;
   }
 
-  const list = () => json({ prompts });
+  const list = () => json({ prompts, t3Connected: t3 !== 'not_connected' });
 
   async function handle(req: Request, inner: (req: Request) => Promise<Response>): Promise<Response | null> {
     const path = new URL(req.url, 'http://fixtures.local').pathname;
@@ -140,6 +142,23 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
       };
       prompts = [...prompts, made];
       return json({ prompt: made }, 201);
+    }
+    if (route === 'POST /run') {
+      const b = await body<RunCodePromptBody>(req);
+      const title = b.title?.trim() || promptTitleFrom(b.text);
+      const sent = await inner(
+        new Request(new URL(`${B}/conversations/${b.conversationId}/messages`, req.url), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            text: promptLine(title, b.project.title),
+            ...(b.rootId ? { threadRootId: b.rootId } : {}),
+          }),
+        }),
+      );
+      if (!sent.ok) return sent;
+      const { message } = (await sent.json()) as { message: { id: string; threadRootId: string | null } };
+      return json({ messageId: message.id, rootId: message.threadRootId ?? message.id }, 201);
     }
     const use = /^\/([^/]+)\/use$/.exec(rest);
     if (use && req.method === 'POST') {

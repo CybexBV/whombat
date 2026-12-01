@@ -3,7 +3,7 @@
  * typed, the line a prompt's latest run makes in Settings, whether “Bring back Whombat’s prompts” is offered, the
  * editor's draft and what it sends, and whether a box knows prompts at all. Pure, so it is unit-tested.
  */
-import { delegationAiLine, promptRanWord, promptsFor } from '@whombat/client';
+import { delegationAiLine, promptRanWord, type SlashCommand, slashCommandsFor } from '@whombat/client';
 import {
   type CouncilProviderOption,
   PROMPT_TEXT_MAX,
@@ -19,7 +19,7 @@ import { type SkillCommand, skillCommandsFor } from '../messaging/model';
 
 /** Words the shared `PROMPT_WORDS` doesn't have, for the web app only (named in prompts-web.md). */
 export const PROMPT_WEB_WORDS = liveText({
-  /** `/` matched neither a prompt nor a skill. */
+  /** `/` matched neither a command nor a skill. */
   nothing: 'promptsWeb.nothing',
   /** The `/` list's name for screen readers when it holds both groups. */
   menuLabel: 'promptsWeb.menuLabel',
@@ -40,17 +40,17 @@ export function promptsMissing(error: unknown): boolean {
   return e.status === 404 || e.status === 501;
 }
 
-/** One row of the `/` menu: a prompt or a skill. */
-export type SlashOption = { kind: 'prompt'; prompt: Prompt } | { kind: 'skill'; skill: SkillCommand };
+/** One row of the `/` menu: a default slash command or an enabled skill. */
+export type SlashOption = { kind: 'command'; command: SlashCommand } | { kind: 'skill'; skill: SkillCommand };
 
-/** The `/` menu for what was typed after `/`: the matching prompts first, then the matching skills. */
+/** The `/` menu for what was typed after `/`: matching default commands first, then matching skills. */
 export function slashOptions(
-  prompts: readonly Prompt[],
+  commands: readonly SlashCommand[],
   skills: readonly SkillCommand[],
   query: string,
 ): SlashOption[] {
   return [
-    ...promptsFor(prompts, query).map((prompt) => ({ kind: 'prompt' as const, prompt })),
+    ...slashCommandsFor(commands, query).map((command) => ({ kind: 'command' as const, command })),
     ...skillCommandsFor(skills, query).map((skill) => ({ kind: 'skill' as const, skill })),
   ];
 }
@@ -62,8 +62,12 @@ export function promptRunLine(prompt: Pick<Prompt, 'runs'>, now: Date = new Date
   return [promptRanWord(last.at, now), last.title.trim()].filter(Boolean).join(' · ');
 }
 
-/** Bringing back Whombat's prompts does something: one of them is missing, or its words were changed. */
-export function restoreOffered(prompts: readonly Pick<Prompt, 'starter' | 'edited'>[]): boolean {
+/** Bringing back Whombat's prompts does something: T3 Code is connected and one starter is missing or changed. */
+export function restoreOffered(
+  prompts: readonly Pick<Prompt, 'starter' | 'edited'>[],
+  t3Connected: boolean | null | undefined = true,
+): boolean {
+  if (t3Connected === false) return false;
   const starters = prompts.filter((p) => p.starter);
   return starters.length < STARTER_PROMPTS.length || starters.some((p) => p.edited);
 }
@@ -79,7 +83,7 @@ export interface PromptDraft {
 }
 
 /** A prompt's draft, or a new one (from a message's words: its title from their first line). */
-export function promptDraftOf(prompt: Prompt | null, text = ''): PromptDraft {
+export function promptDraftOf(prompt: Prompt | null, text = '', defaultOnRepository = true): PromptDraft {
   if (prompt)
     return {
       title: prompt.title,
@@ -93,8 +97,8 @@ export function promptDraftOf(prompt: Prompt | null, text = ''): PromptDraft {
   return {
     title: words ? promptTitleFrom(words) : '',
     text: words,
-    // A new prompt is for a repository, as most are; a message's words are most often something to send again.
-    onRepository: !words,
+    // Without T3 Code or when saving from a message, a new prompt starts as an everyday prompt.
+    onRepository: !words && defaultOnRepository,
     ownIt: false,
     merge: false,
     ai: null,

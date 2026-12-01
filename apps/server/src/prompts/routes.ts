@@ -2,7 +2,7 @@
  * REST and session ops for the person's prompts (`api.prompts.*`, docs/decisions/prompts.md). Writes go through the
  * commit pipeline; T3 Code is asked outside any transaction (its projects, and what it runs for a prompt's AI).
  */
-import { api, type PromptProjectsResponse, type UsePromptResponse } from '@whombat/core';
+import { api, type PromptAi, type PromptProjectsResponse, type UsePromptResponse } from '@whombat/core';
 import { chosenAi } from '../council/members';
 import { councilConnection } from '../council/run';
 import { t3Providers } from '../council/setups';
@@ -12,11 +12,36 @@ import { type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
 import { knownProjects } from '../t3code/project-repo';
 import type { PromptLaunchAi } from './brief';
-import { createPrompt, listPrompts, removePrompt, restorePrompts, savePrompt, usePrompt } from './commands';
+import {
+  createPrompt,
+  listPrompts,
+  removePrompt,
+  restorePrompts,
+  runCodePrompt,
+  savePrompt,
+  usePrompt,
+} from './commands';
 
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you keep your prompts.');
 };
+
+/** Resolves a prompt's or `/code`'s AI choice against what T3 Code runs now. */
+async function resolveLaunchAi(
+  services: Services,
+  burrowId: string,
+  ai: PromptAi | null,
+): Promise<PromptLaunchAi> {
+  if (!ai) return { kind: 'default' };
+  const { providers } = await t3Providers(services, burrowId);
+  const chosen = providers ? chosenAi(providers, ai) : null;
+  return chosen
+    ? {
+        kind: 'chosen',
+        modelSelection: { instanceId: chosen.provider, model: chosen.model, options: chosen.options },
+      }
+    : { kind: 'unavailable', ai };
+}
 
 /** The projects a prompt can run on, by title; null with the reason when T3 Code can't be asked. */
 export async function promptProjects(services: Services, burrowId: string): Promise<PromptProjectsResponse> {
@@ -41,7 +66,11 @@ export async function promptProjects(services: Services, burrowId: string): Prom
 export const promptRoutes: RouteDef[] = [
   route(api.prompts.list, async ({ services, access }) => {
     personOnly(access.principal.kind);
-    return { prompts: await listPrompts(services.db, access.burrow.id) };
+    const [prompts, connection] = await Promise.all([
+      listPrompts(services.db, access.burrow.id),
+      councilConnection(services.db, access.burrow.id),
+    ]);
+    return { prompts, t3Connected: connection !== null };
   }),
   route(api.prompts.create, async (ctx) => {
     personOnly(ctx.access.principal.kind);
@@ -68,23 +97,31 @@ export const promptRoutes: RouteDef[] = [
     const prompt = (await listPrompts(ctx.services.db, ctx.access.burrow.id)).find(
       (p) => p.id === ctx.params.promptId,
     );
-    // The AI the prompt names, as T3 Code runs it now; the command refuses an unknown prompt itself.
-    let ai: PromptLaunchAi = { kind: 'default' };
-    if (prompt?.ai) {
-      const { providers } = await t3Providers(ctx.services, ctx.access.burrow.id);
-      const chosen = providers ? chosenAi(providers, prompt.ai) : null;
-      ai = chosen
-        ? {
-            kind: 'chosen',
-            modelSelection: { instanceId: chosen.provider, model: chosen.model, options: chosen.options },
-          }
-        : { kind: 'unavailable', ai: prompt.ai };
-    }
+    // An explicit `ai` in the body overrides the prompt's own (null = T3 Code's default); absent keeps the prompt's.
+    const chosen = ctx.body.ai !== undefined ? ctx.body.ai : (prompt?.ai ?? null);
+    const ai = await resolveLaunchAi(ctx.services, ctx.access.burrow.id, chosen);
     const used = await commitAs(ctx, usePrompt, {
       promptId: ctx.params.promptId,
       conversationId: ctx.body.conversationId,
       ...(ctx.body.rootId ? { rootId: ctx.body.rootId } : {}),
       project: ctx.body.project,
+      ai,
+      ...(ctx.body.ownIt !== undefined ? { ownIt: ctx.body.ownIt } : {}),
+      ...(ctx.body.merge !== undefined ? { merge: ctx.body.merge } : {}),
+    });
+    return used as UsePromptResponse;
+  }),
+  route(api.prompts.run, async (ctx) => {
+    personOnly(ctx.access.principal.kind);
+    const ai = await resolveLaunchAi(ctx.services, ctx.access.burrow.id, ctx.body.ai ?? null);
+    const used = await commitAs(ctx, runCodePrompt, {
+      conversationId: ctx.body.conversationId,
+      ...(ctx.body.rootId ? { rootId: ctx.body.rootId } : {}),
+      project: ctx.body.project,
+      ...(ctx.body.title ? { title: ctx.body.title } : {}),
+      text: ctx.body.text,
+      ownIt: ctx.body.ownIt ?? false,
+      merge: ctx.body.merge ?? false,
       ai,
     });
     return used as UsePromptResponse;

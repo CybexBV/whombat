@@ -1,3 +1,4 @@
+import { defaultSlashCommands } from '@whombat/client';
 import { type Prompt, STARTER_PROMPTS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { COUNCIL_PROVIDER_OPTIONS } from '../../app/councilSetupFixtures';
@@ -35,26 +36,31 @@ const skill = (name: string): SkillCommand => ({
   insert: `/${name} `,
 });
 
-describe('the `/` list with prompts and skills', () => {
-  const prompts = [prompt('Find what’s broken'), prompt('Prune the tests')];
-  const skills = [skill('pdf'), skill('test-runner')];
+describe('the `/` list with default commands and skills', () => {
+  const commands = defaultSlashCommands({ promptsAvailable: true, t3Connected: true });
+  const skills = [skill('pdf'), skill('code-review')];
 
-  it('lists every prompt above every skill for a bare `/`', () => {
-    expect(slashOptions(prompts, skills, '').map((o) => o.kind)).toEqual([
-      'prompt',
-      'prompt',
+  it('lists every default command above every skill for a bare `/`', () => {
+    expect(slashOptions(commands, skills, '').map((o) => o.kind)).toEqual([
+      'command',
+      'command',
+      'command',
+      'command',
+      'command',
+      'command',
       'skill',
       'skill',
     ]);
   });
 
-  it('matches a word of a prompt’s title and the start of a skill’s name', () => {
-    const found = slashOptions(prompts, skills, 'te');
-    expect(found.map((o) => (o.kind === 'prompt' ? o.prompt.title : o.skill.name))).toEqual([
-      'Prune the tests',
-      'test-runner',
+  it('matches the start of a command’s name and a skill’s name', () => {
+    const found = slashOptions(commands, skills, 'co');
+    expect(found.map((o) => (o.kind === 'command' ? o.command.name : o.skill.name))).toEqual([
+      'code',
+      'council',
+      'code-review',
     ]);
-    expect(slashOptions(prompts, skills, 'zzz')).toEqual([]);
+    expect(slashOptions(commands, skills, 'zzz')).toEqual([]);
   });
 });
 
@@ -75,22 +81,24 @@ describe('a prompt in Settings', () => {
     expect(promptRunLine(prompt('Never'), now)).toBeNull();
   });
 
-  it('offers to bring back Whombat’s prompts only when one is missing or changed', () => {
+  it('offers to bring back Whombat’s prompts only when T3 Code is connected and one is missing or changed', () => {
     const all = STARTER_PROMPTS.map((s) => prompt(s.title, { starter: true }));
     expect(restoreOffered(all)).toBe(false);
     expect(restoreOffered([...all, prompt('Mine')])).toBe(false);
     expect(restoreOffered(all.slice(1))).toBe(true);
+    expect(restoreOffered(all.slice(1), false)).toBe(false);
     expect(restoreOffered(all.map((p, i) => (i === 2 ? { ...p, edited: true } : p)))).toBe(true);
   });
 });
 
 describe('the editor’s draft', () => {
-  it('takes a message’s words, its title from the first line', () => {
+  it('takes a message’s words, its title from the first line, and respects T3 Code availability', () => {
     const draft = promptDraftOf(null, '  Check the backups.\nAll of them.  ');
     expect(draft.title).toBe('Check the backups');
     expect(draft.text).toBe('Check the backups.\nAll of them.');
     expect(draft.onRepository).toBe(false);
     expect(promptDraftOf(null).onRepository).toBe(true);
+    expect(promptDraftOf(null, '', false).onRepository).toBe(false);
   });
 
   it('sends ownership, the merge and the AI only for a repository, and refuses empty fields', () => {

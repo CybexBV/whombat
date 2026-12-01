@@ -71,12 +71,34 @@ describe('prompts in the demo world', () => {
     expect(canRestorePrompts(back.prompts)).toBe(false);
   });
 
-  it('lists T3 Code’s projects, or none with why', async () => {
-    const ready = api.prompts.projects.response.parse(await setup().prompts.projects({ params }));
+  it('lists T3 Code’s projects, or none with why, and sets t3Connected on prompts.list', async () => {
+    const readyClient = setup();
+    expect((await readyClient.prompts.list({ params })).t3Connected).toBe(true);
+    const ready = api.prompts.projects.response.parse(await readyClient.prompts.projects({ params }));
     expect(ready.t3).toBe('ready');
     expect(ready.projects?.map((p) => p.title)).toContain('Fusebox');
-    const off = await setup({ t3: 'not_connected' }).prompts.projects({ params });
+    const offClient = setup({ t3: 'not_connected' });
+    expect((await offClient.prompts.list({ params })).t3Connected).toBe(false);
+    const off = await offClient.prompts.projects({ params });
     expect(off).toEqual({ projects: null, t3: 'not_connected' });
+  });
+
+  it('runs a custom /code prompt and posts its line in Chat', async () => {
+    const client = setup();
+    const ran = await ok(
+      client.prompts.run({
+        params,
+        body: {
+          conversationId: DEFAULT_CHAT_ID,
+          project: { id: 'proj-shop', title: 'Shop' },
+          text: 'Check the checkout flow.\nAdd tests.',
+        },
+      }),
+    );
+    const page = await client.messages.list({ params: { burrow, conversationId: DEFAULT_CHAT_ID } });
+    expect(page.messages.find((m) => m.id === ran.messageId)?.text).toBe(
+      promptLine('Check the checkout flow', 'Shop'),
+    );
   });
 
   it('using one posts the person’s message in Chat and remembers the project', async () => {
