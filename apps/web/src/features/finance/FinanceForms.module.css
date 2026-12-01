@@ -329,3 +329,14 @@ textarea.inp {
 .empty p {
   margin: 4px 0 0;
 }
+
+/* A whole row that opens something (a mailbox): a real button that looks like the row around it. */
+.rowButton {
+  width: 100%;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}

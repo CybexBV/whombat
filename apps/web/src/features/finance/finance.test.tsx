@@ -43,4 +43,17 @@ describe('Finance in the app', () => {
     expect(document.querySelectorAll('[data-finance-reason]').length).toBe(1);
     expect(screen.queryByRole('heading', { name: 'Check these fields' })).toBeNull();
   });
+
+  it('asks where an audit file goes, and which period the accountant’s VAT figures cover', async () => {
+    const user = userEvent.setup();
+    renderApp('/finance/import?kind=xaf', fixtureServices({ finance: 'seeded' }));
+    const target = await screen.findByRole('group', { name: 'Use it for' });
+    const reference = within(target).getByRole('button', { name: 'Your accountant’s figures, to compare' });
+    await user.click(reference);
+    expect(reference.getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: /Accountant’s VAT figures/ }));
+    const period = await screen.findByRole('combobox', { name: 'The period it covers' });
+    expect((period as HTMLSelectElement).options.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('group', { name: 'Use it for' })).toBeNull();
+  });
 });

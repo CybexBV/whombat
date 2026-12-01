@@ -22,13 +22,15 @@ import {
   type ImportPreview,
 } from '@whombat/core';
 import { api, FINANCE_ERROR_CODES } from '@whombat/core/contracts';
+import { periodRange } from '@whombat/core/finance';
 import { Copy, FileText, Landmark, Upload } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { importSummaryParts } from './model';
-import { BusinessSelect, Dot, fin, Refusal, useRefusalWords } from './parts';
+import { BusinessSelect, Dot, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
+import { recentPeriods } from './ReportsTab';
 import { type FinanceSearch, STAGING } from './search';
 
 const KINDS: readonly { kind: ImportKind; format: string }[] = [
@@ -43,6 +45,22 @@ interface Chosen {
   name: string;
   size: number;
   documentId: string;
+}
+
+type Target = 'books' | 'reference';
+
+/**
+ * The VAT periods an accountant's return can be for, newest first: this one and those before it, back to the books'
+ * first day.
+ */
+export function filedPeriods(
+  admin: Pick<FinanceAdministration, 'vatPeriod' | 'startDate'>,
+  day: string,
+): string[] {
+  const count = admin.vatPeriod === 'month' ? 24 : admin.vatPeriod === 'quarter' ? 8 : 4;
+  const all = recentPeriods(admin.vatPeriod, day, count);
+  const since = all.filter((p) => periodRange(p).to >= admin.startDate);
+  return since.length > 0 ? since : all.slice(0, 1);
 }
 
 export function ImportTab({
@@ -68,9 +86,16 @@ export function ImportTab({
   const [sending, setSending] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [importId, setImportId] = useState<string | null>(null);
+  // An audit file goes into the books or is kept as the accountant's figures; their VAT return names its period.
+  const [target, setTarget] = useState<Target>('books');
+  const [chosenPeriod, setChosenPeriod] = useState<string | null>(null);
   const current = useFinanceImport(burrow, importId);
   const input = useRef<HTMLInputElement>(null);
   if (!admin) return <div className={fin.body} />;
+  const periods = filedPeriods(admin, today());
+  // Without a choice: the last period that is over, as the accountant last filed it.
+  const period =
+    chosenPeriod && periods.includes(chosenPeriod) ? chosenPeriod : (periods[1] ?? periods[0] ?? '');
 
   const reset = () => {
     setChosen(null);
@@ -78,6 +103,27 @@ export function ImportTab({
     setUploadError(null);
     preview.reset();
     run.reset();
+  };
+
+  /** What the file would do, read again when the person changes where it goes or the period it covers. */
+  const ask = (documentId: string, options: { target: Target; period: string }) => {
+    setImportId(null);
+    preview.reset();
+    run.reset();
+    preview.mutate(
+      { body: previewBody({ administrationId: admin.id, kind, documentId, ...options }) },
+      { onSuccess: (answer) => setImportId(answer.import.id) },
+    );
+  };
+
+  const chooseTarget = (next: Target) => {
+    setTarget(next);
+    if (chosen && next !== target) ask(chosen.documentId, { target: next, period });
+  };
+
+  const choosePeriod = (next: string) => {
+    setChosenPeriod(next);
+    if (chosen && next !== period) ask(chosen.documentId, { target, period: next });
   };
 
   const choose = async (file: File | undefined) => {
@@ -100,10 +146,7 @@ export function ImportTab({
         return;
       }
       setChosen({ name: file.name, size: file.size, documentId: done.documentId });
-      preview.mutate(
-        { body: previewBody({ administrationId: admin.id, kind, documentId: done.documentId }) },
-        { onSuccess: (answer) => setImportId(answer.import.id) },
-      );
+      ask(done.documentId, { target, period });
     } catch (error) {
       setSending(null);
       setUploadError(refusal(error));
@@ -148,6 +191,39 @@ export function ImportTab({
             </button>
           ))}
         </div>
+        {kind === 'xaf' ? (
+          <div className={cx(fin.pad, fin.filters)} data-import-target={target}>
+            <span className={cx(fin.muted, fin.small13)} id="fin-import-target">
+              {t('fin.imp.target')}
+            </span>
+            {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not form fields */}
+            <div className={cx(fin.seg, fin.segScroll)} role="group" aria-labelledby="fin-import-target">
+              {(['books', 'reference'] as const).map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  aria-pressed={target === x}
+                  data-target={x}
+                  onClick={() => chooseTarget(x)}
+                >
+                  {t(`fin.imp.target.${x}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : kind === 'reference_vat_csv' ? (
+          <div className={cx(fin.pad, fin.filters)} data-import-period={period}>
+            <span className={cx(fin.muted, fin.small13)} aria-hidden="true">
+              {t('fin.imp.vatPeriod')}
+            </span>
+            <PlainSelect
+              label={t('fin.imp.vatPeriod')}
+              value={period}
+              onChange={choosePeriod}
+              options={periods.map((p) => ({ value: p, label: fmt.period(p) }))}
+            />
+          </div>
+        ) : null}
         <div className={fin.pad}>
           <section
             className={fin.drop}

@@ -271,15 +271,24 @@ export function useFinanceUpload(burrow: string) {
   );
 }
 
-/** Preview an uploaded file as an import of `kind` (`finance.importsPreview`): nothing changes in the books yet. */
+/**
+ * Preview an uploaded file as an import of `kind` (`finance.importsPreview`): nothing changes in the books yet. An
+ * audit file goes into the books (its opening balance) or is kept as the accountant's figures, as the person chose; the
+ * accountant's VAT return is always kept as their figures, for the period the person names (the file doesn't say).
+ */
 export function previewBody(input: {
   administrationId: string;
   kind: ImportKind;
   documentId: string;
+  target?: 'books' | 'reference';
+  period?: string;
 }): CallInput<typeof f.importsPreview>['body'] {
+  const { target, period, ...rest } = input;
+  const reference = input.kind === 'reference_vat_csv' || (input.kind === 'xaf' && target === 'reference');
   return {
-    ...input,
-    target: input.kind === 'reference_vat_csv' ? 'reference' : 'books',
+    ...rest,
+    target: reference ? 'reference' : 'books',
+    ...(input.kind === 'reference_vat_csv' && period ? { period } : {}),
   };
 }
 

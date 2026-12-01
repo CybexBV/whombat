@@ -21,7 +21,7 @@ import { isValidIban, normalizeIban } from '@whombat/core/finance';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useFinanceFormat } from './format';
-import { FinanceModal, fin, Refusal, today } from './parts';
+import { FinanceModal, fin, Notice, Refusal, today } from './parts';
 
 const f = api.finance;
 
@@ -379,7 +379,7 @@ export function MailSourceModal({
   source: FinanceMailSource | null;
   onClose: () => void;
 }) {
-  const { t } = useFinanceFormat();
+  const { t, tp } = useFinanceFormat();
   const connectors = useConnectors({}, { retry: false, staleTime: 60_000 });
   const mailboxes = (connectors.data?.connections ?? []).filter((c) => c.services.includes('mail'));
   const [connectionId, setConnectionId] = useState(source?.connectionId ?? '');
@@ -394,6 +394,7 @@ export function MailSourceModal({
   const [enabled, setEnabled] = useState(source?.enabled ?? true);
   const [backfill, setBackfill] = useState('');
   const upsert = useFinanceChange(burrow, f.mailSourcesUpsert);
+  const forget = useFinanceChange(burrow, f.mailSourcesUpsert);
   const remove = useFinanceChange(burrow, f.mailSourcesRemove);
   const older = useFinanceChange(burrow, f.mailSourcesBackfill);
   const folderName = folders.data?.folders.find((x) => x.id === folder)?.name ?? source?.folderName ?? folder;
@@ -488,6 +489,33 @@ export function MailSourceModal({
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           {t('fin.mail.enabled')}
         </label>
+        {source?.counts.gone && !forget.isSuccess ? (
+          <div className={fin.inline} data-mail-gone={source.counts.gone}>
+            <Notice warn>{tp('fin.mail.goneLine', source.counts.gone)}</Notice>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              disabled={forget.isPending}
+              onClick={() =>
+                // The source as it is saved, so edits not saved yet stay the person's to save or cancel.
+                forget.mutate({
+                  body: {
+                    id: source.id,
+                    connectionId: source.connectionId,
+                    folderId: source.folderId,
+                    folderName: source.folderName,
+                    administrationIds: source.administrationIds,
+                    activeFrom: source.activeFrom,
+                    enabled: source.enabled,
+                    forgetGone: true,
+                  },
+                })
+              }
+            >
+              {t('fin.mail.goneDone')}
+            </button>
+          </div>
+        ) : null}
         {source ? (
           <div className={fin.inline}>
             <input
@@ -517,7 +545,7 @@ export function MailSourceModal({
             </button>
           </div>
         ) : null}
-        <Refusal error={upsert.error ?? remove.error ?? older.error} />
+        <Refusal error={upsert.error ?? remove.error ?? older.error ?? forget.error} />
         <Actions pending={upsert.isPending} onCancel={onClose} />
       </form>
     </FinanceModal>
