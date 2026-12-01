@@ -5,7 +5,8 @@
  * served nor run in a turn a member asked for, in a channel or a branch room, in a turn Whombat woke by itself, or while
  * Finance is off, and the switch stays the owner's. The signed log keeps ids and counts, never the amounts or names; a
  * card's words stay on the card (the Inbox, search and a member's copy say only which act it was); a session Finance's
- * tools ran in goes on only in another Finance turn; and Finance's two signers run only their own background commands.
+ * tools ran in goes on only in another Finance turn, and the engine's search of past sessions is off wherever others read
+ * the answer; and Finance's two signers run only their own background commands.
  * Needs Postgres: turns, approvals, dossiers, drafts, sessions and the journal are rows, and every change goes through
  * the commit pipeline.
  */
@@ -38,6 +39,7 @@ import { thePersonAccountId } from '../../domain/the-person';
 import { callTool, mcpToolList } from '../../mcp/server';
 import { approvalForMember } from '../../members/approval-view';
 import { toApproval } from '../../read/work';
+import { buildDispatchContext } from '../../runtime/context';
 import { chooseSession, claimedSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
@@ -479,6 +481,32 @@ describe('anywhere else', () => {
       }),
     );
     expect(kept).toBeNull();
+  });
+
+  it('the engine’s search of past sessions is off wherever others read the answer, while Finance is on', async () => {
+    const made = await t.commit(IDS.mara, createChannel, { name: 'books-elsewhere' });
+    if (made.status !== 'ok') throw new Error('no channel');
+    const channel = made.result.conversationId;
+    const pastSessions = async (auth: AgentAuth) => {
+      const [row] = await db().select().from(dispatches).where(eq(dispatches.id, auth.dispatchId));
+      if (!row) throw new Error('no turn');
+      return (await buildDispatchContext(t.services, row)).pastSessions;
+    };
+    // The owner's own words in a channel or a branch room, and an automation posting in a channel: members read along.
+    expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBe(false);
+    expect(await pastSessions(await turn(IDS.general, { trigger: 'mention' }))).toBe(false);
+    expect(await pastSessions(await turn(channel, { trigger: 'automation' }))).toBe(false);
+    // The owner's private Chat: only they read it, whatever woke the turn.
+    expect(await pastSessions(await turn())).toBeUndefined();
+    expect(await pastSessions(await turn(CHAT, { trigger: 'schedule' }))).toBeUndefined();
+    // A box without Finance (or with it off) searches as before.
+    await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
+    try {
+      expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBeUndefined();
+      expect(await pastSessions(await turn())).toBeUndefined();
+    } finally {
+      await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
+    }
   });
 
   it('Finance’s own signers run only their own background commands; no other system signer acts on the books', async () => {

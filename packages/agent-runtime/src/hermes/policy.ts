@@ -25,6 +25,9 @@
  * - A turn a member asked for (`askedByMember`: an admin and a member who sees every channel too) doesn't search past
  *   sessions (`session_search`): the owner's profile keeps every thread's, with the approval cards the owner's turns
  *   read in full and the channels the member may not see.
+ * - A turn the server keeps out of past sessions (`DispatchContext.pastSessions` false: Finance is on and others read
+ *   this turn's answer) doesn't search them either: the owner's Finance turns left invoices and amounts in them. Digger
+ *   follows this policy too, so it neither offers nor runs `session_search` there.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
@@ -212,6 +215,13 @@ export const HIDDEN_CHANNELS_SESSIONS_REFUSED =
 export const MEMBER_SESSIONS_REFUSED =
   'Someone other than the owner asked for this, so your past conversations aren’t searched now. Answer from this conversation and Whombat’s tools.';
 
+/**
+ * What the agent reads when a turn the server keeps out of past sessions searches them: Finance is on, so they hold the
+ * owner's books, and others read this conversation.
+ */
+export const SHARED_ANSWER_SESSIONS_REFUSED =
+  'Others can read this conversation, so your past conversations aren’t searched now. Answer from this conversation and Whombat’s tools.';
+
 /** Hermes's tools that change the profile's memory or skills. */
 const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
 
@@ -251,6 +261,11 @@ export function askerMissesChannels(ctx: Pick<DispatchContext, 'askedBy'>): bool
  */
 export function askedByMember(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
   return askerMissesChannels(ctx) || (ctx.askedBy != null && ctx.askedBy.access !== null);
+}
+
+/** Whether the server keeps this turn out of past sessions (Finance is on and others read its answer). */
+export function pastSessionsClosed(ctx: Pick<DispatchContext, 'pastSessions'>): boolean {
+  return ctx.pastSessions === false;
 }
 
 /** What the agent reads when a key is off for a tool. */
@@ -395,6 +410,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
     : [];
   // Past sessions hold every thread the owner's assistant talked in, with approval cards read in full and channels this
   // asker may not see; the tools that read conversations leave those out server side, the engine's own search can't.
+  // With Finance on they hold the owner's books too, so a turn others read along with doesn't search them either.
   const askerRules: HermesPolicyRule[] = askedByMember(ctx)
     ? [
         {
@@ -403,7 +419,9 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
           message: askerMissesChannels(ctx) ? HIDDEN_CHANNELS_SESSIONS_REFUSED : MEMBER_SESSIONS_REFUSED,
         },
       ]
-    : [];
+    : pastSessionsClosed(ctx)
+      ? [{ tools: ['session_search'], action: 'block', message: SHARED_ANSWER_SESSIONS_REFUSED }]
+      : [];
   // Turns started from outside input stay out of personal memory, sessions, skills, Vault servers and the owner's browser.
   const outsideRules: HermesPolicyRule[] = outside
     ? [

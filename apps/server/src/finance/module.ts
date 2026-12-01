@@ -153,6 +153,47 @@ async function retriedTurn(db: Db | Tx, turn: TurnRow): Promise<TurnRow | null> 
   return at.trigger === 'retry' ? null : at;
 }
 
+type PlaceRow = Pick<typeof conversations.$inferSelect, 'kind' | 'dmPersonId' | 'dmAgentId'>;
+
+/**
+ * Whether a conversation is the owner's private Chat with this assistant (their DM or one of their task chats): the
+ * one place nobody but the owner reads. A channel, a branch room or a member's own chat never is.
+ */
+function ownersPrivateChat(conversation: PlaceRow | undefined, ownerId: string, agentId: string): boolean {
+  return (
+    conversation?.kind === 'dm' && conversation.dmPersonId === ownerId && conversation.dmAgentId === agentId
+  );
+}
+
+async function placeOf(db: Db | Tx, conversationId: string): Promise<PlaceRow | undefined> {
+  const [conversation] = await db
+    .select({
+      kind: conversations.kind,
+      dmPersonId: conversations.dmPersonId,
+      dmAgentId: conversations.dmAgentId,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+  return conversation;
+}
+
+/**
+ * Whether a turn's engine may search its past sessions, as far as Finance goes. Finance's tool results stay in the
+ * sessions they ran in, and the engine's search reads every session of the owner's profile. So while Finance is on,
+ * only a turn whose answer the owner alone reads may search: one in their private Chat with this assistant. Finance
+ * off (most boxes): always, at the cost of one read.
+ */
+export async function pastSessionsOpen(
+  db: Db | Tx,
+  burrowId: string,
+  turn: { agentId: string },
+  conversation: PlaceRow,
+): Promise<boolean> {
+  if (!(await financeEnabled(db, burrowId))) return true;
+  const owner = await thePerson(db, burrowId);
+  return !!owner && ownersPrivateChat(conversation, owner.id, turn.agentId);
+}
+
 /**
  * Whether a turn is the owner's own, where the assistant may use Finance: a chat reply the owner started
  * (`OWN_TURN_TRIGGERS`), for the owner, not capped, not asked by a member, in the owner's private Chat with this
@@ -165,12 +206,7 @@ export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: Turn
   if (turn.mode !== 'reply' || turn.runId || turn.search) return false;
   if (!owner.accountId || turn.onBehalfOfAccountId !== owner.accountId) return false;
   if (turn.askedById && turn.askedById !== owner.id) return false;
-  const [conversation] = await db
-    .select({ kind: conversations.kind, person: conversations.dmPersonId, agent: conversations.dmAgentId })
-    .from(conversations)
-    .where(eq(conversations.id, turn.conversationId));
-  if (conversation?.kind !== 'dm' || conversation.person !== owner.id || conversation.agent !== turn.agentId)
-    return false;
+  if (!ownersPrivateChat(await placeOf(db, turn.conversationId), owner.id, turn.agentId)) return false;
   const started = turn.trigger === 'retry' ? await retriedTurn(db, turn) : turn;
   if (!started || started.capped || !OWN_TURN_TRIGGERS.has(started.trigger)) return false;
   // A mention in the owner's Chat wakes it only when the owner wrote it; anyone else's (an automation's) is not theirs.

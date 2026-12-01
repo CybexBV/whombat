@@ -745,6 +745,15 @@ describe('DiggerProvider against DiggerServer in-process', () => {
       }),
     ).toBe(false);
     expect(await searchable(null)).toBe(true);
+    // Any member's turn, one who sees every channel too, and a turn others read along with while Finance is on.
+    expect(await searchable({ id: 'prn_member', name: 'Noor', access: 'work', capped: false })).toBe(false);
+    const sharedCtx = makeCtx();
+    sharedCtx.diggerStage = 'parity';
+    sharedCtx.pastSessions = false;
+    const shared = await provider.buildTurnStart(makeInput(dir, { context: sharedCtx }), 'digger-att-shared');
+    expect(parseToolPolicy(shared.policy, { hermesHome: ownerProfile }).canAllowTool('session_search')).toBe(
+      false,
+    );
   });
 
   it('runs an outsider turn via an ephemeral Digger in profiles/_feedback without touching owner memory or sessions, and cleans up lent ChatGPT logins', async () => {
