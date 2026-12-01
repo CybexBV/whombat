@@ -35,6 +35,9 @@ describe('what a recorded tool call could have changed', () => {
       'date -s "2026-01-01"',
       'echo $(rm -rf /)',
       'echo `whoami`',
+      // In `$'…'` the backslash escapes the quote, so bash runs `touch` here while plain quoting would hide it.
+      "cat $'a\\'b' ; touch made.txt ; echo \\'",
+      "echo $'it\\'s'",
       // Bash splices a backslash-newline away first, inside double quotes too: these run `touch`.
       'echo "$\\\n(touch made.txt)"',
       'ls \\\n$(touch made.txt)',

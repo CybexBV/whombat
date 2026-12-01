@@ -143,6 +143,9 @@ function tokenizeShell(command: string): ShellToken[] | null {
     }
     if (c === '`' || c === '(' || c === ')' || c === '{' || c === '}' || c === '<') return null;
     if (c === '$' && next === '(') return null;
+    // In `$'…'` a backslash escapes the quote (`$'it\'s'`), so the string ends later than a plain single-quoted one:
+    // reading it as plain quotes would hide whatever follows the escaped quote from this check.
+    if (c === '$' && next === "'") return null;
     if (c === '#' && !inWord) return null;
     if (c === ' ' || c === '\t') {
       endWord();
