@@ -15,6 +15,7 @@ import type { Db } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
+  financeBankAccounts,
   financeBankLines,
   financeCounterparties,
   financeDifferences,
@@ -22,16 +23,14 @@ import {
   financeEntries,
   financeProposals,
 } from '../../db/schema/index';
-import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
+import { type ServerMessageKey, tServer } from '../../i18n/catalog';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { proposalView } from '../booking/proposals';
+import { normalizeIban } from '../counterparties';
 import { toFinanceDossierSummary } from '../documents/views';
 import { checkDraftFits } from '../ledger/approve';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
-
-/** The most accounts a card lists; the rest are counted. */
-const CARD_LINES = 12;
 
 type Words = (key: ServerMessageKey, vars?: Record<string, string | number>) => string;
 
@@ -84,8 +83,9 @@ async function requireBusiness(db: Db, burrowId: string, adminId: string) {
 }
 
 /**
- * A booking's lines as `4000 Office costs: debit €121,00`, every one of them in the business's own currency: the card is
- * all the owner sees before their yes posts it.
+ * A booking's lines as `4000 Office costs: debit €121,00`, every one of them in the business's own currency, with the
+ * amount in another currency and the rate it was turned into the business's at: the card is all the owner sees before
+ * their yes posts it.
  */
 async function bookingLines(
   db: Db,
@@ -111,7 +111,15 @@ async function bookingLines(
       l.debit > 0
         ? t('finance.card.debit', { account, amount: cardMoney(l.debit, currency) })
         : t('finance.card.credit', { account, amount: cardMoney(l.credit, currency) });
-    return l.vatCode ? t('finance.card.vat', { line: side, code: l.vatCode }) : side;
+    const fx =
+      l.sourceCurrency && l.sourceCurrency !== currency && l.sourceAmount !== null
+        ? t('finance.card.fx', {
+            line: side,
+            source: cardMoney(Math.abs(l.sourceAmount), l.sourceCurrency),
+            rate: l.fxRate ?? '',
+          })
+        : side;
+    return l.vatCode ? t('finance.card.vat', { line: fx, code: l.vatCode }) : fx;
   });
 }
 
@@ -503,54 +511,150 @@ export const askUpdateAdministration: FinanceAsk<{
   });
 };
 
-/** Adding or changing accounts. */
+/** The fields of an account a card shows, in the order the settings screen has them. */
+const ACCOUNT_FIELDS = [
+  'name',
+  'type',
+  'role',
+  'defaultVatCode',
+  'rgsCode',
+  'activeFrom',
+  'activeUntil',
+] as const;
+type AccountField = (typeof ACCOUNT_FIELDS)[number];
+type AccountValues = { code: string; name: string; type: string } & Partial<
+  Record<Exclude<AccountField, 'name' | 'type'>, string | null>
+>;
+
+/** One field of an account as the owner reads it: its kind and role in words, nothing as “empty”. */
+function accountValue(field: AccountField, value: string | null | undefined, t: Words): string {
+  if (field === 'type' && value) return t(`finance.card.kind.${value}` as ServerMessageKey);
+  if (field === 'role')
+    return t(value ? (`finance.card.role.${value}` as ServerMessageKey) : 'finance.card.role.none');
+  return value || t('finance.card.field.empty');
+}
+
+/**
+ * What saving an account does, as one line: a new account with its kind and whatever else it is given, a changed one
+ * with each field from what it is to what it becomes (a field left out is emptied, so that shows too).
+ */
+function accountLine(
+  given: AccountValues,
+  now: (AccountValues & Record<AccountField, string | null>) | undefined,
+  t: Words,
+): string {
+  const label = (f: AccountField) => t(`finance.card.accountField.${f}` as ServerMessageKey);
+  if (!now) {
+    const details = ACCOUNT_FIELDS.filter((f) => f !== 'name' && (f === 'type' || given[f])).map((f) =>
+      t('finance.card.field', { label: label(f), value: accountValue(f, given[f], t) }),
+    );
+    return t('finance.card.account.new', {
+      account: t('finance.card.account', { code: given.code, name: given.name }),
+      details: details.join(' · '),
+    });
+  }
+  const account = t('finance.card.account', { code: now.code, name: now.name });
+  const changes = ACCOUNT_FIELDS.filter((f) => (given[f] ?? null) !== (now[f] ?? null)).map((f) =>
+    t('finance.card.change', {
+      label: label(f),
+      from: accountValue(f, now[f], t),
+      to: accountValue(f, given[f], t),
+    }),
+  );
+  return changes.length
+    ? t('finance.card.account.changes', { account, changes: changes.join('; ') })
+    : t('finance.card.account.same', { account });
+}
+
+/** Adding or changing accounts: every one of them, as it is now and as it would be. */
 export const askAccounts: FinanceAsk<{
   administrationId: string;
   expectedVersion: number;
-  accounts: readonly { code: string; name: string }[];
+  accounts: readonly AccountValues[];
   effectiveFrom?: string | undefined;
 }> = async (input, ask) => {
   const t = wordsFor(ask);
   const admin = await requireBusiness(ask.db, ask.burrowId, input.administrationId);
   if (admin.version !== input.expectedVersion) throw staleError({ id: admin.id, version: admin.version });
-  const lines = input.accounts
-    .slice(0, CARD_LINES)
-    .map((a) => t('finance.card.account', { code: a.code, name: a.name }));
-  if (input.accounts.length > CARD_LINES)
-    lines.push(
-      tpServer(ask.locale, 'finance.card.more', input.accounts.length - CARD_LINES, {
-        count: input.accounts.length - CARD_LINES,
-      }),
-    );
+  const codes = input.accounts.map((a) => a.code);
+  const existing = codes.length
+    ? await ask.db
+        .select()
+        .from(financeAccounts)
+        .where(and(eq(financeAccounts.adminId, admin.id), inArray(financeAccounts.code, codes)))
+    : [];
+  const byCode = new Map(existing.map((a) => [a.code, a]));
   return settingsCard(ask, t, {
     act: 'upsert_accounts',
     business: admin.name,
     title: t('finance.card.accounts.title', { business: admin.name }),
     question: t('finance.card.accounts.question'),
     whatHappens: [
-      ...lines,
+      ...input.accounts.map((a) => accountLine(a, byCode.get(a.code), t)),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
     ],
   });
 };
 
-/** Adding or changing a bank account. */
+/** The fields of a bank account a card shows. */
+const BANK_FIELDS = ['name', 'iban', 'currency', 'account'] as const;
+
+/** Adding or changing a bank account: a new one in full, a changed one from what it is to what it becomes. */
 export const askBankAccount: FinanceAsk<{
   administrationId: string;
+  id?: string | undefined;
   name: string;
   iban: string;
+  currency: string;
   accountCode: string;
 }> = async (input, ask) => {
   const t = wordsFor(ask);
   const admin = await requireBusiness(ask.db, ask.burrowId, input.administrationId);
+  const [before] = input.id
+    ? await ask.db
+        .select({ bank: financeBankAccounts, code: financeAccounts.code, accountName: financeAccounts.name })
+        .from(financeBankAccounts)
+        .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+        .where(and(eq(financeBankAccounts.id, input.id), eq(financeBankAccounts.adminId, admin.id)))
+    : [];
+  if (input.id && !before) throw notFound('Bank account');
+  const [ledger] = await ask.db
+    .select({ code: financeAccounts.code, name: financeAccounts.name })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.adminId, admin.id), eq(financeAccounts.code, input.accountCode)));
+  const after = {
+    name: input.name,
+    // As it is saved: without spaces, in capitals.
+    iban: normalizeIban(input.iban),
+    currency: input.currency,
+    account: t('finance.card.account', { code: input.accountCode, name: ledger?.name ?? '' }).trim(),
+  };
+  let line: string;
+  if (!before) line = t('finance.card.bankAccount.line', after);
+  else {
+    const now = {
+      name: before.bank.name,
+      iban: before.bank.iban,
+      currency: before.bank.currency,
+      account: t('finance.card.account', { code: before.code, name: before.accountName }).trim(),
+    };
+    const changes = BANK_FIELDS.filter((f) => now[f] !== after[f]).map((f) =>
+      t('finance.card.change', {
+        label: t(`finance.card.bankField.${f}` as ServerMessageKey),
+        from: now[f],
+        to: after[f],
+      }),
+    );
+    line = changes.length
+      ? t('finance.card.account.changes', { account: now.name, changes: changes.join('; ') })
+      : t('finance.card.account.same', { account: now.name });
+  }
   return settingsCard(ask, t, {
     act: 'upsert_bank_account',
     business: admin.name,
     title: t('finance.card.bankAccount.title', { business: admin.name }),
     question: t('finance.card.bankAccount.question'),
-    whatHappens: [
-      t('finance.card.bankAccount.line', { name: input.name, iban: input.iban, account: input.accountCode }),
-    ],
+    whatHappens: [line],
   });
 };
 

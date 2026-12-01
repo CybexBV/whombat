@@ -391,10 +391,71 @@ async function ownerLocale(db: Db, owner: PrincipalRow): Promise<string | null> 
   return (row?.preferences as { locale?: string | null } | null)?.locale ?? null;
 }
 
+/** A card's words as the owner sees them, cut to what an approval keeps. */
+function cardWords(card: FinanceCard): {
+  title: string;
+  question: string;
+  target: string;
+  whatHappens: string[];
+} {
+  return {
+    title: clip(card.title, 160),
+    question: clip(card.question, 200),
+    target: clip(card.target, 120),
+    whatHappens: card.whatHappens
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => clip(line, 280)),
+  };
+}
+
+/**
+ * The owner's yes holds only for what their card showed: at the yes the card is written again from the books as they
+ * are now, and a card that would read differently (an account renamed, a rate or a bank account changed, a draft's
+ * accounts remapped) is refused as `stale`, so the assistant asks again. The owner may have switched language since
+ * the card was made, so the same words in either language stand.
+ */
+async function cardStillTrue<I>(ask: FinanceAsk<I>, input: I, rctx: RequirementContext): Promise<void> {
+  const approvalId = rctx.approvalId as string;
+  const [shown] = await rctx.db
+    .select({
+      title: approvals.title,
+      question: approvals.question,
+      target: approvals.target,
+      whatHappens: approvals.whatHappens,
+    })
+    .from(approvals)
+    .where(eq(approvals.id, approvalId));
+  const owner = await thePerson(rctx.db, rctx.burrow.id);
+  if (shown && owner) {
+    const locales = new Set([await ownerLocale(rctx.db, owner), 'en', 'nl']);
+    for (const locale of locales) {
+      const card = await ask(input, {
+        db: rctx.db,
+        burrowId: rctx.burrow.id,
+        locale,
+        agent: rctx.actor.shortName,
+      });
+      if (!card) break;
+      const now = cardWords(card);
+      if (
+        now.title === shown.title &&
+        now.question === shown.question &&
+        now.target === shown.target &&
+        now.whatHappens.length === shown.whatHappens.length &&
+        now.whatHappens.every((line, i) => line === shown.whatHappens[i])
+      )
+        return;
+    }
+  }
+  throw financeError('stale', 'What this card showed has changed since. Ask again.', { approvalId });
+}
+
 /**
  * The key requirement of a command the assistant runs on the owner's card: forced to Ask whatever it holds, with the
  * card's words. Refused up front outside the owner's own turn or while Finance is off, so no card asks for what the
- * owner couldn't say yes to. Persons and Whombat's signers need no card; the yes's own run needs no second one.
+ * owner couldn't say yes to. Persons and Whombat's signers need no card; the yes's own run needs no second one, but
+ * runs only while its card still says what the yes does (`cardStillTrue`).
  */
 async function financeRequirement<I>(
   ask: FinanceAsk<I>,
@@ -408,7 +469,10 @@ async function financeRequirement<I>(
     .where(eq(principals.id, rctx.actor.id));
   if (row && row.system !== null) return null;
   const grants = [{ agentId: rctx.actor.id, keyId: FINANCE_KEY_ID, tier: 'ask' as const }];
-  if (rctx.approvalId) return { keyId: FINANCE_KEY_ID, grants, attempt: 'change Finance', where: 'Finance' };
+  if (rctx.approvalId) {
+    await cardStillTrue(ask, input, rctx);
+    return { keyId: FINANCE_KEY_ID, grants, attempt: 'change Finance', where: 'Finance' };
+  }
   await requireFinanceOn(rctx.db, rctx.burrow.id);
   const owner = await thePerson(rctx.db, rctx.burrow.id);
   if (!owner || !(await inOwnersTurn(rctx.db, owner, rctx.actor.id)))
@@ -430,13 +494,7 @@ async function financeRequirement<I>(
     action: { type: 'custom', params: { name: attempt, keyId: FINANCE_KEY_ID, data: { finance: card.act } } },
     where: 'Finance',
     approval: {
-      title: clip(card.title, 160),
-      question: clip(card.question, 200),
-      target: clip(card.target, 120),
-      whatHappens: card.whatHappens
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => clip(line, 280)),
+      ...cardWords(card),
       explainer: clip(card.explainer, 600),
       summary: '',
       cardText: card.cardText,
