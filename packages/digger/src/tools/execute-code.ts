@@ -457,6 +457,30 @@ function computeEnabledSandboxTools(options: ExecuteCodeToolOptions): SandboxToo
   return enabled;
 }
 
+/** `Read`'s note after a part of a file: `[Showing lines 1-500 of 1200. Use offset=501 to continue.]`. */
+const READ_MORE_NOTE = /\n\n\[Showing lines \d+-\d+ of (\d+)\. Use offset=\d+ to continue\.\]$/;
+
+/**
+ * What a script's `read_file` gets: `content` as `Read` shows it (numbered `N|line`), `text` the plain lines without
+ * the numbers or the note about more lines, and `total_lines` the file's line count.
+ */
+function readFileResult(output: string): Record<string, unknown> {
+  const more = READ_MORE_NOTE.exec(output);
+  const body = more ? output.slice(0, more.index) : output;
+  if (!body || body === '(empty file)') return { content: output, text: '', total_lines: 0 };
+  let lastLine = 0;
+  const text = body
+    .split('\n')
+    .map((line) => {
+      const numbered = /^(\d+)\|/.exec(line);
+      if (!numbered) return line;
+      lastLine = Number(numbered[1]);
+      return line.slice(numbered[0].length);
+    })
+    .join('\n');
+  return { content: output, text, total_lines: more ? Number(more[1]) : lastLine };
+}
+
 async function dispatchSandboxToolViaRegistry(
   sandboxName: SandboxToolName,
   rawArgs: Record<string, unknown>,
@@ -523,9 +547,7 @@ async function dispatchSandboxToolViaRegistry(
     return { output: res.output, exit_code: res.outcome.exitCode ?? 0 };
   }
   if (sandboxName === 'read_file') {
-    const lines = res.output ? res.output.split('\n') : [];
-    const stripped = lines.map((line) => line.replace(/^\s*\d+\t/, '')).join('\n');
-    return { content: res.output, text: stripped, total_lines: lines.length };
+    return readFileResult(res.output);
   }
   if (sandboxName === 'write_file' || sandboxName === 'patch') {
     return { status: 'ok', output: res.output };
@@ -739,14 +761,21 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
         forceKillTimer.unref?.();
       };
 
+      // The script's own tool calls stop with it: a command it started must not run on after the script timed out
+      // (or the turn stopped), holding the turn up to that command's own, longer timeout.
+      const nestedAbort = new AbortController();
+      const nestedCtx: ToolContext = { ...ctx, signal: nestedAbort.signal };
+
       const onAbort = () => {
         cancelled = true;
+        nestedAbort.abort();
         stopChild();
       };
       ctx.signal.addEventListener('abort', onAbort, { once: true });
 
       timeoutTimer = setTimeout(() => {
         timedOut = true;
+        nestedAbort.abort();
         stopChild();
       }, timeoutMs);
       timeoutTimer.unref?.();
@@ -827,13 +856,13 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
         let result: Record<string, unknown>;
         try {
           if (options.dispatchTool) {
-            result = await options.dispatchTool(toolName as SandboxToolName, toolArgs, ctx);
+            result = await options.dispatchTool(toolName as SandboxToolName, toolArgs, nestedCtx);
           } else if (registry) {
             result = await dispatchSandboxToolViaRegistry(
               toolName as SandboxToolName,
               toolArgs,
               registry,
-              ctx,
+              nestedCtx,
             );
           } else {
             result = { error: `Tool '${toolName}' is not available in execute_code.` };

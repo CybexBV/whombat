@@ -340,6 +340,71 @@ print(json.dumps({"auth_err": "error" in r_auth, "env_err": "error" in r_env, "w
     expect(blockedRes.outcome.error).toBe('denied');
   });
 
+  it('gives a script read_file’s plain text without line numbers and the file’s line count', async () => {
+    await writeFile(join(work, 'config.json'), '{\n  "port": 8080\n}\n', 'utf8');
+    const rows = Array.from({ length: 30 }, (_, i) => `row ${i + 1}`).join('\n');
+    await writeFile(join(work, 'rows.txt'), `${rows}\n`, 'utf8');
+
+    const ctx = makeCtx();
+    let registry: ToolRegistry | null = null;
+    const execTool = createExecuteCodeTool({ registry: () => registry });
+    registry = createTurnRegistry({
+      policy: ctx.policy,
+      sandbox: ctx.sandbox,
+      hermesHome,
+      extra: [execTool],
+    });
+
+    const code = `
+import json
+from hermes_tools import read_file
+cfg = read_file("config.json")
+part = read_file("rows.txt", offset=1, limit=10)
+print(json.dumps({
+    "port": json.loads(cfg["text"])["port"],
+    "total": cfg["total_lines"],
+    "part_total": part["total_lines"],
+    "part_last": part["text"].splitlines()[-1],
+}))
+`;
+    const res = await registry.execute({ name: EXECUTE_CODE_TOOL_NAME, input: { code } }, ctx);
+    expect(res.ok, res.output).toBe(true);
+    const body = JSON.parse(res.output) as { output: string };
+    expect(JSON.parse(body.output.trim())).toEqual({
+      port: 8080,
+      total: 3,
+      part_total: 30,
+      part_last: 'row 10',
+    });
+  });
+
+  it('stops a tool call the script started when the script times out', async () => {
+    let nestedStopped = false;
+    const tool = createExecuteCodeTool({
+      allowedTools: ['terminal'],
+      killGraceMs: 50,
+      // Stands in for a long command: it ends only when its own signal says the script is over.
+      dispatchTool: (_name, _args, nestedCtx) =>
+        new Promise((resolve) => {
+          nestedCtx.signal.addEventListener(
+            'abort',
+            () => {
+              nestedStopped = true;
+              resolve({ error: 'stopped' });
+            },
+            { once: true },
+          );
+        }),
+    });
+
+    const res = await tool.run(
+      { code: 'from hermes_tools import terminal\nterminal("sleep 600")', timeout: 1 },
+      makeCtx(),
+    );
+    expect(nestedStopped).toBe(true);
+    expect((JSON.parse(res.output) as { status: string }).status).toBe('timeout');
+  });
+
   it('enforces maxToolCalls budget, redacts secrets before head/tail truncation, and emits actionable failure hints', async () => {
     const calls: string[] = [];
     const tool = createExecuteCodeTool({
