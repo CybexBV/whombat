@@ -15,7 +15,7 @@ import {
   type MessageCard,
 } from '@whombat/core';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import type { Db } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { automationRunSteps, dispatches, messages, principals } from '../db/schema/index';
 
 /** What an outsiders' turn reads of an approval card, by its state. */
@@ -213,7 +213,7 @@ export function outsidersMessage(
 
 /** An old session may already have read outsiders' words before they were fenced. */
 export async function hasOutsidersMessages(
-  db: Db,
+  db: Db | Tx,
   conversationId: string,
   threadRootId: string | null,
 ): Promise<boolean> {
