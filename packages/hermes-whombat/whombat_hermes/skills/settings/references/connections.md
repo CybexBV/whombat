@@ -23,7 +23,7 @@ Your accounts (Google, Microsoft, mail), apps and services, and what needs you t
 - Save the Microsoft app — `connectors.setMicrosoftApp` · theirs: send them there
 - Read which Google and Microsoft apps are set up — `connectors.status` · read
 
-## Overview (`overview`)
+## Servers and Connections (`overview`)
 
 Every server and service with its own page: how it is doing, what Whombat watches, its settings.
 
@@ -63,8 +63,6 @@ Every server and service with its own page: how it is doing, what Whombat watche
 - Keep server agents up to date by themselves, or stop — `hosts.updateAgentSettings` · change, always asks
 - Change a check or switch it off — `hosts.updateCheck` · change (`body.target`, `body.enabled` always ask)
 - Rename a server or change its group, place, parent or remote-control switches — `hosts.updateServer` · change, always asks
-- Arrange the Overview: what each tile shows, its size and place — `overview.arrange` · change
-- Read what the Overview’s tiles can show — `overview.figures` · read
 - Read what the assistant runs on the box — `services.list` · read
 - Stop a service the assistant runs — `services.stop` · change, always asks
 - Change a service’s setting, or run an action on it like Restart — `things.action` · change, always asks
@@ -74,6 +72,6 @@ Every server and service with its own page: how it is doing, what Whombat watche
 - Ignore or snooze a Worth a look line — `things.quiet` · change
 - Stop or start watching a check on a connection or device — `things.setWatch` · change
 - Read what Whombat watches on a connection or device — `things.watch` · read
-- Read the widgets on the Overview — `widgets.list` · read
-- Move a widget on the Overview — `widgets.move` · change
-- Remove a widget from the Overview — `widgets.remove` · change, always asks
+- Read the widgets pinned on a page — `widgets.list` · read
+- Move a widget pinned on a page — `widgets.move` · change
+- Remove a widget pinned on a page — `widgets.remove` · change, always asks
