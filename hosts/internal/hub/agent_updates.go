@@ -119,7 +119,7 @@ const (
 type updateInfo struct {
 	Available bool   `json:"available"`
 	Version   string `json:"version,omitempty"` // the hub's agent build
-	Reason    string `json:"reason,omitempty"`  // English, for the Rackoon UI
+	Reason    string `json:"reason,omitempty"`  // English, for people
 	// ReasonCode says why not (the upd* codes); empty when available.
 	ReasonCode string `json:"reason_code,omitempty"`
 	// Auto: the automatic round takes this server (now, or once it is no

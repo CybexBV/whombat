@@ -42,8 +42,8 @@ type manageRoute struct {
 	query        []string // query parameters
 }
 
-// manageRoutes is docs/MANAGE.md 3.1; web/src/api/manage.ts calls exactly
-// these. manage_incus.go adds the Incus routes and fields at start.
+// manageRoutes is docs/MANAGE.md 3.1. manage_incus.go adds the Incus
+// routes and fields at start.
 var manageRoutes = []manageRoute{
 	{method: "GET", path: "/guests/{guestId}/config", op: proto.OpConfigGet},
 	{method: "PUT", path: "/guests/{guestId}/config", op: proto.OpConfigSet, body: []string{"digest", "set", "delete", "revert", "confirm"}},
