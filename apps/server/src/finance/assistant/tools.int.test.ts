@@ -434,7 +434,7 @@ describe('in the owner’s own turn', () => {
           ...empty,
           documentType: 'invoice',
           currency: 'USD',
-          invoiceNumber: 'US-2027-7',
+          invoiceNumber: 'INV-7731',
           issueDate: '2026-11-20',
           supplier: { ...empty.supplier, name: 'Example Trading B.V.' },
           totalNet: 2000,
