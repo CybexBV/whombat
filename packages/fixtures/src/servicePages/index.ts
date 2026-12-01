@@ -7,6 +7,7 @@ import { APPS_PAGES } from './apps.js';
 import { ARR_PAGES } from './arr.js';
 import { BIZ_DEV_PAGES } from './biz-dev.js';
 import { BIZ_MONEY_PAGES } from './biz-money.js';
+import { BIZ_SUPPORT_PAGES } from './biz-support.js';
 import { CUSTOM_PAGES } from './custom.js';
 import { FIRST_PAGES } from './first.js';
 import { HOME_PAGES } from './home.js';
@@ -31,6 +32,7 @@ export const GROUP_SERVICE_PAGES: readonly FixtureServicePage[] = [
   ...INFRA_APPS_PAGES,
   ...BIZ_MONEY_PAGES,
   ...BIZ_DEV_PAGES,
+  ...BIZ_SUPPORT_PAGES,
   ...CUSTOM_PAGES,
   ...OWN_PAGES,
   ...PS5_PAGES,

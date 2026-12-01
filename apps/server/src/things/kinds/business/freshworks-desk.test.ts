@@ -1,0 +1,345 @@
+/**
+ * Freshdesk's page from documented answers: what Whombat asks, the open tickets that need someone with Take it on
+ * those nobody is on, the tickets by state, the week's new tickets, a line per late or unattended ticket, and the
+ * words a refused or busy answer gets.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type ThingPageButton, ThingPageKpi, ThingPageNotice, ThingPagePanel } from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import type { KindActionCtx } from '../registry';
+import { slotProblems } from '../slots';
+import type { ButtonSpec } from './common';
+import {
+  canTake,
+  freshProblem,
+  freshUrl,
+  markTaken,
+  quotedQuery,
+  recentSince,
+  takeAction,
+  takenOf,
+  takeTarget,
+} from './freshworks';
+import {
+  customStatuses,
+  type DeskAnswers,
+  type DeskInput,
+  type DeskSnapshot,
+  deskFigures,
+  deskInventory,
+  deskLive,
+  deskNotices,
+  deskOffer,
+  deskQueries,
+  deskSeen,
+  deskSkipped,
+  deskSnapshot,
+  deskVerdict,
+  deskView,
+  FRESHDESK_CHECKS,
+  FRESHDESK_KIND,
+  recentQuery,
+} from './freshworks-desk';
+
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'freshdesk', name), 'utf8'));
+
+const TZ = 'Europe/Amsterdam';
+// Tuesday 1 December 2026, 10:00 in Amsterdam.
+const now = new Date('2026-12-01T09:00:00Z');
+const BASE = 'https://example.freshdesk.com';
+
+const answers = (over: Partial<DeskAnswers> = {}): DeskAnswers => ({
+  me: fixture('me.json'),
+  statuses: fixture('statuses.json'),
+  open: fixture('search-open.json'),
+  pending: fixture('search-pending.json'),
+  other: fixture('search-other.json'),
+  unassigned: [fixture('search-unassigned.json')],
+  due: [fixture('search-due.json')],
+  recent: [fixture('recent.json')],
+  ...over,
+});
+const snapshot = (over: Partial<DeskAnswers> = {}): DeskSnapshot =>
+  deskSnapshot(answers(over), `${BASE}/`, now, TZ);
+
+const allowAll = (spec: ButtonSpec): ThingPageButton => ({ ...spec, allowed: true });
+const input = (s: DeskSnapshot, over: Partial<DeskInput> = {}): DeskInput => ({
+  snapshot: s,
+  now,
+  timeZone: TZ,
+  button: allowAll,
+  ...over,
+});
+
+const liveOf = (i: DeskInput) => {
+  const live = deskLive(i);
+  if (live.kind !== 'list') throw new Error('no live list');
+  return live;
+};
+
+describe('What Whombat asks Freshdesk', () => {
+  it('searches by state and asks for the open tickets that may be late, quoted and encoded as the API shows', () => {
+    const q = deskQueries(now);
+    expect(q.unassigned).toBe('status:2 AND agent_id:null');
+    expect(q.due).toBe("status:2 AND (priority:>3 OR due_by:<'2026-12-01')");
+    expect(q.other([6, 7])).toBe('status:6 OR status:7');
+    expect(freshUrl(`${BASE}/`, '/api/v2/search/tickets', { query: quotedQuery(q.unassigned) })).toBe(
+      `${BASE}/api/v2/search/tickets?query=%22status%3A2%20AND%20agent_id%3Anull%22`,
+    );
+  });
+
+  it('lists two weeks of changed tickets, newest made first, with who asked and the first reply', () => {
+    const since = recentSince(now, TZ);
+    expect(since.toISOString()).toBe('2026-11-17T23:00:00.000Z');
+    expect(recentQuery(since, 2)).toEqual({
+      updated_since: '2026-11-17T23:00:00Z',
+      order_by: 'created_at',
+      order_type: 'desc',
+      per_page: '100',
+      include: 'requester,stats',
+      page: '2',
+    });
+  });
+
+  it('finds the account’s own statuses in the status field', () => {
+    expect(customStatuses(fixture('statuses.json'))).toEqual([
+      { id: 6, name: 'Waiting on Customer' },
+      { id: 7, name: 'Waiting on Third Party' },
+    ]);
+    expect(customStatuses([])).toEqual([]);
+  });
+});
+
+describe('Freshdesk’s page', () => {
+  it('follows the slots: Needs someone, Tickets and the week', () => {
+    const view = deskView(input(snapshot()));
+    expect(slotProblems(view)).toEqual([]);
+    expect(view.kpis).toEqual([]);
+    expect(view.panels.map((p) => p.id)).toEqual(['needs', 'tickets', 'week']);
+    for (const p of view.panels) expect(ThingPagePanel.safeParse(p).success).toBe(true);
+    expect(view.open).toEqual({ label: 'Open Freshdesk', url: BASE });
+    expect(view.facts.map((f) => f.map((p) => p.text).join(''))).toEqual(['12 open tickets', '1 overdue']);
+  });
+
+  it('puts urgent first, then late, then high, then nobody on it, longest waiting first', () => {
+    const live = liveOf(input(snapshot()));
+    expect(live.items.map((i) => i.id)).toEqual([
+      'ticket-1041',
+      'ticket-1030',
+      'ticket-1046',
+      'ticket-1044',
+      'ticket-1038',
+    ]);
+    expect(live.meta).toBe('5 tickets · 1 overdue · 2 with nobody on it');
+    const [urgent, overdue] = live.items;
+    expect(urgent).toMatchObject({
+      title: 'Webshop checkout fails',
+      detail: 'Sara Mulder · Urgent · First reply 2 h late · Nobody on it',
+      tone: 'warn',
+      url: `${BASE}/a/tickets/1041`,
+    });
+    expect(overdue?.detail).toBe('Jan Smit · Overdue by 18 h');
+    expect(ThingPagePanel.safeParse(live).success).toBe(true);
+  });
+
+  it('offers Take it only on the tickets nobody is on', () => {
+    const live = liveOf(input(snapshot()));
+    expect(live.items.flatMap((i) => (i.actions ?? []).map((a) => [a.action, a.target, a.label]))).toEqual([
+      ['take', '1041', 'Take it'],
+      ['take', '1038', 'Take it'],
+    ]);
+  });
+
+  it('offers no Take it to a service account, a collaborator or the card', () => {
+    const as = (type: string) => snapshot({ me: { ...(fixture('me.json') as object), type } });
+    for (const type of ['service_account', 'collaborator', 'field_agent'])
+      expect(JSON.stringify(deskLive(input(as(type))))).not.toContain('"action"');
+    expect(JSON.stringify(deskView(input(snapshot(), { button: undefined })))).not.toContain('"action"');
+    expect(canTake(null)).toBe(false);
+    expect(canTake({ id: 1, type: 'support_agent', active: false })).toBe(false);
+  });
+
+  it('counts tickets by state, nobody on them, overdue, and the week’s new and resolved', () => {
+    const inv = deskInventory(input(snapshot()));
+    if (inv.kind !== 'list') throw new Error('no inventory');
+    expect(inv.items.map((i) => [i.id, i.title, i.right])).toEqual([
+      ['open', 'Open', '12'],
+      ['pending', 'Pending', '4'],
+      ['other', 'Your own statuses', '3'],
+      ['unassigned', 'Nobody on it', '2'],
+      ['overdue', 'Overdue', '1'],
+      ['new', 'New', '6'],
+      ['resolved', 'Resolved', '2'],
+    ]);
+    expect(inv.items.find((i) => i.id === 'other')?.detail).toBe(
+      'Waiting on Customer, Waiting on Third Party',
+    );
+    expect(inv.items.find((i) => i.id === 'new')?.figure?.note).toBe('+2 today');
+  });
+
+  it('draws new tickets per day this week with the change on the week before', () => {
+    const view = deskView(input(snapshot()));
+    const week = view.panels.find((p) => p.id === 'week');
+    if (week?.kind !== 'chart') throw new Error('no trend');
+    expect(week.series[0]?.values).toEqual([0, 1, 1, 0, 1, 1, 2]);
+    expect(week.figure).toEqual({ value: '6', rest: 'new tickets this week' });
+    expect(week.stats?.[0]?.[0]?.text).toBe('+100 %');
+  });
+
+  it('leaves days before the oldest ticket read without a bar and gives no change when the list was cut short', () => {
+    const full = fixture('recent.json') as Record<string, unknown>[];
+    // A list of 100 that stops at 27 November: the days before it weren't all read.
+    const filler = Array.from({ length: 100 - 4 }, (_, i) => ({
+      ...full[0],
+      id: 2000 + i,
+      created_at: '2026-11-30T20:00:00Z',
+    }));
+    const cut = [...full.slice(0, 4), ...filler];
+    const view = deskView(input(snapshot({ recent: [cut] })));
+    const week = view.panels.find((p) => p.id === 'week');
+    if (week?.kind !== 'chart') throw new Error('no trend');
+    expect(week.series[0]?.values.slice(0, 3)).toEqual([null, null, null]);
+    expect(week.stats).toBeUndefined();
+    expect(deskSkipped(snapshot({ recent: [cut] }))).toEqual([FRESHDESK_CHECKS.firstReply]);
+  });
+
+  it('gives each late or unattended ticket its own line with an Ignore until it is back to normal', () => {
+    const notices = deskNotices(input(snapshot()));
+    expect(notices.map((n) => [n.id, n.check, n.subject?.id, n.ignore?.words])).toEqual([
+      ['overdue-1030', FRESHDESK_CHECKS.overdue, 'ticket:1030', 'Until it’s resolved.'],
+      ['first_reply-1041', FRESHDESK_CHECKS.firstReply, 'ticket:1041', 'Until it’s answered.'],
+      ['first_reply-1046', FRESHDESK_CHECKS.firstReply, 'ticket:1046', 'Until it’s answered.'],
+      ['urgent_nobody-1041', FRESHDESK_CHECKS.urgentNobody, 'ticket:1041', 'Until someone takes it.'],
+    ]);
+    expect(notices[0]?.title).toBe('“Refund for a broken kettle” is 18 h overdue');
+    expect(notices[0]?.detail).toBe('From Jan Smit.');
+    for (const n of notices) {
+      expect(n.nature).toBe('you');
+      expect(n.ignore?.lifts).toBe('fixed');
+      expect(n.link?.kind).toBe('url');
+      expect(ThingPageNotice.safeParse(n).success).toBe(true);
+    }
+  });
+
+  it('shares one line among the tickets after the second', () => {
+    const late = Array.from({ length: 5 }, (_, i) => ({
+      id: 3000 + i,
+      subject: `Order ${i} is late`,
+      status: 2,
+      priority: 2,
+      responder_id: 77,
+      created_at: '2026-11-20T09:00:00Z',
+      due_by: `2026-11-2${i}T09:00:00Z`,
+    }));
+    const notices = deskNotices(
+      input(snapshot({ due: [{ total: 5, results: late }], recent: null, unassigned: null })),
+    );
+    const overdue = notices.filter((n) => n.check === FRESHDESK_CHECKS.overdue);
+    expect(overdue).toHaveLength(3);
+    expect(overdue[2]).toMatchObject({ subject: { id: '+more' }, ignore: { lifts: 'newer' } });
+    expect(overdue[2]?.title).toBe('3 more tickets overdue');
+  });
+
+  it('starts every check off', () => {
+    expect(FRESHDESK_KIND.checks?.map((c) => [c.check, c.startsOn, c.perItem])).toEqual([
+      [FRESHDESK_CHECKS.overdue, false, true],
+      [FRESHDESK_CHECKS.firstReply, false, true],
+      [FRESHDESK_CHECKS.urgentNobody, false, true],
+    ]);
+    expect(FRESHDESK_KIND.asksFirst).toBe('replies to customers, merges and deletes ask first');
+  });
+
+  it('skips a check whose tickets weren’t all read', () => {
+    expect(deskSkipped(snapshot())).toEqual([]);
+    expect(deskSkipped(snapshot({ due: null }))).toEqual([FRESHDESK_CHECKS.overdue]);
+    const capped = { ...(fixture('search-due.json') as object), total: 75 };
+    expect(deskSkipped(snapshot({ due: [capped], unassigned: null }))).toEqual([
+      FRESHDESK_CHECKS.overdue,
+      FRESHDESK_CHECKS.urgentNobody,
+    ]);
+    expect(deskSkipped(snapshot({ recent: null }))).toEqual([FRESHDESK_CHECKS.firstReply]);
+  });
+
+  it('says how many are overdue with “+” when more were due than were read', () => {
+    const capped = { ...(fixture('search-due.json') as object), total: 75 };
+    const figures = deskFigures(input(snapshot({ due: [capped] })));
+    expect(figures.find((k) => k.key === 'overdue')?.value).toBe('1+');
+  });
+
+  it('keeps four figures for the card and shows open and overdue', () => {
+    const figures = deskFigures(input(snapshot()));
+    expect(figures.map((k) => [k.key, k.value])).toEqual([
+      ['open', '12'],
+      ['overdue', '1'],
+      ['unassigned', '2'],
+      ['new', '6'],
+    ]);
+    for (const k of figures) expect(ThingPageKpi.safeParse(k).success).toBe(true);
+    const seen = deskSeen(input(snapshot(), { button: undefined }));
+    expect(seen.glance.facts?.map((f) => f.label)).toEqual(['Open tickets', 'Overdue']);
+    expect(seen.skipped).toBeUndefined();
+  });
+
+  it('says in one sentence how the desk is doing', () => {
+    expect(deskVerdict(input(snapshot()))).toBe(
+      '12 tickets are open in Freshdesk: 1 overdue and 2 with nobody on them.',
+    );
+    const calm = snapshot({
+      open: { total: 3, results: [] },
+      unassigned: [{ total: 0, results: [] }],
+      due: [{ total: 0, results: [] }],
+      recent: null,
+    });
+    expect(deskVerdict(input(calm))).toBe('Freshdesk is calm: 3 tickets open, none overdue.');
+    expect(deskVerdict(input(snapshot({ open: { total: 0, results: [] } })))).toBe(
+      'Freshdesk is calm: no tickets are open.',
+    );
+  });
+});
+
+describe('Take it', () => {
+  it('gives only a ticket Live offers with the button, to an agent who takes tickets', () => {
+    const offer = deskOffer({ snapshot: snapshot(), now });
+    expect(takeTarget(offer, '1041')?.subject).toBe('Webshop checkout fails');
+    expect(takeTarget(offer, '1030')).toBeNull();
+    expect(takeTarget(offer, '9999')).toBeNull();
+    expect(takeTarget(offer, 1041)).toBeNull();
+    const service = snapshot({ me: { ...(fixture('me.json') as object), type: 'service_account' } });
+    expect(takeTarget(deskOffer({ snapshot: service, now }), '1041')).toBeNull();
+  });
+
+  it('shows a ticket taken here as taken until the search catches up', () => {
+    const at = now.getTime();
+    markTaken('con_fd_test', '1041', at);
+    const taken = takenOf('con_fd_test', at + 60_000);
+    expect([...taken]).toEqual(['1041']);
+    const live = liveOf(input(snapshot(), { taken }));
+    expect(live.items.find((i) => i.id === 'ticket-1041')?.actions).toBeUndefined();
+    expect(deskInventory(input(snapshot(), { taken })).items.find((i) => i.id === 'unassigned')?.right).toBe(
+      '1',
+    );
+    expect(takenOf('con_fd_test', at + 16 * 60_000).size).toBe(0);
+  });
+
+  it('refuses a ticket that isn’t on the page any more without asking Freshdesk', async () => {
+    const take = takeAction('freshdesk', async () => deskOffer({ snapshot: snapshot(), now }));
+    const ctx = { now, timeZone: TZ, row: { id: 'con_fd_stale' } } as unknown as KindActionCtx;
+    await expect(take(ctx, { target: '1030' })).rejects.toThrow(/isn’t on Freshdesk’s page any more/);
+  });
+});
+
+describe('Freshdesk’s errors in words', () => {
+  it('says busy, refused key, plan without the API and a suspended account plainly', () => {
+    const busy = freshProblem('Freshdesk', 429, '');
+    expect(busy.message).toBe('Freshdesk is busy right now. Whombat tries again shortly.');
+    expect([busy.refused, busy.httpStatus]).toEqual([false, 429]);
+    expect(freshProblem('Freshdesk', 401, '{"code":"invalid_credentials"}').refused).toBe(true);
+    expect(freshProblem('Freshdesk', 403, '{"code":"require_feature"}').message).toBe(
+      'Your Freshdesk plan doesn’t include the API.',
+    );
+    expect(freshProblem('Freshdesk', 403, '{"code":"account_suspended"}').message).toMatch(/suspended/);
+    expect(freshProblem('Freshdesk', 403, '{"code":"access_denied"}').message).toMatch(/may not see tickets/);
+  });
+});

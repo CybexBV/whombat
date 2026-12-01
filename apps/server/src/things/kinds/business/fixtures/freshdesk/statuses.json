@@ -1,0 +1,27 @@
+[
+  {
+    "id": 5,
+    "description": "Ticket status",
+    "label": "Status",
+    "name": "status",
+    "position": 13,
+    "type": "default_status",
+    "label_for_customers": "Status",
+    "default": true,
+    "required_for_closure": false,
+    "required_for_agents": true,
+    "required_for_customers": false,
+    "customers_can_edit": false,
+    "displayed_to_customers": true,
+    "created_at": "2025-11-30T09:10:02Z",
+    "updated_at": "2025-06-17T05:44:19Z",
+    "choices": {
+      "2": ["Open", "Being Processed"],
+      "3": ["Pending", "Awaiting your Reply"],
+      "4": ["Resolved", "This ticket has been Resolved"],
+      "5": ["Closed", "This ticket has been Closed"],
+      "6": ["Waiting on Customer", "Awaiting your Reply"],
+      "7": ["Waiting on Third Party", "Being Processed"]
+    }
+  }
+]
