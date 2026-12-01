@@ -130,3 +130,47 @@ export function companyProblems(
     problems.push({ code: 'other_administration', at: 'company name', blocking: true });
   return problems;
 }
+
+/**
+ * Why a CSV that names a company isn't the chosen business's (a CSV that names none is the business it was uploaded
+ * for). A KVK number or a VAT id the file gives must be the business's own (a VAT id: one it had on a day of `span`,
+ * the days the file is about, or its VAT number); a VAT id it shares with another business of the box decides
+ * nothing. When no identifier could be compared, a name the file gives must be one of the business's names. Something
+ * the business doesn't know (no KVK number of its own) is not a mismatch. Pure.
+ */
+export function csvCompanyProblems(
+  company: { name: string | null; vatId: string | null; registrationId: string | null },
+  business: BusinessIdentity,
+  span: { from: FinanceDate; to: FinanceDate },
+): ImportProblem[] {
+  const problems: ImportProblem[] = [];
+  let compared = false;
+  const fileKvk = normalizeRegistrationId(company.registrationId);
+  const ownKvk = normalizeRegistrationId(business.registrationId);
+  if (fileKvk && ownKvk && KVK.test(fileKvk) && KVK.test(ownKvk)) {
+    compared = true;
+    if (fileKvk !== ownKvk)
+      problems.push({ code: 'other_administration', at: 'company registration id', blocking: true });
+  }
+  const fileVat = fullVatId(company.vatId);
+  const ownVat = [...vatIdsDuring(business, span.from, span.to), business.vatTaxNumber]
+    .map(fullVatId)
+    .filter((v): v is string => v !== null);
+  if (fileVat && isVatIdFormat(fileVat) && ownVat.length > 0) {
+    if (!ownVat.includes(fileVat)) {
+      compared = true;
+      problems.push({ code: 'other_administration', at: 'company VAT id', blocking: true });
+    } else if (!business.othersVatIds.map(fullVatId).includes(fileVat)) compared = true;
+  }
+  const fileName = normalizeName(company.name);
+  if (compared || !fileName) return problems;
+  const names = [
+    business.legalName,
+    business.name,
+    ...business.tradeNames,
+    ...business.formerNames.map((f) => f.name),
+  ].map((n) => normalizeName(n));
+  if (!names.includes(fileName))
+    problems.push({ code: 'other_administration', at: 'company name', blocking: true });
+  return problems;
+}

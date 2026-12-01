@@ -1,12 +1,24 @@
 /**
  * A payroll journal as CSV, the summary a payroll provider exports per run: run reference; period; account code;
  * description; debit; credit; and an optional employee reference. Lines are grouped per run; each run must balance
- * and stay in one period.
+ * and stay in one period. A file with a header may also name the employer (a company column: name, VAT id, KVK
+ * number), which the import checks against the business.
  */
 
 import type { ImportProblem, PeriodKey } from '@whombat/core';
 import { parseMonthText, sumMinor } from '@whombat/core/finance';
-import { amountTexts, cell, csvAmounts, csvMoney, headerColumns, ProblemList, readCsv } from './csv-common';
+import {
+  amountTexts,
+  COMPANY_COLUMNS,
+  type CsvCompany,
+  cell,
+  csvAmounts,
+  csvCompany,
+  csvMoney,
+  headerColumns,
+  ProblemList,
+  readCsv,
+} from './csv-common';
 
 export interface PayrollLine {
   line: number;
@@ -27,6 +39,8 @@ export interface PayrollRunCsv {
 
 export interface PayrollCsv {
   runs: PayrollRunCsv[];
+  /** The employer the file's own columns name, when they name one. */
+  company: CsvCompany | null;
   problems: ImportProblem[];
 }
 
@@ -56,6 +70,7 @@ const COLUMNS = {
     'personeelsnummer',
     'personeelsnr',
   ],
+  ...COMPANY_COLUMNS,
 } as const;
 
 /**
@@ -66,7 +81,7 @@ export function parsePayrollCsv(input: string | Uint8Array, currency: string): P
   const problems = new ProblemList();
   const money = csvMoney(currency);
   const csv = readCsv(input, problems);
-  if (!csv) return { runs: [], problems: problems.list };
+  if (!csv) return { runs: [], company: null, problems: problems.list };
   const mapped =
     headerColumns(csv.rows, COLUMNS, ['run', 'period', 'account', 'debit', 'credit'], money, problems) ??
     ((csv.rows[0]?.cells.length ?? 0) >= 6
@@ -77,14 +92,15 @@ export function parsePayrollCsv(input: string | Uint8Array, currency: string): P
       : null);
   if (!mapped) {
     problems.add('wrong_format', null);
-    return { runs: [], problems: problems.list };
+    return { runs: [], company: null, problems: problems.list };
   }
   const { columns, data } = mapped as {
     columns: Partial<Record<keyof typeof COLUMNS | 'currency', number>>;
     data: typeof csv.rows;
   };
+  const company = csvCompany(data, columns, problems);
   const amounts = csvAmounts(amountTexts(data, [columns.debit, columns.credit]), money, problems);
-  if (!amounts) return { runs: [], problems: problems.list };
+  if (!amounts) return { runs: [], company, problems: problems.list };
   const runs = new Map<string, PayrollRunCsv & { firstLine: number }>();
   for (const { line, cells } of data) {
     const at = `line ${line}`;
@@ -146,5 +162,5 @@ export function parsePayrollCsv(input: string | Uint8Array, currency: string): P
     if (!run.balanced) problems.add('unbalanced', `line ${firstLine}`);
     result.push(run);
   }
-  return { runs: result, problems: problems.list };
+  return { runs: result, company, problems: problems.list };
 }

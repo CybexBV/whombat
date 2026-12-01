@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { XafFile } from '../formats/xaf';
-import { type BusinessIdentity, companyProblems } from './company';
+import { type BusinessIdentity, companyProblems, csvCompanyProblems } from './company';
 
 const business: BusinessIdentity = {
   name: 'Holding',
@@ -161,5 +161,49 @@ describe('an audit file of the chosen business', () => {
     expect(companyProblems(file({ registrationId: '00099998', vatId: 'NL000099998B57' }), withKvk)).toEqual(
       [],
     );
+  });
+});
+
+describe('a CSV that names a company', () => {
+  const span = { from: '2027-01-01', to: '2027-01-01' };
+  const csv = (company: Partial<{ name: string; vatId: string; registrationId: string }>) => ({
+    name: null,
+    vatId: null,
+    registrationId: null,
+    ...company,
+  });
+  const where = (problems: ReturnType<typeof csvCompanyProblems>) => problems.map((p) => [p.code, p.at]);
+
+  it('takes the business’s own identifiers whatever the name, and its own names', () => {
+    expect(
+      csvCompanyProblems(csv({ name: 'Example Trading B.V.', vatId: 'NL000099998B57' }), business, span),
+    ).toEqual([]);
+    expect(csvCompanyProblems(csv({ name: 'Voorbeeld Beheer B.V.' }), business, span)).toEqual([]);
+  });
+
+  it('refuses another KVK number, another VAT id, or only another name', () => {
+    expect(where(csvCompanyProblems(csv({ registrationId: '00099991' }), business, span))).toEqual([
+      ['other_administration', 'company registration id'],
+    ]);
+    expect(where(csvCompanyProblems(csv({ vatId: 'NL000099991B11' }), business, span))).toEqual([
+      ['other_administration', 'company VAT id'],
+    ]);
+    expect(where(csvCompanyProblems(csv({ name: 'Example Trading B.V.' }), business, span))).toEqual([
+      ['other_administration', 'company name'],
+    ]);
+  });
+
+  it('lets the name decide when the VAT id is shared with another business', () => {
+    const shared = { ...business, registrationId: null, othersVatIds: ['NL000099998B57'] };
+    expect(
+      where(csvCompanyProblems(csv({ name: 'Example Trading B.V.', vatId: 'NL000099998B57' }), shared, span)),
+    ).toEqual([['other_administration', 'company name']]);
+  });
+
+  it('finds no mismatch in what the business doesn’t know', () => {
+    const bare = { ...business, registrationId: null, vatId: null };
+    expect(
+      csvCompanyProblems(csv({ registrationId: '00099991', vatId: 'NL000099991B11' }), bare, span),
+    ).toEqual([]);
   });
 });

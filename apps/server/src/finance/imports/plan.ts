@@ -21,6 +21,7 @@ import {
   distinctFacts,
   factsKey,
   knownCounterparties,
+  payrollCompanyProblems,
   readOpening,
   readXaf,
   xafCompanyProblems,
@@ -73,6 +74,9 @@ export async function planImport(
   if (imp.kind === 'payroll_csv') {
     const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
     if (parsed.problems.some((p) => p.blocking)) refuse(parsed.problems);
+    // Checked again here: the business's identifiers may have changed since the preview.
+    const employer = await payrollCompanyProblems(db, admin, parsed);
+    if (employer.length > 0) refuse(employer);
     return {
       total: parsed.runs.length,
       chunks: fixed(

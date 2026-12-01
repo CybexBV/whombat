@@ -3,15 +3,16 @@
  * would happen) and the runner (which cuts it into chunks). Reads the database, never writes it.
  */
 import type { ImportKind, ImportProblem } from '@whombat/core';
-import { sumMinor } from '@whombat/core/finance';
+import { periodRange, sumMinor } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
 import { type CounterpartyFacts, findCounterparty, normalizeCounterpartyName } from '../counterparties';
+import type { CsvCompany } from '../formats/csv-common';
 import { parseXaf, XafError, type XafFile } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import { routingAdministrations } from '../routing/facts';
 import type { AdministrationRow } from '../views';
 import { chartOf, type ImportChart } from './chart';
-import { type BusinessIdentity, companyProblems } from './company';
+import { type BusinessIdentity, companyProblems, csvCompanyProblems } from './company';
 import { accountsToAdd, type FileAccount, type OpeningFile, openingFromCsv, openingFromXaf } from './opening';
 
 /** The same counterparty facts twice are looked up once. */
@@ -104,6 +105,24 @@ export async function xafCompanyProblems(
   return companyProblems(file, await businessIdentity(db, admin));
 }
 
+/**
+ * Why a payroll file that names its employer isn't the business's own: checked over the months its runs are for. A
+ * file that names none is the business it was uploaded for. A read.
+ */
+export async function payrollCompanyProblems(
+  db: Db,
+  admin: AdministrationRow,
+  file: { company: CsvCompany | null; runs: readonly { period: string }[] },
+): Promise<ImportProblem[]> {
+  if (!file.company) return [];
+  const periods = file.runs.map((r) => r.period).sort();
+  const span =
+    periods.length > 0
+      ? { from: periodRange(periods[0] as string).from, to: periodRange(periods.at(-1) as string).to }
+      : { from: admin.startDate, to: admin.startDate };
+  return csvCompanyProblems(file.company, await businessIdentity(db, admin), span);
+}
+
 /** An opening balance read for the books, with the chart it would post on and what keeps it from posting. */
 export interface OpeningRead {
   file: OpeningFile;
@@ -132,6 +151,11 @@ export async function readOpening(
   problems.push(...file.problems);
   const date = admin.startDate;
   if (file.date && file.date !== date) problems.push({ code: 'opening_date', at: file.date, blocking: true });
+  // A CSV that names its company is checked against the business it was uploaded for, as of the opening day.
+  if (file.company)
+    problems.push(
+      ...csvCompanyProblems(file.company, await businessIdentity(db, admin), { from: date, to: date }),
+    );
   if (file.balances && file.balances.length === 0 && !file.items?.length)
     problems.push({ code: 'missing_field', at: 'opening balance', blocking: true });
   const chart = await chartOf(db, admin.id);

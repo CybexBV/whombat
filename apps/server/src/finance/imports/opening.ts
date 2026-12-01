@@ -16,6 +16,7 @@
 import type { AccountType, FinanceDate, ImportProblem, ProposalLine } from '@whombat/core';
 import { itemRefFor, proposalLine, sumMinor } from '@whombat/core/finance';
 import type { CounterpartyFacts } from '../counterparties';
+import type { CsvCompany } from '../formats/csv-common';
 import { parseOpenItemsCsv, parseOpeningBalanceCsv } from '../formats/opening-csv';
 import type { XafFile } from '../formats/xaf';
 import { compareBytes, compareItemKeys, type ItemKey } from './ranges';
@@ -67,8 +68,10 @@ export interface OpeningFile {
   balances: BalanceFigure[] | null;
   /** Null when the file holds no open items (a balance file; an audit file without subledgers). */
   items: ItemFacts[] | null;
-  /** The day the file puts the balance on (an audit file's opening date); a CSV doesn't say. */
+  /** The day the file puts the balance on (an audit file's opening date, a CSV's as-of column), when it says. */
   date: FinanceDate | null;
+  /** The company a CSV's own columns name (an audit file's company is checked as the file's own). */
+  company: CsvCompany | null;
   /** The audit file's chart; null for a CSV. */
   chart: FileAccount[] | null;
   totals: { debit: number; credit: number };
@@ -96,7 +99,8 @@ export function openingFromCsv(input: string | Uint8Array, currency: string): Op
     return {
       balances: null,
       items: facts,
-      date: null,
+      date: items.asOf,
+      company: items.company,
       chart: null,
       totals: totalsOf(facts.map((f) => f.amount)),
       problems: items.problems,
@@ -110,7 +114,8 @@ export function openingFromCsv(input: string | Uint8Array, currency: string): Op
       amount: r.debit - r.credit,
     })),
     items: null,
-    date: null,
+    date: balances.asOf,
+    company: balances.company,
     chart: null,
     totals: balances.totals,
     problems: balances.problems,
@@ -191,6 +196,7 @@ export function openingFromXaf(file: XafFile): OpeningFile {
     balances,
     items,
     date: file.opening?.date ?? file.header.startDate,
+    company: null,
     chart,
     totals: { debit: sumMinor(lines.map((l) => l.debit)), credit: sumMinor(lines.map((l) => l.credit)) },
     problems,

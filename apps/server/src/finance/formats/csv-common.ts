@@ -9,7 +9,7 @@
  * `1,234.56` and a comma file can quote `1.234,56`.
  */
 
-import type { ImportProblem } from '@whombat/core';
+import type { FinanceDate, ImportProblem } from '@whombat/core';
 import {
   type AmountNotation,
   CsvError,
@@ -18,8 +18,12 @@ import {
   isKnownCurrency,
   mapColumns,
   normalizeHeader,
+  normalizeName,
+  normalizeRegistrationId,
+  normalizeVatId,
   parseAmount,
   parseCsv,
+  parseDateText,
   parseDecimalText,
 } from '@whombat/core/finance';
 import { decodeXmlBytes } from './xml';
@@ -230,4 +234,115 @@ export function amountTexts(data: CsvParsed['rows'], columns: readonly (number |
   for (const { cells } of data)
     for (const index of columns) if (index !== undefined) out.push(cell(cells, index));
   return out;
+}
+
+/**
+ * The columns a CSV may say whose figures it holds by (a company's name, VAT id or KVK number). A file that names no
+ * business is the business it was uploaded for; one that names one is checked against it (`csvCompanyProblems`).
+ */
+export const COMPANY_COLUMNS = {
+  companyName: [
+    'company',
+    'company name',
+    'bedrijf',
+    'bedrijfsnaam',
+    'onderneming',
+    'administratie',
+    'administration',
+    'entity',
+  ],
+  companyVatId: [
+    'vat id',
+    'vat number',
+    'btw id',
+    'btw nummer',
+    'btw nr',
+    'btw identificatienummer',
+    'omzetbelastingnummer',
+  ],
+  companyRegistrationId: [
+    'kvk',
+    'kvk nummer',
+    'kvk nr',
+    'coc',
+    'coc number',
+    'chamber of commerce',
+    'registration id',
+    'registration number',
+    'handelsregisternummer',
+  ],
+} as const;
+
+/** The columns an opening-balance CSV may name the day it is as of by. */
+export const AS_OF_COLUMN = [
+  'as of',
+  'as of date',
+  'as at',
+  'peildatum',
+  'balance date',
+  'balansdatum',
+  'opening date',
+  'openingsdatum',
+] as const;
+
+/** The company a file's rows name, as written (the first time each is given). */
+export interface CsvCompany {
+  name: string | null;
+  vatId: string | null;
+  registrationId: string | null;
+}
+
+/**
+ * The one company a file's rows name, or null when they name none. Rows naming two (another name, VAT id or KVK number
+ * than an earlier row) are a problem: one file holds one business's figures.
+ */
+export function csvCompany(
+  data: CsvParsed['rows'],
+  columns: { companyName?: number; companyVatId?: number; companyRegistrationId?: number },
+  problems: ProblemList,
+): CsvCompany | null {
+  const fields = [
+    ['name', columns.companyName, normalizeName],
+    ['vatId', columns.companyVatId, normalizeVatId],
+    ['registrationId', columns.companyRegistrationId, normalizeRegistrationId],
+  ] as const;
+  const out: CsvCompany = { name: null, vatId: null, registrationId: null };
+  for (const [field, index, normal] of fields) {
+    if (index === undefined) continue;
+    const seen = new Set<string>();
+    for (const { cells } of data) {
+      const text = cell(cells, index);
+      const key = normal(text);
+      if (!key) continue;
+      seen.add(key);
+      out[field] ??= text.slice(0, 200);
+    }
+    if (seen.size > 1) {
+      problems.add('other_administration', 'company');
+      return null;
+    }
+  }
+  return out.name || out.vatId || out.registrationId ? out : null;
+}
+
+/**
+ * The one day a file's rows say they are as of, or null when they say none. A day that can't be read, or rows naming
+ * two days, are problems: the opening is posted on one day, and the file must be for it.
+ */
+export function csvAsOf(
+  data: CsvParsed['rows'],
+  column: number | undefined,
+  problems: ProblemList,
+): FinanceDate | null {
+  if (column === undefined) return null;
+  const days = new Set<string>();
+  for (const { line, cells } of data) {
+    const text = cell(cells, column);
+    if (!text) continue;
+    const day = parseDateText(text);
+    if (day) days.add(day);
+    else problems.add('unreadable', `line ${line} as of`);
+  }
+  if (days.size > 1) problems.add('opening_date', 'as of');
+  return days.size === 1 ? ([...days][0] as FinanceDate) : null;
 }
