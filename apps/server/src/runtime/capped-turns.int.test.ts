@@ -216,6 +216,7 @@ describe('what a member’s turn leads to, asked again', () => {
       .update(dispatches)
       .set({
         state: 'done',
+        claimedAt: t.services.clock(),
         finishedAt: t.services.clock(),
         providerSessionId: 'hermes:wes-work',
         servedTools: served,
