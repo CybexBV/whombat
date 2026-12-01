@@ -8,7 +8,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   assembled in order by the original public module. Adapters and dashboard kinds use their existing registries.
   Session-authenticated catalog connections (`connections/session.ts`) support both header/query tokens and HTTP
   cookie sessions (`tokenCookie` extracted from `Set-Cookie`, applied as `Cookie: <name>=<value>`, with optional
-  `bodyPattern` login-failure matching). Bundled tool definitions refresh on use when their hashes differ from the
+  `bodyPattern` login-failure matching), and basic auth either with a username field or, for keys sent as the username
+  (`basic_key`, Freshdesk's and Freshservice's `key:X`), with the sealed key as the username. Bundled tool definitions refresh on use when their hashes differ from the
   stored tools, preserving the person’s tiers; remote MCP discovery keeps its hourly refresh.
 - **Catalog connections** (`apps/server/src/connections/`): services the person connects (Home Assistant, Proxmox,
   UniFi, Plex, mail over IMAP/SMTP and many more), each the burrow's, at most 50, every change signed. The agent
@@ -154,6 +155,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   how it signs in, and posts a card that says what it connects and takes the key in a write-only field. Connect runs the
   connect form's own path as the person (the check with the key, then the tools read) and wakes the agent in the card's
   thread with the new connection; an MCP server with its own sign-in gets the form's link instead.
+- **Freshdesk and Freshservice** (`connections-catalog/freshdesk.ts`, `freshservice.ts`, `things/kinds/business/freshworks*.ts`):
+  two catalog entries on the same API v2 under the account's own `<name>.freshdesk.com` or `<name>.freshservice.com`,
+  reached through `connection_request` with a guide; replies to customers, merges, bulk changes, deletes and changes to
+  agents or settings always ask. Their pages share one reader (`freshworks.ts`): at most eight requests a read, kept 5
+  minutes because the account's per-minute budget is shared, a 429 shown as busy; Live lists tickets that need someone
+  with Take it (the ticket to the key's own agent). Freshservice reads every workspace (`workspace_id=0`). A new ticket or
+  a customer's answer can start an automation (automations.md, [freshworks.md](../decisions/freshworks.md)).
 - **PlayStation 5** (`connections/adapters/ps5.ts`, `things/kinds/ps5.ts`): the catalog connection reads Payload Manager
   and optional ShadowMountPlus on the same console through the connection's destination policy. Adding it and checking
   it again use Payload Manager's `GET /list_payloads` without a credential or an MCP server. One Sony discovery search

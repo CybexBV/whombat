@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- Freshdesk and Freshservice connect in Settings → Connections, each with its own page, and automations can start
+  when a ticket comes in or a customer answers.
 - A new message or reply now reaches your phone or browser with its text when you aren't looking at that
   conversation, and stays quiet while you have it open.
 - Channels tell you about every new message and reply. Choose All, Mentions or Nothing for each channel in its menu.
