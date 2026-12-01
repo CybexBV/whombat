@@ -31,6 +31,7 @@ import {
   financeDossierDocuments,
   financeDossiers,
   financeEntries,
+  financeModule,
   financeProposals,
   notifications,
   searchDocuments,
@@ -483,7 +484,7 @@ describe('anywhere else', () => {
     expect(kept).toBeNull();
   });
 
-  it('the engine’s search of past sessions is off wherever others read the answer, while Finance is on', async () => {
+  it('the engine’s search of past sessions is off wherever others read the answer, once Finance was on', async () => {
     const made = await t.commit(IDS.mara, createChannel, { name: 'books-elsewhere' });
     if (made.status !== 'ok') throw new Error('no channel');
     const channel = made.result.conversationId;
@@ -499,11 +500,18 @@ describe('anywhere else', () => {
     // The owner's private Chat: only they read it, whatever woke the turn.
     expect(await pastSessions(await turn())).toBeUndefined();
     expect(await pastSessions(await turn(CHAT, { trigger: 'schedule' }))).toBeUndefined();
-    // A box without Finance (or with it off) searches as before.
+    // Switched off, the sessions still hold what Finance gave back: a channel's turn still doesn't search them.
     await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
     try {
-      expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBeUndefined();
+      expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBe(false);
       expect(await pastSessions(await turn())).toBeUndefined();
+    } finally {
+      await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
+    }
+    // A box that never had Finance searches as before.
+    await db().delete(financeModule).where(eq(financeModule.burrowId, TEST_BURROW_ID));
+    try {
+      expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBeUndefined();
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }
