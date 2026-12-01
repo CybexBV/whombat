@@ -347,6 +347,15 @@ describe('bank statements', () => {
     const first = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
     expect(first.preview.problems).toEqual([]);
     expect(first.preview.counts.statements).toBe(2);
+    // One account's statements: their balances are the preview's figures; nothing is stored before them.
+    expect(first.preview.bank).toMatchObject({
+      iban: 'NL20INGB0001234567',
+      opening: 100000,
+      closing: 36790,
+      followsOn: null,
+      addsUp: true,
+    });
+    expect(first.preview.bank.linesIn + first.preview.bank.linesOut).toBe(first.preview.counts.bankLines);
     const done = await run(first.id);
     expect(done).toMatchObject({ status: 'done', summary: { statements: 2, statementsSkipped: 0 } });
     expect(done.summary.bankLines).toBe(first.preview.counts.bankLinesNew);
@@ -420,6 +429,9 @@ describe('bank statements', () => {
     const doc = await upload('afschrift-december.xml', Buffer.from(xml));
     const imp = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
     expect(imp.preview.counts).toMatchObject({ statements: 2, bankLines: 5, bankLinesNew: 2 });
+    // The file's first statement opens where 2 December closed.
+    expect(imp.preview.bank).toMatchObject({ opening: 17350, closing: 26290, followsOn: true, addsUp: true });
+    expect(imp.preview.bank.linesIn + imp.preview.bank.linesOut).toBe(5);
     // The gap is only said: it doesn't keep the import from running.
     expect(imp.preview.problems).toEqual([
       { code: 'balance_mismatch', at: 'statement STMT-20261210 opening', blocking: false },

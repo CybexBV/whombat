@@ -220,6 +220,7 @@ export function previewOf(parts: {
   counts?: Partial<ImportPreview['counts']>;
   totals?: ImportPreview['totals'];
   problems: readonly ImportProblem[];
+  bank?: ImportPreview['bank'];
 }): ImportPreview {
   return {
     from: parts.from ?? null,
@@ -238,5 +239,6 @@ export function previewOf(parts: {
     },
     totals: parts.totals ?? { debit: 0, credit: 0 },
     problems: parts.problems.slice(0, 200),
+    bank: parts.bank ?? null,
   };
 }

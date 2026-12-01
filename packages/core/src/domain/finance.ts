@@ -759,6 +759,22 @@ export const ImportPreview = z.object({
   }),
   totals: z.object({ debit: MinorAmount, credit: MinorAmount }),
   problems: z.array(ImportProblem).max(200),
+  /** A bank statement file for one of the administration's accounts: its balances, as the preview's figures. */
+  bank: z
+    .object({
+      iban: Iban,
+      /** The first statement's opening balance and the last one's closing balance. */
+      opening: MinorAmount,
+      closing: MinorAmount,
+      linesIn: z.number().int().min(0),
+      linesOut: z.number().int().min(0),
+      /** The opening balance is where the statement before it closed; null when there is none before it. */
+      followsOn: z.boolean().nullable(),
+      /** Each statement's opening balance plus its lines gives its closing balance. */
+      addsUp: z.boolean(),
+    })
+    .nullable()
+    .optional(),
 });
 export type ImportPreview = z.infer<typeof ImportPreview>;
 

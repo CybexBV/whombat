@@ -254,6 +254,8 @@ describe('the comparison with the accountant', () => {
         theirs: number | null;
         status: string;
         differenceId: string | null;
+        explanation?: string | null;
+        explainedAt?: string | null;
       }[];
     };
   };
