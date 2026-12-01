@@ -18,6 +18,7 @@ import {
   APP_SCHEME,
   appOrigins,
   appScreenUrlForPath,
+  financeWebUrl,
   LINKING_SCREENS,
   type RootStackParamList,
   type Route,
@@ -132,6 +133,12 @@ export function openHref(href: string): boolean {
   // What's new is a web page the phone opens in its browser, as About's row does (the note about an update leads there).
   if (href === WHATS_NEW_PATH) {
     void openSignInPage(WHATS_NEW_URL);
+    return true;
+  }
+  // Finance is the web's (Whombat finance.md): its Inbox item's Open lands on the web screen, in the browser.
+  const finance = financeWebUrl(href, UI_ORIGINS[0] ?? 'https://app.whombat.com');
+  if (finance) {
+    void Linking.openURL(finance).catch(() => {});
     return true;
   }
   return openAppUrl(appScreenUrlForPath(href) ?? `${APP_SCHEME}://connected`);

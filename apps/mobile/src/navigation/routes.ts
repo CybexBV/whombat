@@ -793,6 +793,22 @@ function filePathParam(value: string | undefined): string | null {
 /** The longest query a link may carry into Search (the web's search takes 500 characters). */
 const SEARCH_QUERY_MAX = 500;
 
+/**
+ * Finance's pages (Whombat finance.md: `/finance`, `/finance/questions?admin=…&reason=…`, a dossier's page) on the web
+ * app at `origin`: the phone has no Finance screens, only Finance's Inbox item, whose Open lands on the web screen in
+ * the browser. An old-form path (`/<burrow>/finance/…`) keeps its Whombat as `?burrow=`. Null for any other path.
+ */
+export function financeWebUrl(path: string, origin: string): string | null {
+  const hashAt = path.indexOf('#');
+  const beforeHash = hashAt < 0 ? path : path.slice(0, hashAt);
+  const queryAt = beforeHash.indexOf('?');
+  const pathname = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt);
+  const split = splitBurrowPath(pathname);
+  if (!split || !/^\/finance(\/|$)/.test(split.path)) return null;
+  const page = `${split.path}${path.slice(pathname.length)}`;
+  return `${origin.replace(/\/+$/, '')}${split.form === 'old' ? withBurrow(page, split.burrow) : page}`;
+}
+
 /** `appUrlForPath` without the fallback: null when the phone has no screen for the path (the canvases' list). */
 export function appScreenUrlForPath(path: string): string | null {
   const [beforeHash = ''] = path.split('#');
@@ -897,6 +913,9 @@ export function appScreenUrlForPath(path: string): string | null {
       return `${base}skills`;
     case 'reports':
       return reportsScreenUrl(id, query);
+    // Finance is the web's (`financeWebUrl`): no screen here, so a link to it opens the web app in the browser.
+    case 'finance':
+      return null;
     // `/search` has no screen on the phone (one-layout-android.md AP-2645): it stays on the web.
   }
   return null;

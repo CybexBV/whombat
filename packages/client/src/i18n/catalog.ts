@@ -143,6 +143,10 @@ const CLIENT_EN = {
   'settings.page.news.title': 'News and weather',
   'settings.page.news.line': 'Your place and the news it reads',
   'settings.page.news.terms': 'news weather place location sources headlines',
+  'settings.page.finance.title': 'Finance',
+  'settings.page.finance.line': 'Books for your businesses, next to your accountant’s. Only you see them.',
+  'settings.page.finance.terms':
+    'finance books bookkeeping accounts businesses administrations invoices VAT bank months ledger',
   'settings.page.help.title': 'Help and about',
   'settings.page.help.line': 'Name, remote help, report a problem, version',
   'settings.page.help.terms':
@@ -1346,6 +1350,11 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.news.title': 'Nieuws en weer',
   'settings.page.news.line': 'Je locatie en het nieuws dat Whombat leest',
   'settings.page.news.terms': 'nieuws weer locatie plaats bronnen koppen',
+  'settings.page.finance.title': 'Financiën',
+  'settings.page.finance.line':
+    'Boekhouding voor je bedrijven, naast die van je accountant. Alleen jij ziet die.',
+  'settings.page.finance.terms':
+    'financiën boekhouding grootboek rekeningen bedrijven administraties facturen btw bank maanden',
   'settings.page.help.title': 'Hulp en info',
   'settings.page.help.line': 'Naam, hulp op afstand, probleem melden, versie',
   'settings.page.help.terms':
