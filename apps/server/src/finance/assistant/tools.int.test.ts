@@ -6,8 +6,9 @@
  * Finance is off, and the switch stays the owner's. The signed log keeps ids and counts, never the amounts or names; a
  * card's words stay on the card (the Inbox, search and a member's copy say only which act it was); a session Finance's
  * tools ran in goes on only in another Finance turn, the engine's search of past sessions is off wherever others read
- * the answer, and a turn continuing a session a Finance tool was called in writes nothing to memory; and Finance's two
- * signers run only their own background commands.
+ * the answer, and a turn continuing a session a Finance tool was called in writes nothing to memory; a read that
+ * Finance was switched off during answers `finance_off`; and Finance's two signers run only their own background
+ * commands.
  * Needs Postgres: turns, approvals, dossiers, drafts, sessions and the journal are rows, and every change goes through
  * the commit pipeline.
  */
@@ -23,6 +24,7 @@ import { addTestMember } from '../../channels/testing';
 import { decideApproval } from '../../commands/approvals';
 import { sendMessage } from '../../commands/messages';
 import { loadBurrowRow } from '../../commit/pipeline';
+import { drizzleFor } from '../../db/client';
 import {
   approvals,
   dispatches,
@@ -50,6 +52,7 @@ import { withToolActivity } from '../../runtime/activity-mcp';
 import { buildDispatchContext } from '../../runtime/context';
 import { chooseSession, claimedSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { afterFirst } from '../../test/after-first';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor } from '../../test/tokens';
 import { financeCreateAdministration, financeSetEnabled } from '../commands/settings';
@@ -851,6 +854,30 @@ describe('anywhere else', () => {
           officialFilerNote: null,
         }),
       ).rejects.toThrow(/owner/);
+    }
+  });
+
+  it('answers finance_off for a read that Finance was switched off during', async () => {
+    const mine = await turn();
+    // The owner switches Finance off on another device right after the tool read the dossiers.
+    const paused = {
+      ...t.services,
+      db: drizzleFor(
+        afterFirst(
+          t.services.sql,
+          (q) => q.includes('from "finance_dossiers"'),
+          async () => {
+            await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
+          },
+        ),
+      ),
+    };
+    try {
+      const res = await callTool(paused, mine, 'finance_dossiers', {});
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({ error: { details: { code: 'finance_off' } } });
+    } finally {
+      await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }
   });
 

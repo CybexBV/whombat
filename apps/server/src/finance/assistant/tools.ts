@@ -89,6 +89,21 @@ async function ownTurn(ctx: ToolContext): Promise<void> {
     throw financeError('owner_only', 'Finance is only for the owner’s own conversation with you.');
 }
 
+/**
+ * A read answers only when Finance was still on after it read, as the owner's screens do: switched off meanwhile,
+ * nothing it read leaves. A change already committed while Finance was on, so its answer stands.
+ */
+function read<N extends FinanceToolName>(
+  handler: (ctx: ToolContext, input: In<N>) => Promise<Out<N>>,
+): (ctx: ToolContext, input: In<N>) => Promise<Out<N>> {
+  return async (ctx, input) => {
+    const answer = await handler(ctx, input);
+    if (!(await financeEnabled(ctx.services.db, ctx.burrowId)))
+      throw financeError('finance_off', 'Finance is off on this Whombat.');
+    return answer;
+  };
+}
+
 function commit<S extends z.ZodType, R>(ctx: ToolContext, command: CommandDef<S, R>, input: z.input<S>) {
   const options: CommitOptions = { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf };
   return ctx.services.pipeline.commit(command, input, options);
@@ -639,14 +654,14 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
 }
 
 export const FINANCE_TOOL_HANDLERS = {
-  finance_overview: overview,
-  finance_dossiers: dossiers,
-  finance_dossier: dossier,
-  finance_document_text: documentText,
-  finance_proposals: proposals,
-  finance_entries: entries,
-  finance_bank_lines: bankLines,
-  finance_report: report,
+  finance_overview: read(overview),
+  finance_dossiers: read(dossiers),
+  finance_dossier: read(dossier),
+  finance_document_text: read(documentText),
+  finance_proposals: read(proposals),
+  finance_entries: read(entries),
+  finance_bank_lines: read(bankLines),
+  finance_report: read(report),
   finance_set_fields: setFields,
   finance_propose: propose,
   finance_post: post,
