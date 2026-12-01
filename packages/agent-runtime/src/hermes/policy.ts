@@ -30,8 +30,10 @@
  *   follows this policy too, so it neither offers nor runs `session_search` there.
  * - What a Finance tool gives back stays out of memory and skills, which go into every later prompt, members' turns
  *   included: once one of Finance's tools runs in a turn (`privateTools`, kept per call by the plugin and by Digger),
- *   `memory` and `skill_manage` are refused for the rest of it and the post-answer review does nothing; a turn that
- *   continues a session one already ran in (`DispatchContext.memoryWrites` false) has none of them from the start.
+ *   `memory`, `skill_manage` and file writes under the profile's skills are refused for the rest of it and the
+ *   post-answer review does nothing; where past sessions hold Finance's answers (`DispatchContext.privateSessions`)
+ *   `session_search` counts as one of those tools; a turn that has Finance's answers in view from its start
+ *   (`DispatchContext.memoryWrites` false) has none of them at all.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
@@ -353,6 +355,22 @@ const FINANCE_PRIVATE_TOOLS = {
   message: FINANCE_MEMORY_REFUSED,
 };
 
+/**
+ * The turn's private tools: Finance's, and the engine's search of past sessions where those hold what Finance gave
+ * back (`DispatchContext.privateSessions`): what it finds may be a Finance answer.
+ */
+function privateToolsOf(ctx: Pick<DispatchContext, 'privateSessions'>): HermesPolicy['privateTools'] {
+  return ctx.privateSessions === true
+    ? { ...FINANCE_PRIVATE_TOOLS, tools: [...FINANCE_PRIVATE_TOOLS.tools, 'session_search'] }
+    : FINANCE_PRIVATE_TOOLS;
+}
+
+/**
+ * Hermes's file tools that write a file: under the profile's skills they change a skill as `skill_manage` does, so they
+ * close with memory (the plugin and Digger also close them once a private tool ran).
+ */
+export const SKILL_FILE_WRITE_TOOLS = ['write_file', 'patch'];
+
 /** The turn's policy from its context: see the file comment. */
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
   if (ctx.dispatch.trigger === 'update_note')
@@ -384,7 +402,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         ? { review: false }
         : {}),
       // The review reads the whole session: one a Finance tool ran in gets none.
-      privateTools: FINANCE_PRIVATE_TOOLS,
+      privateTools: privateToolsOf(ctx),
       rules: [
         {
           tools: ['*'],
@@ -455,9 +473,17 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
     : pastSessionsClosed(ctx)
       ? [{ tools: ['session_search'], action: 'block', message: SHARED_ANSWER_SESSIONS_REFUSED }]
       : [];
-  // A session that holds Finance's results keeps them out of memory and skills from the turn's start.
+  // A turn with Finance's results in view keeps them out of memory and skills from its start, skill files included.
   const memoryRules: HermesPolicyRule[] = memoryClosed
-    ? [{ tools: MEMORY_WRITE_TOOLS, action: 'block', message: FINANCE_MEMORY_REFUSED }]
+    ? [
+        { tools: MEMORY_WRITE_TOOLS, action: 'block', message: FINANCE_MEMORY_REFUSED },
+        {
+          tools: SKILL_FILE_WRITE_TOOLS,
+          paths: ['$HERMES_HOME/skills'],
+          action: 'block',
+          message: FINANCE_MEMORY_REFUSED,
+        },
+      ]
     : [];
   // Turns started from outside input stay out of personal memory, sessions, skills, Vault servers and the owner's browser.
   const outsideRules: HermesPolicyRule[] = outside
@@ -503,7 +529,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ];
   return {
     ...(capped || outside || memoryClosed ? { review: false } : {}),
-    privateTools: FINANCE_PRIVATE_TOOLS,
+    privateTools: privateToolsOf(ctx),
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
       ...outsideRules,

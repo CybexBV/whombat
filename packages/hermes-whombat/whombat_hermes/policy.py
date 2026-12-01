@@ -26,9 +26,10 @@ is allowed. A file that can't be read or parsed, an unknown action, a ``$NAME`` 
 blocks every tool (fail closed).
 
 ``privateTools`` (``{"tools": [patterns], "message": "…"}``, optional) names tools whose results stay out of memory
-(Whombat's Finance tools): once a call to one is let through, ``memory`` and ``skill_manage`` are blocked with its
-message, and the post-answer review does nothing (``review.py``), for the rest of this Hermes's turn, or in a person's
-pod for as long as it serves that session.
+(Whombat's Finance tools, and ``session_search`` where past sessions hold their answers): once a call to one is let
+through, ``memory``, ``skill_manage`` and file writes under ``$HERMES_HOME/skills`` are blocked with its message, and
+the post-answer review does nothing (``review.py``), for the rest of this Hermes's turn, or in a person's pod for as
+long as it serves that session.
 """
 
 from __future__ import annotations
@@ -282,6 +283,22 @@ def parse_policy(data: Any) -> Policy:
 
 #: The tools that write to the profile's memory and skills.
 MEMORY_WRITE_TOOLS = frozenset({"memory", "skill_manage"})
+#: Hermes's file tools that write a file: under the profile's skills they change a skill as ``skill_manage`` does.
+SKILL_FILE_WRITE_TOOLS = frozenset({"write_file", "patch"})
+
+
+def writes_memory(tool_name: str, args: Any = None, task_id: str = "") -> bool:
+    """Whether a call writes to memory or skills: ``memory``, ``skill_manage``, or a file write under
+    ``$HERMES_HOME/skills`` (any path of the call; one that can't be told counts)."""
+    if tool_name in MEMORY_WRITE_TOOLS:
+        return True
+    if tool_name not in SKILL_FILE_WRITE_TOOLS:
+        return False
+    try:
+        skills = os.path.realpath(str(hermes_home() / "skills"))
+        return any(_inside(path, skills) for path in call_paths(tool_name, args, task_id))
+    except Exception:
+        return True
 
 
 class PrivateRuns:
@@ -440,7 +457,8 @@ def pre_tool_call(tool_name: str = "", args: Any = None, policy_file: Optional[P
             return None
         name = str(tool_name or "")
         scope = private_scope(ids.get("session_id"))
-        if policy.private_tools and name in MEMORY_WRITE_TOOLS and _private_runs.ran(scope):
+        if (policy.private_tools and _private_runs.ran(scope)
+                and writes_memory(name, args, str(ids.get("task_id") or ""))):
             return {"action": "block", "message": policy.private_message}
         action, message, rule_key, key = policy.decide(name, args, str(ids.get("task_id") or ""))
         # Counted before it runs, whether it then works or not: what it may give back is never written down.

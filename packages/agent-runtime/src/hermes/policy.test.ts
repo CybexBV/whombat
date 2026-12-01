@@ -405,6 +405,28 @@ describe('Finance’s results stay out of memory and skills (Whombat finance.md)
     expect(hermesPolicy(books, { replyOnly: true }).review).toBe(false);
   });
 
+  it('writes no skill file either, while a turn without Finance in view still may', () => {
+    const skill = '$HERMES_HOME/skills/notes/SKILL.md';
+    const closed = hermesPolicy(DispatchContext.parse({ ...turn({}), memoryWrites: false }));
+    for (const tool of ['write_file', 'patch'])
+      expect(decide(closed, tool, skill)).toMatchObject({ action: 'block', message: FINANCE_MEMORY_REFUSED });
+    expect(decide(closed, 'read_file', skill)).toMatchObject({ action: 'allow' });
+    for (const tool of ['write_file', 'patch'])
+      expect(decide(hermesPolicy(turn({})), tool, skill)).toMatchObject({ action: 'allow' });
+  });
+
+  it('counts the search of past sessions as private where they hold Finance’s answers, and only there', () => {
+    const tools = (ctx: DispatchContext) => hermesPolicy(ctx).privateTools?.tools ?? [];
+    const books = DispatchContext.parse({ ...turn({}), privateSessions: true });
+    expect(matches(tools(books), 'session_search')).toBe(true);
+    expect(matches(tools(books), 'mcp__whombat__finance_overview')).toBe(true);
+    expect(
+      matches(hermesPolicy(books, { replyOnly: true }).privateTools?.tools ?? [], 'session_search'),
+    ).toBe(true);
+    expect(matches(tools(turn({})), 'session_search')).toBe(false);
+    expect(decide(hermesPolicy(books), 'session_search')).toMatchObject({ action: 'allow' });
+  });
+
   it('any other turn keeps memory and its review', () => {
     const policy = hermesPolicy(turn({}));
     expect(policy.review).not.toBe(false);

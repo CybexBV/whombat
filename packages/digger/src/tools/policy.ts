@@ -64,15 +64,42 @@ export const ToolPolicySchema = z.object({
 
 /** The tools that write to the profile's memory and skills. */
 const MEMORY_WRITE_TOOLS: ReadonlySet<string> = new Set(['memory', 'skill_manage']);
+/** The file tools that write a file: under the profile's skills they change a skill as `skill_manage` does. */
+const SKILL_FILE_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 'patch']);
 
 /**
- * The turn's policy with its private tools (Finance's, `ToolPolicyInput.privateTools`): once a call to one is let
- * through, memory and skill writes are refused with its message for the rest of the turn, and `review` turns false so
- * the post-answer review doesn't read what it gave back. Delegated helpers share the parent's policy, so a helper's
- * call counts too.
+ * Whether a call writes to memory or skills: `memory`, `skill_manage`, or a file write with any path under the
+ * profile's skills (`skillsRoot`; unknown, or a path that can't be resolved, counts).
+ */
+async function writesMemory(
+  toolName: string,
+  input: unknown,
+  evalCtx: PolicyEvalContext,
+  skillsRoot: string | null,
+): Promise<boolean> {
+  if (MEMORY_WRITE_TOOLS.has(toolName)) return true;
+  if (!SKILL_FILE_WRITE_TOOLS.has(toolName)) return false;
+  if (!skillsRoot) return true;
+  try {
+    for (const raw of extractRawCallPaths(toolName, input)) {
+      const { resolved } = await resolveWithSymlinks(raw, evalCtx.cwd, evalCtx.commandsHome);
+      if (isInsideDir(resolved, skillsRoot)) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The turn's policy with its private tools (Finance's, and the search of past sessions where those hold Finance's
+ * answers: `ToolPolicyInput.privateTools`): once a call to one is let through, memory and skill writes (skill files
+ * included) are refused with its message for the rest of the turn, and `review` turns false so the post-answer review
+ * doesn't read what it gave back. Delegated helpers share the parent's policy, so a helper's call counts too.
  */
 function withPrivateTools(
   privateTools: { tools: readonly string[]; message: string } | undefined,
+  skillsRoot: string | null,
   base: CompiledToolPolicy,
 ): CompiledToolPolicy {
   if (!privateTools) return base;
@@ -84,7 +111,7 @@ function withPrivateTools(
     },
     defaultAction: base.defaultAction,
     async evaluate(toolName, input, evalCtx) {
-      if (ran && MEMORY_WRITE_TOOLS.has(toolName)) {
+      if (ran && (await writesMemory(toolName, input, evalCtx, skillsRoot))) {
         const message = privateTools.message;
         return { action: 'block', reason: message, message, rule: 'whombat:private' };
       }
@@ -207,6 +234,15 @@ function expandPolicyPath(rawPath: string, env: Readonly<NodeJS.ProcessEnv>, her
   return canonicalizeExistingPrefixSync(expanded);
 }
 
+/** The profile's skills folder; null when the profile isn't known (then every file write counts as one). */
+function skillsRootOf(env: Readonly<NodeJS.ProcessEnv>, hermesHome?: string): string | null {
+  try {
+    return expandPolicyPath('$HERMES_HOME/skills', env, hermesHome);
+  } catch {
+    return null;
+  }
+}
+
 interface CompiledRule {
   index: number;
   patterns: readonly string[];
@@ -267,7 +303,7 @@ export function parseToolPolicy(raw: unknown, options: CompilePolicyOptions = {}
   const defaultAction: ToolPolicyAction = data.default;
   const review = data.review ?? true;
 
-  return withPrivateTools(data.privateTools, {
+  return withPrivateTools(data.privateTools, skillsRootOf(env, options.hermesHome), {
     valid: true,
     review,
     defaultAction,
