@@ -3,8 +3,8 @@
  * (docs/decisions/freshworks.md): tickets, their conversations and the groups (also the account's own, which no
  * workspace lists), times rounded to the second as the real ones do, lists sorted and paged as asked, Freshservice's
  * lists wrapped in an object, what each request cost in API credits (the embeds counted, as the real ones do), answers
- * to give instead (a 429, an outage), and hooks before each answer (a ticket deleted between two reads) and after it (a
- * slow answer).
+ * to give instead (a 429, an outage, a page it refuses), the order of tickets that share one time (which the help desks
+ * don't promise), and hooks before each answer (a ticket deleted between two reads) and after it (a slow answer).
  */
 import type { HelpdeskProduct } from '@whombat/core';
 import { type DeskAnswer, deskTime } from '../helpdesk-triggers/client';
@@ -66,6 +66,10 @@ export class FakeDesk {
   charge: ((url: URL) => number | undefined) | null = null;
   /** Answers to give next instead of the usual ones (a 429, an outage); `path` only for requests to it. */
   readonly failures: { status: number; headers?: Record<string, string>; path?: string }[] = [];
+  /** A status to answer with instead whenever it gives one (a page the help desk keeps refusing). */
+  refuse: ((url: URL) => number | undefined) | null = null;
+  /** How tickets with the same time are listed: by id unless a test says otherwise. */
+  tieOrder: (a: FakeTicket, b: FakeTicket) => number = (a, b) => a.id - b.id;
   /** Lists without descriptions whatever is asked (an account where the embed does nothing). */
   listsDescriptions = true;
   /** API credits spent, as the help desk counts them. */
@@ -213,6 +217,8 @@ export class FakeDesk {
     const at = this.failures.findIndex((f) => !f.path || f.path === url.pathname);
     const failure = at >= 0 ? this.failures.splice(at, 1)[0] : undefined;
     if (failure) return { status: failure.status, headers: failure.headers ?? {}, body: Buffer.from('{}') };
+    const refused = this.refuse?.(url);
+    if (refused) return { status: refused, headers: {}, body: Buffer.from('{}') };
     const q = url.searchParams;
     const workspace = q.get('workspace_id');
     if (url.pathname === '/api/v2/groups') {
@@ -244,7 +250,7 @@ export class FakeDesk {
             workspace === '0' ||
             t.workspaceId === (workspace ? Number(workspace) : FAKE_MAIN_WORKSPACE),
         )
-        .sort((a, b) => direction * (a[by].getTime() - b[by].getTime() || a.id - b.id))
+        .sort((a, b) => direction * (a[by].getTime() - b[by].getTime() || this.tieOrder(a, b)))
         .map((t) => this.#json(t, include, false, this.product === 'freshservice' && workspace === '0'));
       return this.#page(url, 'tickets', all);
     }

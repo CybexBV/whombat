@@ -28,9 +28,15 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   since: timestamp('since', { withTimezone: true }).notNull(),
   /**
    * Tickets already looked at since `since`, by id, with the update time they were looked at for; `~` before it when
-   * the ticket is looked at once more, as it was read in the same second it changed and could change again in it.
+   * the ticket is looked at once more, as it was read in the same second it changed and could change again in it. The
+   * newest updates only, two thousand at most.
    */
   seen: jsonb('seen').$type<Record<string, string>>().notNull().default({}),
+  /**
+   * The tickets looked at on the reads around `position`, as in `seen` but kept whatever their update, so the work on a
+   * read isn't forgotten before the list goes past it.
+   */
+  done: jsonb('done').$type<Record<string, string>>().notNull().default({}),
   /**
    * How many of that list's tickets, from where it starts now, are looked at. Each read past the start overlaps the
    * last one and must show one of its tickets unchanged (`anchors`), or the list shifted and is read from its start.
@@ -48,8 +54,21 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   listSince: timestamp('list_since', { withTimezone: true }),
   /** The tickets the last read showed, by id, with their update: what the next read must show one of. */
   anchors: jsonb('anchors').$type<Record<string, string>>(),
+  /**
+   * The list went on by position through tickets that share one time (their order may change): whether another pass
+   * over it must show none was passed by, and the passes made for that.
+   */
+  ties: jsonb('ties').$type<{ checks: number; open: boolean }>(),
   /** A ticket whose conversations are being read across cycles, and the page of them to read next. */
   thread: jsonb('thread').$type<{ ticketId: string; page: number }>(),
+  /**
+   * Tickets whose conversations the help desk wouldn't show to the end: tried again apart, backing off, so the list
+   * goes on meanwhile; given up after a few tries.
+   */
+  retries: jsonb('retries')
+    .$type<{ ticketId: string; page: number; tries: number; nextAt: string; windowStart: string }[]>()
+    .notNull()
+    .default([]),
   /** No read before this: how long a 429 asked to wait, or the back-off after a failure, also across a restart. */
   waitUntil: timestamp('wait_until', { withTimezone: true }),
   checkedAt: timestamp('checked_at', { withTimezone: true }),

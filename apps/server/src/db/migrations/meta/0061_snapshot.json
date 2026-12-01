@@ -15230,6 +15230,13 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "done": {
+          "name": "done",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -15255,11 +15262,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ties": {
+          "name": "ties",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "thread": {
           "name": "thread",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "retries": {
+          "name": "retries",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "wait_until": {
           "name": "wait_until",

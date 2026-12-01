@@ -323,6 +323,8 @@ export function deskOf(
     return { json, a };
   }
 
+  // Both help desks say a next page exists only by a `Link` to it: without one this was the last page, also when it
+  // was full.
   const hasNext = (a: DeskAnswer) => /rel="?next"?/i.test(header(a, 'link') ?? '');
 
   return {
@@ -346,7 +348,7 @@ export function deskOf(
       const { json, a } = await get('/api/v2/tickets', query, listCredits(product, include));
       const raw = listOf(json, 'tickets');
       const tickets = raw.map(parseTicket).filter((t): t is DeskTicket => t !== null);
-      return { tickets, count: raw.length, more: hasNext(a) || raw.length >= perPage, at: answerDate(a) };
+      return { tickets, count: raw.length, more: hasNext(a), at: answerDate(a) };
     },
     async ticket(id) {
       const { json } = await get(`/api/v2/tickets/${id}`, { include: 'requester' }, TICKET_CREDITS);
@@ -366,7 +368,7 @@ export function deskOf(
         .map(parseConversation)
         .filter((c): c is DeskConversation => c !== null)
         .sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime());
-      return { conversations, more: hasNext(a) || raw.length >= DESK_PER_PAGE };
+      return { conversations, more: hasNext(a) };
     },
     async groups(workspaceId, page) {
       const { json, a } = await get(
@@ -386,7 +388,7 @@ export function deskOf(
         const groupName = textOf(g.name)?.trim();
         if (id && groupName) names.set(id, groupName);
       }
-      return { names, more: hasNext(a) || raw.length >= DESK_PER_PAGE };
+      return { names, more: hasNext(a) };
     },
     async group(id) {
       const { json } = await get(`/api/v2/groups/${id}`, {}, PAGE_CREDITS);
