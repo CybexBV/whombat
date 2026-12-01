@@ -30,7 +30,7 @@ import {
   type SessionErrorCode,
 } from '@whombat/protocol/session';
 import { clientBelowFloor } from '@whombat/release';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { eventFor } from '../../automations/older-apps';
 import { principals } from '../../db/schema/index';
 import { hostsEventFor } from '../../hosts/older-apps';
@@ -873,29 +873,27 @@ export class SessionConnection {
 
   /**
    * A session that follows a burrow counts as the person's connection there (docs/decisions/essentials-conversations.md
-   * EC-27): active until the client says otherwise, offline when the session closes.
+   * EC-27): active until the client says otherwise, offline when the session closes. A member may not follow the
+   * burrow, only their own topic: following that counts for them, or their phone would buzz while they read along.
    */
   private async followPresence(
     accountId: string,
     subscribed: readonly string[],
     denied: readonly string[],
   ): Promise<void> {
-    const burrowIds = subscribed
-      .filter((t) => !denied.includes(t))
-      .map((t) => parseTopic(t))
-      .flatMap((t) => (t?.kind === 'burrow' ? [t.id] : []));
-    if (burrowIds.length === 0 || this.closed) return;
+    const followed = subscribed.filter((t) => !denied.includes(t)).map((t) => parseTopic(t));
+    const burrowIds = followed.flatMap((t) => (t?.kind === 'burrow' ? [t.id] : []));
+    const ownIds = followed.flatMap((t) => (t?.kind === 'me' ? [t.id] : []));
+    if ((burrowIds.length === 0 && ownIds.length === 0) || this.closed) return;
     const services = this.runtime.services;
+    const where = [
+      ...(burrowIds.length ? [inArray(principals.burrowId, burrowIds)] : []),
+      ...(ownIds.length ? [inArray(principals.id, ownIds)] : []),
+    ];
     const people = await services.db
       .select({ id: principals.id, burrowId: principals.burrowId })
       .from(principals)
-      .where(
-        and(
-          eq(principals.accountId, accountId),
-          eq(principals.kind, 'person'),
-          inArray(principals.burrowId, burrowIds),
-        ),
-      );
+      .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person'), or(...where)));
     if (this.closed) return;
     const presence = presenceFor(services);
     for (const p of people) presence.connect(`${this.scope.presenceKey}${p.burrowId}`, p.burrowId, p.id);
