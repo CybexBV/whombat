@@ -397,13 +397,16 @@ what an exact cent count holds is `unreadable`, and an XML file of more than 2,0
 (`formats/xml.ts`). An audit file must be the business's own (`imports/company.ts`), on the preview and again when it
 runs:
 
-- its currency is the business's (`other_currency` otherwise);
+- its currency is the business's (`other_currency` otherwise). A file that names no currency is read as euros, so books
+  kept in another currency refuse it (`currency EUR`);
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
-  id, which may be the business's current one, its VAT number or one it had before (the VAT-id changes routing reads);
+  id, which may be the business's current one, its VAT number or one it had before (the VAT-id changes routing reads).
+  A Dutch VAT number the file writes without its `NL` (`000099998B57`) is compared as a VAT id;
 - an identifier the file leaves out, or writes in a shape that isn't one (a fiscal number where the VAT id goes), isn't
   compared;
 - only when no identifier could be compared does the name decide: the legal name, the short name, a trade name or a
-  former name.
+  former name;
+- a file with no identifier to compare and no company name is refused (`missing_field`, `company`).
 
 A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
@@ -580,10 +583,13 @@ the list. One entry comes with its trail:
   of the VAT only, a blank cell) isn't compared. Per account, the balance at the period's last day against the
   accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. An explained row
   carries the owner's explanation and when it was given.
-  An audit file of the accountant's balances replaces its year in chunks, the first clearing the year. While one whose
-  year holds the period's last day runs, or stopped or failed with rows of its own written, the comparison waits:
-  `waiting` names the import and whether it runs or failed, there are no rows, and its CSV is one line saying so. It
-  ends when the import runs to the end, or another export of that year replaces it whole.
+  An audit file of the accountant's balances replaces the months it covers in chunks, the first clearing them. While
+  one that covers the period's last day runs, or stopped or failed with rows of its own written, and no other import's
+  rows are on that day (they would have come after its first chunk cleared the month), the comparison waits: `waiting`
+  names the import and whether it runs or failed, there are no rows, and its CSV is one line saying so. It ends when
+  the import runs to the end, or another export that covers the month replaces it there. Whether it waits and the
+  figures are read in one snapshot: a repeatable-read transaction on the pool, or the command's own under the burrow's
+  lock.
 
 **Differences** are kept in `finance_differences` until the owner explains them. Reading the comparison records them
 first when something changed (`finance_track_differences`):
@@ -821,9 +827,10 @@ imports and a mailbox, its dates following today.
 - open items, read a page of one at a time with the same item on both sides, and an audit file's month-end balances
   tied to the books to the cent after a month is closed;
 - two exports of one year as the accountant's figures: one that failed starts over when run again, one stopped
-  meanwhile is refused when it goes on, and the comparison waits while one is half done;
-- an audit file of another business or currency refused on the preview and when it runs, and open items on an account
-  without the receivables role;
+  meanwhile is refused when it goes on, and the comparison waits while one is half done, but not for months a later
+  export replaced, and reads in one snapshot when a chunk commits between its two reads;
+- an audit file of another business or currency refused on the preview and when it runs, one that names nothing to
+  compare, one without a currency for books in yen, and open items on an account without the receivables role;
 - the same statements twice, balanced statements with their preview figures, a gap, and an unknown IBAN;
 - a payroll run stored once with one draft, and a VAT return replaced;
 - an import stopped mid-run that goes on after a restart, when Finance is turned on again, and when Run is pressed
