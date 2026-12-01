@@ -629,10 +629,14 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   adds the input VAT and VAT due beside it, at the invoice's rate or the one the owner picks (core's
   `withReverseChargeVat`). *Change* opens the draft's form (`EditDraft.tsx`): its day, words and lines, each line's
   account, debit or credit and VAT, lines added and taken out. A line Whombat parked on suspense shows “Choose an
-  account” until the owner picks one.
+  account” until the owner picks one. The form and *Choose VAT* keep the draft as they opened it and save against
+  that version, so a draft changed meanwhile is refused as stale. The booking says whether its month is open or
+  closed by the business's fiscal year.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. A line whose draft
-  waits has *Change the booking* under *Choose…*, the same form.
+  waits has *Change the booking*, *Reject the booking* and *Not something to book* under *Choose…*; a ready line has
+  *Book* alone, and the same *Choose…* beside it once *Book* was refused. In the form, a bank draft's line on the bank
+  account (the first line on one of the business's bank accounts) is shown but can't be changed or taken out.
 - **Journal**: entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
   *Where it came from* opens an entry's trail: who approved it and when, its document, its bank lines, its import and
   its files to save. *New entry* takes a VAT code per line, so a VAT settlement marks its VAT-account lines `none`.
@@ -642,15 +646,17 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
   figures differ by cents), with Explain, the explanation given, and a CSV of each.
 - **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
-  accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out), then its
-  run and progress, earlier imports with what each brought, and payroll runs.
+  accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
+  account's currency; other files' totals in the business's), then its run and progress, earlier imports with what
+  each brought, and payroll runs.
 
 At phone width (720 px and less) a document's page starts at its back link with *Approve and book* across the row and
 its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page is
 wider than the screen.
 
-Every read and change goes through `@whombat/client/finance`. A refusal is said by its `details.code`; a `stale` one
-shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
+Every read and change goes through `@whombat/client/finance`. A screen that offers accounts reads the whole chart
+(`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200). A refusal is said by its `details.code`; a
+`stale` one shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
 opens the web app in the browser.
 
 In fixture mode Finance answers from a world of its own when asked (`VITE_FIXTURE_FINANCE=seeded|new`, or
