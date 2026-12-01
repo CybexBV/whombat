@@ -164,6 +164,11 @@ export interface CompiledToolPolicy {
    * (`ToolPolicyInput.privateTools`). Absent: the policy has no private tools.
    */
   markPrivate?(): void;
+  /**
+   * A private tool ran in this turn or Whombat's answer said its results hold private ones (`markPrivate`), a helper's
+   * call included: what each tool gives back from then on says so (`ToolOutcome.financeTurn`). Absent: no private tools.
+   */
+  readonly privateInView?: boolean;
 }
 
 /** Contextual paths needed to evaluate path-scoped policy rules. */
