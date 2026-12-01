@@ -27,7 +27,9 @@ function openingEntries(db: Db, adminId: string, date: string) {
     );
 }
 
-/** A reversal of one of the day's opening entries that counts on the day: one dated on it (or, were it allowed, before). */
+/**
+ * A reversal of one of the day's opening entries that counts on the day: one dated on it (or, were it allowed, earlier).
+ */
 function reversalOnTheDay(db: Db, adminId: string, date: string): SQL {
   return and(
     inArray(financeEntries.reversesEntryId, openingEntries(db, adminId, date)),
@@ -159,8 +161,9 @@ export async function openingRevision(
 }
 
 /**
- * The imports whose opening entries for the day are there besides `importId`'s (what a difference corrects): those with
- * an entry the day still holds, so not one reversed on the day itself. An entry reversed later is still part of the day.
+ * The imports whose opening entries for the day are there besides `importId`'s (what a difference corrects): those
+ * with an entry the day still holds, so not one reversed on the day itself. An entry reversed later is still part of
+ * the day.
  */
 export async function otherOpeningImports(
   db: Db,

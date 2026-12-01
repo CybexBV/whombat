@@ -476,7 +476,9 @@ that statement's last day), exact or refused (`too_large`).
 
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
-running. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
+running. Its problems come in the order they matter, at most 200 (`shownProblems` in `imports/work.ts`): the blocking
+ones first, then those running it relies on having shown (a changed payroll run), then routine warnings. The Import
+tab lists the first 8 and every one with *Show more*. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
 bank account, a statement that doesn't balance and a VAT return without its period. A CSV file goes only into the
 business it was uploaded for as an import (`other_administration`, `upload`). An opening or payroll CSV may name its
 company in columns of its own (a name, a KVK number or a VAT id: `COMPANY_COLUMNS` in `formats/csv-common.ts`); one
@@ -514,7 +516,7 @@ lines in and out, whether it opens where the statement stored before it closed, 
 `finance_store_import_preview` keeps the answer as a `previewed` import, with the business's version it read (`basis`)
 and what else it read that running it needs unchanged (`depends` in its `progress`; `imports/depends.ts` compares them):
 each statement's bank account with its ledger account and currency, and for an opening that day's opening revision (the
-newest entry number among other imports' opening entries of the day and their reversals, `openingRevision` in
+newest entry number among other imports' opening entries of the day and their reversals dated that day, `openingRevision` in
 `imports/posted.ts`, read before the posted figures). The same document, kind, administration, target and period (only
 the accountant's VAT return has one, kept in the import's `progress`) again answers with the import made of it before,
 unless that one was only previewed, or failed and its business or what it read changed since, or failed as `stale`
@@ -544,7 +546,9 @@ publishes `finance.changed`. A failed import gives the apps its code and, when t
 (`error.problems`), and the Import tab offers *Import again* on it.
 
 **Opening balances** (`imports/opening.ts`, `imports/posted.ts`). The opening day is the administration's start date.
-An import makes what opening imports posted on that day equal to the file, so it posts only the difference:
+An import makes what opening imports posted on that day equal to the file, so it posts only the difference. What they
+posted is what the books hold from them effective on that day: their opening entries of the day and the reversals of
+them dated that day. A reversal dated later is a movement of its own month, so a new file for the day leaves it there:
 
 - **Balances** are compared per account, leaving out the opening-balance account. That account takes the rest, so each
   entry balances.
@@ -564,7 +568,9 @@ after the first run, so a run that starts over never meets an earlier run's keys
 entry when it starts: a chunk that finds another import's opening entry after it refuses as `stale`, so a run resumed
 after another opening of that day came in never mixes the two. Its entry carries
 the import's id. A definitive balance after a provisional one posts one difference entry, and its summary names the
-imports it corrected (`corrects`). The same figures post nothing. Before the balances, the import adds the accounts an
+imports it corrected (`corrects`: those whose entries the day still holds). The same figures post nothing. The summary
+counts and lists the entries the journal holds under the import's id, so one that started over says what its earlier
+run posted too. Before the balances, the import adds the accounts an
 audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties.
 
 Each chunk also keeps which part of the opening stands half posted (`finance_opening_gaps`, one row per administration
@@ -604,11 +610,14 @@ line whose words say nothing, on either side, can't be placed: it goes to the su
 provider's and named by it. A file's runs are told apart by the reference as stored (its first 80 characters). A run
 under a reference already stored is skipped; when its period or lines differ (compared by the fingerprint the stored run
 keeps, or for a run stored before it was kept, the one its import kept in its `progress`), the preview says so
-(`duplicate`, `run <ref> changed`, not blocking) and keeps the runs it said (`depends.payrollChanged`). Each chunk
-compares its runs again under the lock: a repeat is skipped, and a changed run the preview said is left as it was and
-counted apart (`payrollRunsChanged`, “changed pay runs left as they were”); a changed run it
-didn't say (its original came in after the preview) refuses the chunk as `stale`, naming the run (`duplicate`, blocking),
-and a new preview of the file says it.
+(`duplicate`, `run <ref> changed`, not blocking, before the routine warnings) and keeps exactly the runs its list
+names (`depends.payrollChanged`, `saidChanged` in `imports/apply.ts`); changed runs that don't all fit in the list beside
+its blocking problems make the file `too_large` (`payroll runs changed`). Each chunk compares its runs again under the
+lock: a repeat is skipped, and a changed run the stored preview's list shows is left as it was and counted apart
+(`payrollRunsChanged`, “changed pay runs left as they were”); any other changed run (its original came in after the
+preview, or a preview kept before names it without showing it) refuses the chunk as `stale`, naming the run
+(`duplicate`, blocking), and a new preview of the file says it. A run the same import stored before it stopped and was
+previewed again counts as made, with its draft, not as a repeat.
 
 
 **The accountant's figures.** An audit file as reference replaces the month-end balances of its year. Until it is
@@ -1121,7 +1130,11 @@ the same reference and totals refused under the lock, a bank account's ledger ac
 changed before Run (`stale`, then a new preview), half an opening through an open-items file or a new preview of the
 failed file, an audit file stopped between its balances and its open items, a bank account's ledger account kept a bank
 asset, CSVs that name another company or day, a payroll correction known by the run's own fingerprint, and one whose
-original came in after its preview (refused, then said by a new preview) next to a repeat that is skipped.
+original came in after its preview (refused, then said by a new preview) next to a repeat that is skipped. It also
+checks a second opening file after a reversal dated later (only the difference on the opening day, each month's trial
+balance) and on the day itself, an opening that starts over and counts every entry it posted, a changed run said before
+200 routine warnings, changed runs past the list (`too_large`), one a preview kept but didn't show (`stale`), and a
+stopped payroll import previewed again that counts the runs it made as its own.
 `counterparties.int.test.ts` checks that a sighting with another VAT id or registration id is another business.
 
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:

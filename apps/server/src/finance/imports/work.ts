@@ -311,7 +311,10 @@ export function shownProblems(
   ].slice(0, PROBLEMS_MAX);
 }
 
-/** A preview with every count it doesn't set at zero; problems in the order they are shown, capped as the contract caps them. */
+/**
+ * A preview with every count it doesn't set at zero; problems in the order they are shown, capped as the contract
+ * caps them.
+ */
 export function previewOf(parts: {
   from?: string | null;
   to?: string | null;

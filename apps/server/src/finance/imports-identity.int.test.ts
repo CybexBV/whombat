@@ -466,7 +466,7 @@ describe('a month and half an opening', () => {
     return { importId: imp.id, documentId };
   }
 
-  it('says every entry it posted when it runs again from the start, those of the try that stopped included', async () => {
+  it('says every entry it posted when it starts over, those of the run that stopped included', async () => {
     const adminId = await administration('Half then whole', '2027-01-01');
     const { importId } = await halfBalances(adminId);
     const done = await run(importId);
