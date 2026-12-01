@@ -1,7 +1,7 @@
 /**
  * A turn with the owner's books open (Whombat finance.md, “Finance turns”): what it may still do. The server refuses the
  * rest of Whombat's tools when such a turn calls them, and the engines refuse their own (`DispatchContext.financeTurn`
- * from the turn's start, the tool policy's `privateTools.allow` from its first Finance call on).
+ * from the turn's start, the tool policy's `privateTools.allow` from its first Finance call or `FINANCE_TURN_META` on).
  */
 import type { McpToolName } from './mcp.js';
 import { FINANCE_TOOL_NAMES } from './mcp-finance.js';
@@ -22,6 +22,14 @@ export const FINANCE_TURN_TOOL_NAMES: readonly McpToolName[] = [
   'report_change',
   'set_chat_title',
 ];
+
+/**
+ * The `_meta` key, set to true, on every answer of Whombat's tools in a Finance turn, the call that made it one included
+ * (a conversation read that showed a Finance answer in full). Both engines switch to the short list when they see it,
+ * before the model reads the answer, and the runner's activity keeps kind and state only from then on
+ * (`ToolOutcome.financeTurn`): a turn may get the books from a read as well as from a Finance tool.
+ */
+export const FINANCE_TURN_META = 'whombat/financeTurn';
 
 /** Of those, the tools that post: only in the turn's own conversation. */
 export const FINANCE_TURN_POSTING_TOOLS: readonly McpToolName[] = [
