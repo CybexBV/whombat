@@ -6,12 +6,20 @@
  * only way to undo one. Both emit their event (ids and versions only) and tell the owner's apps.
  */
 import type { JsonObject, ProposalLine } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { settlesPastOpen, sumMinor } from '@whombat/core/finance';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
-import { financeAdministrations, financePostings, financeProposals } from '../../db/schema/index';
+import {
+  financeAccounts,
+  financeAdministrations,
+  financeDossiers,
+  financeLines,
+  financePostings,
+  financeProposals,
+} from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
-import { publishFinanceChanged, staleError } from '../module';
+import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, toFinanceProposal } from '../views';
 import { problemFacts, proposalProblems } from './problems';
 import { ledgerFor } from './whombat';
@@ -97,6 +105,8 @@ export async function approveAndPost(
     throw staleError(toFinanceProposal(row, proposalProblems(row.lines, facts)) as unknown as JsonObject);
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
+  await checkDossier(tx, row);
+  await checkOpenItems(tx, row);
   const snapshot: ApprovedSnapshot = {
     version: row.version,
     kind: row.kind,
@@ -154,6 +164,79 @@ export async function approveAndPost(
     ...(row.bankLineId ? (['bank'] as const) : []),
   ]);
   return { proposal, entryId: posted.entryId, replay: false };
+}
+
+const OUTDATED =
+  'This draft no longer fits: its invoice or what is still open changed since. Make the draft again.';
+
+/**
+ * A draft for a dossier books it only while the dossier waits on it (`proposed`) in the draft's own business:
+ * otherwise the dossier moved or changed after the draft was made, and posting would book the wrong thing.
+ */
+async function checkDossier(tx: Tx, row: ProposalRow): Promise<void> {
+  if (!row.dossierId) return;
+  const [dossier] = await tx
+    .select({ adminId: financeDossiers.adminId, status: financeDossiers.status })
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, row.dossierId))
+    .for('update');
+  if (dossier?.adminId !== row.adminId || dossier.status !== 'proposed')
+    throw financeError('draft_outdated', OUTDATED);
+}
+
+/**
+ * A payment's draft fixed how much of each open item it settles when it was made. Another payment or a credit note
+ * may have settled the item since; posting would then settle it twice, so the owner drafts again from what is open
+ * now. An item the journal doesn't know yet (paid before its invoice is booked) has nothing to check.
+ */
+async function checkOpenItems(tx: Tx, row: ProposalRow): Promise<void> {
+  if (row.kind !== 'bank') return;
+  const withItem = row.lines.filter((l) => l.itemRef);
+  if (withItem.length === 0) return;
+  const accounts = await tx
+    .select({ code: financeAccounts.code, role: financeAccounts.role })
+    .from(financeAccounts)
+    .where(
+      and(
+        eq(financeAccounts.adminId, row.adminId),
+        inArray(financeAccounts.code, [...new Set(withItem.map((l) => l.accountCode))]),
+      ),
+    );
+  const roleOf = new Map(accounts.map((a) => [a.code, a.role]));
+  // What the draft settles of each item, in the item's own direction.
+  const settles = new Map<string, number>();
+  for (const l of withItem) {
+    const role = roleOf.get(l.accountCode);
+    if (role !== 'receivables' && role !== 'payables') continue;
+    const key = `${role} ${l.itemRef}`;
+    const by = role === 'receivables' ? l.credit - l.debit : l.debit - l.credit;
+    settles.set(key, sumMinor([settles.get(key) ?? 0, by]));
+  }
+  if (settles.size === 0) return;
+  const items = await tx
+    .select({
+      itemRef: sql<string>`${financeLines.itemRef}`,
+      role: sql<string>`${financeAccounts.role}`,
+      balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::bigint`.mapWith(
+        Number,
+      ),
+    })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        eq(financeLines.adminId, row.adminId),
+        inArray(financeLines.itemRef, [...new Set(withItem.map((l) => l.itemRef as string))]),
+        inArray(financeAccounts.role, ['receivables', 'payables']),
+      ),
+    )
+    .groupBy(financeLines.itemRef, financeAccounts.role);
+  for (const item of items) {
+    const take = settles.get(`${item.role} ${item.itemRef}`);
+    if (take === undefined) continue;
+    const open = item.role === 'receivables' ? item.balance : -item.balance;
+    if (settlesPastOpen(open, take)) throw financeError('draft_outdated', OUTDATED);
+  }
 }
 
 export interface ReverseInput {

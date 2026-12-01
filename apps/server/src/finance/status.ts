@@ -19,8 +19,8 @@ import { financeDir } from './archive';
 import { diskEncrypted } from './disk';
 import { financeEnabled } from './module';
 
-/** Dossiers someone still has to look at. */
-const TO_REVIEW = ['new', 'needs_review'];
+/** Dossiers someone still has to look at: a document Whombat couldn't read waits for the owner's fields too. */
+const TO_REVIEW = ['new', 'needs_review', 'error'];
 
 async function countBy(
   rows: Promise<{ key: string | null; n: number }[]>,

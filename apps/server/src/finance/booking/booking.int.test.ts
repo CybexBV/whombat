@@ -27,6 +27,7 @@ import {
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
+import { financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import { matchStoredBankLines } from './bank-lines';
 import { draftReadyDossiers } from './dossiers';
 
@@ -620,6 +621,200 @@ describe('drafts from bank lines', () => {
     expect((await act('restore')).json().line.status).toBe('new');
     const booked = await call('POST', `/bank/lines/${partial.bankLineId}/act`, { action: 'ignore' });
     expect(booked.statusCode).toBe(409);
+  });
+});
+
+describe('a draft and its dossier', () => {
+  /** When the owner changes the dossiers here: their March invoices aren't dated in the future then. */
+  const asOwner = { burrowId: TEST_BURROW_ID, actorId: IDS.mara, now: new Date('2027-03-20T10:00:00Z') };
+  const march = (invoiceNumber: string) =>
+    invoice({
+      invoiceNumber,
+      issueDate: '2027-03-10',
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+      totalNet: 2000,
+      totalVat: 420,
+      totalGross: 2420,
+      vat: [{ vatCode: null, rate: '21', base: 2000, vat: 420 }],
+    });
+  async function dossier(id: string) {
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, id));
+    if (!row) throw new Error('no dossier');
+    return row;
+  }
+  const liveDrafts = async (dossierId: string) =>
+    (await proposalsOf({ dossierId })).filter((p) => p.status === 'draft');
+  let moved = '';
+
+  it('drops Whombat’s own draft when its dossier moves to another business', async () => {
+    const { dossierId } = await seedDossier('purchase_invoice', acme, march('2027-060'));
+    moved = dossierId;
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    const [draft] = await liveDrafts(dossierId);
+    if (!draft) throw new Error('no draft');
+    const out = await t.services.pipeline.commit(
+      financeRouteDossier,
+      { dossierId, expectedVersion: (await dossier(dossierId)).version, administrationId: trading },
+      asOwner,
+    );
+    expect(out.status).toBe('ok');
+    expect(await dossier(dossierId)).toMatchObject({ adminId: trading, status: 'ready' });
+    expect((await proposalsOf({ dossierId })).map((p) => [p.id, p.status])).toEqual([
+      [draft.id, 'superseded'],
+    ]);
+    // Booking drafts again, in the business the dossier is in now.
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    expect((await liveDrafts(dossierId)).map((p) => p.adminId)).toEqual([trading]);
+  });
+
+  it('keeps the dossier where it is while the owner’s own draft waits', async () => {
+    const [draft] = await liveDrafts(moved);
+    if (!draft) throw new Error('no draft');
+    const item = { counterpartyId: acme, itemRef: itemRefFor(acme, '2027-060') };
+    const vat = { vatCode: 'nl_high' as const, vatRate: '21' };
+    const changed = await call('PATCH', `/proposals/${draft.id}`, {
+      expectedVersion: draft.version,
+      lines: [
+        line('4200', 2000, 0, { ...vat, vatBase: 2000 }),
+        line('1520', 420, 0, vat),
+        line('1600', 0, 2420, item),
+      ],
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    const row = await dossier(moved);
+    const refused = { extra: { details: { code: 'has_draft' } } };
+    await expect(
+      t.services.pipeline.commit(
+        financeRouteDossier,
+        { dossierId: moved, expectedVersion: row.version, administrationId: holding },
+        asOwner,
+      ),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      t.services.pipeline.commit(
+        financeUpdateDossierFields,
+        { dossierId: moved, expectedVersion: row.version, fields: { ...row.fields, dueDate: '2027-04-09' } },
+        asOwner,
+      ),
+    ).rejects.toMatchObject(refused);
+    expect(await dossier(moved)).toMatchObject({
+      adminId: trading,
+      status: 'proposed',
+      version: row.version,
+    });
+  });
+
+  it('refuses to post a draft its dossier no longer waits on', async () => {
+    const [draft] = await liveDrafts(moved);
+    if (!draft) throw new Error('no draft');
+    // As a dossier that moved on before its draft followed it: the draft is for Trading, the dossier in Holding.
+    await db().update(financeDossiers).set({ adminId: holding }).where(eq(financeDossiers.id, moved));
+    const refused = await approve(draft.id, draft.version);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toMatchObject({ code: 'draft_outdated' });
+    expect((await liveDrafts(moved)).map((p) => p.id)).toEqual([draft.id]);
+    expect((await dossier(moved)).status).toBe('proposed');
+  });
+
+  it('asks whom a sales invoice is for when it names no customer', async () => {
+    const { dossierId } = await seedDossier('sales_invoice', customer, {
+      ...march('V-2027-061'),
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Voorbeeld Holding B.V.' },
+    });
+    await db()
+      .update(financeDossiers)
+      .set({ status: 'needs_review', counterpartyId: null })
+      .where(eq(financeDossiers.id, dossierId));
+    const row = await dossier(dossierId);
+    const out = await t.services.pipeline.commit(
+      financeUpdateDossierFields,
+      { dossierId, expectedVersion: row.version, fields: { ...row.fields, dueDate: '2027-04-09' } },
+      asOwner,
+    );
+    expect(out.status).toBe('ok');
+    const shown = (await call('GET', `/dossiers/${dossierId}`)).json().dossier;
+    expect(shown).toMatchObject({ status: 'needs_review', counterpartyId: null });
+    expect(
+      shown.questions
+        .filter((q: { status: string }) => q.status === 'open')
+        .map((q: { reason: string }) => q.reason),
+    ).toEqual(['check_fields']);
+  });
+
+  it('counts a document Whombat couldn’t read among those to check', async () => {
+    const toCheck = async () =>
+      (await call('GET', '')).json().administrations.find((a: { id: string }) => a.id === trading).counts
+        .dossiersToReview as number;
+    const before = await toCheck();
+    const { dossierId } = await seedDossier('purchase_invoice', acme, march('2027-062'));
+    await db()
+      .update(financeDossiers)
+      .set({ adminId: trading, status: 'error', problem: 'pdf_broken' })
+      .where(eq(financeDossiers.id, dossierId));
+    expect(await toCheck()).toBe(before + 1);
+  });
+});
+
+describe('a payment against what is open now', () => {
+  it('refuses a second payment’s draft once the first settled the invoice', async () => {
+    const { dossierId } = await seedDossier(
+      'purchase_invoice',
+      acme,
+      invoice({
+        invoiceNumber: '2027-070',
+        issueDate: '2027-04-01',
+        supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+        totalNet: 3000,
+        totalVat: 630,
+        totalGross: 3630,
+        vat: [{ vatCode: null, rate: '21', base: 3000, vat: 630 }],
+      }),
+    );
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    const [invoiceDraft] = await proposalsOf({ dossierId });
+    if (!invoiceDraft) throw new Error('no draft');
+    expect((await approve(invoiceDraft.id)).statusCode).toBe(200);
+
+    const first = await seedBankLine('holding', {
+      amount: -3630,
+      bookingDate: '2027-04-10',
+      description: 'Factuur 2027-070',
+    });
+    await matchStoredBankLines(t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [first.bankLineId] });
+    const [matched] = await proposalsOf({ bankLineId: first.bankLineId });
+    if (!matched) throw new Error('no draft');
+    // A second payment the owner drafts by hand against the same invoice, while the first draft still waits.
+    const second = await seedBankLine('holding', {
+      amount: -3630,
+      bookingDate: '2027-04-11',
+      description: 'Factuur 2027-070 nogmaals',
+    });
+    const byHand = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'bank',
+      entryDate: '2027-04-11',
+      description: 'Second payment',
+      counterpartyId: acme,
+      invoiceNumber: '2027-070',
+      bankLineId: second.bankLineId,
+      lines: [
+        line('1100', 0, 3630, { bankLineId: second.bankLineId }),
+        line('1600', 3630, 0, { counterpartyId: acme, itemRef: itemRefFor(acme, '2027-070') }),
+      ],
+    });
+    expect(byHand.statusCode, byHand.body).toBeLessThan(300);
+
+    expect((await approve(matched.id)).statusCode).toBe(200);
+    const refused = await approve(byHand.json().proposal.id);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toMatchObject({ code: 'draft_outdated' });
+    const open = await call(
+      'GET',
+      `/reports/open-items?administrationId=${holding}&side=payable&at=2027-12-31`,
+    );
+    expect(
+      open.json().items.find((i: { invoiceNumber: string }) => i.invoiceNumber === '2027-070'),
+    ).toBeUndefined();
   });
 });
 

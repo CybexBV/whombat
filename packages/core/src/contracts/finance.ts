@@ -124,6 +124,8 @@ export const FINANCE_ERROR_CODES = [
   'stale',
   // A proposal that can't be approved yet (`details.problems`: `ProposalProblem[]`).
   'proposal_problems',
+  // A draft that no longer fits: its dossier moved or changed, or what it pays is no longer open. Make it again.
+  'draft_outdated',
   // An entry dated in a closed month.
   'closed_period',
   // An IBAN that belongs to another administration.
@@ -134,6 +136,8 @@ export const FINANCE_ERROR_CODES = [
   'role_taken',
   // A setting that can't change once something is booked (the base currency).
   'in_use',
+  // A dossier with a booking draft the owner or the assistant made: reject the draft before changing the dossier.
+  'has_draft',
   // A file larger than `FINANCE_DOCUMENT_MAX_BYTES`, or than an answer may carry.
   'too_large',
   // An upload that is gone, or whose bytes don't match what was reserved.

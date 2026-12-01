@@ -36,6 +36,7 @@ import { financeAnswerFor, financeNeedsYou } from '../inbox';
 import { financeCommand } from '../module';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
+import { financeUpdateDossierFields } from './commands';
 import { sweepFinanceUploads } from './leftovers';
 import { readWaitingDocuments } from './process';
 
@@ -439,6 +440,21 @@ describe('a document Whombat can’t place', () => {
     expect(stale.statusCode).toBe(409);
     expect(stale.json().error.details).toMatchObject({ code: 'stale' });
     expect(JSON.stringify(stale.json())).toContain(first.id);
+  });
+
+  it('stays where it is when the assistant fills in whom it is for: choosing the business is the owner’s', async () => {
+    const now = (await call('GET', `/dossiers/${second.id}`)).json().dossier;
+    const fields = { ...now.fields, buyer: { ...now.fields.buyer, vatId: 'NL000099998B57' } };
+    const out = await t.services.pipeline.commit(
+      financeUpdateDossierFields,
+      { dossierId: second.id, expectedVersion: now.version, fields },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.dusty, onBehalfOf: { principalId: IDS.mara } },
+    );
+    expect(out.status).toBe('ok');
+    const after = (await call('GET', `/dossiers/${second.id}`)).json().dossier;
+    expect(after).toMatchObject({ administrationId: null, status: 'needs_review' });
+    expect(after.evidence['buyer.vatId']).toMatchObject({ source: 'assistant' });
+    expect(openReasons(after)).toEqual(['choose_administration']);
   });
 
   it('is routed again when the owner corrects whom it is for', async () => {

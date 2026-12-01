@@ -59,11 +59,14 @@ export const EN_FINANCE = {
   'fin.err.stale':
     'This changed somewhere else in the meantime. It’s shown as it is now: look again, then try once more.',
   'fin.err.proposal_problems': 'This booking can’t be approved yet.',
+  'fin.err.draft_outdated':
+    'This draft no longer fits: its invoice or what is still open changed. Make the draft again.',
   'fin.err.closed_period': 'That month is closed. Reopen it in Settings → Finance first.',
   'fin.err.iban_taken': 'Another business has this IBAN already.',
   'fin.err.name_taken': 'Another business has this short name already.',
   'fin.err.role_taken': 'Another account plays that role already.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
+  'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',

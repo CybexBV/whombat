@@ -222,6 +222,8 @@ export async function planDossier(tx: Tx, next: DossierRow, options: PlanOptions
   const wanted = new Set<DocumentReason>();
   const accepted = await acceptedReasons(tx, next);
   if (!next.adminId) wanted.add('choose_administration');
+  // No supplier (or customer) yet, so it can't be ready: the person is asked to fill in whom it is from or to.
+  if (!next.counterpartyId) wanted.add('check_fields');
   const failing = checks.filter((c) => !c.ok);
   if (failing.some((c) => AMOUNT_CHECKS.has(c.id)) && !accepted.has('amounts_mismatch'))
     wanted.add('amounts_mismatch');
