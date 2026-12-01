@@ -31,6 +31,7 @@ import { conflict, notFound } from '../../lib/errors';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
 import { type ProposalRow, toFinanceProposal } from '../views';
+import { lineLinkMisfit } from './links';
 import { isBankBooking, problemFacts, proposalProblems } from './problems';
 import { ledgerFor } from './whombat';
 
@@ -185,8 +186,8 @@ const OUTDATED =
 type Reader = Db | Tx;
 
 /**
- * Whether a draft still fits what it books: its dossier, its bank line and what is open of the items it pays
- * (`draft_outdated`, `bank_line_mismatch` otherwise). Approving checks it with the dossier locked; the assistant's
+ * Whether a draft still fits what it books: its dossier, its bank line, what is open of the items it pays, and where
+ * its lines point (`draft_outdated`, `bank_line_mismatch` otherwise). Approving checks it with the dossier locked; the assistant's
  * card checks it first, so the owner is never asked a yes that would only fail.
  */
 export async function checkDraftFits(
@@ -198,6 +199,9 @@ export async function checkDraftFits(
   await checkDossier(db, row, lock);
   await checkBankLine(db, row, baseCurrency, lock);
   await checkOpenItems(db, row);
+  // Its lines still point only into its business. An import's lines are Whombat's own reading of the business's file.
+  if (row.madeBy !== 'import' && (await lineLinkMisfit(db, row)))
+    throw financeError('draft_outdated', OUTDATED);
 }
 
 /**
