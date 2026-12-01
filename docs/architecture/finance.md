@@ -46,6 +46,7 @@ the web screens. The phone has no Finance screens: its links open the web app.
   journal's triggers in hand-written SQL. `0063_finance_dossier_problem` adds a dossier's `problem`.
   `0064_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
   own lines (`lines_in_file`, `lines_total`) and the administration's chart template, all nullable.
+  `0065_finance_entry_line_count` adds an entry's `line_count` and holds the deferred balance check to it.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -72,7 +73,7 @@ A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERRO
 
 | Status | Codes |
 |---|---|
-| 409 | `stale`, `finance_off`, `proposal_problems`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use` |
+| 409 | `stale`, `finance_off`, `proposal_problems`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `account_in_closed_month`, `no_retained_earnings` |
 | 403 | `owner_only` |
 | 413 | `too_large` |
 | 400 | `upload_mismatch` |
@@ -103,9 +104,11 @@ months.
   tax number changes carry the day they count from, which is today when none is given. The base currency can't
   change once an entry exists.
 - **Chart.** A chart change upserts accounts by code. It also carries the day it counts from, and it raises the
-  administration's version. A role other than `bank` belongs to one account per administration. Applying the
-  template again adds only the accounts the chart lacks. A role another account already plays stays with that
-  account.
+  administration's version. A role other than `bank` belongs to one account per administration; accounts that change
+  roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
+  accounts the chart lacks. A role another account already plays stays with that account. An account with lines in a
+  closed month keeps its type and role (`account_in_closed_month`): reports read both as they are now, so a change
+  would rewrite that month's trial balance and VAT return.
 - **Bank accounts.** One administration per IBAN on the box, each linked to one of that administration's accounts.
 - **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
   Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go back to draft.
@@ -277,11 +280,12 @@ The journal has three parts:
 - `finance_lines`: amounts in integer cents, debit or credit, with VAT code, rate and base; source currency, amount,
   rate and rate source; counterparty, open-item reference and evidence.
 
-Migration `0062_finance` makes the database refuse:
+Migrations `0062_finance` and `0065_finance_entry_line_count` make the database refuse:
 
 - any UPDATE, DELETE or TRUNCATE of entries and lines;
-- at commit, an entry with fewer than two lines, with debits unequal to credits, or with a line or account of another
-  administration (a deferred constraint trigger);
+- at commit, an entry with fewer than two lines, with debits unequal to credits, with a line or account of another
+  administration, or with another number of lines than it was posted with (`line_count` on the entry), so no later
+  transaction adds lines to it (a deferred constraint trigger);
 - a line with a negative side, or with both sides above zero (a CHECK);
 - an entry or line dated in a closed month.
 
@@ -292,8 +296,8 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   another proposal. It checks the lines with `proposalProblems` (`ledger/problems.ts`). That check is pure, and its
   facts (accounts, closed month, start date) are read in the transaction. It then takes the administration's journal
   lock, numbers the entry (highest plus one), and writes the posting, the entry and its lines.
-- **`reverse`** writes a new entry with each line's sides swapped and its VAT base and source amount negated. Its
-  description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
+- **`reverse`** writes a new entry with each line's sides swapped; its VAT base and source amount stay as the original
+  has them. Its description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
   the original; that column is unique.
 
 `ledger/approve.ts` approves a proposal and posts it in one command (`finance.proposalsApprove`):
@@ -446,20 +450,26 @@ comes with its trail:
 
 `reports/` reads the journal of one administration. Balances are signed, debit positive.
 
-- **Trial balance** (`balances.ts`): each account's opening, debits, credits and closing for a span. Revenue and expense
-  accounts start each fiscal year at zero; earlier years' result is added to the retained earnings account's opening.
+- **Trial balance** (`balances.ts`): each account's opening, debits, credits and closing for a span within one fiscal
+  year; a span across a year's start is refused (`bad_request`). Revenue and expense accounts start each fiscal year
+  at zero; earlier years' result is added to the retained earnings account's opening, and while no account has that
+  role and there is such a result the trial balance is refused (`no_retained_earnings`). Sums come from Postgres as
+  numerics and become numbers only while they hold every cent; past that a report is refused (`too_large`).
 - **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
   (cursor `date|number|line`). Each row names its document, dossier and bank line.
 - **Open items**: what is open on a day per `item_ref`, with the invoice's number, date, due date (from its dossier's
-  fields), original amount and dossier.
-- **VAT return** (`vat.ts`): every line of the period counted by core's Dutch rules (`vat-nl.ts`). Cents are added per
+  fields), original amount (reversals come off it) and dossier.
+- **VAT return** (`vat.ts`): every line of the period counted by core's Dutch rules (`vat-nl.ts`), except opening
+  entries and lines on the VAT accounts marked `none` (a settlement with the tax office, a transfer between the VAT
+  accounts), which carry VAT an earlier return counted. Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
   rubrics. Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
   line Whombat can't place is listed to review (the first 500) and counts nowhere. The return is `closed` when every
   month of the period is.
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
-  (`finance_reference_vat`), on the VAT column where the rubric has one and the base where it hasn't, in whole euros
-  (in cents when the accountant's figure has cents). Per account, the balance at the period's last day against the
+  (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
+  accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
+  rubric; the base beside a VAT column is keyed `<rubric>.base`. Per account, the balance at the period's last day against the
   accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. An explained row
   carries the owner's explanation and when it was given.
 
@@ -562,10 +572,12 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day.
 - **Journal**: entries, a reversal with the owner's reason, and drafts that wait. *Where it came from* opens an entry's
-  trail: who approved it and when, its document, its bank lines, its import and its files to save.
-- **Reports**: trial balance, ledger, open items with their due date or how late they are, the VAT return with a note on
-  the rubrics Whombat counts only in part or not, and the comparison with the accountant's figures, with Explain, the
-  explanation given, and a CSV of each.
+  trail: who approved it and when, its document, its bank lines, its import and its files to save. *New entry* takes a
+  VAT code per line, so a VAT settlement marks its VAT-account lines `none`.
+- **Reports**: trial balance (a VAT period or the fiscal year, never across a year's start), ledger, open items with
+  their due date or how late they are, the VAT return with a note on the rubrics Whombat counts only in part or not,
+  and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
+  figures differ by cents), with Explain, the explanation given, and a CSV of each.
 - **Import**: a file's preview (a bank statement's account, balances and lines in and out), then its run and progress,
   earlier imports with what each brought, and payroll runs.
 
