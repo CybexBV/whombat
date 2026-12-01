@@ -10,6 +10,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, count, eq, isNull, like } from 'drizzle-orm';
+import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decideApproval } from '../../commands/approvals';
 import { deleteMessage } from '../../commands/message-edits';
@@ -23,6 +24,7 @@ import {
   dispatches,
   messages,
 } from '../../db/schema/index';
+import { withDatabase } from '../../db/url';
 import type { BackupPort } from '../../managed/backup';
 import { useBoxBackup } from '../../managed/box-backup';
 import type { DispatchRow } from '../../runtime/context';
@@ -384,5 +386,27 @@ describe('getting one thing back', () => {
       .where(eq(attachments.name, 'roofer-quote.txt'));
     expect(back).toMatchObject({ sha256: FILE_SHA, state: 'ready' });
     expect(await m.t.services.files.store.size(back?.blobKey ?? '')).toBe(FILE_BYTES.length);
+  }, 120_000);
+
+  // Last: it changes the opened backup's schema.
+  it('reads a chat from a backup made before Finance, whose messages have no Finance mark', async () => {
+    openAnswer = () => ({ status: 202, body: { id: 'pk_1' } });
+    const older = postgres(withDatabase(m.t.services.config.DATABASE_URL, peek?.name ?? ''), {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      await older.unsafe('alter table messages drop column finance');
+    } finally {
+      await older.end({ timeout: 5 });
+    }
+    const c = await m.client(owner);
+    const opened = await output<{ lookId: string }>(c, 'backup.look', { checkpointId: 'ck-1' });
+    await ready(c, opened.lookId);
+    const brought = await output<Brought>(c, 'backup.lookBring', {
+      lookId: opened.lookId,
+      items: [`thread:${rootId}`],
+    });
+    expect(brought.look.bring).toMatchObject({ state: 'done', already: 1, notBack: 0 });
   }, 120_000);
 });
