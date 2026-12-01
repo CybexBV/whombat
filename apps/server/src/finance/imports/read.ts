@@ -1,0 +1,124 @@
+/**
+ * Reading an import's file into what it would post, outside any transaction: shared by the preview (which says what
+ * would happen) and the runner (which cuts it into chunks). Reads the database, never writes it.
+ */
+import type { ImportKind, ImportProblem } from '@whombat/core';
+import { sumMinor } from '@whombat/core/finance';
+import type { Db, Tx } from '../../db/client';
+import { type CounterpartyFacts, findCounterparty, normalizeCounterpartyName } from '../counterparties';
+import { parseXaf, XafError, type XafFile } from '../formats/xaf';
+import { inClosedPeriod } from '../ledger/problems';
+import type { AdministrationRow } from '../views';
+import { chartOf, type ImportChart } from './chart';
+import { accountsToAdd, type FileAccount, type OpeningFile, openingFromCsv, openingFromXaf } from './opening';
+
+/** The same counterparty facts twice are looked up once. */
+export function factsKey(facts: CounterpartyFacts): string {
+  return JSON.stringify([
+    normalizeCounterpartyName(facts.name),
+    facts.vatId ?? null,
+    facts.registrationId ?? null,
+    facts.iban ?? null,
+  ]);
+}
+
+/** Each distinct counterparty's id, when one is there already. A read: finding never writes. */
+export async function knownCounterparties(
+  db: Db,
+  burrowId: string,
+  facts: readonly CounterpartyFacts[],
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  for (const f of facts) {
+    const key = factsKey(f);
+    if (out.has(key)) continue;
+    // `findCounterparty` only selects, so it reads the same outside a transaction.
+    out.set(key, (await findCounterparty(db as Tx, burrowId, f))?.id ?? null);
+  }
+  return out;
+}
+
+/** The distinct counterparties of open items, in the order they first appear. */
+export function distinctFacts(facts: readonly CounterpartyFacts[]): CounterpartyFacts[] {
+  const seen = new Map<string, CounterpartyFacts>();
+  for (const f of facts) if (!seen.has(factsKey(f))) seen.set(factsKey(f), f);
+  return [...seen.values()];
+}
+
+/** An audit file, or the problem that keeps it from being read. */
+export function readXaf(bytes: Uint8Array): { file: XafFile | null; problems: ImportProblem[] } {
+  try {
+    return { file: parseXaf(bytes), problems: [] };
+  } catch (error) {
+    if (error instanceof XafError)
+      return {
+        file: null,
+        problems: [
+          { code: error.code === 'not_xaf' ? 'wrong_format' : 'unreadable', at: null, blocking: true },
+        ],
+      };
+    throw error;
+  }
+}
+
+/** An opening balance read for the books, with the chart it would post on and what keeps it from posting. */
+export interface OpeningRead {
+  file: OpeningFile;
+  /** The books' first day: an opening balance is always posted there. */
+  date: string;
+  chart: ImportChart;
+  /** Accounts of the file's chart the administration lacks (an audit file's). */
+  toAdd: FileAccount[];
+  problems: ImportProblem[];
+}
+
+export async function readOpening(
+  db: Db,
+  admin: AdministrationRow,
+  kind: ImportKind,
+  bytes: Uint8Array,
+): Promise<OpeningRead | { problems: ImportProblem[] }> {
+  let file: OpeningFile;
+  if (kind === 'xaf') {
+    const read = readXaf(bytes);
+    if (!read.file) return { problems: read.problems };
+    file = openingFromXaf(read.file);
+  } else file = openingFromCsv(bytes);
+  const problems = [...file.problems];
+  const date = admin.startDate;
+  if (file.date && file.date !== date) problems.push({ code: 'opening_date', at: file.date, blocking: true });
+  if (file.balances && file.balances.length === 0 && !file.items?.length)
+    problems.push({ code: 'missing_field', at: 'opening balance', blocking: true });
+  const chart = await chartOf(db, admin.id);
+  const toAdd = file.chart ? accountsToAdd(file.chart, new Set(chart.byCode.keys())) : [];
+  const usable = new Set([...chart.byCode.keys(), ...toAdd.map((a) => a.code)]);
+  const unknown = new Set<string>();
+  for (const b of file.balances ?? []) if (!usable.has(b.accountCode)) unknown.add(b.accountCode);
+  for (const i of file.items ?? [])
+    if (i.accountCode && !usable.has(i.accountCode)) unknown.add(i.accountCode);
+  for (const code of [...unknown].sort())
+    problems.push({ code: 'unknown_account', at: `account ${code.slice(0, 20)}`, blocking: true });
+  if (file.balances?.length && !chart.opening)
+    problems.push({ code: 'missing_field', at: 'opening_balance account', blocking: true });
+  if (file.items?.some((i) => !i.accountCode && i.side === 'receivable') && !chart.receivables)
+    problems.push({ code: 'missing_field', at: 'receivables account', blocking: true });
+  if (file.items?.some((i) => !i.accountCode && i.side === 'payable') && !chart.payables)
+    problems.push({ code: 'missing_field', at: 'payables account', blocking: true });
+  // An audit file's items should add up to the balance of the account they are on; the rest stays on it unitemized.
+  if (file.balances && file.items) {
+    const itemSums = new Map<string, number>();
+    for (const i of file.items) {
+      const code =
+        i.accountCode ?? (i.side === 'receivable' ? chart.receivables?.code : chart.payables?.code);
+      if (code) itemSums.set(code, sumMinor([itemSums.get(code) ?? 0, i.amount]));
+    }
+    const balances = new Map(file.balances.map((b) => [b.accountCode, b.amount]));
+    for (const [code, total] of [...itemSums].sort(([a], [b]) => (a < b ? -1 : 1)))
+      if ((balances.get(code) ?? 0) !== total)
+        problems.push({ code: 'balance_mismatch', at: `account ${code} open items`, blocking: false });
+  }
+  // `inClosedPeriod` only selects, so it reads the same outside a transaction.
+  if (await inClosedPeriod(db as Tx, admin.id, date))
+    problems.push({ code: 'closed_period', at: date, blocking: true });
+  return { file, date, chart, toAdd, problems };
+}

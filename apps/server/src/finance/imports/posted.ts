@@ -1,0 +1,132 @@
+/**
+ * What opening imports posted for a day, which the next import of that day's opening balance is compared with
+ * (`opening.ts`): the entries an import posted as an opening balance on that day, and the reversals of them (whatever
+ * their own day). An opening booking the owner made by hand isn't an import's, so an import never takes it back.
+ * Reads only; with a transaction inside a chunk, with the database for a preview.
+ */
+import { and, eq, inArray, isNotNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import type { Db } from '../../db/client';
+import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
+import type { PostedItem } from './opening';
+import type { ItemKey } from './ranges';
+
+function openingEntries(db: Db, adminId: string, date: string) {
+  return db
+    .select({ id: financeEntries.id })
+    .from(financeEntries)
+    .where(
+      and(
+        eq(financeEntries.adminId, adminId),
+        eq(financeEntries.kind, 'opening'),
+        isNotNull(financeEntries.importId),
+        eq(financeEntries.entryDate, date),
+      ),
+    );
+}
+
+function postedLines(db: Db, adminId: string, date: string): SQL {
+  const ids = openingEntries(db, adminId, date);
+  return and(
+    eq(financeLines.adminId, adminId),
+    or(inArray(financeLines.entryId, ids), inArray(financeEntries.reversesEntryId, ids)),
+  ) as SQL;
+}
+
+const code = sql`${financeAccounts.code} collate "C"`;
+const ref = sql`${financeLines.itemRef} collate "C"`;
+
+/** Per account (without the opening-balance account), what opening imports posted on the day: debit positive. */
+export async function postedBalances(
+  db: Db,
+  adminId: string,
+  date: string,
+  openingAccountId: string | null,
+  range: { lo: string | null; hi: string | null },
+): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      code: financeAccounts.code,
+      amount: sql<string>`sum(${financeLines.debit} - ${financeLines.credit})::text`,
+    })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        postedLines(db, adminId, date),
+        ...(openingAccountId ? [ne(financeLines.accountId, openingAccountId)] : []),
+        ...(range.lo !== null ? [sql`${code} >= ${range.lo}`] : []),
+        ...(range.hi !== null ? [sql`${code} < ${range.hi}`] : []),
+      ),
+    )
+    .groupBy(financeAccounts.code);
+  return new Map(
+    rows.map((r) => [r.code, Number(r.amount)]).filter(([, amount]) => amount !== 0) as [string, number][],
+  );
+}
+
+/** Per open item (account and reference), what opening imports posted on the day: debit positive. */
+export async function postedItems(
+  db: Db,
+  adminId: string,
+  date: string,
+  range: { lo: ItemKey | null; hi: ItemKey | null },
+): Promise<Map<string, PostedItem>> {
+  const after = (k: ItemKey) =>
+    sql`(${code} > ${k.code} or (${financeAccounts.code} = ${k.code} and ${ref} >= ${k.ref}))`;
+  const before = (k: ItemKey) =>
+    sql`(${code} < ${k.code} or (${financeAccounts.code} = ${k.code} and ${ref} < ${k.ref}))`;
+  const rows = await db
+    .select({
+      code: financeAccounts.code,
+      itemRef: financeLines.itemRef,
+      counterpartyId: sql<string | null>`min(${financeLines.counterpartyId})`,
+      amount: sql<string>`sum(${financeLines.debit} - ${financeLines.credit})::text`,
+    })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        postedLines(db, adminId, date),
+        isNotNull(financeLines.itemRef),
+        ...(range.lo ? [after(range.lo)] : []),
+        ...(range.hi ? [before(range.hi)] : []),
+      ),
+    )
+    .groupBy(financeAccounts.code, financeLines.itemRef);
+  const out = new Map<string, PostedItem>();
+  for (const r of rows) {
+    const amount = Number(r.amount);
+    if (amount === 0 || !r.itemRef) continue;
+    out.set(`${r.code}\u0000${r.itemRef}`, {
+      accountCode: r.code,
+      itemRef: r.itemRef,
+      counterpartyId: r.counterpartyId,
+      amount,
+    });
+  }
+  return out;
+}
+
+/** The imports whose opening entries for the day are there besides `importId`'s (what a difference corrects). */
+export async function otherOpeningImports(
+  db: Db,
+  adminId: string,
+  date: string,
+  importId: string,
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ importId: financeEntries.importId })
+    .from(financeEntries)
+    .where(
+      and(
+        eq(financeEntries.adminId, adminId),
+        eq(financeEntries.kind, 'opening'),
+        eq(financeEntries.entryDate, date),
+        isNotNull(financeEntries.importId),
+        ne(financeEntries.importId, importId),
+      ),
+    );
+  return rows.flatMap((r) => (r.importId ? [r.importId] : [])).sort();
+}
