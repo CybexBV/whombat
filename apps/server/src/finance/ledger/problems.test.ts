@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { type ProblemFacts, proposalProblems } from './problems';
+
+const facts = (over: Partial<ProblemFacts> = {}): ProblemFacts => ({
+  entryDate: '2027-05-02',
+  startDate: '2027-01-01',
+  accounts: new Map([
+    ['4200', { id: 'fac_a', code: '4200', activeFrom: null, activeUntil: null }],
+    ['1600', { id: 'fac_b', code: '1600', activeFrom: null, activeUntil: '2027-04-30' }],
+    ['1610', { id: 'fac_c', code: '1610', activeFrom: '2027-05-01', activeUntil: null }],
+  ]),
+  closed: false,
+  ...over,
+});
+
+const line = (accountCode: string, debit: number, credit: number, vatCode: string | null = null) => ({
+  accountCode,
+  debit,
+  credit,
+  vatCode: vatCode as never,
+});
+
+describe('what keeps a booking from being posted', () => {
+  it('finds nothing in a good booking', () => {
+    expect(proposalProblems([line('4200', 1000, 0), line('1610', 0, 1000)], facts())).toEqual([]);
+  });
+
+  it('finds each problem once, in a fixed order', () => {
+    expect(
+      proposalProblems(
+        [line('4200', 1000, 0, 'review'), line('1610', 0, 900), line('9999', 5, 5), line('4200', 0, 0)],
+        facts({ closed: true, entryDate: '2026-12-31' }),
+      ),
+    ).toEqual([
+      'unbalanced',
+      'unknown_account',
+      'inactive_account',
+      'closed_period',
+      'before_start',
+      'vat_review',
+      'both_sides',
+      'zero_line',
+    ]);
+    expect(proposalProblems([line('4200', 1000, 0)], facts())).toEqual(['unbalanced', 'too_few_lines']);
+  });
+
+  it('refuses sums past what a number holds exactly', () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    expect(
+      proposalProblems([line('4200', big, 0), line('4200', big, 0), line('1610', 0, 1)], facts()),
+    ).toContain('unbalanced');
+  });
+});
