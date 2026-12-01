@@ -60,6 +60,9 @@ export const StatementHead = z.object({
   toDate: Day,
   openingBalance: MinorAmount,
   closingBalance: MinorAmount,
+  /** The statement's own lines in the file, counted and added up (whatever an earlier statement brought already). */
+  linesInFile: z.number().int().min(0),
+  linesTotal: MinorAmount,
 });
 
 export const BankLineIn = z.object({

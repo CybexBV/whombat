@@ -96,6 +96,8 @@ export const financeAdministrations = pgTable(
     ledgerOfRecord: jsonb('ledger_of_record').$type<LedgerOfRecord>().notNull().default({ kind: 'whombat' }),
     officialFiler: text('official_filer').$type<'accountant' | 'whombat' | 'other'>().notNull(),
     officialFilerNote: text('official_filer_note'),
+    /** The chart template its accounts started from; null when the chart started empty (or before this was kept). */
+    chartTemplate: text('chart_template'),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
@@ -359,6 +361,8 @@ export const financeQuestions = pgTable(
     status: text('status').$type<'open' | 'answered' | 'withdrawn'>().notNull().default('open'),
     /** The dossier's version the question was asked about. */
     dossierVersion: integer('dossier_version'),
+    /** The bank line it is about (`paid_by_other`). */
+    bankLineId: text('bank_line_id'),
     answer: jsonb('answer').$type<JsonObject>(),
     createdAt: ts('created_at').notNull(),
     answeredAt: ts('answered_at'),
@@ -367,6 +371,10 @@ export const financeQuestions = pgTable(
   (t) => [
     index('finance_questions_open_idx').on(t.burrowId, t.adminId).where(sql`${t.status} = 'open'`),
     uniqueIndex('finance_questions_one_open_idx').on(t.dossierId, t.reason).where(sql`${t.status} = 'open'`),
+    // A question about a payment without a dossier is asked once per bank line.
+    uniqueIndex('finance_questions_one_open_line_idx')
+      .on(t.bankLineId, t.reason)
+      .where(sql`${t.status} = 'open' and ${t.dossierId} is null and ${t.bankLineId} is not null`),
   ],
 );
 
@@ -399,6 +407,8 @@ export const financeProposals = pgTable(
     approvedBy: text('approved_by').references(() => principals.id, { onDelete: 'set null' }),
     /** The card or decision the approval came through, when it came through one. */
     decisionRef: text('decision_ref'),
+    /** The owner's reason for rejecting it, when they gave one. */
+    rejectReason: text('reject_reason'),
     /** The entry it became, once posted. */
     entryId: text('entry_id'),
     createdAt: ts('created_at').notNull(),
@@ -459,6 +469,8 @@ export const financeEntries = pgTable(
     description: text('description').notNull(),
     /** The entry this one reverses; the reversed entry finds its reversal through this column. */
     reversesEntryId: text('reverses_entry_id'),
+    /** On a reversal: the owner's reason for it. */
+    reason: text('reason'),
     importId: text('import_id'),
     at: ts('at').notNull(),
     /** Who posted it (a principal id), kept as written: a journal row never changes. */
@@ -565,6 +577,12 @@ export const financeBankStatements = pgTable(
     openingBalance: amount('opening_balance').notNull(),
     closingBalance: amount('closing_balance').notNull(),
     currency: text('currency').notNull(),
+    /**
+     * The statement's own lines as its file lists them, counted and added up, whether or not an earlier statement
+     * brought some of them already: whether it balances is said from these. Null for statements stored before.
+     */
+    linesInFile: integer('lines_in_file'),
+    linesTotal: amount('lines_total'),
     createdAt: ts('created_at').notNull(),
   },
   (t) => [uniqueIndex('finance_bank_statements_ref_idx').on(t.bankAccountId, t.statementRef)],

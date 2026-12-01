@@ -622,6 +622,11 @@ export const NL_FINANCE = {
   'fin.acc.role.current_account': 'Rekening-courant',
   'fin.acc.role.payroll_payable': 'Te betalen lonen',
   'fin.acc.role.retained_earnings': 'Ingehouden winst',
+  'fin.acc.role.wage_tax_payable': 'Te betalen loonheffing',
+  'fin.acc.role.pension_payable': 'Te betalen pensioenpremies',
+  'fin.acc.role.wages': 'Lonen en salarissen',
+  'fin.acc.role.employer_charges': 'Sociale lasten',
+  'fin.acc.role.pension_costs': 'Pensioenlasten',
   // Bankrekening
   'fin.bka.title': 'Bankrekening',
   'fin.bka.business': 'Bedrijf',

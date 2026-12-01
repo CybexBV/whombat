@@ -152,6 +152,7 @@ describe('administrations and their chart', () => {
       name: 'Holding',
       version: 1,
       ledgerOfRecord: { kind: 'whombat' },
+      chartTemplate: 'nl_small_business',
     });
     adminRowId = administration.id;
     const accounts = await call('GET', `/administrations/${adminRowId}/accounts?limit=200`);
@@ -212,6 +213,21 @@ describe('administrations and their chart', () => {
     });
     // Everything the template has is there already.
     expect(template.json()).toMatchObject({ administrationVersion: 3, accounts: [] });
+  });
+
+  it('names the template a chart that started empty took later', async () => {
+    const bare = await call('POST', '/administrations', { ...HOLDING, name: 'Bare', chart: 'empty' });
+    expect(bare.statusCode, bare.body).toBe(201);
+    const id = bare.json().administration.id;
+    expect(bare.json().administration.chartTemplate).toBeNull();
+    const applied = await call('POST', `/administrations/${id}/accounts/template`, {
+      expectedVersion: 1,
+      template: 'nl_small_business',
+    });
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect((await call('GET', `/administrations/${id}`)).json().administration.chartTemplate).toBe(
+      'nl_small_business',
+    );
   });
 
   it('gives an IBAN to one bank account only', async () => {
@@ -397,6 +413,9 @@ describe('the journal', () => {
     const { entry, reversal } = reversed.json();
     expect(entry.reversedByEntryId).toBe(reversal.id);
     expect(reversal.reversesEntryId).toBe(entry.id);
+    // The reversal says what it undoes in that entry's words, and keeps the owner's reason beside them.
+    expect(reversal).toMatchObject({ description: entry.description, reason: 'Booked twice' });
+    expect(entry.reason).toBeNull();
     expect(reversal.lines.map((l: { debit: number; credit: number }) => [l.debit, l.credit])).toEqual([
       [0, 12100],
       [12100, 0],

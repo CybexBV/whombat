@@ -242,11 +242,14 @@ export async function updateProposal(
   return updated;
 }
 
-/** Rejects a draft: its dossier is `ready` again and its bank line `new`, for another booking. */
+/**
+ * Rejects a draft: its dossier is `ready` again and its bank line `new`, for another booking. The owner's reason stays
+ * on the proposal to read; the event carries none.
+ */
 export async function rejectProposal(
   tx: Tx,
   ctx: ApplyContext,
-  input: { proposalId: string; expectedVersion: number },
+  input: { proposalId: string; expectedVersion: number; reason?: string | undefined },
   ownerId: string,
 ): Promise<ProposalRow> {
   const row = await lockedProposal(tx, ctx.burrow.id, input.proposalId);
@@ -254,7 +257,12 @@ export async function rejectProposal(
   if (row.status !== 'draft' && row.status !== 'approved') throw conflict('Only a draft can be rejected.');
   const [updated] = await tx
     .update(financeProposals)
-    .set({ status: 'rejected', version: row.version + 1, updatedAt: ctx.now })
+    .set({
+      status: 'rejected',
+      version: row.version + 1,
+      rejectReason: input.reason?.trim() ? input.reason.trim().slice(0, 300) : null,
+      updatedAt: ctx.now,
+    })
     .where(eq(financeProposals.id, row.id))
     .returning();
   if (!updated) throw notFound('Proposal');

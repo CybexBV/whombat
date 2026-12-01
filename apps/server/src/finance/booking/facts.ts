@@ -99,6 +99,8 @@ export interface OpenItemRow extends OpenItemFacts {
   /** What the item came to in its own direction before payments (invoices and credit notes on it). */
   original: number;
   dossierId: string | null;
+  /** The invoice's due date, from its dossier's fields. */
+  dueDate: string | null;
 }
 
 /**
@@ -154,6 +156,7 @@ export async function openItems(
       invoiceNumber: financeProposals.invoiceNumber,
       dossierId: financeProposals.dossierId,
       paymentReference: sql<string | null>`${financeDossiers.fields} ->> 'paymentReference'`,
+      dueDate: sql<string | null>`${financeDossiers.fields} ->> 'dueDate'`,
     })
     .from(financeLines)
     .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
@@ -202,6 +205,8 @@ export async function openItems(
         endToEndId: null,
         entryDate: s.firstDate,
         dossierId: f?.dossierId ?? null,
+        // The fields were checked against the contract when stored; a value that isn't a day is no due date.
+        dueDate: f?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(f.dueDate) ? f.dueDate : null,
       };
     })
     .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.itemRef.localeCompare(b.itemRef));
@@ -224,5 +229,6 @@ export function toOpenItem(row: OpenItemRow): OpenItem {
     original: row.original,
     open: row.open,
     dossierId: row.dossierId,
+    dueDate: row.dueDate,
   };
 }

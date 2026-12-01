@@ -88,10 +88,15 @@ async function recordChange(
   });
 }
 
-async function bumpVersion(tx: Tx, ctx: ApplyContext, row: AdministrationRow): Promise<AdministrationRow> {
+async function bumpVersion(
+  tx: Tx,
+  ctx: ApplyContext,
+  row: AdministrationRow,
+  also: { chartTemplate?: string } = {},
+): Promise<AdministrationRow> {
   const [updated] = await tx
     .update(financeAdministrations)
-    .set({ version: row.version + 1, updatedAt: ctx.now })
+    .set({ ...also, version: row.version + 1, updatedAt: ctx.now })
     .where(eq(financeAdministrations.id, row.id))
     .returning();
   if (!updated) throw notFound('Administration');
@@ -215,6 +220,7 @@ export const financeCreateAdministration = financeCommand({
         burrowId,
         ...facts,
         ledgerOfRecord: { kind: 'whombat' },
+        chartTemplate: chart === 'empty' ? null : chart,
         status: 'active',
         version: 1,
         createdAt: ctx.now,
@@ -400,7 +406,13 @@ export const financeApplyTemplate = financeCommand({
       .where(eq(financeAccounts.adminId, admin.id));
     const accounts = await insertAccounts(tx, ctx, admin.id, templateInputs(input.template, existing));
     if (accounts.length === 0) return { administration: admin, accounts };
-    const updated = await bumpVersion(tx, ctx, admin);
+    // A chart that started empty is now this template's; one that started from a template keeps that name.
+    const updated = await bumpVersion(
+      tx,
+      ctx,
+      admin,
+      admin.chartTemplate ? {} : { chartTemplate: input.template },
+    );
     await recordChange(
       tx,
       ctx,

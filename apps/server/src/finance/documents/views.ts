@@ -34,6 +34,7 @@ export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
     id: row.id,
     dossierId: row.dossierId,
     administrationId: row.adminId,
+    bankLineId: row.bankLineId,
     reason: row.reason as QuestionReason,
     status: row.status,
     dossierVersion: row.dossierVersion,

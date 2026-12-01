@@ -615,6 +615,11 @@ export const EN_FINANCE = {
   'fin.acc.role.current_account': 'Current account',
   'fin.acc.role.payroll_payable': 'Payroll to pay',
   'fin.acc.role.retained_earnings': 'Retained profit',
+  'fin.acc.role.wage_tax_payable': 'Wage tax to pay',
+  'fin.acc.role.pension_payable': 'Pension premiums to pay',
+  'fin.acc.role.wages': 'Wages',
+  'fin.acc.role.employer_charges': 'Employer charges',
+  'fin.acc.role.pension_costs': 'Pension costs',
   // Bank account form
   'fin.bka.title': 'Bank account',
   'fin.bka.business': 'Business',

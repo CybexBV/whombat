@@ -255,6 +255,9 @@ export function comparisonView(
                 : d?.status === 'explained' && d.ours === f.ours && d.theirs === f.theirs
                   ? 'explained'
                   : 'open',
+          // Shown beside the row; an explanation kept from before the amounts changed reads as an earlier one.
+          explanation: d?.explanation ?? null,
+          explainedAt: d?.explainedAt?.toISOString() ?? null,
         };
       }),
   };

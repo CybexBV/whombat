@@ -13,7 +13,8 @@
 
 import type { ImportPreview, ImportProblem } from '@whombat/core';
 import { newId } from '@whombat/core';
-import { and, desc, eq, inArray, lte, ne } from 'drizzle-orm';
+import { sumMinor } from '@whombat/core/finance';
+import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
@@ -127,7 +128,8 @@ export async function previewCamt(
               and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
             );
     fresh += hashes.length - there.length;
-    // The statement before it: earlier in this file, else the last one stored for the account up to its first day.
+    // The statement before it: earlier in this file, else the last one stored for the account that ends before its
+    // first day (an overlapping export that starts on a day a stored statement covers follows on from the one before).
     let before = closingBefore.get(account.id);
     if (before === undefined && s.fromDate) {
       const [last] = await db
@@ -136,7 +138,7 @@ export async function previewCamt(
         .where(
           and(
             eq(financeBankStatements.bankAccountId, account.id),
-            lte(financeBankStatements.toDate, s.fromDate),
+            lt(financeBankStatements.toDate, s.fromDate),
             ne(financeBankStatements.statementRef, s.statementRef),
           ),
         )
@@ -180,6 +182,8 @@ export function camtChunks(file: CamtFile, size: number): Chunk[] {
       toDate: s.toDate ?? '',
       openingBalance: s.openingBalance ?? 0,
       closingBalance: s.closingBalance ?? 0,
+      linesInFile: s.entries.length,
+      linesTotal: sumMinor(s.entries.map((e) => e.amount)),
     };
     statements.push({ ...head, first: true });
     for (const e of s.entries) {
@@ -262,6 +266,8 @@ export async function applyBankChunk(
       openingBalance: head.openingBalance,
       closingBalance: head.closingBalance,
       currency: head.currency,
+      linesInFile: head.linesInFile,
+      linesTotal: head.linesTotal,
       createdAt: ctx.now,
     });
     counts.statements++;

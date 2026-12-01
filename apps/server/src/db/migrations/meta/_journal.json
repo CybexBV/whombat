@@ -442,6 +442,13 @@
       "when": 1796136606223,
       "tag": "0062_finance_dossier_problem",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796141740390,
+      "tag": "0063_finance_details",
+      "breakpoints": true
     }
   ]
 }

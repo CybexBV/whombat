@@ -418,6 +418,8 @@ export const FinanceQuestionsQuery = z.object({
 export const FinanceQuestionsList = z.object({
   questions: z.array(FinanceQuestion).max(FINANCE_LIST_MAX),
   nextCursor: NextCursor,
+  /** The bank lines these questions name (`bankLineId`), so a list shows each payment without asking again. */
+  bankLines: z.array(FinanceBankLine).max(FINANCE_LIST_MAX).optional(),
 });
 
 /* Booking --------------------------------------------------------------------------------------------------------- */
@@ -473,6 +475,7 @@ export type FinanceProposalPosted = z.infer<typeof FinanceProposalPosted>;
 
 export const FinanceProposalRejectBody = z.strictObject({
   expectedVersion: ExpectedVersion,
+  /** Kept on the proposal (`rejectReason`), never in an event. */
   reason: z.string().trim().max(300).optional(),
 });
 
