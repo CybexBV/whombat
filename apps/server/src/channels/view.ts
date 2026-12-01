@@ -10,6 +10,7 @@ import {
   type ChatThread,
   HUMAN_TONES,
   initialsOf,
+  type NotifyLevel,
 } from '@whombat/core';
 import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
 import type { ThreadPlace } from '../chats/read';
@@ -32,6 +33,7 @@ import {
   seesChannelRow,
   viewerOf,
 } from './access';
+import { CHANNEL_NOTIFY_DEFAULT, viewerChannelLevels } from './notify-levels';
 
 /** The session minor whose apps know channels: older ones are never sent one. */
 export const CHANNELS_MINOR = 24;
@@ -47,6 +49,8 @@ export interface ChannelExtras {
   mentions: number;
   memberIds?: readonly string[];
   working?: boolean;
+  /** What the viewer hears about it; absent: the default. */
+  notify?: NotifyLevel;
 }
 
 /** A channel row as the viewer sees it. */
@@ -66,6 +70,7 @@ export function toChannel(row: ConversationRow, extras: ChannelExtras): Channel 
     visibility: picked ? 'picked' : 'everyone',
     memberIds: picked ? [...(extras.memberIds ?? [])] : [],
     working: extras.working ?? false,
+    notify: extras.notify ?? CHANNEL_NOTIFY_DEFAULT,
   };
 }
 
@@ -96,18 +101,22 @@ async function channelsAsSeen(
 ): Promise<Channel[]> {
   const ids = rows.map((r) => r.id);
   const picked = rows.filter((r) => r.channelVisibility === 'picked').map((r) => r.id);
-  const [counts, members, working] = await Promise.all([
+  const owner = rows[0] ? await thePerson(db, rows[0].burrowId) : null;
+  const [counts, members, working, levels] = await Promise.all([
     unreadCounts(db, viewerId, ids),
     channelMemberIds(db, picked),
     workingRooms(db, ids),
+    viewerChannelLevels(db, viewerId, rows, owner?.id === viewerId),
   ]);
-  return rows.map((r) =>
-    toChannel(r, {
+  return rows.map((r) => {
+    const notify = levels.get(r.id);
+    return toChannel(r, {
       ...(counts.get(r.id) ?? { unread: 0, mentions: 0 }),
       memberIds: members.get(r.id) ?? [],
       working: working.has(r.id),
-    }),
-  );
+      ...(notify ? { notify } : {}),
+    });
+  });
 }
 
 /**

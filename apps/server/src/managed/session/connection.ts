@@ -28,6 +28,7 @@ import {
   RETRYABLE_ERROR_CODES,
   SESSION_PROTOCOL,
   type SessionErrorCode,
+  VIEWING_MINOR,
 } from '@whombat/protocol/session';
 import { clientBelowFloor } from '@whombat/release';
 import { and, eq, inArray, or } from 'drizzle-orm';
@@ -917,11 +918,13 @@ export class SessionConnection {
       .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person'), or(...where)));
     if (this.closed) return;
     const presence = presenceFor(services);
+    // An app that says what it has on screen (`viewing.set`) is held by that, not by when it opened.
+    const reportsViewing = (this.principal?.protocolMinor ?? 0) >= VIEWING_MINOR;
     for (const p of people) {
       const key = `${this.scope.presenceKey}${p.burrowId}`;
       // Subscribing again after we dropped it keeps the person's connection as it was: nobody opened anything.
       if (againAfterDrop && presence.has(key)) continue;
-      presence.connect(key, p.burrowId, p.id);
+      presence.connect(key, p.burrowId, p.id, { reportsViewing });
     }
   }
 

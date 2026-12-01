@@ -85,6 +85,7 @@ describe('titles (NT-14)', () => {
     expect(notificationPushTitle('mention', 'Dusty', '#general')).toBe('Dusty mentioned you in #general');
     expect(notificationPushTitle('reply', 'Dusty', '#general')).toBe('Dusty replied in #general');
     expect(notificationPushTitle('direct', 'Mara', 'Direct')).toBe('Mara · Direct');
+    expect(notificationPushTitle('message', 'Joris', '#general')).toBe('Joris · #general');
     expect(notificationPushTitle('agent_update', 'Dusty', 'Direct', undefined, true)).toBe('Dusty');
     expect(notificationPushTitle('agent_update', 'Dusty', '#general')).toBe('Dusty · #general');
     expect(notificationPushTitle('needs_you', 'Dusty', '#ops')).toBe('Needs you · #ops');

@@ -24,6 +24,7 @@ import {
 import { mentionTargets } from '../domain/messages';
 import { readableAttachment } from '../files/access';
 import { TEST_WAYS, TestSessionClient, testIdentity } from '../managed/testing';
+import { presenceFor } from '../realtime/presence-tracker';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { MEMBERS_LATER, membersFor } from './service';
@@ -268,6 +269,33 @@ describe('a member’s session', () => {
     });
     expect(await owner.request('me.get', {})).toMatchObject({
       output: { memberships: [{ principalId: IDS.mara, role: 'owner' }] },
+    });
+  });
+
+  it('says what it has on screen, and chooses what it hears about a channel it sees', async () => {
+    const presence = presenceFor(m.t.services);
+    expect(
+      await noor.c.request('viewing.set', { conversationId: channelId, threadRootId: null }),
+    ).toMatchObject({
+      t: 'result',
+      output: { ok: true },
+    });
+    expect(presence.isViewing(noor.principalId, channelId, null)).toBe(true);
+    await noor.c.request('viewing.set', { conversationId: null, threadRootId: null });
+    expect(presence.isViewing(noor.principalId, channelId, null)).toBe(false);
+    const setNotify = (conversationId: string) =>
+      noor.c.request('channels.setNotify', {
+        params: { burrow: 'burrow-hq', conversationId },
+        body: { notify: 'none' },
+      });
+    expect(await setNotify(channelId)).toMatchObject({
+      t: 'result',
+      output: { channel: { id: channelId, notify: 'none' } },
+    });
+    expect(await setNotify(IDS.general)).toMatchObject({ t: 'error', code: 'not_found' });
+    await noor.c.request('channels.setNotify', {
+      params: { burrow: 'burrow-hq', conversationId: channelId },
+      body: { notify: null },
     });
   });
 

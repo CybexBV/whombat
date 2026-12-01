@@ -2,8 +2,9 @@
  * Notifications (inbox rows for NEEDS YOU / MENTIONS / DIRECT / REPLIES / FROM AGENTS). Derived from committed changes
  * by commands or post-commit hooks; each row is pushed to the recipient's `me:` topic and, when the recipient has a
  * registered device, as a push (web push / FCM / APNs, or control on a managed Whombat) carrying the same deep link —
- * unless the recipient is in Do not disturb or quiet hours (the inbox still fills; essentials-people.md EP-14), or active
- * on a client right now (NT-17; “needs you” always pushes).
+ * unless the recipient is in Do not disturb or quiet hours (the inbox still fills; essentials-people.md EP-14), has
+ * the message's conversation or thread on screen (`viewing.set`), or opened an older app that doesn't say what it shows
+ * in the last minute (NT-17; “needs you” always pushes).
  *
  * A push shows who and the start of the text (NT-14, `push-preview.ts`) unless the recipient turned previews off;
  * the phone keeps one notification per thread or approval (`group`, NT-15).
@@ -80,6 +81,11 @@ export interface NotificationDraft {
   pushHeld?: boolean;
   /** An agent's own words in its DM with the person: its push names no place but the DM's (“Direct”). */
   direct?: boolean;
+  /**
+   * Where a message's notification is read: its conversation and thread (null for the main list). A recipient with it on
+   * screen on one of their devices gets no push for it.
+   */
+  view?: { conversationId: string; threadRootId: string | null };
 }
 
 /** Whether a recipient's push waits now (Do not disturb or quiet hours, in their zone, else the burrow's). */
@@ -279,8 +285,13 @@ async function preparePush(services: Services, drafts: readonly NotificationDraf
     // Do not disturb and quiet hours hold push back; the row above is in the inbox already (EP-14). So does reading it
     // on the desk screen (DK-T13).
     if (draft.pushHeld || quiet(row.principalId)) return null;
-    // Someone who used a client in the last minute sees it there (NT-17); what needs them always buzzes.
-    if (row.kind !== 'needs_you' && presence.activeWithin(row.principalId, PUSH_HOLD_ACTIVE_MS)) return null;
+    // Someone reading it right now sees it there, and so does someone who opened an older app in the last minute (NT-17);
+    // what needs them always buzzes.
+    if (row.kind !== 'needs_you') {
+      if (presence.activeWithin(row.principalId, PUSH_HOLD_ACTIVE_MS)) return null;
+      const { view } = draft;
+      if (view && presence.isViewing(row.principalId, view.conversationId, view.threadRootId)) return null;
+    }
     const locale = localeOf(row.principalId);
     const preview = noPreviews.has(row.principalId)
       ? null

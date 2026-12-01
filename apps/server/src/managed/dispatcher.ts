@@ -125,6 +125,7 @@ import type { TrustService } from './trust-service';
 import { UPDATE_ASK_SESSION_HANDLERS } from './update-ask';
 import { UPDATE_CHECK_SESSION_HANDLERS } from './update-check';
 import { UPDATE_WINDOW_SESSION_HANDLERS } from './update-window';
+import { VIEWING_SESSION_HANDLERS } from './viewing';
 
 /**
  * Contract `api` ops that never run over a session, with the explanation (docs/managed/parity-inventory.md §4).
@@ -392,6 +393,9 @@ const ENROLL_EPHEMERAL: ReadonlySet<string> = new Set([
  * person's account), never resent; the ephemeral budget.
  */
 const SCREEN_EPHEMERAL: ReadonlySet<string> = new Set(['screen.unlock', 'screen.lock']);
+
+/** What a device has on screen (`viewing.set`): memory of this connection only, so no receipt; the ephemeral budget. */
+const VIEWING_EPHEMERAL: ReadonlySet<string> = new Set(['viewing.set']);
 
 /**
  * A screen's reads per key and minute: its page asks for its state every 3 to 10 seconds (sooner after a touch) and
@@ -799,7 +803,7 @@ export class SessionDispatcher {
         return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
       return this.run(spec, principal, request.input, control.session);
     }
-    if (SESSION_BEGIN_OPS.has(spec.op) || SCREEN_EPHEMERAL.has(spec.op)) {
+    if (SESSION_BEGIN_OPS.has(spec.op) || SCREEN_EPHEMERAL.has(spec.op) || VIEWING_EPHEMERAL.has(spec.op)) {
       // Ephemeral (its nonce lives on this connection, PK-06, RH-S04; a screen's lock): no receipt, the ephemeral
       // budget.
       if (!this.ephemeralLimiter.take(principal.peerId))
@@ -1039,7 +1043,8 @@ export class SessionDispatcher {
       (LINK_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
+      (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).

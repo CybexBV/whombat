@@ -369,6 +369,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "When an edit, a delete or a restore's repair forgot what the assistant read while a turn was at work (docs/decisions/members-channels.md): one nullable timestamptz column dispatches.context_forgotten_at. The release before it reads and writes past it; a session such a turn reports after the edit is then kept, as before. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0060_channel_notify": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "What each person hears about a channel (docs/decisions/notifications.md): a new table channel_notify. The release before it reads and writes past it; after a rollback everyone hears about a channel as that release decides. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

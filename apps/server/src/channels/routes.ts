@@ -18,6 +18,7 @@ import { commitAs } from '../routes/burrows';
 import { type Handler, type RouteDef, route } from '../routes/define';
 import { type ChannelViewer, seesEveryChannel } from './access';
 import { createChannel, ownerOnly, updateChannel } from './commands';
+import { setChannelNotify } from './notify';
 import {
   channelFor,
   channelPeople,
@@ -62,6 +63,16 @@ export const channelRoutes = [
     const { viewer } = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
     if (!seesEveryChannel(viewer)) throw ownerOnly();
     await commitAs(ctx, updateChannel, { conversationId: ctx.params.conversationId, ...ctx.body });
+    const row = await channelRow(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId);
+    return { channel: await channelFor(ctx.services.db, ctx.access.principal.id, row) };
+  }),
+
+  // What the caller hears about a channel they see: their own choice (the owner, an admin or a member alike).
+  channelRoute(api.channels.setNotify, async (ctx) => {
+    await commitAs(ctx, setChannelNotify, {
+      conversationId: ctx.params.conversationId,
+      notify: ctx.body.notify,
+    });
     const row = await channelRow(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId);
     return { channel: await channelFor(ctx.services.db, ctx.access.principal.id, row) };
   }),

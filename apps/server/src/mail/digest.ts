@@ -113,6 +113,9 @@ export function digestLine(item: DigestItem, locale?: string | null): string {
       return tServer(locale, 'mail.digest.reply', vars);
     case 'agent_update':
       return tServer(locale, item.toYou ? 'mail.digest.wroteToYou' : 'mail.digest.wroteIn', vars);
+    // Not emailed (a channel's every message would flood the mail), but a line all the same.
+    case 'message':
+      return tServer(locale, 'mail.digest.wroteIn', vars);
   }
 }
 

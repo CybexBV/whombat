@@ -19,6 +19,7 @@ import {
 } from '@whombat/core';
 import { eq, inArray, or } from 'drizzle-orm';
 import { channelAudience } from '../channels/access';
+import { channelLevelsOf } from '../channels/notify-levels';
 import { accounts, approvals, messages, principals } from '../db/schema/index';
 import { deskReaderOf } from '../desk/talk-mark';
 import { isLookThread } from '../looks/threads';
@@ -140,16 +141,21 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
       inThread: inThread.has(person.id),
     },
   ];
-  // In a channel every member who sees it hears about a mention of them and a reply in a thread they wrote in, on their
-  // own devices; the level there is the owner's, so theirs is the default. Someone who doesn't see the channel (an
-  // archived one, or one they weren't picked for) hears nothing about it, not even when named there.
+  // In a channel everyone who sees it hears about it on their own devices, each at their own level (every new message
+  // and reply unless they chose less). Someone who doesn't see the channel (an archived one, or one they weren't picked
+  // for) hears nothing about it, not even when named there.
   if (channel) {
     const members = (await channelAudience(db, conversation)).filter((p) => p.id !== person.id);
-    const replies = await threadRepliesOf(services, members);
+    const [replies, levels] = await Promise.all([
+      threadRepliesOf(services, members),
+      channelLevelsOf(db, conversation, [person.id, ...members.map((m) => m.id)], person.id),
+    ]);
+    const own = recipients[0];
+    if (own) own.notify = levels.get(person.id) ?? null;
     for (const m of members)
       recipients.push({
         id: m.id,
-        notify: null,
+        notify: levels.get(m.id) ?? null,
         threadReplies: replies.get(m.id) ?? true,
         inThread: inThread.has(m.id),
       });
@@ -215,6 +221,7 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
     createdAt: input.again?.at ?? message.createdAt,
     dedupKey: input.again?.dedupKey ?? messageDedupKey(message.id),
     messageId: message.id,
+    view: { conversationId: conversation.id, threadRootId: rootId },
     ...(p.principalId === deskReader ? { pushHeld: true } : {}),
   }));
   await notify(services, drafts);

@@ -300,6 +300,29 @@ export const channelMembers = pgTable(
 );
 
 /**
+ * What each person hears about a channel (Whombat notifications.md): their own choice, `all` (every new message and
+ * reply), `mentions` or `none`. No row: the owner's `conversations.notify`, else `all`. Removing the channel or the person
+ * removes the row; written only through the commit pipeline (`channels.setNotify`).
+ */
+export const channelNotify = pgTable(
+  'channel_notify',
+  {
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    notify: text('notify').$type<NotifyLevel>().notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.conversationId, t.principalId] }),
+    index('channel_notify_principal_idx').on(t.principalId),
+  ],
+);
+
+/**
  * A Chat thread's choice of what answers (docs/decisions/chat-runtime.md CR-02, CR-03; chat-runtime-server.md CR-S01):
  * the provider, model, effort and fast replies its person picked, keyed by the thread's first message
  * (a top-level message of the person's Chat). No row: the thread follows the assistant's own runtime. Written only

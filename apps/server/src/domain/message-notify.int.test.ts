@@ -314,4 +314,39 @@ describe('push previews, one per thread, nothing while active (NT-14, NT-15, NT-
     await post(IDS.dusty, IDS.general, '@Mara now?');
     expect(toMara()).toHaveLength(2);
   });
+
+  it('an app that says what it shows holds a push only while that conversation or thread is on screen', async () => {
+    const presence = presenceFor(t.services);
+    const prefix = 'session:viewing-test:';
+    presence.connect(`${prefix}${TEST_BURROW_ID}`, TEST_BURROW_ID, IDS.mara, { reportsViewing: true });
+    try {
+      // Just opened, but on another page: the push goes.
+      const root = await post(IDS.dusty, IDS.general, '@Mara got a minute?');
+      expect(toMara()).toHaveLength(1);
+      pushes.length = 0;
+      presence.setViewing(prefix, 'end_viewing_test', IDS.mara, {
+        conversationId: IDS.general,
+        threadRootId: null,
+      });
+      const seen = await post(IDS.dusty, IDS.general, '@Mara still there?');
+      expect(toMara()).toEqual([]);
+      expect(await rowsOf(seen)).toContain(`${IDS.mara}:mention`);
+      // A reply in a thread isn't on the conversation's main list.
+      await post(IDS.dusty, IDS.general, 'Here is the deck', root);
+      expect(toMara()).toHaveLength(1);
+      pushes.length = 0;
+      presence.setViewing(prefix, 'end_viewing_test', IDS.mara, {
+        conversationId: IDS.general,
+        threadRootId: root,
+      });
+      await post(IDS.dusty, IDS.general, 'And the notes', root);
+      expect(toMara()).toEqual([]);
+      // The connection that sent the view closed: the push goes again.
+      presence.disconnectAll(prefix);
+      await post(IDS.dusty, IDS.general, 'One more thing', root);
+      expect(toMara()).toHaveLength(1);
+    } finally {
+      presence.disconnectAll(prefix);
+    }
+  });
 });
