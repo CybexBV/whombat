@@ -717,6 +717,24 @@ describe('a Chat thread’s Hermes session', () => {
     expect(drops).toHaveLength(1);
   });
 
+  it('a turn Whombat ended before its runner let go has a session it names only then forgotten', async () => {
+    await say(IDS.mara, IDS.dmDusty, 'Water the plants.');
+    const turn = await claim();
+    // Taken over: Whombat ended it while the runner still held it.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', cancelReason: 'cancelled', finishedAt: new Date() })
+      .where(eq(dispatches.id, turn.dispatch.id));
+    await complete(turn, { outcome: 'done', providerSessionId: 'hermes:local-watering' });
+    const [ended] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.dispatch.id));
+    expect(ended).toMatchObject({ state: 'cancelled', providerSessionId: null });
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-watering'));
+    expect(drops).toHaveLength(1);
+  });
+
   it('a session forgotten after the claim chose it reaches the runner as a fresh one, with the whole window', async () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'Plan the barbecue.');
     const first = await claim();
