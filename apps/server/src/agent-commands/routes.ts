@@ -50,6 +50,12 @@ import { approvalChangeOrTimeout } from './waiters';
 export const ONCE_SPENT_TEXT =
   'That yes was used already for this command, so it didn’t run again. Ask again if it still needs to run.';
 
+/**
+ * How stale the stored time of a runner's last poll may get before it is written again. Whether a runner still waits
+ * is read with a 35-second margin (`RUNNER_WAITING_MS`), so writing it on every one-second look was only load.
+ */
+const POLLED_WRITE_MS = 10_000;
+
 /** The person who decided, by short name (“Mara”). */
 async function deciderName(services: Services, id: string | null): Promise<string> {
   const row = id ? await loadPrincipalRow(services.db, id) : undefined;
@@ -75,9 +81,6 @@ async function lookAt(
   | null
 > {
   const now = services.clock();
-  await services.pipeline.transactAccount((tx) =>
-    tx.update(commandPasses).set({ polledAt: now }).where(eq(commandPasses.approvalId, approvalId)),
-  );
   const [row] = await services.db.select().from(approvals).where(eq(approvals.id, approvalId));
   if (row?.action.type !== 'run_command') throw notFound('Approval');
   if (row.state === 'pending') return null;
@@ -225,7 +228,18 @@ export const agentCommandRoutes: RouteDef[] = [
       if (!pass || !(await passServesTurn(services.db, pass, dispatch))) throw notFound('Approval');
       const signal = disconnectSignal(reply);
       const deadline = Date.now() + query.waitMs;
+      let polledAt = pass.polledAt?.getTime() ?? null;
       for (;;) {
+        const now = services.clock();
+        if (polledAt === null || now.getTime() - polledAt >= POLLED_WRITE_MS) {
+          await services.pipeline.transactAccount((tx) =>
+            tx
+              .update(commandPasses)
+              .set({ polledAt: now })
+              .where(eq(commandPasses.approvalId, pass.approvalId)),
+          );
+          polledAt = now.getTime();
+        }
         const answer = await lookAt(services, dispatch, pass.approvalId);
         if (answer) return answer;
         const left = deadline - Date.now();
