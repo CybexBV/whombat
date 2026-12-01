@@ -486,6 +486,65 @@ describe('the accountant’s balances from two exports of one year', () => {
     expect(await rowsByImport(adminId)).toEqual({ [a]: total });
   });
 
+  it('compares nothing while the year is half replaced, and keeps the differences until the import is done', async () => {
+    const adminId = await administration('Two exports compared', '2026-01-01', FIXTURE_COMPANY);
+    const bytes = fixture('xaf32-opening-two-journals.xaf');
+    const later = Buffer.from(
+      bytes.toString('utf8').replace('<dateCreated>2026-03-01', '<dateCreated>2026-05-01'),
+    );
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-first.xaf', bytes),
+      target: 'reference',
+    });
+    expect((await run(first.id)).status).toBe('done');
+    const compare = () => call('GET', `/reports/comparison?administrationId=${adminId}&period=2026-02`);
+    const before = (await compare()).json();
+    expect(before.waiting ?? null).toBeNull();
+    // The books are empty, so every account the accountant has a balance on is a difference, kept until explained.
+    const kept = before.rows.filter((r: { status: string }) => r.status === 'open').length;
+    expect(kept).toBeGreaterThan(3);
+    const differences = async () =>
+      (
+        await t.services.sql`select count(*)::int as n from finance_differences where admin_id = ${adminId}`
+      )[0]?.n;
+    expect(await differences()).toBe(kept);
+
+    // The next export's first chunk clears the year, then the import stops.
+    const second = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-second.xaf', later),
+      target: 'reference',
+    });
+    await t.services.pipeline.commit(
+      financeRunImport,
+      { importId: second.id, chunkRows: 10, start: false },
+      as,
+    );
+    expect(await runImport(t.services, TEST_BURROW_ID, second.id, { maxChunks: 1 })).toBe('stopped');
+    const half = await compare();
+    expect(half.statusCode, half.body).toBe(200);
+    expect(half.json()).toMatchObject({ waiting: { importId: second.id, status: 'running' }, rows: [] });
+    expect(await differences()).toBe(kept);
+    const csv = await call(
+      'GET',
+      `/exports/csv?administrationId=${adminId}&report=comparison&period=2026-02`,
+    );
+    expect(csv.statusCode, csv.body).toBe(200);
+    expect(csv.body.trim().split(/\r?\n/).slice(1)).toEqual([`import,${second.id},,,,,import_running`]);
+
+    // Failed halfway, it still waits; run to the end, the comparison is back.
+    await t.services.pipeline.commit(financeFailImport, { importId: second.id, code: 'internal' }, as);
+    expect((await compare()).json().waiting).toEqual({ importId: second.id, status: 'failed' });
+    expect((await run(second.id)).status).toBe('done');
+    const after = (await compare()).json();
+    expect(after.waiting ?? null).toBeNull();
+    expect(after.rows.filter((r: { status: string }) => r.status === 'open')).toHaveLength(kept);
+    expect(await differences()).toBe(kept);
+  });
+
   it('refuses a stopped import that goes on after the other replaced its year', async () => {
     const { adminId, a, b } = await aHalfway('Two exports stopped');
     const replaced = await run(b);

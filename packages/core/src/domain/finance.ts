@@ -997,6 +997,14 @@ export const FinanceComparison = z.object({
   administrationId: FinanceAdministrationId,
   period: PeriodKey,
   hasReference: z.object({ balances: z.boolean(), vat: z.boolean() }),
+  /**
+   * An import of the accountant's balances that has replaced part of the period's figures and isn't done (it runs, or
+   * stopped or failed): nothing is compared until it is, so `rows` is empty.
+   */
+  waiting: z
+    .object({ importId: FinanceImportId, status: z.enum(['running', 'failed']) })
+    .nullable()
+    .optional(),
   rows: z.array(ComparisonRow),
 });
 export type FinanceComparison = z.infer<typeof FinanceComparison>;

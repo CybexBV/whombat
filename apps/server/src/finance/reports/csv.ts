@@ -3,7 +3,8 @@
  * the trial balance, open items, the VAT return and the comparison with the accountant's figures. A file is a record
  * for the accountant or a spreadsheet: English column names whatever the owner's language, amounts as plain decimals
  * with a point (`-1234.50`), dates as `YYYY-MM-DD`, and spreadsheet formulas neutralised (`toCsv`). Reads only: the
- * comparison shows the differences as last kept.
+ * comparison shows the differences as last kept, or one line saying it waits for the accountant's figures to finish
+ * coming in.
  */
 import { type PeriodKey, toCsv } from '@whombat/core';
 import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
@@ -226,8 +227,13 @@ export async function financeCsv(
         await compareFigures(db, administration, period),
         await storedDifferences(db, administration.id, period),
       );
+      // While the accountant's figures are half imported the file says so, rather than compare with half of them.
+      const waiting = view.waiting
+        ? [['import', view.waiting.importId, null, null, null, null, `import_${view.waiting.status}`]]
+        : [];
       rows = [
         ['scope', 'key', 'name', 'whombat', 'accountant', 'difference', 'status'],
+        ...waiting,
         ...view.rows.map((r) => [
           r.scope,
           r.key,

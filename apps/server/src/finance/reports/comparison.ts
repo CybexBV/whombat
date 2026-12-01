@@ -14,6 +14,12 @@
  * Each difference is kept in `finance_differences` until the owner explains it. Reading the comparison keeps them up
  * to date (`trackDifferences`, in a command): a new difference is added as open, one whose amounts changed opens
  * again (the earlier explanation kept as it was), and an open one that went away is removed.
+ *
+ * An audit file of the accountant's balances replaces their year in chunks: its first chunk clears the year, the
+ * rest bring it back month by month. Until that import is done, the period's figures are half the old export's and
+ * half nothing, so the comparison waits (`waiting`): no rows, and the differences stay as they are. That lasts while
+ * the import runs or after it stopped or failed with some of its rows written, until it runs to the end or another
+ * export of that year replaces it whole.
  */
 import {
   type ComparisonRow,
@@ -23,9 +29,14 @@ import {
   type PeriodKey,
 } from '@whombat/core';
 import { periodRange, rubricColumns } from '@whombat/core/finance';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeDifferences, financeReferenceBalances, financeReferenceVat } from '../../db/schema/index';
+import {
+  financeDifferences,
+  financeImports,
+  financeReferenceBalances,
+  financeReferenceVat,
+} from '../../db/schema/index';
 import type { AdministrationRow } from '../views';
 import { balancesAt } from './balances';
 import { requireEuroBooks, vatReport } from './vat';
@@ -45,9 +56,45 @@ export interface Compared {
   column?: 'base' | 'vat';
 }
 
+/** An import of the accountant's balances that has replaced part of a period's figures and isn't done. */
+export interface ComparisonWaiting {
+  importId: string;
+  status: 'running' | 'failed';
+}
+
 export interface ComparedFigures {
   rows: Compared[];
   hasReference: { balances: boolean; vat: boolean };
+  /** Set while the accountant's balances for the period are half replaced (see the header): nothing is compared. */
+  waiting: ComparisonWaiting | null;
+}
+
+/**
+ * The audit-file import of the accountant's balances that holds `day` half replaced: one covering it that runs, or
+ * stopped or failed, and still has rows of its own (another export that replaced the year since took them all).
+ */
+export async function referenceImportUnderway(
+  db: Reader,
+  adminId: string,
+  day: string,
+): Promise<ComparisonWaiting | null> {
+  const i = financeImports;
+  const [found] = await db
+    .select({ importId: i.id, status: i.status })
+    .from(i)
+    .where(
+      and(
+        eq(i.adminId, adminId),
+        eq(i.kind, 'xaf'),
+        eq(i.target, 'reference'),
+        inArray(i.status, ['running', 'failed']),
+        sql`${i.preview} ->> 'from' <= ${day} and ${i.preview} ->> 'to' >= ${day}`,
+        sql`exists (select 1 from ${financeReferenceBalances} b where b.admin_id = ${adminId} and b.import_id = ${i.id})`,
+      ),
+    )
+    .orderBy(desc(i.updatedAt))
+    .limit(1);
+  return found ? { importId: found.importId, status: found.status as ComparisonWaiting['status'] } : null;
 }
 
 /** The figures of both sides for a period (see the header). Reads only. */
@@ -57,6 +104,17 @@ export async function compareFigures(
   period: PeriodKey,
 ): Promise<ComparedFigures> {
   requireEuroBooks(administration);
+  const waiting = await referenceImportUnderway(db, administration.id, periodRange(period).to);
+  if (waiting) {
+    const [vat] = await db
+      .select({ rubric: financeReferenceVat.rubric })
+      .from(financeReferenceVat)
+      .where(
+        and(eq(financeReferenceVat.adminId, administration.id), eq(financeReferenceVat.periodKey, period)),
+      )
+      .limit(1);
+    return { rows: [], hasReference: { balances: true, vat: vat !== undefined }, waiting };
+  }
   const [vat, refVat, ourBalances, refBalances] = await Promise.all([
     vatReport(db, administration, period),
     db
@@ -127,7 +185,7 @@ export async function compareFigures(
       theirs: ref.balance,
     });
   }
-  return { rows, hasReference: { balances: hasBalances, vat: hasVat } };
+  return { rows, hasReference: { balances: hasBalances, vat: hasVat }, waiting: null };
 }
 
 export async function storedDifferences(
@@ -249,6 +307,7 @@ export function comparisonView(
     administrationId,
     period,
     hasReference: figures.hasReference,
+    ...(figures.waiting ? { waiting: figures.waiting } : {}),
     rows: figures.rows
       .filter((f) => !scope || f.scope === scope)
       .map((f): ComparisonRow => {

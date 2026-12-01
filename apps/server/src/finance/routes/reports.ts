@@ -56,7 +56,7 @@ export const financeReportRoutes: RouteDef[] = [
     let figures = await compareFigures(services.db, admin, query.period);
     let stored = await storedDifferences(services.db, admin.id, query.period);
     // Every difference is kept until it is explained: a read that finds one new or changed records it first.
-    if (differenceChanges(figures.rows, stored) > 0) {
+    if (!figures.waiting && differenceChanges(figures.rows, stored) > 0) {
       const tracked = await commitAs(ctx, financeTrackDifferences, {
         administrationId: admin.id,
         period: query.period,
