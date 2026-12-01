@@ -4,6 +4,8 @@ import {
   isEuCountry,
   rubricColumns,
   VAT_NL_MATRIX,
+  VAT_NL_RUBRIC_COVERAGE,
+  VAT_RUBRICS_IN_ORDER,
   type VatReturnItem,
   type VatSide,
   vatDueRubric,
@@ -138,6 +140,21 @@ describe('the coverage matrix', () => {
       expect(result.toReview).toEqual([]);
       expect(filled(items)).toEqual(fills);
     }
+  });
+
+  it('says per rubric how much the books fill, as the matrix does', () => {
+    const filledByACode = new Set<string>();
+    for (const { fills } of COVERAGE)
+      if (fills !== 'review') for (const r of Object.keys(fills)) filledByACode.add(r);
+    for (const rubric of VAT_RUBRICS_IN_ORDER) {
+      const coverage = VAT_NL_RUBRIC_COVERAGE[rubric];
+      if (filledByACode.has(rubric)) expect(coverage, rubric).not.toBe('not_covered');
+      else expect(coverage, rubric).toBe('not_covered');
+    }
+    // Every row of a return carries its rubric's note.
+    expect(vatReturn([]).rubrics.map((r) => r.coverage)).toEqual(
+      VAT_RUBRICS_IN_ORDER.map((r) => VAT_NL_RUBRIC_COVERAGE[r]),
+    );
   });
 
   it('puts a code’s VAT due on one side only', () => {

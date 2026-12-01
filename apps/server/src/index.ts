@@ -176,7 +176,8 @@ if (!readOnly) {
   services.tracker.start();
   // Connected mailboxes watched by live mail-triggered automations.
   services.mailTriggers.start();
-  // Whombat Finance's background parts (docs/architecture/finance.md): its own mail intake, while Finance is on.
+  // Whombat Finance's background parts (docs/architecture/finance.md): its own mail intake while Finance is on, and
+  // the drafts made for dossiers that became ready and for new bank lines.
   startFinance(services);
   // Find My read in the background where a connection asks or an automation listens (findmy-connection.md).
   findMyBackgroundFor(services).start();

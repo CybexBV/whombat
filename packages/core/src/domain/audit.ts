@@ -291,6 +291,9 @@ export const EVENT_TYPES = {
   'finance.mail_source_saved': 'System',
   'finance.mail_stored': 'System',
   'finance.reference_set': 'System',
+  // Drafts Whombat made by itself from ready dossiers or new bank lines, one per run: counts and ids only.
+  'finance.drafts_made': 'System',
+  'finance.bank_line_changed': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

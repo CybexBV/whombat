@@ -1,0 +1,261 @@
+/**
+ * Whombat's books beside the accountant's (docs/architecture/finance.md), for a month, a quarter or a year:
+ *
+ * - per VAT rubric, the return from the books (`vat.ts`) against the return as the accountant filed it
+ *   (`finance_reference_vat`, set by hand or imported). The VAT column is compared where the rubric has one, the
+ *   base where it hasn't, in whole euros as the return has them (in cents when the accountant's figure has cents);
+ * - per account, the balance at the period's last day (debit positive) against the accountant's balance on that day
+ *   (`finance_reference_balances`, from an audit file or a CSV). An account the accountant's figures lack counts as
+ *   zero there.
+ *
+ * Each difference is kept in `finance_differences` until the owner explains it. Reading the comparison keeps them up
+ * to date (`trackDifferences`, in a command): a new difference is added as open, one whose amounts changed opens
+ * again (the earlier explanation kept as it was), and an open one that went away is removed.
+ */
+import {
+  type ComparisonRow,
+  type FinanceComparison,
+  type FinanceDifference,
+  newId,
+  type PeriodKey,
+} from '@whombat/core';
+import { periodRange, rubricColumns } from '@whombat/core/finance';
+import { and, eq } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
+import { financeDifferences, financeReferenceBalances, financeReferenceVat } from '../../db/schema/index';
+import type { AdministrationRow } from '../views';
+import { balancesAt } from './balances';
+import { vatReport } from './vat';
+
+type Reader = Db | Tx;
+export type DifferenceRow = typeof financeDifferences.$inferSelect;
+type Scope = ComparisonRow['scope'];
+
+/** One figure on both sides; `theirs` is null when the accountant's figures have nothing to compare with. */
+export interface Compared {
+  scope: Scope;
+  key: string;
+  name: string | null;
+  ours: number;
+  theirs: number | null;
+}
+
+export interface ComparedFigures {
+  rows: Compared[];
+  hasReference: { balances: boolean; vat: boolean };
+}
+
+/** The figures of both sides for a period (see the header). Reads only. */
+export async function compareFigures(
+  db: Reader,
+  administration: AdministrationRow,
+  period: PeriodKey,
+): Promise<ComparedFigures> {
+  const [vat, refVat, ourBalances, refBalances] = await Promise.all([
+    vatReport(db, administration, period),
+    db
+      .select()
+      .from(financeReferenceVat)
+      .where(
+        and(eq(financeReferenceVat.adminId, administration.id), eq(financeReferenceVat.periodKey, period)),
+      ),
+    balancesAt(db, administration, periodRange(period).to),
+    db
+      .select()
+      .from(financeReferenceBalances)
+      .where(
+        and(
+          eq(financeReferenceBalances.adminId, administration.id),
+          eq(financeReferenceBalances.periodEnd, periodRange(period).to),
+        ),
+      ),
+  ]);
+  const rows: Compared[] = [];
+
+  const hasVat = refVat.length > 0;
+  const theirVat = new Map(refVat.map((r) => [r.rubric, r]));
+  for (const row of vat.rubrics) {
+    const column = rubricColumns(row.rubric).vat ? 'vat' : 'base';
+    const ref = theirVat.get(row.rubric);
+    const theirsRaw = ref ? ref[column] : null;
+    const cents = column === 'vat' ? row.vat : row.base;
+    const whole = column === 'vat' ? row.vatWhole : row.baseWhole;
+    // The return is in whole euros; an accountant's figure with cents is compared to the cent.
+    const ours = theirsRaw !== null && theirsRaw % 100 !== 0 ? (cents ?? 0) : (whole ?? 0) * 100;
+    const theirs = hasVat ? (theirsRaw ?? 0) : null;
+    if (ours === 0 && !theirs) continue;
+    rows.push({ scope: 'vat_rubric', key: row.rubric, name: null, ours, theirs });
+  }
+
+  const hasBalances = refBalances.length > 0;
+  const theirBalance = new Map(refBalances.map((r) => [r.accountCode, r]));
+  const seen = new Set<string>();
+  for (const m of ourBalances) {
+    const ref = theirBalance.get(m.account.code);
+    if (m.closing === 0 && !ref) continue;
+    seen.add(m.account.code);
+    rows.push({
+      scope: 'account',
+      key: m.account.code,
+      name: m.account.name,
+      ours: m.closing,
+      theirs: hasBalances ? (ref?.balance ?? 0) : null,
+    });
+  }
+  for (const ref of refBalances) {
+    if (seen.has(ref.accountCode) || ref.balance === 0) continue;
+    rows.push({
+      scope: 'account',
+      key: ref.accountCode,
+      name: ref.accountName,
+      ours: 0,
+      theirs: ref.balance,
+    });
+  }
+  return { rows, hasReference: { balances: hasBalances, vat: hasVat } };
+}
+
+export async function storedDifferences(
+  db: Reader,
+  adminId: string,
+  period: string,
+): Promise<DifferenceRow[]> {
+  return db
+    .select()
+    .from(financeDifferences)
+    .where(and(eq(financeDifferences.adminId, adminId), eq(financeDifferences.periodKey, period)));
+}
+
+const keyOf = (d: { scope: string; key: string }) => `${d.scope} ${d.key}`;
+
+/** What `trackDifferences` would change: nothing means the stored differences are up to date. */
+export function differenceChanges(figures: readonly Compared[], stored: readonly DifferenceRow[]): number {
+  const kept = new Map(stored.map((d) => [keyOf(d), d]));
+  let changes = 0;
+  const live = new Set<string>();
+  for (const f of figures) {
+    if (f.theirs === null) continue;
+    const d = kept.get(keyOf(f));
+    const differs = f.ours !== f.theirs;
+    if (differs) live.add(keyOf(f));
+    if (!d) changes += differs ? 1 : 0;
+    else if (d.ours !== f.ours || d.theirs !== f.theirs) changes += 1;
+  }
+  for (const d of stored) if (d.status === 'open' && !live.has(keyOf(d))) changes += 1;
+  return changes;
+}
+
+/**
+ * Brings the stored differences of an administration's period in line with the figures (see the header). Inside a
+ * command. Returns the differences as they are now.
+ */
+export async function trackDifferences(
+  tx: Tx,
+  ctx: { burrowId: string; now: Date },
+  adminId: string,
+  period: string,
+  figures: readonly Compared[],
+): Promise<DifferenceRow[]> {
+  const stored = await tx
+    .select()
+    .from(financeDifferences)
+    .where(and(eq(financeDifferences.adminId, adminId), eq(financeDifferences.periodKey, period)))
+    .for('update');
+  const kept = new Map(stored.map((d) => [keyOf(d), d]));
+  const live = new Set<string>();
+  for (const f of figures) {
+    if (f.theirs === null) continue;
+    const d = kept.get(keyOf(f));
+    const differs = f.ours !== f.theirs;
+    if (differs) live.add(keyOf(f));
+    if (!d) {
+      if (differs)
+        await tx.insert(financeDifferences).values({
+          id: newId('financeDifference'),
+          burrowId: ctx.burrowId,
+          adminId,
+          periodKey: period,
+          scope: f.scope,
+          key: f.key,
+          ours: f.ours,
+          theirs: f.theirs,
+          status: 'open',
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+        });
+    } else if (d.ours !== f.ours || d.theirs !== f.theirs) {
+      // A changed amount needs a new look, unless the two sides now agree; the earlier words stay to read.
+      await tx
+        .update(financeDifferences)
+        .set({
+          ours: f.ours,
+          theirs: f.theirs,
+          ...(differs ? { status: 'open' as const, explainedAt: null, explainedBy: null } : {}),
+          updatedAt: ctx.now,
+        })
+        .where(eq(financeDifferences.id, d.id));
+    }
+  }
+  // An open difference that went away (the figures agree, or the accountant's figure is gone) needs no explaining.
+  for (const d of stored)
+    if (d.status === 'open' && !live.has(keyOf(d)))
+      await tx.delete(financeDifferences).where(eq(financeDifferences.id, d.id));
+  return tx
+    .select()
+    .from(financeDifferences)
+    .where(and(eq(financeDifferences.adminId, adminId), eq(financeDifferences.periodKey, period)));
+}
+
+export function toFinanceDifference(row: DifferenceRow): FinanceDifference {
+  return {
+    id: row.id,
+    administrationId: row.adminId,
+    period: row.periodKey,
+    scope: row.scope,
+    key: row.key,
+    ours: row.ours,
+    theirs: row.theirs,
+    status: row.status,
+    explanation: row.explanation,
+    explainedAt: row.explainedAt?.toISOString() ?? null,
+  };
+}
+
+/** The comparison as the apps see it, from the figures and the stored differences. */
+export function comparisonView(
+  administrationId: string,
+  period: PeriodKey,
+  figures: ComparedFigures,
+  stored: readonly DifferenceRow[],
+  scope?: Scope,
+): FinanceComparison {
+  const kept = new Map(stored.map((d) => [keyOf(d), d]));
+  return {
+    administrationId,
+    period,
+    hasReference: figures.hasReference,
+    rows: figures.rows
+      .filter((f) => !scope || f.scope === scope)
+      .map((f): ComparisonRow => {
+        const d = kept.get(keyOf(f));
+        const difference = f.ours - (f.theirs ?? 0);
+        return {
+          scope: f.scope,
+          key: f.key,
+          name: f.name,
+          ours: f.ours,
+          theirs: f.theirs,
+          difference,
+          differenceId: d?.id ?? null,
+          status:
+            f.theirs === null
+              ? 'no_reference'
+              : difference === 0
+                ? 'same'
+                : d?.status === 'explained' && d.ours === f.ours && d.theirs === f.theirs
+                  ? 'explained'
+                  : 'open',
+        };
+      }),
+  };
+}

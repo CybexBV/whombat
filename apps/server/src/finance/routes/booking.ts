@@ -1,23 +1,56 @@
 /**
- * Finance's booking routes (docs/architecture/finance.md): approving a proposal posts it, and a posted entry is undone
- * by a reversal, both through the ledger port. Listing, reading, making, changing and rejecting proposals and reading
- * the journal are a later part's: they answer `not_built` until then.
+ * Finance's booking routes (docs/architecture/finance.md): proposals (list, read with what keeps each from being
+ * approved, make, change, approve, reject) and the journal (list, read with its trail, reverse). Owner only
+ * (`financeRoute`); every change goes through a command (`../commands/booking`).
  */
 import { api } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { financeProposals } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import { financeApproveProposal, financeReverseEntry } from '../commands/booking';
-import { financeNotBuilt, financeRoute } from '../module';
+import { entryWithTrail, listEntries } from '../booking/entries';
+import { listProposals, proposalView } from '../booking/proposals';
+import {
+  financeApproveProposal,
+  financeCreateProposal,
+  financeRejectProposal,
+  financeReverseEntry,
+  financeUpdateProposal,
+} from '../commands/booking';
+import { financeRoute } from '../module';
 import { loadEntries, toFinanceProposal } from '../views';
 
 const F = api.finance;
 
 export const financeBookingRoutes: RouteDef[] = [
-  financeNotBuilt(F.proposalsList),
-  financeNotBuilt(F.proposalsGet),
-  financeNotBuilt(F.proposalsCreate),
-  financeNotBuilt(F.proposalsUpdate),
+  financeRoute(F.proposalsList, async ({ access, services, query }) =>
+    listProposals(services.db, access.burrow.id, query),
+  ),
+
+  financeRoute(F.proposalsGet, async ({ access, services, params }) => {
+    const [row] = await services.db
+      .select()
+      .from(financeProposals)
+      .where(
+        and(eq(financeProposals.id, params.proposalId), eq(financeProposals.burrowId, access.burrow.id)),
+      );
+    if (!row) throw notFound('Proposal');
+    return { proposal: await proposalView(services.db, row) };
+  }),
+
+  financeRoute(F.proposalsCreate, async (ctx) => {
+    const row = await commitAs(ctx, financeCreateProposal, ctx.body);
+    return { proposal: await proposalView(ctx.services.db, row) };
+  }),
+
+  financeRoute(F.proposalsUpdate, async (ctx) => {
+    const row = await commitAs(ctx, financeUpdateProposal, {
+      ...ctx.body,
+      proposalId: ctx.params.proposalId,
+    });
+    return { proposal: await proposalView(ctx.services.db, row) };
+  }),
 
   financeRoute(F.proposalsApprove, async (ctx) => {
     const out = await commitAs(ctx, financeApproveProposal, {
@@ -31,9 +64,21 @@ export const financeBookingRoutes: RouteDef[] = [
     return { proposal: toFinanceProposal(out.proposal, []), entry };
   }),
 
-  financeNotBuilt(F.proposalsReject),
-  financeNotBuilt(F.entriesList),
-  financeNotBuilt(F.entriesGet),
+  financeRoute(F.proposalsReject, async (ctx) => {
+    const row = await commitAs(ctx, financeRejectProposal, {
+      ...ctx.body,
+      proposalId: ctx.params.proposalId,
+    });
+    return { proposal: await proposalView(ctx.services.db, row) };
+  }),
+
+  financeRoute(F.entriesList, async ({ access, services, query }) =>
+    listEntries(services.db, access.burrow.id, query),
+  ),
+
+  financeRoute(F.entriesGet, async ({ access, services, params }) =>
+    entryWithTrail(services.db, access.burrow.id, params.entryId),
+  ),
 
   financeRoute(F.entriesReverse, async (ctx) => {
     const out = await commitAs(ctx, financeReverseEntry, { entryId: ctx.params.entryId, ...ctx.body });

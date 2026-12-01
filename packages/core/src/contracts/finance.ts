@@ -480,7 +480,31 @@ export const FinanceEntriesList = z.object({
   entries: z.array(FinanceEntry).max(FINANCE_LIST_MAX),
   nextCursor: NextCursor,
 });
-export const FinanceEntryAnswer = z.object({ entry: FinanceEntry });
+/**
+ * Where an entry came from and who decided it, for the click-through from the journal: the proposal it posted (as
+ * approved), its dossier, the documents and bank lines its lines rest on, and the approval (when, by whom, through
+ * which card). An entry an import brought names the import instead.
+ */
+export const FinanceEntryTrail = z.object({
+  proposal: FinanceProposal.nullable(),
+  dossierId: FinanceDossierId.nullable(),
+  documentIds: z.array(FinanceDocumentId).max(500),
+  bankLineIds: z.array(FinanceBankLineId).max(500),
+  approval: z
+    .object({
+      at: z.string(),
+      /** The principal who approved: the owner, or the assistant through the owner's card. */
+      by: z.string().nullable(),
+      decisionRef: z.string().nullable(),
+      /** The proposal's version that was approved and posted. */
+      version: z.number().int().min(1),
+    })
+    .nullable(),
+  importId: FinanceImportId.nullable(),
+});
+export type FinanceEntryTrail = z.infer<typeof FinanceEntryTrail>;
+
+export const FinanceEntryAnswer = z.object({ entry: FinanceEntry, trail: FinanceEntryTrail.optional() });
 export type FinanceEntryAnswer = z.infer<typeof FinanceEntryAnswer>;
 
 export const FinanceEntryReverseBody = z.strictObject({

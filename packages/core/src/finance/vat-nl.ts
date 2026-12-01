@@ -214,6 +214,36 @@ export const VAT_RUBRICS_IN_ORDER: readonly VatRubric[] = [
   '5g',
 ];
 
+export type VatRubricCoverage = NonNullable<VatRubricRow['coverage']>;
+
+/**
+ * How much of each rubric the books fill, written from the matrix above: `computed` when every case of the rubric
+ * comes from a code Whombat books; `partial` when only the common cases do and the rest arrives as lines to review
+ * (1d only from lines the owner books as private use; 3a goods only, services outside the EU are reviewed; 4a assumes
+ * import VAT is shifted to the return); `not_covered` when no code fills it (3c, distance and installation sales) or
+ * the owner fills it on the return itself (5d–5f).
+ */
+export const VAT_NL_RUBRIC_COVERAGE: Readonly<Record<VatRubric, VatRubricCoverage>> = {
+  '1a': 'computed',
+  '1b': 'computed',
+  '1c': 'computed',
+  '1d': 'partial',
+  '1e': 'computed',
+  '2a': 'computed',
+  '3a': 'partial',
+  '3b': 'computed',
+  '3c': 'not_covered',
+  '4a': 'partial',
+  '4b': 'computed',
+  '5a': 'computed',
+  '5b': 'computed',
+  '5c': 'computed',
+  '5d': 'not_covered',
+  '5e': 'not_covered',
+  '5f': 'not_covered',
+  '5g': 'computed',
+};
+
 /** Rubrics that have a base column; those with a VAT column too are the ones VAT is due in. */
 const BASE_ONLY: ReadonlySet<VatRubric> = new Set(['1e', '3a', '3b', '3c']);
 const WITH_BOTH: ReadonlySet<VatRubric> = new Set(['1a', '1b', '1c', '1d', '2a', '4a', '4b']);
@@ -392,7 +422,10 @@ export function vatReturn<Ref>(
     );
   }
   return {
-    rubrics: VAT_RUBRICS_IN_ORDER.map((rubric) => rows.get(rubric) as VatRubricRow),
+    rubrics: VAT_RUBRICS_IN_ORDER.map((rubric) => ({
+      ...(rows.get(rubric) as VatRubricRow),
+      coverage: VAT_NL_RUBRIC_COVERAGE[rubric],
+    })),
     toReview,
   };
 }

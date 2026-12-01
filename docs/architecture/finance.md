@@ -9,7 +9,8 @@ entity. Its facts (legal name and form, registration and VAT ids, fiscal year, s
 are stored on it. One box holds up to 50 administrations.
 
 Built so far: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake, the
-ledger and the database's guards. Dossiers, routing and the Inbox, imports and the bank, booking proposals, reports, the
+ledger and the database's guards, booking proposals and bank matching, the journal's trail, and the reports with the
+VAT return and the comparison with the accountant. Dossiers, routing and the Inbox, imports and bank statements, the
 web screens and the assistant's tools are still to come. Their endpoints exist and answer `not_built`.
 
 ## Where it lives
@@ -24,9 +25,12 @@ web screens and the assistant's tools are still to come. Their endpoints exist a
   - `archive.ts` and `uploads.ts`;
   - `ledger/`;
   - `counterparties.ts` and `status.ts`;
-  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail;
+  - `hooks.ts`, the hand-offs between Finance's parts, and `start.ts`, which starts Finance's background parts with
+    the server's other services (`startFinance`); `signer.ts` is Finance's own signer for its background work;
+  - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads;
+  - `reports/`: balances, the VAT return, the comparison and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
-  - `start.ts`: Finance's background parts, started with the server's (`startFinance`).
+  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0061_finance`. That migration also adds the
   journal's triggers in hand-written SQL.
 
@@ -207,6 +211,98 @@ event and tell the owner's apps.
 `counterparties.ts` finds or makes a supplier or customer. It looks by VAT id, then registration id, then IBAN, then
 name as compared (`normalizeCounterpartyName`). It adds what a new sighting knows that the row didn't.
 
+## Booking
+
+Finance's parts hand work to each other through `hooks.ts`. After a commit, `dossiersReady` names dossiers that became
+`ready`, and `bankLinesStored` names new bank lines. The listeners run as background work, one burrow at a time.
+`startFinance` registers them when the server starts. They commit in chunks as Finance's own signer, `Finance`
+(`signer.ts`).
+
+**Drafts from dossiers** (`booking/dossiers.ts`). A ready dossier with an administration gets a draft from core's
+`buildInvoiceProposal`:
+
+- the account is the counterparty's default in that administration;
+- the VAT code is the counterparty's default there, else that account's own;
+- without a default account, the main lines go to the suspense account with VAT code `review`, so the draft can't be
+  approved until the owner chooses.
+
+The draft is stored with `storeDraftProposal`, made by `rule`, and the dossier becomes `proposed`. A dossier that isn't
+`ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A booking
+line points to the dossier's evidence document: the original first, then the UBL file, the PDF, a copy, an attachment.
+
+**Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`). The open items are the
+lines on the receivables and payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`).
+What draft payments already take of an item is counted off first. For each new line, in date order:
+
+1. **Its own administration's item.** Core's `bestBankMatch` must be sure: a reference that names the item (an
+   end-to-end id, the payment reference, the invoice number), or the counterparty's IBAN with exactly the open amount.
+   The draft books what the line pays against the receivable or payable with the item's `item_ref`; a part payment
+   leaves the rest open.
+2. **The bank's own costs.** Money out, no counterparty IBAN, and a fee's words. The draft books it on the account
+   with role `bank_costs` (4900 in the template, VAT exempt), in the base currency only.
+3. **Another administration's item.** The invoice stays where it was booked and the line stays `new` at its own
+   administration. The owner gets the question `paid_by_other` at the invoice's administration, on its dossier when
+   it has one, once while it is open.
+4. **Anything else** stays `new` for the owner.
+
+A drafted line becomes `proposed` with its proposal. A line that has a live draft already keeps it.
+
+**Proposals** (`booking/proposals.ts`, `commands/booking.ts`). The owner lists, reads, makes, changes and rejects
+proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and the start date. A
+proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A change needs
+`expectedVersion` and keeps the draft a draft. After a posting:
+
+- the dossier and the bank line become `booked`;
+- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration.
+
+Rejecting a draft gives its dossier back as `ready` and its bank line as `new`. Reversing an entry does the same for
+the dossier and bank line it booked.
+
+**`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
+for a draft (`propose`). A draft asked for is matched as above; a line with no sure match goes to the suspense account.
+A booked line refuses all three.
+
+**The journal** (`booking/entries.ts`). Entries list newest number first, filtered by date and by account. One entry
+comes with its trail:
+
+- the proposal as approved;
+- its dossier;
+- the documents: the lines' own, the dossier's, and the statement each bank line came in;
+- its bank lines;
+- who approved it, when, at which version and through which card.
+
+## Reports
+
+`reports/` reads the journal of one administration. Balances are signed, debit positive.
+
+- **Trial balance** (`balances.ts`): each account's opening, debits, credits and closing for a span. Revenue and expense
+  accounts start each fiscal year at zero; earlier years' result is added to the retained earnings account's opening.
+- **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
+  (cursor `date|number|line`). Each row names its document, dossier and bank line.
+- **Open items**: what is open on a day per `item_ref`, with the invoice's number, date, original amount and dossier.
+- **VAT return** (`vat.ts`): every line of the period counted by core's Dutch rules (`vat-nl.ts`). Cents are added per
+  rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
+  rubrics. Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
+  line Whombat can't place is listed to review (the first 500) and counts nowhere. The return is `closed` when every
+  month of the period is.
+- **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
+  (`finance_reference_vat`), on the VAT column where the rubric has one and the base where it hasn't, in whole euros
+  (in cents when the accountant's figure has cents). Per account, the balance at the period's last day against the
+  accountant's (`finance_reference_balances`); an account one side lacks counts as zero there.
+
+**Differences** are kept in `finance_differences` until the owner explains them. Reading the comparison records them
+first when something changed (`finance_track_differences`):
+
+- a new difference is added as open;
+- an explained one whose amounts changed opens again, its explanation kept to read;
+- an open one that went away is removed.
+
+`finance.differencesExplain` carries the amounts the owner saw; when the figures moved since, it is refused as `stale`
+with the difference as it is now. `finance.referenceSetVat` replaces the accountant's return for a period as typed.
+
+**CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
+Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised.
+
 ## Events and the apps
 
 Finance's audit events are `finance.*`. They carry ids, counts and versions only.
@@ -229,6 +325,11 @@ be long go through an export stream.
 - posting and reversing once per key;
 - archive duplicates and downloads;
 - events without names or amounts.
+
+`booking/booking.int.test.ts` covers drafts from dossiers (once only, the suspense account, defaults learned), bank
+matching (a part payment, bank costs, `paid_by_other`, `bankAct`), each entry's trail, and a closed month refusing an
+approval. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return against figures worked out
+by hand, the balances and ledger, the comparison's differences, the accountant's return and the CSV files.
 
 `sessions.int.test.ts` does the same over a real session: members and admins have no op and no stream, and the owner
 uploads twice and downloads. The pure parts have unit tests beside them, and `routes/routes.test.ts` checks that

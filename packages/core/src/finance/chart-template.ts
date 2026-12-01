@@ -77,7 +77,7 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('4610', 'Administratiekosten', 'expense', null, 'nl_high'),
   a('4700', 'Verzekeringen', 'expense', null, 'nl_exempt'),
   a('4800', 'Afschrijvingskosten', 'expense'),
-  a('4900', 'Bankkosten', 'expense', null, 'nl_exempt'),
+  a('4900', 'Bankkosten', 'expense', 'bank_costs', 'nl_exempt'),
   a('4910', 'Rentelasten', 'expense'),
   a('4920', 'Overige algemene kosten', 'expense', null, 'nl_high'),
   a('4990', 'Afrondingsverschillen', 'expense', 'rounding'),

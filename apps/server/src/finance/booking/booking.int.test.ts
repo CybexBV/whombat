@@ -1,0 +1,649 @@
+/**
+ * Finance's bookings (docs/architecture/finance.md): a ready dossier gets one draft from its counterparty's account,
+ * or the suspense account with its VAT to review; a stored bank line is matched with the open item it pays, the
+ * bank's costs go to the costs account, and an invoice another administration paid is asked about; the owner makes,
+ * changes, rejects and approves proposals, and approving books the dossier and the bank line; every entry leads to its
+ * documents, dossier, bank line, proposal and approval; a closed month refuses a posting. Events say ids, counts and
+ * versions only, and only the owner gets in. Needs Postgres: drafts, postings, open items and questions are rows,
+ * written through the commit pipeline, and the journal holds itself to its rules with triggers.
+ */
+import { randomBytes } from 'node:crypto';
+import { type InvoiceFields, newId, type ProposalLine } from '@whombat/core';
+import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
+import { and, eq, like } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { addTestMember } from '../../channels/testing';
+import {
+  events,
+  financeBankLines,
+  financeBankStatements,
+  financeCounterparties,
+  financeDocuments,
+  financeDossierDocuments,
+  financeDossiers,
+  financeProposals,
+  financeQuestions,
+} from '../../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { useTestServer } from '../../test/harness';
+import { sessionFor } from '../../test/tokens';
+import { matchStoredBankLines } from './bank-lines';
+import { draftReadyDossiers } from './dossiers';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+let owner = '';
+let memberCookie = '';
+let adminCookie = '';
+
+const call = (method: string, path: string, payload?: unknown, who = owner) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: who },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+const ADMINISTRATION = {
+  name: 'Holding',
+  legalName: 'Voorbeeld Holding B.V.',
+  legalForm: 'B.V.',
+  country: 'NL',
+  registrationId: '12345678',
+  vatId: 'NL000099998B57',
+  vatTaxNumber: null,
+  tradeNames: [],
+  addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+  formerNames: [],
+  baseCurrency: 'EUR',
+  fiscalYearStartMonth: 1,
+  startDate: '2027-01-01',
+  vatPeriod: 'quarter',
+  officialFiler: 'accountant',
+  officialFilerNote: null,
+};
+
+/** Holding (A) keeps the invoices; Trading (B) has a bank account that pays one of A's by mistake. */
+let holding = '';
+let trading = '';
+let holdingBank = '';
+let tradingBank = '';
+let acme = '';
+let customer = '';
+
+const db = () => t.services.db;
+const now = () => new Date();
+
+async function seedDocument(name: string): Promise<string> {
+  const id = newId('financeDocument');
+  const sha = randomBytes(32).toString('hex');
+  await db()
+    .insert(financeDocuments)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      sha256: sha,
+      size: 100,
+      mediaType: 'application/pdf',
+      originalName: name,
+      path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
+      firstSource: 'upload',
+      receivedAt: now(),
+      createdAt: now(),
+      updatedAt: now(),
+    });
+  return id;
+}
+
+function invoice(over: Partial<InvoiceFields>): InvoiceFields {
+  const empty = emptyInvoiceFields();
+  return { ...empty, documentType: 'invoice', currency: 'EUR', ...over };
+}
+
+/** A dossier the documents part made ready, with its PDF. */
+async function seedDossier(
+  kind: 'purchase_invoice' | 'sales_invoice',
+  counterpartyId: string,
+  fields: InvoiceFields,
+): Promise<{ dossierId: string; documentId: string }> {
+  const documentId = await seedDocument('factuur.pdf');
+  const dossierId = newId('financeDossier');
+  await db().insert(financeDossiers).values({
+    id: dossierId,
+    burrowId: TEST_BURROW_ID,
+    adminId: holding,
+    kind,
+    status: 'ready',
+    fields,
+    counterpartyId,
+    createdAt: now(),
+    updatedAt: now(),
+  });
+  await db().insert(financeDossierDocuments).values({
+    burrowId: TEST_BURROW_ID,
+    dossierId,
+    documentId,
+    role: 'pdf',
+    createdAt: now(),
+  });
+  return { dossierId, documentId };
+}
+
+/** One statement with one line, as an import stores it. */
+async function seedBankLine(
+  admin: 'holding' | 'trading',
+  line: { amount: number; bookingDate: string; description: string; counterpartyName?: string },
+): Promise<{ bankLineId: string; documentId: string }> {
+  const adminId = admin === 'holding' ? holding : trading;
+  const bankAccountId = admin === 'holding' ? holdingBank : tradingBank;
+  const documentId = await seedDocument('afschrift.xml');
+  const statementId = newId('financeStatement');
+  await db().insert(financeBankStatements).values({
+    id: statementId,
+    burrowId: TEST_BURROW_ID,
+    adminId,
+    bankAccountId,
+    documentId,
+    statementRef: statementId,
+    fromDate: line.bookingDate,
+    toDate: line.bookingDate,
+    openingBalance: 0,
+    closingBalance: line.amount,
+    currency: 'EUR',
+    createdAt: now(),
+  });
+  const bankLineId = newId('financeBankLine');
+  await db()
+    .insert(financeBankLines)
+    .values({
+      id: bankLineId,
+      burrowId: TEST_BURROW_ID,
+      statementId,
+      bankAccountId,
+      adminId,
+      bookingDate: line.bookingDate,
+      amount: line.amount,
+      currency: 'EUR',
+      counterpartyName: line.counterpartyName ?? null,
+      counterpartyIban: null,
+      description: line.description,
+      lineHash: randomBytes(16).toString('hex'),
+      createdAt: now(),
+      updatedAt: now(),
+    });
+  return { bankLineId, documentId };
+}
+
+async function proposalsOf(where: { dossierId?: string; bankLineId?: string }) {
+  return db()
+    .select()
+    .from(financeProposals)
+    .where(
+      where.dossierId
+        ? eq(financeProposals.dossierId, where.dossierId)
+        : eq(financeProposals.bankLineId, where.bankLineId as string),
+    );
+}
+
+const approve = (proposalId: string, expectedVersion = 1) =>
+  call('POST', `/proposals/${proposalId}/approve`, {
+    expectedVersion,
+    idempotencyKey: `approve-${proposalId}`,
+  });
+
+/** Lines as `[account, debit, credit]`, sorted: the facts a booking is about. */
+const brief = (lines: readonly Pick<ProposalLine, 'accountCode' | 'debit' | 'credit'>[]) =>
+  lines.map((l) => [l.accountCode, l.debit, l.credit]).sort((a, b) => String(a).localeCompare(String(b)));
+
+function line(
+  accountCode: string,
+  debit: number,
+  credit: number,
+  extra: Partial<ProposalLine> = {},
+): ProposalLine {
+  return {
+    accountCode,
+    debit,
+    credit,
+    description: 'Test',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    sourceCurrency: null,
+    sourceAmount: null,
+    fxRate: null,
+    fxSource: null,
+    counterpartyId: null,
+    itemRef: null,
+    documentId: null,
+    bankLineId: null,
+    ...extra,
+  };
+}
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  const member = await addTestMember(t, 'Noor', 'work', IDS.mara);
+  const admin = await addTestMember(t, 'Ada', 'work', IDS.mara);
+  await t.services.sql`update principals set member_role = 'admin' where id = ${admin}`;
+  memberCookie = (await sessionFor(t.services, member)).cookie;
+  adminCookie = (await sessionFor(t.services, admin)).cookie;
+  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+  holding = (await call('POST', '/administrations', ADMINISTRATION)).json().administration.id;
+  trading = (
+    await call('POST', '/administrations', {
+      ...ADMINISTRATION,
+      name: 'Trading',
+      legalName: 'Example Trading B.V.',
+    })
+  ).json().administration.id;
+  const bankOf = async (adminId: string, iban: string) => {
+    const res = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
+      iban,
+      name: 'Zakelijke rekening',
+      accountCode: '1100',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json().bankAccount.id as string;
+  };
+  holdingBank = await bankOf(holding, 'NL91ABNA0417164300');
+  tradingBank = await bankOf(trading, 'NL02RABO0123456789');
+  acme = newId('financeCounterparty');
+  customer = newId('financeCounterparty');
+  await db()
+    .insert(financeCounterparties)
+    .values([
+      {
+        id: acme,
+        burrowId: TEST_BURROW_ID,
+        name: 'Acme Supplies B.V.',
+        nameNorm: 'acme supplies',
+        defaultAccountCode: { [holding]: '4220' },
+        createdAt: now(),
+        updatedAt: now(),
+      },
+      {
+        id: customer,
+        burrowId: TEST_BURROW_ID,
+        name: 'Example Trading B.V.',
+        nameNorm: 'example trading',
+        createdAt: now(),
+        updatedAt: now(),
+      },
+    ]);
+});
+
+describe('drafts from ready dossiers', () => {
+  let first: { dossierId: string; documentId: string };
+  let proposalId = '';
+  const ref = () => itemRefFor(acme, '2027-001') as string;
+
+  it('drafts a ready dossier once, on its counterparty’s account with that account’s VAT', async () => {
+    first = await seedDossier(
+      'purchase_invoice',
+      acme,
+      invoice({
+        invoiceNumber: '2027-001',
+        issueDate: '2027-02-10',
+        supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+        totalNet: 10000,
+        totalVat: 2100,
+        totalGross: 12100,
+        vat: [{ vatCode: null, rate: '21', base: 10000, vat: 2100 }],
+      }),
+    );
+    const event = { burrowId: TEST_BURROW_ID, dossierIds: [first.dossierId] };
+    expect(await draftReadyDossiers(t.services, event)).toEqual({ drafts: 1 });
+    // The same hand-off again (a retry, a second listener run) drafts nothing new.
+    expect(await draftReadyDossiers(t.services, event)).toEqual({ drafts: 0 });
+    const drafts = await proposalsOf({ dossierId: first.dossierId });
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (!draft) throw new Error('no draft');
+    proposalId = draft.id;
+    expect(draft).toMatchObject({ status: 'draft', madeBy: 'rule', kind: 'purchase', adminId: holding });
+    expect(brief(draft.lines)).toEqual([
+      ['1520', 2100, 0],
+      ['1600', 0, 12100],
+      ['4220', 10000, 0],
+    ]);
+    expect(draft.lines.find((l) => l.accountCode === '4220')).toMatchObject({
+      vatCode: 'nl_high',
+      documentId: first.documentId,
+    });
+    expect(draft.lines.find((l) => l.accountCode === '1600')?.itemRef).toBe(ref());
+    const [dossier] = await db()
+      .select()
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, first.dossierId));
+    expect(dossier).toMatchObject({ status: 'proposed', version: 2 });
+    const shown = await call('GET', `/proposals/${proposalId}`);
+    expect(shown.statusCode, shown.body).toBe(200);
+    expect(shown.json().proposal).toMatchObject({ id: proposalId, problems: [] });
+  });
+
+  it('approving books the dossier, and the entry leads to its documents, dossier and approval', async () => {
+    const posted = await approve(proposalId);
+    expect(posted.statusCode, posted.body).toBe(200);
+    const entryId = posted.json().entry.id as string;
+    const [dossier] = await db()
+      .select()
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, first.dossierId));
+    expect(dossier?.status).toBe('booked');
+    const detail = await call('GET', `/entries/${entryId}`);
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json().trail).toMatchObject({
+      proposal: { id: proposalId, status: 'posted' },
+      dossierId: first.dossierId,
+      documentIds: [first.documentId],
+      bankLineIds: [],
+      approval: { by: IDS.mara, version: 1 },
+    });
+    const list = await call('GET', `/entries?administrationId=${holding}`);
+    expect(list.json().entries.map((e: { id: string }) => e.id)).toContain(entryId);
+  });
+
+  it('puts a dossier without a known account on the suspense account, its VAT to review', async () => {
+    const sale = await seedDossier(
+      'sales_invoice',
+      customer,
+      invoice({
+        invoiceNumber: 'V-2027-010',
+        issueDate: '2027-02-12',
+        buyer: { ...emptyInvoiceFields().buyer, name: 'Example Trading B.V.' },
+        totalNet: 20000,
+        totalVat: 4200,
+        totalGross: 24200,
+        vat: [{ vatCode: null, rate: '21', base: 20000, vat: 4200 }],
+      }),
+    );
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [sale.dossierId] });
+    const [draft] = await proposalsOf({ dossierId: sale.dossierId });
+    if (!draft) throw new Error('no draft');
+    expect(draft.lines.find((l) => l.accountCode === '1990')).toMatchObject({
+      credit: 20000,
+      vatCode: 'review',
+    });
+    const refused = await approve(draft.id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details).toMatchObject({
+      code: 'proposal_problems',
+      problems: ['vat_review'],
+    });
+
+    // The owner chooses the turnover account: the draft can be posted, and the customer remembers the choice.
+    const lines = draft.lines.map((l) =>
+      l.accountCode === '1990' ? { ...l, accountCode: '8000', vatCode: 'nl_high' as const } : l,
+    );
+    const stale = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 9, lines });
+    expect(stale.json().error.details).toMatchObject({
+      code: 'stale',
+      current: { id: draft.id, version: 1 },
+    });
+    const changed = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 1, lines });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(changed.json().proposal).toMatchObject({ version: 2, problems: [] });
+    expect((await approve(draft.id, 2)).statusCode).toBe(200);
+    const [party] = await db()
+      .select()
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, customer));
+    expect(party?.defaultAccountCode).toEqual({ [holding]: '8000' });
+    expect(party?.defaultVatCode).toEqual({ [holding]: 'nl_high' });
+  });
+
+  it('gives a rejected draft’s dossier back, and keeps the owner’s own draft from a rule', async () => {
+    const next = await seedDossier(
+      'purchase_invoice',
+      acme,
+      invoice({
+        invoiceNumber: '2027-002',
+        issueDate: '2027-02-15',
+        totalNet: 1000,
+        totalVat: 210,
+        totalGross: 1210,
+        vat: [{ vatCode: null, rate: '21', base: 1000, vat: 210 }],
+      }),
+    );
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [next.dossierId] });
+    const [draft] = await proposalsOf({ dossierId: next.dossierId });
+    if (!draft) throw new Error('no draft');
+    const rejected = await call('POST', `/proposals/${draft.id}/reject`, {
+      expectedVersion: 1,
+      reason: 'Not ours',
+    });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    expect(rejected.json().proposal.status).toBe('rejected');
+    const [dossier] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, next.dossierId));
+    expect(dossier?.status).toBe('ready');
+
+    const own = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'purchase',
+      entryDate: '2027-02-15',
+      description: 'Booked by hand',
+      counterpartyId: acme,
+      invoiceNumber: '2027-002',
+      dossierId: next.dossierId,
+      lines: [line('4200', 1210, 0), line('1600', 0, 1210, { itemRef: itemRefFor(acme, '2027-002') })],
+    });
+    expect(own.statusCode, own.body).toBeLessThan(300);
+    expect(own.json().proposal).toMatchObject({ madeBy: 'person', status: 'draft' });
+    // The dossier stays ready while the owner's draft waits; a rule run leaves it alone.
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [next.dossierId] });
+    const live = (await proposalsOf({ dossierId: next.dossierId })).filter((p) => p.status === 'draft');
+    expect(live.map((p) => p.madeBy)).toEqual(['person']);
+    const listed = await call('GET', `/proposals?dossierId=${next.dossierId}`);
+    expect(
+      listed
+        .json()
+        .proposals.map((p: { status: string }) => p.status)
+        .sort(),
+    ).toEqual(['draft', 'rejected']);
+  });
+});
+
+describe('drafts from bank lines', () => {
+  const ref = () => itemRefFor(acme, '2027-001') as string;
+  let partial: { bankLineId: string; documentId: string };
+
+  it('books a part payment against the invoice it names, and leaves the rest open', async () => {
+    partial = await seedBankLine('holding', {
+      amount: -5000,
+      bookingDate: '2027-02-20',
+      description: 'Factuur 2027-001 deel',
+    });
+    const event = { burrowId: TEST_BURROW_ID, bankLineIds: [partial.bankLineId] };
+    expect(await matchStoredBankLines(t.services, event)).toEqual({ drafts: 1, questions: 0 });
+    expect(await matchStoredBankLines(t.services, event)).toEqual({ drafts: 0, questions: 0 });
+    const drafts = await proposalsOf({ bankLineId: partial.bankLineId });
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (!draft) throw new Error('no draft');
+    expect(draft).toMatchObject({ kind: 'bank', madeBy: 'rule' });
+    expect(brief(draft.lines)).toEqual([
+      ['1100', 0, 5000],
+      ['1600', 5000, 0],
+    ]);
+    expect(draft.lines.find((l) => l.accountCode === '1600')?.itemRef).toBe(ref());
+    const [proposed] = await db()
+      .select()
+      .from(financeBankLines)
+      .where(eq(financeBankLines.id, partial.bankLineId));
+    expect(proposed).toMatchObject({ status: 'proposed', proposalId: draft.id });
+
+    const posted = await approve(draft.id);
+    expect(posted.statusCode, posted.body).toBe(200);
+    const [booked] = await db()
+      .select()
+      .from(financeBankLines)
+      .where(eq(financeBankLines.id, partial.bankLineId));
+    expect(booked?.status).toBe('booked');
+    const open = await call(
+      'GET',
+      `/reports/open-items?administrationId=${holding}&side=payable&at=2027-12-31`,
+    );
+    expect(open.statusCode, open.body).toBe(200);
+    expect(open.json().items.find((i: { itemRef: string }) => i.itemRef === ref())).toMatchObject({
+      original: 12100,
+      open: 7100,
+      invoiceNumber: '2027-001',
+      counterpartyName: 'Acme Supplies B.V.',
+    });
+    // The payment's entry leads to its bank line and the statement it came in.
+    const trail = (await call('GET', `/entries/${posted.json().entry.id}`)).json().trail;
+    expect(trail).toMatchObject({ bankLineIds: [partial.bankLineId], documentIds: [partial.documentId] });
+  });
+
+  it('books the bank’s own costs on the costs account', async () => {
+    const costs = await seedBankLine('holding', {
+      amount: -1250,
+      bookingDate: '2027-02-28',
+      description: 'Kosten betaalverkeer februari',
+    });
+    await matchStoredBankLines(t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [costs.bankLineId] });
+    const [draft] = await proposalsOf({ bankLineId: costs.bankLineId });
+    if (!draft) throw new Error('no draft');
+    expect(brief(draft.lines)).toEqual([
+      ['1100', 0, 1250],
+      ['4900', 1250, 0],
+    ]);
+    expect(draft.lines.find((l) => l.accountCode === '4900')?.vatCode).toBe('nl_exempt');
+  });
+
+  it('leaves the invoice where it was booked when another administration pays it, and asks once', async () => {
+    const paid = await seedBankLine('trading', {
+      amount: -7100,
+      bookingDate: '2027-03-01',
+      description: 'Factuur 2027-001',
+    });
+    const event = { burrowId: TEST_BURROW_ID, bankLineIds: [paid.bankLineId] };
+    expect(await matchStoredBankLines(t.services, event)).toEqual({ drafts: 0, questions: 1 });
+    expect(await matchStoredBankLines(t.services, event)).toEqual({ drafts: 0, questions: 0 });
+    const asked = await db()
+      .select()
+      .from(financeQuestions)
+      .where(and(eq(financeQuestions.reason, 'paid_by_other'), eq(financeQuestions.status, 'open')));
+    expect(asked).toHaveLength(1);
+    const [dossier] = await db()
+      .select({ id: financeDossiers.id })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.counterpartyId, acme));
+    expect(asked[0]).toMatchObject({ adminId: holding });
+    expect(asked[0]?.dossierId).toBe(dossier?.id);
+    const [line] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, paid.bankLineId));
+    expect(line?.status).toBe('new');
+    expect(await proposalsOf({ bankLineId: paid.bankLineId })).toEqual([]);
+  });
+
+  it('leaves an unsure line for the owner, who can ask for a draft, set it aside and bring it back', async () => {
+    const unknown = await seedBankLine('holding', {
+      amount: 3000,
+      bookingDate: '2027-03-02',
+      description: 'Storting',
+    });
+    const event = { burrowId: TEST_BURROW_ID, bankLineIds: [unknown.bankLineId] };
+    expect(await matchStoredBankLines(t.services, event)).toEqual({ drafts: 0, questions: 0 });
+    const act = (action: string) => call('POST', `/bank/lines/${unknown.bankLineId}/act`, { action });
+    const proposed = await act('propose');
+    expect(proposed.statusCode, proposed.body).toBe(200);
+    expect(proposed.json()).toMatchObject({
+      line: { id: unknown.bankLineId, status: 'proposed' },
+      proposal: { kind: 'bank', madeBy: 'person', status: 'draft' },
+    });
+    expect(brief(proposed.json().proposal.lines)).toEqual([
+      ['1100', 3000, 0],
+      ['1990', 0, 3000],
+    ]);
+    const ignored = await act('ignore');
+    expect(ignored.json()).toMatchObject({ line: { status: 'ignored', proposalId: null }, proposal: null });
+    const draft = await call('GET', `/proposals/${proposed.json().proposal.id}`);
+    expect(draft.json().proposal.status).toBe('rejected');
+    expect((await act('propose')).statusCode).toBe(409);
+    expect((await act('restore')).json().line.status).toBe('new');
+    const booked = await call('POST', `/bank/lines/${partial.bankLineId}/act`, { action: 'ignore' });
+    expect(booked.statusCode).toBe(409);
+  });
+});
+
+describe('closed months', () => {
+  it('refuses to post into a closed month through approve, and says so on the proposal', async () => {
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-06-15',
+      description: 'Correction',
+      lines: [line('4200', 500, 0), line('1990', 0, 500)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const proposalId = made.json().proposal.id as string;
+    const closed = await call('POST', `/administrations/${holding}/periods/2027-06/close`);
+    expect(closed.statusCode, closed.body).toBe(200);
+    const refused = await approve(proposalId);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details).toMatchObject({ code: 'proposal_problems' });
+    expect(refused.json().error.details.problems).toContain('closed_period');
+    const shown = await call('GET', `/proposals/${proposalId}`);
+    expect(shown.json().proposal.problems).toContain('closed_period');
+    const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
+    expect(row?.status).toBe('draft');
+  });
+});
+
+describe('who may book, and what Finance signs', () => {
+  it('refuses a member and an admin', async () => {
+    // Valid requests, so it is who asks that is refused, not what they sent.
+    const create = {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-03-01',
+      description: 'x',
+      lines: [line('4200', 1, 0), line('1990', 0, 1)],
+    };
+    for (const who of [memberCookie, adminCookie]) {
+      for (const [method, path, body] of [
+        ['GET', '/proposals', undefined],
+        ['POST', '/proposals', create],
+        ['GET', `/entries?administrationId=${holding}`, undefined],
+        ['POST', '/bank/lines/fbn_aaaaaaaaaaaa/act', { action: 'ignore' }],
+      ] as const) {
+        const res = await call(method, path, body, who);
+        expect(res.statusCode, `${method} ${path}`).toBe(403);
+        expect(res.json().error.details.code).toBe('owner_only');
+      }
+    }
+  });
+
+  it('puts ids, counts and versions in its events, never amounts, names or invoice numbers', async () => {
+    const rows = await db()
+      .select({ type: events.type, payload: events.payload })
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), like(events.type, 'finance.%')));
+    const types = new Set(rows.map((r) => r.type));
+    expect(types).toContain('finance.drafts_made');
+    expect(types).toContain('finance.bank_line_changed');
+    const said = JSON.stringify(rows.map((r) => r.payload));
+    for (const secret of [
+      'Acme',
+      'Example Trading',
+      'Voorbeeld',
+      'NL91ABNA0417164300',
+      'NL02RABO0123456789',
+      '2027-001',
+      'V-2027-010',
+      'Factuur',
+      'Kosten',
+      'Storting',
+    ])
+      expect(said).not.toContain(secret);
+    const numbers: number[] = [];
+    const walk = (v: unknown) => {
+      if (typeof v === 'number') numbers.push(v);
+      else if (v && typeof v === 'object') for (const x of Object.values(v)) walk(x);
+    };
+    for (const r of rows) walk(r.payload);
+    for (const amount of [12100, 10000, 2100, 24200, 20000, 4200, 5000, 7100, 1250, 3000, 1210, 500])
+      expect(numbers).not.toContain(amount);
+  });
+});
