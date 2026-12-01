@@ -790,7 +790,8 @@ export const financeMailItems = pgTable(
       .notNull()
       .references(() => financeMailSources.id),
     messageId: text('message_id').notNull(),
-    status: text('status').$type<'stored' | 'retry' | 'gone' | 'no_documents'>().notNull(),
+    /** `skipped`: it had documents, but none could be taken (too large, refused by the provider). */
+    status: text('status').$type<'stored' | 'retry' | 'gone' | 'no_documents' | 'skipped'>().notNull(),
     attempts: integer('attempts').notNull().default(0),
     nextAttemptAt: ts('next_attempt_at'),
     documentIds: jsonb('document_ids').$type<string[]>().notNull().default([]),

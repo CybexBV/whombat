@@ -19,8 +19,9 @@ const PROBLEMS = new Set<MailSourceProblem>(['needs_reconnect', 'folder_gone', '
 type MailCounts = FinanceMailSource['counts'];
 
 /**
- * Stored and waiting messages per source, and those that left the folder before they could be read: a message that
- * went is a gap the owner should see until they say they dealt with it, not one that quietly leaves the counts.
+ * Stored and waiting messages per source, and those Finance couldn't read (`gone`: they left the folder first; or their
+ * files couldn't be taken): each is a gap the owner should see until they say they dealt with it, not one that quietly
+ * leaves the counts.
  */
 export async function mailSourceCounts(
   db: Db | Tx,
@@ -34,14 +35,14 @@ export async function mailSourceCounts(
     .where(
       and(
         inArray(financeMailItems.sourceId, [...sourceIds]),
-        inArray(financeMailItems.status, ['stored', 'retry', 'gone']),
+        inArray(financeMailItems.status, ['stored', 'retry', 'gone', 'skipped']),
       ),
     )
     .groupBy(financeMailItems.sourceId, financeMailItems.status);
   for (const r of rows) {
     const c = out.get(r.sourceId) ?? { stored: 0, waiting: 0, gone: 0 };
     if (r.status === 'stored') c.stored = Number(r.n);
-    else if (r.status === 'gone') c.gone = Number(r.n);
+    else if (r.status === 'gone' || r.status === 'skipped') c.gone = (c.gone ?? 0) + Number(r.n);
     else c.waiting = Number(r.n);
     out.set(r.sourceId, c);
   }

@@ -20,6 +20,7 @@ import {
   financeMailSources,
   principals,
 } from '../../db/schema/index';
+import { ApiError } from '../../lib/errors';
 import { sweepMail } from '../../looks-ahead/mail';
 import { IDS } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
@@ -375,6 +376,37 @@ describe('reading the label', () => {
     expect((await item('m-many'))?.documentIds).toHaveLength(50);
     expect((await item('m-after-many'))?.status).toBe('stored');
     expect((await call('GET', '/mail-sources')).json().sources[0].problem).toBeNull();
+  });
+
+  it('shows a message whose files couldn’t be taken as a gap, not as mail without invoices', async () => {
+    const one = (id: string, size: number) =>
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id,
+        from: 'Acme Supplies B.V. <billing@example.com>',
+        to: ['you@example.com'],
+        subject: `Invoice ${id}`,
+        body: 'Attached.',
+        date: new Date(Date.now() - 3_600_000),
+        labelIds: [label],
+        messageId: `<${id}@example.com>`,
+        attachments: [
+          { id: 'a1', name: `${id}.pdf`, mimeType: 'application/pdf', size, contentBase64: pdf(id) },
+        ],
+      });
+    one('m-huge', 11 * 1024 * 1024);
+    one('m-refused', 40);
+    const read = fake.mailAttachment.bind(fake);
+    vi.spyOn(fake, 'mailAttachment').mockImplementation(async (token, ref) => {
+      if (ref.messageId === 'm-refused') throw new ApiError('bad_request', 'Nothing to download.');
+      return read(token, ref);
+    });
+    const [before] = (await call('GET', '/mail-sources')).json().sources;
+    await readMail();
+    vi.restoreAllMocks();
+    expect(await item('m-huge')).toMatchObject({ status: 'skipped', documentIds: [] });
+    expect(await item('m-refused')).toMatchObject({ status: 'skipped', documentIds: [] });
+    const [after] = (await call('GET', '/mail-sources')).json().sources;
+    expect(after.counts.gone).toBe((before.counts.gone ?? 0) + 2);
   });
 
   it('backfills older mail back to a day', async () => {
