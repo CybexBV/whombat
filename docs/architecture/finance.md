@@ -270,8 +270,10 @@ The owner answers through three commands (`documents/commands.ts`), each against
   a business away from it, the dossier stays there and its routing asks (`decision: 'ask'`, reason `conflict`, with
   the business it is in and those the fields point to as candidates), which opens `choose_administration`. The
   dossier's page then shows that question instead of the business. Amounts are in the currency's decimals, so a save
-  that changes the currency to one with other decimals and leaves every amount as it was is refused: whoever corrects
-  the currency gives its amounts with it (the field form and the assistant's tool convert them). Fields are compared
+  that changes the currency to one with other decimals and keeps any amount as the same number is refused
+  (`keptInOldDecimals`): whoever corrects the currency gives every amount with it, its old value in the new decimals
+  or a new one (the field form and the assistant's tool convert those they don't give again). A new amount that happens
+  to be the old number is saved in two steps, the currency first. Fields are compared
   leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
   documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
 - `dossiersRoute` sets the administration (routing rule `person`).
@@ -382,22 +384,28 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 
 - **`post`** first answers the earlier result if the idempotency key was used before, and refuses a key used for
   another proposal. It checks the lines with `proposalProblems` (`ledger/problems.ts`). That check is pure, and its
-  facts (accounts with their roles, closed month, start date) are read in the transaction. Besides the journal's own
+  facts (accounts with their roles, closed month, start date) are read in the transaction. Every account a bank account
+  of the business books on is the bank in these checks, whatever role the chart gives it (`ledger/bank-accounts.ts`);
+  the drafts' problems (`withProblems`) read it the same way. Besides the journal's own
   rules it refuses a line Whombat marked as its guess (`placeholder`) while that line is still on the suspense account
   (`choose_account`), and, in a booking of a bank line, a line on a VAT account without a VAT code (`vat_review`: a
   return paid or refunded is `none`, input VAT paid at customs has a code). Once no guess sits on suspense, a VAT code
   where the return can't count it is `vat_review` too (core's `vatLineMisfits`, which the return uses as well): a code
-  belongs on a VAT account, revenue, an expense, an asset of its own or the suspense account, and a sale's VAT due at a
+  belongs on a VAT account, revenue, an expense, an asset of its own or the suspense account, never on the bank
+  whatever its type, and a sale's VAT due at a
   Dutch rate needs turnover of that code in the entry (private use aside). A line with a foreign amount must have all
   four of currency, amount, rate and source, a known currency that isn't the books', a rate above zero, and an amount
   that is its foreign amount at that rate (core's `fxMisfits`); otherwise `unbalanced`. A booking is a bank line's when its
   proposal has a bank line or is of kind `bank`, or a line names a bank line (`isBankBooking`); every check that
   treats a payment differently asks this. It holds back as `vat_review` too what core's `reverseChargeMisfits` finds,
-  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account,
-  debit or credit: core's `isPurchaseBaseAccount`): a purchase line under reverse charge without its input VAT and VAT
-  due pair, with a pair that isn't its Dutch rate of its base (21% or 9% when it names no rate above 0%; in the source
-  currency when the pair is kept in it), with a foreign rate, or with a base that is no longer its own amount; and VAT
-  under a reverse-charge code that no purchase's pair holds. It then takes the administration's journal lock, numbers
+  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account or
+  the bank, debit or credit: core's `isPurchaseBaseAccount`): a purchase line under reverse charge without its input VAT
+  and VAT due pair, with a pair that isn't its Dutch rate of its base (21% or 9% when it names no rate above 0%; in the
+  source currency when the pair is kept in it), with a foreign rate, or with a base that is no longer its own amount;
+  and VAT under a reverse-charge code that no purchase's pair holds. A foreign purchase's pair that names a foreign
+  amount is in the purchase's currency at the purchase's own rate, each line's amount in the books' currency being its
+  foreign amount at that rate; a pair at another rate is `vat_review`, since the return counts the books' amounts. A
+  pair kept in the books' currency alone is checked against the purchase's amount there. It then takes the administration's journal lock, numbers
   the entry (highest plus one), and writes the posting, the entry and its lines.
 - **`reverse`** writes a new entry with each line's sides swapped; its VAT base and source amount stay as the original
   has them. Its description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
@@ -418,7 +426,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    bank line's draft posts only while its lines on the bank account's ledger account add up to the statement line's
    signed amount; in another currency their amounts in it do, and each has a rate above zero and an amount in the
    books' currency that is its source amount at that rate (`convertMinor`, as drafting rounds it); otherwise
-   `bank_line_mismatch`. A draft whose line links no longer stay in its business (as saving checks them) is
+   `bank_line_mismatch`. So is a draft whose bank account's ledger account is no longer an asset with the bank role
+   or none (a chart edit since the statement came in); drafting makes no draft on such an account either
+   (`role:bank` missing). A draft whose line links no longer stay in its business (as saving checks them) is
    `draft_outdated`; an import's draft isn't checked again. These checks are `checkDraftFits`, which the assistant's
    post card runs too.
 4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
@@ -683,8 +693,8 @@ the list. One entry comes with its trail:
   transaction on the pool, or the caller's own transaction), so a chart change while it reads shows in all of it or
   in none.
 - **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
-  (cursor `date|number|line`). Each row names its document, dossier and bank line. A page's opening, the sum before
-  its cursor and its lines are read in one snapshot.
+  (cursor `date|number|line`). Each row names its document, dossier and bank line. A page's account, opening, the sum
+  before its cursor, its lines and their dossiers are read in one snapshot.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
   dossier's fields), original amount (reversals come off it) and dossier, each from that side's own first booking. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
@@ -694,7 +704,9 @@ the list. One entry comes with its trail:
   opening entries an import posted (and their reversals) and lines on the VAT accounts marked `none` (a settlement with
   the tax office, a transfer between the VAT accounts), which carry VAT an earlier return counted; an entry merely
   labelled `opening` counts. A line whose VAT code doesn't fit where it stands (core's `vatLineMisfits`, as posting
-  checks it) is listed to review and counts nowhere. The return is read in one snapshot. Cents are added per
+  checks it) is listed to review and counts nowhere. An account a bank account books on is the bank, whatever role the
+  chart gives it: its lines count nowhere, and one with a VAT code is listed to review. The return is read in one
+  snapshot. Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
   rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
   line Whombat can't place is listed to review (the first 500) and counts nowhere. The return is `closed` when every
@@ -793,11 +805,16 @@ longer fits what it books: it runs approval's own `checkDraftFits` first and ans
 
 On the owner's yes the engine runs the command again as the assistant. `financeActor` lets that run through only when
 the owner decided the card, it was asked for them, and the turn that asked was neither capped nor a member's. The
-command checks the version it was asked with, so a draft changed since then is refused as `stale`. Its `requiredKey`
-also writes the card again from the books as they are, inside the transaction, and compares its title, question,
-target and lines with the approval's (`cardStillTrue`): a card that would read differently in the owner's language,
-English or Dutch (an account renamed, a line's account remapped, a bank account changed) is refused as `stale`, and the
-assistant asks again. A posting records
+command checks the version it was asked with, so a draft changed since then is refused as `stale`. Every card carries
+its whole facts (`FinanceCard.facts`: the ids, versions, amounts, names and values its words are written from, in full
+and in no language), and the approval keeps a digest of the act and those facts in its action (`data.facts`), which
+the signed log leaves out. At the yes its `requiredKey` makes the card again from the books as they are, inside the
+transaction, and compares the digests (`cardStillTrue`): facts that changed (an account renamed, a value a change
+starts from, a line's account remapped, a bank account changed), or a card asked before its facts were kept, are
+refused as `stale`, and the assistant asks again. A card's lines show every change: each changed field of an account or
+a bank account has a line of its own; a name that only says which account or party a line is about is shortened inside
+it (60 characters), so the line's amount or change stays on it; and a line longer than an approval keeps (280
+characters) goes on over the next, never cut (`cardLines`). A posting records
 the card as its `decisionRef`, and the journal's trail shows it. `finance_post` derives its key from the proposal and
 its version, `finance_reverse` from the entry, so two cards for the same draft or entry book it once.
 
@@ -1048,7 +1065,9 @@ waiting payment saved under another kind), each entry's trail, a closed month re
 that no longer books its statement line or pays more than is open (whatever its kind), a refund on a VAT account (also
 with lines that carry no link), the assistant's edit keeping a placeholder (also after the suspense role moved), a
 reverse-charge pair left at an earlier amount, a payment against an item past the exact range, a foreign bank line's
-draft whose amount isn't the bank's at its rate, a reversal that can't be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `booking/line-links.int.test.ts` checks a line's
+draft whose amount isn't the bank's at its rate, a reversal that can't be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `ledger/bank-vat.int.test.ts` checks a foreign
+reverse-charge pair at another rate than its purchase's, an account a bank account books on as the bank at saving,
+posting and in the return, and a statement line on an account a chart edit made something else. `booking/line-links.int.test.ts` checks a line's
 counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
@@ -1056,7 +1075,8 @@ the CSV files, and the refusals for books kept in another currency.
 `documents/documents.int.test.ts` drives documents into dossiers: broken files and scans, a PDF and its UBL file as
 one dossier (not in another currency, and without a number only alone in their mail), the same number at two
 businesses and twice at one, a credit note's link (only within its business and side, and taken again when it moves),
-staging with its grouped Inbox item until the owner answers, stale changes, a currency changed without its amounts, a
+staging with its grouped Inbox item until the owner answers, stale changes, a currency changed without its amounts or
+with only some given anew, a
 business whose VAT id changed (changes saved out of their days' order, and a corrected invoice day routed again), the
 round after a restart, abandoned uploads and one whose reservation ran out while it was staged, and owner only.
 
@@ -1065,7 +1085,8 @@ VAT return or an earlier year's result read, a role whose balance a closed month
 an opening import is unfinished), no month closed while an opening import is half done, a bank account booked only on
 a bank asset, a stale bank account change, and a bank account's IBAN, currency and ledger account once a statement is
 in. `reports/snapshots.int.test.ts` lands a write between two of a report's reads (`test/after-first.ts`) and checks
-that the trial balance, a ledger page, the chart with its version and a CSV file each read one moment, that a ledger
+that the trial balance, a ledger page (its account too), the chart with its version and a CSV file each read one
+moment, that a ledger
 file holds every line past one page, and that a file past its line limit is refused. `switch-off.int.test.ts` checks
 that a read switched off while it read answers `finance_off` and that a download still sending stops with `forbidden`.
 
@@ -1088,8 +1109,10 @@ that a draft with problems gets no card, that a card to mark a document in anoth
 rate of zero is refused before it) and its yes drafts as the assistant, and that
 Finance's signers run only their own commands. `assistant/cards.int.test.ts` checks that a booking card names a line's
 amount in another currency and its rate, that an accounts card lists every account with what changes, that a bank
-account card shows its currency and what a change changes, and that a yes to a card an account rename made untrue is
-refused while one asked again posts. The web's `accountsModal.test.tsx` checks the chart dialog saves against the
+account card shows its currency and what a change changes, that each changed field of an account with long names has
+a line of its own, whole, and that a yes to a card whose facts changed since (an account renamed, a value a change
+starts from) is refused while one asked again goes through. `assistant/card-lines.test.ts` checks the lines a card's
+words go on over and the digest a yes is bound to. The web's `accountsModal.test.tsx` checks the chart dialog saves against the
 chart it showed. `mcp/served.test.ts` checks where the tools are served, and
 `mcp/failure-log.test.ts` what a failure logs. The policy's tests (`hermes/policy.test.ts`, `digger/digger.test.ts`)
 and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused, and that Digger neither
