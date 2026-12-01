@@ -140,7 +140,7 @@ import {
   VerifyScreen,
 } from './screens';
 import { secureStore } from './secureStore';
-import { type SetupLinkStep, setupLinkStep } from './setupLinkStep';
+import type { SetupLinkWays } from './setupLinkStep';
 import { preloadedStorage } from './stores';
 import { pushStore } from './usePush';
 import { useYourPasskeySignIn } from './YourPasskeySignIn';
@@ -817,8 +817,8 @@ function SignedIn({
   onHandoffTaken: () => void;
   /** A code scanned here (pairing, “Scan again”): exchanged above, then back here as `handoff`. */
   onPhoneLink: (link: PhoneSignInLink) => void;
-  /** Where a device link pasted on Set up this device goes (`setupLinkStep`): the join, as from the first screen. */
-  onCommunity: (start: Extract<SetupLinkStep, { to: 'community' }>['start']) => void;
+  /** A device link pasted on Set up this device (`submitPastedSetupLink`): the join, as from the first screen. */
+  onCommunity: SetupLinkWays['join'];
   /** What the list says after a passkey that couldn't open a Whombat. */
   note: string | null;
   onNoteSeen: () => void;
@@ -1199,12 +1199,7 @@ function SignedIn({
     const device = route.device;
     return (
       <SetupScreen
-        onLink={(link) => {
-          const step = setupLinkStep(link);
-          if (step.to === 'link') setRoute({ name: 'link', link: step.link });
-          else if (step.to === 'phone') onPhoneLink(step.link);
-          else onCommunity(step.start);
-        }}
+        onLink={{ pair: (link) => setRoute({ name: 'link', link }), phone: onPhoneLink, join: onCommunity }}
         onKit={() => setRoute({ name: 'recover', device })}
         onBack={toAppliances}
         onScreen={() => setRoute({ name: 'screen', device, back: 'setup' })}

@@ -30,10 +30,8 @@ import {
   newRecoveryKit,
   PasskeyCancelled,
   type PasskeyPlatform,
-  type PastedSetupLink,
   type PhoneSignInLink,
   parseClaimQr,
-  parsePastedSetupLink,
   passkeyCopy,
   passkeyErrorText,
   type RecoveryKit,
@@ -60,6 +58,7 @@ import { type KitPrinter, KitWays } from './KitWays';
 import { OrDivider, PhoneHero, PhoneScanner, ScanButton } from './PhoneSignInScreens';
 import { QrScanner } from './QrScanner';
 import { ScreenWayRow } from './ScreenSignInScreens';
+import { type SetupLinkWays, submitPastedSetupLink } from './setupLinkStep';
 import { Card, ErrorLine, Field, Frame, Note, Row } from './ui';
 
 /* Sign in ------------------------------------------------------------------------------------------------ */
@@ -1496,7 +1495,7 @@ export function SetupScreen({
   onPasskey,
   onScreen,
 }: {
-  onLink: (link: PastedSetupLink) => void;
+  onLink: SetupLinkWays;
   onKit: () => void;
   onBack: () => void;
   /** A passkey made for this Whombat on another device (PK-04); absent without Credential Manager. */
@@ -1549,11 +1548,7 @@ export function SetupScreen({
         label={t.go}
         size="lg"
         disabled={!text.trim()}
-        onPress={() => {
-          const link = parsePastedSetupLink(text, UI_ORIGINS);
-          setError(link ? null : t.badLink);
-          if (link) onLink(link);
-        }}
+        onPress={() => setError(submitPastedSetupLink(text, UI_ORIGINS, onLink) ? null : t.badLink)}
       />
       <Button label={t.kit} variant="secondary" onPress={onKit} />
     </Frame>

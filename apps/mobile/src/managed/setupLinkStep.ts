@@ -1,23 +1,28 @@
 /**
- * Where a link pasted on Set up this device goes (`parsePastedSetupLink`): “Add a computer”'s link to the pairing
- * (`link`), the Phone app page's code to the phone sign-in (`phone`), and “Show QR code”'s device link to the join a
- * phone does from the first screen's “Add this phone with a link” (`community`, `enroll.link.accept`). Pure.
+ * Set up this device's Continue on the phone: what was pasted (`parsePastedSetupLink`) goes to its way in. “Add a
+ * computer”'s link to the pairing (`pair`), the Phone app page's code to the phone sign-in (`phone`), and “Show QR
+ * code”'s device link to the join a phone does from the first screen's “Add this phone with a link” (`join`,
+ * `enroll.link.accept`). Pure: the screen's button calls it with the field's text.
  */
-import type { PastedSetupLink, PhoneSignInLink, SetupLink } from '@whombat/client/managed';
+import { type PhoneSignInLink, parsePastedSetupLink, type SetupLink } from '@whombat/client/managed';
 import type { CommunityRoute } from './CommunityApp';
 
-export type SetupLinkStep =
-  | { to: 'link'; link: SetupLink }
-  | { to: 'phone'; link: PhoneSignInLink }
-  | { to: 'community'; start: Extract<CommunityRoute, { name: 'link' }> };
+export interface SetupLinkWays {
+  pair: (link: SetupLink) => void;
+  phone: (link: PhoneSignInLink) => void;
+  join: (start: Extract<CommunityRoute, { name: 'link' }>) => void;
+}
 
-export function setupLinkStep(link: PastedSetupLink): SetupLinkStep {
-  switch (link.kind) {
-    case 'add':
-      return { to: 'link', link };
-    case 'phone':
-      return { to: 'phone', link: link.link };
-    case 'device':
-      return { to: 'community', start: { name: 'link', link: link.link } };
-  }
+/** Follows the pasted link to its way in; false when it is no link that sets up this device (nothing opens). */
+export function submitPastedSetupLink(
+  text: string,
+  uiOrigins: readonly string[],
+  go: SetupLinkWays,
+): boolean {
+  const link = parsePastedSetupLink(text, uiOrigins);
+  if (!link) return false;
+  if (link.kind === 'add') go.pair(link);
+  else if (link.kind === 'phone') go.phone(link.link);
+  else go.join({ name: 'link', link: link.link });
+  return true;
 }
