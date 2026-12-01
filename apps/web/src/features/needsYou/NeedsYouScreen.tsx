@@ -648,11 +648,12 @@ function ApprovalRow({
   const check = useAskToCheck(burrow, row.title);
   const updateSearch = useSearchUpdate();
   // The assistant's draft report: Edit opens the form with it, as on its card in Chat. Too long to read here, it
-  // offers no yes: Open approval shows all of it, where it can be sent, beside the answers (as on the phone).
+  // offers no yes: Open approval shows all of it, where it can be sent, beside the answers (as on the phone). So does a
+  // card Whombat answers only where every line shows (a Finance card): its Open becomes Open approval, here.
   const draftId = teamReportDraftOfHref(row.item.href);
   const navigate = useNavigateHref();
   const openApproval =
-    draftId && number && !row.buttons.some((b) => b.action?.kind === 'approve')
+    number && !row.buttons.some((b) => b.action?.kind === 'approve')
       ? {
           id: 'open_approval',
           label: NEEDS_YOU_WORDS.openApproval,
@@ -674,7 +675,7 @@ function ApprovalRow({
         busy={busy}
         answers={[
           ...row.buttons
-            .filter((b) => !b.more)
+            .filter((b) => !b.more && !(openApproval && b.action?.kind === 'open'))
             .map((b) => ({ id: b.id, label: b.label, onSelect: () => onPress(b) })),
           ...(openApproval ? [openApproval] : []),
         ]}

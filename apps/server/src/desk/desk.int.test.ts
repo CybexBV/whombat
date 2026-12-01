@@ -564,6 +564,36 @@ describe('answering on the screen (DK-05, DK-61, DK-62)', () => {
     expect(await desk.unlock('135790')).toEqual({ v: 1, result: 'unlocked' });
     desk.lockNow();
   });
+
+  it('shows a Finance card only as a Finance step that waits, and takes no yes for it here, not even with the PIN', async () => {
+    // Its yes books every line of a draft, which the screen never shows; its words name a business and amounts.
+    const [seeded] = await m.t.services.db.select().from(approvals).where(eq(approvals.number, 12));
+    if (!seeded) throw new Error('no seeded approval');
+    const action = {
+      type: 'custom',
+      params: { name: 'post a booking in Finance', keyId: 'billing.write', data: { finance: 'post' } },
+    } as const;
+    await m.t.services.db.insert(approvals).values({
+      ...seeded,
+      id: 'apr_desk-finance-908',
+      number: 908,
+      title: 'Post a booking for Voorbeeld Holding B.V.',
+      question: 'Post this booking?',
+      explainer: 'Acme Supplies B.V. · €121,00',
+      action,
+      actionHash: approvalActionHash(action, null, null),
+      createdAt: new Date(now),
+    });
+    desk.lock.unlock(now);
+    await desk.refresh();
+    const item = ((await desk.state()).glance?.needsYou.items ?? []).find((i) => i.number === 908);
+    expect(item).toMatchObject({ onDesk: false, phoneReason: 'money', deny: true });
+    expect(item).not.toHaveProperty('approveWithPin');
+    expect(JSON.stringify(item)).not.toMatch(/Voorbeeld|Acme|121/);
+    expect(await refusal(desk.decide(908, 'approve', '135790'))).toEqual({ code: 'on_phone', details: 403 });
+    expect(await desk.decide(908, 'deny')).toEqual({ v: 1, result: 'decided' });
+    desk.lockNow();
+  });
 });
 
 describe('a command on a server (DK-05, DK-S25)', () => {

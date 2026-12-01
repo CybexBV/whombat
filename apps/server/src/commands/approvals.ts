@@ -189,6 +189,8 @@ export const decideApproval = defineCommand({
       // nobody, and the person may send it from the form meanwhile.
       if (approval.action.type === 'custom' && approval.action.params.name === TEAM_REPORT_DRAFT_ACTION)
         throw executeAtProblem('This report goes now or not at all.');
+      // A Finance card books exactly what the owner saw, now: a draft can change before the night.
+      if (isFinanceAction(approval.action)) throw executeAtProblem('A Finance step runs now or not at all.');
       executeAt = new Date(input.executeAt);
       if (executeAt.getTime() <= ctx.now.getTime())
         throw executeAtProblem('Pick a time that is still to come.');

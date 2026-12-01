@@ -322,6 +322,46 @@ describe('Dusty’s card on an item about a thing', () => {
   });
 });
 
+describe('a card answered only on the approval itself (a Finance card)', () => {
+  it('offers Open approval in place of its yes, and opens the whole card over the Inbox', async () => {
+    const title = 'Restart arnica-prod-nest-01 on pve-02?';
+    // As the server sends a Finance card: Open, to the approval, and no yes of its own.
+    const openOnly = (item: NeedsYouItem) =>
+      item.title === title && item.approvalNumber
+        ? {
+            ...item,
+            actions: [
+              {
+                id: 'open',
+                label: 'Open approval',
+                style: 'primary',
+                kind: 'open',
+                href: `/chat?approval=${item.approvalNumber}`,
+              },
+            ],
+          }
+        : item;
+    const services = mockedServices(
+      recordingWorld({}, async (call, res) => {
+        if (call.method !== 'GET' || !/^\/burrows\/[^/]+\/home$/.test(call.path)) return res;
+        const overview = await res.json();
+        return jsonAnswer({
+          ...overview,
+          needsYou: overview.needsYou.map(openOnly),
+          needsYouList: overview.needsYouList?.map(openOnly),
+        });
+      }).fetch,
+    );
+    const user = userEvent.setup();
+    renderApp('/inbox', services);
+    const row = await within(await group('Needs you')).findByRole('article', { name: title });
+    expect(buttons(within(row).getByRole('group', { name: 'Approval answers' }))).toEqual(['Open approval']);
+    await user.click(within(row).getByRole('button', { name: 'Open approval' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Needs you', hidden: true })).toBeTruthy();
+  });
+});
+
 describe('an empty Inbox', () => {
   /** The fixture world with its Inbox changed by `edit`. */
   const edited = (

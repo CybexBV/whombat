@@ -9,7 +9,23 @@ import { tServer } from '../i18n/catalog';
 
 /** Whether an approval is a Finance card: its action carries which Finance act it asks for (`data.finance`). */
 export function isFinanceAction(action: ApprovalAction): boolean {
-  return action.type === 'custom' && typeof action.params.data.finance === 'string';
+  return action.type === 'custom' && isFinanceData(action.params.data);
+}
+
+/** Whether a custom action's data is a Finance card's (for reads that select only the data). */
+export function isFinanceData(data: unknown): boolean {
+  return (
+    typeof data === 'object' && data !== null && typeof (data as { finance?: unknown }).finance === 'string'
+  );
+}
+
+/**
+ * Where a Finance card is opened from anywhere else (the Inbox, the Desk Display, the work overview): the approval over
+ * the owner's Chat, which shows every line the yes would book. Only there is it approved; elsewhere it shows only how to
+ * get there, since a yes from a summary would book what the owner hasn't seen.
+ */
+export function financeCardHref(number: number): string {
+  return `/chat?approval=${number}`;
 }
 
 /** The generic English act a Finance card names in the log (“post a booking in Finance”). */

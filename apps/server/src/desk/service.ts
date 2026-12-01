@@ -108,6 +108,7 @@ import {
 } from '@whombat/protocol/session';
 import { screenGrid as gridOfScreen } from '@whombat/screen';
 import { eq } from 'drizzle-orm';
+import { isFinanceAction } from '../approvals/finance-card';
 import { decideApproval } from '../commands/approvals';
 import type { CommandDef } from '../commit/types';
 import { managedAppOrigin } from '../config';
@@ -1217,6 +1218,9 @@ export class DeskService {
         if (!found || !approval || !(await approvalVisible(this.services.db, place.person, approval)))
           throw new DeskRefused(404, 'not_found', 'There is no such request.');
         if (approval.state !== 'pending') throw new DeskRefused(409, 'decided', 'This was already decided.');
+        // A Finance card's yes books every line, which the screen never shows: it is given on the approval itself.
+        if (decision === 'approve' && isFinanceAction(approval.action))
+          throw new DeskRefused(403, 'on_phone', DESK_WORDS.approveOnPhone);
         if (decision === 'decline') await this.#notNow(place, { kind: 'approval', number });
         else {
           if (decision === 'approve') {

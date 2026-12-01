@@ -22,6 +22,7 @@ import { createChannel } from '../../channels/commands';
 import { addTestMember } from '../../channels/testing';
 import { decideApproval } from '../../commands/approvals';
 import { sendMessage } from '../../commands/messages';
+import { loadBurrowRow } from '../../commit/pipeline';
 import {
   approvals,
   dispatches,
@@ -38,9 +39,12 @@ import {
   searchDocuments,
 } from '../../db/schema/index';
 import { thePersonAccountId } from '../../domain/the-person';
+import { needsYou } from '../../home/overview';
 import { callTool, mcpToolList } from '../../mcp/server';
 import { approvalForMember } from '../../members/approval-view';
+import { loadPrincipalRow } from '../../read/principals';
 import { toApproval } from '../../read/work';
+import { workOverview } from '../../read/work-overview';
 import { withToolActivity } from '../../runtime/activity-mcp';
 import { buildDispatchContext } from '../../runtime/context';
 import { chooseSession, claimedSession } from '../../runtime/sessions';
@@ -392,6 +396,42 @@ describe('in the owner’s own turn', () => {
     const words = JSON.stringify(signed.map((e) => [e.text, e.where, e.payload]));
     for (const secret of ['Holding', '4321', '43,21', 'Printer ink']) expect(words).not.toContain(secret);
     expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, card.id))).toEqual([]);
+  });
+
+  it('is said yes to only on the approval itself: the Inbox offers Open, nothing runs tonight, the work list asks no yes', async () => {
+    const { card } = await askToPost(
+      [
+        { accountCode: expense, debit: 2500, description: 'Desk lamp' },
+        { accountCode: liability, credit: 2500, description: 'Desk lamp' },
+      ],
+      'Desk lamp',
+    );
+    const burrow = await loadBurrowRow(db(), TEST_BURROW_ID);
+    const owner = await loadPrincipalRow(db(), IDS.mara);
+    if (!burrow || !owner) throw new Error('no owner');
+    // The Inbox's row: Open, to the approval with every line, and no yes of its own.
+    const item = (await needsYou(t.services, { burrow, principal: owner })).find(
+      (i) => i.approvalNumber === card.number,
+    );
+    expect(item?.actions.map((a) => a.kind)).toEqual(['open']);
+    expect(item?.actions[0]?.href).toBe(`/chat?approval=${card.number}`);
+    // A yes for tonight would book a draft that may change before then.
+    await expect(
+      t.commit(IDS.mara, decideApproval, {
+        number: card.number,
+        decision: 'approve',
+        executeAt: new Date(now().getTime() + 3_600_000).toISOString(),
+      }),
+    ).rejects.toThrow(/now or not at all/);
+    // The work list's item can be opened or declined, not approved.
+    const work = await workOverview(t.services, owner, TEST_BURROW_ID);
+    const listed = work.sections
+      .flatMap((section) => section.items)
+      .find((i) => i.refs?.approvalNumber === card.number);
+    expect(listed?.actions).toEqual(['decline', 'open']);
+    // On the approval itself the yes posts it.
+    const yes = await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
+    expect(yes.status).toBe('ok');
   });
 });
 
