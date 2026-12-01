@@ -442,6 +442,47 @@ describe('around the intake', () => {
     expect(items?.n).toBe(0);
   });
 
+  it('records nothing a read brought in after the source moved or was switched off meanwhile', async () => {
+    const [now] = (await call('GET', '/mail-sources')).json().sources;
+    const save = (over: { folderId: string; folderName: string; enabled: boolean }) =>
+      call('PUT', '/mail-sources', {
+        id: sourceId,
+        connectionId,
+        administrationIds: [administrationId],
+        activeFrom,
+        ...over,
+      });
+    /** The owner's change lands while the intake is reading the message's attachment. */
+    const duringRead = (change: () => Promise<unknown>) => {
+      const read = fake.mailAttachment.bind(fake);
+      vi.spyOn(fake, 'mailAttachment').mockImplementationOnce(async (...args) => {
+        await change();
+        return read(...args);
+      });
+    };
+    const fromMessage = async (messageId: string) =>
+      (await mailSources()).filter((s) => s.sourceRef.messageId === messageId);
+
+    deliver('m-moving', { labels: [now.folderId] });
+    const receipts = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Receipts');
+    duringRead(() => save({ folderId: receipts, folderName: 'Receipts', enabled: true }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-moving')).toBeUndefined();
+    expect(await fromMessage('m-moving')).toEqual([]);
+
+    deliver('m-paused', { labels: [receipts] });
+    duringRead(() => save({ folderId: receipts, folderName: 'Receipts', enabled: false }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-paused')).toBeUndefined();
+    // Switched on again, the message is read as it should be.
+    expect((await save({ folderId: receipts, folderName: 'Receipts', enabled: true })).statusCode).toBe(200);
+    await readMail();
+    expect((await item('m-paused'))?.status).toBe('stored');
+    expect((await fromMessage('m-paused')).map((s) => s.sourceRef.folderId)).toEqual([receipts]);
+  });
+
   it('removes a source and keeps its documents', async () => {
     const docs = await t.services.db.select({ n: count() }).from(financeDocuments);
     const res = await call('DELETE', `/mail-sources/${sourceId}`);

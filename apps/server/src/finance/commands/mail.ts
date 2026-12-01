@@ -248,7 +248,9 @@ const StagedMailDocument = z.object({
  * One message's outcome in a source: its documents stored (in this transaction, so the message is marked read only
  * with its documents in the archive), a retry queued, gone, or without documents. A message already done keeps its
  * outcome and nothing is stored again. A message the same folder gave under another id before (a renumbered folder, a
- * forgotten feed) is matched by its Message-ID to the documents already stored for it.
+ * forgotten feed) is matched by its Message-ID to the documents already stored for it. `readFrom` is the connection
+ * and folder the message was read from: when the owner moved the source or switched it off meanwhile, nothing is
+ * written (`no_source`), so a late read never lands among the new folder's records.
  */
 export const financeMailRecord = financeCommand({
   name: 'finance_mail_record',
@@ -260,11 +262,18 @@ export const financeMailRecord = financeCommand({
     attempts: z.number().int().nonnegative(),
     nextAttemptAt: z.string().datetime().nullable(),
     documents: z.array(StagedMailDocument).max(MAIL_DOCUMENTS_MAX),
+    readFrom: z.object({ connectionId: z.string().min(1).max(64), folderId: z.string().min(1).max(300) }),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     await requireFinanceMailSigner(tx, ctx.actor.id);
     const source = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
-    if (!source) return { status: 'no_source' as const, documentIds: [] as string[], used: false };
+    if (
+      !source ||
+      !source.enabled ||
+      source.connectionId !== input.readFrom.connectionId ||
+      source.folderId !== input.readFrom.folderId
+    )
+      return { status: 'no_source' as const, documentIds: [] as string[], used: false };
     const [item] = await tx
       .select()
       .from(financeMailItems)

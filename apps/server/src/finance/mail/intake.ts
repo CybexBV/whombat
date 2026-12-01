@@ -481,6 +481,7 @@ export class FinanceMailIntake {
             name: s.name,
             attachmentId: s.attachmentId,
           })),
+          readFrom: { connectionId: run.row.connectionId, folderId: run.row.folderId },
         },
         { burrowId: run.burrowId, actorId: run.actorId },
       );
