@@ -4,7 +4,9 @@
  *
  * - The same words as the turn's last message there: that message is the post. Buttons the new one brings (quick
  *   replies, “More detail”) go onto it instead of a second message, since quick replies show only under the newest
- *   message.
+ *   message. Not once the turn has Finance in view and that message isn't a Finance answer: the new buttons can carry
+ *   the owner's figures, and the message has been read beyond their Chat already, so the post is a Finance answer of
+ *   its own (`runtime/finance-view.ts`).
  * - A schedule made in the turn (`agent_schedules.message_id` still null) waits for the reply: the reply carries its
  *   card. When the turn ends, a card still waiting goes onto the turn's latest reply there without one, or on its own
  *   when there is none (`postWaitingScheduleCards`).
@@ -15,6 +17,7 @@ import type { ApplyContext } from '../commit/types';
 import { agentSchedules, dispatches, messages } from '../db/schema/index';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
+import { postedWithFinance } from '../runtime/finance-view';
 import { unlinkLocalPaths } from './local-links';
 import { mentionTargets } from './messages';
 
@@ -77,6 +80,7 @@ export async function joinRepeatedPost(
     .orderBy(desc(messages.ord))
     .limit(1);
   if (!last || !(await sameTurnWords(ctx, last, post))) return null;
+  if (!last.finance && (await postedWithFinance(ctx.tx, post.turnId))) return null;
   const suggestions = mergedReplies(post.suggestions, last.suggestions);
   const more =
     last.more ??

@@ -117,7 +117,7 @@ export const restoreBatch = defineCommand({
   schema: z.object({
     restoreId: BackupRestoreId,
     category: z.enum(BACKUP_CATEGORY_IDS),
-    phase: z.enum(['records', 'threads', 'later']).default('records'),
+    phase: z.enum(['records', 'threads', 'later', 'guard']).default('records'),
     records: z.array(z.unknown()).max(2000),
   }),
   async apply(tx, ctx, input): Promise<BatchResult> {

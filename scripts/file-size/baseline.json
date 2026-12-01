@@ -13,7 +13,7 @@
   "apps/server/src/connections/connect.ts": 1872,
   "apps/server/src/delegate/commands.ts": 2652,
   "apps/server/src/desk/service.ts": 2714,
-  "apps/server/src/desk/talk.ts": 1524,
+  "apps/server/src/desk/talk.ts": 1508,
   "apps/server/src/desk/widgets/thing-views.ts": 1571,
   "apps/server/src/github/gh-plan.ts": 2279,
   "apps/server/src/hosts/map.ts": 1911,

@@ -54,6 +54,7 @@ import {
   mirroredMailItem,
 } from '../../mail-triggers/index';
 import { actorKind, loadPrincipalRow } from '../../read/principals';
+import { financeCard } from '../../runtime/finance-mark';
 import { decisionNote } from '../../trackers/features';
 import { trackerHeadline, trackerItemKey, trackerItemScope } from '../../trackers/items';
 import { replyOf } from '../../trackers/replies';
@@ -123,6 +124,15 @@ export interface Cause {
   chain: string[];
 }
 
+/** Whether a message carrying an approval's card is a Finance card. */
+async function financeCardMessage(db: Db, messageId: string): Promise<boolean> {
+  const [hit] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.id, messageId), financeCard));
+  return !!hit;
+}
+
 /** What an event means to triggers (null: nothing a trigger listens to). */
 export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | null> {
   const payload = event.payload as Record<string, unknown>;
@@ -145,6 +155,9 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
     // carries what outsiders wrote onwards, so neither it nor a reaction to it ever starts another automation
     // (docs/decisions/feedback.md, docs/decisions/outsiders-turns.md).
     if (m.provenance || m.outsidersRun) return null;
+    // A Finance answer or card holds what the owner's books showed: neither it nor a reaction to it starts an
+    // automation, whose run would carry its words out of the owner's Chat.
+    if (m.finance || (m.card?.kind === 'approval' && (await financeCardMessage(tx, m.id)))) return null;
     // An agent in a feedback report's thread is assessing (or answering about) what a website visitor sent: its
     // messages carry that visitor's words onwards, so they start nothing either (feedback.md FB-21, FB-23).
     if (actorKind(actor.kind) === 'agent' && (await isReportThread(tx, threadRootId))) return null;

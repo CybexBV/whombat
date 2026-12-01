@@ -74,15 +74,14 @@ import type { z } from 'zod';
 import { startChat } from '../chats/commands';
 import { threadedRoom } from '../chats/rooms';
 import { sendMessage } from '../commands/messages';
-import { activities, catalogConnections, dispatches, messages as messagesTable } from '../db/schema/index';
-import { arr, obj } from '../hosts/map';
-import { hostsFor } from '../hosts/service';
+import { activities, dispatches, messages as messagesTable } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
 import { loadAgentRow, loadPrincipalRow } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
+import { postedWithFinance } from '../runtime/finance-view';
 import type { Logger, Services } from '../services';
 import {
   checkDeskWav,
@@ -98,6 +97,7 @@ import {
 import { loadVoiceSettings } from '../voice/store';
 import { wantsDutchVoice } from '../voice/view';
 import { dutchSpeechText, speechLanguage } from './dutch-speech';
+import { deskAnswer, deskMessages } from './finance-line';
 import {
   type DeskTalkServer,
   deskClientId,
@@ -105,8 +105,10 @@ import {
   rememberTalkServer,
   setDeskScreen,
 } from './talk-mark';
+import { namesToHear } from './vocabulary';
 
 export { deskClientId, deskTurnOf } from './talk-mark';
+export { namesToHear } from './vocabulary';
 
 type Awaitable<T> = T | Promise<T>;
 type DeskServer = z.infer<typeof DeskServerSchema>;
@@ -1341,6 +1343,8 @@ function chatOf(services: Services, timers: DeskTalkTimers, timings: DeskTalkTim
       .orderBy(desc(dispatches.createdAt))
       .limit(1);
     if (!turn) return null;
+    // What a turn with Finance in view is doing can name the owner's books: the screen says only that it works.
+    if (await postedWithFinance(db, turn.id)) return { since: iso(turn.claimedAt ?? turn.createdAt) };
     const [now] = await db
       .select({ title: activities.title })
       .from(activities)
@@ -1411,10 +1415,11 @@ function chatOf(services: Services, timers: DeskTalkTimers, timings: DeskTalkTim
               .orderBy(desc(dispatches.createdAt))
               .limit(1)
           : [];
-        return await watch.wait(
+        const answer = await watch.wait(
           { conversationId: where.conversationId, thread: where.rootId, after, dispatchId: turn?.id ?? null },
           signal,
         );
+        return await deskAnswer(services, answer, agent.name);
       } finally {
         watch.stop();
       }
@@ -1426,10 +1431,14 @@ function chatOf(services: Services, timers: DeskTalkTimers, timings: DeskTalkTim
       const watch = new ReplyWatch(services.bus, agent.id, timers, timings, true);
       const after = iso(services.clock());
       return {
-        wait: (signal) =>
-          watch.wait(
-            { conversationId: thread.conversationId, thread: thread.rootId, after, dispatchId: null },
-            signal,
+        wait: async (signal) =>
+          deskAnswer(
+            services,
+            await watch.wait(
+              { conversationId: thread.conversationId, thread: thread.rootId, after, dispatchId: null },
+              signal,
+            ),
+            agent.name,
           ),
         stop: () => watch.stop(),
       };
@@ -1454,7 +1463,7 @@ function chatOf(services: Services, timers: DeskTalkTimers, timings: DeskTalkTim
       ]);
       const loaded = await loadMessages(db, rows.reverse(), place.personId);
       return {
-        messages: loaded,
+        messages: await deskMessages(services, loaded, agent?.name ?? null),
         agentId: agent?.id ?? null,
         earlier: Math.max(0, Number(total?.n ?? 0) - rows.length),
         working: agent ? await workingIn(agent.id, conversation) : null,
@@ -1496,29 +1505,4 @@ function chatOf(services: Services, timers: DeskTalkTimers, timings: DeskTalkTim
       return namesToHear(services, place.burrowId, agent?.name ?? null);
     },
   };
-}
-
-/**
- * The names the person may say in a burrow: the assistant's, the servers' and the things'. Whisper is told
- * them when it hears the desk's questions and voice typing (dictation.md).
- */
-export async function namesToHear(
-  services: Services,
-  burrowId: string,
-  assistant: string | null,
-): Promise<Vocabulary> {
-  const hosts = hostsFor(services);
-  const servers =
-    hosts.present && (await hosts.serves(burrowId).catch(() => false))
-      ? await hosts
-          .fleetRaw()
-          .then((fleet) => arr(fleet.servers).map((s) => String(obj(s).id ?? '')))
-          .catch(() => [] as string[])
-      : [];
-  const things = await services.db
-    .select({ label: catalogConnections.label })
-    .from(catalogConnections)
-    .where(eq(catalogConnections.burrowId, burrowId))
-    .limit(40);
-  return { assistant, servers: servers.filter(Boolean), things: things.map((t) => t.label) };
 }

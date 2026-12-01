@@ -17,7 +17,7 @@ import { restoreAgents, restoreScheduleThread } from './agents';
 import { restoreAutomations } from './automations';
 import { restoreConnections } from './connections';
 import { restoreFiles } from './files';
-import { restoreMemories } from './memories';
+import { guardMemories, restoreMemories } from './memories';
 import { restoreMessages } from './messages';
 import { restoreRepositories } from './repositories';
 import type { RecordOutcome, RestoreRun } from './run';
@@ -66,9 +66,10 @@ export const RESTORE_ORDER: readonly BackupCategoryId[] = [
 
 /**
  * When a batch runs: `records` (its category's turn), `threads` (agents again after Messages, for their schedules'
- * threads, BF-S09) or `later` (the person's widgets again after Connections, BF-S17).
+ * threads, BF-S09), `later` (the person's widgets again after Connections, BF-S17) or `guard` (before Memories' turn:
+ * what must be committed before the runner puts a Hermes home in place, outside the batches' transactions).
  */
-export type RestorePhase = 'records' | 'threads' | 'later';
+export type RestorePhase = 'records' | 'threads' | 'later' | 'guard';
 
 /** One batch of records in one phase. */
 export async function applyRecords(
@@ -115,6 +116,10 @@ export async function applyRecords(
     if (phase === 'later') {
       if (category === 'settings' && !run.dry)
         await run.tx.transaction(async () => restoreWidget(run, record as never)).catch(() => {});
+      continue;
+    }
+    if (phase === 'guard') {
+      if (category === 'memories' && !run.dry) await guardMemories(run, record as never);
       continue;
     }
     let outcome: RecordOutcome;
