@@ -68,6 +68,7 @@ import {
 import { disabledSkills, hermesSkillsDir } from '../hermes/skills';
 import type { ProviderKind } from '../index';
 import { turnEffortOf } from '../models/effort';
+import { claudeApiModel } from '../models/list';
 import { isOutsideTurn } from '../outside';
 import { languageLines, notesMd, soulMd, whombatMd } from '../persona/prompt';
 import { replyLanguageOf } from '../persona/voices';
@@ -114,6 +115,11 @@ export interface DiggerProviderOptions {
    * the scripted Hermes, never in production. The pod's Digger gets the same answer through the pod's environment.
    */
   allowScriptedFake?: () => boolean;
+  /**
+   * The model a ChatGPT plan turn that names none runs on: the default of the runner's list, as Hermes's turns take it.
+   * Digger can't ask the ChatGPT backend for a default, and its own fallback is a Claude name.
+   */
+  defaultModel?: () => string | null;
   log?: (message: string) => void;
 }
 
@@ -325,6 +331,19 @@ export class DiggerProvider implements AgentProvider {
     return resolveCommand(cmd, env.PATH) ? realCommand(cmd, env) : null;
   }
 
+  /**
+   * The model the turn names, as its route reads it. An organisation key reaches the Anthropic API, which knows Claude's
+   * API ids but not Claude Code's aliases (`sonnet`); Claude Code reads its own aliases. A ChatGPT plan turn that names
+   * none takes the default of the runner's list. Null: the route's own default (Claude Code's `default`).
+   */
+  #turnModel(input: TurnInput): string | null {
+    const named = input.model?.trim();
+    const viaKey = !input.gateway && input.credential?.authMode === 'api_key';
+    if (named) return this.kind === 'claude' && viaKey ? claudeApiModel(named) : named;
+    if (this.kind === 'codex' && !input.gateway && !viaKey) return this.#options.defaultModel?.()?.trim() || null;
+    return null;
+  }
+
   #needsClaudeCli(input: TurnInput): boolean {
     return this.kind === 'claude' && input.credential?.authMode !== 'api_key';
   }
@@ -451,7 +470,7 @@ export class DiggerProvider implements AgentProvider {
         kind: a.kind,
         path: a.path,
       })),
-      model: input.model?.trim() || null,
+      model: this.#turnModel(input),
       effort: turnEffortOf(input),
       fast: input.fast ?? null,
       cwd: input.cwd,
