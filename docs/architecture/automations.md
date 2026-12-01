@@ -165,7 +165,8 @@ published automation details read their definition and publisher from one versio
   `steps/turn-words.ts`). A run started by incoming mail, or one with a `connection_actions` step, is stored with
   `deadline_at` at the epoch: the release before mail triggers checks a started run's deadline before any step, so after
   a rollback it fails such a run instead of asking the agent as the person; here its deadline is its own time limit after
-  it first started (`runDeadline`, docs/decisions/automation-recipes.md).
+  it first started (`runDeadline`, docs/decisions/automation-recipes.md). Every other run's `deadline_at` is set again
+  at its first start (`automation.step` `start`): the time it waited in line for a place doesn't count.
 - **Identity**: each automation signs as its own system principal, with authority = its grants ∩ the publisher's
   current authority, checked before every step and inside approval execution; the rooms a step uses must still be the
   burrow's. The agent can only draft until the
