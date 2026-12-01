@@ -99,7 +99,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   - **A triage pass** (`aheadTriageDue`, `aheadTriageSince`) runs when new mail came after the inbox read of the last
     pass that finished (with 10 minutes of overlap, at most 48 hours back, the first 24 hours); a failed pass doesn't
     move that point and may be retried at once, though it counts as one of the day's three. Mail a recent pass already
-    listed, the person's own mail and plain bulk mail are left out before the turn (`aheadMailNoise`), and the rest is a
+    listed, the person's own mail and plain bulk mail are left out before the turn (`aheadMailNoise`), and mail in a
+    Finance source's label or folder is left out when the inbox is swept, before any list or match (`sweepMail`,
+    `finance/mail/exclusion.ts`); the rest is a
     numbered list (`m1`…: sender, subject, date, a short snippet, at most 60, those with a booking, deadline or rule
     word first; the rest wait for the next pass), beside the open matters (`k1`…, without their notes), the next 14 days
     of plans, the rules and the recent “Not useful” verdicts. Its only tool is `ahead_triage`: at most 3 picks, each a

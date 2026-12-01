@@ -8,8 +8,8 @@ writes to a bank, an accounting package or the tax office. Each **administration
 entity. Its facts (legal name and form, registration and VAT ids, fiscal year, start date, base currency, who files)
 are stored on it. One box holds up to 50 administrations.
 
-Built so far: the switch and who may use it, settings, the archive, document uploads and downloads, the ledger and the
-database's guards. Dossiers, routing and the Inbox, imports and the bank, booking proposals, reports, mail intake, the
+Built so far: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake, the
+ledger and the database's guards. Dossiers, routing and the Inbox, imports and the bank, booking proposals, reports, the
 web screens and the assistant's tools are still to come. Their endpoints exist and answer `not_built`.
 
 ## Where it lives
@@ -24,7 +24,9 @@ web screens and the assistant's tools are still to come. Their endpoints exist a
   - `archive.ts` and `uploads.ts`;
   - `ledger/`;
   - `counterparties.ts` and `status.ts`;
-  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
+  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail;
+  - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
+  - `start.ts`: Finance's background parts, started with the server's (`startFinance`).
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0061_finance`. That migration also adds the
   journal's triggers in hand-written SQL.
 
@@ -122,6 +124,49 @@ per page once extraction has read it; until then the status is `pending`. A down
 `{type: 'finance-document', documentId}` sends the original, resumable by range. It is served as its own type when
 that is PDF, XML, CSV, plain text or a common picture, and as plain bytes otherwise.
 
+## Mail intake
+
+Finance reads invoices from mail by itself, separately from mail automations. The owner picks a **mail source**: one
+of their own mail connections, one label (Gmail) or folder (IMAP) in it, the administrations its invoices may be for,
+and the day it starts from (`finance_mail_sources`). Outlook can't be read this way yet: its folders answer
+`not_built`. Finance only lists and reads that folder's mail. It never sends, marks, moves or labels anything.
+
+- **Routes** (`routes/mail.ts`): the sources with their counts (stored, waiting) and last problem; the labels or
+  folders of one of the owner's connections (the person's own, not the inbox or the special folders); add or change a
+  source; remove one; and a backfill to a day. A folder new to a source is checked with the provider first, and its
+  name is the provider's own. The same connection and folder again changes the source already there. A source moved
+  to another folder starts over there. Only the owner's own connections count; their sign-in stays sealed with them.
+- **The reader** (`mail/intake.ts`) runs every 5 minutes, and right after the owner adds a source or asks for a
+  backfill. It reads each enabled source of a box with Finance on, signed by Whombat's Finance mail signer
+  (`finance-mail`). Only that signer may move a source's place or record a message.
+- **Its place in a folder** (`mail/cursor.ts`) has two parts. The **feed** is the folder's change feed: Gmail's history
+  scoped to the label, with both `messageAdded` and `labelAdded`, so mail given the label later is seen; or new IMAP
+  UIDs. It starts before anything is read. A **look** reads the folder's mail since a day, newest first, 50 a page: the
+  first read from the start day, a backfill, or a new look when the provider forgot the feed (Gmail's history expired,
+  IMAP renumbered the folder), again from the start day. A look takes at most 500 new messages and reads at most 40
+  pages. One run of a source reads at most 4 pages or feed reads and 20 retries, then the next source has its turn.
+- **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone` or
+  `no_documents`. Its PDF and XML attachments (by type or name, up to 10 MB each) are downloaded and staged outside any
+  transaction. They are stored with the record in one commit (`finance_mail_record`, with `storeDocument`, source
+  `mail`). The source ref names the source, connection, folder, message, Message-ID and attachment, and carries the
+  source's administrations (`adminIds`) for routing.
+- **The place moves only after every message before it has its record.** A box that stops between storing a message
+  and moving on reads the same messages again, and their records say they are done. A message that comes again under
+  another id (a renumbered folder) is matched by its Message-ID to the documents this folder already gave, so nothing
+  is stored twice.
+- **A failed read** is queued as `retry`, tried again after 5 minutes, doubling to at most a day. After three failures
+  the source shows `read_failed`. A message that was deleted or left the folder becomes `gone`, a gap the owner can
+  see. A broken connection shows `needs_reconnect`, a deleted label `folder_gone`, a provider failure `unavailable`.
+- **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
+- **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
+  changed the source meanwhile (a backfill, another folder), the write is refused and the reader starts again from the
+  source as it is now.
+- Removing a source drops its message records. The documents and their source rows stay, so reading the folder again
+  later stores nothing twice.
+
+Looks ahead leaves out mail in a Finance source's label or folder when it sweeps the inbox, before any triage list,
+matter or check is made (`mail/exclusion.ts`).
+
 ## The ledger
 
 The journal has three parts:
@@ -188,3 +233,13 @@ be long go through an export stream.
 `sessions.int.test.ts` does the same over a real session: members and admins have no op and no stream, and the owner
 uploads twice and downloads. The pure parts have unit tests beside them, and `routes/routes.test.ts` checks that
 every endpoint has exactly one route.
+
+`mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
+
+- labels in, mail outside the label never read, a label put on later;
+- a stop between storing and moving on, a forgotten history, a renumbered message;
+- retries and gone messages, backfill, Finance off;
+- Looks ahead's exclusion;
+- members, admins and Outlook refused.
+
+`connectors/gmail-folders.test.ts` and `connectors/imap/folder-reader.test.ts` check the label and folder reading.
