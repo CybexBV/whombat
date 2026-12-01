@@ -1845,6 +1845,9 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         return r ? json(r.status, r.body) : err(404, 'unknown_op', `No operation ${op}`);
       }
       switch (op) {
+        /* What is on screen (minor 27): a box keeps it for the session only; the fake world sends no pushes. */
+        case 'viewing.set':
+          return json(200, { ok: true });
         /* Whombat Link, Reach and Updates (4.4, whombat-link.md). */
         case 'reach.get':
         case 'link.on':

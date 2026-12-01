@@ -24,7 +24,12 @@ export const NOTIFY_LEVEL_HINTS: Readonly<Record<NotifyLevel, string>> = liveTex
   none: 'appText.notifyHint.none',
 });
 
-const NOTIFY_ICONS: Record<NotifyLevel, LucideIcon> = { all: BellRing, mentions: Bell, none: BellOff };
+/** The bell for each level, the level in effect as the button's icon. */
+export const NOTIFY_ICONS: Readonly<Record<NotifyLevel, LucideIcon>> = {
+  all: BellRing,
+  mentions: Bell,
+  none: BellOff,
+};
 
 /** “Notifications: Mentions”, the bell's name and tooltip. */
 export function notifyButtonLabel(level: NotifyLevel): string {

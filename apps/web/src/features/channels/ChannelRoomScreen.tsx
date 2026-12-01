@@ -16,6 +16,7 @@ import {
 } from '@whombat/client';
 import {
   useChannelAccess,
+  useChannelNotifyChoice,
   useChannelPeople,
   useChannels,
   useChannelThreads,
@@ -26,7 +27,7 @@ import {
 } from '@whombat/client/react';
 import { type Channel, type ChannelPerson, type ChatThread, shortNameOf } from '@whombat/core';
 import { Check, ChevronRight, Hash, Lock, Plus, Settings, SquarePen, Users } from 'lucide-react';
-import { type MouseEvent, type UIEvent, useCallback, useMemo, useState } from 'react';
+import { type MouseEvent, type ReactNode, type UIEvent, useCallback, useMemo, useState } from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import type { RoomSearch } from '../../app/routing/search';
 import { Button } from '../../components/Button';
@@ -47,6 +48,7 @@ import { useFileDrop } from '../messaging/useFileDrop';
 import { useNow } from '../messaging/useRoom';
 import { useStableCallback } from '../messaging/useStableCallback';
 import { ChannelSettingsDialog, NewChannelDialog } from './ChannelDialogs';
+import { ChannelNotifyButton } from './ChannelNotifyButton';
 import styles from './ChannelRoomScreen.module.css';
 import { useChannelComposer } from './useChannelComposer';
 import { useChannelPeopleHere } from './useChannelPeopleHere';
@@ -220,6 +222,8 @@ function ChannelRoom({
   const present = useMemo(() => presentPeople(people), [people]);
   // Who sees it, on a Whombat that says so: its head's faces and how many.
   const knowsAccess = useChannelAccess();
+  // What the viewer hears about it, on a Whombat that lets each person choose.
+  const bell = useChannelNotifyChoice() ? <ChannelNotifyButton burrow={burrow} channel={channel} /> : null;
   const audience = useMemo(() => channelAudience(channel, people), [channel, people]);
   const ownerName = ownerOf(people)?.shortName ?? '';
 
@@ -351,6 +355,7 @@ function ChannelRoom({
               lookup={lookup}
               manage={manage}
               locale={locale}
+              bell={bell}
               onSettings={onSettings}
             />
           ) : (
@@ -374,6 +379,7 @@ function ChannelRoom({
                 ))}
                 <span className={styles.count}>{t('mc.channels.inRoom', { n: present.length })}</span>
               </div>
+              {bell}
               {manage ? (
                 <button
                   type="button"
@@ -519,6 +525,7 @@ function AccessHead({
   lookup,
   manage,
   locale,
+  bell,
   onSettings,
 }: {
   channel: Channel;
@@ -526,6 +533,8 @@ function AccessHead({
   lookup: ReturnType<typeof useChannelPeopleHere>['lookup'];
   manage: boolean;
   locale: string | undefined;
+  /** What the viewer hears about it (`ChannelNotifyButton`), when the Whombat lets them choose. */
+  bell: ReactNode;
   onSettings: () => void;
 }) {
   const { t } = useWebI18n();
@@ -551,17 +560,22 @@ function AccessHead({
           </h1>
           {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
         </div>
-        {manage ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            iconStart={<Icon icon={Users} size={16} />}
-            onClick={onSettings}
-            aria-label={t('mc.channels.whoSeesOf', { name: channel.name })}
-            data-channel-settings-button=""
-          >
-            {t('mc.channels.peopleButton')}
-          </Button>
+        {bell || manage ? (
+          <div className={styles.headActions}>
+            {bell}
+            {manage ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                iconStart={<Icon icon={Users} size={16} />}
+                onClick={onSettings}
+                aria-label={t('mc.channels.whoSeesOf', { name: channel.name })}
+                data-channel-settings-button=""
+              >
+                {t('mc.channels.peopleButton')}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </header>
       <div className={styles.who} data-channel-who={channel.visibility}>

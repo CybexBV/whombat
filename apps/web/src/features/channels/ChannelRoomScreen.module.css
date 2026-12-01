@@ -94,8 +94,24 @@
   cursor: pointer;
 }
 
-.headButton:hover {
+.headButton:hover,
+.headButtonOpen {
   background: var(--sel);
+}
+
+/* The bell and the People button side by side at the head's end. */
+.headActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Beside the People button the bell takes that button's height (a small button's 33px), square. */
+.headActions > .headButton {
+  width: 33px;
+  height: auto;
+  align-self: stretch;
 }
 
 .headButton:focus-visible {
@@ -182,7 +198,8 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .headButton {
+  .headButton,
+  .headActions > .headButton {
     width: 44px;
     height: 44px;
   }

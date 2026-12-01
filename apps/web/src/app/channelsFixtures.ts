@@ -241,6 +241,7 @@ export function createChannelsFixtures(
       visibility: 'everyone',
       memberIds: [],
       working: false,
+      notify: 'all',
     },
     {
       id: LAUNCH_ID,
@@ -256,6 +257,7 @@ export function createChannelsFixtures(
       visibility: 'everyone',
       memberIds: [],
       working: false,
+      notify: 'all',
     },
     {
       id: OPS_ID,
@@ -271,6 +273,7 @@ export function createChannelsFixtures(
       visibility: 'picked',
       memberIds: [SAM.id],
       working: true,
+      notify: 'all',
     },
     {
       id: MONEY_ID,
@@ -286,6 +289,7 @@ export function createChannelsFixtures(
       visibility: 'picked',
       memberIds: [],
       working: false,
+      notify: 'all',
     },
   ] as Channel[];
 
@@ -595,13 +599,14 @@ export function createChannelsFixtures(
         visibility,
         memberIds: visibility === 'picked' ? ((input.memberIds ?? []) as Channel['memberIds']) : [],
         working: false,
+        notify: 'all',
       };
       channels = [...channels, c];
       return json({ channel: c }, 201);
     }
     if (route === 'GET /channels/people') return json({ people });
 
-    const one = /^\/channels\/(cnv_[A-Za-z0-9_-]+)(\/threads|\/unread)?$/.exec(rest);
+    const one = /^\/channels\/(cnv_[A-Za-z0-9_-]+)(\/threads|\/unread|\/notify)?$/.exec(rest);
     if (one) {
       const c = channels.find((x) => x.id === one[1] && sees(x));
       if (!c) return refused(404, 'not_found', 'That channel isn’t here.');
@@ -617,6 +622,13 @@ export function createChannelsFixtures(
         const next = { ...c, ...input, ...(input.name ? { slug: channelSlug(input.name) } : {}) };
         // A channel open to everyone has no list of its own.
         if (next.visibility === 'everyone') next.memberIds = [];
+        channels = channels.map((x) => (x.id === c.id ? next : x));
+        return json({ channel: listed(next) });
+      }
+      // What the viewer hears about it: their own choice, null back to every message.
+      if (req.method === 'PUT' && one[2] === '/notify') {
+        const { notify } = await body<{ notify: Channel['notify'] | null }>(req);
+        const next = { ...c, notify: notify ?? 'all' };
         channels = channels.map((x) => (x.id === c.id ? next : x));
         return json({ channel: listed(next) });
       }
