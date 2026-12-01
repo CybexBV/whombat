@@ -683,11 +683,13 @@ command checks the version it was asked with, so a draft changed since then is r
 the card as its `decisionRef`, and the journal's trail shows it. `finance_post` derives its key from the proposal and
 its version, `finance_reverse` from the entry, so two cards for the same draft or entry book it once.
 
-**Sessions.** What Finance's tools give back lands in the engine's session. A session a turn served Finance ran in
-(its `served_tools` hold a Finance tool) is carried on only by another turn served Finance: a chat reply's next turn,
-a retry and a run's next turn alike (`financeSession` in `runtime/sessions.ts`). Any other turn there starts a fresh
-session with the thread's recent messages, so turning Finance off, or a turn that isn't the owner's own, never brings
-it back.
+**Sessions.** What Finance gave back lands in the engine's session. A turn that has it in view is marked for good
+(`dispatches.finance`, migration 0067; below), and a session holds it (`financeHeldIn` in `runtime/sessions.ts`) when a
+turn that ran in it was marked or called a Finance tool. Every later turn on such a session is a Finance turn, however far
+the window has moved since. Such a session, and one a turn served Finance ran in (its `served_tools` hold a Finance
+tool), is carried on only by another turn served Finance: a chat reply's next turn, a retry and a run's next turn alike
+(`financeSession`). Any other turn there starts a fresh session with the thread's recent messages, so turning Finance
+off, or a turn that isn't the owner's own, never brings it back.
 
 The engines' own search of past sessions (`session_search`) reads every session of the owner's profile, Finance's
 included. It runs inside the engine, and the server hears of it only as a late activity beat, while the agent's posts go
@@ -701,7 +703,7 @@ a member asked for has its own block there already. On a box that never had Fina
 changes.
 
 **Memory.** The engines' memory and skills go into every later prompt, channels and members' turns included, so a
-turn in which a Finance tool ran writes nothing there. The turn's tool policy names Finance's tools as `privateTools`
+turn in which a Finance tool ran, or that has a Finance answer in view, writes nothing there. The turn's tool policy names Finance's tools as `privateTools`
 (`FINANCE_PRIVATE_TOOLS` in `hermes/policy.ts`), and each engine decides per call. Once one is let through, `memory`, `skill_manage` and `write_file` or `patch` under the profile's skills are
 refused with a plain reason, and the turn gets no post-answer review. In Hermes the plugin keeps that mark per session
 (`whombat_hermes/policy.py`), and its review wrapper (`review.py`) also skips a review whose conversation called a
@@ -709,12 +711,15 @@ private tool. Digger's compiled policy keeps it for the turn (`withPrivateTools`
 turn that calls no Finance tool and has no Finance answer in view keeps memory, also in the owner's Chat with Finance
 served.
 
-**Finance answers.** A turn has what Finance gave back in view (`financeInView` in `runtime/finance-view.ts`) when a
-Finance tool ran in it, when the session it continues had one called (`financeCalledIn` in `runtime/sessions.ts`, from
-the session's activity rows), when it carries on after a yes to a Finance card, or when its request, its whole thread,
-or without a thread the room's latest 30 messages as of the turn's start, and every message since, hold a Finance
-answer or a Finance card (so what its window showed stays in view until the turn ends). Such a turn gets
-`memoryWrites: false` in its dispatch context, and its policy closes memory, skill files and the review from the start.
+**Finance answers.** A turn has what Finance gave back in view (`financeInView` in `runtime/finance-view.ts`) when it
+is marked already, when a Finance tool ran in it, when the session it continues holds it (`financeHeldIn`), when it
+carries on after a yes to a Finance card, or when its request, its whole thread, or without a thread the room's latest
+30 messages as of the turn's start, and every message since, hold a Finance answer or a Finance card (so what its window
+showed stays in view until the turn ends). Such a turn is marked (`markFinanceTurn` in `runtime/finance-mark.ts`) as its
+context is built, with the activity row of its first Finance call, or when `read_conversation` shows it an answer in
+full (`financeTurnNow`). It gets `memoryWrites: false` and `financeTurn: true` in its dispatch context, and its policy
+closes memory, skill files and the review from the start. The prompt itself shows Finance answers as
+`read_conversation` does (below): a turn in a thread of a flat room reads the room's top-level answers as one line.
 What the assistant posts in such a turn is a Finance answer: `postMessage` stores `messages.finance` (migration 0066),
 asking the same question as it posts, so a reply before the first Finance call isn't one and every reply after is. The
 view is told by the place, not the session id, so a fresh session in that thread (a reminder, a task report, Finance
@@ -737,6 +742,29 @@ detail, answered on the phone (`onDesk: false`, `phoneReason: 'money'`). A turn 
 Done today: its `report_done` answers ok and records nothing, so its words never reach the desk. Its `report_change`
 answers ok without a `changeId` and records nothing for Home's Done recently or the signed log, and `set_chat_title`
 keeps the chat's title (`mcp/tools.ts`).
+
+**Finance turns.** A turn with what Finance gave back in view runs only Finance's short list (`FINANCE_TURN_TOOL_NAMES`
+in `packages/core/src/contracts/runner-finance.ts`): the 17 Finance tools, `post_message`, `reply_in_thread` and
+`post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
+`report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
+`mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call
+and a `read_conversation` that shows an answer in full each mark the turn before the agent sees anything, so the check
+reads nothing more. Any other tool is refused as `forbidden` before its arguments are read, and a post to another
+conversation is refused too. The agent reads that the owner's books are open
+and that anything else needs a new chat. A turn that starts without Finance in view becomes one at its first Finance
+call. The engines keep their own tools to the same list (`hermes/policy.ts`): from the start when the dispatch context
+says `financeTurn`, only Whombat's short list and the local reads (`read_file`, `search_files`, Claude Code's `Read`,
+`Glob`, `Grep`, `LS`, the skills' list and pages, `clarify`) run; otherwise the policy's `privateTools.allow` and
+`refused` switch them to it at the first Finance call, per call in Hermes's plugin (`whombat_hermes/policy.py`) and in
+Digger (`withPrivateTools`, which also drops the rest from the model's tool list; helpers share its policy). Commands,
+file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused.
+
+What such a turn leaves behind keeps no words. Its activity rows from the server keep the tool, the state, their ids and
+an error code (`failureCodeOf` in `runtime/activity-mcp.ts`), never an object or a reason; the runner's rows of its
+engine's tools keep kind and state only (`ActivityRecorder` with `finance`, or from the first Finance call it sees). Its
+failure keeps no detail and posts only Whombat's own sentence (`runtime/failure.ts`), its stored error and the log keep
+the failure's kind (`keptError`), any error of one of its tool calls is logged by kind (`toolFailureLog`), and an MCP
+request that fails on a box where Finance ever was is logged by kind too.
 
 The desk never runs Finance: a question asked at the desk screen (its client id `desk:…`) is not the owner's own turn
 (`ownersOwnTurn` in `module.ts`), so it is served no Finance tools and carries on no Finance session. A Finance answer
@@ -927,7 +955,14 @@ Finance call, a reminder in that thread), that a turn with one in view or after 
 `memoryWrites: false`, that every turn, the owner's Chat included, gets `pastSessions: false` once Finance was here, and that
 a Finance answer is never indexed, reads as one line from another thread or a channel, and is told by its fixed line,
 that an answer at the edge of a flat room's window stays in view when a newer message pushes it out, and that such a
-turn reports no change and keeps its chat's title. `backups/look/look.int.test.ts` brings a chat back from a backup
+turn reports no change and keeps its chat's title. `mcp/finance-turn.int.test.ts` checks that from a turn's first Finance
+call every other tool of Whombat's is refused before it does anything and leaves rows without words, that such a turn
+posts only in its own Chat, that one becomes so when it reads an answer that came into its thread after it started, that
+a turn with an answer in its window is one from its start and its session stays one
+after the window moved on (carried on only by a turn served Finance), that its prompt reads a room's answer as one
+line, and that its failure keeps no detail and posts no words; `mcp/finance-turn.test.ts` checks the list, the code a
+row keeps, the logs and the stored error. The engines' policy tests and the plugin's check the short list from the start
+and from the first Finance call, and the runner's `activity.test.ts` its bare rows. `backups/look/look.int.test.ts` brings a chat back from a backup
 whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9.
 `backups/finance-homes.int.test.ts` checks that a home packed after Finance came on carries the mark and that a restore
 has committed the switch's row before the runner puts the home back. `desk/desk.int.test.ts` checks that the Desk

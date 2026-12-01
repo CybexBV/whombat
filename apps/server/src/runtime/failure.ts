@@ -166,9 +166,12 @@ export const recordTurnFailure = defineCommand({
         )
       : null;
     const resetsAt = extraUsage ? null : (input.resetsAt ?? null);
+    // A Finance turn's failure says only Whombat's own sentence and keeps no detail: the runner's words may quote the
+    // owner's books, and the failure reaches the work list.
+    const finance = row.finance;
     // A workspace refusal or a Digger write-uncertainty refusal carries its safe plain-English sentence on the card too.
     const said =
-      input.code === 'workspace' || (input.code === 'refused' && row.engine === 'digger')
+      !finance && (input.code === 'workspace' || (input.code === 'refused' && row.engine === 'digger'))
         ? publicRefusal(input.refusal)
         : null;
     const reason =
@@ -206,8 +209,8 @@ export const recordTurnFailure = defineCommand({
           conversation,
           text:
             extraUsage?.text ??
-            publicRefusal(input.refusal) ??
-            (requeue ? carriesOnText(reason) : withCard ? reason : input.fallbackText),
+            (finance ? null : publicRefusal(input.refusal)) ??
+            (requeue ? carriesOnText(reason) : withCard || finance ? reason : input.fallbackText),
           ...(withCard ? { card } : {}),
           threadRootId: row.threadRootId,
           // Quiet: no mentions, no follow-up work.
@@ -223,7 +226,7 @@ export const recordTurnFailure = defineCommand({
       reason,
       resetsAt,
       messageId,
-      detail: turnFailureDetail([input.error, input.refusal].filter(Boolean).join(' — ')),
+      detail: finance ? null : turnFailureDetail([input.error, input.refusal].filter(Boolean).join(' — ')),
       retriedAt: null,
       retryDispatchId: null,
     };

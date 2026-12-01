@@ -44,6 +44,7 @@ import type { AgentAuth } from '../auth/agent-tokens';
 import { dispatches } from '../db/schema/index';
 import type { Services } from '../services';
 import { recordActivity, VAULT_ACTIVITY_TOOL } from './activity';
+import { markFinanceTurn } from './finance-mark';
 
 export { redactSecrets };
 
@@ -210,30 +211,58 @@ export function mcpActivityOutcome(
 
 /* Recording ------------------------------------------------------------------------------------ */
 
-/** Writes one report of the call's row; null when the dispatch isn't live (`live`) or is gone. */
+/**
+ * The error code a call's answer carries (`forbidden`, `refused`, …), never its words: all a Finance turn's failed row
+ * keeps. Pure.
+ */
+export function failureCodeOf(result: Pick<CallToolResult, 'structuredContent'>): string | null {
+  const answer = obj(result.structuredContent);
+  const code = obj(answer.error).code ?? answer.status;
+  return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : null;
+}
+
+/**
+ * Writes one report of the call's row; null when the dispatch isn't live (`live`) or is gone. A Finance call's first
+ * report marks its turn a Finance turn in the same write (`markFinanceTurn`), before the call runs. A Finance turn's rows
+ * keep the tool, the state, their ids and an error code: no object and no words (what it was given may be the books).
+ */
 async function write(
   services: Services,
   dispatchId: string,
-  row: { key: string | null; seq: number; call: McpActivityCall; outcome: McpActivityOutcome | null },
+  row: {
+    key: string | null;
+    seq: number;
+    call: McpActivityCall;
+    outcome: McpActivityOutcome | null;
+    finance?: boolean;
+    code?: string | null;
+  },
 ): Promise<string | null> {
   return services.pipeline.transactAccount(async (tx, session) => {
     // A share lock: a requeue or an end (which interrupts running rows) waits for this row, or this sees it ended.
     const [dispatch] = await tx.select().from(dispatches).where(eq(dispatches.id, dispatchId)).for('share');
     if (!dispatch || (row.key === null && !LIVE.has(dispatch.state))) return null;
+    if (row.finance) await markFinanceTurn(tx, dispatch.id);
+    const bare = dispatch.finance || row.finance === true;
     const key = row.key ?? `${Math.max(1, dispatch.attempts)}:mcp-${randomBytes(9).toString('base64url')}`;
     const now = services.clock();
+    const failed = row.outcome?.status === 'failed';
     const report: ActivityReport = {
       key,
       seq: row.seq,
       kind: row.call.kind,
       tool: row.call.tool,
-      object: row.call.object,
+      object: bare ? null : row.call.object,
       exitCode: null,
       status: row.outcome?.status ?? 'running',
       failure: row.outcome?.failure ?? null,
       keyNeeded: row.outcome?.keyNeeded ?? null,
       approvalId: row.outcome?.approvalId ?? null,
-      evidence: row.outcome?.evidence ?? null,
+      evidence: bare
+        ? failed && row.code
+          ? { input: null, output: row.code, truncated: false }
+          : null
+        : (row.outcome?.evidence ?? null),
       at: now.toISOString(),
     };
     await recordActivity(tx, session, dispatch, [report], now);
@@ -249,8 +278,9 @@ export const FINANCE_UNRECORDED =
 
 /**
  * Runs one MCP tool call of a dispatch's agent (`run`) with its activity row: running before, finished after. Returns
- * the call's answer unchanged. A Finance call runs only once its row is written: the row is how the turn and what it
- * posts are known to hold what Finance gave back (`finance-view.ts`), so without it the call is refused.
+ * the call's answer unchanged. A Finance call runs only once its row is written and its turn marked: they are how the
+ * turn, its session and what it posts are known to hold what Finance gave back (`finance-view.ts`), so without them the
+ * call is refused.
  */
 export async function withToolActivity(
   services: Services,
@@ -268,10 +298,15 @@ export async function withToolActivity(
     );
     return null;
   };
-  const key = await write(services, auth.dispatchId, { key: null, seq: 1, call, outcome: null }).catch(
-    failed,
-  );
-  if (!key && FINANCE_TOOLS.has(name))
+  const finance = FINANCE_TOOLS.has(name);
+  const key = await write(services, auth.dispatchId, {
+    key: null,
+    seq: 1,
+    call,
+    outcome: null,
+    finance,
+  }).catch(failed);
+  if (!key && finance)
     return {
       isError: true,
       content: [{ type: 'text', text: `unavailable: ${FINANCE_UNRECORDED}` }],
@@ -284,6 +319,7 @@ export async function withToolActivity(
       seq: 2,
       call,
       outcome: mcpActivityOutcome(call, result),
+      code: failureCodeOf(result),
     }).catch(failed);
   return result;
 }

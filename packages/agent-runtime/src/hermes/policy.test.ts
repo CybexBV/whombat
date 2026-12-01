@@ -1,4 +1,4 @@
-import { DispatchContext } from '@whombat/core/contracts';
+import { DispatchContext, FINANCE_TURN_REFUSED } from '@whombat/core/contracts';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import { describe, expect, it } from 'vitest';
 import { networkFor, toolKeyAccess } from '../persona/access';
@@ -433,6 +433,87 @@ describe('Finance’s results stay out of memory and skills (Whombat finance.md)
     const policy = hermesPolicy(turn({}));
     expect(policy.review).not.toBe(false);
     expect(decide(policy, 'memory')).toMatchObject({ action: 'allow' });
+  });
+});
+
+describe('a turn with the owner’s books open runs Finance’s short list (Whombat finance.md)', () => {
+  const matches = (patterns: readonly string[], name: string) =>
+    patterns.some((p) =>
+      new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(name),
+    );
+  /** Everything that could carry the books out: commands, writes, browser, web, pictures, helpers, to-dos, the Vault. */
+  const OUT = [
+    'terminal',
+    'execute_code',
+    'process_manage',
+    'Bash',
+    'write_file',
+    'patch',
+    'Edit',
+    'MultiEdit',
+    'Write',
+    'NotebookEdit',
+    'todo_list',
+    'TodoWrite',
+    'delegate_task',
+    'Agent',
+    'Task',
+    'browser_navigate',
+    'web_search',
+    'web_extract',
+    'x_search',
+    'WebFetch',
+    'WebSearch',
+    'vision_analyze',
+    'memory',
+    'skill_manage',
+    'session_search',
+    'mcp__vault_bank__read',
+    'mcp__whombat__mail_send',
+    'mcp__editor_whombat_abcdef01__set_status',
+  ];
+
+  it('from its start, when the server says so: Finance’s tools, its replies and local reads only', () => {
+    const books = DispatchContext.parse({
+      ...turn({ can: ['web.browse', 'browser.use'] }),
+      financeTurn: true,
+      memoryWrites: false,
+    });
+    const policy = hermesPolicy(books);
+    expect(policy.review).toBe(false);
+    for (const tool of OUT)
+      expect(decide(policy, tool), tool).toMatchObject({ action: 'block', message: FINANCE_TURN_REFUSED });
+    for (const tool of [
+      'mcp__whombat__finance_overview',
+      'mcp__editor_whombat_abcdef01__finance_post',
+      'mcp__whombat__post_message',
+      'mcp__whombat__read_conversation',
+      'read_file',
+      'search_files',
+      'Read',
+      'Grep',
+      'clarify',
+    ])
+      expect(decide(policy, tool, '/work/books.txt'), tool).toMatchObject({ action: 'allow' });
+    // The profile stays out of reach.
+    expect(decide(policy, 'read_file', '$HERMES_HOME/sessions/x.json')).toMatchObject({ action: 'block' });
+  });
+
+  it('from its first Finance call on otherwise: the same list, kept per call by the plugin and Digger', () => {
+    for (const policy of [hermesPolicy(turn({})), hermesPolicy(turn({}), { replyOnly: true })]) {
+      const list = policy.privateTools?.allow ?? [];
+      expect(policy.privateTools?.refused).toBe(FINANCE_TURN_REFUSED);
+      for (const tool of OUT) expect(matches(list, tool), tool).toBe(false);
+      for (const tool of [
+        'mcp__whombat__finance_post',
+        'mcp__whombat__reply_in_thread',
+        'read_file',
+        'clarify',
+      ])
+        expect(matches(list, tool), tool).toBe(true);
+    }
+    // Before that call the turn runs as ever.
+    expect(decide(hermesPolicy(turn({})), 'terminal')).toMatchObject({ action: 'allow' });
   });
 });
 

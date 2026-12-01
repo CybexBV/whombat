@@ -1,11 +1,13 @@
 /**
  * What Finance gave back stays in the owner's private Chat (docs/decisions/finance.md, docs/architecture/finance.md).
  *
- * A turn has it in view when a Finance tool ran in it, when the session it continues had one run, when it carries on
- * after a yes to a Finance card, or when what it reads (its request, its thread, the room's recent messages) holds a
- * Finance answer or a Finance card. Such a turn writes nothing to memory or skills (`DispatchContext.memoryWrites`), and
- * what it posts is a Finance answer (`messages.finance`): search leaves it out, a read from elsewhere and a notification
- * show one fixed line, and the next turn that reads it has it in view in turn.
+ * A turn has it in view when a Finance tool ran in it, when the session it continues held it (`financeHeldIn`), when
+ * it carries on after a yes to a Finance card, or when what it reads (its request, its thread, the room's recent
+ * messages) holds a Finance answer or a Finance card. Such a turn is a Finance turn, marked for good
+ * (`dispatches.finance`) so the session it runs in carries the mark: it writes nothing to memory or skills
+ * (`DispatchContext.memoryWrites`), runs only Finance's short list of tools (`mcp/finance-turn.ts`,
+ * `DispatchContext.financeTurn`), and what it posts is a Finance answer (`messages.finance`): search leaves it out, a
+ * read from elsewhere and a notification show one fixed line, and the next turn that reads it has it in view in turn.
  *
  * What a turn reads is told by its place, not its session, so an engine that shortens a session under a new id keeps
  * the rule, and so does a fresh session started where Finance answers are. In a room without threads it is the room as
@@ -15,8 +17,9 @@ import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { activities, approvals, dispatches, messages } from '../db/schema/index';
 import { financeExisted } from '../finance/module';
-import { financeMessage } from './finance-mark';
-import { FINANCE_ACTIVITY_TOOLS, financeCalledIn } from './sessions';
+import type { Services } from '../services';
+import { financeMessage, markFinanceTurn } from './finance-mark';
+import { FINANCE_ACTIVITY_TOOLS, financeHeldIn } from './sessions';
 
 type Queryable = Db | Tx;
 
@@ -26,11 +29,11 @@ type Queryable = Db | Tx;
  */
 export const FINANCE_VIEW_ROOM = 30;
 
-/** What of a turn tells what it has in view. */
+/** What of a turn tells what it has in view; `finance` is its mark, when it has one already. */
 export type FinanceViewTurn = Pick<
   typeof dispatches.$inferSelect,
   'id' | 'agentId' | 'burrowId' | 'conversationId' | 'threadRootId' | 'messageId' | 'approvalId' | 'createdAt'
->;
+> & { finance?: boolean };
 
 /**
  * Whether the turn has what Finance gave back in view (see the file comment). `session` is the engine session it
@@ -42,13 +45,14 @@ export async function financeInView(
   session: string | null,
 ): Promise<boolean> {
   if (!(await financeExisted(db, turn.burrowId))) return false;
+  if (turn.finance) return true;
   const [ran] = await db
     .select({ id: activities.id })
     .from(activities)
     .where(and(eq(activities.dispatchId, turn.id), inArray(activities.tool, FINANCE_ACTIVITY_TOOLS)))
     .limit(1);
   if (ran) return true;
-  if (session && (await financeCalledIn(db, turn, session))) return true;
+  if (session && (await financeHeldIn(db, turn, session))) return true;
   if (turn.approvalId && (await financeApproval(db, turn.approvalId))) return true;
   return financeMessagesInView(db, turn);
 }
@@ -60,6 +64,20 @@ export async function financeInView(
 export async function postedWithFinance(db: Queryable, dispatchId: string): Promise<boolean> {
   const [turn] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
   return !!turn && (await financeInView(db, turn, turn.providerSessionId));
+}
+
+/**
+ * Whether the turn is a Finance turn now: marked already, or with what Finance gave back in view now, and then marked,
+ * so it stays one to its end and its session carries the mark. A box that never had Finance is asked one read.
+ */
+export async function financeTurnNow(
+  services: Pick<Services, 'db' | 'pipeline'>,
+  turn: FinanceViewTurn & Pick<typeof dispatches.$inferSelect, 'providerSessionId'>,
+): Promise<boolean> {
+  if (turn.finance) return true;
+  if (!(await financeInView(services.db, turn, turn.providerSessionId))) return false;
+  await services.pipeline.transactAccount((tx) => markFinanceTurn(tx, turn.id));
+  return true;
 }
 
 async function financeApproval(db: Queryable, approvalId: string): Promise<boolean> {

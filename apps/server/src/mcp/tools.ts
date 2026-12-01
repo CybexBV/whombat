@@ -97,7 +97,7 @@ import { canvasDetail, readableCanvas } from '../read/work-views';
 import { checkoutBlocker, startRunRefusalText } from '../runtime/checkout-access';
 import { completionEvidence } from '../runtime/completion-evidence';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
-import { postedWithFinance } from '../runtime/finance-view';
+import { financeTurnNow, postedWithFinance } from '../runtime/finance-view';
 import { financeAnswersAsLines, forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import { scheduleTool } from '../schedules/tool';
@@ -488,9 +488,10 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         reportRootId: ctx.dispatch.trigger === 'feedback' ? ctx.dispatch.threadRootId : null,
       });
     else messages = await forPersonTurn(ctx.services.db, messages, true);
-    // What Finance gave back reads in full only to a turn that has it in view, in its own thread of the owner's Chat.
+    // What Finance gave back reads in full only to a turn that has it in view, in its own thread of the owner's Chat;
+    // reading it so makes the turn a Finance turn for good (its session carries the mark).
     messages = await financeAnswersAsLines(ctx.services.db, messages, ctx.dispatch, () =>
-      postedWithFinance(ctx.services.db, ctx.dispatch.id),
+      financeTurnNow(ctx.services, ctx.dispatch),
     );
     return {
       status: 'ok',

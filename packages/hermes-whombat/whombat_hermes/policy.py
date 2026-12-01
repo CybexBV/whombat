@@ -25,11 +25,12 @@ words the runner left for that id (``take_answer``). No match: ``default`` (``al
 is allowed. A file that can't be read or parsed, an unknown action, a ``$NAME`` that isn't set, or any failure here
 blocks every tool (fail closed).
 
-``privateTools`` (``{"tools": [patterns], "message": "…"}``, optional) names tools whose results stay out of memory
-(Whombat's Finance tools): once a call to one is let
+``privateTools`` (``{"tools": [patterns], "message": "…", "allow": [patterns], "refused": "…"}``, optional) names
+tools whose results stay out of memory (Whombat's Finance tools): once a call to one is let
 through, ``memory``, ``skill_manage`` and file writes under ``$HERMES_HOME/skills`` are blocked with its message, and
 the post-answer review does nothing (``review.py``), for the rest of this Hermes's turn, or in a person's pod for as
-long as it serves that session.
+long as it serves that session. With ``allow`` (Finance's short list: the owner's books are open), every tool none of
+its patterns matches is blocked with ``refused`` from then on too; the rules still decide the tools it names.
 """
 
 from __future__ import annotations
@@ -103,9 +104,17 @@ class Policy:
     #: Tools whose results stay out of memory and skills (``privateTools``), and what a write after one reads.
     private_tools: tuple[str, ...] = ()
     private_message: str = ""
+    #: After one of them, the only tools that may still run (``privateTools.allow``; empty: no such list), and what the
+    #: others read.
+    private_allow: tuple[str, ...] = ()
+    private_refused: str = ""
 
     def private(self, tool_name: str) -> bool:
         return any(fnmatch.fnmatchcase(tool_name, p) for p in self.private_tools)
+
+    def private_refuses(self, tool_name: str) -> bool:
+        """Whether, after a private tool ran, this tool is off the short list."""
+        return bool(self.private_allow) and not any(fnmatch.fnmatchcase(tool_name, p) for p in self.private_allow)
 
     def decide(self, tool_name: str, args: Any = None, task_id: str = "") -> tuple[str, str, str, str]:
         """``(action, message, rule key, Whombat key)`` for one call."""
@@ -278,7 +287,13 @@ def parse_policy(data: Any) -> Policy:
         raise PolicyError("the policy's private tools need tool name patterns")
     if not isinstance(message, str) or not message:
         raise PolicyError("the policy's private tools need a message")
-    return Policy(tuple(rules), default, review, tuple(tools), message)
+    allow = private.get("allow", [])
+    if not isinstance(allow, list) or not all(isinstance(p, str) and p for p in allow):
+        raise PolicyError("the policy's private tools' allow needs tool name patterns")
+    refused = private.get("refused", "")
+    if not isinstance(refused, str) or (allow and not refused):
+        raise PolicyError("the policy's private tools' allow needs a refusal")
+    return Policy(tuple(rules), default, review, tuple(tools), message, tuple(allow), refused)
 
 
 #: The tools that write to the profile's memory and skills.
@@ -457,9 +472,12 @@ def pre_tool_call(tool_name: str = "", args: Any = None, policy_file: Optional[P
             return None
         name = str(tool_name or "")
         scope = private_scope(ids.get("session_id"))
-        if (policy.private_tools and _private_runs.ran(scope)
-                and writes_memory(name, args, str(ids.get("task_id") or ""))):
-            return {"action": "block", "message": policy.private_message}
+        if policy.private_tools and _private_runs.ran(scope):
+            # The owner's books are open: only the short list runs, and nothing is written to memory or skills.
+            if policy.private_refuses(name):
+                return {"action": "block", "message": policy.private_refused}
+            if writes_memory(name, args, str(ids.get("task_id") or "")):
+                return {"action": "block", "message": policy.private_message}
         action, message, rule_key, key = policy.decide(name, args, str(ids.get("task_id") or ""))
         # Counted before it runs, whether it then works or not: what it may give back is never written down.
         if action != "block" and policy.private(name):
