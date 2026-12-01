@@ -99,9 +99,9 @@ type manageBody struct {
 	MaxRelocate *int   `json:"max_relocate"`
 }
 
-// manageHandler serves one manage route. The router only needs a session:
-// role, switches and re-authentication are checked here, and refusals are
-// audited like those of consoles and actions.
+// manageHandler serves one manage route. The router only needs the service
+// token: role and switches are checked here, and refusals are audited like
+// those of consoles and actions.
 func (h *Hub) manageHandler(rt manageRoute) handlerFunc {
 	if unraidOps[rt.op] {
 		return h.unraidManageHandler(rt) // manage_unraid.go

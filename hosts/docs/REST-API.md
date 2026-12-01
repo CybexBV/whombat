@@ -888,8 +888,8 @@ errors as above.
   the hub answers with `rackoon.console.v1`. Send the service token and
   the actor that created the console (`docs/WHOMBAT.md` §5).
 - Refusals before the upgrade are problem+json: 403 `insecure_transport`,
-  403 `bad_origin`, 400 `subprotocol`, 403 `invalid_token` (wrong token,
-  other user or session), 403 `token_used`, 403 `token_expired`, and the
+  400 `subprotocol`, 403 `invalid_token` (wrong token, other user or
+  session), 403 `token_used`, 403 `token_expired`, and the
   permission checks (repeated at upgrade).
 - Every message is binary: `kind (1 byte) | channel (uint16, big endian) |
   payload`, at most 1 MiB of payload. Kind 0 is data for the channel

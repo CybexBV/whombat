@@ -106,8 +106,7 @@ func (h *Hub) dataRoutes(handle func(pattern, role string, f handlerFunc)) {
 	handle("POST /api/v1/agents/update", admin, h.apiUpdateAgents)
 	handle("GET /api/v1/agents/settings", admin, h.apiAgentSettings)
 	handle("PATCH /api/v1/agents/settings", admin, h.apiPatchAgentSettings)
-	// Managing guests (docs/MANAGE.md; role, switches and re-authentication
-	// checked inside).
+	// Managing guests (docs/MANAGE.md; role and switches checked inside).
 	for _, rt := range manageRoutes {
 		handle(rt.method+" /api/v1/servers/{id}"+rt.path, viewer, h.manageHandler(rt))
 	}
