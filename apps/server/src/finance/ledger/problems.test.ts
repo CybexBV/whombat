@@ -14,6 +14,9 @@ const facts = (over: Partial<ProblemFacts> = {}): ProblemFacts => ({
         ['1100', 'asset', 'bank', null, null],
         ['1520', 'asset', 'vat_receivable', null, null],
         ['1530', 'liability', 'vat_reverse_charge', null, null],
+        ['1500', 'liability', 'vat_payable', null, null],
+        ['1300', 'asset', 'receivables', null, null],
+        ['8000', 'revenue', null, null, null],
       ] as const
     ).map(([code, type, role, activeFrom, activeUntil]) => [
       code,
@@ -146,6 +149,29 @@ describe('what keeps a booking from being posted', () => {
     expect(
       proposalProblems([...purchase, rc('1520', 2100, 0, 2100), rc('1530', 0, 2100, 2100)], facts()),
     ).toEqual(['unbalanced']);
+  });
+
+  it('holds back a VAT code where the return can’t count it', () => {
+    const sale = [
+      line('1300', 12100, 0),
+      line('8000', 0, 10000, 'nl_high'),
+      line('1500', 0, 2100, 'nl_high'),
+    ];
+    expect(proposalProblems(sale, facts())).toEqual([]);
+    // The same sale's turnover parked on suspense: 1a would get its VAT and no turnover.
+    const parked = [
+      line('1300', 12100, 0),
+      line('1990', 0, 10000, 'nl_high'),
+      line('1500', 0, 2100, 'nl_high'),
+    ];
+    expect(proposalProblems(parked, facts())).toEqual(['vat_review']);
+    // While it is Whombat's own guess, choosing the account comes first.
+    const guessed = parked.map((l) => (l.accountCode === '1990' ? { ...l, placeholder: true } : l));
+    expect(proposalProblems(guessed, facts())).toEqual(['choose_account']);
+    // A code on the bank would count a payment as a purchase.
+    expect(proposalProblems([line('1100', 1000, 0, 'eu_services'), line('1300', 0, 1000)], facts())).toEqual([
+      'vat_review',
+    ]);
   });
 
   it('refuses sums past what a number holds exactly', () => {

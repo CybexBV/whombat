@@ -196,7 +196,7 @@ export async function checkDraftFits(
   lock = false,
 ): Promise<void> {
   await checkDossier(db, row, lock);
-  await checkBankLine(db, row, baseCurrency);
+  await checkBankLine(db, row, baseCurrency, lock);
   await checkOpenItems(db, row);
 }
 
@@ -216,45 +216,61 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
 }
 
 /**
- * A bank line's draft books the line as the statement has it: its lines on the bank account's ledger account add up to
- * the statement line's signed amount. In another currency their amounts in that currency do, and each one's amount in
- * the books' currency is that amount at its own rate, rounded as drafting rounds it, so a draft can't book other money
- * than the bank moved. Approving marks the statement line booked, so a draft changed to another amount, or off the bank
- * account, would mark it booked for money that never moved.
+ * A bank line's draft books the line as the statement has it. The proposal's bank line is the one link to a statement:
+ * a line naming another one would leave a trail to a statement line nobody checked or marked booked. The statement line
+ * is the draft's business's and still waits on this very draft (`proposed`, pointing to it), read under lock when
+ * approving, so a line another draft took over, or one booked or set aside since, is never booked twice. Its lines on
+ * the bank account's ledger account add up to the statement line's signed amount. In another currency their amounts in
+ * that currency do, and each one's amount in the books' currency is that amount at its own rate, rounded as drafting
+ * rounds it, so a draft can't book other money than the bank moved. Approving marks the statement line booked, so a
+ * draft changed to another amount, or off the bank account, would mark it booked for money that never moved.
  */
-async function checkBankLine(db: Reader, row: ProposalRow, baseCurrency: string): Promise<void> {
+async function checkBankLine(
+  db: Reader,
+  row: ProposalRow,
+  baseCurrency: string,
+  lock = false,
+): Promise<void> {
+  const mismatch = () =>
+    financeError(
+      'bank_line_mismatch',
+      'This draft doesn’t book the bank line as the statement has it. Put the bank account’s line back, or make the draft again.',
+    );
+  if (row.lines.some((l) => l.bankLineId && l.bankLineId !== row.bankLineId)) throw mismatch();
   if (!row.bankLineId) return;
-  const [statement] = await db
+  const read = db
     .select({
+      adminId: financeBankLines.adminId,
+      status: financeBankLines.status,
+      proposalId: financeBankLines.proposalId,
       amount: financeBankLines.amount,
       currency: financeBankLines.currency,
-      code: financeAccounts.code,
+      bankAccountId: financeBankLines.bankAccountId,
     })
     .from(financeBankLines)
-    .innerJoin(financeBankAccounts, eq(financeBankAccounts.id, financeBankLines.bankAccountId))
-    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
     .where(eq(financeBankLines.id, row.bankLineId));
-  const onBank = row.lines.filter((l) => l.accountCode === statement?.code);
-  const foreign = statement?.currency !== baseCurrency;
-  const exponents = { from: currencyExponent(statement?.currency), to: currencyExponent(baseCurrency) };
+  const [line] = lock ? await read.for('update') : await read;
+  if (!line || line.adminId !== row.adminId || line.status !== 'proposed' || line.proposalId !== row.id)
+    throw financeError('draft_outdated', OUTDATED);
+  const [account] = await db
+    .select({ code: financeAccounts.code, adminId: financeBankAccounts.adminId })
+    .from(financeBankAccounts)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+    .where(eq(financeBankAccounts.id, line.bankAccountId));
+  if (!account || account.adminId !== row.adminId) throw mismatch();
+  const onBank = row.lines.filter((l) => l.accountCode === account.code);
+  const foreign = line.currency !== baseCurrency;
+  const exponents = { from: currencyExponent(line.currency), to: currencyExponent(baseCurrency) };
   const amounts = onBank.map((l) => {
     if (!foreign) return signedAmount(l);
-    if (l.sourceCurrency !== statement?.currency || l.sourceAmount === null) return null;
+    if (l.sourceCurrency !== line.currency || l.sourceAmount === null) return null;
     const source = Math.sign(signedAmount(l)) * l.sourceAmount;
     // A rate of zero, or a base amount that isn't the source at the line's rate, is another amount than the bank's.
     if (!l.fxRate || !isFxRate(l.fxRate)) return null;
     return convertMinor(source, l.fxRate, exponents) === signedAmount(l) ? source : null;
   });
-  if (
-    !statement ||
-    onBank.length === 0 ||
-    amounts.some((a) => a === null) ||
-    sumMinor(amounts as number[]) !== statement.amount
-  )
-    throw financeError(
-      'bank_line_mismatch',
-      'This draft doesn’t book the bank line as the statement has it. Put the bank account’s line back, or make the draft again.',
-    );
+  if (onBank.length === 0 || amounts.some((a) => a === null) || sumMinor(amounts as number[]) !== line.amount)
+    throw mismatch();
 }
 
 /**

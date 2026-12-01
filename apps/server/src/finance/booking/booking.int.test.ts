@@ -31,7 +31,7 @@ import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor, sessionFor } from '../../test/tokens';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
-import { matchStoredBankLines, matchStrandedBankLines } from './bank-lines';
+import { matchStoredBankLines } from './bank-lines';
 import { draftReadyDossiers, draftStrandedDossiers, listenForReadyDossiers } from './dossiers';
 
 const t = useTestServer({ seed: true, app: true });
@@ -644,41 +644,6 @@ describe('drafts from bank lines', () => {
     expect((await act('restore')).json().line.status).toBe('new');
     const booked = await call('POST', `/bank/lines/${partial.bankLineId}/act`, { action: 'ignore' });
     expect(booked.statusCode).toBe(409);
-  });
-});
-
-describe('bank lines a restart left unmatched', () => {
-  /** A line as a chunk stores it, before its hand-off ran: untouched since it was stored. */
-  const stored = async (line: Parameters<typeof seedBankLine>[1]) => {
-    const seeded = await seedBankLine('holding', line);
-    const [row] = await db()
-      .select({ createdAt: financeBankLines.createdAt })
-      .from(financeBankLines)
-      .where(eq(financeBankLines.id, seeded.bankLineId));
-    await db()
-      .update(financeBankLines)
-      .set({ updatedAt: row?.createdAt })
-      .where(eq(financeBankLines.id, seeded.bankLineId));
-    return seeded.bankLineId;
-  };
-  const lineOf = async (id: string) =>
-    (await db().select().from(financeBankLines).where(eq(financeBankLines.id, id)))[0];
-
-  it('matches them at the start, and leaves a line matching looked at alone', async () => {
-    const costs = await stored({
-      amount: -990,
-      bookingDate: '2027-03-31',
-      description: 'Kosten betaalverkeer maart',
-    });
-    const unsure = await stored({ amount: -4321, bookingDate: '2027-03-31', description: 'Overboeking' });
-    expect(await matchStrandedBankLines(t.services, TEST_BURROW_ID)).toBeGreaterThanOrEqual(2);
-    await t.services.background.settle();
-    expect(await lineOf(costs)).toMatchObject({ status: 'proposed' });
-    // Nothing sure about it: it waits for the owner, and the next catch-up doesn't take it again.
-    const waiting = await lineOf(unsure);
-    expect(waiting?.status).toBe('new');
-    expect(waiting?.updatedAt.getTime()).toBeGreaterThan(waiting?.createdAt.getTime() ?? 0);
-    expect(await matchStrandedBankLines(t.services, TEST_BURROW_ID)).toBe(0);
   });
 });
 

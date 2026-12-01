@@ -10,7 +10,7 @@
  * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
  */
 import type { AccountRole, AccountType, ProposalLine, ProposalProblem } from '@whombat/core';
-import { fxMisfits, reverseChargeMisfits } from '@whombat/core/finance';
+import { fxMisfits, reverseChargeMisfits, vatLineMisfits } from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeAccounts, financePeriods } from '../../db/schema/index';
@@ -87,8 +87,15 @@ export function proposalProblems(
     if (bank && line.vatCode === null && account?.role && VAT_ROLES.has(account.role))
       found.add('vat_review');
   }
-  // A purchase under reverse charge whose VAT pair no longer fits its amount and rate would reach the return wrong.
+  // A purchase under reverse charge whose VAT pair no longer fits its amount and rate would reach the return wrong, and
+  // so would a VAT code where the return can't count it (the return lists these same lines for review). That is judged
+  // once the accounts are a person's: Whombat's guess still on suspense says "choose an account" already.
   if (reverseChargeMisfits(lines.map(fullLine), [...facts.accounts.values()].map(chartAccount)).length > 0)
+    found.add('vat_review');
+  if (
+    !found.has('choose_account') &&
+    vatLineMisfits(lines, (l) => facts.accounts.get(l.accountCode) as AccountFacts | undefined).length > 0
+  )
     found.add('vat_review');
   // A sum past what a number holds exactly can't be checked, so it can't be posted either; nor can a line whose euros
   // aren't its foreign amount at its rate, which doesn't balance with what its documents say.
@@ -130,6 +137,8 @@ const fullLine = (l: CheckedLine): ProposalLine => ({
   bankLineId: null,
   ...l,
 });
+
+type AccountFacts = { type: AccountType; role: AccountRole | null };
 
 const chartAccount = (a: ProblemAccount) => ({
   code: a.code,

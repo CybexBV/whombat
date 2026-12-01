@@ -39,6 +39,7 @@ import {
   isReverseCharge,
   partyCountry,
   vatIdCountry,
+  vatLineMisfits,
   vatTreatment,
 } from './vat-nl.js';
 
@@ -1150,6 +1151,10 @@ export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
   // A line whose euros aren't its foreign amount at its rate doesn't balance with what its documents say.
   if (input.baseCurrency && fxMisfits(lines, input.baseCurrency).length > 0) found.add('unbalanced');
   if (reverseChargeMisfits(lines, input.accounts).length > 0) found.add('vat_review');
+  // Where a VAT code may stand is judged once the accounts are a person's: Whombat's guess still on suspense says
+  // "choose an account" already.
+  if (!found.has('choose_account') && vatLineMisfits(lines, (l) => byCode.get(l.accountCode)).length > 0)
+    found.add('vat_review');
   if (input.startDate && entryDate < input.startDate) found.add('before_start');
   if (input.closedMonths && isInClosedMonths(entryDate, input.closedMonths)) found.add('closed_period');
   return PROBLEM_ORDER.filter((p) => found.has(p));

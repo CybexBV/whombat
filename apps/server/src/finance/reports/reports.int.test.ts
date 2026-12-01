@@ -10,11 +10,15 @@
 import { newId, type ProposalLine } from '@whombat/core';
 import { and, eq, like } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { addTestMember } from '../../channels/testing';
 import { events, financeDifferences, financeReferenceBalances } from '../../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
+import { storeDraftProposal } from '../booking/drafts';
+import { approveAndPost } from '../ledger/approve';
+import { financeCommand } from '../module';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -76,6 +80,47 @@ async function post(entryDate: string, lines: ProposalLine[], kind = 'memorial')
 }
 
 const vat = (code: ProposalLine['vatCode'], base: number) => ({ vatCode: code, vatBase: base });
+
+/**
+ * Posts an entry labelled an opening balance (only for this test): as an import does when `imported`, else as one
+ * posted by hand before such labels were refused.
+ */
+const postOpening = financeCommand({
+  name: 'test_post_opening',
+  schema: z.object({
+    adminId: z.string(),
+    entryDate: z.string(),
+    lines: z.array(z.custom<ProposalLine>()),
+    imported: z.boolean(),
+  }),
+  async apply(tx, ctx, input, finance) {
+    const draft = await storeDraftProposal(
+      tx,
+      {
+        burrowId: ctx.burrow.id,
+        adminId: input.adminId,
+        kind: 'opening',
+        entryDate: input.entryDate,
+        description: 'Opening balance',
+        lines: input.lines,
+        madeBy: input.imported ? 'import' : 'person',
+      },
+      ctx.now,
+    );
+    const posted = await approveAndPost(
+      tx,
+      ctx,
+      {
+        proposalId: draft.id,
+        expectedVersion: draft.version,
+        idempotencyKey: `opening-${draft.id}`,
+        importId: input.imported ? newId('financeImport') : null,
+      },
+      finance.ownerId,
+    );
+    return posted.entryId;
+  },
+});
 
 /** The accountant's return for the first quarter: all as Whombat has it, but 3b €10 lower. */
 const THEIR_RETURN = [
@@ -176,11 +221,13 @@ describe('the VAT return', () => {
   it('leaves opening balances and a settlement of the VAT accounts out of the return', async () => {
     // The VAT accounts as the books start them, a sale, and the last quarter settled: what was due and what was paid
     // cleared against each other, the rest to get back from the tax office.
-    await post(
-      '2027-07-01',
-      [line('1520', 5000, 0), line('1500', 0, 3000), line('0999', 0, 2000)],
-      'opening',
-    );
+    const opening = await t.commit(IDS.mara, postOpening, {
+      adminId: admin,
+      entryDate: '2027-07-01',
+      lines: [line('1520', 5000, 0), line('1500', 0, 3000), line('0999', 0, 2000)],
+      imported: true,
+    });
+    expect(opening.status).toBe('ok');
     await post('2027-08-10', [
       line('1000', 12100, 0),
       line('8000', 0, 10000, vat('nl_high', 10000)),
@@ -198,6 +245,32 @@ describe('the VAT return', () => {
     expect(by.get('1a')).toMatchObject({ base: 10000, vat: 2100 });
     expect(by.get('5b')).toMatchObject({ vat: 0 });
     expect(by.get('5g')).toMatchObject({ vat: 2100 });
+  });
+
+  it('counts an entry merely called an opening balance like any other, and makes none by hand', async () => {
+    const made = await call('POST', '/proposals', {
+      administrationId: admin,
+      kind: 'opening',
+      entryDate: '2027-10-01',
+      description: 'Test',
+      lines: [line('1520', 5000, 0), line('0999', 0, 5000)],
+    });
+    expect(made.statusCode).toBe(400);
+    // One from before, posted under the label by no import, is a sale like any other.
+    const labelled = await t.commit(IDS.mara, postOpening, {
+      adminId: admin,
+      entryDate: '2027-10-01',
+      lines: [
+        line('1000', 12100, 0),
+        line('8000', 0, 10000, vat('nl_high', 10000)),
+        line('1500', 0, 2100, vat('nl_high', 10000)),
+      ],
+      imported: false,
+    });
+    expect(labelled.status).toBe('ok');
+    const report = (await call('GET', `/reports/vat?administrationId=${admin}&period=2027-Q4`)).json();
+    const by = new Map(report.rubrics.map((r: { rubric: string }) => [r.rubric, r]));
+    expect(by.get('1a')).toMatchObject({ base: 10000, vat: 2100 });
   });
 
   it('lists turnover without a VAT code to review, with the entry it is in', async () => {

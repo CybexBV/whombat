@@ -130,23 +130,28 @@ async function checkCounterparty(tx: Tx, burrowId: string, id: string | null | u
 }
 
 /**
- * A bank line's draft marks its lines on the statement's bank account with that bank line, as Whombat's own drafts do,
- * whoever wrote them: the entry then leads to the statement line, and the line says what the money is.
+ * The proposal's bank line is a booking's one link to a statement. A bank line's draft marks its lines on the
+ * statement's bank account with that bank line, as Whombat's own drafts do, whoever wrote them: the entry then leads to
+ * the statement line, and the line says what the money is. A line naming any other bank line loses that name: only the
+ * proposal's own is checked and marked booked when it is posted.
  */
 async function withBankLine(
   tx: Tx,
   bankLineId: string | null,
   lines: ProposalLine[],
 ): Promise<ProposalLine[]> {
-  if (!bankLineId) return lines;
+  const own = lines.map((l) =>
+    l.bankLineId && l.bankLineId !== bankLineId ? { ...l, bankLineId: null } : l,
+  );
+  if (!bankLineId) return own;
   const [bank] = await tx
     .select({ code: financeAccounts.code })
     .from(financeBankLines)
     .innerJoin(financeBankAccounts, eq(financeBankAccounts.id, financeBankLines.bankAccountId))
     .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
     .where(eq(financeBankLines.id, bankLineId));
-  if (!bank) return lines;
-  return lines.map((l) =>
+  if (!bank) return own;
+  return own.map((l) =>
     l.accountCode === bank.code && l.bankLineId !== bankLineId ? { ...l, bankLineId } : l,
   );
 }
@@ -173,6 +178,10 @@ export async function createProposal(
       ),
     );
   if (!admin) throw notFound('Administration');
+  // An opening balance is what an import brings forward from the books before, and stays out of VAT for that reason:
+  // a booking made by hand is never one, whatever it is called.
+  if (input.kind === 'opening')
+    throw badRequest('An opening balance comes in with an import. Book this as a memorial entry.');
   await checkCounterparty(tx, burrowId, input.counterpartyId);
   const [dossier] = input.dossierId
     ? await tx
@@ -398,30 +407,50 @@ export async function afterPosting(
       .for('update');
     if (dossier) await setDossierStatus(tx, dossier, 'booked', ctx.now);
   }
+  // Approving checked, under lock, that the line waits on this very draft.
   if (proposal.bankLineId) {
     await tx
       .update(financeBankLines)
       .set({ status: 'booked', proposalId: proposal.id, updatedAt: ctx.now })
-      .where(eq(financeBankLines.id, proposal.bankLineId));
+      .where(
+        and(
+          eq(financeBankLines.id, proposal.bankLineId),
+          eq(financeBankLines.status, 'proposed'),
+          eq(financeBankLines.proposalId, proposal.id),
+        ),
+      );
   }
   await learnDefaults(tx, ctx, proposal);
 }
 
 /**
  * The account an invoice of a counterparty was booked on, and its VAT code, become that counterparty's defaults in
- * the administration: the owner's latest approved choice is the best guess for the next invoice. Only invoices and
- * credit notes teach; a line on an account Whombat books by role (VAT, payables, suspense) is never the choice.
+ * the administration: the owner's latest approved choice is the best guess for the next invoice. Only a booking of an
+ * invoice teaches, told by what it books rather than its label: it books a dossier of the counterparty's (an invoice,
+ * credit note or receipt), no bank line, and its main line is on the dossier's own side (revenue for a sale, an expense
+ * or asset for a purchase). A line on an account Whombat books by role (VAT, payables, suspense) is never the choice.
  */
 async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: ProposalRow): Promise<void> {
-  if (!proposal.counterpartyId || !['purchase', 'sales', 'credit_note'].includes(proposal.kind)) return;
+  if (!proposal.counterpartyId || !proposal.dossierId || proposal.bankLineId) return;
+  const [dossier] = await tx
+    .select({ kind: financeDossiers.kind, counterpartyId: financeDossiers.counterpartyId })
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, proposal.dossierId));
+  if (!dossier || dossier.counterpartyId !== proposal.counterpartyId || dossier.kind === 'other') return;
+  const sale = dossier.kind === 'sales_invoice' || dossier.kind === 'sales_credit_note';
   const codes = [...new Set(proposal.lines.map((l) => l.accountCode))];
   const chart = await tx
-    .select({ code: financeAccounts.code, role: financeAccounts.role })
+    .select({ code: financeAccounts.code, role: financeAccounts.role, type: financeAccounts.type })
     .from(financeAccounts)
     .where(and(eq(financeAccounts.adminId, proposal.adminId), inArray(financeAccounts.code, codes)));
-  const roleOf = new Map(chart.map((a) => [a.code, a.role]));
+  const accountOf = new Map(chart.map((a) => [a.code, a]));
+  const onSide = (code: string) => {
+    const account = accountOf.get(code);
+    if (!account || account.role !== null) return false;
+    return sale ? account.type === 'revenue' : account.type === 'expense' || account.type === 'asset';
+  };
   const main = proposal.lines
-    .filter((l) => !l.itemRef && roleOf.has(l.accountCode) && roleOf.get(l.accountCode) === null)
+    .filter((l) => !l.itemRef && onSide(l.accountCode))
     .sort((a, b) => b.debit + b.credit - (a.debit + a.credit))[0];
   if (!main) return;
   const [party] = await tx

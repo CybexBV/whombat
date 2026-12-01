@@ -206,6 +206,8 @@ export interface VatReturnItem<Ref = string | null> {
   part: 'base' | 'vat_due' | 'input_vat';
   /** Signed: positive as on an invoice, negative for a credit note. */
   amount: number;
+  /** Set when the line can't count anywhere as it stands (`vatLineMisfits`): it is listed for this reason only. */
+  review?: VatReviewReason;
 }
 
 export type VatReviewReason = 'review_code' | 'no_code' | 'unexpected_vat' | 'estimate';
@@ -348,6 +350,40 @@ export function vatItemFromLedgerLine<Ref>(
 }
 
 /**
+ * The lines of one entry whose VAT code doesn't fit where they stand, so neither posting nor the return may count them
+ * as they are. Posting holds them back as VAT to review; the return lists them for review and counts them nowhere.
+ *
+ * - A VAT code (other than `none` or `review`) belongs on a VAT account, on revenue (a sale's base) or on an expense or
+ *   an asset of its own (a purchase's base), the suspense account too when the owner keeps a purchase there on purpose.
+ *   On the bank, a receivable or payable, the current account, a liability or equity, it would put a payment or a debt
+ *   into the return as a purchase.
+ * - VAT due on a sale at a Dutch rate (21%, 9%, another) needs the turnover it is due on in the same entry: a revenue
+ *   line with that code. Without it the return would show VAT due on no turnover. Private use (1d) is a correction
+ *   booked without turnover, and reverse charge is checked by its own pairs (`reverseChargeMisfits`).
+ */
+export function vatLineMisfits<Line extends { vatCode: VatCode | null; debit: number; credit: number }>(
+  lines: readonly Line[],
+  accountOf: (line: Line) => VatAccountFacts | null | undefined,
+): number[] {
+  const coded = (code: VatCode | null): code is VatCode => !!code && code !== 'none' && code !== 'review';
+  const turnover = new Set(
+    lines.flatMap((l) => (coded(l.vatCode) && accountOf(l)?.type === 'revenue' ? [l.vatCode] : [])),
+  );
+  return lines.flatMap((line, index) => {
+    const account = accountOf(line);
+    if (!account || !coded(line.vatCode)) return [];
+    if (account.role && VAT_ACCOUNT_ROLES.has(account.role)) {
+      const due = account.role !== 'vat_receivable' ? vatDueRubric(line.vatCode) : null;
+      const saleDue = due?.side === 'sale' && line.vatCode !== 'nl_private_use';
+      return saleDue && line.debit !== line.credit && !turnover.has(line.vatCode) ? [index] : [];
+    }
+    // Suspense is whatever type the chart gives it; a code there is a choice the owner may make on purpose.
+    if (account.type === 'revenue' || account.type === 'expense' || account.role === 'suspense') return [];
+    return account.type === 'asset' && account.role === null ? [] : [index];
+  });
+}
+
+/**
  * The return from its items. `given` carries rubrics 5d–5f when the owner fills them (they stay empty otherwise).
  * 5g is 5c less 5d; when an estimate (5e, 5f) is given, how it enters the total is left to the owner, so 5g stays
  * empty and the return lists it for review.
@@ -382,6 +418,10 @@ export function vatReturn<Ref>(
   };
 
   items.forEach((item, index) => {
+    if (item.review) {
+      flag(item, item.review, index);
+      return;
+    }
     // Input VAT on the input VAT account is input VAT, whatever code it was given, unless it says to look.
     if (item.part === 'input_vat' && item.vatCode === null) {
       add(vat, '5b', item.amount, index);
