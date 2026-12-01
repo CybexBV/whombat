@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import { installLastResort } from './last-resort';
+import { createCommandTool } from './tools/commands';
+import { DELEGATE_ABORT_GRACE_MS } from './tools/delegate';
 
 function setup() {
   const target = new EventEmitter();
@@ -37,5 +39,21 @@ describe('the engine’s last resort for an error nothing caught', () => {
     target.emit('uncaughtException', new Error('second'));
     expect(shutdowns).toEqual([1]);
     expect(logs.join('\n')).toContain('second');
+  });
+
+  it('gives the shutdown longer than a stopped command or delegate run gets to clean up', () => {
+    const target = new EventEmitter();
+    const waits: number[] = [];
+    installLastResort(target, {
+      log: () => {},
+      shutdown: () => {},
+      exit: () => {},
+      setTimer: (_fn, ms) => {
+        waits.push(ms);
+      },
+    });
+    target.emit('uncaughtException', new Error('boom'));
+    expect(waits[0]).toBeGreaterThan(createCommandTool().abortGraceMs ?? 0);
+    expect(waits[0]).toBeGreaterThan(DELEGATE_ABORT_GRACE_MS);
   });
 });

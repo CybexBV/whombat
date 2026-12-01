@@ -15,12 +15,13 @@ export interface LastResortOptions {
   /** The engine's own graceful shutdown, ending with the exit code it's given. */
   shutdown: (code: number) => void;
   exit: (code: number) => void;
-  /** How long shutting down may take before the process is ended anyway (default 3 s). */
+  /** How long shutting down may take before the process is ended anyway (default 8 s). */
   graceMs?: number;
   setTimer?: (fn: () => void, ms: number) => void;
 }
 
-const DEFAULT_GRACE_MS = 3_000;
+// Longer than a stopped command (4 s) or delegate run (5 s) gets to clean up, so the shutdown can end them itself.
+const DEFAULT_GRACE_MS = 8_000;
 
 function describeError(err: unknown): string {
   if (err instanceof Error) return err.stack || `${err.name}: ${err.message}`;
