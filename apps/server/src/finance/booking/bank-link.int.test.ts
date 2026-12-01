@@ -67,7 +67,7 @@ function line(
 }
 
 /** One statement with one line, as an import stores it. */
-async function seedBankLine(amount: number, description: string): Promise<string> {
+async function seedBankLine(amount: number, description: string, currency = 'EUR'): Promise<string> {
   const documentId = newId('financeDocument');
   const sha = randomBytes(32).toString('hex');
   await db()
@@ -97,7 +97,7 @@ async function seedBankLine(amount: number, description: string): Promise<string
     toDate: '2027-03-03',
     openingBalance: 0,
     closingBalance: amount,
-    currency: 'EUR',
+    currency,
     createdAt: now(),
   });
   const id = newId('financeBankLine');
@@ -111,7 +111,7 @@ async function seedBankLine(amount: number, description: string): Promise<string
       adminId: holding,
       bookingDate: '2027-03-03',
       amount,
-      currency: 'EUR',
+      currency,
       counterpartyName: null,
       counterpartyIban: null,
       description,
@@ -230,6 +230,28 @@ describe('a booking’s one link to a statement', () => {
     expect(outdated.json().error.details).toMatchObject({ code: 'draft_outdated' });
     expect(await lineOf(own)).toMatchObject({ status: 'proposed' });
     expect(await lineOf(other)).toMatchObject({ status: 'new' });
+  });
+});
+
+describe('a bank line in another currency', () => {
+  it('is proposed only at the rate the owner gives', async () => {
+    const dollars = await seedBankLine(10000, 'Dollar transfer', 'USD');
+    const act = (body: object) => call('POST', `/bank/lines/${dollars}/act`, body);
+    const without = await act({ action: 'propose' });
+    expect(without.statusCode, without.body).toBe(409);
+    expect(without.json().error.details).toMatchObject({ missing: ['fx_rate'] });
+    expect((await act({ action: 'propose', fxRate: '0' })).statusCode).toBe(400);
+    const made = await act({ action: 'propose', fxRate: '0.9' });
+    expect(made.statusCode, made.body).toBe(200);
+    const onBank = (made.json().proposal.lines as ProposalLine[]).find((l) => l.accountCode === '1100');
+    expect(onBank).toMatchObject({
+      debit: 9000,
+      sourceCurrency: 'USD',
+      sourceAmount: 10000,
+      fxRate: '0.9',
+      fxSource: 'manual',
+      bankLineId: dollars,
+    });
   });
 });
 

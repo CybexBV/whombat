@@ -24,6 +24,8 @@ import {
   type BankLineFacts,
   type BookingMissing,
   buildPaymentProposal,
+  type FxChoice,
+  isFxRate,
   MoneyRangeError,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
@@ -40,6 +42,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
+import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
 import { closeQuestions } from '../documents/questions';
 import { onFinanceHook } from '../hooks';
@@ -139,7 +142,7 @@ async function bookLine(
   line: BankLineRow,
   own: AdminMatching,
   others: readonly OpenItemRow[],
-  options: { madeBy: ProposalRow['madeBy']; fallback: boolean },
+  options: { madeBy: ProposalRow['madeBy']; fallback: boolean; fx?: FxChoice | null },
 ): Promise<Outcome> {
   const { chart } = own;
   const facts = bankLineFacts(line);
@@ -197,6 +200,7 @@ async function bookLine(
     item,
     accounts: chart.booking,
     baseCurrency: chart.administration.baseCurrency,
+    fx: options.fx ?? null,
   });
   if (!built.ok) return { kind: 'none', missing: built.missing };
   if (item) item.open -= built.applied;
@@ -467,17 +471,21 @@ export function listenForBankLines(): () => void {
 
 /**
  * The owner's own request for a draft from a line (`bank.act` `propose`): a sure match or the bank's costs as the rule
- * would, else the suspense account. A line booked already can't get another.
+ * would, else the suspense account. A line booked already can't get another. A line in another currency than the
+ * books' is booked at the rate the owner gives (`fxRate`); without one, the rate is what is missing.
  */
 export async function proposeForBankLine(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   line: BankLineRow,
   madeBy: ProposalRow['madeBy'],
+  fxRate: string | null = null,
 ): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
+  if (fxRate !== null && !isFxRate(fxRate)) throw badRequest('The rate must be above zero.');
   const { byAdmin } = await matchingFacts(tx, ctx.burrow.id, [line.adminId]);
   const own = byAdmin.get(line.adminId) as AdminMatching;
-  const out = await bookLine(tx, ctx, line, own, [], { madeBy, fallback: true });
+  const fx = fxRate === null ? null : { rate: fxRate, source: 'manual' as const };
+  const out = await bookLine(tx, ctx, line, own, [], { madeBy, fallback: true, fx });
   if (out.kind !== 'draft') return { missing: out.kind === 'none' ? (out.missing ?? []) : [] };
   await tx
     .update(financeBankLines)

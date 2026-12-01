@@ -576,8 +576,11 @@ export const FinanceBankActBody = z.discriminatedUnion('action', [
   /** Not something to book (a transfer between the owner's own accounts that is booked elsewhere). */
   z.strictObject({ action: z.literal('ignore') }),
   z.strictObject({ action: z.literal('restore') }),
-  /** Make a draft booking proposal from the line. */
-  z.strictObject({ action: z.literal('propose') }),
+  /**
+   * Make a draft booking proposal from the line. A line in another currency than the books' is booked only at a rate:
+   * `fxRate` (books' currency per unit of the line's), as the owner gives it.
+   */
+  z.strictObject({ action: z.literal('propose'), fxRate: FxRate.optional() }),
 ]);
 export type FinanceBankActBody = z.infer<typeof FinanceBankActBody>;
 export const FinanceBankActAnswer = z.object({

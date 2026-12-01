@@ -349,6 +349,7 @@ export const EN_FINANCE = {
   'fin.bank.book': 'Book',
   'fin.bank.chooseMenu': 'Choose…',
   'fin.bank.propose': 'Propose a booking',
+  'fin.bank.fxNeeded': 'This line is in {currency}. Give the exchange rate to book it in {base}.',
   'fin.bank.ignore': 'Not something to book',
   'fin.bank.ignored': 'Not to book',
   'fin.bank.restore': 'Bring back',
@@ -714,6 +715,7 @@ export const EN_FINANCE = {
   'fin.bka.name': 'Name',
   'fin.bka.namePlaceholder': 'Current account',
   'fin.bka.account': 'Books to account',
+  'fin.bka.currency': 'Currency',
   'fin.bka.badIban': 'That isn’t an IBAN.',
   // Mail source form
   'fin.mail.title': 'Mailbox',

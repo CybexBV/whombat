@@ -293,7 +293,8 @@ export const NL_FINANCE = {
   'fin.vat.non_eu_services': 'Diensten van buiten de EU',
   'fin.vat.none': 'Geen btw',
   'fin.vat.review': 'Nakijken',
-  'fin.problem.unbalanced': 'De boeking is niet in balans, of een buitenlands bedrag past niet bij zijn koers.',
+  'fin.problem.unbalanced':
+    'De boeking is niet in balans, of een buitenlands bedrag past niet bij zijn koers.',
   'fin.problem.too_few_lines': 'Een boeking heeft minstens twee regels nodig.',
   'fin.problem.unknown_account': 'Een rekening staat niet in het rekeningschema.',
   'fin.problem.inactive_account': 'Een rekening is op die dag gesloten.',
@@ -351,6 +352,7 @@ export const NL_FINANCE = {
   'fin.bank.book': 'Boeken',
   'fin.bank.chooseMenu': 'Kiezen…',
   'fin.bank.propose': 'Een boeking voorstellen',
+  'fin.bank.fxNeeded': 'Deze regel is in {currency}. Geef de wisselkoers om hem in {base} te boeken.',
   'fin.bank.ignore': 'Niet om te boeken',
   'fin.bank.ignored': 'Niet te boeken',
   'fin.bank.restore': 'Terugzetten',
@@ -726,6 +728,7 @@ export const NL_FINANCE = {
   'fin.bka.name': 'Naam',
   'fin.bka.namePlaceholder': 'Betaalrekening',
   'fin.bka.account': 'Boekt op rekening',
+  'fin.bka.currency': 'Valuta',
   'fin.bka.badIban': 'Dat is geen IBAN.',
   // Mailbox
   'fin.mail.title': 'Mailbox',
