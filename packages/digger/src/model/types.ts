@@ -320,6 +320,8 @@ export type ModelEvent =
       usage: ModelUsage;
       refusal?: string | null;
       requestId?: string | null;
+      /** The model the provider says answered (a plan's default resolves to a real model only here). */
+      model?: string | null;
     }
   | { type: 'error'; error: ModelErrorInfo };
 
