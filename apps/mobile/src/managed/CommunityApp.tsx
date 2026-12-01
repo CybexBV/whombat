@@ -783,7 +783,9 @@ function AddressPair({
     return (
       <ScreenSignInSteps
         session={session}
-        device={record.device}
+        // No list from Whombat's servers names this box here (the record's id is its PeerId): take the id the box
+        // answers, as its own page does.
+        device={null}
         appliancePeerId={record.peerId}
         clientPeerId={keyPair.peerId}
         endpoint={{ label: phoneLabel(rawLocale), platform: PHONE_PLATFORM }}

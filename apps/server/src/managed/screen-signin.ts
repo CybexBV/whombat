@@ -50,6 +50,7 @@ import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { CLAIM_BEGIN_TTL_MS, type SessionScope } from './claim';
 import { consoleDisplayName } from './console-burrows';
+import { deviceFileOf } from './link/origin';
 import { SECURITY_NOTICES, type SecurityNotice } from './security-push';
 import { SessionOpError } from './session-error';
 import type { Identity } from './trust';
@@ -77,8 +78,7 @@ export interface ScreenEndpoint {
 /** What the screen sign-in needs from the database (and the push), so its rules can be tested without one. */
 export interface ScreenSignInStore {
   /**
-   * The box's device id once it is claimed (the PAKE's `deviceId`): provisioning's, or its PeerId when it was claimed on
-   * its own page; null before the claim.
+   * The box's device id once it is claimed (the PAKE's `deviceId`, `screenDeviceId`); null before the claim.
    */
   claimedDeviceId(): Promise<string | null>;
   /** This key's endpoint here, if it is one already (revoked or not), and whose it is. */
@@ -374,6 +374,20 @@ export class ScreenSignInService {
   }
 }
 
+/**
+ * The device id the screen's letters are bound to, which the device typing them must name the box by: provisioning's
+ * from the claim; on a box claimed on its own page (every self-installed one) the id in its `device.json`, which
+ * Whombat's servers list it by and so the phone app and the hosted app use; only on a box without one (development) its
+ * PeerId. The box answers it to `enroll.screen.request`, so its own page and a device without a list use it as well.
+ */
+export function screenDeviceId(input: {
+  claimed: string | null;
+  listed: string | null;
+  peerId: string;
+}): string {
+  return input.claimed ?? input.listed ?? input.peerId;
+}
+
 /** The screen sign-in's database and push (`TrustService`'s). */
 export class DbScreenSignInStore implements ScreenSignInStore {
   constructor(
@@ -391,9 +405,11 @@ export class DbScreenSignInStore implements ScreenSignInStore {
       .from(applianceState)
       .where(eq(applianceState.id, 1));
     if (!row?.consumed) return null;
-    // A box claimed on its own page (every self-installed one) has no device id from provisioning: the apps and its
-    // page name it by its PeerId, so the screen's exchange binds that.
-    return row.deviceId ?? this.trust.appliancePeerId;
+    return screenDeviceId({
+      claimed: row.deviceId,
+      listed: deviceFileOf(this.services.config)?.deviceId ?? null,
+      peerId: this.trust.appliancePeerId,
+    });
   }
 
   async endpointState(peerId: string): Promise<{ accountId: string; revoked: boolean } | null> {

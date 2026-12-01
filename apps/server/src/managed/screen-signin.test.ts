@@ -23,6 +23,7 @@ import {
   ScreenSignInService,
   type ScreenSignInStore,
   screenBackoff,
+  screenDeviceId,
 } from './screen-signin';
 import type { Identity } from './trust';
 
@@ -376,5 +377,15 @@ describe('sign in at the box', () => {
     for (const letters of seen) expect(text).not.toContain(letters);
     ceremony.close();
     expect(read()).toEqual({ v: 1, state: 'claimed', url: 'https://app.whombat.test/claim' });
+  });
+});
+
+describe('the device id the letters bind', () => {
+  it('provisioning’s first, then the one Whombat’s servers list the box by, then its PeerId', () => {
+    expect(screenDeviceId({ claimed: 'wb-factory-01', listed: 'wb-listed-01', peerId: APPLIANCE })).toBe(
+      'wb-factory-01',
+    );
+    expect(screenDeviceId({ claimed: null, listed: 'wb-listed-01', peerId: APPLIANCE })).toBe('wb-listed-01');
+    expect(screenDeviceId({ claimed: null, listed: null, peerId: APPLIANCE })).toBe(APPLIANCE);
   });
 });

@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- Adding your phone with the letters on your Whombat’s screen works again on a Whombat you installed yourself: the
+  right letters no longer come back as wrong.
 - A question from your assistant with answer buttons now has Ignore as well, for when you don't want to answer:
   the buttons go and nothing waits on you any more.
 - Freshdesk and Freshservice connect in Settings → Connections, each with its own page, and automations can start

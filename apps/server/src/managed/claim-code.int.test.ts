@@ -6,7 +6,7 @@
  * the appliance starts unclaimed and is claimed once, at the end. Then sign in at the box (signin-at-box BX-02…BX-07)
  * on the claimed box: the console file's `signIn`, a wrong code counted under its own method, and a device let in.
  */
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,7 +33,27 @@ import { TrustService } from './trust-service';
 const dir = mkdtempSync(join(tmpdir(), 'wb-claim-code-'));
 const consoleFile = join(dir, 'console.json');
 const adminPath = join(dir, 'admin.sock');
-const m = useManagedRuntime({ env: { WHOMBAT_CONSOLE_FILE: consoleFile } });
+/**
+ * The box's `device.json`, as every installed box has one: its id is the one Whombat's servers list it by, and so the
+ * one the apps name it by. A route other than `local` keeps the box registered at control, as the tests ran before.
+ */
+const deviceFile = join(dir, 'device.json');
+const LISTED_DEVICE = 'wb-test-0001-0001';
+writeFileSync(
+  deviceFile,
+  JSON.stringify({
+    deviceId: LISTED_DEVICE,
+    env: 'prod',
+    applianceRoute: 'rt-0042',
+    model: 'test-box',
+    serial: 'serial-0001',
+    contentPeerId: 'content-peer',
+    contentPublicKey: 'content-key',
+    managementPublicKey: 'management-key',
+    provisionedAt: 1_795_000_000,
+  }),
+);
+const m = useManagedRuntime({ env: { WHOMBAT_CONSOLE_FILE: consoleFile, WHOMBAT_DEVICE_FILE: deviceFile } });
 const DEVICE = 'dev-self-01';
 const URL = `${TEST_APP_URL}/claim`;
 let admin: AdminSocket;
@@ -481,16 +501,17 @@ describe('sign in at the box', () => {
     expect(raw().signIn).toBeUndefined();
   });
 
-  it('a box claimed on its own page has no device id from provisioning: the letters bind its PeerId', async () => {
+  it('a box claimed on its own page binds the id its device.json and the apps name it by', async () => {
     await m.t.services.db.update(applianceState).set({ claimDeviceId: null });
     const tablet = testIdentity();
     const c = await m.client(tablet);
     const asked = await c.request('enroll.screen.request', { endpoint: pixel });
-    expect(asked).toMatchObject({ t: 'result', output: { device: m.appliance.peerId } });
+    expect(asked).toMatchObject({ t: 'result', output: { device: LISTED_DEVICE } });
     const id = (asked as unknown as { output: { signinId: string } }).output.signinId;
+    // The phone app takes the id from the list of Whombats Whombat's servers give it, never from the box.
     const signedIn = await pakeScreen(c, {
       endpoint: pixel,
-      deviceId: m.appliance.peerId,
+      deviceId: LISTED_DEVICE,
       appliancePeerId: m.appliance.peerId,
       letters: screenLetters,
       signinId: id,
