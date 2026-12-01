@@ -329,6 +329,29 @@ function interruptedEditText(write: UncertainWrite): string {
   return `The previous attempt was interrupted during ${what}. It may or may not have been made: check the file before doing it again.`;
 }
 
+const HELPER_WRITES_LISTED = 20;
+const HELPER_WRITE_DETAIL_CHARS = 120;
+
+/**
+ * What a cut-off delegate call's helpers had already done. Their calls live only in the helper's own history, so
+ * without this the retry would know nothing of them and a new helper could do them again.
+ */
+function helperWritesText(callId: string, completedWrites: readonly CompletedWrite[]): string {
+  const prefix = `${DELEGATED_WRITE_CALL_ID_PREFIX}${callId}:`;
+  const done = completedWrites.filter((w) => w.callId.startsWith(prefix) && w.ok && !w.isError);
+  if (done.length === 0) return '';
+  const lines = done.slice(0, HELPER_WRITES_LISTED).map((w) => {
+    const command = typeof w.input?.command === 'string' ? w.input.command : undefined;
+    const raw = editedFileOf(w.input) ?? command ?? (w.input ? JSON.stringify(w.input) : '');
+    const detail = raw.replace(/\s+/g, ' ').trim();
+    const cut =
+      detail.length > HELPER_WRITE_DETAIL_CHARS ? `${detail.slice(0, HELPER_WRITE_DETAIL_CHARS)}…` : detail;
+    return `- ${w.label ?? w.tool}${cut ? `: ${cut}` : ''}`;
+  });
+  const more = done.length > HELPER_WRITES_LISTED ? `\n- and ${done.length - HELPER_WRITES_LISTED} more` : '';
+  return `\nBefore that, its helpers had already finished these; don't do them again unless they really must happen again:\n${lines.join('\n')}${more}`;
+}
+
 /**
  * Ensures any dangling `tool_use` calls left by a prior crash are closed with tool results,
  * and on a retry reconciles completed writes from the per-dispatch write record into session history
@@ -411,7 +434,7 @@ async function prepareSessionHistoryForTurn(
         toolCallId: tc.id,
         content: interrupted
           ? interruptedEditText(interrupted)
-          : 'This tool call did not finish because the previous attempt was interrupted.',
+          : `This tool call did not finish because the previous attempt was interrupted.${helperWritesText(tc.id, completedWrites)}`,
         isError: true,
       };
     });
@@ -430,10 +453,15 @@ async function prepareSessionHistoryForTurn(
     (w) => !recordedToolResultIds.has(w.callId) && !w.callId.startsWith(DELEGATED_WRITE_CALL_ID_PREFIX),
   );
   if (missingWrites.length > 0) {
-    // A server that reuses call ids can leave two writes under one id, and a request can't carry an id twice.
+    // A server that reuses call ids can leave two writes under one id, and a request can't carry an id twice: a
+    // renamed copy takes a name no call in the history or this repair has.
     const usedIds = new Set<string>();
-    const syntheticIds = missingWrites.map((w, i) => {
-      const id = usedIds.has(w.callId) ? `${w.callId}_${i}` : w.callId;
+    for (const msg of session.messages) {
+      if (msg.role === 'assistant') for (const tc of msg.toolCalls ?? []) usedIds.add(tc.id);
+    }
+    const syntheticIds = missingWrites.map((w) => {
+      let id = w.callId;
+      for (let n = 1; usedIds.has(id); n += 1) id = `${w.callId}_${n}`;
       usedIds.add(id);
       return id;
     });

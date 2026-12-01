@@ -748,16 +748,80 @@ describe('an edit cut off on an earlier attempt', () => {
     expect(callIds).toEqual(['d_1']);
   });
 
+  it('tells a retry what a cut-off helper had already done, under the delegate call', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const dispatchId = 'dsp_child_cut_off';
+    const session = await sessionStore.create();
+    await session.append({ role: 'user', content: 'Tidy the notes' }, { dispatchId });
+    // The crash came while the helper was still working: the delegate call has no result.
+    await session.append(
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'd_1', name: 'delegate_task', input: { goal: 'x' } }],
+      },
+      { dispatchId },
+    );
+    const finished = [
+      {
+        callId: 'delegate:d_1:0:sa-0-abcd:call_0',
+        tool: 'Write',
+        input: { file_path: 'a.txt', content: 'x' },
+      },
+      { callId: 'delegate:d_1:0:sa-0-abcd:call_1', tool: 'Bash', input: { command: 'git commit -m tidy' } },
+      {
+        callId: 'delegate:d_9:0:sa-0-ffff:call_0',
+        tool: 'Write',
+        input: { file_path: 'other.txt', content: 'x' },
+      },
+    ];
+    for (const w of finished) {
+      await writeStore.recordStart(dispatchId, { ...w, attempt: 1 });
+      await writeStore.recordResult(dispatchId, {
+        callId: w.callId,
+        tool: w.tool,
+        attempt: 1,
+        ok: true,
+        content: 'done',
+      });
+    }
+
+    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
+    await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Tidy the notes',
+      emit: () => {},
+    });
+    const sent = transport.requests[0]?.request.messages ?? [];
+    const results = sent.filter((m) => m.role === 'tool');
+    expect(results.map((m) => m.toolCallId)).toEqual(['d_1']);
+    const text = String(results[0]?.content);
+    expect(text).toContain('a.txt');
+    expect(text).toContain('git commit -m tidy');
+    expect(text).not.toContain('other.txt');
+  });
+
   it('gives finished writes missing from the history ids of their own when the server reused one', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const dispatchId = 'dsp_reused_missing';
     const session = await sessionStore.create();
     await session.append({ role: 'user', content: 'Write both notes' }, { dispatchId });
-    for (const file of ['a.txt', 'b.txt']) {
+    // Two writes under one id, after a write whose own id is what a renamed copy might be called.
+    for (const [callId, file] of [
+      ['call_0_2', 'a.txt'],
+      ['call_0', 'b.txt'],
+      ['call_0', 'c.txt'],
+    ] as const) {
       const input = { file_path: file, content: 'note' };
-      await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Write', input, attempt: 1 });
+      await writeStore.recordStart(dispatchId, { callId, tool: 'Write', input, attempt: 1 });
       await writeStore.recordResult(dispatchId, {
-        callId: 'call_0',
+        callId,
         tool: 'Write',
         attempt: 1,
         ok: true,
@@ -781,8 +845,8 @@ describe('an edit cut off on an earlier attempt', () => {
     const callIds = sent.flatMap((m) =>
       m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
     );
-    expect(callIds).toHaveLength(2);
-    expect(new Set(callIds).size).toBe(2);
+    expect(callIds).toHaveLength(3);
+    expect(new Set(callIds).size).toBe(3);
     const resultIds = sent.flatMap((m) => (m.role === 'tool' ? [m.toolCallId] : []));
     expect(resultIds).toEqual(callIds);
   });
