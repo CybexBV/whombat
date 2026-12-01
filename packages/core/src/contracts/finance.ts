@@ -138,6 +138,10 @@ export const FINANCE_ERROR_CODES = [
   'in_use',
   // A dossier with a booking draft the owner or the assistant made: reject the draft before changing the dossier.
   'has_draft',
+  // A change of type or role to an account with bookings in a closed month: reopen the month, or make a new account.
+  'account_in_closed_month',
+  // Earlier years' result has no account to go to: no account of the chart has the retained earnings role.
+  'no_retained_earnings',
   // A file larger than `FINANCE_DOCUMENT_MAX_BYTES`, or than an answer may carry.
   'too_large',
   // An upload that is gone, or whose bytes don't match what was reserved.

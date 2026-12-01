@@ -24,6 +24,14 @@ export function wholeEuros(units: number, locale: string): string {
   return formatLocaleCurrency(units * 100, 'EUR', locale, { trimWhole: true });
 }
 
+/**
+ * A VAT return box's amount in cents as the comparison shows it: whole euros when it is whole, to the cent when it
+ * isn't, so a difference of a few cents never reads as €0.
+ */
+export function boxAmount(cents: number, locale: string): string {
+  return cents % 100 === 0 ? wholeEuros(cents / 100, locale) : money(cents, 'EUR', locale);
+}
+
 function utc(date: string): number | null {
   const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(date);
   if (!m) return null;
@@ -110,6 +118,7 @@ export function useFinanceFormat() {
       ...i18n,
       money: (cents: number, currency?: string | null) => money(cents, currency, locale),
       whole: (units: number) => wholeEuros(units, locale),
+      box: (cents: number) => boxAmount(cents, locale),
       day: (date: string) => day(date, locale),
       dayShort: (date: string) => dayShort(date, locale),
       month: (key: string) => monthName(key, locale),

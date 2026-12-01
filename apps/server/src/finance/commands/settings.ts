@@ -20,7 +20,7 @@ import {
   newId,
 } from '@whombat/core';
 import { chartTemplate, MULTI_ROLES, templateAccountsToAdd } from '@whombat/core/finance';
-import { and, count, eq, gte, lte, ne, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -30,6 +30,7 @@ import {
   financeAdministrations,
   financeBankAccounts,
   financeEntries,
+  financeLines,
   financeModule,
   financePeriods,
   financeProposals,
@@ -301,6 +302,48 @@ export const financeUpdateAdministration = financeCommand({
 
 /* The chart of accounts ----------------------------------------------------------------------------------------- */
 
+/**
+ * Refuses a change of type or role to an account with lines in a closed month. Reports read an account's type and
+ * role as they are now, so the change would rewrite a closed month's trial balance and VAT return; the owner reopens
+ * the month first, or makes a new account for what comes next.
+ */
+async function refuseReclassifyingClosedMonths(
+  tx: Tx,
+  adminId: string,
+  accounts: readonly Pick<AccountRow, 'id' | 'code'>[],
+): Promise<void> {
+  if (accounts.length === 0) return;
+  const [hit] = await tx
+    .select({ accountId: financeLines.accountId, day: financeEntries.entryDate })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .innerJoin(
+      financePeriods,
+      and(
+        eq(financePeriods.adminId, financeLines.adminId),
+        eq(financePeriods.status, 'closed'),
+        lte(financePeriods.startsOn, financeEntries.entryDate),
+        gte(financePeriods.endsOn, financeEntries.entryDate),
+      ),
+    )
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(
+          financeLines.accountId,
+          accounts.map((a) => a.id),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!hit) return;
+  throw financeError(
+    'account_in_closed_month',
+    'This account has bookings in a closed month, so its type and role stay as they are. Reopen that month, or make a new account.',
+    { accountCode: accounts.find((a) => a.id === hit.accountId)?.code ?? null, month: hit.day.slice(0, 7) },
+  );
+}
+
 const ACCOUNT_FIELDS = [
   'name',
   'type',
@@ -347,15 +390,34 @@ export const financeUpsertAccounts = financeCommand({
     const changed: Record<string, { from: JsonValue; to: JsonValue }> = {};
     const added: z.output<typeof FinanceAccountInput>[] = [];
     const saved: AccountRow[] = [];
-    for (const a of input.accounts) {
+    const edits = input.accounts.flatMap((a) => {
       const before = byCode.get(a.code);
       if (!before) {
         added.push(a);
-        changed[`accounts.${a.code}`] = { from: null, to: a as unknown as JsonValue };
-        continue;
+        return [];
       }
       const diff = ACCOUNT_FIELDS.filter((f) => (before[f] ?? null) !== (a[f] ?? null));
-      if (diff.length === 0) continue;
+      return diff.length === 0 ? [] : [{ a, before, diff }];
+    });
+    await refuseReclassifyingClosedMonths(
+      tx,
+      admin.id,
+      edits.filter((e) => e.diff.includes('type') || e.diff.includes('role')).map((e) => e.before),
+    );
+    // Roles are unique per administration, so two accounts swapping one in a single save let go of theirs first.
+    const roleMoves = edits.filter((e) => e.diff.includes('role') && e.before.role !== null);
+    if (roleMoves.length > 0)
+      await tx
+        .update(financeAccounts)
+        .set({ role: null })
+        .where(
+          inArray(
+            financeAccounts.id,
+            roleMoves.map((e) => e.before.id),
+          ),
+        );
+    for (const a of added) changed[`accounts.${a.code}`] = { from: null, to: a as unknown as JsonValue };
+    for (const { a, before, diff } of edits) {
       const set = Object.fromEntries(diff.map((f) => [f, a[f]]));
       const [row] = await tx
         .update(financeAccounts)

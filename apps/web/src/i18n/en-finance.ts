@@ -67,6 +67,10 @@ export const EN_FINANCE = {
   'fin.err.role_taken': 'Another account plays that role already.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
   'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
+  'fin.err.account_in_closed_month':
+    'This account has bookings in a closed month, so its kind and role stay as they are. Reopen that month first, or make a new account.',
+  'fin.err.no_retained_earnings':
+    'Last year’s result has no account to go to yet. In Settings → Finance → Accounts, give an account of the kind “Equity” the role “Retained profit”.',
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
@@ -369,6 +373,9 @@ export const EN_FINANCE = {
   'fin.jr.lineAccount': 'Account',
   'fin.jr.lineDebit': 'Debit',
   'fin.jr.lineCredit': 'Credit',
+  'fin.jr.lineVat': 'VAT',
+  'fin.jr.vatHint':
+    'Settling VAT with the tax office? Give the lines on the VAT accounts “No VAT”, so the return leaves them out.',
   'fin.jr.lineRemove': 'Remove line {n}',
   'fin.jr.makeDraft': 'Make a draft',
   'fin.jr.madeBy.person': 'Made by you',

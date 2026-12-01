@@ -456,6 +456,13 @@
       "when": 1796141740390,
       "tag": "0064_finance_details",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796146615265,
+      "tag": "0065_finance_entry_line_count",
+      "breakpoints": true
     }
   ]
 }

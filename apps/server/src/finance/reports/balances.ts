@@ -4,17 +4,43 @@
  *
  * Balances are signed, debit positive. Balance sheet accounts carry every line since the books began. Revenue and
  * expense accounts start each fiscal year at zero; what they came to in earlier years counts on the retained earnings
- * account instead, so the opening balances still add up to zero without a year-end entry.
+ * account instead, so the opening balances still add up to zero without a year-end entry. A trial balance covers one
+ * fiscal year, and is refused while earlier years' result has no retained earnings account to go to.
+ *
+ * Sums stay exact: one past what a number holds to the cent is refused, never rounded.
  */
 import type { FinanceAccount, LedgerRow, TrialBalance, TrialBalanceRow } from '@whombat/core';
-import { addDays, dateOf } from '@whombat/core/finance';
+import { addDays, addMinor, dateOf, MoneyRangeError, sumMinor } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
+import { badRequest } from '../../lib/errors';
 import { fiscalYearOf } from '../dates';
+import { financeError } from '../module';
 import { type AccountRow, type AdministrationRow, toFinanceAccount } from '../views';
 
 type Reader = Db | Tx;
+
+function tooLarge(): never {
+  throw financeError('too_large', 'These figures add up past what Whombat counts to the cent.');
+}
+
+/** A sum from the database as a number, only while the number holds it to the cent. */
+function exactCents(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isSafeInteger(n)) tooLarge();
+  return n;
+}
+
+/** Arithmetic on sums that refuses, rather than rounds, past the exact range. */
+function exact<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (err) {
+    if (err instanceof MoneyRangeError) tooLarge();
+    throw err;
+  }
+}
 
 /** The first day of the fiscal year a day falls in. */
 export function fiscalYearStart(day: string, startMonth: number): string {
@@ -43,24 +69,39 @@ export async function accountMovements(
   to: string,
   yearOf: string = from,
 ): Promise<AccountMovement[]> {
+  return (await movementsAndResult(db, administration, from, to, yearOf)).movements;
+}
+
+/**
+ * `accountMovements`, and earlier years' result when the chart has no retained earnings account for it (zero when it
+ * has one, or when there is none).
+ */
+async function movementsAndResult(
+  db: Reader,
+  administration: Pick<AdministrationRow, 'id' | 'fiscalYearStartMonth'>,
+  from: string,
+  to: string,
+  yearOf: string,
+): Promise<{ movements: AccountMovement[]; unplacedResult: number }> {
   const yearStart = fiscalYearStart(yearOf, administration.fiscalYearStartMonth);
   const date = financeEntries.entryDate;
   const result = sql`${financeAccounts.type} in ('revenue', 'expense')`;
   const sums = await db
     .select({
       accountId: financeLines.accountId,
+      // Sums come as numerics, turned into numbers only while they hold every cent.
       opening:
         sql<number>`coalesce(sum(case when ${date} < ${from} and (not ${result} or ${date} >= ${yearStart})
-        then ${financeLines.debit} - ${financeLines.credit} else 0 end), 0)::bigint`.mapWith(Number),
+        then ${financeLines.debit} - ${financeLines.credit} else 0 end), 0)`.mapWith(exactCents),
       earlier: sql<number>`coalesce(sum(case when ${date} < ${yearStart} and ${result}
-        then ${financeLines.debit} - ${financeLines.credit} else 0 end), 0)::bigint`.mapWith(Number),
+        then ${financeLines.debit} - ${financeLines.credit} else 0 end), 0)`.mapWith(exactCents),
       debit:
-        sql<number>`coalesce(sum(case when ${date} >= ${from} then ${financeLines.debit} else 0 end), 0)::bigint`.mapWith(
-          Number,
+        sql<number>`coalesce(sum(case when ${date} >= ${from} then ${financeLines.debit} else 0 end), 0)`.mapWith(
+          exactCents,
         ),
       credit:
-        sql<number>`coalesce(sum(case when ${date} >= ${from} then ${financeLines.credit} else 0 end), 0)::bigint`.mapWith(
-          Number,
+        sql<number>`coalesce(sum(case when ${date} >= ${from} then ${financeLines.credit} else 0 end), 0)`.mapWith(
+          exactCents,
         ),
     })
     .from(financeLines)
@@ -74,15 +115,18 @@ export async function accountMovements(
     .where(eq(financeAccounts.adminId, administration.id))
     .orderBy(asc(financeAccounts.code));
   const byAccount = new Map(sums.map((s) => [s.accountId, s]));
-  const earlierResult = sums.reduce((total, s) => total + s.earlier, 0);
+  const earlierResult = exact(() => sumMinor(sums.map((s) => s.earlier)));
   const retained = accounts.find((a) => a.role === 'retained_earnings');
-  return accounts.map((account) => {
+  const movements = accounts.map((account) => {
     const s = byAccount.get(account.id);
-    const opening = (s?.opening ?? 0) + (account.id === retained?.id ? earlierResult : 0);
     const debit = s?.debit ?? 0;
     const credit = s?.credit ?? 0;
-    return { account, opening, debit, credit, closing: opening + debit - credit };
+    return exact(() => {
+      const opening = addMinor(s?.opening ?? 0, account.id === retained?.id ? earlierResult : 0);
+      return { account, opening, debit, credit, closing: addMinor(opening, debit, -credit) };
+    });
   });
+  return { movements, unplacedResult: retained ? 0 : earlierResult };
 }
 
 /** Each account's balance at the end of a day (the closing of a movement that starts that day). */
@@ -109,25 +153,37 @@ function toRow(m: AccountMovement): TrialBalanceRow {
   };
 }
 
-/** The trial balance: every account with an opening balance or a movement in the span. */
+/**
+ * The trial balance: every account with an opening balance or a movement in the span. The span lies in one fiscal
+ * year: across a year's start, the revenue and expense of two years would run together and the first year's result
+ * would never reach retained earnings.
+ */
 export async function trialBalance(
   db: Reader,
   administration: AdministrationRow,
   from: string,
   to: string,
 ): Promise<TrialBalance> {
-  const rows = (await accountMovements(db, administration, from, to)).filter(
-    (m) => m.opening !== 0 || m.debit !== 0 || m.credit !== 0,
-  );
+  if (fiscalYearStart(to, administration.fiscalYearStartMonth) > from)
+    throw badRequest(
+      'A trial balance covers days of one fiscal year: choose a span that doesn’t cross its start.',
+    );
+  const { movements, unplacedResult } = await movementsAndResult(db, administration, from, to, from);
+  if (unplacedResult !== 0)
+    throw financeError(
+      'no_retained_earnings',
+      'Earlier years’ result has no account to go to: give an equity account the retained earnings role first.',
+    );
+  const rows = movements.filter((m) => m.opening !== 0 || m.debit !== 0 || m.credit !== 0);
   return {
     administrationId: administration.id,
     from,
     to,
     rows: rows.map(toRow),
-    totals: {
-      debit: rows.reduce((t, m) => t + m.debit, 0),
-      credit: rows.reduce((t, m) => t + m.credit, 0),
-    },
+    totals: exact(() => ({
+      debit: sumMinor(rows.map((m) => m.debit)),
+      credit: sumMinor(rows.map((m) => m.credit)),
+    })),
   };
 }
 
@@ -167,8 +223,8 @@ export async function generalLedger(
   const [before] = at
     ? await db
         .select({
-          sum: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::bigint`.mapWith(
-            Number,
+          sum: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)`.mapWith(
+            exactCents,
           ),
         })
         .from(financeLines)
@@ -196,9 +252,9 @@ export async function generalLedger(
     .limit(query.limit + 1);
   const page = lines.slice(0, query.limit);
   const dossiers = await dossierOf([...new Set(page.map((l) => l.entryId))]);
-  let balance = opening + (before?.sum ?? 0);
+  let balance = exact(() => addMinor(opening, before?.sum ?? 0));
   const rows = page.map((l) => {
-    balance += l.debit - l.credit;
+    balance = exact(() => addMinor(balance, l.debit, -l.credit));
     return {
       entryId: l.entryId,
       entryNumber: l.entryNumber,

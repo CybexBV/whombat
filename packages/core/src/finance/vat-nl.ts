@@ -275,16 +275,25 @@ export interface VatAccountFacts {
   role: AccountRole | null;
 }
 
+const VAT_ACCOUNT_ROLES: ReadonlySet<AccountRole> = new Set([
+  'vat_receivable',
+  'vat_payable',
+  'vat_reverse_charge',
+]);
+
 /**
  * A booked line as the item the return counts, by the account it is on: input VAT on the VAT receivable account,
  * VAT due on the VAT payable and reverse-charge accounts, the base on a revenue (sale) or expense or asset (purchase)
- * line with a VAT code. Other lines (receivables, payables, bank) count nowhere: null.
+ * line with a VAT code. Other lines (receivables, payables, bank) count nowhere: null. A line on a VAT account marked
+ * `none` moves VAT a return already counted (paying or settling a quarter, a transfer between the VAT accounts), so it
+ * counts nowhere either: the next return would otherwise count that VAT a second time.
  */
 export function vatItemFromLedgerLine<Ref>(
   line: { ref: Ref; vatCode: VatCode | null; debit: number; credit: number },
   account: VatAccountFacts,
 ): VatReturnItem<Ref> | null {
   const { ref, vatCode } = line;
+  if (vatCode === 'none' && account.role && VAT_ACCOUNT_ROLES.has(account.role)) return null;
   if (account.role === 'vat_receivable') {
     return { ref, vatCode, side: 'purchase', part: 'input_vat', amount: line.debit - line.credit };
   }

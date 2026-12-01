@@ -4,11 +4,12 @@
  * reverse-charge accounts, turnover on revenue lines and the base of a purchase on expense and asset lines with a VAT
  * code. Cents are added up, then shown in whole euros the way the return takes them (what is owed rounded down, what
  * is claimed back rounded up). Each rubric says how much of it the books cover; a line Whombat can't place is listed
- * to review and counts nowhere, so the return isn't complete while any stay.
+ * to review and counts nowhere, so the return isn't complete while any stay. Opening balances and settlements (lines
+ * on the VAT accounts marked `none`) carry VAT an earlier return counted, so they stay out.
  */
 import type { AccountRole, PeriodKey, VatReport } from '@whombat/core';
 import { monthsOfPeriod, periodRange, vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
-import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
 import type { AdministrationRow } from '../views';
@@ -42,6 +43,8 @@ export async function vatReport(
         eq(financeLines.adminId, administration.id),
         gte(financeEntries.entryDate, from),
         lte(financeEntries.entryDate, to),
+        // An opening balance carries what earlier returns already counted.
+        ne(financeEntries.kind, 'opening'),
       ),
     );
   const entryOf = new Map(lines.map((l) => [l.lineId, l.entryId]));

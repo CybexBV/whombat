@@ -66,6 +66,10 @@ export const NL_FINANCE = {
   'fin.err.role_taken': 'Een andere rekening heeft die rol al.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
   'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
+  'fin.err.account_in_closed_month':
+    'Op deze rekening staan boekingen in een afgesloten maand, dus het soort en de rol blijven zoals ze zijn. Heropen eerst die maand, of maak een nieuwe rekening.',
+  'fin.err.no_retained_earnings':
+    'Het resultaat van vorig jaar heeft nog geen rekening. Geef bij Instellingen → Financiën → Grootboekrekeningen een rekening van het soort “Eigen vermogen” de rol “Ingehouden winst”.',
   'fin.err.too_large': 'Dat bestand is te groot.',
   'fin.err.upload_mismatch': 'Het bestand kwam niet heel aan. Probeer het opnieuw.',
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',
@@ -372,6 +376,9 @@ export const NL_FINANCE = {
   'fin.jr.lineAccount': 'Rekening',
   'fin.jr.lineDebit': 'Debet',
   'fin.jr.lineCredit': 'Credit',
+  'fin.jr.lineVat': 'Btw',
+  'fin.jr.vatHint':
+    'Btw verrekenen met de Belastingdienst? Geef de regels op de btw-rekeningen “Geen btw”, dan laat de aangifte ze buiten.',
   'fin.jr.lineRemove': 'Regel {n} verwijderen',
   'fin.jr.makeDraft': 'Concept maken',
   'fin.jr.madeBy.person': 'Door jou gemaakt',
