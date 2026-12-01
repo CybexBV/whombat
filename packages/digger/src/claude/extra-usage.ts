@@ -156,7 +156,8 @@ export class ExtraUsageStore {
     if (!using && config && summary.overageStatus === 'allowed' && (mode === 'ask' || mode === 'stop')) {
       const reserve = parseReservePercent(config.reservePercent);
       const used = usagePercent(summary.utilization, true);
-      if (reserve < 100 && used !== null && used >= reserve) {
+      // A window at its reserve, the default 100 % included, is full: the next request would be paid extra usage.
+      if (used !== null && used >= reserve) {
         using = true;
       }
     }

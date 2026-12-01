@@ -169,6 +169,24 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
     expect(formatResetIso(resetSec * 1000)).toBe('2026-11-30T15:00:00Z');
   });
 
+  it('counts a window reported full as drawing extra usage with the default reserve, so “stop” sends nothing more', async () => {
+    const store = new ExtraUsageStore({ now: () => Date.UTC(2026, 10, 30, 12) });
+    const resetSec = Date.UTC(2026, 10, 30, 15) / 1000;
+    store.observeRateLimit(
+      'acct-full',
+      { usingOverage: false, overageStatus: 'allowed', resetsAt: resetSec, utilization: 1 },
+      { mode: 'stop' },
+    );
+    let probed = false;
+    await expect(
+      store.admit('acct-full', { mode: 'stop' }, async () => {
+        probed = true;
+        return { limits: {}, reason: null };
+      }),
+    ).rejects.toThrow();
+    expect(probed).toBe(false);
+  });
+
   it('runs zero-inference probeClaudeUsage against fake-claude and handles success, missing login, and refusal', async () => {
     const dir = makeTemp('digger-usage-probe-');
     const cfgOk = join(dir, 'ok.json');
