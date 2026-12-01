@@ -25,7 +25,9 @@ import {
   comingChanges,
   FRESHSERVICE_CHECKS,
   FRESHSERVICE_KIND,
+  learnMajorsList,
   majorsKnown,
+  majorsListTrusted,
   majorsQuery,
   type ServiceAnswers,
   type ServiceInput,
@@ -65,6 +67,8 @@ const answers = (over: Partial<ServiceAnswers> = {}): ServiceAnswers => ({
   unresolved: [fixture('filter-unresolved.json')],
   needs: null,
   majors: null,
+  majorsTrusted: false,
+  stale: null,
   recent: [fixture('recent.json')],
   ticketApprovals: fixture('approvals-ticket.json'),
   changeApprovals: fixture('approvals-change.json'),
@@ -303,6 +307,8 @@ function reading(route: (path: string, query: Record<string, string>) => unknown
 /** A busy service desk: 80 unresolved, a full recent list, the major incidents on their own list. */
 function busyDesk(path: string, query: Record<string, string>): unknown {
   if (path === '/api/v2/agents/me') return fixture('me.json');
+  if (path === '/api/v2/tickets/filter' && query.query?.includes('updated_at'))
+    return { total: 0, tickets: [] };
   if (path === '/api/v2/tickets/filter')
     return query.query?.includes('OR status:3')
       ? { ...(fixture('filter-unresolved.json') as object), total: 80 }
@@ -318,7 +324,8 @@ function busyDesk(path: string, query: Record<string, string>): unknown {
 }
 
 describe('Major incidents past the pages read', () => {
-  const read = (majors: unknown) => snapshot({ unresolved: capped(), majors });
+  const read = (majors: unknown) =>
+    snapshot({ unresolved: capped(), majors, stale: [{ total: 0, tickets: [] }] });
 
   it('asks for the major incidents of every workspace on a list of their own', () => {
     const q = majorsQuery(now);
@@ -345,31 +352,74 @@ describe('Major incidents past the pages read', () => {
     const full = {
       tickets: Array.from({ length: 100 }, (_, i) => ({ id: 7000 + i, type: 'Major Incident', status: 5 })),
     };
-    const calm = (majors: unknown) =>
+    const calm = (majors: unknown, majorsTrusted = false) =>
       snapshot({
         unresolved: [
           { total: 80, tickets: [{ id: 7, status: 2, priority: 2, type: 'Incident', responder_id: 5 }] },
         ],
         needs: [{ total: 0, tickets: [] }],
         majors,
+        majorsTrusted,
+        stale: [{ total: 0, tickets: [] }],
         recent: null,
         ticketApprovals: { approvals: [], total: 0 },
         changeApprovals: { approvals: [], total: 0 },
       });
-    for (const s of [calm(null), calm(full)]) {
+    // An empty answer proves nothing until this connection's list was seen to work.
+    for (const s of [calm(null), calm(full), calm({ tickets: [] })]) {
       expect(majorsKnown(s)).toBe(false);
       expect(serviceSkipped(s)).toEqual([FRESHSERVICE_CHECKS.major]);
       expect(serviceVerdict(input(s))).not.toMatch(/calm/);
       expect(serviceVerdict(input(s))).toMatch(/couldn’t tell/);
       expect(serviceFigures(input(s)).find((k) => k.key === 'majors')?.value).toBe('0+');
     }
-    expect(serviceVerdict(input(calm({ tickets: [] })))).toMatch(/calm/);
+    expect(serviceVerdict(input(calm({ tickets: [] }, true)))).toMatch(/calm/);
+  });
+
+  it('finds a pending major incident nobody changed in half a year, and isn’t sure without that read', () => {
+    const old = {
+      id: 300,
+      subject: 'Badge readers down in the warehouse',
+      status: 3,
+      priority: 3,
+      type: 'Major Incident',
+      responder_id: 9002,
+      created_at: '2026-03-01T09:00:00Z',
+      updated_at: '2026-04-01T09:00:00Z',
+    };
+    expect(serviceQueries(now).stale).toMatch(/^\(status:2 OR status:3\) AND updated_at:<'2026-06-0\d'$/);
+    const s = snapshot({
+      unresolved: capped(),
+      majors: fixture('list-majors.json'),
+      stale: [{ total: 1, tickets: [old] }],
+    });
+    expect(majorsKnown(s)).toBe(true);
+    const lines = serviceNotices(input(s)).filter((n) => n.check === FRESHSERVICE_CHECKS.major);
+    expect(lines.map((n) => n.subject?.id)).toContain('ticket:300');
+    for (const stale of [null, [{ total: 40, tickets: [old] }]])
+      expect(
+        majorsKnown(snapshot({ unresolved: capped(), majors: fixture('list-majors.json'), stale })),
+      ).toBe(false);
+  });
+
+  it('trusts the list once it answered with major incidents only, until it answers with another type', () => {
+    const key = 'con_fs_trust:https://example.freshservice.com';
+    learnMajorsList(key, { tickets: [] });
+    expect(majorsListTrusted(key)).toBe(false);
+    learnMajorsList(key, fixture('list-majors.json'));
+    expect(majorsListTrusted(key)).toBe(true);
+    learnMajorsList(key, { tickets: [] });
+    learnMajorsList(key, null);
+    expect(majorsListTrusted(key)).toBe(true);
+    learnMajorsList(key, { tickets: [{ id: 1, type: 'Incident', status: 2 }] });
+    expect(majorsListTrusted(key)).toBe(false);
   });
 });
 
 describe('The major incidents’ own list, checked', () => {
   const majorsAnswer = fixture('list-majors.json') as { tickets: Record<string, unknown>[] };
-  const read = (majors: unknown) => snapshot({ unresolved: capped(), majors });
+  const read = (majors: unknown) =>
+    snapshot({ unresolved: capped(), majors, stale: [{ total: 0, tickets: [] }] });
 
   it('counts a ticket promoted between two reads as a major incident', () => {
     // The recent list read 498 as an incident; the major incidents' list, read after, has it promoted.
@@ -421,9 +471,9 @@ describe('What one read costs Freshservice', () => {
   it('stays within its credits on a busy desk, the major incidents included', async () => {
     const { budget, asked, reader } = reading(busyDesk);
     const a = await serviceAnswers(reader, now, TZ);
-    expect(budget.spent).toBe(15);
+    expect(budget.spent).toBe(16);
     expect(budget.spent).toBeLessThanOrEqual(READ_CREDITS);
-    expect(asked).toHaveLength(11);
+    expect(asked).toHaveLength(12);
     expect(asked.filter((r) => r.query.type === 'Major Incident')).toHaveLength(1);
     expect(majorsKnown(serviceSnapshot(a, BASE, now, TZ))).toBe(true);
   });
@@ -443,9 +493,10 @@ describe('What one read costs Freshservice', () => {
   });
 
   it('leaves out what the budget can’t pay for, the major incidents asked first', async () => {
-    const { budget, asked, reader } = reading(busyDesk, 14);
+    const { budget, asked, reader } = reading(busyDesk, 15);
     const s = serviceSnapshot(await serviceAnswers(reader, now, TZ), BASE, now, TZ);
-    expect(budget.spent).toBe(14);
+    expect(budget.spent).toBe(15);
+    expect(majorsKnown(s)).toBe(true);
     expect(asked.some((r) => r.query.type === 'Major Incident')).toBe(true);
     expect(s.needs).toBeNull();
     expect(serviceSkipped(s)).toEqual([FRESHSERVICE_CHECKS.overdue]);

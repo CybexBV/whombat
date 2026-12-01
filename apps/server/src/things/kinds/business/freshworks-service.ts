@@ -9,12 +9,13 @@
  * One read is kept 5 minutes and read again at once after Take it. The whole account shares one per-minute budget of
  * API credits with its other integrations, so a read never spends more than `READ_CREDITS` (`freshworks.ts`): a
  * request is one credit, and each resource a list embeds two more. Every workspace is read (`workspace_id=0`; without
- * it Freshservice answers for the main one only). What it asks, at most eleven requests and 15 credits:
+ * it Freshservice answers for the main one only). What it asks, at most twelve requests and 16 credits:
  *
  * - the filter of unresolved tickets (open or pending, 30 a page, two pages), a credit a page;
- * - when more are unresolved than two pages hold, a credit each: the major incidents on a list of their own (the
- *   filter can't ask for a ticket's type, and a pending one may be past the pages read), and the open tickets that may
- *   need someone (nobody on them, high or urgent, due by the end of today in UTC);
+ * - when more are unresolved than two pages hold, a credit each: the major incidents changed in half a year on a list
+ *   of their own (the filter can't ask for a ticket's type, and a pending one may be past the pages read), the
+ *   unresolved tickets nobody changed in that half year, and the open tickets that may need someone (nobody on them,
+ *   high or urgent, due by the end of today in UTC);
  * - the tickets changed in two weeks, newest first, with who asked (one embed; up to two pages of 100, 3 credits
  *   each): the week's new tickets;
  * - the approvals waiting for the key's agent, of tickets and of changes (the API can't approve, so no button);
@@ -82,8 +83,8 @@ import {
 const NAME = 'Freshservice';
 const DAY = 86_400_000;
 /**
- * How far back the major incidents' own list reaches: one nobody touched in half a year is old paperwork, not an outage
- * now. A company has far fewer than the list's 100 in that time; a full list counts as not read whole.
+ * How far back the major incidents' own list reaches: a company has far fewer than the list's 100 in half a year, and a
+ * full list counts as not read whole. What is still unresolved but nobody changed in that time is read by the filter.
  */
 const MAJOR_DAYS = 183;
 /** How far ahead coming changes reach. */
@@ -136,46 +137,75 @@ export function serviceQueries(now: Date) {
     needs: `status:2 AND (agent_id:null OR priority:>3 OR due_by:<'${utcDay(now)}')`,
     // Open, planning, awaiting approval or pending release: not yet carried out.
     changes: 'status:<4',
+    // Unresolved and last changed no later than the day the major incidents' list starts: with that list, every
+    // unresolved ticket's type is seen. A date compares by day with both ends included, so the two overlap a little.
+    stale: `(status:2 OR status:3) AND updated_at:<'${utcDay(majorsFrom(now))}'`,
   };
 }
+
+/** Where the major incidents' own list starts. */
+const majorsFrom = (now: Date) => new Date(now.getTime() - MAJOR_DAYS * DAY);
 
 /**
  * The major incidents' own list. The filter can't ask for a ticket's type; the list takes `type`, which its guide shows
  * with `Incident` and `Service Request`, and “Major Incident” is the type Freshservice gives a promoted ticket. That
- * value isn't in the guide, so `majorList` checks the answer rather than trust it. The list has no state to ask for: it
- * reads those changed in the last half year, resolved ones too, of every workspace.
+ * value isn't in the guide, so `majorList` trusts an answer only once this connection's list has been seen to work. The
+ * list has no state to ask for: it reads those changed in the last half year, resolved ones too, of every workspace.
  */
 export function majorsQuery(now: Date): Record<string, string> {
   return {
     type: 'Major Incident',
-    updated_since: isoSecond(new Date(now.getTime() - MAJOR_DAYS * DAY)),
+    updated_since: isoSecond(majorsFrom(now)),
     per_page: String(LIST_PAGE),
     workspace_id: '0',
   };
 }
 
 /**
- * The major incidents' own list as read. It holds every one (`whole`) only when it isn't full, each row is a major
- * incident, and it has each unresolved one the other reads saw (`seen`): an answer that ignored the type or read it
- * differently can't pass for complete, and the check then says it couldn't tell.
+ * Connections whose major incidents' list was seen to answer with major incidents only, at least one: until then an
+ * empty answer proves nothing, since the guide doesn't list the value and Freshservice might ignore it or match
+ * nothing. Kept in memory: after a restart the check says it couldn't tell until a major incident shows in the list
+ * again (a resolved one of the last half year will do).
+ */
+const majorsListWorks = new Set<string>();
+
+/** Whether this connection's major incidents' list was seen to work. */
+export const majorsListTrusted = (key: string) => majorsListWorks.has(key);
+
+/** What one answer of the list says: major incidents only, and some, shows it works; any other type, that it doesn't. */
+export function learnMajorsList(key: string, answer: unknown): void {
+  if (answer == null) return;
+  const rows = ticketsIn(answer);
+  if (rows.some((t) => !isMajor(t))) majorsListWorks.delete(key);
+  else if (rows.length) {
+    majorsListWorks.add(key);
+    if (majorsListWorks.size > 2000) majorsListWorks.delete(majorsListWorks.values().next().value as string);
+  }
+}
+
+/**
+ * The major incidents from their own list and from the unresolved tickets nobody changed since that list starts
+ * (`stale`). Together they hold every unresolved one (`whole`) only when the list is known to work on this connection
+ * (`trusted`, or this answer shows it), isn't full, has each unresolved one the other reads saw (`seen`), and every
+ * stale ticket was read. Anything less and the check says it couldn't tell.
  */
 export function majorList(
   rows: readonly FreshTicket[],
-  seen: readonly FreshTicket[],
-  now: Date,
+  p: { seen: readonly FreshTicket[]; stale: Counted | null; trusted: boolean; now: Date },
 ): { tickets: FreshTicket[]; whole: boolean } {
   const ids = new Set(rows.map((t) => t.id));
-  const from = now.getTime() - MAJOR_DAYS * DAY;
-  const missed = seen.some(
+  const from = majorsFrom(p.now).getTime();
+  const missed = p.seen.some(
     (t) =>
       isMajor(t) &&
       isUnresolved(t) &&
       !ids.has(t.id) &&
       (t.updatedAt === null || t.updatedAt.getTime() >= from),
   );
+  const works = rows.every(isMajor) && (rows.length > 0 || p.trusted);
   return {
-    tickets: rows.filter(isMajor),
-    whole: rows.length < LIST_PAGE && rows.every(isMajor) && !missed,
+    tickets: mergeTickets(rows.filter(isMajor), p.stale?.tickets.filter(isMajor)),
+    whole: works && rows.length < LIST_PAGE && !missed && p.stale !== null && !p.stale.capped,
   };
 }
 
@@ -237,6 +267,10 @@ export interface ServiceAnswers {
   unresolved: unknown[];
   needs: unknown[] | null;
   majors: unknown;
+  /** The list was seen to work on this connection before this read. */
+  majorsTrusted: boolean;
+  /** The unresolved tickets nobody changed since the major incidents' list starts. */
+  stale: unknown[] | null;
   recent: unknown[] | null;
   ticketApprovals: unknown;
   changeApprovals: unknown;
@@ -315,11 +349,12 @@ export function serviceSnapshot(
     majors:
       a.majors == null
         ? null
-        : majorList(
-            ticketsIn(a.majors),
-            mergeTickets(recent?.tickets, unresolved.tickets, needs?.tickets),
+        : majorList(ticketsIn(a.majors), {
+            seen: mergeTickets(recent?.tickets, unresolved.tickets, needs?.tickets),
+            stale: a.stale ? countedOf(a.stale) : null,
+            trusted: a.majorsTrusted,
             now,
-          ),
+          }),
     recent,
     approvals,
     changes: changes
@@ -343,7 +378,12 @@ export function serviceSnapshot(
  * What one page read asks Freshservice through `r`, whose budget pays for each request before it goes: only the
  * unresolved filter's first page must be answered; a part the budget can't pay for is left out as not read.
  */
-export async function serviceAnswers(r: FreshReader, now: Date, timeZone: string): Promise<ServiceAnswers> {
+export async function serviceAnswers(
+  r: FreshReader,
+  now: Date,
+  timeZone: string,
+  majorsTrusted = false,
+): Promise<ServiceAnswers> {
   const filter = (q: string) => (page: number) =>
     r.get('/api/v2/tickets/filter', {
       query: quotedQuery(q),
@@ -377,19 +417,22 @@ export async function serviceAnswers(r: FreshReader, now: Date, timeZone: string
     ),
     r.rarely('problems', '/api/v2/problems', { workspace_id: '0', per_page: String(LIST_PAGE) }),
   ]);
-  // More unresolved than were read: the major incidents first (their check starts on), then the open ones that may
-  // need someone.
-  const [majors, needs] = countedOf(unresolved).capped
+  // More unresolved than were read: the major incidents first (their check starts on), with the unresolved tickets
+  // older than their list, then the open ones that may need someone.
+  const [majors, stale, needs] = countedOf(unresolved).capped
     ? await Promise.all([
         optional(r.get('/api/v2/tickets', majorsQuery(now))),
+        optional(searchPages(filter(q.stale), 1)),
         optional(searchPages(filter(q.needs), 1)),
       ])
-    : [null, null];
+    : [null, null, null];
   return {
     me: await me,
     unresolved,
     needs,
     majors,
+    majorsTrusted,
+    stale,
     recent,
     ticketApprovals,
     changeApprovals,
@@ -405,7 +448,11 @@ async function readFreshservice(
   timeZone: string,
 ): Promise<ServiceSnapshot> {
   const reader = freshReader(services, row, 'freshservice', new ReadBudget());
-  return serviceSnapshot(await serviceAnswers(reader, now, timeZone), row.baseUrl, now, timeZone);
+  // Another account at the same connection has to show its list works again.
+  const key = `${row.id}:${row.baseUrl}`;
+  const answers = await serviceAnswers(reader, now, timeZone, majorsListTrusted(key));
+  learnMajorsList(key, answers.majors);
+  return serviceSnapshot(answers, row.baseUrl, now, timeZone);
 }
 
 const keyOf = (row: CatalogConnectionRow, timeZone: string) =>

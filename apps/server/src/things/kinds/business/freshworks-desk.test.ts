@@ -23,6 +23,7 @@ import {
   quotedQuery,
   READ_CREDITS,
   ReadBudget,
+  recentOf,
   recentSince,
   searchPages,
   takeAction,
@@ -50,6 +51,7 @@ import {
   FRESHDESK_CHECKS,
   FRESHDESK_KIND,
   recentQuery,
+  recentUnreadBefore,
 } from './freshworks-desk';
 
 // Take it reads the ticket and gives it through these; the page's own tests never reach them.
@@ -220,7 +222,10 @@ describe('Freshdesk’s page', () => {
     if (week?.kind !== 'chart') throw new Error('no trend');
     expect(week.series[0]?.values.slice(0, 3)).toEqual([null, null, null]);
     expect(week.stats).toBeUndefined();
-    expect(deskSkipped(snapshot({ recent: [cut] }))).toEqual([FRESHDESK_CHECKS.firstReply]);
+    // The late first replies it didn't carry are then searched among those made before the oldest one it read.
+    const since = recentSince(now, TZ);
+    const before = recentUnreadBefore(recentOf([cut], since), now);
+    expect(deskQueries(now).firstLate(since, before)).toContain("created_at:<'2026-11-27'");
   });
 
   it('gives each late or unattended ticket its own line with an Ignore until it is back to normal', () => {
@@ -507,10 +512,13 @@ const withStats = (t: object, first: string | null) => ({ ...t, stats: { first_r
 const lateSearch = { total: 2, results: [forgotten, answered] };
 
 describe('First replies on tickets older than the recent list', () => {
-  it('asks for open tickets past their first reply’s time that changed before the recent list starts', () => {
+  it('asks for open tickets past their first reply’s time that the recent list didn’t carry', () => {
     const since = recentSince(now, TZ);
-    expect(deskQueries(now).firstLate(since)).toBe(
+    expect(deskQueries(now).firstLate(since, null)).toBe(
       "status:2 AND fr_due_by:<'2026-12-01' AND updated_at:<'2026-11-17'",
+    );
+    expect(deskQueries(now).firstLate(since, new Date('2026-11-28T10:00:00Z'))).toBe(
+      "status:2 AND fr_due_by:<'2026-12-01' AND (updated_at:<'2026-11-17' OR created_at:<'2026-11-28')",
     );
   });
 
@@ -601,5 +609,65 @@ describe('Tickets read twice in one read', () => {
     expect(mergeTickets([replied], [newer])[0]?.firstReplyAt).toEqual(new Date('2026-12-01T07:00:00Z'));
     const same = one({ ...base, updated_at: '2026-12-01T08:00:00Z' });
     expect(mergeTickets([same], [older])[0]?.firstReplyAt).toBeNull();
+  });
+});
+
+describe('First replies past where the recent list stopped', () => {
+  // Made a month ago, changed yesterday, never answered: it sits past the two pages of the recent list.
+  const hidden = {
+    id: 950,
+    subject: 'Contract renewal question',
+    status: 2,
+    priority: 1,
+    responder_id: 77,
+    created_at: '2026-11-01T09:00:00Z',
+    updated_at: '2026-11-30T09:00:00Z',
+    fr_due_by: '2026-11-02T09:00:00Z',
+  };
+  /** Two full pages, newest made first, the second reaching a ticket made before the list starts. */
+  const page = (n: number) =>
+    Array.from({ length: 100 }, (_, i) => ({
+      id: 4000 + n * 100 + i,
+      status: 4,
+      created_at: n === 2 && i === 99 ? '2026-11-10T09:00:00Z' : '2026-11-29T09:00:00Z',
+      updated_at: '2026-11-30T09:00:00Z',
+      stats: { first_responded_at: '2026-11-29T10:00:00Z' },
+    }));
+  const day = (q: string, field: string) => q.match(new RegExp(`${field}:<'([\\d-]+)'`))?.[1] ?? null;
+  /** Freshdesk's search, for the two dates the first-reply search compares. */
+  const searchLate = (q: string) => {
+    const updated = day(q, 'updated_at');
+    const created = day(q, 'created_at');
+    const hit =
+      (updated !== null && hidden.updated_at.slice(0, 10) <= updated) ||
+      (created !== null && hidden.created_at.slice(0, 10) <= created);
+    return { total: hit ? 1 : 0, results: hit ? [hidden] : [] };
+  };
+  const route = (path: string, query: Record<string, string>) => {
+    if (path === '/api/v2/search/tickets' && query.query?.includes('fr_due_by'))
+      return searchLate(query.query);
+    if (path === '/api/v2/tickets') return page(Number(query.page ?? 1));
+    if (path === '/api/v2/tickets/950') return withStats(hidden, null);
+    return busyDesk(path);
+  };
+
+  it('finds an older ticket changed lately, and isn’t sure until its first reply is known', async () => {
+    const { asked, reader } = reading(route);
+    const s = deskSnapshot(await deskAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(s.recent?.whole).toBe(true);
+    expect(s.recent?.ended).toBe(false);
+    expect(asked.find((r) => r.query.query?.includes('fr_due_by'))?.query.query).toContain(
+      "created_at:<'2026-11-10'",
+    );
+    // A busy read leaves no credits for its stats: the check says it couldn't see them all.
+    expect(deskSkipped(s)).toContain(FRESHDESK_CHECKS.firstReply);
+  });
+
+  it('gives it its line once the budget pays for its stats', async () => {
+    const { reader } = reading(route, 40);
+    const s = deskSnapshot(await deskAnswers(reader, now, TZ), BASE, now, TZ);
+    const late = deskNotices(input(s)).filter((n) => n.check === FRESHDESK_CHECKS.firstReply);
+    expect(late.map((n) => n.subject?.id)).toContain('ticket:950');
+    expect(deskSkipped(s)).not.toContain(FRESHDESK_CHECKS.firstReply);
   });
 });
