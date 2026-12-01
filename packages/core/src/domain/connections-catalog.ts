@@ -1856,21 +1856,18 @@ export const ConnectionView = z.object({
    */
   permissionAsked: z.array(z.string().max(200)).max(20).optional(),
   /**
-   * How the poller that reads it for automations is doing (0.69, CT-325; Whombat report-trackers.md TA-03, TA-05):
-   * its last check, its last success and, when the last check failed for another reason than a refused token (that
-   * shows as “Needs a new token”, `status`), what went wrong (“couldn't reach Acme Desk”). Set only for an entry only
-   * automations use (`isAgentConnection` false) while an automation listens to it; null otherwise and from older
-   * runtimes.
+   * How the poller that reads it for automations is doing (0.69, CT-325; report-trackers.md TA-03, TA-05):
+   * its last check, its last success and what is in the way (a tracker's refused token shows as “Needs a new token”,
+   * `status`, instead), with a help desk poller's `code` (`clock`, `access` …) so the app says it in its own words.
+   * Set for an entry only automations use, and for a help desk, while an automation listens; null otherwise.
    */
   poller: z
     .object({
       checkedAt: Timestamp.nullable(),
       succeededAt: Timestamp.nullable(),
       problem: z.string().max(500).nullable(),
-      /**
-       * Which installation it is and the version it runs, from its `/v1/health` (0.75, CT-331; Whombat
-       * report-trackers.md TA-32: “Development · Acme Desk 0.1.174”). Null before the first read.
-       */
+      code: z.string().max(40).nullable().optional(),
+      /** Which installation it is and its version, from `/v1/health` (CT-331, TA-32). Null before the first read. */
       environment: TrackerEnvironment.nullable().default(null),
       version: z.string().max(100).nullable().default(null),
     })

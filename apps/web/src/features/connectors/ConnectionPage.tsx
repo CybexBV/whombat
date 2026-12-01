@@ -347,7 +347,7 @@ function ConnectionSection({
   const poller = automations
     ? pollerNote(conn.poller, conn.label, new Date(), LOCAL_TZ, tag)
     : isHelpdeskProduct(entry.id)
-      ? helpdeskPollerNote(conn.poller, new Date(), LOCAL_TZ, tag)
+      ? helpdeskPollerNote(conn.poller, entry.name, new Date(), LOCAL_TZ, tag)
       : null;
   // Which installation it is (0.75, TA-32): “Development · version 0.1.174”.
   const installation = automations ? installationLine(conn.poller) : null;

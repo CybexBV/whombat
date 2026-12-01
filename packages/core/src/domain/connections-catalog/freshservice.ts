@@ -112,14 +112,15 @@ export const entry = {
       arg: 'headers',
       argValue: 'multipart|x-www-form-urlencoded',
     },
-    // A ticket given to another requester or workspace (another client, on an MSP account): they see all of it.
+    // A ticket given to another requester, a request to someone else it is for, or another workspace (another client,
+    // on an MSP account): they see all of it.
     {
       ...asks(
         ['PUT'],
         '^/api/v2/tickets/[^/]+/?$',
         'Gives a ticket to someone else, who then sees all of it',
       ),
-      body: { path: 'requester_id', also: ['email', 'phone', 'workspace_id'] },
+      body: { path: 'requester_id', also: ['requested_for_id', 'email', 'phone', 'workspace_id'] },
     },
     asks(
       ['PUT'],

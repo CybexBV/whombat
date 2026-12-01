@@ -193,6 +193,7 @@ describe('what always asks in Freshservice', () => {
   it('asks before a ticket goes to someone else or another workspace', () => {
     for (const body of [
       { requester_id: 9 },
+      { requested_for_id: 9 },
       { email: 'someone@example.com' },
       { phone: '555' },
       { workspace_id: 3 },

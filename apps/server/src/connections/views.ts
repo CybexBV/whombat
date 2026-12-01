@@ -98,8 +98,8 @@ export async function connectionViews(
     rows.filter((r) => !isAgentConnection(r.catalogId)).map((r) => r.id),
   );
   // A help desk is the agent's too, and automations listen to it through a poller of its own.
-  const helpdesks = rows.filter((r) => isHelpdeskProduct(r.catalogId)).map((r) => r.id);
-  for (const [id, view] of await helpdeskPollerViews(db, helpdesks)) pollers.set(id, view);
+  const helpdesks = rows.filter((r) => isHelpdeskProduct(r.catalogId));
+  for (const [id, view] of await helpdeskPollerViews(db, helpdesks, new Date())) pollers.set(id, view);
   return rows.map((r) => toConnectionView(r, connectors, pollers));
 }
 

@@ -176,21 +176,40 @@ export function pollerNote(
   };
 }
 
+/** The help desk poller's problem codes, each with its words (in the app's language). */
+const HELPDESK_PROBLEMS = {
+  clock: 'connectionPage.helpdeskClock',
+  incomplete: 'connectionPage.helpdeskIncomplete',
+  access: 'connectionPage.helpdeskAccess',
+  forbidden: 'connectionPage.helpdeskForbidden',
+  refused: 'connectionPage.helpdeskRefused',
+  rate_limited: 'connectionPage.helpdeskBusy',
+  unreachable: 'connectionPage.helpdeskUnreachable',
+  not_found: 'connectionPage.helpdeskRejected',
+  rejected: 'connectionPage.helpdeskRejected',
+} as const;
+
 /**
  * A help desk poller's line on a Freshdesk or Freshservice connection's page (docs/decisions/freshworks.md): “Checked
- * for new tickets and answers 2 min ago.”, or what keeps its automations from starting in the server's words (an answer
- * too slow to tell the time by, tickets it may have passed by, a busy or unreachable help desk). Null while no
- * automation listens, and from an older runtime.
+ * for new tickets and answers 2 min ago.”, or what keeps its automations from starting (an answer too slow to tell the
+ * time by, tickets it may have passed by or isn't let see, a busy or unreachable help desk), by its code in the app's
+ * words; the server's own words only for a code this app doesn't know. `name`: the product's. Null while no automation
+ * listens, and from an older runtime.
  */
 export function helpdeskPollerNote(
   poller: ConnectionView['poller'] | undefined,
+  name: string,
   now: Date,
   timeZone: string,
   locale?: string,
 ): PollerNote | null {
   if (!poller) return null;
   const problem = poller.problem?.trim();
-  if (problem) return { tone: 'warn', text: /[.!?]$/.test(problem) ? problem : `${problem}.` };
+  if (problem) {
+    const key = poller.code ? HELPDESK_PROBLEMS[poller.code as keyof typeof HELPDESK_PROBLEMS] : undefined;
+    if (key) return { tone: 'warn', text: liveT(key, { name }) };
+    return { tone: 'warn', text: /[.!?]$/.test(problem) ? problem : `${problem}.` };
+  }
   return {
     tone: 'ok',
     text: poller.checkedAt
