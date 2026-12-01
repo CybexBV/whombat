@@ -20,6 +20,7 @@ import {
   normalizeHeader,
   parseAmount,
   parseCsv,
+  parseDecimalText,
 } from '@whombat/core/finance';
 import { decodeXmlBytes } from './xml';
 
@@ -183,8 +184,8 @@ export function csvAmounts(
     if (shown === 'nl') nl++;
     else if (shown === 'en') en++;
     else {
-      const asNl = parseAmount(text, { exponent: money.exponent, notation: 'nl' });
-      const asEn = parseAmount(text, { exponent: money.exponent, notation: 'en' });
+      const asNl = atScale(text, 'nl', money.exponent);
+      const asEn = atScale(text, 'en', money.exponent);
       if (asNl === asEn) continue;
       if (asNl === null) en++;
       else if (asEn === null) nl++;
@@ -196,6 +197,16 @@ export function csvAmounts(
     return null;
   }
   return new CsvAmounts(money, en > 0 ? 'en' : 'nl');
+}
+
+/**
+ * A cell's amount in one notation, only when it is written at the currency's own scale: `1.000` read in English
+ * notation is one euro with zeros past the cents, which an export doesn't write, so it says nothing for English.
+ */
+function atScale(text: string, notation: AmountNotation, exponent: number): number | null {
+  const decimal = parseDecimalText(text, notation);
+  if (decimal === null || (decimal.split('.')[1] ?? '').length > exponent) return null;
+  return parseAmount(text, { exponent, notation });
 }
 
 /** The notation a cell's separators show by themselves, or null when they could be either (`1.234`, `1,234`, `12`). */

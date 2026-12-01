@@ -205,8 +205,14 @@ describe('an account with bookings', () => {
 });
 
 describe('the books’ first day and closing a month', () => {
-  async function upload(name: string, bytes: Buffer): Promise<string> {
-    const reserved = await call('POST', '/document-uploads', { name, size: bytes.length, purpose: 'import' });
+  async function upload(name: string, bytes: Buffer, administrationId: string): Promise<string> {
+    // A CSV goes only into the business it was uploaded for.
+    const reserved = await call('POST', '/document-uploads', {
+      name,
+      size: bytes.length,
+      purpose: 'import',
+      administrationId,
+    });
     expect(reserved.statusCode, reserved.body).toBe(201);
     const [burrow] = await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
     const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
@@ -223,7 +229,7 @@ describe('the books’ first day and closing a month', () => {
 
   /** An opening balance cut into one-account chunks, handed to nobody yet. */
   async function openingImport(adminId: string): Promise<string> {
-    const doc = await upload(`beginbalans-${adminId}.csv`, fixture('opening-balance-nl.csv'));
+    const doc = await upload(`beginbalans-${adminId}.csv`, fixture('opening-balance-nl.csv'), adminId);
     const res = await call('POST', '/imports', {
       administrationId: adminId,
       kind: 'opening_csv',
