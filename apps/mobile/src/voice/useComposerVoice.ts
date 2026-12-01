@@ -11,7 +11,12 @@ import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
 import { localizedVoiceError } from './copy';
 import { nativeRecorder, requestMicrophone } from './nativeRecorder';
+import { createPermissionPause } from './permissionPause';
 import { useVoiceApi } from './useVoiceApi';
+
+/** The app's one question for the microphone, whichever composer asked it. */
+const permissionPause = createPermissionPause();
+const askForMicrophone = () => permissionPause.ask(requestMicrophone);
 
 /** Where a composer's recordings go: the Whombat's voice typing and the burrow. Null: no mic. */
 export interface VoiceSource {
@@ -39,14 +44,14 @@ export function useComposerVoice(source: VoiceSource | null, options: ComposerVo
     api: source?.api ?? null,
     burrow: source?.burrow ?? null,
     recorder: source ? nativeRecorder() : null,
-    requestPermission: requestMicrophone,
+    requestPermission: askForMicrophone,
     ...options,
   });
   const { rawLocale } = useI18n();
   const { interrupt } = voice;
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background') interrupt();
+      if (state === 'background' && permissionPause.interrupts()) interrupt();
     });
     return () => sub.remove();
   }, [interrupt]);

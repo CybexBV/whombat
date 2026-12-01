@@ -91,9 +91,20 @@ class WhombatVoiceModule : Module() {
 
     Function("isSupported") { true }
 
-    /** `{granted, canAskAgain, status}`: Android's own question the first time, the answer after. */
+    /**
+     * `{granted, canAskAgain, status}`: Android's own question the first time, the answer after. Asking opens the
+     * system's permission screen even when the microphone is already allowed, which pauses the app for a moment and
+     * reads as going to the background; so a microphone already allowed is answered here without asking.
+     */
     AsyncFunction("requestPermission") { promise: Promise ->
-      Permissions.askForPermissionsWithPermissionsManager(permissions, promise, Manifest.permission.RECORD_AUDIO)
+      val context = appContext.reactContext
+      if (context != null &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+      ) {
+        promise.resolve(mapOf("granted" to true, "canAskAgain" to true, "status" to "granted", "expires" to "never"))
+      } else {
+        Permissions.askForPermissionsWithPermissionsManager(permissions, promise, Manifest.permission.RECORD_AUDIO)
+      }
     }
 
     AsyncFunction("start") { maxSeconds: Int, id: Int -> start(maxSeconds, id) }

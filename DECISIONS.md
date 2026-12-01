@@ -135,7 +135,7 @@ decision gets a row in the section it belongs to.
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |
 | DK-180…DK-189 | Pages can show at set times, the assistant can make a page, and the doorbell takes over a screen. (`desk-display.md`) |
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
-| DT-01…DT-41 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
+| DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
 | LR-01…LR-12 | The assistant looks into a problem by itself and says what is wrong and what it can do. (`look-research.md`, `handle-it.md`) |
