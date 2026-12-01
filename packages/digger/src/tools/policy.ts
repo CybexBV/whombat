@@ -106,7 +106,8 @@ async function writesMemory(
  * `review` turns false so the post-answer review doesn't read what it gave back. With a short list (`allow`: the owner's
  * books are open), every tool off it is refused too and no longer offered to the model. Delegated helpers share the
  * parent's policy, so a helper's call counts too, and a helper's calls keep to the list; from then on every result the
- * turn hands on says so (`privateInView`), the helper's own call included.
+ * turn hands on says so (`privateInView`), the helper's own call included. A turn with the books open from its start
+ * (`DiggerTurnStart.financeTurn`) is marked before its first call.
  */
 function withPrivateTools(
   privateTools:

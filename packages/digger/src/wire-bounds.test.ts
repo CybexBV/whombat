@@ -33,6 +33,22 @@ describe('turn events fitted to what the runner accepts', () => {
     expect(result?.type === 'tool_result' && result.outcome?.exitCode).toBe(0);
   });
 
+  it('keeps the mark that the books are in view on a result cut down to its essentials', () => {
+    const { events, trimmed } = fitTurnEvent({
+      type: 'tool_result',
+      id: 'c1',
+      name: 'read_file',
+      ok: true,
+      // An output that isn't text can't be trimmed into shape: the result keeps only what matters.
+      outcome: { output: 42 as unknown as string, financeTurn: true },
+    });
+    expect(trimmed).toBe(true);
+    expect(accepted(events)).toBe(true);
+    expect(events).toEqual([
+      { type: 'tool_result', id: 'c1', name: 'read_file', ok: true, outcome: { financeTurn: true } },
+    ]);
+  });
+
   it('shortens a long permission reason, an empty error message and too many paths', () => {
     const fitted = [
       fitTurnEvent({ type: 'permission', tool: 'terminal', allowed: false, reason: 'r'.repeat(5_000) }),

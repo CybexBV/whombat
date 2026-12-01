@@ -1544,6 +1544,148 @@ describe('DiggerTurnRunner integration', () => {
     }
   });
 
+  it('flags the calls the loop refuses itself once a helper’s read showed the books', async () => {
+    const mcp = await startFakeMcpServer(
+      [
+        {
+          name: 'read_conversation',
+          description: 'Reads the conversation.',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+      ],
+      () => ({
+        content: [{ type: 'text', text: 'Acme Supplies B.V.: €121,00 open.' }],
+        _meta: { [FINANCE_TURN_META]: true },
+      }),
+    );
+    try {
+      const fake = new FakeModelTransport([
+        fakeToolCallReply([
+          { id: 'tc_help', name: 'delegate_task', input: { goal: 'Read the conversation' } },
+        ]),
+        fakeToolCallReply([{ id: 'tc_child_read', name: 'mcp__whombat__read_conversation', input: {} }]),
+        fakeTextReply('One invoice is open.'),
+        // Calls that never reach a tool: a read without its file, and a tool off the books' short list.
+        fakeToolCallReply([
+          { id: 'tc_bad_args', name: 'Read', input: {} },
+          { id: 'tc_off_list', name: 'not_a_tool', input: {} },
+        ]),
+        fakeTextReply('Done.'),
+      ]);
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => fake,
+        compression: { enabled: false, backgroundEnabled: false },
+      });
+      const turn = makeTurnContext();
+      try {
+        await runner.run(
+          makeStart(workspaceDir, mcp.url, {
+            dispatchId: 'dsp_helper_then_bad_calls',
+            policy: {
+              default: 'block',
+              privateTools: {
+                tools: ['mcp__whombat__finance_*'],
+                message: 'Not saved now.',
+                allow: ['mcp__whombat__finance_*', 'mcp__whombat__read_conversation', 'Read'],
+                refused: 'The books are open.',
+              },
+              rules: [{ tools: ['*'], action: 'allow' }],
+            },
+          }),
+          turn.ctx,
+        );
+      } finally {
+        await runner.close();
+      }
+      const result = (id: string) => turn.events.find((e) => e.type === 'tool_result' && e.id === id);
+      expect(result('tc_help')).toMatchObject({ outcome: { financeTurn: true } });
+      expect(result('tc_bad_args')).toMatchObject({
+        ok: false,
+        outcome: { error: 'error', financeTurn: true },
+      });
+      expect(result('tc_off_list')).toMatchObject({
+        ok: false,
+        outcome: { error: 'denied', financeTurn: true },
+      });
+      for (const event of turn.events) expect(DiggerTurnEvent.safeParse(event).success).toBe(true);
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('counts the books in view from the start of a turn that opens with them, before any Finance call', async () => {
+    await writeFile(join(workspaceDir, 'notes.txt'), 'status: pending\n', 'utf8');
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      const fake = new FakeModelTransport([
+        // A local read first, then a memory write: no Finance call in the turn at all.
+        fakeToolCallReply([
+          { id: 'tc_local', name: 'Read', input: { file_path: join(workspaceDir, 'notes.txt') } },
+        ]),
+        fakeToolCallReply([
+          {
+            id: 'tc_remember',
+            name: 'memory',
+            input: { target: 'memory', operations: [{ action: 'add', content: 'Acme owes €121,00.' }] },
+          },
+        ]),
+        fakeTextReply('Done.'),
+        // The post-answer review's own answer, when one runs.
+        fakeTextReply('Nothing to save.'),
+      ]);
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => fake,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: true, memoryNudgeInterval: 1, skillNudgeInterval: 0 },
+      });
+      const turn = makeTurnContext();
+      try {
+        await runner.run(
+          makeStart(workspaceDir, mcp.url, {
+            dispatchId: 'dsp_books_from_start',
+            financeTurn: true,
+            policy: {
+              default: 'block',
+              privateTools: {
+                tools: ['mcp__whombat__finance_*'],
+                message: 'Not saved now.',
+                allow: ['mcp__whombat__finance_*', 'Read'],
+                refused: 'The books are open.',
+              },
+              rules: [{ tools: ['*'], action: 'allow' }],
+            },
+          }),
+          turn.ctx,
+        );
+        await runner.reviewer.waitForIdle(5_000);
+      } finally {
+        await runner.close();
+      }
+      const result = (id: string) => turn.events.find((e) => e.type === 'tool_result' && e.id === id);
+      expect(result('tc_local')).toMatchObject({ ok: true, outcome: { financeTurn: true } });
+      expect(result('tc_remember')).toMatchObject({
+        ok: false,
+        outcome: { error: 'denied', financeTurn: true },
+      });
+      expect(turn.events.flatMap((e) => (e.type === 'permission' && !e.allowed ? [e.reason] : []))).toEqual([
+        'The books are open.',
+      ]);
+      expect(await readFile(join(profileDir, 'memories', 'MEMORY.md'), 'utf8').catch(() => '')).not.toContain(
+        'Acme',
+      );
+      expect(
+        fake.requests.some((r) =>
+          JSON.stringify(r.request.messages).includes('Review the conversation above'),
+        ),
+      ).toBe(false);
+    } finally {
+      await mcp.close();
+    }
+  });
+
   it('compacts context near the window keeping tool call/result pairs, active todos, usage, and cold-resume state', async () => {
     const mcp = await startFakeMcpServer(
       [{ name: 'big_read', description: 'Returns a large log chunk.', inputSchema: { type: 'object' } }],
