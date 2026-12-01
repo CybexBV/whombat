@@ -9,6 +9,13 @@ const KIND_ONLY_TOOLS: ReadonlySet<string> = new Set<string>([
   ...FINANCE_TOOL_NAMES,
 ]);
 
-export function toolFailureLog(tool: string, err: unknown): { err: unknown; tool: string } {
-  return KIND_ONLY_TOOLS.has(tool) ? { err: err instanceof Error ? err.name : 'error', tool } : { err, tool };
+/** `financeTurn`: the call is a Finance turn's, whose every tool may hold the owner's books (`mcp/finance-turn.ts`). */
+export function toolFailureLog(
+  tool: string,
+  err: unknown,
+  financeTurn = false,
+): { err: unknown; tool: string } {
+  return financeTurn || KIND_ONLY_TOOLS.has(tool)
+    ? { err: err instanceof Error ? err.name : 'error', tool }
+    : { err, tool };
 }

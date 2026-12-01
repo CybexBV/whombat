@@ -91,6 +91,18 @@ export function failureReportOf(body: {
 }
 
 /**
+ * The runner's error as the turn keeps it (its row, the log): as said, or for a Finance turn only the kind of failure
+ * (`failureReportOf`'s code), since the words may quote the owner's books and the row reaches the work list.
+ */
+export function keptError(
+  row: { finance: boolean },
+  body: { error?: string | null; refusal?: string | null; failure?: TurnFailureReport | null },
+): string | undefined {
+  if (!body.error) return undefined;
+  return row.finance ? failureReportOf(body).code : body.error;
+}
+
+/**
  * A refusal the runner wrote for people, when it is safe for the room (EA-08): no host path (`/…`, `~/…`, `./…`), no
  * secret, no stack trace. Null otherwise (the public sentence stands in).
  */
@@ -166,9 +178,12 @@ export const recordTurnFailure = defineCommand({
         )
       : null;
     const resetsAt = extraUsage ? null : (input.resetsAt ?? null);
+    // A Finance turn's failure says only Whombat's own sentence and keeps no detail: the runner's words may quote the
+    // owner's books, and the failure reaches the work list.
+    const finance = row.finance;
     // A workspace refusal or a Digger write-uncertainty refusal carries its safe plain-English sentence on the card too.
     const said =
-      input.code === 'workspace' || (input.code === 'refused' && row.engine === 'digger')
+      !finance && (input.code === 'workspace' || (input.code === 'refused' && row.engine === 'digger'))
         ? publicRefusal(input.refusal)
         : null;
     const reason =
@@ -206,8 +221,8 @@ export const recordTurnFailure = defineCommand({
           conversation,
           text:
             extraUsage?.text ??
-            publicRefusal(input.refusal) ??
-            (requeue ? carriesOnText(reason) : withCard ? reason : input.fallbackText),
+            (finance ? null : publicRefusal(input.refusal)) ??
+            (requeue ? carriesOnText(reason) : withCard || finance ? reason : input.fallbackText),
           ...(withCard ? { card } : {}),
           threadRootId: row.threadRootId,
           // Quiet: no mentions, no follow-up work.
@@ -223,7 +238,7 @@ export const recordTurnFailure = defineCommand({
       reason,
       resetsAt,
       messageId,
-      detail: turnFailureDetail([input.error, input.refusal].filter(Boolean).join(' — ')),
+      detail: finance ? null : turnFailureDetail([input.error, input.refusal].filter(Boolean).join(' — ')),
       retriedAt: null,
       retryDispatchId: null,
     };
