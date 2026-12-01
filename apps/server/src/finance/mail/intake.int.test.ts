@@ -6,7 +6,7 @@
  * is a visible gap; a backfill reaches older mail; Looks ahead leaves the label's mail out; members and admins are
  * refused. Needs Postgres: every step is a commit through the pipeline, and dedupe and counts are rows.
  */
-import { googleScopesFor } from '@whombat/core';
+import { googleScopesFor, microsoftScopesFor } from '@whombat/core';
 import { and, count, eq } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
@@ -175,6 +175,24 @@ describe('choosing a folder', () => {
       }
     }
     expect((await call('GET', '/mail-sources/folders?connectionId=con_nobody')).statusCode).toBe(404);
+  });
+
+  it('says Outlook can’t be read this way yet', async () => {
+    const outlook = await storeGoogleConnection(t.services, {
+      accountId,
+      provider: 'microsoft',
+      requested: ['mail'],
+      tokens: {
+        accessToken: 'outlook-access',
+        refreshToken: 'outlook-refresh',
+        expiresAt: new Date(Date.now() + 3_600_000),
+        scopes: microsoftScopesFor(['mail']),
+      },
+      user: { sub: 'sub-mara-outlook', email: 'you@example.com', name: 'You' },
+    });
+    const res = await call('GET', `/mail-sources/folders?connectionId=${outlook.id}`);
+    expect(res.statusCode).toBe(501);
+    expect(res.json().error.details).toMatchObject({ code: 'not_built', provider: 'microsoft' });
   });
 
   it('adds a source with the label’s own name', async () => {
