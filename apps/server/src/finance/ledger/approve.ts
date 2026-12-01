@@ -114,6 +114,7 @@ export async function approveAndPost(
       admin,
       row.entryDate,
       row.lines.map((l) => l.accountCode),
+      row.dossierId,
     );
     throw staleError(
       toFinanceProposal(row, proposalProblems(row.lines, facts, row)) as unknown as JsonObject,
@@ -136,6 +137,7 @@ export async function approveAndPost(
     proposalVersion: row.version,
     kind: snapshot.kind,
     bankLineId: row.bankLineId,
+    dossierId: row.dossierId,
     entryDate: snapshot.entryDate,
     description: snapshot.description,
     lines: snapshot.lines,

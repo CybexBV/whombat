@@ -11,6 +11,7 @@
  */
 import type { AccountRole, PeriodKey, VatReport } from '@whombat/core';
 import {
+  dutchVatMisfits,
   MoneyRangeError,
   monthsOfPeriod,
   periodRange,
@@ -24,6 +25,7 @@ import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
+import { entryInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
@@ -82,6 +84,10 @@ async function readVatReport(
       vatCode: financeLines.vatCode,
       debit: financeLines.debit,
       credit: financeLines.credit,
+      sourceCurrency: financeLines.sourceCurrency,
+      // A reversal, and an entry reversed since, are a correction and what it undoes.
+      corrected: sql<boolean>`${financeEntries.reversesEntryId} is not null or exists (
+        select 1 from finance_entries undoing where undoing.reverses_entry_id = ${financeEntries.id})`,
       accountId: financeAccounts.id,
       type: financeAccounts.type,
       role: financeAccounts.role,
@@ -100,7 +106,9 @@ async function readVatReport(
           select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
             and brought.import_id is not null)))`,
       ),
-    );
+    )
+    // In the journal's order, so the lines to review are listed as the journal has them.
+    .orderBy(financeEntries.entryDate, financeEntries.number, financeLines.lineNo);
   // A bank account's ledger account is the bank, whatever role the chart gives it: its lines are never a purchase.
   const bank = await bankLedgerAccountIds(db, [administration.id]);
   const entryOf = new Map(lines.map((l) => [l.lineId, l.entryId]));
@@ -110,15 +118,36 @@ async function readVatReport(
     type: l.type,
     role: checkedRole({ id: l.accountId, role: l.role as AccountRole | null }, bank),
   });
+  // A sale or a purchase at 21% or 9% whose VAT isn't that share of what it is on (as posting tells a sale's) counts as
+  // booked and is listed to look at. A seller may round each line of its invoice, so an entry that doesn't fit by its
+  // own lines is measured again by the lines of the invoice it books. A reversal and what it undoes are left alone: the
+  // owner corrected that entry already.
+  const mismatched = (entry: typeof lines, invoiceLines?: InvoiceLines) =>
+    entry[0]?.corrected
+      ? []
+      : [
+          ...dutchVatMisfits(entry, accountOf, 'sale', invoiceLines),
+          ...dutchVatMisfits(entry, accountOf, 'purchase', invoiceLines),
+        ];
+  const unfit = [...byEntry.entries()].filter(([, entry]) => mismatched(entry).length > 0);
+  const invoiceLines = await entryInvoiceLines(
+    db,
+    unfit.map(([entryId]) => entryId),
+  );
+  const looks = new Map(
+    unfit.map(([entryId, entry]) => [entryId, new Set(mismatched(entry, invoiceLines.get(entryId)))]),
+  );
   // A line whose code doesn't fit where it stands (as posting tells it) is listed for review and counted nowhere.
   const items = [...byEntry.values()].flatMap((entry) => {
     const misfits = new Set(vatLineMisfits(entry, accountOf));
+    const look = looks.get(entry[0]?.entryId ?? '');
     return entry.flatMap((l, i): VatReturnItem<string>[] => {
       const line = { ref: l.lineId, vatCode: l.vatCode, debit: l.debit, credit: l.credit };
       if (misfits.has(i))
         return [{ ...line, side: 'sale', part: 'base', amount: 0, review: 'unexpected_vat' }];
       const item = vatItemFromLedgerLine(line, accountOf(l));
-      return item ? [item] : [];
+      if (!item) return [];
+      return [look?.has(i) ? { ...item, look: 'vat_mismatch' } : item];
     });
   });
   const result = exactReturn(() => vatReturn(items));

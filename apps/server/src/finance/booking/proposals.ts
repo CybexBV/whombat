@@ -31,6 +31,7 @@ import {
 } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
+import { dossierInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { publishFinanceChanged, staleError } from '../module';
@@ -44,9 +45,9 @@ type Reader = Db | Tx;
 export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Promise<FinanceProposal[]> {
   const open = rows.filter((r) => r.status === 'draft' || r.status === 'approved');
   const adminIds = [...new Set(open.map((r) => r.adminId))];
-  const [admins, accounts, closed, bank] =
+  const [admins, accounts, closed, bank, invoiceLines] =
     adminIds.length === 0
-      ? [[], [], [], new Set<string>()]
+      ? [[], [], [], new Set<string>(), new Map<string, InvoiceLines>()]
       : await Promise.all([
           db
             .select({
@@ -77,6 +78,11 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
             .from(financePeriods)
             .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
           bankLedgerAccountIds(db, adminIds),
+          // A sale's VAT may be rounded per line of its invoice.
+          dossierInvoiceLines(
+            db,
+            open.flatMap((r) => (r.dossierId ? [r.dossierId] : [])),
+          ),
         ]);
   const start = new Map(admins.map((a) => [a.id, a.startDate]));
   const books = new Map(admins.map((a) => [a.id, a.baseCurrency]));
@@ -99,6 +105,7 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
           (p) => p.adminId === row.adminId && p.startsOn <= row.entryDate && p.endsOn >= row.entryDate,
         ),
         baseCurrency: books.get(row.adminId) ?? 'EUR',
+        invoiceLines: row.dossierId ? invoiceLines.get(row.dossierId) : undefined,
       },
       row,
     );

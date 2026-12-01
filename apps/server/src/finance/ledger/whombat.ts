@@ -156,6 +156,7 @@ export const whombatLedger: LedgerPort = {
       admin,
       request.entryDate,
       request.lines.map((l) => l.accountCode),
+      request.dossierId ?? null,
     );
     const problems = proposalProblems(request.lines, facts, request);
     if (problems.length > 0) refuse('proposal_problems', problems);

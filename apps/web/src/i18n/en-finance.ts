@@ -300,7 +300,7 @@ export const EN_FINANCE = {
   'fin.problem.choose_account': 'Whombat didn’t know where a line goes. Choose its account.',
   'fin.problem.closed_period': 'That month is closed.',
   'fin.problem.before_start': 'That day is before the books start.',
-  'fin.problem.vat_review': 'A line’s VAT still needs a choice.',
+  'fin.problem.vat_review': 'A line’s VAT still needs a choice, or doesn’t match its rate.',
   'fin.problem.both_sides': 'A line has both a debit and a credit.',
   'fin.problem.zero_line': 'A line has no amount.',
   // 4 · Questions
@@ -432,6 +432,7 @@ export const EN_FINANCE = {
   'fin.rep.review.review_code': 'Its VAT is marked to review',
   'fin.rep.review.no_code': 'No VAT on the invoice. Is it exempt, or missing?',
   'fin.rep.review.unexpected_vat': 'There’s VAT on a line that shouldn’t have any',
+  'fin.rep.review.vat_mismatch': 'The VAT doesn’t match its rate',
   'fin.rep.review.estimate': 'An estimate to settle',
   'fin.rep.review.other': 'Its VAT needs a choice',
   'fin.rep.reviewEntry': 'Entry in the journal',
