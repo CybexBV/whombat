@@ -25,8 +25,8 @@
     "./backup": "./src/backup/index.ts",
     "./share": "./src/share/index.ts",
     "./ids": "./src/ids.ts",
-    "./own-address": "./src/own-address/index.ts",
     "./finance": "./src/finance/index.ts",
+    "./own-address": "./src/own-address/index.ts",
     "./i18n": "./src/i18n/index.ts",
     "./i18n/locale": "./src/i18n/locale.ts",
     "./i18n/engine": "./src/i18n/engine.ts",
@@ -113,13 +113,13 @@
         "types": "./dist/ids.d.ts",
         "default": "./dist/ids.js"
       },
-      "./own-address": {
-        "types": "./dist/own-address/index.d.ts",
-        "default": "./dist/own-address/index.js"
-      },
       "./finance": {
         "types": "./dist/finance/index.d.ts",
         "default": "./dist/finance/index.js"
+      },
+      "./own-address": {
+        "types": "./dist/own-address/index.d.ts",
+        "default": "./dist/own-address/index.js"
       },
       "./i18n": {
         "types": "./dist/i18n/index.d.ts",

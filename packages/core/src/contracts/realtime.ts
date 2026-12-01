@@ -13,6 +13,7 @@ import { ChatRuntime } from '../domain/chat-runtime.js';
 import { Count, Timestamp } from '../domain/common.js';
 import { ChatRoom, Conversation, NotifyLevel, ThreadPlace, ThreadSettle } from '../domain/conversation.js';
 import { Deployment } from '../domain/deployment.js';
+import { FinanceAdministrationId } from '../domain/finance.js';
 import { Grant } from '../domain/grant.js';
 import { HANDOFFS_MAX, Handoff } from '../domain/handoff.js';
 import { HomePart } from '../domain/home.js';
@@ -39,6 +40,7 @@ import {
   VaultEntryId,
   WidgetId,
 } from '../ids.js';
+import { FINANCE_CHANGE_AREAS, FinanceChangeArea } from './finance.js';
 import { InboxItem } from './notifications.js';
 
 /* Topics ----------------------------------------------------------------------------------------- */
@@ -306,6 +308,15 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     rootId: MessageId.nullable(),
     settled: ThreadSettle.nullable(),
   }),
+  /**
+   * Something in Finance changed (session minor 28; Whombat finance.md): the switch, an administration, a document, a
+   * booking, an import. Topic `me` of the owner only. It carries ids and which parts moved, never an amount or a name:
+   * the client reads its Finance queries again.
+   */
+  ev('finance.changed', {
+    administrationId: FinanceAdministrationId.nullable(),
+    areas: z.array(FinanceChangeArea).max(FINANCE_CHANGE_AREAS.length),
+  }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEvent>;
 export type RealtimeEventType = RealtimeEvent['type'];
@@ -367,6 +378,7 @@ export const REALTIME_EVENT_TOPICS: Record<RealtimeEventType, readonly TopicKind
   'conversation.handoffs': ['conv'],
   'channels.changed': ['me'],
   'channel.settled': ['conv'],
+  'finance.changed': ['me'],
 };
 
 /** How long a typing / thinking indicator lives without a refresh. */

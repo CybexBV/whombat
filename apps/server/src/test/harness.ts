@@ -72,13 +72,17 @@ export function useTestServer(
   let filesDir: string | null = null;
   // Backup files of this suite (docs/decisions/backup-file.md BF-D03), never the host's WHOMBAT_HOME either.
   let backupDir: string | null = null;
+  // Finance's archive of this suite, never the host's WHOMBAT_HOME (docs/decisions/finance.md).
+  let financeDir: string | null = null;
 
   beforeAll(async () => {
     if (!options.env?.WHOMBAT_FILES_DIR) filesDir = mkdtempSync(join(tmpdir(), 'whombat-files-'));
     if (!options.env?.WHOMBAT_BACKUP_FILES_DIR) backupDir = mkdtempSync(join(tmpdir(), 'whombat-backups-'));
+    if (!options.env?.WHOMBAT_FINANCE_DIR) financeDir = mkdtempSync(join(tmpdir(), 'whombat-finance-'));
     const config = loadConfig({
       ...(filesDir ? { WHOMBAT_FILES_DIR: filesDir } : {}),
       ...(backupDir ? { WHOMBAT_BACKUP_FILES_DIR: backupDir } : {}),
+      ...(financeDir ? { WHOMBAT_FINANCE_DIR: financeDir } : {}),
       ...options.env,
       DATABASE_URL: testDb.url,
       NODE_ENV: 'test',
@@ -112,6 +116,7 @@ export function useTestServer(
     services?.files.close();
     if (filesDir) rmSync(filesDir, { recursive: true, force: true });
     if (backupDir) rmSync(backupDir, { recursive: true, force: true });
+    if (financeDir) rmSync(financeDir, { recursive: true, force: true });
   });
 
   const get = (): Services => {

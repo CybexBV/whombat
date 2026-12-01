@@ -19,6 +19,7 @@ import { SCREEN_COMMANDS } from '../desk/screens';
 import { DESK_COMMANDS } from '../desk/store';
 import { DEVICES_COMMANDS } from '../devices/index';
 import { FEEDBACK_COMMANDS } from '../feedback/commands';
+import { FINANCE_COMMANDS } from '../finance/commands/index';
 import { githubGh } from '../github/agent-gh';
 import { addRepoForAgent } from '../github/agent-repos';
 import { GUIDE_ASK_COMMANDS } from '../guides/ask';
@@ -242,6 +243,8 @@ export const COMMANDS: CommandDef[] = [
   ...SCREEN_COMMANDS,
   // Voice typing's settings — dictation.md.
   ...VOICE_COMMANDS,
+  // The owner's books (docs/decisions/finance.md).
+  ...FINANCE_COMMANDS,
 ] as CommandDef[];
 
 export function registerCommands(pipeline: Pipeline): void {

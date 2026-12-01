@@ -1,0 +1,200 @@
+/**
+ * Finance's rows as the apps see them (`@whombat/core` `domain/finance.ts`): one converter per object, and loaders
+ * for the objects that are built from several tables (an entry with its lines). Reads only.
+ */
+import type {
+  AccountRole,
+  FinanceAccount,
+  FinanceAdministration,
+  FinanceBankAccount,
+  FinanceEntry,
+  FinanceLine,
+  FinancePeriod,
+  FinanceProposal,
+  ProposalProblem,
+} from '@whombat/core';
+import { asc, eq, inArray } from 'drizzle-orm';
+import type { Db, Tx } from '../db/client';
+import {
+  financeAccounts,
+  type financeAdministrations,
+  type financeBankAccounts,
+  financeEntries,
+  financeLines,
+  financePostings,
+  type financeProposals,
+} from '../db/schema/index';
+
+export type AdministrationRow = typeof financeAdministrations.$inferSelect;
+export type AccountRow = typeof financeAccounts.$inferSelect;
+export type BankAccountRow = typeof financeBankAccounts.$inferSelect;
+export type ProposalRow = typeof financeProposals.$inferSelect;
+export type EntryRow = typeof financeEntries.$inferSelect;
+
+export function toFinanceAdministration(row: AdministrationRow): FinanceAdministration {
+  return {
+    id: row.id,
+    name: row.name,
+    legalName: row.legalName,
+    legalForm: row.legalForm,
+    country: row.country,
+    registrationId: row.registrationId,
+    vatId: row.vatId,
+    vatTaxNumber: row.vatTaxNumber,
+    tradeNames: row.tradeNames,
+    addresses: row.addresses,
+    formerNames: row.formerNames,
+    baseCurrency: row.baseCurrency,
+    fiscalYearStartMonth: row.fiscalYearStartMonth,
+    startDate: row.startDate,
+    vatPeriod: row.vatPeriod,
+    ledgerOfRecord: row.ledgerOfRecord,
+    officialFiler: row.officialFiler,
+    officialFilerNote: row.officialFilerNote,
+    version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function toFinanceAccount(row: AccountRow): FinanceAccount {
+  return {
+    id: row.id,
+    administrationId: row.adminId,
+    code: row.code,
+    name: row.name,
+    type: row.type,
+    rgsCode: row.rgsCode,
+    defaultVatCode: row.defaultVatCode,
+    role: row.role as AccountRole | null,
+    activeFrom: row.activeFrom,
+    activeUntil: row.activeUntil,
+  };
+}
+
+export function toFinanceBankAccount(row: BankAccountRow, accountCode: string): FinanceBankAccount {
+  return {
+    id: row.id,
+    administrationId: row.adminId,
+    iban: row.iban,
+    name: row.name,
+    currency: row.currency,
+    accountCode,
+  };
+}
+
+/** A month as a period: open when no row says otherwise. */
+export function toFinancePeriod(
+  administrationId: string,
+  month: { period: string; startsOn: string; endsOn: string },
+  row: {
+    status: 'closed' | 'reopened';
+    closedAt: Date;
+    reopenedAt: Date | null;
+    reason: string | null;
+  } | null,
+): FinancePeriod {
+  return {
+    administrationId,
+    period: month.period,
+    startsOn: month.startsOn,
+    endsOn: month.endsOn,
+    status: row?.status ?? 'open',
+    closedAt: row?.closedAt.toISOString() ?? null,
+    reopenedAt: row?.reopenedAt?.toISOString() ?? null,
+    reason: row?.reason ?? null,
+  };
+}
+
+export function toFinanceProposal(row: ProposalRow, problems: readonly ProposalProblem[]): FinanceProposal {
+  return {
+    id: row.id,
+    administrationId: row.adminId,
+    dossierId: row.dossierId,
+    bankLineId: row.bankLineId,
+    kind: row.kind as FinanceProposal['kind'],
+    status: row.status,
+    version: row.version,
+    entryDate: row.entryDate,
+    description: row.description,
+    counterpartyId: row.counterpartyId,
+    invoiceNumber: row.invoiceNumber,
+    lines: row.lines,
+    madeBy: row.madeBy,
+    problems: [...problems],
+    approvedAt: row.approvedAt?.toISOString() ?? null,
+    entryId: row.entryId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** Journal entries with their lines, the proposal each posted and the entry that reversed each, in the given order. */
+export async function loadEntries(db: Db | Tx, ids: readonly string[]): Promise<FinanceEntry[]> {
+  if (ids.length === 0) return [];
+  const entries = await db
+    .select({ entry: financeEntries, proposalId: financePostings.proposalId })
+    .from(financeEntries)
+    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+    .where(inArray(financeEntries.id, [...ids]));
+  const lines = await db
+    .select({ line: financeLines, code: financeAccounts.code, name: financeAccounts.name })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(inArray(financeLines.entryId, [...ids]))
+    .orderBy(asc(financeLines.entryId), asc(financeLines.lineNo));
+  const reversals = await db
+    .select({ id: financeEntries.id, reverses: financeEntries.reversesEntryId })
+    .from(financeEntries)
+    .where(inArray(financeEntries.reversesEntryId, [...ids]));
+  const reversedBy = new Map(reversals.map((r) => [r.reverses as string, r.id]));
+  const byEntry = new Map<string, FinanceLine[]>();
+  for (const { line, code, name } of lines) {
+    const list = byEntry.get(line.entryId) ?? [];
+    list.push({
+      id: line.id,
+      lineNo: line.lineNo,
+      accountId: line.accountId,
+      accountCode: code,
+      accountName: name,
+      debit: line.debit,
+      credit: line.credit,
+      description: line.description,
+      vatCode: line.vatCode,
+      vatRate: line.vatRate,
+      vatBase: line.vatBase,
+      sourceCurrency: line.sourceCurrency,
+      sourceAmount: line.sourceAmount,
+      fxRate: line.fxRate,
+      fxSource: line.fxSource as FinanceLine['fxSource'],
+      counterpartyId: line.counterpartyId,
+      itemRef: line.itemRef,
+      documentId: line.documentId,
+      bankLineId: line.bankLineId,
+    });
+    byEntry.set(line.entryId, list);
+  }
+  const found = new Map(
+    entries.map(({ entry, proposalId }) => [
+      entry.id,
+      {
+        id: entry.id,
+        administrationId: entry.adminId,
+        number: entry.number,
+        entryDate: entry.entryDate,
+        kind: entry.kind as FinanceEntry['kind'],
+        description: entry.description,
+        reversesEntryId: entry.reversesEntryId,
+        reversedByEntryId: reversedBy.get(entry.id) ?? null,
+        proposalId: proposalId ?? null,
+        importId: entry.importId,
+        createdAt: entry.at.toISOString(),
+        lines: byEntry.get(entry.id) ?? [],
+      } satisfies FinanceEntry,
+    ]),
+  );
+  return ids.flatMap((id) => {
+    const e = found.get(id);
+    return e ? [e] : [];
+  });
+}

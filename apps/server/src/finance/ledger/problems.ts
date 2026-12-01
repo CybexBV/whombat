@@ -1,0 +1,113 @@
+/**
+ * What keeps a booking from being posted (`ProposalProblem`), checked before anything is written: the same rules the
+ * database holds the journal to (balanced, at least two lines, one side per line, nothing in a closed month), plus the
+ * ones only Whombat knows (accounts that exist and are open on the day, the books' first day, VAT still to review).
+ * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
+ */
+import type { ProposalLine, ProposalProblem } from '@whombat/core';
+import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import type { Tx } from '../../db/client';
+import { financeAccounts, financePeriods } from '../../db/schema/index';
+
+export interface ProblemAccount {
+  id: string;
+  code: string;
+  activeFrom: string | null;
+  activeUntil: string | null;
+}
+
+export interface ProblemFacts {
+  entryDate: string;
+  /** The first day of the books. */
+  startDate: string;
+  /** The administration's accounts by code (at least those the lines name). */
+  accounts: ReadonlyMap<string, ProblemAccount>;
+  /** Whether the entry's day falls in a closed month. */
+  closed: boolean;
+}
+
+type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode'>;
+
+/** Every problem of a booking, each once, in `ProposalProblem`'s order. None: it can be posted. */
+export function proposalProblems(lines: readonly CheckedLine[], facts: ProblemFacts): ProposalProblem[] {
+  const found = new Set<ProposalProblem>();
+  if (lines.length < 2) found.add('too_few_lines');
+  let debit = 0;
+  let credit = 0;
+  for (const line of lines) {
+    if (line.debit < 0 || line.credit < 0 || (line.debit !== 0 && line.credit !== 0)) found.add('both_sides');
+    else if (line.debit === 0 && line.credit === 0) found.add('zero_line');
+    debit += line.debit;
+    credit += line.credit;
+    const account = facts.accounts.get(line.accountCode);
+    if (!account) found.add('unknown_account');
+    else if (
+      (account.activeFrom !== null && facts.entryDate < account.activeFrom) ||
+      (account.activeUntil !== null && facts.entryDate > account.activeUntil)
+    )
+      found.add('inactive_account');
+    if (line.vatCode === 'review') found.add('vat_review');
+  }
+  // A sum past what a number holds exactly can't be checked, so it can't be posted either.
+  if (debit !== credit || !Number.isSafeInteger(debit) || !Number.isSafeInteger(credit))
+    found.add('unbalanced');
+  if (facts.closed) found.add('closed_period');
+  if (facts.entryDate < facts.startDate) found.add('before_start');
+  const order: readonly ProposalProblem[] = [
+    'unbalanced',
+    'too_few_lines',
+    'unknown_account',
+    'inactive_account',
+    'closed_period',
+    'before_start',
+    'vat_review',
+    'both_sides',
+    'zero_line',
+  ];
+  return order.filter((p) => found.has(p));
+}
+
+/** Whether a day falls in a closed month of an administration. */
+export async function inClosedPeriod(tx: Tx, adminId: string, day: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ status: financePeriods.status })
+    .from(financePeriods)
+    .where(
+      and(
+        eq(financePeriods.adminId, adminId),
+        eq(financePeriods.status, 'closed'),
+        lte(financePeriods.startsOn, day),
+        gte(financePeriods.endsOn, day),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/** The facts `proposalProblems` needs for a booking of an administration on a day. */
+export async function problemFacts(
+  tx: Tx,
+  administration: { id: string; startDate: string },
+  entryDate: string,
+  codes: readonly string[],
+): Promise<ProblemFacts> {
+  const unique = [...new Set(codes)];
+  const rows =
+    unique.length === 0
+      ? []
+      : await tx
+          .select({
+            id: financeAccounts.id,
+            code: financeAccounts.code,
+            activeFrom: financeAccounts.activeFrom,
+            activeUntil: financeAccounts.activeUntil,
+          })
+          .from(financeAccounts)
+          .where(and(eq(financeAccounts.adminId, administration.id), inArray(financeAccounts.code, unique)));
+  return {
+    entryDate,
+    startDate: administration.startDate,
+    accounts: new Map(rows.map((r) => [r.code, r])),
+    closed: await inClosedPeriod(tx, administration.id, entryDate),
+  };
+}

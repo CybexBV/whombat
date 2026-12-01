@@ -375,6 +375,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "What each person hears about a channel (docs/decisions/notifications.md): a new table channel_notify. The release before it reads and writes past it; after a rollback everyone hears about a channel as that release decides. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0061_finance": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): new finance_* tables, and on the journal (finance_entries, finance_lines) triggers that refuse changes and removals, unbalanced entries and entries in a closed month. The release before it never reads or writes these tables; after a rollback Finance is gone from the apps and its data waits untouched. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

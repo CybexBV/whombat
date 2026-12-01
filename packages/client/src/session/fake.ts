@@ -971,13 +971,15 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
           ? { kind: 'backup-file', burrow: r.burrow, backupFileId: r.backupFileId }
           : r.type === 'thing-image'
             ? { kind: 'thing-image', burrow: r.burrow, thing: r.thing, ref: r.ref }
-            : {
-                kind: 'attachment',
-                burrow: r.burrow,
-                attachmentId: r.attachmentId,
-                // A thumbnail is asked for as the file's `preview` (CT-298): the world may answer it apart.
-                ...(r.variant === 'preview' && { variant: 'preview' as const }),
-              };
+            : r.type === 'finance-document'
+              ? { kind: 'finance-document', burrow: r.burrow, documentId: r.documentId }
+              : {
+                  kind: 'attachment',
+                  burrow: r.burrow,
+                  attachmentId: r.attachmentId,
+                  // A thumbnail is asked for as the file's `preview` (CT-298): the world may answer it apart.
+                  ...(r.variant === 'preview' && { variant: 'preview' as const }),
+                };
       const found = options.resources ? await options.resources(ref) : null;
       if (!found) return this.refuse(stream, 'not_found');
       const start = Math.min(spec.range?.start ?? 0, found.bytes.byteLength);
@@ -1099,7 +1101,9 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
           ? spec.target.stagedBackupId
           : spec.target.type === 'dictation'
             ? `dictation:${++dictations}`
-            : spec.target.attachmentId;
+            : spec.target.type === 'finance-document'
+              ? spec.target.uploadId
+              : spec.target.attachmentId;
       const target = spec.target;
       if (completed.has(attachmentId)) return this.refuse(stream, 'forbidden');
       // A recording over five minutes is refused before its bytes come.

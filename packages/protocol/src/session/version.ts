@@ -117,9 +117,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `visibility` and `memberIds`, admins (`admin` on a membership and a channel's person, a member's and an invitation's
  * `role` and `channelIds`, `members.setRole`, `members.setChannels`, `ADMIN_SESSION_OPS`) (Whombat members-channels.md);
  * minor 27 is pushes for what the person isn't looking at: `viewing.set`, a channel's own `notify` and
- * `channels.setNotify`, and the notification kind `message` (Whombat notifications.md).
+ * `channels.setNotify`, and the notification kind `message` (Whombat notifications.md); minor 28 is Whombat Finance: the
+ * owner's books (`finance.*`), the `finance-document` upload target and download resource, and the `finance.changed`
+ * event, which a box sends only to the owner's session (Whombat finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 27 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 28 };
+
+/**
+ * Whombat Finance (Whombat finance.md): an app offers the Finance place and its settings page only for a box at this
+ * minor or later whose owner turned Finance on; an older box answers its ops with `unknown_op`.
+ */
+export const FINANCE_MINOR = 28;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
