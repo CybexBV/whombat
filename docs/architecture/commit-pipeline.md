@@ -39,9 +39,7 @@ development and tests and logs it in production (`commit/lock-scope.ts`), except
 which it names.
 
 A backup checkpoint holds writes for the moment it takes its database and file snapshots (a drain of scope `writes`,
-`lib/maintenance.ts`): new writes wait at the write barrier, and the backup goes on once no write is in flight. On a
-filesystem without snapshots the backup copies the files instead, under a drain of scope `all`: running work finishes
-first, then writes wait at the same barrier for the whole copy, so the database and the files agree. The
+`lib/maintenance.ts`): new writes wait at the write barrier, and the backup goes on once no write is in flight. The
 pipeline's transaction waits there, and so does every write outside it, such as a watcher's bookkeeping, the blob
 sweep or a key rotation: those go through `dbWrite` (`db/writes.ts`), which waits at the barrier and counts the write
 as in flight in the same synchronous step it finds the barrier open, and runs at once when it is inside a write that is
