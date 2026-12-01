@@ -129,6 +129,10 @@ export const FINANCE_ERROR_CODES = [
   'iban_taken',
   // A short name another administration has.
   'name_taken',
+  // A role (other than `bank`) another account of the administration plays already.
+  'role_taken',
+  // A setting that can't change once something is booked (the base currency).
+  'in_use',
   // A file larger than `FINANCE_DOCUMENT_MAX_BYTES`, or than an answer may carry.
   'too_large',
   // An upload that is gone, or whose bytes don't match what was reserved.
