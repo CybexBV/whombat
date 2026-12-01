@@ -15,7 +15,14 @@ import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { ACCOUNT_CODE, itemFigures, itemKeyOf, sortedBalances } from './opening';
 import { cutRanges } from './ranges';
-import { distinctFacts, factsKey, knownCounterparties, readOpening, readXaf } from './read';
+import {
+  distinctFacts,
+  factsKey,
+  knownCounterparties,
+  readOpening,
+  readXaf,
+  xafCompanyProblems,
+} from './read';
 import type { ChunkSizes } from './sizes';
 import type { ImportRow } from './views';
 import type { Chunk } from './work';
@@ -95,13 +102,21 @@ export async function planImport(
       ]),
     };
   }
-  if (imp.kind === 'xaf' && imp.target === 'reference') return planXafReference(bytes, sizes);
+  if (imp.kind === 'xaf' && imp.target === 'reference') return planXafReference(db, admin, bytes, sizes);
   return planOpening(db, imp, admin, bytes, sizes);
 }
 
-function planXafReference(bytes: Uint8Array, sizes: ChunkSizes): ImportPlan {
+async function planXafReference(
+  db: Db,
+  admin: AdministrationRow,
+  bytes: Uint8Array,
+  sizes: ChunkSizes,
+): Promise<ImportPlan> {
   const { file, problems } = readXaf(bytes);
   if (!file) refuse(problems);
+  // Checked again here, not only on the preview: the business's identifiers may have changed since.
+  const company = await xafCompanyProblems(db, admin, file);
+  if (company.length > 0) refuse(company);
   if (file.problems.some((p) => p.blocking)) refuse(file.problems);
   const { startDate, endDate } = file.header;
   if (!startDate || !endDate) refuse([{ code: 'missing_field', at: 'header dates', blocking: true }]);

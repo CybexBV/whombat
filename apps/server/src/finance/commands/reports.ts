@@ -19,7 +19,12 @@ import { financeAdministrations, financeDifferences, financeReferenceVat } from 
 import { notFound } from '../../lib/errors';
 import { askExplain } from '../assistant/cards';
 import { financeCommand, publishFinanceChanged, staleError } from '../module';
-import { compareFigures, toFinanceDifference, trackDifferences } from '../reports/comparison';
+import {
+  compareFigures,
+  storedDifferences,
+  toFinanceDifference,
+  trackDifferences,
+} from '../reports/comparison';
 import type { AdministrationRow } from '../views';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
@@ -43,6 +48,8 @@ export const financeTrackDifferences = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
     const figures = await compareFigures(tx, admin, input.period);
+    // Half the accountant's figures compare with nothing: the differences wait until their import is done.
+    if (figures.waiting) return { figures, differences: await storedDifferences(tx, admin.id, input.period) };
     const rows = await trackDifferences(
       tx,
       { burrowId: ctx.burrow.id, now: ctx.now },
@@ -72,6 +79,7 @@ export const financeExplainDifference = financeCommand({
     // The books or the accountant's figures may have moved since the owner looked: explain only what they saw.
     const admin = await administration(tx, ctx.burrow.id, row.adminId);
     const figures = await compareFigures(tx, admin, row.periodKey);
+    if (figures.waiting) throw staleError(toFinanceDifference(row) as unknown as JsonObject);
     const now = figures.rows.find((f) => f.scope === row.scope && f.key === row.key);
     const current = { ours: now?.ours ?? 0, theirs: now?.theirs ?? 0 };
     if (

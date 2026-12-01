@@ -356,6 +356,9 @@ function PreviewCard({
   const { t } = fmt;
   const p = imp.preview;
   const blocking = p?.problems.some((x) => x.blocking) ?? false;
+  // A run that stopped on the file (another business's, say) says why, rather than what the preview said before.
+  const problems =
+    imp.status === 'failed' && imp.error?.problems?.length ? imp.error.problems : (p?.problems ?? []);
   const addsUp = p ? p.totals.debit === p.totals.credit : false;
   const toImport = p ? p.counts.bankLinesNew || p.counts.lines || p.counts.entries : 0;
   const errorCode = imp.error?.code ?? null;
@@ -409,14 +412,14 @@ function PreviewCard({
           </div>
         </>
       ) : null}
-      {p?.problems.length ? (
+      {problems.length ? (
         <div className={fin.row}>
           <span className={cx(fin.ic, fin.icWarn)}>
             <Icon icon={Copy} size={17} />
           </span>
           <div className={fin.tx}>
-            <b>{fmt.tp('fin.imp.problems', p.problems.length)}</b>
-            {p.problems.slice(0, 8).map((x, i) => (
+            <b>{fmt.tp('fin.imp.problems', problems.length)}</b>
+            {problems.slice(0, 8).map((x, i) => (
               <small key={`${x.code}:${x.at ?? i}`} className={x.blocking ? fin.warnText : undefined}>
                 {t(`fin.imp.problem.${x.code}`)}
                 {x.at ? ` · ${x.at}` : ''}
@@ -448,9 +451,26 @@ function PreviewCard({
           {imp.summary ? t('fin.imp.doneWhat', { what: broughtWords(imp, fmt) }) : t('fin.imp.done')}
         </p>
       ) : imp.status === 'failed' ? (
-        <p className={cx(fin.formError, fin.pad)} role="alert">
-          {t('fin.imp.failed', { why: errorWords })}
-        </p>
+        <>
+          <p className={cx(fin.formError, fin.pad)} role="alert">
+            {t('fin.imp.failed', { why: errorWords })}
+          </p>
+          {/* An import that stopped goes on where it stopped, or starts over for the accountant's figures. */}
+          <div className={fin.actionbar}>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.primary)}
+              disabled={running}
+              data-run-import=""
+              onClick={onRun}
+            >
+              {t('fin.imp.runAgain')}
+            </button>
+            <button type="button" className={fin.btn} onClick={onCancel}>
+              {t('fin.cancel')}
+            </button>
+          </div>
+        </>
       ) : (
         <div className={fin.actionbar}>
           <button

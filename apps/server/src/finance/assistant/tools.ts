@@ -313,7 +313,7 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
       let figures = await compareFigures(db, admin, period);
       let stored = await storedDifferences(db, admin.id, period);
       // As on the owner's screen: a new or changed difference is kept first, so it can be explained.
-      if (differenceChanges(figures.rows, stored) > 0) {
+      if (!figures.waiting && differenceChanges(figures.rows, stored) > 0) {
         const tracked = await commit(ctx, financeTrackDifferences, { administrationId: admin.id, period });
         if (tracked.status === 'ok') {
           figures = tracked.result.figures;

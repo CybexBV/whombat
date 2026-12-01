@@ -588,6 +588,13 @@ function Compare({
   if (cmp.error && !cmp.data)
     return <EmptyCard title={notEuro(cmp.error) ? refused(cmp.error) : t('fin.loadFailed')} />;
   if (!cmp.data) return null;
+  // The accountant's figures are half imported: comparing with them would show differences that aren't there.
+  if (cmp.data.waiting)
+    return (
+      <EmptyCard
+        title={t(cmp.data.waiting.status === 'failed' ? 'fin.cmp.waitingFailed' : 'fin.cmp.waiting')}
+      />
+    );
   const rows = cmp.data.rows;
   const open = openDifferences(rows);
   const vatRows = rows.filter((r) => r.scope === 'vat_rubric');

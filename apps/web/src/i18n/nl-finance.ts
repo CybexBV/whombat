@@ -475,6 +475,10 @@ export const NL_FINANCE = {
   },
   'fin.cmp.allSame': 'Alles komt overeen met de cijfers van je accountant.',
   'fin.cmp.noReference': 'Nog geen cijfers van je accountant voor deze periode. Importeer ze bij Importeren.',
+  'fin.cmp.waiting':
+    'De cijfers van je accountant voor deze periode komen nog binnen. De vergelijking verschijnt zodra het importeren klaar is.',
+  'fin.cmp.waitingFailed':
+    'Het importeren van de cijfers van je accountant is halverwege gestopt, dus er valt nog niets te vergelijken. Importeer hun bestand opnieuw bij Importeren.',
   'fin.cmp.vatSub': 'Per rubriek, hele euro’s',
   'fin.cmp.accounts': 'Rekeningen',
   'fin.cmp.accountsSub': 'Saldo op {date}',
@@ -559,6 +563,7 @@ export const NL_FINANCE = {
   'fin.imp.problem.too_large': 'Het bestand is te groot',
   'fin.imp.blocking': 'Hierdoor gaat het importeren niet door.',
   'fin.imp.run': 'Importeren',
+  'fin.imp.runAgain': 'Opnieuw importeren',
   'fin.imp.runLines': { one: '1 regel importeren', other: '{n} regels importeren' },
   'fin.imp.running': 'Importeren… {done} van {total}',
   'fin.imp.done': 'Geïmporteerd.',

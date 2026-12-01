@@ -232,7 +232,9 @@ export function accountsToAdd(chart: readonly FileAccount[], existing: ReadonlyS
 
 /**
  * Open items with their counterparty known, one per item (the same invoice twice is added up). An item whose account
- * can't be told, or whose counterparty and number make no reference, is a problem.
+ * can't be told, or whose counterparty and number make no reference, is a problem. So is an item the file keeps on an
+ * account that is neither the receivables nor the payables account: open items, payments and reminders read only
+ * those two, so it would sit there unseen. The owner gives that account the role first.
  */
 export function itemFigures(
   items: readonly ItemFacts[],
@@ -241,11 +243,22 @@ export function itemFigures(
 ): { figures: ItemFigure[]; problems: ImportProblem[]; unresolved: number } {
   const byKey = new Map<string, ItemFigure>();
   const problems: ImportProblem[] = [];
+  const withoutRole = new Set<string>();
   let unresolved = 0;
   for (const item of items) {
     const accountCode = item.accountCode ?? (item.side === 'receivable' ? roles.receivables : roles.payables);
     if (!accountCode) {
       problems.push({ code: 'missing_field', at: `${item.side} account`, blocking: true });
+      continue;
+    }
+    if (accountCode !== roles.receivables && accountCode !== roles.payables) {
+      if (!withoutRole.has(accountCode))
+        problems.push({
+          code: 'missing_field',
+          at: `account ${accountCode.slice(0, 20)} role`,
+          blocking: true,
+        });
+      withoutRole.add(accountCode);
       continue;
     }
     const counterpartyId = counterpartyIdOf(item.counterparty);

@@ -468,6 +468,10 @@ export const EN_FINANCE = {
   },
   'fin.cmp.allSame': 'Everything matches the accountant’s figures.',
   'fin.cmp.noReference': 'No figures from your accountant for this period yet. Import them under Import.',
+  'fin.cmp.waiting':
+    'Your accountant’s figures for this period are still coming in. The comparison shows once their import is done.',
+  'fin.cmp.waitingFailed':
+    'The import of your accountant’s figures stopped halfway, so there’s nothing to compare yet. Import their file again under Import.',
   'fin.cmp.vatSub': 'Per box, whole euros',
   'fin.cmp.accounts': 'Accounts',
   'fin.cmp.accountsSub': 'Balance on {date}',
@@ -547,6 +551,7 @@ export const EN_FINANCE = {
   'fin.imp.problem.too_large': 'The file is too large',
   'fin.imp.blocking': 'This stops the import.',
   'fin.imp.run': 'Import',
+  'fin.imp.runAgain': 'Import again',
   'fin.imp.runLines': { one: 'Import 1 line', other: 'Import {n} lines' },
   'fin.imp.running': 'Importing… {done} of {total}',
   'fin.imp.done': 'Imported.',

@@ -5,6 +5,7 @@ import {
   accountsToAdd,
   balanceLines,
   guessAccountType,
+  type ItemFacts,
   type ItemFigure,
   itemFigures,
   itemLines,
@@ -172,5 +173,23 @@ describe('open items as a difference from what is posted', () => {
     expect(unknown.unresolved).toBe(3);
     const nowhere = itemFigures(items, { receivables: null, payables: '1600' }, () => 'cp_x');
     expect(nowhere.problems.map((p) => [p.code, p.blocking])).toEqual([['missing_field', true]]);
+  });
+
+  it('refuses items the file keeps on an account that is neither the receivables nor the payables account', () => {
+    const item = (accountCode: string | null, invoiceNumber: string): ItemFacts => ({
+      accountCode,
+      side: 'receivable',
+      counterparty: { name: 'Example Trading B.V.' },
+      invoiceNumber,
+      amount: 12100,
+      at: `open item ${invoiceNumber}`,
+    });
+    const found = itemFigures(
+      [item('1310', 'A1'), item('1310', 'A2'), item('1300', 'A3'), item(null, 'A4')],
+      { receivables: '1300', payables: '1600' },
+      () => 'cp_example',
+    );
+    expect(found.problems).toEqual([{ code: 'missing_field', at: 'account 1310 role', blocking: true }]);
+    expect(found.figures.map((f) => f.accountCode)).toEqual(['1300', '1300']);
   });
 });

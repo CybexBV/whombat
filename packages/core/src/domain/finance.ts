@@ -822,7 +822,8 @@ export const FinanceImport = z.object({
   documentId: FinanceDocumentId,
   preview: ImportPreview.nullable(),
   progress: z.object({ done: z.number().int().min(0), total: z.number().int().min(0) }),
-  error: z.object({ code: Text(60) }).nullable(),
+  /** Why it failed; `problems` names what kept it from running when that was the file (another business's, say). */
+  error: z.object({ code: Text(60), problems: z.array(ImportProblem).max(200).optional() }).nullable(),
   /** Once done. */
   summary: ImportSummary.nullable(),
   createdAt: z.string(),
@@ -996,6 +997,14 @@ export const FinanceComparison = z.object({
   administrationId: FinanceAdministrationId,
   period: PeriodKey,
   hasReference: z.object({ balances: z.boolean(), vat: z.boolean() }),
+  /**
+   * An import of the accountant's balances that has replaced part of the period's figures and isn't done (it runs, or
+   * stopped or failed): nothing is compared until it is, so `rows` is empty.
+   */
+  waiting: z
+    .object({ importId: FinanceImportId, status: z.enum(['running', 'failed']) })
+    .nullable()
+    .optional(),
   rows: z.array(ComparisonRow),
 });
 export type FinanceComparison = z.infer<typeof FinanceComparison>;

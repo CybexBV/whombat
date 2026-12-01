@@ -381,7 +381,18 @@ the import would do (`imports/preview.ts`): its period, counts, totals and probl
 running. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
 bank account, a statement that doesn't balance and a VAT return without its period. A file whose amounts add up past
 what an exact cent count holds is `unreadable`, and an XML file of more than 2,000,000 elements `too_large`
-(`formats/xml.ts`). A statement file for one of the
+(`formats/xml.ts`). An audit file must be the business's own (`imports/company.ts`), on the preview and again when it
+runs:
+
+- its currency is the business's (`other_currency` otherwise);
+- each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
+  id, which may be the business's current one, its VAT number or one it had before (the VAT-id changes routing reads);
+- an identifier the file leaves out, or writes in a shape that isn't one (a fiscal number where the VAT id goes), isn't
+  compared;
+- only when no identifier could be compared does the name decide: the legal name, the short name, a trade name or a
+  former name.
+
+A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
 lines in and out, whether it opens where the statement stored before it closed, and whether each adds up. The command
 `finance_store_import_preview` keeps the answer as a `previewed` import. The same document, kind, administration,
@@ -402,7 +413,8 @@ running it again goes on where it stopped; the accountant's figures start over i
 Each chunk of the accountant's month-end balances after the first checks that the year its first chunk cleared is still
 its own (every row it wrote is there, and no other import's rows came into those months); otherwise another export of
 that year came in while it was stopped, and it is refused as `stale` rather than mix the two. Every chunk emits one `finance.import_chunk` event with ids and counts, and
-publishes `finance.changed`.
+publishes `finance.changed`. A failed import gives the apps its code and, when the file was the cause, its problems
+(`error.problems`), and the Import tab offers *Import again* on it.
 
 **Opening balances** (`imports/opening.ts`, `imports/posted.ts`). The opening day is the administration's start date.
 An import makes what opening imports posted on that day equal to the file, so it posts only the difference:
@@ -411,6 +423,10 @@ An import makes what opening imports posted on that day equal to the file, so it
   entry balances.
 - **Open items** are compared per account and item reference (`<counterpartyId>:<invoice number>`). Each item line has
   a line without a reference on the same account that takes it back, so items split a balance without changing it.
+  They go only to the account with the receivables or payables role: open items, payments and reminders read only
+  those. An item an audit file keeps on another account is a blocking problem (`missing_field`, `account <code> role`)
+  until the owner gives that account the role.
+- What opening imports posted is read as exact sums, or refused (`too_large`).
 - The keys are cut into ranges (`imports/ranges.ts`), sorted as Postgres sorts under the "C" collation. A chunk covers
   its whole range, so an account or item the new file no longer names is taken back too.
 
@@ -433,8 +449,9 @@ they are, not by the provider's account codes: on the account with that part's r
 (1760, 1770, 4000, 4010, 4020), so a chart with other codes books payroll by its roles. Charges and pension costs fall
 back to the wider wage accounts. They are added up per account, and what can't be placed goes to the suspense account.
 
-**The accountant's figures.** An audit file as reference replaces the month-end balances of its year. A VAT return
-needs its period in the preview and replaces the earlier import of that period.
+**The accountant's figures.** An audit file as reference replaces the month-end balances of its year. Until it is
+done, the comparison of a period in that year waits (see Reports). A VAT return needs its period in the preview and
+replaces the earlier import of that period, in one chunk.
 
 ## Booking
 
@@ -549,6 +566,10 @@ the list. One entry comes with its trail:
   of the VAT only, a blank cell) isn't compared. Per account, the balance at the period's last day against the
   accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. An explained row
   carries the owner's explanation and when it was given.
+  An audit file of the accountant's balances replaces its year in chunks, the first clearing the year. While one whose
+  year holds the period's last day runs, or stopped or failed with rows of its own written, the comparison waits:
+  `waiting` names the import and whether it runs or failed, there are no rows, and its CSV is one line saying so. It
+  ends when the import runs to the end, or another export of that year replaces it whole.
 
 **Differences** are kept in `finance_differences` until the owner explains them. Reading the comparison records them
 first when something changed (`finance_track_differences`):
@@ -557,6 +578,7 @@ first when something changed (`finance_track_differences`):
 - an explained one whose amounts changed opens again, its explanation kept to read;
 - an open one that went away is removed.
 
+While the comparison waits, the differences stay as they are and explaining one is refused as `stale`.
 `finance.differencesExplain` carries the amounts the owner saw; when the figures moved since, it is refused as `stale`
 with the difference as it is now. `finance.referenceSetVat` replaces the accountant's return for a period as typed.
 
@@ -740,11 +762,13 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
   of them; past 50 pages of 200 it says so), the VAT return with a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
-  figures differ by cents), with Explain, the explanation given, and a CSV of each.
+  figures differ by cents), with Explain, the explanation given, and a CSV of each. While the accountant's figures are
+  half imported, the comparison says they are still coming in, or that their import stopped halfway.
 - **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
   accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
   account's currency; other files' totals in the business's), then its run and progress, earlier imports with what
-  each brought, and payroll runs.
+  each brought, and payroll runs. A failed import shows why (the file's problems when they were the cause) and *Import
+  again*.
 
 At phone width (720 px and less) a document's page starts at its back link with *Approve and book* across the row and
 its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page is
@@ -768,8 +792,10 @@ imports and a mailbox, its dates following today.
 - the same file twice, another file with the same figures, and a definitive balance after a provisional one;
 - open items, read a page of one at a time with the same item on both sides, and an audit file's month-end balances
   tied to the books to the cent after a month is closed;
-- two exports of one year as the accountant's figures: one that failed starts over when run again, and one stopped
-  meanwhile is refused when it goes on;
+- two exports of one year as the accountant's figures: one that failed starts over when run again, one stopped
+  meanwhile is refused when it goes on, and the comparison waits while one is half done;
+- an audit file of another business or currency refused on the preview and when it runs, and open items on an account
+  without the receivables role;
 - the same statements twice, balanced statements with their preview figures, a gap, and an unknown IBAN;
 - a payroll run stored once with one draft, and a VAT return replaced;
 - an import stopped mid-run that goes on after a restart, when Finance is turned on again, and when Run is pressed
