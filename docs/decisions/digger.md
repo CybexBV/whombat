@@ -1,4 +1,4 @@
-# Digger: Whombat's own engine (DGR-01…DGR-58)
+# Digger: Whombat's own engine (DGR-01…DGR-60)
 
 Owner accepted [the Digger plan](../digger/plan.md) on 30 November 2026, with two choices settled at acceptance:
 the pilot supports both Claude forms (the owner's own plan and the AI gateway), and parity work may be built behind
@@ -65,3 +65,5 @@ decision.
 | DGR-56 | **A call by a Hermes tool name gets a pointer to Digger's own tool**, not a policy refusal, and the skills index and `skill_view` show the name map; no aliases. | Hermes's built-in skills keep working, while the policy and activity view keep one name per tool. |
 | DGR-57 | **Digger offers a skill only where Hermes would**: frontmatter read as YAML, Hermes's conditions read through what Digger's tools stand for, one index row per top-level skill. | Dusty sees the same skills as Settings → Skills, and none it can't run. |
 | DGR-58 | **`skill_view` fills in `${HERMES_SKILL_DIR}` and `${HERMES_SESSION_ID}`** as Hermes does. | Hub skills that run their own scripts find them. |
+| DGR-59 | **Every turn event is fitted to the runner's limits as it is sent**: long reply text is split, long fields are cut (a tool's output keeps its end), and an event that still doesn't fit keeps its essentials or is left out; the engine logs each trim. | The runner ends the whole turn on a line it can't accept, so a large file write, a command's large details or a long reply cost the person their answer. The model still sees everything. |
+| DGR-60 | **An error nothing caught ends the engine cleanly**: it is logged with its stack, open turns are ended through the normal shutdown, and the process exits within 3 s even when the shutdown hangs; later errors are only logged. | A half-broken engine kept taking turns it couldn't finish; the pod starts a fresh one for the next turn. |
