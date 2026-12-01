@@ -2,15 +2,19 @@
  * The assistant's Finance tools in real turns (docs/architecture/finance.md, “Assistant”): in the owner's own Chat turn
  * it reads the overview and a document's text, fills in a dossier's fields with where it read them, drafts a booking
  * as its own, and posting it waits for the owner's card, whose yes posts exactly that booking; the tools are neither
- * served nor run in a turn a member asked for, in a channel, or while Finance is off, and the switch stays the owner's.
- * The signed log keeps ids and counts, never the amounts or names. Needs Postgres: turns, approvals, dossiers, drafts
- * and the journal are rows, and every change goes through the commit pipeline.
+ * served nor run in a turn a member asked for, in a channel or a branch room, in a turn Whombat woke by itself, or while
+ * Finance is off, and the switch stays the owner's. The signed log keeps ids and counts, never the amounts or names; a
+ * card's words stay on the card (the Inbox, search and a member's copy say only which act it was); a session Finance's
+ * tools ran in goes on only in another Finance turn; and Finance's two signers run only their own background commands.
+ * Needs Postgres: turns, approvals, dossiers, drafts, sessions and the journal are rows, and every change goes through
+ * the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
-import { FINANCE_TOOL_NAMES, type InvoiceFields, newId } from '@whombat/core';
+import { type DispatchTrigger, FINANCE_TOOL_NAMES, type InvoiceFields, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { and, asc, eq, gte } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { financeCardWaits } from '../../approvals/finance-card';
 import type { AgentAuth } from '../../auth/agent-tokens';
 import { createChannel } from '../../channels/commands';
 import { addTestMember } from '../../channels/testing';
@@ -27,12 +31,20 @@ import {
   financeDossiers,
   financeEntries,
   financeProposals,
+  notifications,
+  searchDocuments,
 } from '../../db/schema/index';
+import { thePersonAccountId } from '../../domain/the-person';
 import { callTool, mcpToolList } from '../../mcp/server';
+import { approvalForMember } from '../../members/approval-view';
+import { toApproval } from '../../read/work';
+import { chooseSession, claimedSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor } from '../../test/tokens';
 import { financeCreateAdministration, financeSetEnabled } from '../commands/settings';
+import { financeMailPrincipal } from '../mail/principal';
+import { financePrincipal } from '../principal';
 
 const t = useTestServer({ seed: true });
 const CHAT = IDS.dmDusty;
@@ -58,7 +70,7 @@ async function post(conversationId: string, text: string): Promise<string> {
 /** A turn of Dusty's, woken by the owner's message in their Chat unless said otherwise. */
 async function turn(
   conversationId: string = CHAT,
-  options: { askedById?: string; capped?: boolean; trigger?: 'dm' | 'mention' | 'automation' } = {},
+  options: { askedById?: string; capped?: boolean; trigger?: DispatchTrigger } = {},
 ): Promise<AgentAuth> {
   const messageId = await post(conversationId, 'Can you look at my books?');
   const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, conversationId, {
@@ -84,6 +96,53 @@ async function call(auth: AgentAuth, name: string, args: Record<string, unknown>
 
 const served = async (auth: AgentAuth) =>
   (await mcpToolList(t.services, auth.agentId, auth.dispatchId)).map((tool) => tool.name);
+
+/** The owner pressed Try again on a turn: a `retry` of it, in the same place. */
+async function retryOf(auth: AgentAuth): Promise<AgentAuth> {
+  const [earlier] = await db().select().from(dispatches).where(eq(dispatches.id, auth.dispatchId));
+  const { dispatchId } = await agentTokenFor(
+    t.services,
+    t.burrowId,
+    IDS.dusty,
+    earlier?.conversationId ?? CHAT,
+    {
+      trigger: 'retry',
+      messageId: earlier?.messageId ?? null,
+    },
+  );
+  await db().update(dispatches).set({ retryOfId: auth.dispatchId }).where(eq(dispatches.id, dispatchId));
+  return { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+}
+
+/** Neither served nor run. */
+async function refused(auth: AgentAuth): Promise<void> {
+  const list = await served(auth);
+  for (const name of FINANCE_TOOL_NAMES) expect(list, name).not.toContain(name);
+  const res = await call(auth, 'finance_overview', {});
+  expect(res.isError).toBe(true);
+}
+
+/** A draft of the assistant's with these lines, and the card that asks to post it. */
+async function askToPost(lines: Record<string, unknown>[], description: string) {
+  const mine = await turn();
+  const drafted = await call(mine, 'finance_propose', {
+    administrationId: holding,
+    kind: 'memorial',
+    entryDate: '2027-01-30',
+    description,
+    lines,
+  });
+  expect(drafted.isError, JSON.stringify(drafted.body)).toBe(false);
+  const proposal = drafted.body.proposal;
+  const asked = await call(mine, 'finance_post', {
+    proposalId: proposal.id,
+    expectedVersion: proposal.version,
+  });
+  expect(asked.body.status).toBe('pending_approval');
+  const [card] = await db().select().from(approvals).where(eq(approvals.id, asked.body.approvalId));
+  if (!card) throw new Error('no card');
+  return { proposal, card };
+}
 
 /** An invoice the documents part read, waiting for the owner's check, with its PDF's text. */
 async function seedDossier(): Promise<void> {
@@ -276,6 +335,59 @@ describe('in the owner’s own turn', () => {
     for (const secret of ['12100', '121,00', SUPPLIER, NUMBER, 'Office chairs'])
       expect(signed).not.toContain(secret);
   });
+
+  it('shows every line of the draft on its card, in the business’s currency, with the version the yes posts', async () => {
+    const lines = Array.from({ length: 7 }, (_, i) => [
+      { accountCode: expense, debit: 1001 + i, description: 'Desk lamp' },
+      { accountCode: liability, credit: 1001 + i, description: 'Desk lamp' },
+    ]).flat();
+    const { proposal, card } = await askToPost(lines, 'Desk lamps');
+    const shown = card.whatHappens.filter((line) => line.startsWith(expense) || line.startsWith(liability));
+    expect(shown).toHaveLength(lines.length);
+    for (let i = 0; i < 7; i++) expect(shown.join('\n')).toContain(`€10,${String(i + 1).padStart(2, '0')}`);
+    expect(card.whatHappens.join('\n')).toContain(`version ${proposal.version}`);
+  });
+
+  it('keeps a card’s words on the card: Inbox, search, a member’s copy and the log name only the act', async () => {
+    const { card } = await askToPost(
+      [
+        { accountCode: expense, debit: 4321, description: 'Printer ink' },
+        { accountCode: liability, credit: 4321, description: 'Printer ink' },
+      ],
+      'Printer ink',
+    );
+    expect(card.title).toContain('Holding');
+    await t.services.background.settle();
+    // The Inbox row, which a push previews, says only that a Finance step waits.
+    const inbox = await db().select().from(notifications).where(eq(notifications.approvalId, card.id));
+    expect(inbox.length).toBeGreaterThan(0);
+    for (const row of inbox) expect(row.text).toBe(financeCardWaits(null));
+    // Search never finds it.
+    expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, card.id))).toEqual([]);
+    // A member's copy names the kind of change only.
+    const member = approvalForMember(toApproval(card));
+    expect(member.target).toBe('');
+    expect(JSON.stringify(member)).not.toMatch(/Holding|43,21|Printer ink/);
+
+    // A no with a note: the log keeps neither the note nor the card's words.
+    const no = await t.commit(IDS.mara, decideApproval, {
+      number: card.number,
+      decision: 'decline',
+      note: 'Printer ink from Holding’s other supplier',
+    });
+    expect(no.status).toBe('ok');
+    await t.services.background.settle();
+    const signed = await db().select().from(events).where(eq(events.approvalId, card.id));
+    expect(signed.map((e) => e.type)).toEqual(
+      expect.arrayContaining(['approval.requested', 'approval.declined']),
+    );
+    const declined = signed.find((e) => e.type === 'approval.declined');
+    expect(declined?.payload).toMatchObject({ note: null });
+    expect(declined?.text).toContain('post a booking in Finance');
+    const words = JSON.stringify(signed.map((e) => [e.text, e.where, e.payload]));
+    for (const secret of ['Holding', '4321', '43,21', 'Printer ink']) expect(words).not.toContain(secret);
+    expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, card.id))).toEqual([]);
+  });
 });
 
 describe('anywhere else', () => {
@@ -293,6 +405,107 @@ describe('anywhere else', () => {
       const res = await call(auth, 'finance_overview', {});
       expect(res.isError).toBe(true);
       expect(['forbidden', 'not_allowed']).toContain(res.body.error?.code);
+    }
+  });
+
+  it('a branch room, or a turn Whombat or the assistant woke by itself: not served, and refused when called', async () => {
+    await refused(await turn(IDS.general, { trigger: 'mention' }));
+    for (const trigger of ['schedule', 'notify', 'task_finished'] as const)
+      await refused(await turn(CHAT, { trigger }));
+  });
+
+  it('a retry counts only when the turn it tries again did', async () => {
+    const again = await retryOf(await turn());
+    expect(await served(again)).toEqual(expect.arrayContaining([...FINANCE_TOOL_NAMES]));
+    expect(await served(await retryOf(again))).toEqual(expect.arrayContaining([...FINANCE_TOOL_NAMES]));
+    await refused(await retryOf(await turn(CHAT, { trigger: 'schedule' })));
+  });
+
+  it('a session Finance’s tools ran in goes on only in another turn served Finance', async () => {
+    const owner = await thePersonAccountId(db(), TEST_BURROW_ID);
+    const root = await post(CHAT, 'What do I owe this month?');
+    const session = `hermes:finance-${newId('dispatch')}`;
+    const at = now();
+    const base = {
+      burrowId: TEST_BURROW_ID,
+      agentId: IDS.dusty,
+      mode: 'reply' as const,
+      conversationId: CHAT,
+      threadRootId: root,
+      onBehalfOfAccountId: owner,
+    };
+    await db()
+      .insert(dispatches)
+      .values({
+        ...base,
+        id: newId('dispatch'),
+        trigger: 'dm',
+        state: 'done',
+        messageId: root,
+        providerSessionId: session,
+        servedTools: ['post_message', ...FINANCE_TOOL_NAMES],
+        claimedAt: at,
+        finishedAt: at,
+        createdAt: at,
+      });
+    const nextId = newId('dispatch');
+    const [next] = await db()
+      .insert(dispatches)
+      .values({ ...base, id: nextId, trigger: 'dm', state: 'queued', messageId: root, createdAt: now() })
+      .returning();
+    if (!next) throw new Error('no turn');
+    // The thread's next turn, served Finance, carries it on; one served less (Finance off since) starts afresh.
+    expect(await chooseSession(db(), next, ['post_message', ...FINANCE_TOOL_NAMES])).toBe(session);
+    expect(await chooseSession(db(), next, ['post_message'])).toBeNull();
+
+    // A turn the assistant woke by itself doesn't keep that session, even as its own retry.
+    const [woken] = await db()
+      .insert(dispatches)
+      .values({
+        ...base,
+        id: newId('dispatch'),
+        trigger: 'schedule',
+        state: 'queued',
+        providerSessionId: session,
+        createdAt: now(),
+      })
+      .returning();
+    if (!woken) throw new Error('no turn');
+    const kept = await db().transaction((tx) =>
+      claimedSession({ tx, services: t.services, background: () => {}, now: now() }, woken, {
+        capped: false,
+        engine: 'hermes',
+        hidden: [],
+      }),
+    );
+    expect(kept).toBeNull();
+  });
+
+  it('Finance’s own signers run only their own background commands; no other system signer acts on the books', async () => {
+    const finance = await financePrincipal.ensure(t.services, TEST_BURROW_ID);
+    const mail = await financeMailPrincipal.ensure(t.services, TEST_BURROW_ID);
+    for (const signer of [finance, mail]) {
+      await expect(t.commit(signer, financeSetEnabled, { enabled: false })).rejects.toThrow(/owner/);
+      await expect(
+        t.commit(signer, financeCreateAdministration, {
+          name: 'Trading',
+          legalName: 'Example Trading B.V.',
+          legalForm: 'B.V.',
+          country: 'NL',
+          registrationId: null,
+          vatId: null,
+          vatTaxNumber: null,
+          tradeNames: [],
+          addresses: [],
+          formerNames: [],
+          baseCurrency: 'EUR',
+          fiscalYearStartMonth: 1,
+          startDate: '2027-01-01',
+          vatPeriod: 'quarter',
+          officialFiler: 'accountant',
+          officialFilerNote: null,
+        }),
+      ).rejects.toThrow(/owner/);
     }
   });
 

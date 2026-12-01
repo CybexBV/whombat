@@ -60,9 +60,12 @@ neither a member nor an admin. It then refuses everything except `finance.status
 module is off (`finance_off`).
 
 Every Finance command is written with `financeCommand`. It checks the actor again with `financeActor`. The owner may
-act. Whombat's own signers may act for Finance's background work. An agent may act only when the command's `assistant`
-option lets it: `direct` in the owner's own turn, acting for the owner with no one else asking, or a card the owner
-said yes to (see [The assistant](#the-assistant)). A command without that option refuses every agent; the switch and
+act. Of Whombat's system signers only Finance's two may act, each for its own background commands (`SIGNER_COMMANDS`):
+Finance's signer stores what was read from a document and drafts bookings from ready dossiers and new bank lines; the
+mail signer keeps a folder's place and records what it found. Any other system signer, or these for any other command,
+is refused as `owner_only`. An agent may act only when the command's `assistant` option lets it: `direct` in the
+owner's own turn, acting for the owner with no one else asking, or a card the owner said yes to (see
+[The assistant](#the-assistant)). A command without that option refuses every agent; the switch and
 the chart template are such commands. The command also re-checks the switch inside the transaction.
 
 Members' and admins' sessions don't list any Finance op, so an op from them resolves to `unknown_op` before it
@@ -482,13 +485,17 @@ The assistant gets Finance tools (`packages/core/src/contracts/mcp-finance.ts`, 
 `apps/server/src/finance/assistant/tools.ts`) only in the owner's own turns while Finance is on. A turn is the owner's
 own (`ownersOwnTurn` in `module.ts`) when:
 
-- its trigger is one of the owner's conversation: the owner wrote (`dm`, `mention`, `expand`, `retry`), a card was
-  answered, a reminder or notice came, or a task finished;
+- the owner started it: they wrote (`dm`), mentioned the assistant in a message of their own (`mention`), asked for
+  more (`expand`) or answered its card (`approval_granted`, `approval_declined`); a `retry` counts when the turn it
+  tries again (followed back through `retry_of_id`) did;
+- it is a chat reply, not a run or a search answer;
 - it acts for the owner, nobody else asked it, and it isn't capped;
-- its conversation isn't a channel, where members read along.
+- its conversation is the owner's private Chat with this assistant: their DM or one of their task chats (`dm`, with the
+  owner as its person and this assistant as its agent), which nobody else reads.
 
-Turns a member asked for, outsiders' turns, Looks ahead, triage, search answers, update notes, automation steps,
-councils and T3 Code reports never get them. `served.ts` leaves them out of the tool list (the `finance` selection,
+Branch rooms and channels, turns a member asked for, outsiders' turns, turns Whombat or the assistant woke by itself (a
+schedule, a background job's notice, a finished task), Looks ahead, triage, search answers, update notes, automation
+steps, councils and T3 Code reports never get them. `served.ts` leaves them out of the tool list (the `finance` selection,
 loaded with `financeServedIn`), every handler checks the turn again, and every command checks it a third time.
 
 | Kind | Tools | What happens |
@@ -504,15 +511,27 @@ documents. A comparison the assistant reads keeps the differences up to date as 
 `requiredKey` refuses outside the owner's turn or while Finance is off, then returns the key `billing.write` forced to
 Ask, whatever the assistant holds, so the card never offers “Always allow”. The approvals engine makes the card in the
 turn's conversation. Its words are in the owner's language (EN or NL): a generic title with at most the business's
-short name, and in “What happens” the exact payload: each line's account, side and amount (`formatEuro`), the date,
-the business, the dossier's party and number. The action the log signs keeps only which act it is
-(`data.finance`), and the event text says only “Asked to post a booking in Finance” and the like.
+short name, and in “What happens” the exact payload: every line's account, side and amount in the business's own
+currency, the date, the draft's version that the yes posts, the business, the dossier's party and number.
+
+Those words stay on the card (`approvals/finance-card.ts`, a card whose action carries `data.finance`). The action the
+log signs keeps only its type, and every event text names only the act: “Asked to post a booking in Finance”, “Approved
+Dusty’s request to post a booking in Finance”. A note the owner adds to a no is never signed, and a failure's reason
+stays on the card. The Inbox row, the push that previews it and the lock screen's live activity say only “A Finance
+step waits for your OK”. Search never indexes the card, and a member's copy of it names only the kind of change.
 
 On the owner's yes the engine runs the command again as the assistant. `financeActor` lets that run through only when
 the owner decided the card, it was asked for them, and the turn that asked was neither capped nor a member's. The
 command checks the version it was asked with, so a draft changed since then is refused as `stale`. A posting records
 the card as its `decisionRef`, and the journal's trail shows it. `finance_post` derives its key from the proposal and
 its version, `finance_reverse` from the entry, so two cards for the same draft or entry book it once.
+
+**Sessions.** What Finance's tools give back lands in the engine's session. A session a turn served Finance ran in
+(its `served_tools` hold a Finance tool) is carried on only by another turn served Finance: a chat reply's next turn,
+a retry and a run's next turn alike (`financeSession` in `runtime/sessions.ts`). Any other turn there starts a fresh
+session with the thread's recent messages, so turning Finance off, or a turn that isn't the owner's own, never brings
+it back. The engines' own search of past sessions (`session_search`) still reads the owner's whole profile, Finance
+sessions included, in the owner's other turns.
 
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
@@ -526,7 +545,8 @@ owner's, and the approval events carry no amounts or names.
 
 ## Events and the apps
 
-Finance's audit events are `finance.*`. They carry ids, counts and versions only.
+Finance's audit events are `finance.*`. They carry ids, counts and versions only. Its log lines name an error by its
+kind and code (`loggedError` in `log.ts`), never by its message, which can quote a document, an amount or a name.
 
 The dossier events are `finance.dossier_changed` (its version and status, and how many questions were asked and
 closed), `finance.dossier_routed` and `finance.question_answered`.
@@ -617,8 +637,11 @@ every endpoint has exactly one route.
 
 `assistant/tools.int.test.ts` drives the assistant's tools in the owner's turn: the overview and a document's text,
 fields with their source, a memorial draft, and a posting asked on a card, checked for its words, and approved by the
-owner. It also checks the tools are missing and refused in a member's, a capped, a channel's and an automation's turn
-and while Finance is off, and that the events carry no figures or names. `mcp/served.test.ts` checks where the tools
+owner. It also checks the tools are missing and refused in a member's, a capped, a channel's, a branch room's, an
+automation's and a self-woken turn and while Finance is off, that a retry counts only when its first turn did, that the
+events carry no figures or names, that a card shows every line and its version and keeps its words out of the Inbox,
+search, a member's copy and a no's signed note, that a Finance session goes on only in a Finance turn, and that
+Finance's signers run only their own commands. `mcp/served.test.ts` checks where the tools
 are served.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
