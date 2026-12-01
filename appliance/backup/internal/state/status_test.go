@@ -102,3 +102,26 @@ func TestOneLine(t *testing.T) {
 		t.Errorf("not cut at the cap: %q", got)
 	}
 }
+
+// A backup that lacks Finance documents still passes the contract: `finance` is a count beside the ones the apps know.
+func TestIncompleteWithFinancePassesTheContract(t *testing.T) {
+	c := &Config{Persist: t.TempDir()}
+	c.Defaults()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	s := &Status{}
+	ok := true
+	s.LastAttemptOK = &ok
+	s.LastSuccess = &Success{ID: "ck-1", At: now.Add(-time.Hour), SnapshotID: "s", Method: "snapshot",
+		Incomplete: &Incomplete{Attachments: 1, Finance: 1, Reason: "1 document in Finance wasn’t on this Whombat any more, so the backup doesn’t have it."}}
+	Derive(c, s, &Destination{Kind: "restic-rest", Repository: "rest:https://backup.example/a/", RepositoryID: "abc"}, now)
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	finance := false
+	for _, cl := range s.Coverage {
+		finance = finance || (cl.ID == "finance" && cl.Covered)
+	}
+	if !finance || len(s.Coverage) > 32 {
+		t.Fatalf("coverage %+v", s.Coverage)
+	}
+}

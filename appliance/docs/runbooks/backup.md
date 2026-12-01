@@ -13,6 +13,7 @@ Generated from `backup/pkg/coverage` (`whombat-backup coverage`); a test keeps t
 | Database (`database`) | yes | PostgreSQL 17 database `whombat` (every schema, incl. `whombat_meta` and `drizzle`): channels, threads, DMs, messages, runs, approvals, keys and grants, accounts, principals, endpoint enrollments, recovery authority, audit chain, schedules and automations, connectors (tokens sealed under the master key), command receipts, session events | `pg_dump -Fc -Z0 --snapshot=<exported>` from the snapshot exported inside the quiesce; row counts and schema version read in the same snapshot | `pg_restore --no-owner --no-acl` into an empty database; then the runtime's `schema-check` / `migrate --checkpoint` |
 | Memory and conversations (`memory`) | yes | `/persist/whombat/hermes`: the agent's Hermes home — what it remembers (`memories/MEMORY.md`, `USER.md`), its sessions (`state.db` with its write-ahead log, `sessions/`) — with the outsiders' profile (`profiles/_feedback/`) and `/persist/whombat/hermes/pending` (session deletes still owed) | filesystem snapshot of `hermes` taken inside the same quiesce: one atomic snapshot of the home, so each SQLite store and its write-ahead log are as one instant had them (a running turn's too); each store's sha256 in the manifest | the home back as it was, each store checked against its sha256; SQLite replays the write-ahead log at the first open. A checkpoint made before the home was backed up has none: the agent starts with an empty memory and new sessions |
 | Attachments and files (`attachments`) | yes | `/persist/whombat/home/files` (content-addressed `sha256/aa/bb/<sha256>`, Feedback screenshots included) | filesystem snapshot of `home` taken inside the same quiesce; referenced blobs checked present | files back; every blob's sha256 checked against its name, every blob the database references present |
+| Finance documents (`finance`) | yes | `/persist/whombat/home/finance`: Finance's archive of original invoices, receipts, statements and audit files (content-addressed `sha256/aa/bb/<sha256>`, never deleted by Whombat), except uploads still in flight (`.staging`, `.partial`) | filesystem snapshot of `home` taken inside the same quiesce; every document the database names checked present | files back; every document's sha256 checked against its name, every document the database names present |
 | Skills (`packs`) | yes | `/persist/whombat/hermes/skills`: the agent's skills — Hermes's built-ins, what was installed from the hub and what the agent learned — and the ones switched off | filesystem snapshot of `hermes` | files back; Hermes's own sync brings its built-ins up to date at the next start and keeps the rest |
 | Other runtime state (`home`) | yes | everything else in `/persist/whombat/home` except the transient names below | filesystem snapshot of `home` | files back |
 | Workspaces, repositories and the agent's home (`workspaces`) | yes | `/persist/whombat/workspaces`: whole working trees and `.git` (objects, refs, reflogs, stashes, worktree metadata), so **unpushed commits, uncommitted changes and untracked files** (git-ignored ones too, e.g. `.env`) are in it; and `/persist/whombat/agent/home`, the agent's home (its own files and projects, what it installed there), except its `.cache` | filesystem snapshots of `workspaces` and `agent`; per-repository inventory (HEAD, branches, unpushed commits, modified and untracked counts) in the manifest | trees back; worktree/alternates paths relocated; `git fsck` and the manifest's unpushed commits and dirty files checked |
@@ -29,7 +30,7 @@ Generated from `backup/pkg/coverage` (`whombat-backup coverage`); a test keeps t
 
 Transient names under `/persist/whombat/home`, never backed up: `logs`, `locks`, `backups`, `diagnostics`, `pgdata`, `guarded`, `whombat.pid`, `maintenance.lock`, `maintenance.json`, `last-backup.json`. Under `/persist/whombat/hermes`: `locks`, `transfers`, `check`, `signin`, `logs`, and in each of its profiles `logs`.
 
-**Cache rule.** A path is a cache, and left out, only if it is regenerable and not authored: (1) a directory holding a `CACHEDIR.TAG` (Cache Directory Tagging Specification, restic `--exclude-caches`); or (2) inside a git repository, a directory git **ignores** whose name is one of the cache names (for `target` only next to a `Cargo.toml`, for `.venv`/`venv` only with a `pyvenv.cfg`); or (3) in-flight uploads (`home/files/.staging`) per-turn scratch and transient push repositories (`workspaces/.scratch`, `workspaces/.push`), and the agent's own caches (`agent/.cache`). Everything else is kept, including git-ignored files that are not caches (`.env`, local config) and untracked directories named like caches. The excluded paths of each checkpoint are listed in its manifest.
+**Cache rule.** A path is a cache, and left out, only if it is regenerable and not authored: (1) a directory holding a `CACHEDIR.TAG` (Cache Directory Tagging Specification, restic `--exclude-caches`); or (2) inside a git repository, a directory git **ignores** whose name is one of the cache names (for `target` only next to a `Cargo.toml`, for `.venv`/`venv` only with a `pyvenv.cfg`); or (3) in-flight uploads (`home/files/.staging`, `home/finance/.staging`, `home/finance/.partial`), per-turn scratch and transient push repositories (`workspaces/.scratch`, `workspaces/.push`), and the agent's own caches (`agent/.cache`). Everything else is kept, including git-ignored files that are not caches (`.env`, local config) and untracked directories named like caches. The excluded paths of each checkpoint are listed in its manifest.
 
 Cache names: `.angular`, `.cache`, `.dart_tool`, `.direnv`, `.gradle`, `.mypy_cache`, `.next`, `.nox`, `.nuxt`, `.parcel-cache`, `.pnpm-store`, `.pytest_cache`, `.ruff_cache`, `.svelte-kit`, `.terraform`, `.tox`, `.turbo`, `__pycache__`, `bower_components`, `node_modules`; conditional: `.venv` (needs `pyvenv.cfg`), `target` (needs `../Cargo.toml`), `venv` (needs `pyvenv.cfg`).
 <!-- coverage:end -->
@@ -50,10 +51,11 @@ quiesce    POST /drain {reason: backup, scope: writes|all, leaseMs} until safe (
            snapd take: home, workspaces, credentials, hermes, agent, secrets (+ hosts) → staging/current/files/<name>
 resume     POST /resume                                                    (writes paused only for "inside")
 dump       pg_dump -Fc -Z0 --snapshot=<id>, hashed as it is written; row counts, schema version, referenced blobs
-           in the same snapshot
+           and Finance's document paths in the same snapshot
 inventory  repositories (unpushed, staged, modified, untracked), cache excludes, source sizes; the hosts
-           service's backup read to its end, its sha256 and size into the manifest; referenced attachments the box
-           no longer has, and a servers export that failed, recorded as the checkpoint's gaps (BK-64)
+           service's backup read to its end, its sha256 and size into the manifest; referenced attachments and
+           Finance documents the box no longer has, and a servers export that failed, recorded as the checkpoint's
+           gaps (BK-64)
 manifest   manifest/checkpoint.json + .sig (Ed25519 manifest key); seq handed out now (<stateDir>/seq, BK-61) +
            previous (hash chain to the last checkpoint read back)
 upload     cd staging/current; restic backup db manifest files/* --tag whombat-checkpoint --tag ck:<id> --tag mf:<sha>
@@ -365,7 +367,7 @@ default, and one idle 5 minutes is ended: connect, read, disconnect, and give th
 
 | Path in the root | What it is | Live path |
 |---|---|---|
-| `home/` | WHOMBAT_HOME: `files/sha256/aa/bb/<sha256>` (attachments), `skills/<sha256>/…`, the rest | `/persist/whombat/home` |
+| `home/` | WHOMBAT_HOME: `files/sha256/aa/bb/<sha256>` (attachments), `finance/sha256/aa/bb/<sha256>` (Finance's documents), `skills/<sha256>/…`, the rest | `/persist/whombat/home` |
 | `workspaces/` | the workspaces and their repositories | `/persist/whombat/workspaces` |
 | `hermes/` | WHOMBAT_HERMES_ROOT: `memories/`, `state.db` (+ `-wal`), `sessions/`, `skills/`, `profiles/<name>/` | `/persist/whombat/hermes` |
 | `agent/` | WHOMBAT_AGENT_HOME, the agent's home | `/persist/whombat/agent/home` |
@@ -410,6 +412,12 @@ and `hosts-backup` as subvolumes and `/persist/backup` on the same filesystem (d
 `copy` driver remains for other layouts.
 
 ## Verification
+
+2026-12-01 (Finance's archive): `go test -count=1` of `./backup/...` (without `itest`) and `./recovery/...`, `go vet`;
+from `itest`, against restic 0.18.0, rest-server 0.14.0 and PostgreSQL 17: `TestFinanceArchiveCheckedLikeAttachments`
+(documents recorded, uploads in flight left out, a check proving them back, a missing one a recorded gap in the
+manifest, status and list), with `TestMissingAttachmentLeavesAGap`, `TestServersBackupFailureLeavesAGap` and
+`TestRoundTripWithUnpushedAndUncommittedWork` on a database without Finance's table.
 
 2026-11-04 (`bv2/appliance-backup`, BK-60…BK-74): `go test -count=1 ./backup/... ./recovery/...` and `go vet` against
 restic 0.18.0, rest-server 0.14.0 and the shared PostgreSQL 17 (throwaway databases and a throwaway role for the

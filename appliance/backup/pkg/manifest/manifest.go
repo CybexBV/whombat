@@ -101,6 +101,11 @@ type Database struct {
 	ReferencedBlobs   int     `json:"referencedBlobs"`
 	// ReferencedDigest is sha256 over the sorted referenced blob hashes (one per line).
 	ReferencedDigest string `json:"referencedDigest"`
+	// FinanceDocuments counts the originals Finance's archive holds by the database (paths relative to
+	// WHOMBAT_HOME/finance, `finance_documents.path`); FinanceDigest is sha256 over their sorted paths (one per line).
+	// A checkpoint made by a backup tool from before Finance has no FinanceDigest, and then nothing to compare.
+	FinanceDocuments int    `json:"financeDocuments,omitempty"`
+	FinanceDigest    string `json:"financeDigest,omitempty"`
 }
 
 // Source is one snapshotted tree.
@@ -158,7 +163,7 @@ type Manifest struct {
 	Tool       string      `json:"tool"`
 }
 
-// MaxMissingKeys is how many missing attachments a manifest names (the count is always whole).
+// MaxMissingKeys is how many missing attachments (and Finance documents) a manifest names (the count is always whole).
 const MaxMissingKeys = 200
 
 // Incomplete is what a checkpoint knowingly lacks: one missing attachment or a failed export of the servers doesn't
@@ -169,8 +174,17 @@ type Incomplete struct {
 	// instant; MissingAttachmentKeys names the first MaxMissingKeys of them (blob keys, sorted).
 	MissingAttachments    int      `json:"missingAttachments,omitempty"`
 	MissingAttachmentKeys []string `json:"missingAttachmentKeys,omitempty"`
+	// MissingFinanceDocuments counts the Finance originals the database named that weren't in the box's archive at
+	// the checkpoint instant; MissingFinancePaths names the first MaxMissingKeys of them (their archive paths, sorted).
+	MissingFinanceDocuments int      `json:"missingFinanceDocuments,omitempty"`
+	MissingFinancePaths     []string `json:"missingFinancePaths,omitempty"`
 	// Servers says why the hosts service's backup isn't in it ("" = it is, or the box has no hosts service).
 	Servers string `json:"servers,omitempty"`
+}
+
+// Any says whether the checkpoint lacks anything.
+func (g *Incomplete) Any() bool {
+	return g != nil && (g.MissingAttachments > 0 || g.MissingFinanceDocuments > 0 || g.Servers != "")
 }
 
 // Hermes describes the agent's Hermes home in the checkpoint (one person, one home: Whombat one-person.md OP-08;

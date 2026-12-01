@@ -319,6 +319,19 @@ func (w *World) Blob(content string) string {
 	return key
 }
 
+// FinanceDocument stores content in Finance's archive and names it in `finance_documents`, as the runtime does (the
+// file first, then the row). The table is made the first time: the other worlds have a database from before Finance.
+func (w *World) FinanceDocument(content string) string {
+	sum := sha256hex(content)
+	key := fmt.Sprintf("sha256/%s/%s/%s", sum[:2], sum[2:4], sum)
+	WriteFile(w.T, filepath.Join(w.Cfg.Layout().Home(), "finance", key), content)
+	Exec(w.T, w.DB.DSN, `create table if not exists finance_documents (id text primary key, burrow_id text not null,
+		sha256 text not null, size bigint not null, path text not null)`)
+	Exec(w.T, w.DB.DSN, `insert into finance_documents(id, burrow_id, sha256, size, path) values ($1, 'b1', $2, $3, $4)`,
+		"fdoc_"+sum[:12], sum, len(content), key)
+	return key
+}
+
 // skillMD is a skill version's SKILL.md in the runtime's skill store.
 const skillMD = "---\nname: demo\ndescription: A skill the backup tests carry.\n---\n\nDo the demo.\n"
 

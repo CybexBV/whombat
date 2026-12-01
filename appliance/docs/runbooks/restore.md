@@ -53,7 +53,7 @@ root and never follow anything in the backup user's directory; the secrets are u
    whombat-backup -config $cfg quarantine prepare -admin-dsn "host=/run/postgresql dbname=postgres user=postgres"
    ```
 5. **Restore in quarantine**: every drill check first (restic check with 10 % of the data read, the manifest
-   signed by the old box's key, restore `--verify`, dump hash, row counts, attachments, git), then the files into
+   signed by the old box's key, restore `--verify`, dump hash, row counts, attachments, Finance documents, git), then the files into
    the live directories (the btrfs subvolumes stay; they are filled) and the database as the role `whombat`,
    read-only, with `/persist/backup/quarantine.json` written first. `-snapshot <checkpoint id>` picks one (default:
    the newest); `-kit /root/kit.json` also checks that no newer checkpoint the kit knows was withheld.
@@ -138,6 +138,7 @@ restore failed, was released or never started (MG-149). Look at `journalctl -u '
 | `database` | `pg_restore --no-owner --no-acl --single-transaction --exit-on-error` into the empty database, then read-only |
 | `row-counts` | every table's row count and the schema version equal the manifest's (read in the checkpoint's snapshot) |
 | `attachments` | every blob's sha256 equals its name; the restored database references exactly the manifest's blob set, all present |
+| `finance` | every Finance document's sha256 equals its name; the restored database names exactly the manifest's set of documents, all present (a checkpoint from a backup tool before Finance recorded no set: presence only) |
 | `hermes` | only for a checkpoint with the Hermes homes (BK-36): every home it names is back, each SQLite store (`state.db` and its write-ahead log, so its sessions) byte for byte as the manifest's sha256 and size, and as many shared skills |
 | `hosts` | only for a checkpoint with the servers: the hosts service's backup is the one the manifest names (sha256, size) and reads to its end (a complete gzip of a tar with `manifest.json` and `hub.db`) |
 | `audit-chain` | the runtime's `audit:verify` over every burrow's chain (signatures, hashes, links). **Skipped** (and listed as skipped, never as passed) when not configured |
@@ -179,4 +180,4 @@ customer's destination (the drill does exactly that).
   snapshots. Investigate before pruning, and rotate the kit if it leaked.
 - `dump-hash` failed with an authentic manifest: a replay of a genuine manifest with other data. Use the other
   snapshot with the same checkpoint id (`chain.duplicates`).
-- `row-counts`/`attachments`/`git` failed: report it. The checkpoint doesn't restore what it recorded.
+- `row-counts`/`attachments`/`finance`/`git` failed: report it. The checkpoint doesn't restore what it recorded.

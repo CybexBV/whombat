@@ -87,6 +87,15 @@ months.
 Originals live under `$WHOMBAT_HOME/finance/` in the attachments' content-addressed layout (`sha256/ab/cd/<sha256>`),
 with its own `.staging` folder. Partial session uploads sit in `.partial`. No sweep or delete reaches this folder.
 
+Box backups carry the folder in the `home` source (the coverage class `finance`), without `.staging` and `.partial`.
+Each checkpoint reads every `finance_documents.path` in the database snapshot and records their count and digest in
+its signed manifest. A document the database names but the box no longer has is a gap the manifest, the backup status
+and the backup list name; the rest still goes up. A restore check (`finance`) hashes every original against its name,
+compares the restored database's set with the manifest's and checks each one is there. The apps count missing
+documents among the files that weren't on the box (`incomplete.attachments`, with `incomplete.finance` beside it), so
+an app that doesn't know Finance still shows the gap. Code: `appliance/backup` (`pgtool.ReadFacts`, `checkpoint`,
+`restore.verifyFinance`, `coverage`).
+
 `FinanceArchive.stage` streams bytes into staging outside any transaction. It enforces the 50 MB limit
 (`FINANCE_DOCUMENT_MAX_BYTES`) and works out the media type from the bytes and the name: PDF and pictures by their
 bytes; XML, XAF, CSV and plain text by name.
