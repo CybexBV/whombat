@@ -15,6 +15,7 @@ import { createChannel } from '../channels/commands';
 import { sendMessage } from '../commands/messages';
 import {
   approvals,
+  conversations,
   dispatches,
   financeModule,
   messages,
@@ -96,6 +97,23 @@ async function readConversation(auth: AgentAuth, conversationId: string, threadR
   return (res.structuredContent as { messages: { id: string; text: string }[] }).messages;
 }
 
+/** A turn of Dusty's at the top of a flat room (a task chat), woken by the owner's words there. */
+async function flatTurn(conversationId: string): Promise<AgentAuth> {
+  const messageId = await said(conversationId, 'And the books?');
+  const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, conversationId, {
+    trigger: 'dm',
+    messageId,
+    threadRootId: null,
+  });
+  return { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+}
+
+async function readRoom(auth: AgentAuth, conversationId: string) {
+  const res = await callTool(t.services, auth, 'read_conversation', { conversationId, limit: 50 });
+  expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+  return (res.structuredContent as { messages: { id: string; text: string }[] }).messages;
+}
+
 beforeAll(async () => {
   await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
 });
@@ -154,6 +172,28 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     const granted = await turn();
     await db().update(dispatches).set({ approvalId: card.id }).where(eq(dispatches.id, granted.dispatchId));
     expect((await context(granted)).memoryWrites).toBe(false);
+
+    // The card in a thread of the Chat: read from another thread it is one line too, its own thread reads it whole.
+    const asked = await turn();
+    const [cardMessage] = await db()
+      .insert(messages)
+      .values({
+        id: newId('message'),
+        burrowId: TEST_BURROW_ID,
+        conversationId: CHAT,
+        authorId: IDS.dusty,
+        createdAt: new Date(),
+        text: `Post the booking of ${FIGURE}?`,
+        threadRootId: asked.root,
+        card: { kind: 'approval', approvalId: card.id },
+      })
+      .returning();
+    if (!cardMessage) throw new Error('no card message');
+    const elsewhere = await readConversation(await turn(), CHAT, asked.root);
+    expect(elsewhere.find((m) => m.id === cardMessage.id)?.text).toBe(FINANCE_ANSWER_LINE);
+    expect(JSON.stringify(elsewhere)).not.toContain(FIGURE);
+    const own = await readConversation(await turn({ root: asked.root }), CHAT, asked.root);
+    expect(own.find((m) => m.id === cardMessage.id)?.text).toContain(FIGURE);
   });
 
   it('once Finance was here no turn searches past sessions, the owner’s private Chat included', async () => {
@@ -202,5 +242,46 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     const read = await readConversation(channelTurn, CHAT, books.root);
     expect(read.find((m) => m.id === secret.id)?.text).toBe(FINANCE_ANSWER_LINE);
     expect(JSON.stringify(read)).not.toContain(FIGURE);
+  });
+
+  it('a flat room’s older Finance answer reads as one line to a turn whose window has moved past it', async () => {
+    // A task chat: one of the owner's flat rooms with the assistant.
+    const room = newId('conversation');
+    await db().insert(conversations).values({
+      id: room,
+      burrowId: TEST_BURROW_ID,
+      kind: 'dm',
+      slug: 'dusty--mara--tsk_books',
+      title: 'Dusty',
+      topic: '',
+      dmAgentId: IDS.dusty,
+      dmPersonId: IDS.mara,
+      taskKey: 'tsk_books',
+      chatTitle: 'The books',
+      createdAt: new Date(),
+    });
+    const books = await flatTurn(room);
+    await readBooks(books);
+    const res = await callTool(t.services, books, 'post_message', {
+      conversationId: room,
+      text: `You owe ${FIGURE}.`,
+    });
+    expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+    const secret = (res.structuredContent as { messageId: string }).messageId;
+    const [row] = await db().select().from(messages).where(eq(messages.id, secret));
+    expect(row?.finance).toBe(true);
+    for (let i = 0; i <= FINANCE_VIEW_ROOM; i++) await said(room, `Note ${i}`);
+
+    // Its window no longer shows the answer: memory stays open, so a long read gets the line.
+    const later = await flatTurn(room);
+    expect((await context(later)).memoryWrites).toBeUndefined();
+    const read = await readRoom(later, room);
+    expect(read.find((m) => m.id === secret)?.text).toBe(FINANCE_ANSWER_LINE);
+    expect(JSON.stringify(read)).not.toContain(FIGURE);
+
+    // A turn there that has Finance in view (it ran a Finance tool) reads it in full.
+    const again = await flatTurn(room);
+    await readBooks(again);
+    expect((await readRoom(again, room)).find((m) => m.id === secret)?.text).toContain(FIGURE);
   });
 });

@@ -659,10 +659,12 @@ view is told by the place, not the session id, so a fresh session in that thread
 switched off, a yes to a card) and an engine's shortened session under a new id are covered alike. A box that never had
 Finance is asked one read.
 
-Search never indexes a Finance answer (`unsearchable` in `domain/search-index.ts`). `read_conversation` shows one in
-full only to a turn in its own thread (or, without one, at the room's top level), which already has it in view; any
-other turn, in another thread of the owner's Chat or in a channel, reads one fixed line (`financeAnswersAsLines` in
-`runtime/outsiders-view.ts`). Its Inbox row and push say only “{agent} answered in Finance” in the owner's language
+Search never indexes a Finance answer (`unsearchable` in `domain/search-index.ts`). `read_conversation` shows a
+Finance answer or card (`financeMessage` in `runtime/finance-mark.ts`) in full only to a turn that has Finance in view
+as it reads, and only in that turn's own thread (or, without one, at the room's top level). Any other turn reads one
+fixed line (`financeAnswersAsLines` in `runtime/outsiders-view.ts`): one in another thread of the owner's Chat or in a
+channel, and one in a flat room (a task chat) whose window of 30 has moved past an old answer and reads back with
+`before` or a long `limit`. A turn that does have Finance in view writes nothing to memory and marks what it posts. Its Inbox row and push say only “{agent} answered in Finance” in the owner's language
 (`finance.answer.notice`, `domain/message-notify.ts`).
 
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
