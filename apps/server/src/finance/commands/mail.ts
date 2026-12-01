@@ -74,7 +74,7 @@ async function sourceSaved(
 /**
  * Adds a folder Finance reads, or changes one. The route has checked the folder with the provider and passes its own
  * name for it. The same connection and folder again changes the source already there. A source that moves to another
- * connection or folder starts over there, from its start day.
+ * connection or folder starts over there, from its start day, and forgets the old folder's messages.
  */
 export const financeMailSourceUpsert = financeCommand({
   name: 'finance_mail_source_upsert',
@@ -123,6 +123,14 @@ export const financeMailSourceUpsert = financeCommand({
       return row;
     }
     const moved = existing.connectionId !== input.connectionId || existing.folderId !== input.folderId;
+    // Records of another folder's messages say nothing about this one, and would hide its messages that share an id.
+    if (moved) await tx.delete(financeMailItems).where(eq(financeMailItems.sourceId, existing.id));
+    // The owner dealt with the messages that went before they could be read: they leave the counts. Should one come
+    // back to the folder, it is read like a new one.
+    else if (input.forgetGone)
+      await tx
+        .delete(financeMailItems)
+        .where(and(eq(financeMailItems.sourceId, existing.id), eq(financeMailItems.status, 'gone')));
     const [row] = await tx
       .update(financeMailSources)
       .set({
@@ -222,6 +230,9 @@ export const financeMailSetState = financeCommand({
   },
 });
 
+/** The most documents one message's record holds; the intake leaves the rest of a message and logs how many. */
+export const MAIL_DOCUMENTS_MAX = 50;
+
 const StagedMailDocument = z.object({
   staged: z.object({
     token: z.string().regex(/^[0-9a-f-]{36}$/),
@@ -248,7 +259,7 @@ export const financeMailRecord = financeCommand({
     status: z.enum(['stored', 'retry', 'gone', 'no_documents']),
     attempts: z.number().int().nonnegative(),
     nextAttemptAt: z.string().datetime().nullable(),
-    documents: z.array(StagedMailDocument).max(50),
+    documents: z.array(StagedMailDocument).max(MAIL_DOCUMENTS_MAX),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     await requireFinanceMailSigner(tx, ctx.actor.id);

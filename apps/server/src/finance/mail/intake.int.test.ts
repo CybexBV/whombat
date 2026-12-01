@@ -332,6 +332,49 @@ describe('reading the label', () => {
     vi.spyOn(t.services, 'clock').mockImplementation(() => later);
     await readMail();
     expect((await item('m-flaky'))?.status).toBe('gone');
+    // The gap stays in the counts the owner sees until they say they dealt with it.
+    const [gap] = (await call('GET', '/mail-sources')).json().sources;
+    expect(gap.counts).toMatchObject({ waiting: 0, gone: 1 });
+    const cleared = await call('PUT', '/mail-sources', {
+      id: sourceId,
+      connectionId,
+      folderId: label,
+      folderName: gap.folderName,
+      administrationIds: gap.administrationIds,
+      activeFrom: gap.activeFrom,
+      enabled: true,
+      forgetGone: true,
+    });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect(cleared.json().source.counts.gone).toBe(0);
+    expect(await item('m-flaky')).toBeUndefined();
+  });
+
+  it('stores at most 50 documents of one message and goes on with the folder', async () => {
+    const many = Array.from({ length: 52 }, (_, i) => ({
+      id: `p${i}`,
+      name: `part-${i}.pdf`,
+      mimeType: 'application/pdf',
+      size: 40,
+      contentBase64: pdf(`m-many part ${i}`),
+    }));
+    fake.deliverMail(FAKE_ACCESS_TOKEN, {
+      id: 'm-many',
+      from: 'Acme Supplies B.V. <billing@example.com>',
+      to: ['you@example.com'],
+      subject: 'Invoices',
+      body: 'Attached.',
+      date: new Date(Date.now() - 3_600_000),
+      labelIds: [label],
+      messageId: '<m-many@example.com>',
+      attachments: many,
+    });
+    deliver('m-after-many', { labels: [label] });
+    await readMail();
+    expect(await item('m-many')).toMatchObject({ status: 'stored' });
+    expect((await item('m-many'))?.documentIds).toHaveLength(50);
+    expect((await item('m-after-many'))?.status).toBe('stored');
+    expect((await call('GET', '/mail-sources')).json().sources[0].problem).toBeNull();
   });
 
   it('backfills older mail back to a day', async () => {
@@ -376,6 +419,27 @@ describe('around the intake', () => {
     expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
     await readMail();
     expect((await item('m-off'))?.status).toBe('stored');
+  });
+
+  it('forgets the old folder’s messages when a source moves to another folder', async () => {
+    const [before] = (await call('GET', '/mail-sources')).json().sources;
+    expect(before.counts.stored).toBeGreaterThan(0);
+    const other = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills');
+    const moved = await call('PUT', '/mail-sources', {
+      id: sourceId,
+      connectionId,
+      folderId: other,
+      folderName: 'Bills',
+      administrationIds: [administrationId],
+      activeFrom,
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(moved.json().source.counts).toMatchObject({ stored: 0, waiting: 0, gone: 0 });
+    const [items] = await t.services.db
+      .select({ n: count() })
+      .from(financeMailItems)
+      .where(eq(financeMailItems.sourceId, sourceId));
+    expect(items?.n).toBe(0);
   });
 
   it('removes a source and keeps its documents', async () => {
