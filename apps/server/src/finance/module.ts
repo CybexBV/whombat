@@ -2,29 +2,50 @@
  * Finance's switch and who may use it (docs/decisions/finance.md, docs/architecture/finance.md).
  *
  * Finance is the box owner's: every route checks the caller with `financeOwner` (a member or an admin is refused even
- * when a session lets the request through), and every command checks its actor with `financeActor` (the owner; an
- * agent only in the owner's own turn; Whombat's own signers for Finance's own background work). While the module is
- * off, only `finance.status` and `finance.setEnabled` answer; everything else is refused with `finance_off`, and no
- * command writes. `financeRoute` and `financeCommand` put these checks in front of every handler, so a later part of
- * Finance gets them by being written with them.
+ * when a session lets the request through), and every command checks its actor with `financeActor` (the owner; the
+ * assistant only in the owner's own turn, or when the owner said yes to its card; Whombat's own signers for Finance's
+ * own background work). While the module is off, only `finance.status` and `finance.setEnabled` answer; everything
+ * else is refused with `finance_off`, and no command writes. `financeRoute` and `financeCommand` put these checks in
+ * front of every handler, so a later part of Finance gets them by being written with them.
+ *
+ * What the assistant may run is each command's `assistant`: nothing by default, `direct` for what only changes drafts
+ * and fields, or the card it asks the owner with (`FinanceAsk`), whatever keys the assistant holds.
  */
 import {
   type AnyEndpoint,
+  type DispatchTrigger,
   type FinanceChangeArea,
   type FinanceErrorCode,
   type JsonValue,
+  type KeyId,
   topics,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { BurrowAccess } from '../auth/request';
-import { type ApplyContext, type CommandDef, defineCommand } from '../commit/types';
+import {
+  type ApplyContext,
+  type CommandDef,
+  defineCommand,
+  type KeyRequirement,
+  type RequirementContext,
+} from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { financeModule, principals } from '../db/schema/index';
+import {
+  accounts,
+  approvals,
+  conversations,
+  dispatches,
+  financeModule,
+  principals,
+} from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
+import { askedFrom } from '../domain/wake';
 import { ApiError } from '../lib/errors';
+import type { PrincipalRow } from '../read/principals';
 import { type Handler, type RouteDef, type RouteOptions, route } from '../routes/define';
+import { currentDispatchScope } from '../runtime/dispatch-scope';
 
 /** The refusal Finance gives, with its code in `details.code` (the apps say it in their own words). */
 export function financeError(
@@ -48,6 +69,7 @@ export function financeError(
 }
 
 const OWNER_ONLY = 'Finance is for the owner of this Whombat only.';
+const ASK_FIRST = 'This needs the owner’s yes on a card first.';
 const FINANCE_OFF = 'Finance is off on this Whombat. Turn it on in Settings → Finance.';
 
 /** A change made against an older version: `conflict` with the object as it is now. */
@@ -82,11 +104,87 @@ export async function financeOwner(db: Db | Tx, access: BurrowAccess): Promise<v
 }
 
 /**
- * A command's actor must be the owner; an agent only in the owner's own turn (on the owner's behalf, not asked by a
- * member); Whombat's own signers (a `system` principal) for Finance's own background work, such as mail intake.
- * Returns the owner's id, which Finance's realtime events go to.
+ * The turns of the owner's own conversation with the assistant: they wrote, or something the assistant did for them
+ * came back. Never a search answer, a look Whombat started, Looks ahead, an update note, an automation's step, a
+ * council or T3 Code reporting back, or a Feedback assessment.
  */
-export async function financeActor(tx: Tx, ctx: ApplyContext): Promise<string> {
+const OWN_TURN_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set<DispatchTrigger>([
+  'dm',
+  'mention',
+  'expand',
+  'retry',
+  'approval_granted',
+  'approval_declined',
+  'schedule',
+  'notify',
+  'task_finished',
+]);
+
+type TurnRow = Pick<
+  typeof dispatches.$inferSelect,
+  'trigger' | 'capped' | 'onBehalfOfAccountId' | 'askedById' | 'conversationId'
+>;
+
+/**
+ * Whether a turn is the owner's own, where the assistant may use Finance: one of the owner's conversation turns
+ * (`OWN_TURN_TRIGGERS`), for the owner, not capped, not asked by a member, and not in a channel, where members read
+ * along.
+ */
+export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: TurnRow): Promise<boolean> {
+  if (!OWN_TURN_TRIGGERS.has(turn.trigger) || turn.capped) return false;
+  if (!owner.accountId || turn.onBehalfOfAccountId !== owner.accountId) return false;
+  if (turn.askedById && turn.askedById !== owner.id) return false;
+  const [conversation] = await db
+    .select({ kind: conversations.kind })
+    .from(conversations)
+    .where(eq(conversations.id, turn.conversationId));
+  return !!conversation && conversation.kind !== 'channel';
+}
+
+/** Whether the assistant is served Finance in this turn: Finance is on and the turn is the owner's own. */
+export async function financeServedIn(db: Db | Tx, burrowId: string, turn: TurnRow): Promise<boolean> {
+  if (!OWN_TURN_TRIGGERS.has(turn.trigger) || turn.capped) return false;
+  const owner = await thePerson(db, burrowId);
+  return !!owner && (await financeEnabled(db, burrowId)) && (await ownersOwnTurn(db, owner, turn));
+}
+
+/** Whether the agent acts in the owner's own turn now (its dispatch scope). */
+async function inOwnersTurn(db: Db | Tx, owner: PrincipalRow, agentId: string): Promise<boolean> {
+  const scope = currentDispatchScope();
+  if (!scope?.dispatchId || scope.agentId !== agentId) return false;
+  const [turn] = await db.select().from(dispatches).where(eq(dispatches.id, scope.dispatchId));
+  return !!turn && turn.agentId === agentId && (await ownersOwnTurn(db, owner, turn));
+}
+
+/**
+ * Whether an approved card is the owner's yes to the assistant's ask in their own turn: the owner decided it, it was
+ * asked for them, and the turn that asked was neither capped nor a member's.
+ */
+async function ownersYes(tx: Tx, approvalId: string, owner: PrincipalRow): Promise<boolean> {
+  const [held] = await tx
+    .select({ decidedById: approvals.decidedById, forAccountId: approvals.onBehalfOfAccountId })
+    .from(approvals)
+    .where(eq(approvals.id, approvalId));
+  if (!held || held.decidedById !== owner.id || !owner.accountId || held.forAccountId !== owner.accountId)
+    return false;
+  const asked = await askedFrom(tx, { approvalId });
+  return !asked.capped && (!asked.askedById || asked.askedById === owner.id);
+}
+
+/** What the assistant may run of a command: nothing (absent), the command itself (`direct`), or a card (`FinanceAsk`). */
+export type FinanceAssistant<I> = 'direct' | FinanceAsk<I>;
+
+/**
+ * A command's actor must be the owner; Whombat's own signers (a `system` principal) for Finance's own background work,
+ * such as mail intake; the assistant only when the command lets it (`assistant`), in the owner's own turn (on the
+ * owner's behalf, not asked by a member, not in a channel), or when the owner said yes to its card. Returns the owner's
+ * id, which Finance's realtime events go to.
+ */
+export async function financeActor(
+  tx: Tx,
+  ctx: ApplyContext,
+  assistant?: FinanceAssistant<never>,
+): Promise<string> {
   const owner = await thePerson(tx, ctx.burrow.id);
   if (!owner) throw financeError('owner_only', OWNER_ONLY);
   if (ctx.actor.kind === 'person') {
@@ -99,8 +197,21 @@ export async function financeActor(tx: Tx, ctx: ApplyContext): Promise<string> {
     .where(eq(principals.id, ctx.actor.id));
   if (row?.burrowId !== ctx.burrow.id) throw financeError('owner_only', OWNER_ONLY);
   if (row.system !== null) return owner.id;
-  if (ctx.onBehalfOf.principalId === owner.id && !ctx.onBehalfOf.askedById) return owner.id;
-  throw financeError('owner_only', OWNER_ONLY);
+  if (!assistant) throw financeError('owner_only', OWNER_ONLY);
+  // The owner's yes runs the command again as the assistant, outside the turn that asked.
+  if (ctx.approvalId) {
+    if (await ownersYes(tx, ctx.approvalId, owner)) return owner.id;
+    throw financeError('owner_only', OWNER_ONLY);
+  }
+  // Without a yes, only what changes drafts and fields; the pipeline asks for the rest before it gets here.
+  if (assistant !== 'direct') throw financeError('owner_only', ASK_FIRST);
+  if (ctx.onBehalfOf.principalId !== owner.id || ctx.onBehalfOf.askedById)
+    throw financeError('owner_only', OWNER_ONLY);
+  // Outside a turn (a test, a background step) the commit's on-behalf-of says it; in one, it must be the owner's own.
+  const scope = currentDispatchScope();
+  if (scope?.dispatchId && !(await inOwnersTurn(tx, owner, ctx.actor.id)))
+    throw financeError('owner_only', OWNER_ONLY);
+  return owner.id;
 }
 
 /** What a Finance command's `apply` gets besides its input: the owner's id, for its realtime event. */
@@ -109,22 +220,134 @@ export interface FinanceApply {
 }
 
 /**
+ * The key a Finance card names. Finance has no key of its own (older apps would not read one); this one says what the
+ * card is about, and Finance always asks whatever the assistant holds, so the card never offers “Always allow”.
+ */
+export const FINANCE_KEY_ID: KeyId = 'billing.write';
+
+/** What a Finance card says, in the owner's language, and the plain English the log keeps. */
+export interface FinanceCard {
+  /** What the approval action is named in the log and decision texts: generic English, no amounts or names. */
+  attempt: string;
+  /** Which act it is, kept in the approval action (`data.finance`). */
+  act: string;
+  title: string;
+  question: string;
+  /** The business it is for, or Finance. */
+  target: string;
+  /** Exactly what would happen: the lines, accounts, amounts and dates. */
+  whatHappens: string[];
+  explainer: string;
+  /** The assistant's own message above the card: no amounts or names. */
+  cardText: string;
+}
+
+/** What the card builder of a command gets. */
+export interface FinanceAskContext {
+  db: Db;
+  burrowId: string;
+  /** The owner's language. */
+  locale: string | null;
+  /** The assistant's short name. */
+  agent: string;
+}
+
+/** The card a command asks the owner with when the assistant runs it; null: no card for this input (it runs directly). */
+export type FinanceAsk<I> = (input: I, ask: FinanceAskContext) => Promise<FinanceCard | null>;
+
+const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+
+/** The owner's language: their account's preference. */
+async function ownerLocale(db: Db, owner: PrincipalRow): Promise<string | null> {
+  if (!owner.accountId) return null;
+  const [row] = await db
+    .select({ preferences: accounts.preferences })
+    .from(accounts)
+    .where(eq(accounts.id, owner.accountId));
+  return (row?.preferences as { locale?: string | null } | null)?.locale ?? null;
+}
+
+/**
+ * The key requirement of a command the assistant runs on the owner's card: forced to Ask whatever it holds, with the
+ * card's words. Refused up front outside the owner's own turn or while Finance is off, so no card asks for what the
+ * owner couldn't say yes to. Persons and Whombat's signers need no card; the yes's own run needs no second one.
+ */
+async function financeRequirement<I>(
+  ask: FinanceAsk<I>,
+  input: I,
+  rctx: RequirementContext,
+): Promise<KeyRequirement | null> {
+  if (rctx.actor.kind === 'person') return null;
+  const [row] = await rctx.db
+    .select({ system: principals.system })
+    .from(principals)
+    .where(eq(principals.id, rctx.actor.id));
+  if (row && row.system !== null) return null;
+  const grants = [{ agentId: rctx.actor.id, keyId: FINANCE_KEY_ID, tier: 'ask' as const }];
+  if (rctx.approvalId) return { keyId: FINANCE_KEY_ID, grants, attempt: 'change Finance', where: 'Finance' };
+  await requireFinanceOn(rctx.db, rctx.burrow.id);
+  const owner = await thePerson(rctx.db, rctx.burrow.id);
+  if (!owner || !(await inOwnersTurn(rctx.db, owner, rctx.actor.id)))
+    throw financeError('owner_only', OWNER_ONLY);
+  const card = await ask(input, {
+    db: rctx.db,
+    burrowId: rctx.burrow.id,
+    locale: await ownerLocale(rctx.db, owner),
+    agent: rctx.actor.shortName,
+  });
+  if (!card) return null;
+  const attempt = clip(card.attempt, 80);
+  return {
+    keyId: FINANCE_KEY_ID,
+    // Always asks: only the owner's press changes their books.
+    grants,
+    attempt,
+    // The card's words carry the amounts and names; the action keeps only which act it is, since the log signs it.
+    action: { type: 'custom', params: { name: attempt, keyId: FINANCE_KEY_ID, data: { finance: card.act } } },
+    where: 'Finance',
+    approval: {
+      title: clip(card.title, 160),
+      question: clip(card.question, 200),
+      target: clip(card.target, 120),
+      whatHappens: card.whatHappens
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => clip(line, 280)),
+      explainer: clip(card.explainer, 600),
+      summary: '',
+      cardText: card.cardText,
+    },
+  };
+}
+
+/**
  * A Finance command: the actor is checked (`financeActor`) and, unless `whileOff`, the module must be on; then
- * `apply` runs with the owner's id.
+ * `apply` runs with the owner's id. `assistant` says what the assistant may run of it (nothing when absent).
  */
 export function financeCommand<S extends z.ZodType, R>(def: {
   name: string;
   schema: S;
   whileOff?: boolean;
-  requiredKey?: CommandDef<S, R>['requiredKey'];
+  assistant?: FinanceAssistant<z.output<S>>;
   apply: (tx: Tx, ctx: ApplyContext, input: z.output<S>, finance: FinanceApply) => Promise<R>;
 }): CommandDef<S, R> {
+  const assistant = def.assistant;
   return defineCommand({
     name: def.name,
     schema: def.schema,
-    ...(def.requiredKey ? { requiredKey: def.requiredKey } : {}),
+    ...(assistant && assistant !== 'direct'
+      ? {
+          requiredKey: (input: z.output<S>, rctx: RequirementContext) =>
+            financeRequirement(assistant, input, rctx),
+        }
+      : {}),
     async apply(tx, ctx, input) {
-      const ownerId = await financeActor(tx, ctx);
+      // A card the builder skipped (`null`) runs directly, as `direct` does.
+      const allowed =
+        assistant && assistant !== 'direct' && !ctx.approvalId && ctx.requirement === null
+          ? 'direct'
+          : assistant;
+      const ownerId = await financeActor(tx, ctx, allowed as FinanceAssistant<never> | undefined);
       if (!def.whileOff) await requireFinanceOn(tx, ctx.burrow.id);
       return def.apply(tx, ctx, input, { ownerId });
     },

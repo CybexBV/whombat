@@ -17,6 +17,7 @@ import { z } from 'zod';
 import type { Tx } from '../../db/client';
 import { financeAdministrations, financeDifferences, financeReferenceVat } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
+import { askExplain } from '../assistant/cards';
 import { financeCommand, publishFinanceChanged, staleError } from '../module';
 import { compareFigures, toFinanceDifference, trackDifferences } from '../reports/comparison';
 import type { AdministrationRow } from '../views';
@@ -37,6 +38,8 @@ async function administration(tx: Tx, burrowId: string, id: string): Promise<Adm
 export const financeTrackDifferences = financeCommand({
   name: 'finance_track_differences',
   schema: z.object({ administrationId: FinanceAdministrationId, period: PeriodKey }),
+  // Reading the comparison keeps its differences, for the assistant as for the owner's screen.
+  assistant: 'direct',
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
     const figures = await compareFigures(tx, admin, input.period);
@@ -55,6 +58,8 @@ export const financeTrackDifferences = financeCommand({
 export const financeExplainDifference = financeCommand({
   name: 'finance_explain_difference',
   schema: FinanceDifferenceExplainBody.extend({ differenceId: FinanceDifferenceId }),
+  // Explaining closes a difference: the owner says yes to the assistant's words first.
+  assistant: askExplain,
   async apply(tx, ctx, input, { ownerId }) {
     const [row] = await tx
       .select()

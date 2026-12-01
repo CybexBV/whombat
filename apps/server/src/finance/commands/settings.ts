@@ -35,6 +35,14 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import {
+  askAccounts,
+  askAddAdministration,
+  askBankAccount,
+  askCloseMonth,
+  askReopenMonth,
+  askUpdateAdministration,
+} from '../assistant/cards';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
@@ -188,6 +196,7 @@ async function nameTaken(tx: Tx, burrowId: string, name: string, except: string 
 export const financeCreateAdministration = financeCommand({
   name: 'finance_create_administration',
   schema: FinanceAdministrationCreateBody,
+  assistant: askAddAdministration,
   async apply(tx, ctx, input, { ownerId }) {
     const burrowId = ctx.burrow.id;
     const [have] = await tx
@@ -235,6 +244,7 @@ export const financeUpdateAdministration = financeCommand({
     changes: FinanceAdministrationInput.partial(),
     effectiveFrom: FinanceDate.optional(),
   }),
+  assistant: askUpdateAdministration,
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
     checkVersion(row, input.expectedVersion);
@@ -303,6 +313,7 @@ export const financeUpsertAccounts = financeCommand({
     accounts: z.array(FinanceAccountInput).min(1).max(200),
     effectiveFrom: FinanceDate.optional(),
   }),
+  assistant: askAccounts,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
     checkVersion(admin, input.expectedVersion);
@@ -417,6 +428,7 @@ export const financeApplyTemplate = financeCommand({
 export const financeUpsertBankAccount = financeCommand({
   name: 'finance_upsert_bank_account',
   schema: FinanceBankAccountUpsertBody.extend({ administrationId: FinanceAdministrationId }),
+  assistant: askBankAccount,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
     const iban = normalizeIban(input.iban);
@@ -475,6 +487,7 @@ const PeriodInput = z.object({ administrationId: FinanceAdministrationId, period
 export const financeClosePeriod = financeCommand({
   name: 'finance_close_period',
   schema: PeriodInput,
+  assistant: askCloseMonth,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
     const month = monthRange(input.period);
@@ -510,6 +523,7 @@ export const financeClosePeriod = financeCommand({
 export const financeReopenPeriod = financeCommand({
   name: 'finance_reopen_period',
   schema: PeriodInput.extend({ reason: z.string().trim().min(1).max(300) }),
+  assistant: askReopenMonth,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
     const month = monthRange(input.period);

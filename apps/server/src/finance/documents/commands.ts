@@ -27,7 +27,8 @@ import {
   financeDossierDocuments,
   financeDossiers,
 } from '../../db/schema/index';
-import { notFound } from '../../lib/errors';
+import { badRequest, notFound } from '../../lib/errors';
+import { askDossierAct, askRoute } from '../assistant/cards';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
@@ -126,13 +127,50 @@ export function changedPaths(
   return { changed, gone };
 }
 
+/** Where the assistant read a value it set: a page of one of the dossier's documents, and the words there. */
+const FieldSource = z.object({
+  documentId: z.string().min(1).max(64),
+  page: z.number().int().min(1).nullable().default(null),
+  text: z.string().trim().max(300).nullable().default(null),
+});
+
+/** The source given for a path or the nearest field it is inside. */
+function sourceOf<T>(sources: Record<string, T>, path: string): T | undefined {
+  for (let at = path; at; at = at.includes('.') ? at.slice(0, at.lastIndexOf('.')) : '') {
+    const found = sources[at];
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export const financeUpdateDossierFields = financeCommand({
   name: 'finance_update_dossier_fields',
-  schema: FinanceDossierFieldsBody.extend({ dossierId: FinanceDossierId }),
+  schema: FinanceDossierFieldsBody.extend({
+    dossierId: FinanceDossierId,
+    /** Per changed path, where its value was read (the assistant's); a path without one has none. */
+    sources: z.record(z.string().max(60), FieldSource).optional(),
+  }),
+  // Fields book nothing: the assistant fills them in without a card, each marked as its own.
+  assistant: 'direct',
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockDossier(tx, ctx, input.dossierId);
     await expectVersion(tx, row, input.expectedVersion);
     refuseBooked(row);
+    const sources = input.sources ?? {};
+    const sourceDocs = [...new Set(Object.values(sources).map((s) => s.documentId))];
+    if (sourceDocs.length > 0) {
+      const own = await tx
+        .select({ id: financeDossierDocuments.documentId })
+        .from(financeDossierDocuments)
+        .where(
+          and(
+            eq(financeDossierDocuments.dossierId, row.id),
+            inArray(financeDossierDocuments.documentId, sourceDocs),
+          ),
+        );
+      if (own.length !== sourceDocs.length)
+        throw badRequest('A value can only come from this dossier’s documents.');
+    }
     const kind = input.kind ?? (row.kind as DossierKind);
     const fields = input.fields;
     const { changed, gone } = changedPaths(row.fields, fields);
@@ -144,8 +182,17 @@ export const financeUpdateDossierFields = financeCommand({
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };
     for (const path of gone) delete evidence[path];
     for (const path of changed)
-      if (path.length <= 60)
-        evidence[path] = { source, documentId: null, page: null, path: null, text: null };
+      if (path.length <= 60) {
+        // Set as a whole (`supplier`), its leaves (`supplier.name`) were read where it was.
+        const from = sourceOf(sources, path);
+        evidence[path] = {
+          source,
+          documentId: from?.documentId ?? null,
+          page: from?.page ?? null,
+          path: null,
+          text: from?.text ?? null,
+        };
+      }
 
     const touches = (prefix: string) =>
       changed.some((p) => p.startsWith(prefix)) || gone.some((p) => p.startsWith(prefix));
@@ -220,6 +267,7 @@ export const financeRouteDossier = financeCommand({
     expectedVersion: z.number().int().min(1),
     administrationId: FinanceAdministrationId,
   }),
+  assistant: askRoute,
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockDossier(tx, ctx, input.dossierId);
     await expectVersion(tx, row, input.expectedVersion);
@@ -259,6 +307,7 @@ export const financeRouteDossier = financeCommand({
 export const financeActOnDossier = financeCommand({
   name: 'finance_act_on_dossier',
   schema: z.object({ dossierId: FinanceDossierId, act: FinanceDossierActBody }),
+  assistant: askDossierAct,
   async apply(tx, ctx, { dossierId, act: input }, { ownerId }) {
     const row = await lockDossier(tx, ctx, dossierId);
     await expectVersion(tx, row, input.expectedVersion);
