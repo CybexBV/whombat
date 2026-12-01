@@ -368,4 +368,48 @@ describe('in-turn compaction hook', () => {
     expect(await hook(contextFor(session, { forceCompaction: true, signal: stop.signal }))).toBeUndefined();
     expect(transport.requests).toHaveLength(0);
   });
+
+  it('carries the task list as it is now into a later summary, not the one an earlier summary kept', async () => {
+    const { session } = await sessionWith(conversation);
+    const todos = new TodoStore();
+    todos.write([{ id: '1', content: 'Check the NAS schedule', status: 'in_progress' }]);
+    const cutOff = () => fakeTextReply('## Goal\nCut off mid', { stopReason: 'max_tokens' });
+    const transport = new FakeModelTransport([
+      fakeTextReply('## Goal\nKeep backups on the NAS.'),
+      // The second summary fails, so it is written without the model from the first one.
+      cutOff(),
+      cutOff(),
+      cutOff(),
+    ]);
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-5',
+      todoStore: todos,
+      options: { keepRecentTokens: 200 },
+      now: () => 1_000,
+      log: () => {},
+    });
+
+    const first = await hook(contextFor(session, { forceCompaction: true, overflowLimitTokens: 150_000 }));
+    expect(String(first?.messages?.find((m) => isCompactionSummaryMessage(m))?.content)).toContain(
+      'Check the NAS schedule',
+    );
+
+    // The first task is done and a new one started; the chat grows and is compacted again.
+    todos.write([
+      { id: '1', content: 'Check the NAS schedule', status: 'completed' },
+      { id: '2', content: 'Copy the photos', status: 'in_progress' },
+    ]);
+    await session.appendMany([
+      { role: 'assistant', content: longText('more', 2_000) },
+      { role: 'user', content: longText('again', 2_000) },
+      { role: 'assistant', content: longText('later', 2_000) },
+      { role: 'user', content: 'And now?' },
+    ]);
+    const second = await hook(contextFor(session, { forceCompaction: true, overflowLimitTokens: 150_000 }));
+    const summary = String(second?.messages?.find((m) => isCompactionSummaryMessage(m))?.content);
+    expect(summary).toContain('Copy the photos');
+    expect(summary).not.toContain('Check the NAS schedule (in_progress)');
+    expect(summary.split(TODO_INJECTION_HEADER)).toHaveLength(2);
+  });
 });

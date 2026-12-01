@@ -38,7 +38,7 @@ import type {
   ModelUsage,
 } from './model/types.js';
 import type { SessionStore } from './session/index.js';
-import { TODO_INJECTION_HEADER, type TodoStore } from './tools/index.js';
+import type { TodoStore } from './tools/index.js';
 import { addTurnUsage, type DiggerTurnUsage } from './usage/index.js';
 
 export interface TurnCompressionOptions {
@@ -114,7 +114,8 @@ export function summaryUsageToTurnUsage(usage: ModelUsage | undefined): DiggerTu
 /**
  * Preserves any active `todo_list` across context compression by embedding `formatForInjection()`
  * inside the synthetic compaction summary user message (avoiding adjacent user-message alternation
- * issues across Anthropic and OpenAI wire formats).
+ * issues across Anthropic and OpenAI wire formats). The list is added as it is now even when the summary
+ * already mentions a task list: that one came from an earlier summary and may be out of date.
  */
 export function injectActiveTodosIntoCompactedMessages(
   messages: readonly ModelMessage[],
@@ -129,7 +130,7 @@ export function injectActiveTodosIntoCompactedMessages(
     const summaryMsg = out[summaryIdx];
     if (summaryMsg && summaryMsg.role === 'user') {
       if (typeof summaryMsg.content === 'string') {
-        if (!summaryMsg.content.includes(TODO_INJECTION_HEADER)) {
+        if (!summaryMsg.content.trimEnd().endsWith(note)) {
           out[summaryIdx] = {
             ...summaryMsg,
             content: `${summaryMsg.content}\n\n${note}`,
@@ -137,10 +138,8 @@ export function injectActiveTodosIntoCompactedMessages(
         }
         return out;
       }
-      const hasHeader = summaryMsg.content.some(
-        (b) => b.type === 'text' && b.text.includes(TODO_INJECTION_HEADER),
-      );
-      if (!hasHeader) {
+      const hasNote = summaryMsg.content.some((b) => b.type === 'text' && b.text.trim() === note);
+      if (!hasNote) {
         out[summaryIdx] = {
           ...summaryMsg,
           content: [...summaryMsg.content, { type: 'text', text: note }],

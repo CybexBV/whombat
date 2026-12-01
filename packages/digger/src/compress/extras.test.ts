@@ -9,6 +9,7 @@ import {
 } from '../loop/answers.js';
 import { FakeModelTransport, fakeTextReply } from '../model/fake.js';
 import type { ModelMessage } from '../model/types.js';
+import { TODO_INJECTION_HEADER } from '../tools/todo.js';
 import { compactHistory } from './compact.js';
 import {
   ANCHOR_INDEX_HEADING,
@@ -20,6 +21,7 @@ import {
   parseSkillReloadMarkers,
   RUNTIME_NOTE_PREFIX,
   stripSummaryExtras,
+  stripTaskListNote,
   USER_MESSAGES_HEADING,
 } from './extras.js';
 import { buildFallbackSummary } from './fallback.js';
@@ -660,5 +662,17 @@ describe('cutting tool output to fit', () => {
     const result = fitToolOutput({ messages, targetTokens: 10_000 });
     expect(result.trimmed).toBe(0);
     expect(result.messages).toEqual(messages);
+  });
+});
+
+describe('the task list an earlier summary carried', () => {
+  it('is taken off the end of the summary, and left where a section follows the same words', () => {
+    const list = `${TODO_INJECTION_HEADER}\n- [>] 1. Check the NAS schedule (in_progress)`;
+    expect(stripTaskListNote(`## Goal\nBackups.\n\n<read-files>\na.txt\n</read-files>\n\n${list}`)).toBe(
+      '## Goal\nBackups.\n\n<read-files>\na.txt\n</read-files>',
+    );
+    const quoted = `## Goal\nBackups.\n${TODO_INJECTION_HEADER}\n\n## Active State\nWaiting.`;
+    expect(stripTaskListNote(quoted)).toBe(quoted);
+    expect(stripTaskListNote('## Goal\nBackups.')).toBe('## Goal\nBackups.');
   });
 });
