@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { collectCompletion, type ModelEvent, ModelTransportError } from '../../model/types.js';
 import {
   type FakeHttpServer,
@@ -6,6 +6,7 @@ import {
   writeJsonResponse,
   writeSseResponse,
 } from '../shared/testing/fake-http.js';
+import { pacedSse } from './testing/paced-sse.js';
 import { OpenAiResponsesModelTransport } from './transport.js';
 
 const NOW_MS = Date.parse('2026-11-30T18:00:00Z');
@@ -340,5 +341,62 @@ describe('the model that answered on the Responses API', () => {
     expect(await answeredModel('gpt-5.5', undefined)).toBe('gpt-5.5');
     expect(await answeredModel(undefined, 'two words')).toBeUndefined();
     expect(await answeredModel(undefined, undefined)).toBeUndefined();
+  });
+});
+
+async function collectEvents(events: AsyncIterable<ModelEvent>): Promise<ModelEvent[]> {
+  const out: ModelEvent[] = [];
+  for await (const event of events) out.push(event);
+  return out;
+}
+
+describe('a reply that streams for longer than the timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const start = (sse: ReturnType<typeof pacedSse>) =>
+    collectEvents(
+      new OpenAiResponsesModelTransport({
+        apiKey: 'sk-test-key',
+        baseUrl: 'http://127.0.0.1:9/v1',
+        fetch: sse.fetch,
+        timeoutMs: 1000,
+        now: () => NOW_MS,
+      }).stream({ model: 'gpt-5.5', messages: [{ role: 'user', content: 'Write a long file' }] }),
+    );
+
+  it('is not cut off while pieces keep arriving', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send({ type: 'response.created', response: { id: 'resp_long', status: 'in_progress' } });
+    for (const piece of ['One ', 'two ', 'three ', 'four.']) {
+      await vi.advanceTimersByTimeAsync(600);
+      sse.send({ type: 'response.output_text.delta', output_index: 0, delta: piece });
+    }
+    await vi.advanceTimersByTimeAsync(600);
+    sse.send({ type: 'response.completed', response: { id: 'resp_long', status: 'completed' } });
+    sse.end();
+
+    const events = await collected;
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    const complete = events.find((e) => e.type === 'message_complete');
+    expect(complete?.type === 'message_complete' && complete.message.content).toBe('One two three four.');
+  });
+
+  it('times out after a silence as long as the timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send({ type: 'response.created', response: { id: 'resp_quiet', status: 'in_progress' } });
+    await vi.advanceTimersByTimeAsync(1001);
+
+    const events = await collected;
+    const error = events.find((e) => e.type === 'error');
+    expect(error?.type === 'error' && error.error.code).toBe('timeout');
+    expect(error?.type === 'error' && error.error.retryable).toBe(true);
   });
 });

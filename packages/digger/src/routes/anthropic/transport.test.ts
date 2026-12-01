@@ -1,8 +1,9 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { collectCompletion, type ModelEvent, ModelTransportError } from '../../model/types.js';
+import { pacedSse } from '../openai/testing/paced-sse.js';
 import {
   type FakeHttpServer,
   startFakeHttpServer,
@@ -465,5 +466,81 @@ describe('the model that answered on the Anthropic API', () => {
     expect(await answeredModel('not a model')).toBeUndefined();
     expect(await answeredModel('')).toBeUndefined();
     expect(await answeredModel(42)).toBeUndefined();
+  });
+});
+
+async function collectEvents(events: AsyncIterable<ModelEvent>): Promise<ModelEvent[]> {
+  const out: ModelEvent[] = [];
+  for await (const event of events) out.push(event);
+  return out;
+}
+
+describe('a reply that streams for longer than the timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const start = (sse: ReturnType<typeof pacedSse>) =>
+    collectEvents(
+      new AnthropicApiModelTransport({
+        apiKey: 'sk-ant-test-key',
+        baseUrl: 'http://127.0.0.1:9',
+        fetch: sse.fetch,
+        timeoutMs: 1000,
+        now: () => NOW_MS,
+      }).stream({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'Write a long file' }] }),
+    );
+  const messageStart = {
+    type: 'message_start',
+    message: {
+      id: 'msg_long',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-opus-5-5',
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 10, output_tokens: 0 },
+    },
+  };
+
+  it('is not cut off while pieces keep arriving', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send(messageStart);
+    sse.send({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    for (const piece of ['One ', 'two ', 'three ', 'four.']) {
+      await vi.advanceTimersByTimeAsync(600);
+      sse.send({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } });
+    }
+    await vi.advanceTimersByTimeAsync(600);
+    sse.send({ type: 'content_block_stop', index: 0 });
+    sse.send({
+      type: 'message_delta',
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 4 },
+    });
+    sse.send({ type: 'message_stop' });
+    sse.end();
+
+    const events = await collected;
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    const complete = events.find((e) => e.type === 'message_complete');
+    expect(complete?.type === 'message_complete' && complete.message.content).toBe('One two three four.');
+  });
+
+  it('times out after a silence as long as the timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send(messageStart);
+    await vi.advanceTimersByTimeAsync(1001);
+
+    const events = await collected;
+    const error = events.find((e) => e.type === 'error');
+    expect(error?.type === 'error' && error.error.code).toBe('timeout');
   });
 });

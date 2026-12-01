@@ -6,14 +6,10 @@
 import OpenAI from 'openai';
 import type { ResponseCreateParamsStreaming } from 'openai/resources/responses/responses.js';
 import type { ModelEvent, ModelRequest, ModelTransport } from '../../model/types.js';
-import {
-  classifyRouteException,
-  createRequestAbort,
-  extractRequestId,
-  type RouteErrorKind,
-} from '../shared/errors.js';
+import { classifyRouteException, extractRequestId, type RouteErrorKind } from '../shared/errors.js';
 import { parseOpenAiRateLimitHeaders } from '../shared/rate-limits.js';
 import { resolveApiKey, trimTrailingSlashes } from '../shared/transforms.js';
+import { createReplyTimeout } from './reply-timeout.js';
 import { buildResponsesRequestBody, processResponsesStreamEvents } from './responses-shared.js';
 
 export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
@@ -68,7 +64,7 @@ export class OpenAiResponsesModelTransport implements ModelTransport {
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
     const nowMs = this.#options.now ? this.#options.now() : Date.now();
     const timeoutMs = request.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS;
-    const abort = createRequestAbort(request.signal, timeoutMs);
+    const abort = createReplyTimeout(request.signal, timeoutMs);
 
     try {
       if (abort.signal.aborted) {
@@ -124,15 +120,18 @@ export class OpenAiResponsesModelTransport implements ModelTransport {
         }
       }
 
-      yield* processResponsesStreamEvents(sdkStream as unknown as AsyncIterable<Record<string, unknown>>, {
-        providerLabel: this.#providerLabel,
-        routeKind: this.#routeKind,
-        headers: response.headers,
-        requestId,
-        signal: abort.signal,
-        emitCodexRateLimits: false,
-        now: this.#options.now,
-      });
+      yield* processResponsesStreamEvents(
+        abort.watch(sdkStream as unknown as AsyncIterable<Record<string, unknown>>),
+        {
+          providerLabel: this.#providerLabel,
+          routeKind: this.#routeKind,
+          headers: response.headers,
+          requestId,
+          signal: abort.signal,
+          emitCodexRateLimits: false,
+          now: this.#options.now,
+        },
+      );
     } catch (err) {
       yield {
         type: 'error',
