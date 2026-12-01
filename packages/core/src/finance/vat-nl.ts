@@ -10,7 +10,7 @@
  */
 
 import type { AccountRole, AccountType, VatCode, VatRubric, VatRubricRow } from '../domain/finance.js';
-import { sumMinor, wholeUnits } from './money.js';
+import { addMinor, sumMinor, wholeUnits } from './money.js';
 
 export type VatSide = 'sale' | 'purchase';
 
@@ -407,8 +407,9 @@ export function vatReturn<Ref>(
   });
   rows.set('5a', vatOnly('5a', due, dueWhole, vatCounted.size));
   rows.set('5b', vatOnly('5b', input, inputWhole, counted.get('5b')?.size ?? 0));
-  const subtotal = due - input;
-  const subtotalWhole = dueWhole - inputWhole;
+  // Exact or refused (`MoneyRangeError`), like every sum above: never rounded past what a number holds to the cent.
+  const subtotal = addMinor(due, -input);
+  const subtotalWhole = addMinor(dueWhole, -inputWhole);
   rows.set('5c', vatOnly('5c', subtotal, subtotalWhole));
   // 5d lowers what is owed, so it rounds up; the estimates round down like the VAT due they stand for.
   for (const rubric of ['5d', '5e', '5f'] as const) {
@@ -425,8 +426,8 @@ export function vatReturn<Ref>(
       '5g',
       vatOnly(
         '5g',
-        subtotal - (reduction ?? 0),
-        subtotalWhole - (reduction === undefined ? 0 : wholeUnits(reduction, 'up')),
+        addMinor(subtotal, -(reduction ?? 0)),
+        addMinor(subtotalWhole, -(reduction === undefined ? 0 : wholeUnits(reduction, 'up'))),
       ),
     );
   }

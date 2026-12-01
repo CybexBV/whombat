@@ -231,6 +231,31 @@ describe('a purchase invoice', () => {
     ]);
   });
 
+  it('takes the rate the invoice names over the code the counterparty taught, and asks when they differ', () => {
+    // A supplier last booked at 21% sends an invoice at 9%: as read, a PDF leaves the code blank.
+    const low = fields({
+      totalNet: 10000,
+      totalVat: 900,
+      totalGross: 10900,
+      vat: [{ vatCode: null, rate: '9', base: 10000, vat: 900 }],
+    });
+    const learned = { ...SUPPLIER, defaultVatCode: 'nl_high' as const };
+    const conflicting = ok(book({ fields: low, counterparty: learned }));
+    expect(brief(conflicting.lines)).toEqual([
+      ['4500', 10000, 0, 'review'],
+      ['1520', 900, 0, 'review'],
+      ['1600', 0, 10900, null],
+    ]);
+    expect(conflicting.notes).toContain('vat_review');
+    // The same rate as taught, or nothing taught: the invoice's rate.
+    const lowLearned = { ...SUPPLIER, defaultVatCode: 'nl_low' as const };
+    expect(ok(book({ fields: low, counterparty: lowLearned })).lines[0]?.vatCode).toBe('nl_low');
+    expect(ok(book({ fields: low })).lines[0]?.vatCode).toBe('nl_low');
+    // The same for a rate worked out from the totals alone.
+    const totals = fields({ vat: [], totalNet: 10000, totalVat: 900, totalGross: 10900 });
+    expect(ok(book({ fields: totals, counterparty: learned })).lines[0]?.vatCode).toBe('review');
+  });
+
   it('books from the totals when there is no VAT breakdown', () => {
     const result = ok(
       book({ fields: fields({ vat: [], totalNet: 10000, totalVat: 2100, totalGross: 12100 }) }),
@@ -680,6 +705,13 @@ describe('memorial entries and problems', () => {
       { accountCode: '2000', credit: 50 },
     ]);
     expect(check(both)).toEqual(['both_sides']);
+    // Money from the bank on a VAT account: its VAT waits for the owner, `none` for a return paid back.
+    const refund = (vatCode: ProposalLine['vatCode']) => [
+      proposalLine('1100', 3000, { bankLineId: 'fbn_refund' }),
+      proposalLine('1520', -3000, { vatCode }),
+    ];
+    expect(check(refund(null))).toEqual(['vat_review']);
+    expect(check(refund('none'))).toEqual([]);
   });
 });
 
@@ -764,6 +796,80 @@ describe('VAT the owner chooses', () => {
     const paid = [proposalLine('1100', -10000), proposalLine('2000', 10000, { vatCode: 'non_eu_services' })];
     const bought = withReverseChargeVat(paid, 1, { accounts: ACCOUNTS, rate: '21' });
     expect(bought.ok && bought.lines.length).toBe(4);
+  });
+
+  it('counts the pair only when input VAT and VAT due share the base and code, and sends the supplier’s VAT to review', () => {
+    // The document charged VAT on an EU service, so Whombat left both lines for review; the owner chose eu_services,
+    // which takes both review lines of that base and rate along.
+    const charged = [
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1520', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1600', -12100),
+    ];
+    // Counted as it was: the supplier's VAT in 5b and nothing due in 4b.
+    expect(boxes(charged)).toMatchObject({ '4b': [10000, 0], '5b': 2100 });
+    const out = withReverseChargeVat(charged, 0, { accounts: ACCOUNTS, rate: '21' });
+    if (!out.ok) throw new Error('not added');
+    expect(brief(out.lines)).toEqual([
+      ['4500', 10000, 0, 'eu_services'],
+      ['1520', 2100, 0, 'eu_services'],
+      ['1530', 0, 2100, 'eu_services'],
+      ['1520', 2100, 0, 'review'],
+      ['1600', 0, 12100, null],
+    ]);
+    expect(balanced(out.lines)).toBe(true);
+    expect(boxes(out.lines)).toEqual({ '4b': [10000, 2100], '5b': 2100, toReview: 1 });
+    // Once there, the pair is found again and nothing more is added.
+    expect(withReverseChargeVat(out.lines, 0, { accounts: ACCOUNTS, rate: '21' })).toEqual(out);
+
+    // A Dutch 21% line switched to reverse charge leaves its VAT line without a line of its code: the supplier's too.
+    const domestic = [
+      proposalLine('4500', 10000, { vatCode: 'nl_reverse_charge', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1520', 2100, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1600', -12100),
+    ];
+    const switched = withReverseChargeVat(domestic, 0, { accounts: ACCOUNTS });
+    expect(switched.ok && brief(switched.lines).map((l) => l[3])).toEqual([
+      'nl_reverse_charge',
+      'nl_reverse_charge',
+      'nl_reverse_charge',
+      'review',
+      null,
+    ]);
+  });
+
+  it('gives a second line of the same base and code its own pair, and leaves another line’s VAT alone', () => {
+    const once = withReverseChargeVat(choose(ok(book({ fields: eu })).lines, 0, 'eu_services'), 0, {
+      accounts: ACCOUNTS,
+      rate: '21',
+    });
+    if (!once.ok) throw new Error('not added');
+    // The owner adds a second service of the same amount: the first one's pair isn't the second one's.
+    const second = [
+      ...once.lines,
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1600', -10000),
+    ];
+    const twice = withReverseChargeVat(second, 4, { accounts: ACCOUNTS });
+    if (!twice.ok) throw new Error('not added');
+    expect(twice.lines).toHaveLength(8);
+    expect(boxes(twice.lines)).toEqual({ '4b': [20000, 4200], '5b': 4200, toReview: 0 });
+    // A Dutch 21% line of the same base keeps its own input VAT.
+    const mixed = [
+      proposalLine('4500', 10000, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1520', 2100, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1600', -22100),
+    ];
+    const both = withReverseChargeVat(mixed, 2, { accounts: ACCOUNTS });
+    expect(both.ok && brief(both.lines).map((l) => l[3])).toEqual([
+      'nl_high',
+      'nl_high',
+      'eu_services',
+      'eu_services',
+      'eu_services',
+      null,
+    ]);
   });
 
   it('says what it needs when it can’t add them', () => {
