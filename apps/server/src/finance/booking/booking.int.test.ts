@@ -1376,3 +1376,61 @@ describe('open items', () => {
     expect(refused.json().error.details.code).toBe('too_large');
   });
 });
+
+describe('bank statements', () => {
+  it('refuses a statement whose lines add up past what a number holds to the cent, rather than round it', async () => {
+    const huge = (
+      await call('POST', '/administrations', {
+        ...ADMINISTRATION,
+        name: 'Hugest',
+        legalName: 'Hugest Example B.V.',
+      })
+    ).json().administration.id as string;
+    const bank = await call('PUT', `/administrations/${huge}/bank-accounts`, {
+      iban: 'NL20INGB0001234567',
+      name: 'Zakelijke rekening',
+      accountCode: '1100',
+    });
+    expect(bank.statusCode, bank.body).toBe(200);
+    const bankAccountId = bank.json().bankAccount.id as string;
+    const documentId = await seedDocument('afschrift.xml');
+    const statementId = newId('financeStatement');
+    await db().insert(financeBankStatements).values({
+      id: statementId,
+      burrowId: TEST_BURROW_ID,
+      adminId: huge,
+      bankAccountId,
+      documentId,
+      statementRef: statementId,
+      fromDate: '2027-02-01',
+      toDate: '2027-02-01',
+      openingBalance: 0,
+      closingBalance: 0,
+      currency: 'EUR',
+      createdAt: now(),
+    });
+    // Two lines, each exact, whose odd sum is past the exact range: rounded, it could read as balanced.
+    for (const amount of [5_000_000_000_000_001, 5_000_000_000_000_002])
+      await db()
+        .insert(financeBankLines)
+        .values({
+          id: newId('financeBankLine'),
+          burrowId: TEST_BURROW_ID,
+          statementId,
+          bankAccountId,
+          adminId: huge,
+          bookingDate: '2027-02-01',
+          amount,
+          currency: 'EUR',
+          counterpartyName: null,
+          counterpartyIban: null,
+          description: 'Huge',
+          lineHash: randomBytes(16).toString('hex'),
+          createdAt: now(),
+          updatedAt: now(),
+        });
+    const list = await call('GET', `/bank/statements?administrationId=${huge}`);
+    expect(list.statusCode, list.body).toBe(413);
+    expect(list.json().error.details.code).toBe('too_large');
+  });
+});

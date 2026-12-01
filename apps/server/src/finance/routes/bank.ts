@@ -15,6 +15,7 @@ import { financeBankAct } from '../commands/booking';
 import { afterPage, encodePage } from '../imports/paging';
 import { financeRoute } from '../module';
 import { listBankLines } from '../reads';
+import { exactCents } from '../reports/balances';
 
 const F = api.finance;
 
@@ -83,7 +84,8 @@ export const financeBankRoutes: RouteDef[] = [
               ),
             )
             .groupBy(financeBankLines.statementId);
-    const lines = new Map(sums.map((s) => [s.statementId, { count: s.count, sum: Number(s.sum) }]));
+    // Exact or refused (`too_large`): a rounded sum could say a statement balances when it doesn't.
+    const lines = new Map(sums.map((s) => [s.statementId, { count: s.count, sum: exactCents(s.sum) }]));
     const before = await statementsBefore(services.db, page);
     const last = page.at(-1);
     return {
