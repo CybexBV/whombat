@@ -116,6 +116,8 @@ export const ChunkWork = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('reference_balances'),
     clear: z.object({ from: Day, to: Day }).nullable(),
+    /** The months the file covers, on every chunk: a later one checks nobody else's figures came in there since. */
+    span: z.object({ from: Day, to: Day }),
     rows: z
       .array(
         z.object({

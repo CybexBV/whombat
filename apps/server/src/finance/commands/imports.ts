@@ -6,8 +6,8 @@
  * - `finance_store_import_preview` keeps a preview. The same document, kind, administration, target and period (only the
  *   accountant's VAT return has one) again answers the import made of it before, unchanged once it ran (a preview not
  *   run yet is read again).
- * - `finance_run_import` starts it (`running`), or goes on with one that failed, and hands it to the runner after the
- *   commit (`../imports/runner.ts`).
+ * - `finance_run_import` starts it (`running`), or goes on with one that failed (the accountant's figures start over),
+ *   and hands it to the runner after the commit (`../imports/runner.ts`).
  * - `finance_import_chunk` writes one chunk and says where the next starts; `finance_finish_import` and
  *   `finance_fail_import` end it. Each chunk emits one event with ids and counts only.
  */
@@ -193,25 +193,26 @@ export const financeRunImport = financeCommand({
         problems: blocking as unknown as JsonObject[],
       });
     const before = importNext(row.progress.next);
-    // A failed import goes on where it stopped, with the chunks it was cut into.
-    const next: ImportNext =
-      row.status === 'failed'
-        ? { ...before, ranBy: ctx.actor.id }
-        : {
-            ...before,
-            chunk: 0,
-            ranBy: ctx.actor.id,
-            chunkRows: input.chunkRows ?? 0,
-            counts: NO_COUNTS,
-            entryIds: [],
-          };
+    // A failed import goes on where it stopped, with the chunks it was cut into. The accountant's figures start over
+    // instead: they are replaced whole, and another export of the same months may have come in meanwhile.
+    const goesOn = row.status === 'failed' && row.target !== 'reference';
+    const next: ImportNext = goesOn
+      ? { ...before, ranBy: ctx.actor.id }
+      : {
+          ...before,
+          chunk: 0,
+          ranBy: ctx.actor.id,
+          chunkRows: input.chunkRows ?? 0,
+          counts: NO_COUNTS,
+          entryIds: [],
+        };
     const [running] = await tx
       .update(financeImports)
       .set({
         status: 'running',
         error: null,
         finishedAt: null,
-        progress: progressOf(row, next, row.status === 'failed' ? {} : { done: 0, total: 0 }),
+        progress: progressOf(row, next, goesOn ? {} : { done: 0, total: 0 }),
         updatedAt: ctx.now,
       })
       .where(eq(financeImports.id, row.id))
@@ -228,7 +229,7 @@ export const financeRunImport = financeCommand({
         documentId: row.documentId,
         kind: row.kind,
         target: row.target,
-        resumed: row.status === 'failed',
+        resumed: goesOn,
       },
     });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['imports']);
