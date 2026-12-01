@@ -40,6 +40,7 @@ export * from './exposure.js';
 export * from './feature-request.js';
 export * from './feedback.js';
 export * from './file-view.js';
+export * from './finance.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
 export * from './gateway.js';

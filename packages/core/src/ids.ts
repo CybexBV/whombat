@@ -152,6 +152,24 @@ export const ID_PREFIXES = {
   thingChange: 'och',
   /** A copy of a service's settings kept on the box (Whombat outside-changes.md). */
   settingsCopy: 'scp',
+  // Finance (Whombat finance.md): the books of the owner's businesses, kept on the box.
+  financeAdministration: 'fad',
+  financeAccount: 'fac',
+  financeBankAccount: 'fbk',
+  financeCounterparty: 'fcp',
+  financeDocument: 'fdc',
+  financeDossier: 'fds',
+  financeQuestion: 'fqs',
+  financeProposal: 'fpp',
+  financePosting: 'fps',
+  financeEntry: 'fen',
+  financeLine: 'fln',
+  financeStatement: 'fsm',
+  financeBankLine: 'fbn',
+  financeImport: 'fim',
+  financeDifference: 'fdf',
+  financePayrollRun: 'fpr',
+  financeMailSource: 'fml',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

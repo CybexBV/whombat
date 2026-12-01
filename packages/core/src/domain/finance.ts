@@ -1,0 +1,890 @@
+/**
+ * Whombat Finance (docs/decisions/finance.md, docs/architecture/finance.md): the books of the owner's businesses, kept on
+ * the box next to the accountant's, from the invoice and the bank line to a closed period and a VAT return to compare.
+ * These are the shapes the server, the apps and the assistant's tools share. Pure.
+ *
+ * Amounts are integers in the currency's minor unit (cents for EUR), as everywhere in Whombat (`formatEuro(cents)`):
+ * a safe JavaScript integer reaches about €90 trillion, far past any business this serves, and stays plain JSON for
+ * the contracts and the signed form. Dates are calendar dates (`YYYY-MM-DD`) in the administration's own reckoning.
+ */
+
+import { z } from 'zod';
+import { idSchema } from '../ids.js';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ids
+// ---------------------------------------------------------------------------------------------------------------
+
+export const FinanceAdministrationId = idSchema('fad');
+export const FinanceAccountId = idSchema('fac');
+export const FinanceBankAccountId = idSchema('fbk');
+export const FinanceCounterpartyId = idSchema('fcp');
+export const FinanceDocumentId = idSchema('fdc');
+export const FinanceDossierId = idSchema('fds');
+export const FinanceQuestionId = idSchema('fqs');
+export const FinanceProposalId = idSchema('fpp');
+export const FinancePostingId = idSchema('fps');
+export const FinanceEntryId = idSchema('fen');
+export const FinanceLineId = idSchema('fln');
+export const FinanceStatementId = idSchema('fsm');
+export const FinanceBankLineId = idSchema('fbn');
+export const FinanceImportId = idSchema('fim');
+export const FinanceDifferenceId = idSchema('fdf');
+export const FinancePayrollRunId = idSchema('fpr');
+export const FinanceMailSourceId = idSchema('fml');
+
+// ---------------------------------------------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------------------------------------------
+
+/** An amount in the currency's minor unit (cents for EUR), signed where the field says so. */
+export const MinorAmount = z.number().int().safe();
+export type MinorAmount = z.infer<typeof MinorAmount>;
+
+/** An amount that is never negative (a debit or a credit on a line). */
+export const NonNegativeAmount = MinorAmount.min(0);
+
+/** ISO 4217 currency code. */
+export const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
+export type CurrencyCode = z.infer<typeof CurrencyCode>;
+
+/** ISO 3166-1 alpha-2 country code. */
+export const CountryCode = z.string().regex(/^[A-Z]{2}$/);
+
+/** A calendar date, `YYYY-MM-DD`. */
+export const FinanceDate = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+export type FinanceDate = z.infer<typeof FinanceDate>;
+
+/** A month (`2027-01`), a quarter (`2027-Q1`) or a year (`2027`). */
+export const PeriodKey = z.string().regex(/^\d{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$/);
+export type PeriodKey = z.infer<typeof PeriodKey>;
+
+/** An exchange rate as a decimal string (base currency per unit of the source currency), up to 10 decimals. */
+export const FxRate = z.string().regex(/^\d{1,9}(\.\d{1,10})?$/);
+
+/** Where an exchange rate came from; a rate is never fetched again later. */
+export const FxSource = z.enum(['document', 'bank', 'manual', 'ecb']);
+
+/** A VAT percentage as written (`21`, `9`, `0`, `5.5`). */
+export const VatRate = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/);
+
+/** The owner's IBAN or a counterparty's, upper case without spaces. */
+export const Iban = z.string().regex(/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/);
+
+const Name = z.string().trim().min(1).max(200);
+const Text = (max: number) => z.string().max(max);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The module
+// ---------------------------------------------------------------------------------------------------------------
+
+/** How often VAT is filed for an administration. */
+export const VatPeriod = z.enum(['month', 'quarter', 'year']);
+export type VatPeriod = z.infer<typeof VatPeriod>;
+
+/** Who files the official returns for an administration while Whombat keeps its books in shadow. */
+export const OfficialFiler = z.enum(['accountant', 'whombat', 'other']);
+export type OfficialFiler = z.infer<typeof OfficialFiler>;
+
+/**
+ * Which books are the official ones. Only Whombat's own ledger exists today; an outside package (a later variant
+ * with its connection) will post through the same ledger port. An older app skips an administration whose variant it
+ * doesn't know (tolerant decoding).
+ */
+export const LedgerOfRecord = z.discriminatedUnion('kind', [z.object({ kind: z.literal('whombat') })]);
+export type LedgerOfRecord = z.infer<typeof LedgerOfRecord>;
+
+/** A name an entity had until a date, so an invoice to its old name still finds it. */
+export const FormerName = z.object({ name: Name, until: FinanceDate });
+
+export const PostalAddress = z.object({
+  street: Text(200).nullable(),
+  postcode: Text(20).nullable(),
+  city: Text(100).nullable(),
+  country: CountryCode.nullable(),
+});
+export type PostalAddress = z.infer<typeof PostalAddress>;
+
+/** The books of one legal entity, with the entity's facts. */
+export const FinanceAdministration = z.object({
+  id: FinanceAdministrationId,
+  /** A short label people use (“Holding”). */
+  name: Name.max(60),
+  legalName: Name,
+  legalForm: Text(60).nullable(),
+  country: CountryCode,
+  /** KVK number in the Netherlands. */
+  registrationId: Text(40).nullable(),
+  /** The VAT identification number printed on invoices (`NL…B01`). */
+  vatId: Text(20).nullable(),
+  /** The VAT tax number for the tax office (omzetbelastingnummer), apart from the VAT id. */
+  vatTaxNumber: Text(20).nullable(),
+  tradeNames: z.array(Name).max(20),
+  addresses: z.array(PostalAddress).max(5),
+  formerNames: z.array(FormerName).max(10),
+  baseCurrency: CurrencyCode,
+  /** The month the fiscal year starts (1 = January). */
+  fiscalYearStartMonth: z.number().int().min(1).max(12),
+  /** The first day Whombat keeps these books. */
+  startDate: FinanceDate,
+  vatPeriod: VatPeriod,
+  ledgerOfRecord: LedgerOfRecord,
+  officialFiler: OfficialFiler,
+  officialFilerNote: Text(200).nullable(),
+  version: z.number().int().min(1),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type FinanceAdministration = z.infer<typeof FinanceAdministration>;
+
+/** What a person sets when adding or changing an administration. */
+export const FinanceAdministrationInput = FinanceAdministration.omit({
+  id: true,
+  version: true,
+  createdAt: true,
+  updatedAt: true,
+  ledgerOfRecord: true,
+});
+export type FinanceAdministrationInput = z.infer<typeof FinanceAdministrationInput>;
+
+/** The work waiting in one administration (or in staging, `administrationId: null`). */
+export const FinanceCounts = z.object({
+  openQuestions: z.number().int().min(0),
+  dossiersToReview: z.number().int().min(0),
+  bankLinesToBook: z.number().int().min(0),
+  draftProposals: z.number().int().min(0),
+  openDifferences: z.number().int().min(0),
+});
+export type FinanceCounts = z.infer<typeof FinanceCounts>;
+
+export const FinanceAdministrationSummary = z.object({
+  id: FinanceAdministrationId,
+  name: Name.max(60),
+  legalName: Name,
+  baseCurrency: CurrencyCode,
+  officialFiler: OfficialFiler,
+  /** The last month that is closed, if any (`2027-01`). */
+  closedThrough: PeriodKey.nullable(),
+  counts: FinanceCounts,
+});
+export type FinanceAdministrationSummary = z.infer<typeof FinanceAdministrationSummary>;
+
+/** Finance on this Whombat: whether it is on and what waits where. */
+export const FinanceStatus = z.object({
+  enabled: z.boolean(),
+  /** Whether the box's disk is encrypted underneath (null when the box can't tell). Shown as a note, never refused. */
+  diskEncrypted: z.boolean().nullable(),
+  administrations: z.array(FinanceAdministrationSummary),
+  /** Documents that wait for an administration. */
+  staging: z.object({ dossiers: z.number().int().min(0), openQuestions: z.number().int().min(0) }),
+});
+export type FinanceStatus = z.infer<typeof FinanceStatus>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Chart of accounts and bank accounts
+// ---------------------------------------------------------------------------------------------------------------
+
+export const AccountType = z.enum(['asset', 'liability', 'equity', 'revenue', 'expense']);
+export type AccountType = z.infer<typeof AccountType>;
+
+/** The role an account plays in bookings Whombat builds itself; at most one account per role, except `bank`. */
+export const AccountRole = z.enum([
+  'bank',
+  'receivables',
+  'payables',
+  'vat_payable',
+  'vat_receivable',
+  'vat_reverse_charge',
+  'suspense',
+  'opening_balance',
+  'rounding',
+  'current_account',
+  'payroll_payable',
+  'retained_earnings',
+]);
+export type AccountRole = z.infer<typeof AccountRole>;
+
+export const AccountCode = z.string().regex(/^[A-Za-z0-9._-]{1,20}$/);
+
+export const FinanceAccount = z.object({
+  id: FinanceAccountId,
+  administrationId: FinanceAdministrationId,
+  code: AccountCode,
+  name: Name,
+  type: AccountType,
+  /** The Dutch reference chart's code (RGS), when the owner or an import set it. */
+  rgsCode: Text(40).nullable(),
+  defaultVatCode: z.lazy(() => VatCode).nullable(),
+  role: AccountRole.nullable(),
+  activeFrom: FinanceDate.nullable(),
+  activeUntil: FinanceDate.nullable(),
+});
+export type FinanceAccount = z.infer<typeof FinanceAccount>;
+
+export const FinanceBankAccount = z.object({
+  id: FinanceBankAccountId,
+  administrationId: FinanceAdministrationId,
+  iban: Iban,
+  name: Name.max(80),
+  currency: CurrencyCode,
+  /** The ledger account the bank's lines are booked on. */
+  accountCode: AccountCode,
+});
+export type FinanceBankAccount = z.infer<typeof FinanceBankAccount>;
+
+export const FinanceCounterparty = z.object({
+  id: FinanceCounterpartyId,
+  name: Name,
+  vatId: Text(20).nullable(),
+  registrationId: Text(40).nullable(),
+  ibans: z.array(Iban).max(10),
+  country: CountryCode.nullable(),
+});
+export type FinanceCounterparty = z.infer<typeof FinanceCounterparty>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// VAT (the Netherlands first; other countries add codes and rubrics through the same names)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * How VAT applies to a line. The rubric a line counts in follows from its code and whether it is a sale or a
+ * purchase (`packages/core/src/finance/vat-nl.ts`). `review` means Whombat doesn't decide it: the line stays open for
+ * the owner before a return can be called complete.
+ */
+export const VatCode = z.enum([
+  'nl_high',
+  'nl_low',
+  'nl_other',
+  'nl_zero',
+  'nl_exempt',
+  'nl_reverse_charge',
+  'nl_private_use',
+  'eu_goods',
+  'eu_services',
+  'non_eu_goods',
+  'non_eu_services',
+  'none',
+  'review',
+]);
+export type VatCode = z.infer<typeof VatCode>;
+
+/** The boxes of the Dutch VAT return. */
+export const VatRubric = z.enum([
+  '1a',
+  '1b',
+  '1c',
+  '1d',
+  '1e',
+  '2a',
+  '3a',
+  '3b',
+  '3c',
+  '4a',
+  '4b',
+  '5a',
+  '5b',
+  '5c',
+  '5d',
+  '5e',
+  '5f',
+  '5g',
+]);
+export type VatRubric = z.infer<typeof VatRubric>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Documents and dossiers
+// ---------------------------------------------------------------------------------------------------------------
+
+/** An original file in the finance archive. Whombat never deletes one by itself. */
+export const FinanceDocument = z.object({
+  id: FinanceDocumentId,
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  size: z.number().int().min(0),
+  mediaType: Text(100),
+  name: Text(255),
+  /** Where it came from first; every later source is kept too. */
+  source: z.enum(['upload', 'mail', 'import']),
+  receivedAt: z.string(),
+  pageCount: z.number().int().min(0).nullable(),
+});
+export type FinanceDocument = z.infer<typeof FinanceDocument>;
+
+export const DossierKind = z.enum([
+  'purchase_invoice',
+  'sales_invoice',
+  'purchase_credit_note',
+  'sales_credit_note',
+  'receipt',
+  'other',
+]);
+export type DossierKind = z.infer<typeof DossierKind>;
+
+export const DossierStatus = z.enum([
+  'new',
+  'needs_review',
+  'ready',
+  'proposed',
+  'booked',
+  'not_invoice',
+  'duplicate',
+  'error',
+]);
+export type DossierStatus = z.infer<typeof DossierStatus>;
+
+export const InvoiceParty = z.object({
+  name: Text(200).nullable(),
+  vatId: Text(20).nullable(),
+  registrationId: Text(40).nullable(),
+  address: PostalAddress.nullable(),
+  iban: Iban.nullable(),
+  email: Text(200).nullable(),
+});
+export type InvoiceParty = z.infer<typeof InvoiceParty>;
+
+export const InvoiceVatAmount = z.object({
+  vatCode: VatCode.nullable(),
+  rate: VatRate.nullable(),
+  base: MinorAmount,
+  vat: MinorAmount,
+});
+export type InvoiceVatAmount = z.infer<typeof InvoiceVatAmount>;
+
+export const InvoiceLineItem = z.object({
+  description: Text(300),
+  quantity: Text(20).nullable(),
+  net: MinorAmount,
+  rate: VatRate.nullable(),
+});
+export type InvoiceLineItem = z.infer<typeof InvoiceLineItem>;
+
+/** What an invoice, credit note or receipt says, as read from it or set by a person. Amounts in the invoice currency. */
+export const InvoiceFields = z.object({
+  documentType: z.enum(['invoice', 'credit_note', 'receipt', 'unknown']),
+  invoiceNumber: Text(80).nullable(),
+  issueDate: FinanceDate.nullable(),
+  dueDate: FinanceDate.nullable(),
+  currency: CurrencyCode.nullable(),
+  supplier: InvoiceParty,
+  buyer: InvoiceParty,
+  totalNet: MinorAmount.nullable(),
+  totalVat: MinorAmount.nullable(),
+  totalGross: MinorAmount.nullable(),
+  amountDue: MinorAmount.nullable(),
+  vat: z.array(InvoiceVatAmount).max(10),
+  lines: z.array(InvoiceLineItem).max(200),
+  paymentReference: Text(140).nullable(),
+  /** The invoice a credit note corrects. */
+  creditedInvoiceNumber: Text(80).nullable(),
+});
+export type InvoiceFields = z.infer<typeof InvoiceFields>;
+
+/** Where a field's value came from: a place in a document, or who set it. */
+export const FieldEvidence = z.object({
+  source: z.enum(['ubl', 'pdf_text', 'person', 'assistant', 'import']),
+  documentId: FinanceDocumentId.nullable(),
+  page: z.number().int().min(1).nullable(),
+  /** The element in a UBL file. */
+  path: Text(300).nullable(),
+  /** The words it was read from. */
+  text: Text(300).nullable(),
+});
+export type FieldEvidence = z.infer<typeof FieldEvidence>;
+
+/** A check on the fields (sums add up, VAT per rate, dates, a credit note's sign, VAT id and IBAN format). */
+export const FieldCheck = z.object({
+  id: z.enum(['required', 'sums', 'vat_per_rate', 'credit_sign', 'dates', 'vat_id', 'iban', 'currency']),
+  ok: z.boolean(),
+  /** The field paths it concerns. */
+  fields: z.array(Text(60)).max(20),
+});
+export type FieldCheck = z.infer<typeof FieldCheck>;
+
+/** How Whombat decided which administration a document belongs to. */
+export const RoutingRule = z.enum([
+  'buyer_vat_id',
+  'buyer_registration_id',
+  'legal_name_and_address',
+  'former_name_and_address',
+  'seller_vat_id',
+  'seller_registration_id',
+  'seller_legal_name_and_address',
+  'mail_source',
+  'person',
+  'assistant',
+]);
+export type RoutingRule = z.infer<typeof RoutingRule>;
+
+export const FinanceRouting = z.object({
+  decision: z.enum(['assigned', 'ask']),
+  rule: RoutingRule.nullable(),
+  /** The fields that decided it. */
+  evidence: z.array(z.object({ field: Text(60), value: Text(200) })).max(10),
+  /** The administrations it could be (all allowed ones when nothing points anywhere). */
+  candidates: z.array(FinanceAdministrationId).max(50),
+  /** Why it asks. */
+  reason: z.enum(['no_evidence', 'conflict', 'several', 'weak_only', 'not_ours']).nullable(),
+});
+export type FinanceRouting = z.infer<typeof FinanceRouting>;
+
+export const QuestionReason = z.enum([
+  'choose_administration',
+  'unreadable',
+  'amounts_mismatch',
+  'possible_duplicate',
+  'unknown_vat',
+  'check_fields',
+  'paid_by_other',
+]);
+export type QuestionReason = z.infer<typeof QuestionReason>;
+
+export const FinanceQuestion = z.object({
+  id: FinanceQuestionId,
+  dossierId: FinanceDossierId.nullable(),
+  administrationId: FinanceAdministrationId.nullable(),
+  reason: QuestionReason,
+  status: z.enum(['open', 'answered', 'withdrawn']),
+  dossierVersion: z.number().int().min(1).nullable(),
+  createdAt: z.string(),
+  answeredAt: z.string().nullable(),
+});
+export type FinanceQuestion = z.infer<typeof FinanceQuestion>;
+
+export const DossierDocument = z.object({
+  document: FinanceDocument,
+  role: z.enum(['original', 'ubl', 'pdf', 'copy', 'attachment']),
+});
+
+export const FinanceDossier = z.object({
+  id: FinanceDossierId,
+  /** Null while it waits in staging for an administration. */
+  administrationId: FinanceAdministrationId.nullable(),
+  kind: DossierKind,
+  status: DossierStatus,
+  version: z.number().int().min(1),
+  fields: InvoiceFields,
+  /** Keyed by field path (`buyer.vatId`, `totalGross`, `vat.0.base`). */
+  evidence: z.record(z.string(), FieldEvidence),
+  checks: z.array(FieldCheck),
+  counterpartyId: FinanceCounterpartyId.nullable(),
+  routing: FinanceRouting.nullable(),
+  relatedDossierId: FinanceDossierId.nullable(),
+  duplicateOf: FinanceDossierId.nullable(),
+  documents: z.array(DossierDocument).max(50),
+  questions: z.array(FinanceQuestion).max(20),
+  /** The current draft or the posted proposal, if any. */
+  proposalId: FinanceProposalId.nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type FinanceDossier = z.infer<typeof FinanceDossier>;
+
+export const FinanceDossierSummary = z.object({
+  id: FinanceDossierId,
+  administrationId: FinanceAdministrationId.nullable(),
+  kind: DossierKind,
+  status: DossierStatus,
+  counterpartyName: Text(200).nullable(),
+  invoiceNumber: Text(80).nullable(),
+  issueDate: FinanceDate.nullable(),
+  totalGross: MinorAmount.nullable(),
+  currency: CurrencyCode.nullable(),
+  openQuestions: z.number().int().min(0),
+  createdAt: z.string(),
+});
+export type FinanceDossierSummary = z.infer<typeof FinanceDossierSummary>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Booking proposals, postings and the journal
+// ---------------------------------------------------------------------------------------------------------------
+
+export const ProposalKind = z.enum([
+  'purchase',
+  'sales',
+  'credit_note',
+  'bank',
+  'memorial',
+  'opening',
+  'payroll',
+]);
+export type ProposalKind = z.infer<typeof ProposalKind>;
+
+export const ProposalStatus = z.enum(['draft', 'approved', 'posted', 'rejected', 'superseded']);
+export type ProposalStatus = z.infer<typeof ProposalStatus>;
+
+/** One line of a booking: one side is zero. Amounts in the base currency; a foreign amount is kept beside it. */
+export const ProposalLine = z.object({
+  accountCode: AccountCode,
+  debit: NonNegativeAmount,
+  credit: NonNegativeAmount,
+  description: Text(200),
+  vatCode: VatCode.nullable(),
+  vatRate: VatRate.nullable(),
+  /** The amount the VAT on this line was computed over. */
+  vatBase: MinorAmount.nullable(),
+  sourceCurrency: CurrencyCode.nullable(),
+  sourceAmount: MinorAmount.nullable(),
+  fxRate: FxRate.nullable(),
+  fxSource: FxSource.nullable(),
+  counterpartyId: FinanceCounterpartyId.nullable(),
+  /** The open item this line belongs to (`<counterparty id>:<invoice number>`), on receivables and payables. */
+  itemRef: Text(140).nullable(),
+  documentId: FinanceDocumentId.nullable(),
+  bankLineId: FinanceBankLineId.nullable(),
+});
+export type ProposalLine = z.infer<typeof ProposalLine>;
+
+/** What is wrong with a proposal that keeps it from being approved. */
+export const ProposalProblem = z.enum([
+  'unbalanced',
+  'too_few_lines',
+  'unknown_account',
+  'inactive_account',
+  'closed_period',
+  'before_start',
+  'vat_review',
+  'both_sides',
+  'zero_line',
+]);
+export type ProposalProblem = z.infer<typeof ProposalProblem>;
+
+export const FinanceProposal = z.object({
+  id: FinanceProposalId,
+  administrationId: FinanceAdministrationId,
+  dossierId: FinanceDossierId.nullable(),
+  bankLineId: FinanceBankLineId.nullable(),
+  kind: ProposalKind,
+  status: ProposalStatus,
+  version: z.number().int().min(1),
+  entryDate: FinanceDate,
+  description: Text(200),
+  counterpartyId: FinanceCounterpartyId.nullable(),
+  invoiceNumber: Text(80).nullable(),
+  lines: z.array(ProposalLine).min(1).max(500),
+  madeBy: z.enum(['person', 'assistant', 'rule', 'import']),
+  problems: z.array(ProposalProblem),
+  approvedAt: z.string().nullable(),
+  /** The entry it became, once posted. */
+  entryId: FinanceEntryId.nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type FinanceProposal = z.infer<typeof FinanceProposal>;
+
+export const FinanceLine = z.object({
+  id: FinanceLineId,
+  lineNo: z.number().int().min(1),
+  accountId: FinanceAccountId,
+  accountCode: AccountCode,
+  accountName: Name,
+  debit: NonNegativeAmount,
+  credit: NonNegativeAmount,
+  description: Text(200),
+  vatCode: VatCode.nullable(),
+  vatRate: VatRate.nullable(),
+  vatBase: MinorAmount.nullable(),
+  sourceCurrency: CurrencyCode.nullable(),
+  sourceAmount: MinorAmount.nullable(),
+  fxRate: FxRate.nullable(),
+  fxSource: FxSource.nullable(),
+  counterpartyId: FinanceCounterpartyId.nullable(),
+  itemRef: Text(140).nullable(),
+  documentId: FinanceDocumentId.nullable(),
+  bankLineId: FinanceBankLineId.nullable(),
+});
+export type FinanceLine = z.infer<typeof FinanceLine>;
+
+export const FinanceEntry = z.object({
+  id: FinanceEntryId,
+  administrationId: FinanceAdministrationId,
+  /** Gapless per administration. */
+  number: z.number().int().min(1),
+  entryDate: FinanceDate,
+  kind: ProposalKind,
+  description: Text(200),
+  reversesEntryId: FinanceEntryId.nullable(),
+  reversedByEntryId: FinanceEntryId.nullable(),
+  proposalId: FinanceProposalId.nullable(),
+  importId: FinanceImportId.nullable(),
+  createdAt: z.string(),
+  lines: z.array(FinanceLine).min(2).max(500),
+});
+export type FinanceEntry = z.infer<typeof FinanceEntry>;
+
+export const FinancePeriod = z.object({
+  administrationId: FinanceAdministrationId,
+  /** The month (`2027-01`). */
+  period: PeriodKey,
+  startsOn: FinanceDate,
+  endsOn: FinanceDate,
+  status: z.enum(['open', 'closed', 'reopened']),
+  closedAt: z.string().nullable(),
+  reopenedAt: z.string().nullable(),
+  reason: Text(300).nullable(),
+});
+export type FinancePeriod = z.infer<typeof FinancePeriod>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bank
+// ---------------------------------------------------------------------------------------------------------------
+
+export const FinanceBankStatement = z.object({
+  id: FinanceStatementId,
+  administrationId: FinanceAdministrationId,
+  bankAccountId: FinanceBankAccountId,
+  documentId: FinanceDocumentId,
+  statementRef: Text(80),
+  fromDate: FinanceDate,
+  toDate: FinanceDate,
+  openingBalance: MinorAmount,
+  closingBalance: MinorAmount,
+  currency: CurrencyCode,
+  /** Whether the opening balance plus the lines gives the closing balance. */
+  balanced: z.boolean(),
+  lineCount: z.number().int().min(0),
+});
+export type FinanceBankStatement = z.infer<typeof FinanceBankStatement>;
+
+export const BankLineStatus = z.enum(['new', 'proposed', 'booked', 'ignored']);
+
+export const FinanceBankLine = z.object({
+  id: FinanceBankLineId,
+  administrationId: FinanceAdministrationId,
+  bankAccountId: FinanceBankAccountId,
+  statementId: FinanceStatementId,
+  bookingDate: FinanceDate,
+  valueDate: FinanceDate.nullable(),
+  /** Positive is money in. */
+  amount: MinorAmount,
+  currency: CurrencyCode,
+  counterpartyName: Text(200).nullable(),
+  counterpartyIban: Iban.nullable(),
+  description: Text(500),
+  endToEndId: Text(80).nullable(),
+  status: BankLineStatus,
+  proposalId: FinanceProposalId.nullable(),
+});
+export type FinanceBankLine = z.infer<typeof FinanceBankLine>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Imports
+// ---------------------------------------------------------------------------------------------------------------
+
+export const ImportKind = z.enum(['xaf', 'opening_csv', 'camt053', 'payroll_csv', 'reference_vat_csv']);
+export type ImportKind = z.infer<typeof ImportKind>;
+
+/** An import's problems: codes with where (`line 12`, `account 1300`), never text from the file as a sentence. */
+export const ImportProblem = z.object({
+  code: z.enum([
+    'unreadable',
+    'wrong_format',
+    'unbalanced',
+    'unknown_account',
+    'duplicate',
+    'other_administration',
+    'other_currency',
+    'before_start',
+    'closed_period',
+    'missing_field',
+    'balance_mismatch',
+    'too_large',
+  ]),
+  at: Text(80).nullable(),
+  blocking: z.boolean(),
+});
+export type ImportProblem = z.infer<typeof ImportProblem>;
+
+export const ImportPreview = z.object({
+  /** The period the file covers. */
+  from: FinanceDate.nullable(),
+  to: FinanceDate.nullable(),
+  counts: z.object({
+    accounts: z.number().int().min(0),
+    accountsNew: z.number().int().min(0),
+    entries: z.number().int().min(0),
+    lines: z.number().int().min(0),
+    openItems: z.number().int().min(0),
+    statements: z.number().int().min(0),
+    bankLines: z.number().int().min(0),
+    bankLinesNew: z.number().int().min(0),
+    payrollRuns: z.number().int().min(0),
+  }),
+  totals: z.object({ debit: MinorAmount, credit: MinorAmount }),
+  problems: z.array(ImportProblem).max(200),
+});
+export type ImportPreview = z.infer<typeof ImportPreview>;
+
+export const FinanceImport = z.object({
+  id: FinanceImportId,
+  administrationId: FinanceAdministrationId,
+  kind: ImportKind,
+  /** Into the books, or as the accountant's figures to compare with. */
+  target: z.enum(['books', 'reference']),
+  status: z.enum(['previewed', 'running', 'done', 'failed']),
+  documentId: FinanceDocumentId,
+  preview: ImportPreview.nullable(),
+  progress: z.object({ done: z.number().int().min(0), total: z.number().int().min(0) }),
+  error: z.object({ code: Text(60) }).nullable(),
+  createdAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type FinanceImport = z.infer<typeof FinanceImport>;
+
+export const FinancePayrollRun = z.object({
+  id: FinancePayrollRunId,
+  administrationId: FinanceAdministrationId,
+  provider: Text(60),
+  runRef: Text(80),
+  period: PeriodKey,
+  importId: FinanceImportId,
+  proposalId: FinanceProposalId.nullable(),
+});
+export type FinancePayrollRun = z.infer<typeof FinancePayrollRun>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mail intake
+// ---------------------------------------------------------------------------------------------------------------
+
+export const FinanceMailSource = z.object({
+  id: FinanceMailSourceId,
+  connectionId: z.string(),
+  provider: z.enum(['google', 'microsoft', 'imap']),
+  /** The label (Gmail), folder (Outlook) or mailbox (IMAP) Whombat reads invoices from. */
+  folderId: Text(300),
+  folderName: Text(200),
+  administrationIds: z.array(FinanceAdministrationId).min(1).max(50),
+  /** Mail received before this day is left alone unless a backfill asks for it. */
+  activeFrom: FinanceDate,
+  enabled: z.boolean(),
+  lastAttemptAt: z.string().nullable(),
+  lastSuccessAt: z.string().nullable(),
+  /** What went wrong last, as a code. */
+  problem: z.enum(['needs_reconnect', 'folder_gone', 'unavailable', 'read_failed']).nullable(),
+  counts: z.object({ stored: z.number().int().min(0), waiting: z.number().int().min(0) }),
+});
+export type FinanceMailSource = z.infer<typeof FinanceMailSource>;
+
+export const MailFolderChoice = z.object({ id: Text(300), name: Text(200) });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Reports
+// ---------------------------------------------------------------------------------------------------------------
+
+export const TrialBalanceRow = z.object({
+  accountId: FinanceAccountId,
+  code: AccountCode,
+  name: Name,
+  type: AccountType,
+  rgsCode: Text(40).nullable(),
+  opening: MinorAmount,
+  debit: NonNegativeAmount,
+  credit: NonNegativeAmount,
+  closing: MinorAmount,
+});
+export type TrialBalanceRow = z.infer<typeof TrialBalanceRow>;
+
+export const TrialBalance = z.object({
+  administrationId: FinanceAdministrationId,
+  from: FinanceDate,
+  to: FinanceDate,
+  rows: z.array(TrialBalanceRow),
+  totals: z.object({ debit: NonNegativeAmount, credit: NonNegativeAmount }),
+});
+export type TrialBalance = z.infer<typeof TrialBalance>;
+
+export const LedgerRow = z.object({
+  entryId: FinanceEntryId,
+  entryNumber: z.number().int().min(1),
+  entryDate: FinanceDate,
+  lineId: FinanceLineId,
+  description: Text(200),
+  debit: NonNegativeAmount,
+  credit: NonNegativeAmount,
+  balance: MinorAmount,
+  documentId: FinanceDocumentId.nullable(),
+  dossierId: FinanceDossierId.nullable(),
+  bankLineId: FinanceBankLineId.nullable(),
+});
+export type LedgerRow = z.infer<typeof LedgerRow>;
+
+export const OpenItem = z.object({
+  itemRef: Text(140),
+  side: z.enum(['receivable', 'payable']),
+  counterpartyId: FinanceCounterpartyId.nullable(),
+  counterpartyName: Text(200).nullable(),
+  invoiceNumber: Text(80).nullable(),
+  entryDate: FinanceDate,
+  original: MinorAmount,
+  open: MinorAmount,
+  dossierId: FinanceDossierId.nullable(),
+});
+export type OpenItem = z.infer<typeof OpenItem>;
+
+export const VatRubricRow = z.object({
+  rubric: VatRubric,
+  base: MinorAmount.nullable(),
+  vat: MinorAmount.nullable(),
+  /** As on the return: whole euros, turnover and VAT due rounded down, input VAT rounded up. */
+  baseWhole: z.number().int().nullable(),
+  vatWhole: z.number().int().nullable(),
+  lineCount: z.number().int().min(0),
+});
+export type VatRubricRow = z.infer<typeof VatRubricRow>;
+
+export const VatReport = z.object({
+  administrationId: FinanceAdministrationId,
+  period: PeriodKey,
+  from: FinanceDate,
+  to: FinanceDate,
+  rubrics: z.array(VatRubricRow),
+  /** Lines Whombat can't place in a rubric (`review` codes, a missing rate): the return isn't complete while any stay. */
+  toReview: z.array(z.object({ lineId: FinanceLineId, entryId: FinanceEntryId, reason: Text(40) })).max(500),
+  /** Whether every month of the period is closed. */
+  closed: z.boolean(),
+});
+export type VatReport = z.infer<typeof VatReport>;
+
+export const FinanceDifference = z.object({
+  id: FinanceDifferenceId,
+  administrationId: FinanceAdministrationId,
+  period: PeriodKey,
+  scope: z.enum(['account', 'vat_rubric']),
+  /** The account code or the rubric. */
+  key: Text(40),
+  ours: MinorAmount,
+  theirs: MinorAmount,
+  status: z.enum(['open', 'explained']),
+  explanation: Text(500).nullable(),
+  explainedAt: z.string().nullable(),
+});
+export type FinanceDifference = z.infer<typeof FinanceDifference>;
+
+export const ComparisonRow = z.object({
+  scope: z.enum(['account', 'vat_rubric']),
+  key: Text(40),
+  name: Text(200).nullable(),
+  ours: MinorAmount,
+  theirs: MinorAmount.nullable(),
+  difference: MinorAmount,
+  differenceId: FinanceDifferenceId.nullable(),
+  status: z.enum(['same', 'open', 'explained', 'no_reference']),
+});
+export type ComparisonRow = z.infer<typeof ComparisonRow>;
+
+export const FinanceComparison = z.object({
+  administrationId: FinanceAdministrationId,
+  period: PeriodKey,
+  hasReference: z.object({ balances: z.boolean(), vat: z.boolean() }),
+  rows: z.array(ComparisonRow),
+});
+export type FinanceComparison = z.infer<typeof FinanceComparison>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Limits
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The largest file the finance archive takes (an invoice, a statement, an audit file). */
+export const FINANCE_DOCUMENT_MAX_BYTES = 50 * 1024 * 1024;
+/** Administrations on one Whombat. */
+export const FINANCE_ADMINISTRATIONS_MAX = 50;
+/** Rows a list answers at once. */
+export const FINANCE_LIST_MAX = 200;
