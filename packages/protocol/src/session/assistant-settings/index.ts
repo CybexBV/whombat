@@ -6,6 +6,7 @@
  */
 import type { OperationName } from '../operations.js';
 import { BOX_SETTINGS } from './box.js';
+import { FINANCE_SETTINGS } from './finance.js';
 import { PEOPLE_SETTINGS } from './people.js';
 import { type AssistantAccess, type AssistantSetting, accessForInput } from './types.js';
 import { WORK_SETTINGS } from './work.js';
@@ -18,6 +19,7 @@ export const ASSISTANT_SETTINGS = {
   ...PEOPLE_SETTINGS,
   ...BOX_SETTINGS,
   ...WORK_SETTINGS,
+  ...FINANCE_SETTINGS,
 } as const satisfies Record<OperationName, AssistantSetting>;
 
 const TABLE: Readonly<Record<string, AssistantSetting>> = ASSISTANT_SETTINGS;

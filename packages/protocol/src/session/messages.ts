@@ -16,8 +16,8 @@
  * producer ends with `stream_done{stream, size, sha256}` before its END frame.
  */
 
-import { ThingParam, Topic } from '@whombat/core/contracts';
-import { JsonValue, PersonRole, ThingImageRef } from '@whombat/core/domain';
+import { FinanceUploadId, ThingParam, Topic } from '@whombat/core/contracts';
+import { FinanceDocumentId, JsonValue, PersonRole, ThingImageRef } from '@whombat/core/domain';
 import {
   AccountId,
   AttachmentId,
@@ -356,6 +356,11 @@ export const DownloadResource = z.discriminatedUnion('type', [
    * Anything wrong is `stream_refused` without saying why.
    */
   z.object({ type: z.literal('thing-image'), burrow: Burrow, thing: ThingParam, ref: ThingImageRef }),
+  /**
+   * An original in the finance archive (session minor 28; Whombat finance.md), for the box's owner only: resumable with
+   * `range`. `opened.meta` carries its type, name and sha256. Anything wrong is `not_found`.
+   */
+  z.object({ type: z.literal('finance-document'), burrow: Burrow, documentId: FinanceDocumentId }),
 ]);
 export type DownloadResource = z.infer<typeof DownloadResource>;
 
@@ -372,6 +377,12 @@ export const UploadTarget = z.discriminatedUnion('type', [
    * core's `DictationOutput`.
    */
   z.object({ type: z.literal('dictation'), burrow: Burrow }),
+  /**
+   * A document for the finance archive (session minor 28; Whombat finance.md), reserved with `finance.documentsUpload`:
+   * resumable, its sha256 may be left out as a backup file's may; `stream_done.output` is core's
+   * `FinanceDocumentStored`. The box's owner only.
+   */
+  z.object({ type: z.literal('finance-document'), burrow: Burrow, uploadId: FinanceUploadId }),
 ]);
 export type UploadTarget = z.infer<typeof UploadTarget>;
 
