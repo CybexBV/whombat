@@ -1583,7 +1583,7 @@ export const EN = {
   'onboarding.skip': 'Skip for now',
   'onboarding.preparing': 'Getting your Whombat ready…',
   'onboarding.later':
-    'If you skip this, your agent can’t answer until you sign in. You can do it later in Settings → AI.',
+    'If you skip this, your agent can’t answer until you sign in. You can do it later in Settings → AI and model.',
   'plans.newKicker': 'NEW PLAN',
   'plans.makeTitle': 'Make a plan',
   'plans.makeDescription':
@@ -2758,7 +2758,7 @@ export const EN = {
   'feedbackText.assessReportsHint':
     'Paused keeps the form open: new reports are posted and wait until you resume, then they are assessed in turn.',
   'feedbackText.assessNoAgent':
-    'Your agent can’t assess these reports yet. Check its AI in Settings → Agent.',
+    'Your agent can’t assess these reports yet. Check its AI in Settings → AI and model.',
   'feedbackText.install': 'INSTALL',
   'feedbackText.installMethod': 'INSTALLATION METHOD',
   'feedbackText.floatingMethod': 'Feedback button (default)',
@@ -2875,7 +2875,7 @@ export const EN = {
     'When development is asked for on an assessed report and you say yes, {name} builds the fix in the thread.',
   'feedbackCopy.words.noAgent': 'Not assessed',
   'feedbackCopy.words.assessNoAgent':
-    '{Name} can’t assess these reports yet. Check its AI in Settings → Agent.',
+    '{Name} can’t assess these reports yet. Check its AI in Settings → AI and model.',
   'feedbackCopy.words.noteLabel': 'Note for {name} (optional)',
   'feedbackCopy.words.noteHint': 'You say yes first. Then {name} is asked in this thread.',
   // A website report’s details

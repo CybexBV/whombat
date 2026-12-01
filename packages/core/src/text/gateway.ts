@@ -186,7 +186,7 @@ export function gatewayUpdatedText(input: {
  *   Settings → Connections.”
  * - `gateway.unreachable` (only when none of the person's own Claude or ChatGPT sign-ins can take the turn instead):
  *   “Fusebox isn’t answering and I have no Claude or ChatGPT sign-in of yours to use instead, so I couldn’t start. You
- *   can add one under Settings → AI sign-in.”
+ *   can add one under Settings → AI and model.”
  * - `gateway.used_up`: “Fusebox has no Claude Code room left until Monday 09:00, so I couldn’t start.”
  */
 export function gatewayRefusalText(input: {
@@ -245,7 +245,7 @@ export type GatewayAlert =
  * - with a sign-in of the person's to use instead: “Fusebox isn’t answering, so I’m using your own Claude sign-in until
  *   it does.”
  * - without: “Fusebox isn’t answering, so Claude Code turns won’t start until it does. Sign in to Claude or ChatGPT
- *   under Settings → AI sign-in and I’ll use that while it’s down.”
+ *   under Settings → AI and model and I’ll use that while it’s down.”
  * - “Whombat reaches Fusebox again.”
  */
 export function gatewayAlertText(

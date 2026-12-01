@@ -157,7 +157,7 @@ describe('a turn that can’t go through (AIG-12)', () => {
     );
     // Only said when none of the person's own sign-ins could take the turn: it says where to add one.
     expect(refusal('gateway.unreachable')).toContain('Fusebox isn’t answering');
-    expect(refusal('gateway.unreachable')).toContain('Settings → AI sign-in');
+    expect(refusal('gateway.unreachable')).toContain('Settings → AI and model');
     expect(refusal('gateway.used_up', '2026-10-12T07:00:00.000Z')).toBe(
       'Fusebox has no Claude Code room left until Monday 09:00, so I couldn’t start.',
     );
@@ -208,7 +208,7 @@ describe('the owners’ alerts (AIG-14)', () => {
   it('names the tools switched on when it can’t reach the gateway and nothing takes their turns', () => {
     const none = gatewayAlertText({ ...ctx, kind: 'unreachable', providers: ['claude'], fallback: [] });
     expect(none).toContain('Claude Code turns won’t start');
-    expect(none).toContain('Settings → AI sign-in');
+    expect(none).toContain('Settings → AI and model');
     expect(gatewayAlertText({ ...ctx, kind: 'unreachable', providers: ['codex', 'claude'] })).toContain(
       'Claude Code and ChatGPT turns won’t start',
     );

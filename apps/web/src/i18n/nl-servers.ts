@@ -1115,7 +1115,7 @@ export const NL_SERVERS = {
   'srv.waitingForRestart': 'Wacht op een herstart',
   'srv.theyApplyNextRestart': 'Ze gaan in bij de volgende herstart.',
   'srv.highAvailability': 'Hoge beschikbaarheid',
-  'srv.guestAgent': 'Guest agent',
+  'srv.guestAgent': 'Gastagent',
   'srv.notRunning': 'Draait niet',
   'srv.onNotReporting': 'Aan, meldt niets',
   'srv.installGuestAgentHint':

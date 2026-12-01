@@ -479,7 +479,7 @@ describe('a turn’s route at claim (AIG-07, AIG-12)', () => {
     const { res, row } = await claimTurn(IDS.dusty, 'claude');
     expect(res.body.dispatch).toBeNull();
     expect(row).toMatchObject({ state: 'failed', error: 'gateway.unreachable' });
-    expect(await lastWords(IDS.dusty)).toContain('Settings → AI sign-in');
+    expect(await lastWords(IDS.dusty)).toContain('Settings → AI and model');
   });
 
   it('keeps the session a turn refused while the gateway was down would have resumed, for the next one through it', async () => {

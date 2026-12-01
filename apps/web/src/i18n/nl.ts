@@ -1619,7 +1619,7 @@ export const NL = {
   'onboarding.skip': 'Nu overslaan',
   'onboarding.preparing': 'Je Whombat klaarmaken…',
   'onboarding.later':
-    'Sla je dit over, dan kan je agent pas antwoorden als je inlogt. Je kunt het later doen in Instellingen → AI.',
+    'Sla je dit over, dan kan je agent pas antwoorden als je inlogt. Je kunt het later doen in Instellingen → AI en model.',
   'plans.newKicker': 'NIEUW PLAN',
   'plans.makeTitle': 'Maak een plan',
   'plans.makeDescription':
@@ -2806,7 +2806,7 @@ export const NL = {
   'feedbackText.assessReportsHint':
     'Gepauzeerd houdt het formulier open: nieuwe meldingen komen binnen en wachten tot je verdergaat, daarna worden ze om de beurt beoordeeld.',
   'feedbackText.assessNoAgent':
-    'Je agent kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → Agent.',
+    'Je agent kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → AI en model.',
   'feedbackText.install': 'INSTALLEREN',
   'feedbackText.installMethod': 'MANIER VAN INSTALLEREN',
   'feedbackText.floatingMethod': 'Feedbackknop (standaard)',
@@ -2929,7 +2929,7 @@ export const NL = {
     'Als er bij een beoordeelde melding om ontwikkeling wordt gevraagd en je zegt ja, bouwt {name} de oplossing in de thread.',
   'feedbackCopy.words.noAgent': 'Niet beoordeeld',
   'feedbackCopy.words.assessNoAgent':
-    '{Name} kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → Agent.',
+    '{Name} kan deze meldingen nog niet beoordelen. Controleer zijn AI in Instellingen → AI en model.',
   'feedbackCopy.words.noteLabel': 'Notitie voor {name} (optioneel)',
   'feedbackCopy.words.noteHint': 'Eerst zeg jij ja. Daarna wordt {name} in deze thread gevraagd.',
   // A website report’s details

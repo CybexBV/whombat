@@ -125,7 +125,7 @@ export const TEXT = splitPairs({
     '{detail} Run whombat doctor on the host for details.',
     '{detail} Start whombat doctor op de host voor details.',
   ],
-  'copy.providerSettings': ['Settings → AI sign-in', 'Instellingen → AI-aanmelding'],
+  'copy.providerSettings': ['Settings → AI and model', 'Instellingen → AI en model'],
   'copy.engine.missing': [
     'Part of this Whombat is missing. Updating this Whombat puts it back.',
     'Er ontbreekt een deel van deze Whombat. Deze Whombat bijwerken zet het terug.',
@@ -171,8 +171,8 @@ export const TEXT = splitPairs({
     'Ik kan nog niet antwoorden: het eigen AI-model is niet ingesteld. Vraag het me opnieuw zodra het is ingesteld ({settings}).',
   ],
   'copy.unrunnable.noProvider': [
-    'I can’t reply yet: I’m not connected to Claude Code or ChatGPT. Pick one in Settings → AI sign-in, then ask me again.',
-    'Ik kan nog niet antwoorden: ik ben niet gekoppeld aan Claude Code of ChatGPT. Kies er een in Instellingen → AI-aanmelding en vraag het me dan opnieuw.',
+    'I can’t reply yet: I’m not connected to Claude Code or ChatGPT. Pick one in Settings → AI and model, then ask me again.',
+    'Ik kan nog niet antwoorden: ik ben niet gekoppeld aan Claude Code of ChatGPT. Kies er een in Instellingen → AI en model en vraag het me dan opnieuw.',
   ],
   'copy.blocked.restarting': [
     '{agent} can’t reply right now: part of Whombat is restarting.',

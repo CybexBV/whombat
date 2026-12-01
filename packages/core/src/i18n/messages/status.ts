@@ -119,8 +119,8 @@ export const STATUS = splitPairs({
   'turn.provider.local': ['the custom AI model', 'het eigen AI-model'],
   'turn.provider.unknown': ['the AI provider', 'de AI-aanbieder'],
   'turn.signin': [
-    'I couldn’t start because {provider} isn’t set up or signed in for this. Sign in under Settings → AI sign-in, then press Try again.',
-    'Ik kon niet beginnen omdat {provider} hiervoor niet is ingesteld of ingelogd. Log in via Instellingen → AI-aanmelding en druk dan op Opnieuw proberen.',
+    'I couldn’t start because {provider} isn’t set up or signed in for this. Sign in under Settings → AI and model, then press Try again.',
+    'Ik kon niet beginnen omdat {provider} hiervoor niet is ingesteld of ingelogd. Log in via Instellingen → AI en model en druk dan op Opnieuw proberen.',
   ],
   'turn.namedLimit': ['the {name} usage limit', 'de verbruikslimiet van {name}'],
   'turn.limit': ['the usage limit', 'de verbruikslimiet'],

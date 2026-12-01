@@ -106,7 +106,7 @@ describe('This Whombat and the managed journeys in Dutch', () => {
   });
 
   it('turns passkey failures into Dutch', () => {
-    expect(passkeyErrorText(new PasskeyError('limit'), 'nl')).toContain('Instellingen → Apparaten');
+    expect(passkeyErrorText(new PasskeyError('limit'), 'nl')).toContain('Instellingen → Inloggen en beveiliging');
     expect(passkeyErrorText(new PasskeyError('limit'))).toBe(passkeyCopy('en').errors.limit);
     expect(passkeyCopy('nl').opening(null)).toBe('Je Whombat openen…');
     expect(backupPasskeyText('nl').upgradeAction).toBe('Instellen afronden');

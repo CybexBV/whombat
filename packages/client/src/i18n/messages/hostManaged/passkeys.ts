@@ -1,6 +1,6 @@
 import { treeCatalogs } from '../../tree';
 
-/** One passkey for every Whombat: signing in with it, Settings → Devices → PASSKEYS, its notices and its failures (`managed/passkeys.ts`). */
+/** One passkey for every Whombat: signing in with it, Settings → Sign-in and security → PASSKEYS, its notices and its failures (`managed/passkeys.ts`). */
 export const PASSKEY_WORDS = treeCatalogs(
   'hostManaged.passkeys',
   {
@@ -61,7 +61,7 @@ export const PASSKEY_WORDS = treeCatalogs(
       kept: 'That passkey was for a Whombat that’s gone. It’s kept only to open that Whombat’s recovery kit. Sign in with your email.',
       notAllowed:
         'This Whombat only accepts passkeys that stay on one device, and this one syncs. Use another way in.',
-      limit: 'You already have 20 passkeys for this Whombat. Remove one in Settings → Devices first.',
+      limit: 'You already have 20 passkeys for this Whombat. Remove one in Settings → Sign-in and security first.',
       exists: 'This device already has a passkey for this Whombat.',
       unsupported: 'Passkeys don’t work here. Sign in with your email instead.',
       none: 'There’s no passkey for your Whombat on this device. Sign in another way, then add one in Devices.',
@@ -130,7 +130,7 @@ export const PASSKEY_WORDS = treeCatalogs(
       kept: 'Die passkey was voor een Whombat die er niet meer is. Hij is alleen bewaard om het herstelpakket van die Whombat te openen. Log in met je e-mailadres.',
       notAllowed:
         'Deze Whombat accepteert alleen passkeys die op één apparaat blijven, en deze synchroniseert. Probeer een andere manier.',
-      limit: 'Je hebt al 20 passkeys voor deze Whombat. Verwijder er eerst een in Instellingen → Apparaten.',
+      limit: 'Je hebt al 20 passkeys voor deze Whombat. Verwijder er eerst een in Instellingen → Inloggen en beveiliging.',
       exists: 'Dit apparaat heeft al een passkey voor deze Whombat.',
       unsupported: 'Passkeys werken hier niet. Log in plaats daarvan in met je e-mailadres.',
       none: 'Er staat geen passkey voor je Whombat op dit apparaat. Log op een andere manier in en voeg er dan een toe bij Apparaten.',
