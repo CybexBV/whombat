@@ -333,7 +333,6 @@ export const financeImportChunk = financeCommand({
       entryIds: [...before.entryIds, ...done.entryIds].slice(0, ENTRY_IDS_MAX),
       // The import's own chart chunk moves the business's version on; that change is the one it was previewed with.
       ...(done.version !== undefined && before.basis !== undefined ? { basis: done.version } : {}),
-      ...(done.runHashes ? { runHashes: keptHashes(before.runHashes, done.runHashes) } : {}),
     };
     const [updated] = await tx
       .update(financeImports)
@@ -365,21 +364,6 @@ export const financeImportChunk = financeCommand({
     return { import: updated ?? row, skipped: false };
   },
 });
-
-/** The most payroll fingerprints an import keeps; past it a later file is compared by the run's period alone. */
-const RUN_HASHES_MAX = 5000;
-
-function keptHashes(
-  before: Record<string, string> | undefined,
-  added: Record<string, string>,
-): Record<string, string> {
-  const all = { ...(before ?? {}) };
-  for (const [ref, hash] of Object.entries(added)) {
-    if (Object.keys(all).length >= RUN_HASHES_MAX) break;
-    all[ref] = hash;
-  }
-  return all;
-}
 
 /** Only the counts that moved, so an event says what the chunk did and nothing else. */
 function countsPayload(counts: Partial<ImportCounts>): Record<string, number> {

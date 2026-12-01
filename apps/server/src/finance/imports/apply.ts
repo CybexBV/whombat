@@ -40,8 +40,6 @@ export interface ChunkDone {
   areas: FinanceChangeArea[];
   /** The business's version after the chunk, when the chunk itself moved it on (accounts it added). */
   version?: number;
-  /** The fingerprints of the payroll runs the chunk stored, by reference. */
-  runHashes?: Record<string, string>;
 }
 
 export interface ChunkContext {
@@ -351,7 +349,6 @@ async function storePayrollRuns(
 ): Promise<ChunkDone> {
   const chart = await chartOf(tx, c.admin.id);
   const counts = { payrollRuns: 0, payrollRunsSkipped: 0, proposals: 0 };
-  const runHashes: Record<string, string> = {};
   for (const run of work.runs) {
     const [row] = await tx
       .insert(financePayrollRuns)
@@ -364,6 +361,7 @@ async function storePayrollRuns(
         periodKey: run.period,
         importId: c.imp.id,
         proposalId: null,
+        fingerprint: payrollRunHash(run),
         createdAt: ctx.now,
       })
       .onConflictDoNothing({
@@ -375,7 +373,6 @@ async function storePayrollRuns(
       continue;
     }
     counts.payrollRuns++;
-    runHashes[run.runRef] = payrollRunHash(run);
     const proposal = payrollProposal(run, chart.accounts, c.imp.documentId);
     if (!proposal)
       throw financeError('import_problems', 'This administration has no account for a payroll line.', {
@@ -401,14 +398,14 @@ async function storePayrollRuns(
       .where(eq(financePayrollRuns.id, row.id));
     counts.proposals++;
   }
-  return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [], runHashes };
+  return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [] };
 }
 
 /**
  * The runs of a payroll file whose reference this business imported before with another period or other lines: a
  * corrected run, which is skipped as the same reference, so the preview says so rather than letting it pass as a
- * repeat. Compared by the fingerprint the earlier import kept; for a run imported before fingerprints were kept, by
- * its period alone. A read.
+ * repeat. Compared by the fingerprint the stored run keeps; for one stored without it, by the one its import kept, and
+ * for one stored before either was kept, by its period alone. A read.
  */
 export async function payrollChanges(
   db: Pick<Tx, 'select'>,
@@ -422,6 +419,7 @@ export async function payrollChanges(
     .select({
       runRef: financePayrollRuns.runRef,
       period: financePayrollRuns.periodKey,
+      fingerprint: financePayrollRuns.fingerprint,
       next: sql<unknown>`${financeImports.progress} -> 'next'`,
     })
     .from(financePayrollRuns)
@@ -441,7 +439,7 @@ export async function payrollChanges(
     const was = earlier.get(run.runRef);
     if (!was) continue;
     known.add(run.runRef);
-    const hash = importNext(was.next).runHashes?.[run.runRef];
+    const hash = was.fingerprint ?? importNext(was.next).runHashes?.[run.runRef];
     if (was.period !== run.period || (hash !== undefined && hash !== payrollRunHash(run)))
       changed.add(run.runRef);
   }
