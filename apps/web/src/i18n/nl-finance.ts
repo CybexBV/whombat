@@ -260,6 +260,8 @@ export const NL_FINANCE = {
   'fin.dos.bookingClosed': '{date} · {month} is afgesloten',
   'fin.dos.noBooking': 'Whombat stelt de boeking voor zodra je het bedrijf hebt gekozen.',
   'fin.dos.noProposal': 'Whombat stelt de boeking voor zodra de vragen beantwoord zijn.',
+  'fin.dos.noDraft': 'Er is nog geen concept voor deze factuur.',
+  'fin.dos.propose': 'Een boeking voorstellen',
   'fin.dos.booked': 'Geboekt als boeking {n}.',
   'fin.dos.sameAsTitle': 'Met welk document is dit hetzelfde?',
   'fin.dos.sameAsNone': 'Er is geen ander document van dit bedrijf om te kiezen.',

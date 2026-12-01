@@ -44,6 +44,7 @@ import {
   askReopenMonth,
   askUpdateAdministration,
 } from '../assistant/cards';
+import { draftStrandedDossiers } from '../booking/dossiers';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
 import { resumeImportsWhenOn } from '../imports/runner';
@@ -180,7 +181,15 @@ export const financeSetEnabled = financeCommand({
       payload: { enabled: input.enabled },
     });
     publishFinanceChanged(ctx, ownerId, null, ['module']);
-    if (input.enabled) resumeImportsWhenOn(ctx, ctx.burrow.id);
+    if (input.enabled) {
+      resumeImportsWhenOn(ctx, ctx.burrow.id);
+      // A dossier that became ready while the switch refused its draft gets it now.
+      const services = ctx.services;
+      const burrowId = ctx.burrow.id;
+      ctx.background('finance stranded dossiers', async () => {
+        await draftStrandedDossiers(services, burrowId);
+      });
+    }
     return { enabled: input.enabled };
   },
 });

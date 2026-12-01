@@ -559,11 +559,32 @@ function Booking({
     proposal ? null : { params: { burrow }, query: { dossierId: dossier.id, status: 'rejected', limit: 1 } },
   );
   const lastRejected = rejected.data?.proposals[0] ?? null;
-  if (!proposal)
+  // Saying the fields are right again hands a ready dossier to booking, which drafts it anew.
+  const propose = useFinanceChange(burrow, f.dossiersAct);
+  if (!proposal) {
+    const canPropose = dossier.status === 'ready' && !!adminId;
     return (
       <section className={fin.card} data-finance-booking="none">
         <div className={fin.ch}>
           <h3>{t('fin.dos.booking')}</h3>
+          {canPropose ? (
+            <div className={fin.chRight}>
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-propose=""
+                disabled={propose.isPending}
+                onClick={() =>
+                  propose.mutate({
+                    params: { dossierId: dossier.id },
+                    body: { action: 'ready', expectedVersion: dossier.version },
+                  })
+                }
+              >
+                {t('fin.dos.propose')}
+              </button>
+            </div>
+          ) : null}
         </div>
         {lastRejected ? (
           <p className={cx(fin.txt, fin.pad)} data-rejected={lastRejected.id}>
@@ -572,11 +593,19 @@ function Booking({
               : t('fin.dos.rejected')}
           </p>
         ) : null}
-        <p className={cx(fin.txt, fin.pad, fin.muted)}>
-          {adminId ? t('fin.dos.noProposal') : t('fin.dos.noBooking')}
-        </p>
+        {canPropose ? (
+          lastRejected ? null : (
+            <p className={cx(fin.txt, fin.pad, fin.muted)}>{t('fin.dos.noDraft')}</p>
+          )
+        ) : (
+          <p className={cx(fin.txt, fin.pad, fin.muted)}>
+            {adminId ? t('fin.dos.noProposal') : t('fin.dos.noBooking')}
+          </p>
+        )}
+        <Refusal error={propose.error} />
       </section>
     );
+  }
   const names = new Map((accounts.data?.accounts ?? []).map((a) => [a.code, a.name]));
   const month = monthOf(proposal.entryDate);
   const period = periods.data?.periods.find((p) => p.period === month);

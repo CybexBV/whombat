@@ -7,14 +7,20 @@
  * becomes `proposed`; approving the draft makes it `booked`.
  *
  * Running twice drafts nothing new: only a `ready` dossier gets a draft, and the draft makes it `proposed`. A draft the
- * owner or the assistant made is never replaced by a rule's.
+ * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
+ * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
  */
 import { type BookingMissing, buildInvoiceProposal } from '@whombat/core/finance';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
-import { financeDossierDocuments, financeDossiers, financeProposals } from '../../db/schema/index';
+import {
+  financeDossierDocuments,
+  financeDossiers,
+  financeModule,
+  financeProposals,
+} from '../../db/schema/index';
 import type { Services } from '../../services';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
@@ -174,6 +180,55 @@ export async function draftReadyDossiers(
     if (out.status === 'ok') drafts += out.result.made.length;
   }
   return { drafts };
+}
+
+/** The most stranded dossiers one recovery looks at, so a box with many can't hold up the server's start. */
+const STRANDED_MAX = 1000;
+
+/**
+ * Ready dossiers with a business and no draft, on boxes with Finance on (with `burrowId`, only that box's): what a
+ * restart between a dossier becoming ready and booking drafting it left behind, or a hand-off the switch refused.
+ * Each gets its draft on the box's hand-off queue. A dossier whose last draft the owner rejected, or whose entry was
+ * reversed, is left alone: it waits for the owner, who asks for a new one with Propose booking.
+ */
+export async function draftStrandedDossiers(services: Services, burrowId?: string): Promise<number> {
+  const p = financeProposals;
+  const last = services.db
+    .select({ status: p.status })
+    .from(p)
+    .where(eq(p.dossierId, financeDossiers.id))
+    .orderBy(desc(p.createdAt), desc(p.id))
+    .limit(1);
+  const stranded = await services.db
+    .select({ id: financeDossiers.id, burrowId: financeDossiers.burrowId })
+    .from(financeDossiers)
+    .innerJoin(financeModule, eq(financeModule.burrowId, financeDossiers.burrowId))
+    .where(
+      and(
+        eq(financeModule.enabled, true),
+        ...(burrowId ? [eq(financeDossiers.burrowId, burrowId)] : []),
+        eq(financeDossiers.status, 'ready'),
+        isNotNull(financeDossiers.adminId),
+        // No proposal yet, or the last one went because the dossier changed (superseded): never one the owner
+        // rejected, posted or still has.
+        sql`coalesce((${last}), 'superseded') = 'superseded'`,
+        notExists(
+          services.db
+            .select({ one: sql`1` })
+            .from(p)
+            .where(and(eq(p.dossierId, financeDossiers.id), inArray(p.status, ['draft', 'approved']))),
+        ),
+      ),
+    )
+    .orderBy(asc(financeDossiers.updatedAt), asc(financeDossiers.id))
+    .limit(STRANDED_MAX);
+  const byBurrow = new Map<string, string[]>();
+  for (const d of stranded) byBurrow.set(d.burrowId, [...(byBurrow.get(d.burrowId) ?? []), d.id]);
+  for (const [box, dossierIds] of byBurrow)
+    services.background.serial(`finance-hook:${box}`, 'finance stranded dossiers', () =>
+      draftReadyDossiers(services, { burrowId: box, dossierIds }),
+    );
+  return stranded.length;
 }
 
 export function listenForReadyDossiers(): () => void {

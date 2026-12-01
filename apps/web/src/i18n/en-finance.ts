@@ -258,6 +258,8 @@ export const EN_FINANCE = {
   'fin.dos.bookingClosed': '{date} · {month} is closed',
   'fin.dos.noBooking': 'Whombat proposes the booking once you’ve chosen the business.',
   'fin.dos.noProposal': 'Whombat proposes the booking once the questions are answered.',
+  'fin.dos.noDraft': 'There’s no draft for this invoice yet.',
+  'fin.dos.propose': 'Propose a booking',
   'fin.dos.booked': 'Booked as entry {n}.',
   'fin.dos.sameAsTitle': 'Which document is this the same as?',
   'fin.dos.sameAsNone': 'No other document of this business to choose.',
