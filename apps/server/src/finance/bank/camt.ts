@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import type { ImportPreview, ImportProblem } from '@whombat/core';
 import { newId } from '@whombat/core';
 import { MoneyRangeError, sumMinor } from '@whombat/core/finance';
-import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
@@ -402,6 +402,32 @@ async function accountAsPreviewed(tx: Tx, imp: ImportRow, head: StatementHead) {
   return account;
 }
 
+/**
+ * How many of these lines are stored under a statement of this file: those just stored and those an earlier run of the
+ * same import stored (one import per file, and a line's hash names its place in the file, so no other line has it).
+ */
+async function linesOfFile(
+  tx: Tx,
+  documentId: string,
+  rows: readonly { l: { lineHash: string }; bankAccountId: string }[],
+): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(financeBankLines)
+    .innerJoin(financeBankStatements, eq(financeBankStatements.id, financeBankLines.statementId))
+    .where(
+      and(
+        eq(financeBankStatements.documentId, documentId),
+        inArray(financeBankLines.bankAccountId, [...new Set(rows.map((r) => r.bankAccountId))]),
+        inArray(
+          financeBankLines.lineHash,
+          rows.map((r) => r.l.lineHash),
+        ),
+      ),
+    );
+  return row?.n ?? 0;
+}
+
 /** Stores a chunk of statements and lines (inside the chunk's command); new lines go to booking after the commit. */
 export async function applyBankChunk(
   tx: Tx,
@@ -441,7 +467,9 @@ export async function applyBankChunk(
           .update(financeBankStatements)
           .set({ fingerprint: head.fingerprint })
           .where(eq(financeBankStatements.id, known.id));
-      if (head.first && !fromThisFile) counts.statementsSkipped++;
+      // This file's own statement, stored by an earlier run of this import (a new preview starts its counts over),
+      // counts as what the import brought in, not as one that was there already.
+      if (head.first) counts[fromThisFile ? 'statements' : 'statementsSkipped']++;
       targets.push({ statementId: known.id, bankAccountId: account.id });
       continue;
     }
@@ -503,8 +531,10 @@ export async function applyBankChunk(
           )
           .onConflictDoNothing({ target: [financeBankLines.bankAccountId, financeBankLines.lineHash] })
           .returning({ id: financeBankLines.id });
-  counts.bankLines = inserted.length;
-  counts.bankLinesSkipped += rows.length - inserted.length;
+  const ownBefore =
+    rows.length === inserted.length ? 0 : (await linesOfFile(tx, imp.documentId, rows)) - inserted.length;
+  counts.bankLines = inserted.length + ownBefore;
+  counts.bankLinesSkipped += rows.length - inserted.length - ownBefore;
   if (inserted.length > 0)
     emitFinanceHook(ctx, 'bankLinesStored', {
       burrowId: ctx.burrow.id,

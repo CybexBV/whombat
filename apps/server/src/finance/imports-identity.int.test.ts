@@ -232,6 +232,38 @@ describe('a bank statement known by what it says whole', () => {
     expect((await statusOf(imp.id))?.summary).toMatchObject({ statements: 1, bankLines: 3 });
   });
 
+  it('counts the statement and lines it stored before a re-preview as its own, not as there already', async () => {
+    const adminId = await administration('Statement previewed again', '2026-01-01');
+    await bankAccount(adminId, 'NL91ABNA0417164300', '1100');
+    const file = camt(
+      'NL91ABNA0417164300',
+      'AGAIN-1',
+      '2026-12-02',
+      '100.00',
+      '70.00',
+      entry('10.00', 'DBIT', '2026-12-02', 'A-1', 'Koffie') +
+        entry('10.00', 'DBIT', '2026-12-02', 'A-2', 'Thee') +
+        entry('10.00', 'DBIT', '2026-12-02', 'A-3', 'Water'),
+    );
+    const documentId = await upload('again.xml', file);
+    const imp = await preview({ administrationId: adminId, kind: 'camt053', documentId });
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 2, start: false }, AS);
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id, { maxChunks: 1 })).toBe('stopped');
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 2 });
+    // The chart changes before the second chunk, which is refused; a new preview starts the import's counts over.
+    expect(
+      (await saveAccounts(adminId, [{ code: '4999', name: 'Diverse kosten', type: 'expense' }])).statusCode,
+    ).toBe(200);
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('failed');
+    const again = await preview({ administrationId: adminId, kind: 'camt053', documentId });
+    expect(again).toMatchObject({ id: imp.id, status: 'previewed' });
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'done',
+      summary: { statements: 1, statementsSkipped: 0, bankLines: 3, bankLinesSkipped: 0 },
+    });
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 3 });
+  });
+
   it('refuses under the lock another statement with the same reference and figures but other lines', async () => {
     const adminId = await administration('Statement twin', '2026-01-01');
     await bankAccount(adminId, 'NL29INGB0001234502', '1100');
