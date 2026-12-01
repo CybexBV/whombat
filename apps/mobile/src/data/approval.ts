@@ -31,6 +31,7 @@ import {
   automationAsker,
   automationAskerWords,
   canManageAgent,
+  isFinanceCard,
   OutcomeRedactedError,
   OutcomeUnknownError,
   teamReportDraftOf,
@@ -210,7 +211,8 @@ export function approvalScreen(
     always && words ? lastingWordsAt(words, lastingWhere(server, ctx.locale), ctx.locale) : null;
   const W = approvalAskWords(ctx.locale);
   const editDraft = view.ask && view.canApprove ? teamReportDraftOf(approval) : null;
-  const later = Boolean(view.ask && tonight && view.canApprove && !editDraft);
+  // The assistant's draft report and a Finance step run now or not at all.
+  const later = Boolean(view.ask && tonight && view.canApprove && !editDraft && !isFinanceCard(approval));
   const answers: ApprovalAnswerButton[] = [
     { id: 'now', label: later ? W.now : W.yes, filled: false },
     ...(later ? [{ id: 'later' as const, label: W.later, filled: false as const }] : []),

@@ -13,6 +13,7 @@ import {
   deploySettledLine,
   deviceSkillLine,
   findMyWatchLine,
+  isFinanceCard,
   namesWithAsker,
   nextAt,
   planLine,
@@ -1254,7 +1255,7 @@ function useApprovalActions(
   const burrowZone = boot?.burrow.timeZone ?? timeZone;
   const tonight = nextAt(now, burrowZone, quiet.start);
   const approveLater =
-    look === 'chat' && !draftId
+    look === 'chat' && !draftId && !isFinanceCard(approval)
       ? {
           label: `Tonight at ${formatClock(tonight, timeZone)}`,
           at: tonight,
