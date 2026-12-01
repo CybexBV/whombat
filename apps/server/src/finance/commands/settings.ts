@@ -411,6 +411,45 @@ const VAT_RETURN_ROLES: ReadonlySet<string> = new Set([
 
 type AccountEdit = { before: AccountRow; type: string; role: string | null };
 
+/**
+ * A ledger account a bank account is booked on stays what a bank account may be booked on: an asset with the bank
+ * role or none. Its statements' lines are booked there, and posting and the VAT return count every such account as
+ * the bank, whether or not anything is booked on it yet.
+ */
+async function refuseUnbankingMappedAccounts(
+  tx: Tx,
+  adminId: string,
+  edits: readonly AccountEdit[],
+): Promise<void> {
+  const leaving = edits.filter((e) => e.type !== 'asset' || (e.role !== null && e.role !== 'bank'));
+  if (leaving.length === 0) return;
+  const [mapped] = await tx
+    .select({ accountId: financeBankAccounts.accountId, bankAccountId: financeBankAccounts.id })
+    .from(financeBankAccounts)
+    .where(
+      and(
+        eq(financeBankAccounts.adminId, adminId),
+        inArray(
+          financeBankAccounts.accountId,
+          leaving.map((e) => e.before.id),
+        ),
+      ),
+    )
+    .orderBy(financeBankAccounts.accountId)
+    .limit(1);
+  if (!mapped) return;
+  const edit = leaving.find((e) => e.before.id === mapped.accountId) as AccountEdit;
+  throw financeError(
+    'in_use',
+    'A bank account is booked on this account, so it stays an asset with the bank role or no role. Book the bank account on another account first.',
+    {
+      accountCode: edit.before.code,
+      field: edit.type !== 'asset' ? 'type' : 'role',
+      bankAccountId: mapped.bankAccountId,
+    },
+  );
+}
+
 function inUse(account: Pick<AccountRow, 'code'>, field: 'type' | 'role'): never {
   throw financeError(
     'in_use',
@@ -606,6 +645,11 @@ export const financeUpsertAccounts = financeCommand({
       return diff.length === 0 ? [] : [{ a, before, diff }];
     });
     const reclassified = edits.filter((e) => e.diff.includes('type') || e.diff.includes('role'));
+    await refuseUnbankingMappedAccounts(
+      tx,
+      admin.id,
+      reclassified.map((e) => ({ before: e.before, type: e.a.type, role: e.a.role ?? null })),
+    );
     await refuseRewritingReports(
       tx,
       ctx,
