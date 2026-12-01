@@ -3,7 +3,7 @@
  * twice: accounts and counterparties are found before they are made, an opening balance posts only what differs from
  * what is posted, a statement, line or payroll run that is there is skipped, and the accountant's figures are replaced.
  */
-import { type FinanceChangeArea, type JsonValue, newId } from '@whombat/core';
+import { type FinanceChangeArea, type ImportProblem, type JsonValue, newId } from '@whombat/core';
 import { and, eq, gt, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -379,7 +379,8 @@ async function storeReferenceVat(
  * there already with the same period and lines is a repeat and is skipped. One that is there with another period or
  * other lines is skipped only when the preview said so (`payrollChanges`); otherwise it came in after the preview,
  * which then showed it as new, and the chunk is refused as stale with the run named, so a new preview says it.
- * Compared under the box's lock, so nothing comes in between.
+ * Compared under the box's lock, so nothing comes in between. A run this same import stored before it stopped and was
+ * previewed again is what it brought in, counted as made (with its draft), not as a repeat.
  */
 async function storePayrollRuns(
   tx: Tx,
@@ -387,9 +388,12 @@ async function storePayrollRuns(
   work: Extract<ChunkWork, { type: 'payroll' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
-  const said = new Set(importNext(c.imp.progress.next).depends?.payrollChanged ?? []);
-  const { known, changed } = await payrollChanges(tx, c.admin.id, work.runs);
-  refuseUnsaidChanges(work.runs, changed, said);
+  // Only a change the preview's list shows counts as said: one its preview kept but cut off the list nobody saw.
+  const said = new Set(
+    saidChanged(importNext(c.imp.progress.next).depends?.payrollChanged ?? [], c.imp.preview?.problems ?? []),
+  );
+  const read = await payrollChanges(tx, c.admin.id, work.runs, c.imp.id);
+  refuseUnsaidChanges(work.runs, read.changed, said);
   const chart = await chartOf(tx, c.admin.id);
   const counts = { payrollRuns: 0, payrollRunsSkipped: 0, payrollRunsChanged: 0, proposals: 0 };
   for (const run of work.runs) {
@@ -414,10 +418,15 @@ async function storePayrollRuns(
     if (!row) {
       // Compared above under the same lock; a run met only now is compared before it counts. A changed run the
       // preview said is left as it was and counted apart from a repeat, so the summary doesn't call it the same.
-      const differs = known.has(run.runRef)
-        ? changed.has(run.runRef)
-        : (await payrollChanges(tx, c.admin.id, [run])).changed.has(run.runRef);
+      const met = read.known.has(run.runRef) ? read : await payrollChanges(tx, c.admin.id, [run], c.imp.id);
+      const differs = met.changed.has(run.runRef);
       if (differs) refuseUnsaidChanges([run], new Set([run.runRef]), said);
+      const ownDraft = met.own.get(run.runRef);
+      if (!differs && ownDraft !== undefined) {
+        counts.payrollRuns++;
+        if (ownDraft) counts.proposals++;
+        continue;
+      }
       counts[differs ? 'payrollRunsChanged' : 'payrollRunsSkipped']++;
       continue;
     }
@@ -472,25 +481,36 @@ function refuseUnsaidChanges(
 /** Where a run that changed since it was imported is said, by the preview and by the chunk that refuses it. */
 export const changedRunAt = (runRef: string) => `${`run ${runRef}`.slice(0, 80)} changed`.slice(0, 80);
 
+/** Of the changed runs a preview kept, the ones its list of problems shows: only those were said. */
+export function saidChanged(changed: readonly string[], problems: readonly ImportProblem[]): string[] {
+  const shown = new Set(problems.filter((p) => p.code === 'duplicate' && !p.blocking).map((p) => p.at));
+  return changed.filter((runRef) => shown.has(changedRunAt(runRef)));
+}
+
 /**
  * The runs of a payroll file whose reference this business imported before with another period or other lines: a
  * corrected run, which is skipped as the same reference, so the preview says so rather than letting it pass as a
  * repeat. Compared by the fingerprint the stored run keeps; for one stored without it, by the one its import kept, and
- * for one stored before either was kept, by its period alone. A read.
+ * for one stored before either was kept, by its period alone. With `importId`, also the runs that import stored itself
+ * (`own`: whether each has its draft). A read.
  */
 export async function payrollChanges(
   db: Pick<Tx, 'select'>,
   adminId: string,
   runs: readonly { runRef: string; period: string; lines: Parameters<typeof payrollRunHash>[0]['lines'] }[],
-): Promise<{ known: Set<string>; changed: Set<string> }> {
+  importId: string | null = null,
+): Promise<{ known: Set<string>; changed: Set<string>; own: Map<string, boolean> }> {
   const known = new Set<string>();
   const changed = new Set<string>();
-  if (runs.length === 0) return { known, changed };
+  const own = new Map<string, boolean>();
+  if (runs.length === 0) return { known, changed, own };
   const rows = await db
     .select({
       runRef: financePayrollRuns.runRef,
       period: financePayrollRuns.periodKey,
       fingerprint: financePayrollRuns.fingerprint,
+      importId: financePayrollRuns.importId,
+      proposalId: financePayrollRuns.proposalId,
       next: sql<unknown>`${financeImports.progress} -> 'next'`,
     })
     .from(financePayrollRuns)
@@ -510,9 +530,10 @@ export async function payrollChanges(
     const was = earlier.get(run.runRef);
     if (!was) continue;
     known.add(run.runRef);
+    if (importId !== null && was.importId === importId) own.set(run.runRef, was.proposalId !== null);
     const hash = was.fingerprint ?? importNext(was.next).runHashes?.[run.runRef];
     if (was.period !== run.period || (hash !== undefined && hash !== payrollRunHash(run)))
       changed.add(run.runRef);
   }
-  return { known, changed };
+  return { known, changed, own };
 }

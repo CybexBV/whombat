@@ -27,7 +27,7 @@ import {
   newId,
   PeriodKey,
 } from '@whombat/core';
-import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { CommandDef } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -325,6 +325,16 @@ export const financeRunImport = financeCommand({
   },
 });
 
+/** The entries an import posted, by number, whichever of its runs posted them. A read. */
+async function ownEntries(tx: Tx, importId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: financeEntries.id })
+    .from(financeEntries)
+    .where(eq(financeEntries.importId, importId))
+    .orderBy(asc(financeEntries.number));
+  return rows.map((r) => r.id);
+}
+
 /** Whether a command is late: the import moved on (or ended) since its runner read it. */
 function stale(row: ImportRow, chunk: number): boolean {
   return row.status !== 'running' || importNext(row.progress.next).chunk !== chunk;
@@ -421,15 +431,17 @@ export const financeFinishImport = financeCommand({
       .select({ startDate: financeAdministrations.startDate })
       .from(financeAdministrations)
       .where(eq(financeAdministrations.id, row.adminId));
+    // An opening that ran again started over and posted only what still differed: what its earlier tries posted is
+    // this import's all the same, so the summary reads its entries from the journal rather than this try's count.
+    const posted = isOpening(row) ? await ownEntries(tx, row.id) : null;
+    const counts = posted ? { ...next.counts, entries: posted.length } : next.counts;
+    const entryIds = posted ? posted.slice(0, ENTRY_IDS_MAX) : next.entryIds;
     // A difference entry is linked to this import (its `import_id`) and to the imports it corrected (here).
     const corrects =
-      next.counts.entries > 0 &&
-      admin &&
-      row.target === 'books' &&
-      (row.kind === 'xaf' || row.kind === 'opening_csv')
+      counts.entries > 0 && admin && isOpening(row)
         ? await otherOpeningImports(tx, row.adminId, admin.startDate, row.id)
         : [];
-    const summary = { ...next.counts, entryIds: next.entryIds, corrects: corrects.slice(0, 50) };
+    const summary = { ...counts, entryIds, corrects: corrects.slice(0, 50) };
     const [done] = await tx
       .update(financeImports)
       .set({
@@ -451,7 +463,7 @@ export const financeFinishImport = financeCommand({
         importId: row.id,
         status: 'done',
         chunks: input.chunk,
-        ...countsPayload(next.counts),
+        ...countsPayload(counts),
         ...(corrects.length > 0 ? { corrects } : {}),
       },
     });

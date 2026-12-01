@@ -20,6 +20,7 @@ import { sessionFor } from '../test/tokens';
 import { camtChunks, readCamt } from './bank/camt';
 import { financeFailImport, financeImportChunk, financeRunImport } from './commands/imports';
 import { runImport } from './imports/runner';
+import { importNext } from './imports/work';
 import { financeUploadTarget } from './uploads';
 
 const t = useTestServer({ seed: true, app: true });
@@ -362,6 +363,95 @@ describe('an opening balance bound to the opening its preview read', () => {
   });
 });
 
+describe('an opening balance and a reversal of it dated later', () => {
+  const cash = (amount: string) =>
+    Buffer.from(`Rekening;Omschrijving;Debet;Credit\n1000;Kas;${amount};\n0500;Eigen vermogen;;${amount}\n`);
+  /** Account 1000's opening, movement and closing in each month, as the trial balance says them. */
+  async function cashByMonth(adminId: string, months: [string, string][]) {
+    const out: Record<string, [number, number, number, number]> = {};
+    for (const [from, to] of months) {
+      const res = await call(
+        'GET',
+        `/reports/trial-balance?administrationId=${adminId}&from=${from}&to=${to}`,
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      const row = res.json().rows.find((r: { code: string }) => r.code === '1000');
+      out[from.slice(0, 7)] = [row?.opening ?? 0, row?.debit ?? 0, row?.credit ?? 0, row?.closing ?? 0];
+    }
+    return out;
+  }
+  const quarter: [string, string][] = [
+    ['2026-01-01', '2026-01-31'],
+    ['2026-02-01', '2026-02-28'],
+    ['2026-03-01', '2026-03-31'],
+  ];
+
+  async function openedThenReversed(name: string, reversedOn: string) {
+    const adminId = await administration(name, '2026-01-01');
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload(`kas-100-${adminId}.csv`, cash('100,00'), adminId),
+    });
+    const done = await run(first.id);
+    expect(done.import).toMatchObject({ status: 'done', summary: { entries: 1 } });
+    const reversed = await call('POST', `/entries/${done.import.summary.entryIds[0]}/reverse`, {
+      entryDate: reversedOn,
+      reason: 'Opening booked on the wrong account',
+      idempotencyKey: `reverse-opening-${adminId}`,
+    });
+    expect(reversed.statusCode, reversed.body).toBe(200);
+    return { adminId, firstId: first.id as string };
+  }
+
+  it('posts only the difference on the opening day, and the reversal stays a movement of its own month', async () => {
+    const { adminId, firstId } = await openedThenReversed('Opening reversed in March', '2026-03-01');
+    expect(await cashByMonth(adminId, quarter)).toEqual({
+      '2026-01': [0, 10000, 0, 10000],
+      '2026-02': [10000, 0, 0, 10000],
+      '2026-03': [10000, 0, 10000, 0],
+    });
+    const second = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload('kas-120.csv', cash('120,00'), adminId),
+    });
+    expect(second.preview.counts.entries).toBe(1);
+    const done = await run(second.id);
+    // The file corrects the first import's opening, which the day still holds.
+    expect(done.import).toMatchObject({ status: 'done', summary: { entries: 1, corrects: [firstId] } });
+    const difference = (await call('GET', `/entries/${done.import.summary.entryIds[0]}`)).json().entry;
+    expect(difference.entryDate).toBe('2026-01-01');
+    expect(
+      difference.lines
+        .filter((l: { accountCode: string }) => l.accountCode === '1000')
+        .map((l: { debit: number; credit: number }) => l.debit - l.credit),
+    ).toEqual([2000]);
+    expect(await cashByMonth(adminId, quarter)).toEqual({
+      '2026-01': [0, 12000, 0, 12000],
+      '2026-02': [12000, 0, 0, 12000],
+      '2026-03': [12000, 0, 10000, 2000],
+    });
+  });
+
+  it('posts the whole file when the reversal is dated on the opening day itself', async () => {
+    const { adminId } = await openedThenReversed('Opening reversed on its day', '2026-01-01');
+    const second = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload('kas-120-dag.csv', cash('120,00'), adminId),
+    });
+    const done = await run(second.id);
+    // Nothing of the first import is left on the day, so the file corrects nothing.
+    expect(done.import).toMatchObject({ status: 'done', summary: { entries: 1, corrects: [] } });
+    expect(await cashByMonth(adminId, quarter)).toEqual({
+      '2026-01': [0, 22000, 10000, 12000],
+      '2026-02': [12000, 0, 0, 12000],
+      '2026-03': [12000, 0, 0, 12000],
+    });
+  });
+});
+
 describe('a month and half an opening', () => {
   const close = (adminId: string, month: string) =>
     call('POST', `/administrations/${adminId}/periods/${month}/close`);
@@ -375,6 +465,18 @@ describe('a month and half an opening', () => {
     await t.services.pipeline.commit(financeFailImport, { importId: imp.id, code: 'internal' }, AS);
     return { importId: imp.id, documentId };
   }
+
+  it('says every entry it posted when it starts over, those of the run that stopped included', async () => {
+    const adminId = await administration('Half then whole', '2027-01-01');
+    const { importId } = await halfBalances(adminId);
+    const done = await run(importId);
+    expect(done.import.status).toBe('done');
+    const posted = (await t.services.sql`
+      select id from finance_entries where import_id = ${importId} order by number
+    `) as unknown as { id: string }[];
+    expect(posted).toHaveLength(2);
+    expect(done.import.summary).toMatchObject({ entries: 2, entryIds: posted.map((r) => r.id) });
+  });
 
   it('stays closed to closing when an import of the other part finishes', async () => {
     const adminId = await administration('Half balances', '2027-01-01');
@@ -644,5 +746,131 @@ describe('a payroll run corrected under its reference', () => {
     expect(
       corrected.preview.problems.map((p: { code: string; at: string | null }) => `${p.code} @ ${p.at}`),
     ).toEqual(['duplicate @ run LR2026/01 changed']);
+  });
+});
+
+describe('a payroll file with changed runs among many warnings', () => {
+  /** A payroll file of one-line-pair runs: reference, period and amount (`1.000,00`). */
+  const payrollFile = (runs: readonly (readonly [string, string, string])[]) =>
+    Buffer.from(
+      [
+        'Run;Periode;Rekening;Omschrijving;Debet;Credit;Werknemer',
+        ...runs.flatMap(([ref, period, amount]) => [
+          `${ref};${period};4000;Brutolonen;${amount};;`,
+          `${ref};${period};1610;Netto lonen;;${amount};E001`,
+        ]),
+        '',
+      ].join('\n'),
+    );
+  const numbered = (prefix: string, n: number, period: string, amount: string) =>
+    Array.from(
+      { length: n },
+      (_, i) => [`${prefix}${String(i + 1).padStart(3, '0')}`, period, amount] as const,
+    );
+  const said = async (importId: string) =>
+    importNext((await statusOf(importId))?.progress.next).depends?.payrollChanged;
+  const problemsOf = (imp: { preview: { problems: { code: string; at: string | null }[] } }) =>
+    imp.preview.problems.map((p) => `${p.code} @ ${p.at}`);
+
+  async function imported(adminId: string, name: string, bytes: Buffer) {
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload(name, bytes, adminId),
+    });
+    expect((await run(imp.id)).import.status).toBe('done');
+    return imp;
+  }
+
+  it('says the changed run before 200 routine warnings, and leaves only that one as it was', async () => {
+    const adminId = await administration('Payroll warnings first', '2026-01-01');
+    await imported(adminId, 'loon-origineel.csv', payrollFile([['LR-CHANGED', '2026-01', '1.000,00']]));
+    // 200 runs from before the books' first day, each a routine warning, then the correction.
+    const file = payrollFile([
+      ...numbered('LR2025/', 200, '2025-06', '100,00'),
+      ['LR-CHANGED', '2026-01', '1.100,00'],
+    ]);
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon-veel.csv', file, adminId),
+    });
+    const problems = problemsOf(imp);
+    expect(problems).toHaveLength(200);
+    expect(problems[0]).toBe('duplicate @ run LR-CHANGED changed');
+    expect(problems.filter((p) => p.startsWith('before_start'))).toHaveLength(199);
+    expect(await said(imp.id)).toEqual(['LR-CHANGED']);
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 200, payrollRunsSkipped: 0, payrollRunsChanged: 1, proposals: 200 },
+    });
+  });
+
+  it('is refused as too large when its changed runs don’t all fit in the list', async () => {
+    const adminId = await administration('Payroll many changed', '2026-01-01');
+    await imported(adminId, 'loon-201.csv', payrollFile(numbered('LR', 201, '2026-01', '100,00')));
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload(
+        'loon-201-gecorrigeerd.csv',
+        payrollFile(numbered('LR', 201, '2026-01', '110,00')),
+        adminId,
+      ),
+    });
+    expect(imp.preview.problems[0]).toEqual({
+      code: 'too_large',
+      at: 'payroll runs changed',
+      blocking: true,
+    });
+    // What it kept names exactly the runs the list shows.
+    const shown = problemsOf(imp).filter((p) => p.startsWith('duplicate'));
+    expect(shown).toHaveLength(199);
+    expect(await said(imp.id)).toEqual(numbered('LR', 199, '2026-01', '').map(([ref]) => ref));
+    const refused = await run(imp.id);
+    expect(refused.res.statusCode, refused.res.body).toBe(409);
+    expect(refusal(refused.res)).toMatchObject({ code: 'import_problems' });
+  });
+
+  it('refuses a changed run its preview kept but didn’t show', async () => {
+    const adminId = await administration('Payroll kept unseen', '2026-01-01');
+    await imported(adminId, 'loon-a.csv', payrollFile([['LR-CHANGED', '2026-01', '1.000,00']]));
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon-b.csv', payrollFile([['LR-CHANGED', '2026-01', '1.100,00']]), adminId),
+    });
+    expect(await said(imp.id)).toEqual(['LR-CHANGED']);
+    // As a preview an earlier release kept: the run in what it kept, its warning cut off the list.
+    await t.services.sql`
+      update finance_imports set preview = jsonb_set(preview, '{problems}', '[]'::jsonb) where id = ${imp.id}
+    `;
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'stale',
+        problems: [{ code: 'duplicate', at: 'run LR-CHANGED changed', blocking: true }],
+      },
+    });
+  });
+
+  it('counts the runs and drafts it made before a re-preview as its own, not as repeats', async () => {
+    const adminId = await administration('Payroll stopped midway', '2026-01-01');
+    const file = payrollFile([
+      ...numbered('LR', 50, '2026-01', '100,00'),
+      ['LR-LATE', '2026-02', '1.100,00'],
+    ]);
+    const documentId = await upload('loon-51.csv', file, adminId);
+    const imp = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    // The 51st run's original comes in after the preview: the first chunk makes 50 runs, the second stops on it.
+    await imported(adminId, 'loon-laat.csv', payrollFile([['LR-LATE', '2026-02', '1.000,00']]));
+    expect((await run(imp.id)).import).toMatchObject({ status: 'failed', error: { code: 'stale' } });
+    const again = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    expect(again).toMatchObject({ id: imp.id, status: 'previewed' });
+    expect(problemsOf(again)).toEqual(['duplicate @ run LR-LATE changed']);
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 50, proposals: 50, payrollRunsSkipped: 0, payrollRunsChanged: 1 },
+    });
   });
 });
