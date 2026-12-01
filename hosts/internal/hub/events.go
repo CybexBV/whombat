@@ -142,19 +142,6 @@ func (b *Bus) Subscribe(user int64, rank int, lastID uint64) (s *Sub, backlog []
 	return s, backlog, gap
 }
 
-// DropUser ends every event stream of a user (signed out, deleted, or a
-// changed role: a stream keeps the role it was opened with). The browser
-// reconnects and is authorized again.
-func (b *Bus) DropUser(user int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for s := range b.subs {
-		if s.user == user {
-			b.drop(s)
-		}
-	}
-}
-
 // Unsubscribe removes a subscriber.
 func (b *Bus) Unsubscribe(s *Sub) {
 	b.mu.Lock()

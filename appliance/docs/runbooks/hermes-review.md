@@ -100,7 +100,7 @@ yourself.
 ## 5. Check Home and report
 
 Home takes the release within the hour. With remote help on and its help code from John (the maintainers' guide,
-“Looking inside Home”), `dev/support Home --code <code> logs whombat-hermes-check -n 5` shows the Hermes check's last
+“Looking inside Home”), the maintainers' `support Home --code <code> logs whombat-hermes-check -n 5` shows the Hermes check's last
 lines (“hermes-check: ok”). Without the code, say you couldn't look. Don't change anything there.
 
 End with a few plain sentences for John: the Hermes version, what changed for Whombat (or “nothing needed changing”),

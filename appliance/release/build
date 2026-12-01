@@ -46,9 +46,10 @@
 # Output (default ~/.cache/whombat-releases/<releaseId>):
 #   release/        the export-release directory: release.json, *.paths.json, nar/ (blobs), SHA256SUMS (top-level
 #                   files only)
-#                   (what `deploy.sh release <id> <dir>` and `dev/publish-release <dir>` take)
-#   iso/, iso.json  with --iso or `release/build iso`: <name>.iso and SHA256SUMS (what `deploy.sh iso <id>
-#                   <iso>` takes); host releases only
+#                   (what the maintainers' `candidate` publishes to Beta with `tufrepo gh-publish`)
+#   iso/, iso.json  with --iso or `release/build iso`: <name>.iso and SHA256SUMS (what `release/upload-iso` puts on
+#                   the download site when the maintainers' `promote` moves the release to Production); host releases
+#                   only
 #   tuple.template.json, tuple.json, build.json (what was built: source, store paths, NAR hashes, sizes, indexes)
 #   gcroots/        garbage-collector roots for the runtime and, for a host release, the host and the manager
 set -euo pipefail

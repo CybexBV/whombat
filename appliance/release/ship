@@ -8,7 +8,7 @@
 #                      this commit's host is Beta's newest release's (UP-X16); --host forces a host release. No ISO (UP-X15).
 #   release/ship validate <id> [--skip-gates] [--scenarios <pattern>] [--jobs N] [--no-demo]
 #                      [--skip-upgrade-gates] [--rerun-gates] [--rerun-upgrade-gates] [--serial] [--previous <id>,<id>]
-#   release/ship status [--dev]
+#   release/ship status
 #   release/ship iso <id>   the installer ISO of the build (its host's for a runtime-only release; UP-X15)
 #   release/ship prune [--dry-run]   old release folders go; what Beta or Production lists stays (harness/src/ship/prune.ts)
 #

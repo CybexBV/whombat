@@ -43,9 +43,6 @@ func FormatStorageGB(gb float64) string {
 	return trim(tb, 1) + " TB"
 }
 
-// FormatStorageTB formats a storage size given in TB ("62.2 TB").
-func FormatStorageTB(tb float64) string { return FormatStorageGB(tb * 1000) }
-
 // FormatMemoryGB formats memory given in GB (GiB, shown as "GB"): MB below
 // 1 GB ("128 MB"), else one decimal trimmed ("9.8 GB", "256 GB").
 func FormatMemoryGB(gb float64) string {
@@ -55,31 +52,8 @@ func FormatMemoryGB(gb float64) string {
 	return trim(gb, 1) + " GB"
 }
 
-// FormatDiskRate formats a disk rate in MB/s ("42 MB/s").
-func FormatDiskRate(mbs float64) string {
-	if mbs < 10 {
-		return trim(mbs, 1) + " MB/s"
-	}
-	return trim(math.Round(mbs), 0) + " MB/s"
-}
-
-// FormatNetRate formats a network rate in Mb/s, switching to Gb/s above 1000
-// ("412 Mb/s", "1.2 Gb/s").
-func FormatNetRate(mbps float64) string {
-	if mbps >= 1000 {
-		return trim(mbps/1000, 1) + " Gb/s"
-	}
-	if mbps < 10 {
-		return trim(mbps, 1) + " Mb/s"
-	}
-	return trim(math.Round(mbps), 0) + " Mb/s"
-}
-
 // FormatTemp formats a temperature for running text ("64 °C").
 func FormatTemp(c float64) string { return trim(math.Round(c), 0) + " °C" }
-
-// FormatTempDense formats a temperature for dense tables ("64°").
-func FormatTempDense(c float64) string { return trim(math.Round(c), 0) + "°" }
 
 // FormatPct formats a percentage as an integer ("78%").
 func FormatPct(p float64) string { return trim(math.Round(p), 0) + "%" }
@@ -157,41 +131,6 @@ func FormatDuration(d time.Duration) string {
 	days := int(d / (24 * time.Hour))
 	h := int((d % (24 * time.Hour)) / time.Hour)
 	return fmt.Sprintf("%d d %d h", days, h)
-}
-
-// Ranges.
-const (
-	Range1h  = "1h"
-	Range6h  = "6h"
-	Range24h = "24h"
-	Range7d  = "7d"
-	Range30d = "30d"
-)
-
-// AxisTick formats an x-axis label for a range in the given location:
-// 1h/6h "13:15", 24h "Sat 20:11", 7d/30d "Oct 6".
-func AxisTick(rng string, t time.Time, loc *time.Location) string {
-	t = t.In(loc)
-	switch rng {
-	case Range1h, Range6h:
-		return t.Format("15:04")
-	case Range24h:
-		return t.Format("Mon 15:04")
-	}
-	return t.Format("Jan 2")
-}
-
-// TooltipTime formats a tooltip time: 7d/30d "Oct 6, 14:00", 24h
-// "Sat 20:11", otherwise "13:15".
-func TooltipTime(rng string, t time.Time, loc *time.Location) string {
-	t = t.In(loc)
-	switch rng {
-	case Range7d, Range30d:
-		return t.Format("Jan 2, 15:04")
-	case Range24h:
-		return t.Format("Mon 15:04")
-	}
-	return t.Format("15:04")
 }
 
 // PlainVolume is a volume as people say it: “System disk” for /, “Disk

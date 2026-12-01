@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// RangeSpec is the resolution of a UI range (API.md 2.4): detail charts
+// RangeSpec is the resolution of a metrics range (docs/CONTRACT.md): charts
 // have Points buckets of Step seconds, read from Tier.
 type RangeSpec struct {
 	Name   string

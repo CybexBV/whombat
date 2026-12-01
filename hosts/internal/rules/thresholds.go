@@ -39,10 +39,8 @@ const (
 	DiskUsedSeriousPct    = 90.0
 	WearWarnPct           = 75.0
 	WearSeriousPct        = 90.0
-	MemAssignedWarnPct    = 80.0
 	MemAssignedSeriousPct = 90.0
 	OvercommitWarnRatio   = 1.5 // warning when strictly above
-	OvercommitMeterMax    = 2.0 // the vCPU meter spans 0 to 2 : 1
 	HeartbeatTimeout      = 60 * time.Second
 )
 
@@ -116,18 +114,6 @@ func WearDisplay(pct float64) float64 {
 	return pct
 }
 
-// MemAssignedLevel classifies guest memory assigned as a percentage of host
-// RAM: below 80 good, 80 to 89 warning, 90 and above serious.
-func MemAssignedLevel(pct float64) Level {
-	switch {
-	case pct >= MemAssignedSeriousPct-eps:
-		return Serious
-	case pct >= MemAssignedWarnPct-eps:
-		return Warning
-	}
-	return Good
-}
-
 // OvercommitLevel classifies the vCPU overcommit ratio (allocated / host
 // threads): up to 1.5 : 1 good, above warning. There is no serious level.
 func OvercommitLevel(ratio float64) Level {
@@ -135,40 +121,6 @@ func OvercommitLevel(ratio float64) Level {
 		return Warning
 	}
 	return Good
-}
-
-// OvercommitMeterWidth is the fill of the vCPU meter in percent:
-// min(ratio / 2, 1) x 100. The 1 : 1 tick sits at 50%.
-func OvercommitMeterWidth(ratio float64) float64 {
-	w := ratio / OvercommitMeterMax
-	if w > 1 {
-		w = 1
-	}
-	if w < 0 {
-		w = 0
-	}
-	return w * 100
-}
-
-// OvercommitTickPct is the position of the 1 : 1 tick on the vCPU meter.
-const OvercommitTickPct = 50.0
-
-// HeatmapBounds are the lower bounds of heatmap bins 1..6 (CPU %).
-var HeatmapBounds = [6]float64{8, 20, 35, 50, 65, 80}
-
-// HeatmapBin returns the heatmap bin (0..6) for a CPU percentage, or -1 for
-// a missing value (blank cell).
-func HeatmapBin(v *float64) int {
-	if v == nil || math.IsNaN(*v) {
-		return -1
-	}
-	bin := 0
-	for _, b := range HeatmapBounds {
-		if *v >= b-eps {
-			bin++
-		}
-	}
-	return bin
 }
 
 // Server statuses.

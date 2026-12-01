@@ -564,7 +564,7 @@ noVNC's encodings with ZRLE.
 | `server_diagnose` (run) | `POST /servers/{id}/diagnose {check, args?}` | operator, diagnose switch |
 | `server_disk_usage`, `hosts.diskUsage` | `POST /servers/{id}/disk-usage {mount?, max_depth?, timeout_s?}` | operator, diagnose switch (cached recent list: `GET /servers/{id}/disk-usage`, viewer) |
 | `server_command` | `POST /servers/{id}/exec {command, timeout_s?}` | admin, host shell switches (hub `host_shell` and `[remote_control] host_shell = true`) |
-| `mac_screen`, `mac_ui`, the Mac's page | `POST /servers/{id}/screen {op, …}` (a Mac only) | host shell switches; operator for `status` only, admin and a recent sign-in for every other step; `status` also with the diagnose switches |
+| `mac_screen`, `mac_ui`, the Mac's page | `POST /servers/{id}/screen {op, …}` (a Mac only) | host shell switches; operator for `status` only, admin for every other step; `status` also with the diagnose switches |
 
 `GET /servers/{id}/diagnose` →
 `{"server": "pve-02", "checks": [{"name": "smart", "description": "Full SMART data of one disk (a disk in standby is not woken up)", "args": [{"name": "device", "description": "sda, nvme0n1, or a /dev/disk/by-id name", "required": true}]}, …]}`:

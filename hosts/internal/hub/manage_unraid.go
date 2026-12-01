@@ -54,8 +54,8 @@ var (
 )
 
 // unraidManageHandler serves one unRAID route: the same checks as
-// manageHandler (role, re-authentication for admin routes, the manage
-// switches, refusals audited), then the change through manageChange.
+// manageHandler (role, the manage switches, refusals audited), then the
+// change through manageChange.
 func (h *Hub) unraidManageHandler(rt manageRoute) handlerFunc {
 	guestOp := strings.Contains(rt.path, "{guestId}")
 	return func(w http.ResponseWriter, r *http.Request, p *principal) error {

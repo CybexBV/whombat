@@ -200,8 +200,7 @@ export function readCloudRecords(ops: string | null): CloudRecord[] {
 
 /**
  * What the old flow's last candidate pinned for control and the relay: the newest `<x.y.z>.json` among the candidate
- * manifests, which are in the appliance's `manifest/candidates/` until releases move here and in whombat-ops'
- * `records/candidates/` afterwards.
+ * manifests, which whombat-ops keeps in `records/candidates/`.
  */
 export function legacyCloud(dirs: readonly string[]): Partial<CloudCommits> | null {
   for (const dir of dirs) {
@@ -271,10 +270,7 @@ export function writePinsAt(o: PinsAt): { file: string; pins: Pins; cloud: Cloud
     given: o.cloud ? git(cloudDir, 'rev-parse', `${o.cloud}^{commit}`).trim() : null,
     records: readCloudRecords(ops),
     upTo: o.upTo ?? (semver(name) ? name : null),
-    legacy: legacyCloud([
-      ...(ops ? [join(ops, 'records', 'candidates')] : []),
-      join(REPO_DIR, 'manifest', 'candidates'),
-    ]),
+    legacy: legacyCloud(ops ? [join(ops, 'records', 'candidates')] : []),
   });
   const sources: Record<Place, string> = { whombat: source.repository, cloud: cloudDir };
   for (const [part, commit] of Object.entries(cloud))

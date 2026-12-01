@@ -25,8 +25,7 @@ import (
 // clone, template and delete, backups, ISO images and templates, firewall,
 // HA and replication) and runs long operations as tasks whose log grows
 // with the clock. Changes show in the next report. Other hosts answer
-// "unsupported". It follows web/dev/fixtures/manage.ts; backup jobs are
-// in backupjobs.go.
+// "unsupported". Backup jobs are in backupjobs.go.
 
 const (
 	simNode    = "shale"

@@ -136,8 +136,8 @@ func (h *Hub) libvirtRequest(rt manageRoute, serverID string, req *proto.ManageR
 }
 
 // libvirtManage serves a libvirt request: the checks of manageHandler
-// (role, re-authentication for admin routes, the manage switches, refusals
-// audited), libvirt's own value checks, then the read or the change.
+// (role, the manage switches, refusals audited), libvirt's own value
+// checks, then the read or the change.
 func (h *Hub) libvirtManage(w http.ResponseWriter, r *http.Request, p *principal, rt manageRoute, req proto.ManageRequest,
 	confirm bool, confirmName, gid string) error {
 	serverID := r.PathValue("id")
