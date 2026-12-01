@@ -26,6 +26,7 @@ import type { Services } from '../services';
 import { TEST_APP_URL } from '../test/harness';
 import { useManagedRuntime } from '../test/managed';
 import { AdminSocket } from './admin-socket';
+import type { SessionTransport } from './direct/transport';
 import { verifyApplianceChain } from './audit';
 import { pakeClaim, pakeScreen, type TestSessionClient, testIdentity } from './testing';
 import { TrustService } from './trust-service';
@@ -54,6 +55,13 @@ writeFileSync(
   }),
 );
 const m = useManagedRuntime({ env: { WHOMBAT_CONSOLE_FILE: consoleFile, WHOMBAT_DEVICE_FILE: deviceFile } });
+/** A device that reaches the box on the local network, not through Whombat's servers. */
+const LAN: SessionTransport = {
+  via: 'direct',
+  network: 'lan',
+  tls: false,
+  page: null,
+};
 const DEVICE = 'dev-self-01';
 const URL = `${TEST_APP_URL}/claim`;
 let admin: AdminSocket;
@@ -501,7 +509,7 @@ describe('sign in at the box', () => {
     expect(raw().signIn).toBeUndefined();
   });
 
-  it('a box claimed on its own page binds the id its device.json and the apps name it by', async () => {
+  it('a box claimed on its own page binds the id its device.json and the apps name it by, through Whombat’s servers', async () => {
     await m.t.services.db.update(applianceState).set({ claimDeviceId: null });
     const tablet = testIdentity();
     const c = await m.client(tablet);
@@ -512,6 +520,23 @@ describe('sign in at the box', () => {
     const signedIn = await pakeScreen(c, {
       endpoint: pixel,
       deviceId: LISTED_DEVICE,
+      appliancePeerId: m.appliance.peerId,
+      letters: screenLetters,
+      signinId: id,
+    });
+    expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
+  });
+
+  it('a device on the local network binds the PeerId it pinned, as a phone that joined by address does', async () => {
+    await m.t.services.db.update(applianceState).set({ claimDeviceId: null });
+    const laptop = testIdentity();
+    const c = await m.client(laptop, { transport: LAN });
+    const asked = await c.request('enroll.screen.request', { endpoint: pixel });
+    expect(asked).toMatchObject({ t: 'result', output: { device: m.appliance.peerId } });
+    const id = (asked as unknown as { output: { signinId: string } }).output.signinId;
+    const signedIn = await pakeScreen(c, {
+      endpoint: pixel,
+      deviceId: m.appliance.peerId,
       appliancePeerId: m.appliance.peerId,
       letters: screenLetters,
       signinId: id,
