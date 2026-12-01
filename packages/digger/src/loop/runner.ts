@@ -32,6 +32,7 @@ import {
 import { editedFileOf, writeEffectOf } from '../writes/effects.js';
 import {
   type CompletedWrite,
+  DELEGATED_WRITE_CALL_ID_PREFIX,
   formatUncertainWriteRefusal,
   UNCERTAIN_WRITE_ERROR_CODE,
   type UncertainWrite,
@@ -423,20 +424,31 @@ async function prepareSessionHistoryForTurn(
   for (const msg of session.messages) {
     if (msg.role === 'tool') recordedToolResultIds.add(msg.toolCallId);
   }
-  const missingWrites = completedWrites.filter((w) => !recordedToolResultIds.has(w.callId));
+  // A delegated child's writes are the child's: the parent's history holds the delegate call and its summary, never
+  // the child's calls, so they aren't shown as the parent's own.
+  const missingWrites = completedWrites.filter(
+    (w) => !recordedToolResultIds.has(w.callId) && !w.callId.startsWith(DELEGATED_WRITE_CALL_ID_PREFIX),
+  );
   if (missingWrites.length > 0) {
+    // A server that reuses call ids can leave two writes under one id, and a request can't carry an id twice.
+    const usedIds = new Set<string>();
+    const syntheticIds = missingWrites.map((w, i) => {
+      const id = usedIds.has(w.callId) ? `${w.callId}_${i}` : w.callId;
+      usedIds.add(id);
+      return id;
+    });
     const syntheticAssistant: ModelAssistantMessage = {
       role: 'assistant',
       content: null,
-      toolCalls: missingWrites.map((w) => ({
-        id: w.callId,
+      toolCalls: missingWrites.map((w, i) => ({
+        id: syntheticIds[i] as string,
         name: w.tool,
         input: w.input ?? {},
       })),
     };
-    const syntheticResults: ModelToolResultMessage[] = missingWrites.map((w) => ({
+    const syntheticResults: ModelToolResultMessage[] = missingWrites.map((w, i) => ({
       role: 'tool',
-      toolCallId: w.callId,
+      toolCallId: syntheticIds[i] as string,
       content: w.content,
       ...(w.isError ? { isError: true } : {}),
     }));

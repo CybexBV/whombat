@@ -30,7 +30,12 @@ import {
   type RecordWriteStartInput,
   WriteRecordStore,
 } from '../writes/store.js';
-import type { WriteRecordInspection, WriteResultEntry, WriteStartEntry } from '../writes/types.js';
+import {
+  DELEGATED_WRITE_CALL_ID_PREFIX,
+  type WriteRecordInspection,
+  type WriteResultEntry,
+  type WriteStartEntry,
+} from '../writes/types.js';
 import type { RaiseAsk } from './asks';
 import { makeToolResult } from './output';
 import { compileToolPolicy, NOBODY_ASKED, NOT_ASKED } from './policy';
@@ -913,7 +918,7 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
 
       const runOne = async (task: DelegateTaskSpec, taskIndex: number): Promise<DelegateTaskEntry> => {
         const subagentId = `sa-${taskIndex}-${randomBytes(4).toString('hex')}`;
-        const callIdPrefix = `delegate:${ctx.callId}:${taskIndex}:${subagentId}`;
+        const callIdPrefix = `${DELEGATED_WRITE_CALL_ID_PREFIX}${ctx.callId}:${taskIndex}:${subagentId}`;
         const childWriteStore = new ChildWriteRecordStore(
           options.writeStore,
           ctx.dispatchId,
