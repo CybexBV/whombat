@@ -184,14 +184,15 @@ function parseSessionLine(raw: string): SessionLogEntry | null {
  * append puts the file back to the length it had.
  */
 async function appendWhole(filePath: string, payload: string): Promise<void> {
+  // Only a file that isn't there yet counts as empty: when its length can't be read, nothing is cut back.
   const before = await stat(filePath).then(
     (st) => st.size,
-    () => 0,
+    (err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? 0 : null),
   );
   try {
     await appendFile(filePath, payload, { encoding: 'utf8', mode: 0o600 });
   } catch (err) {
-    await truncate(filePath, before).catch(() => {});
+    if (before !== null) await truncate(filePath, before).catch(() => {});
     throw err;
   }
 }
