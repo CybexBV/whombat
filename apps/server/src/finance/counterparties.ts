@@ -3,7 +3,9 @@
  * administrations, found again by the strongest thing a document or a bank line says about it: its VAT id, then its
  * registration id, then an IBAN, then its name as compared (lower case, accents, punctuation and legal-form words left
  * out). What a later sighting adds (a VAT id, an IBAN the row didn't have) is kept on the row it found; nothing it
- * already has is overwritten.
+ * already has is overwritten. A row whose own VAT id or registration id differs from the one the sighting gives is
+ * another business, whatever else they share: the sighting doesn't match it, adds nothing to it, and is kept as a
+ * business of its own (without an IBAN another business already has).
  */
 import { newId } from '@whombat/core';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -90,34 +92,50 @@ async function oldest(tx: Tx, where: ReturnType<typeof and>): Promise<Counterpar
   return row ?? null;
 }
 
-/** The counterparty these facts point to, if one is there (see the header for the order). */
+/** Whether a row's own VAT id or registration id says it is another business than the sighting's. */
+function conflicts(row: CounterpartyRow, vatId: string | null, registrationId: string | null): boolean {
+  return (
+    (vatId !== null && row.vatId !== null && row.vatId !== vatId) ||
+    (registrationId !== null && row.registrationId !== null && row.registrationId !== registrationId)
+  );
+}
+
+/**
+ * The counterparty these facts point to (see the header for the order), or none; `conflict` when the first one they
+ * point to is another business by its own identifiers.
+ */
+export async function matchCounterparty(
+  tx: Tx,
+  burrowId: string,
+  facts: CounterpartyFacts,
+): Promise<{ row: CounterpartyRow | null; conflict: boolean }> {
+  const mine = eq(financeCounterparties.burrowId, burrowId);
+  const vatId = facts.vatId ? normalizeTaxId(facts.vatId) : null;
+  const registrationId = facts.registrationId ? normalizeTaxId(facts.registrationId) : null;
+  const iban = facts.iban ? normalizeIban(facts.iban) : null;
+  const nameNorm = normalizeCounterpartyName(facts.name);
+  const tiers = [
+    vatId ? eq(financeCounterparties.vatId, vatId) : null,
+    registrationId ? eq(financeCounterparties.registrationId, registrationId) : null,
+    iban ? sql`${financeCounterparties.ibans} @> ${JSON.stringify([iban])}::jsonb` : null,
+    nameNorm ? eq(financeCounterparties.nameNorm, nameNorm) : null,
+  ];
+  for (const tier of tiers) {
+    if (!tier) continue;
+    const row = await oldest(tx, and(mine, tier));
+    if (row)
+      return conflicts(row, vatId, registrationId) ? { row: null, conflict: true } : { row, conflict: false };
+  }
+  return { row: null, conflict: false };
+}
+
+/** The counterparty these facts point to, if one is there and isn't another business by its own identifiers. */
 export async function findCounterparty(
   tx: Tx,
   burrowId: string,
   facts: CounterpartyFacts,
 ): Promise<CounterpartyRow | null> {
-  const mine = eq(financeCounterparties.burrowId, burrowId);
-  const vatId = facts.vatId ? normalizeTaxId(facts.vatId) : null;
-  if (vatId) {
-    const row = await oldest(tx, and(mine, eq(financeCounterparties.vatId, vatId)));
-    if (row) return row;
-  }
-  const registrationId = facts.registrationId ? normalizeTaxId(facts.registrationId) : null;
-  if (registrationId) {
-    const row = await oldest(tx, and(mine, eq(financeCounterparties.registrationId, registrationId)));
-    if (row) return row;
-  }
-  const iban = facts.iban ? normalizeIban(facts.iban) : null;
-  if (iban) {
-    const row = await oldest(
-      tx,
-      and(mine, sql`${financeCounterparties.ibans} @> ${JSON.stringify([iban])}::jsonb`),
-    );
-    if (row) return row;
-  }
-  const nameNorm = normalizeCounterpartyName(facts.name);
-  if (!nameNorm) return null;
-  return oldest(tx, and(mine, eq(financeCounterparties.nameNorm, nameNorm)));
+  return (await matchCounterparty(tx, burrowId, facts)).row;
 }
 
 /** Finds the counterparty these facts point to, adding what it didn't know yet, or makes one. */
@@ -130,7 +148,7 @@ export async function findOrCreateCounterparty(
   const vatId = facts.vatId ? normalizeTaxId(facts.vatId) : null;
   const registrationId = facts.registrationId ? normalizeTaxId(facts.registrationId) : null;
   const iban = facts.iban ? normalizeIban(facts.iban) : null;
-  const found = await findCounterparty(tx, burrowId, facts);
+  const { row: found, conflict } = await matchCounterparty(tx, burrowId, facts);
   if (found) {
     const ibans =
       iban && !found.ibans.includes(iban) && found.ibans.length < IBANS_MAX
@@ -150,6 +168,17 @@ export async function findOrCreateCounterparty(
       .returning();
     return { counterparty: updated ?? found, created: false };
   }
+  // Another business by its identifiers keeps the IBAN it has: this one is kept without it until the owner says.
+  const ibanTaken =
+    conflict && iban
+      ? (await oldest(
+          tx,
+          and(
+            eq(financeCounterparties.burrowId, burrowId),
+            sql`${financeCounterparties.ibans} @> ${JSON.stringify([iban])}::jsonb`,
+          ),
+        )) !== null
+      : false;
   const [counterparty] = await tx
     .insert(financeCounterparties)
     .values({
@@ -159,7 +188,7 @@ export async function findOrCreateCounterparty(
       nameNorm: normalizeCounterpartyName(facts.name),
       vatId,
       registrationId,
-      ibans: iban ? [iban] : [],
+      ibans: iban && !ibanTaken ? [iban] : [],
       country: facts.country ?? null,
       createdAt: ctx.now,
       updatedAt: ctx.now,
