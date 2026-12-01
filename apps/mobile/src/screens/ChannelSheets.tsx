@@ -1,4 +1,7 @@
 /**
+ * A channel's menu, everyone's who sees it (Whombat members-channels.md MC-46): what they hear about it, their own
+ * choice, and for the owner and admins the way to its settings.
+ *
  * The channel sheets of the owner and admins on the phone (Whombat members-channels.md): New channel — a name (the first
  * one offered as “general”/“algemeen”), an optional topic and who can see it — and a channel's settings: its name and
  * topic, who can see it, whether the assistant answers everything there, and Archive with a confirmation. Who can see it
@@ -6,7 +9,12 @@
  * only for a box that knows picked channels. Refusals say so under the fields.
  */
 import { firstChannelName, membersErrorText, membersWords } from '@whombat/client';
-import { useChannelPeople, useCreateChannel, useUpdateChannel } from '@whombat/client/react';
+import {
+  useChannelPeople,
+  useCreateChannel,
+  useSetChannelNotify,
+  useUpdateChannel,
+} from '@whombat/client/react';
 import {
   CHANNEL_NAME_MAX,
   CHANNEL_TOPIC_MAX,
@@ -14,12 +22,14 @@ import {
   ChannelName,
   type ChannelPerson,
   type ChannelVisibility,
+  type NotifyLevel,
 } from '@whombat/core';
 import { useEffect, useState } from 'react';
 import { Alert, Switch, View } from 'react-native';
 import { PersonAvatar } from '../avatars/Avatars';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { channelPeopleRows, pickedFromEveryone, withMemberPicked } from '../data/channelAccess';
+import { notifyBody, notifyOptions } from '../data/notify';
 import { useChannelAccess } from '../data/role';
 import { showToast } from '../data/toast';
 import { useTheAgentHere } from '../data/useAgent';
@@ -28,10 +38,13 @@ import { ErrorLine, Field, Note } from '../managed/ui';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { AccessGroup, AccessRow } from '../ui/accessRows';
+import { Settings } from '../ui/icons';
 import { Button, SectionLabel } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
-import { Sheet } from '../ui/sheet';
+import { Sheet, useAfterSheet } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
+import { MenuLinkRow, NotifyChoices } from './ConversationMenu';
+import { useDecisionFeedback } from './feedback';
 
 /**
  * Who can see a channel: Everyone or People you pick, then the people — the owner and admins “Always”, a member
@@ -211,6 +224,68 @@ export function NewChannelSheet({
 }
 
 /** A channel's settings, the owner's and admins': name, topic, who can see it, the assistant answering everything, Archive. */
+/**
+ * A channel's menu, from the ⋯ beside its name: All, Mentions or Nothing for what the viewer hears about it (only on a
+ * Whombat that lets each person choose), and Channel settings for the owner and admins (`onSettings`), which opens once
+ * this sheet is down.
+ */
+export function ChannelMenuSheet({
+  channel,
+  notify,
+  onClose,
+  onSettings,
+}: {
+  channel: Channel | null;
+  /** The Whombat lets each person choose what they hear about a channel (`useChannelNotifyChoice`). */
+  notify: boolean;
+  onClose: () => void;
+  onSettings: ((channelId: string) => void) | null;
+}) {
+  const { t } = useMobileT();
+  const { rawLocale, tClient } = useI18n();
+  const { slug } = useBurrowBase();
+  const feedback = useDecisionFeedback();
+  const setNotify = useSetChannelNotify(slug);
+  // The settings wait until this sheet is down: iOS shows no new sheet under one it still shows.
+  const after = useAfterSheet();
+  const pick = (level: NotifyLevel) => {
+    if (!channel) return;
+    setNotify.mutate(
+      { conversationId: channel.id, notify: notifyBody('channel', level) },
+      { onSuccess: feedback.onResult, onError: feedback.onError },
+    );
+  };
+  return (
+    <Sheet
+      visible={channel !== null}
+      onClose={onClose}
+      onDismissed={after.onDismissed}
+      label={t('channel.menu')}
+    >
+      {channel && notify ? (
+        <NotifyChoices
+          options={notifyOptions({ kind: 'channel', notify: channel.notify }, rawLocale)}
+          onPick={pick}
+        />
+      ) : null}
+      {channel && onSettings ? (
+        <MenuLinkRow
+          label={t('channel.settings')}
+          icon={Settings}
+          onPress={() => {
+            const id = channel.id;
+            onClose();
+            after.later(() => onSettings(id));
+          }}
+        />
+      ) : null}
+      <View style={{ paddingHorizontal: 22, paddingTop: 12 }}>
+        <Button label={tClient('schedules.end.done')} variant="secondary" onPress={onClose} />
+      </View>
+    </Sheet>
+  );
+}
+
 export function ChannelSettingsSheet({
   channel,
   onClose,

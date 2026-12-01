@@ -157,6 +157,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   },
   'channels.markUnread': inChannelThread,
   'channels.settle': inChannelThread,
+  // What they hear about a channel they see: their own choice, nobody else's.
+  'channels.setNotify': inChannel,
   'messages.list': inChannel,
   'messages.thread': onChannelMessage,
   'messages.get': onChannelMessage,
@@ -198,6 +200,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'push.token.clear': ownAccount,
   // Checked on its answer: only a notification about a channel opens anything (`memberPushTarget`).
   'push.resolve': ownAccount,
+  // What their own device has on screen: a view of something they don't hear about holds nothing back.
+  'viewing.set': ownAccount,
   'health.get': ownAccount,
   'devices.vapidKey': ownAccount,
   'devices.reportErrors': ownAccount,

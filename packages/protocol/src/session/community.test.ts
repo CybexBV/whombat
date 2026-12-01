@@ -58,6 +58,7 @@ import {
   SESSION_PROTOCOL,
   T3_REVIEW_MORE_ROUNDS_MINOR,
   UPDATE_WINDOW_MINOR,
+  VIEWING_MINOR,
   WINDOWS_MINOR,
 } from './version.js';
 
@@ -92,7 +93,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: CHANNEL_ACCESS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: VIEWING_MINOR });
+    expect(VIEWING_MINOR).toBe(27);
     expect(CHANNEL_ACCESS_MINOR).toBe(26);
     expect(PERSONAL_PASSKEY_MINOR).toBe(25);
     expect(MEMBERS_MINOR).toBe(24);

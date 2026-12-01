@@ -46,6 +46,7 @@ export function pushKind(kind: PushPayload['kind']): PushKind {
     case 'agent_update':
     case 'direct':
     case 'reply':
+    case 'message':
       return 'message';
     case 'run_progress':
       return 'run';
@@ -107,11 +108,11 @@ export function previewBody(text: string): string {
 }
 
 /** The notification kinds an inbox row has. */
-export type NotificationPushKind = 'needs_you' | 'mention' | 'agent_update' | 'direct' | 'reply';
+export type NotificationPushKind = 'needs_you' | 'mention' | 'agent_update' | 'direct' | 'reply' | 'message';
 
 /**
  * Who and where, before sanitizing: “Dusty mentioned you in #general”, “Dusty replied in #general”, “Dusty ·
- * #general”, an agent in its DM just “Dusty”, “Needs you · #general”.
+ * #general” (an agent's update or someone's new message), an agent in its DM just “Dusty”, “Needs you · #general”.
  */
 export function notificationPushTitle(
   kind: NotificationPushKind,
@@ -130,6 +131,7 @@ export function notificationPushTitle(
     case 'reply':
       return tServer(locale, 'managed.push.reply', { actor, where: place });
     case 'direct':
+    case 'message':
       return `${actor} · ${place}`;
     case 'agent_update':
       return direct ? actor : `${actor} · ${place}`;

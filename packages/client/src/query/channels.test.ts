@@ -23,6 +23,7 @@ const channel = (id: string, o: Record<string, unknown> = {}) => ({
   visibility: 'everyone' as const,
   memberIds: [] as string[],
   working: false,
+  notify: 'all' as const,
   ...o,
 });
 

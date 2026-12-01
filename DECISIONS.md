@@ -14,7 +14,7 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 |---|---|
 | OP-01…OP-03 | A Whombat has one owner; others sign in only as members the owner invited, and outsiders only send things in. (`one-person.md`, `members-channels.md`) |
-| MC-01…MC-45 | Invited members and admins share channels with the owner, each seeing the ones open to all or picked for them; the assistant works by what the owner allows. (`members-channels.md`) |
+| MC-01…MC-46 | Invited members and admins share channels with the owner, each seeing the ones open to all or picked for them; the assistant works by what the owner allows. (`members-channels.md`) |
 | OA-01…OA-07 | Exactly one agent, made with the Whombat and never hired or removed; it never wakes itself. (`one-agent.md`) |
 | OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking; the picture is always Dusty. (`one-agent.md`, `agent-voices.md`, `painted-dusty.md`) |
 | OP-17 | Outsiders' turns run apart in Hermes's `_feedback` profile and never reach the person's things. (`one-person.md`) |
@@ -166,6 +166,7 @@ decision gets a row in the section it belongs to.
 | OSC-01…OSC-12 | A server's page and a connection's page show the broken thing first, in the same words. (`overview-server-connection-final.md`) |
 | NYL-05…NYL-10 | Watch is part of the Inbox, and every push opens its item. (`needs-you-list.md`) |
 | PW-01…PW-04 | Every push says what happened. (`push-words.md`) |
+| NT-20, NT-21 | A message's push waits only while that conversation or thread is on one of your screens; a channel tells you about every message. (`notifications.md`) |
 | HDL-01…HDL-13 | The assistant handles what needs a look with one plan and one Go ahead. (`handle-it.md`) |
 | CPL-01…CPL-09 | A server that first reports gets one care plan card: backups and updates with one yes. (`care-plan.md`) |
 | CPL-10, CPL-11 | **Quiet hours for changes**: one change window per Whombat, 03:00–05:00 in its time zone until moved, used by the care plan's schedules, an approval's *Tonight* and the agent. (`care-plan.md`) |

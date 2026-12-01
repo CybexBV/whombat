@@ -12,16 +12,20 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import {
+  type ChannelsListResponse,
   type ChannelThread,
   type ChannelThreadsResponse,
   type CreateChannelBody,
+  type NotifyLevel,
   topics,
   type UpdateChannelBody,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { protocolAtLeast, VIEWING_MINOR } from '@whombat/protocol/session';
 import { useCallback, useMemo } from 'react';
 import { threadUnreadCounts, withThreadRead } from '../chat/unread';
 import type { CommitResult, ResponseData } from '../http/types';
+import { patchEndpoint } from '../query/cache';
 import {
   applyChannelThreadSettle,
   invalidateChannels,
@@ -31,7 +35,7 @@ import {
 } from '../query/channels';
 import { invalidateSnapshot, restore, type Snapshot, snapshot } from '../query/optimistic';
 import { wentThrough } from '../session/types';
-import { useWhombat } from './context';
+import { useSessionProtocol, useWhombat } from './context';
 import { useReadInboxAt } from './mutations';
 import { queryHook } from './queries';
 import { useSubscription } from './realtime';
@@ -281,6 +285,50 @@ export function useSettleChannelThread(
       putBack(context?.snap);
       options.onRefused?.(error, input.settled);
     },
+  });
+}
+
+/**
+ * Whether the Whombat lets each person choose what they hear about a channel (session minor 27): only then do the apps
+ * offer it (`useSetChannelNotify`). False while unknown.
+ */
+export function useChannelNotifyChoice(): boolean {
+  return protocolAtLeast(useSessionProtocol(), VIEWING_MINOR);
+}
+
+/**
+ * What the caller hears about a channel (`channels.setNotify`): every new message and reply, only mentions and their
+ * own threads, or nothing; null goes back to the default. The list shows the choice at once and reads again after.
+ */
+export function useSetChannelNotify(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<
+    CommitResult<ResponseData<typeof api.channels.setNotify>>,
+    Error,
+    { conversationId: string; notify: NotifyLevel | null },
+    { snap: Snapshot }
+  >({
+    mutationFn: ({ conversationId, notify }) =>
+      client.request(api.channels.setNotify, {
+        params: { burrow, conversationId: conversationId as never },
+        body: { notify },
+      }),
+    onMutate: ({ conversationId, notify }) => {
+      const snap = snapshot(qc, ['channels.list'] as const);
+      patchEndpoint<ChannelsListResponse>(qc, 'channels.list', (d) => ({
+        ...d,
+        channels: d.channels.map((c) => (c.id === conversationId ? { ...c, notify: notify ?? 'all' } : c)),
+      }));
+      return { snap };
+    },
+    onSuccess: (result, _input, context) => {
+      if (result.status !== 'ok' && context) restore(qc, context.snap);
+    },
+    onError: (error, _input, context) => {
+      if (!wentThrough(error) && context) restore(qc, context.snap);
+    },
+    onSettled: () => invalidateChannels(qc),
   });
 }
 

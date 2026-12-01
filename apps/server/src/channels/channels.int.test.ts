@@ -325,20 +325,52 @@ describe('threads in a channel', () => {
 });
 
 describe('who hears about a channel message', () => {
-  it('tells members about mentions of them and replies where they wrote, and each person their own badge', async () => {
+  it('tells everyone who sees it about every new message and reply, each at their own level, and each their own badge', async () => {
     const id = await newChannel('heard');
+    frames.length = 0;
+    // Tess hears only about mentions of her and threads she wrote in here; nobody else's choice changes.
+    const chosen = await ok<{ channel: { notify: string } }>(
+      call(talk, 'PUT', `/channels/${id}/notify`, { notify: 'mentions' }),
+    );
+    expect(chosen.channel.notify).toBe('mentions');
+    expect(frames.filter((f) => f.event.type === 'channels.changed').map((f) => f.topic)).toEqual([
+      `me:${talk}`,
+    ]);
+    const listed = async (who: string) =>
+      (await ok<{ channels: { id: string; notify: string }[] }>(call(who, 'GET', '/channels'))).channels.find(
+        (c) => c.id === id,
+      )?.notify;
+    expect(await listed(talk)).toBe('mentions');
+    expect(await listed(work)).toBe('all');
+    expect(await listed(IDS.mara)).toBe('all');
     const root = await post(ask, id, 'Who has the keys?');
     const said = [root];
     said.push(await post(IDS.mara, id, '@Wim do you?', root));
     said.push(await post(talk, id, 'Not me.', root));
     const rows = await t.services.db
-      .select({ principalId: notifications.principalId, kind: notifications.kind })
+      .select({
+        principalId: notifications.principalId,
+        kind: notifications.kind,
+        messageId: notifications.messageId,
+      })
       .from(notifications)
       .where(inArray(notifications.messageId, said));
+    const of = (who: string, messageId: string) =>
+      rows.filter((r) => r.principalId === who && r.messageId === messageId).map((r) => r.kind);
+    // A new message: the owner and Wim hear it; Noor wrote it, Tess chose less.
+    expect(of(IDS.mara, root)).toEqual(['message']);
+    expect(of(work, root)).toEqual(['message']);
+    expect(of(ask, root)).toEqual([]);
+    expect(of(talk, root)).toEqual([]);
     // Wim is named; Noor wrote the thread; nobody hears about their own message.
-    expect(rows).toEqual(expect.arrayContaining([{ principalId: work, kind: 'mention' }]));
-    expect(rows.filter((r) => r.principalId === ask).map((r) => r.kind)).toContain('reply');
+    expect(of(work, said[1] as string)).toEqual(['mention']);
+    expect(of(ask, said[1] as string)).toEqual(['reply']);
     expect(rows.filter((r) => r.principalId === talk)).toEqual([]);
+    // Back to the default.
+    const back = await ok<{ channel: { notify: string } }>(
+      call(talk, 'PUT', `/channels/${id}/notify`, { notify: null }),
+    );
+    expect(back.channel.notify).toBe('all');
     // Every person's devices get the channel's badge on their own topic.
     const badges = frames.filter((f) => f.event.type === 'conversation.unread').map((f) => f.topic);
     expect(badges).toEqual(expect.arrayContaining([`me:${IDS.mara}`, `me:${ask}`, `me:${work}`]));

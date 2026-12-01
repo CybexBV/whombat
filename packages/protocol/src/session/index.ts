@@ -66,4 +66,5 @@ export * from './remote-help.js';
 export * from './tailscale.js';
 export * from './tolerant.js';
 export * from './version.js';
+export * from './viewing.js';
 export * from './voice.js';

@@ -17,7 +17,7 @@ import { notifications } from '../db/schema/index';
 import { dropSessions, markTurnsAtWork, sessionsSince } from '../runtime/sessions';
 
 /** Inbox kinds that quote a message's words (the others are about approvals, plans and runs). */
-export const MESSAGE_NOTIFICATION_KINDS = ['mention', 'agent_update', 'reply'] as const;
+export const MESSAGE_NOTIFICATION_KINDS = ['mention', 'agent_update', 'reply', 'message'] as const;
 
 /** Inbox rows about these messages: by `message_id` (EP-15), and by their link for rows written before it. */
 const aboutMessages = (messageIds: readonly string[]) =>

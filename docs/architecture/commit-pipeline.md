@@ -128,5 +128,6 @@ to the person in full. What a stored frame
 leaves out (a Vault event's detail, a sealed argument preview) is filled in at delivery (`realtime/fill.ts`).
 `@whombat/client` applies frames to the app's query cache. The server keeps a private record of whether the person
 is at a screen (`realtime/presence-tracker.ts`) to hold back push and poll GitHub faster; nothing about it is
-published. A subscribe counts as being at a screen, except one the client sends again because the server dropped the
-subscription with `snapshot_required`.
+published. An app at session minor 27 or later says which conversation and thread are in front of the person
+(`viewing.set`), and only that holds a message's push; for an older app a subscribe counts as being at a screen for a
+minute, except one the client sends again because the server dropped the subscription with `snapshot_required`.

@@ -35,13 +35,40 @@ describe('who a message notifies (essentials-people.md EP-11…EP-13)', () => {
     expect(who(plan)).toEqual(['joris:mention']);
   });
 
-  it('`none` gets nothing, not even a mention; another person’s top-level message makes no row (OA-S60)', () => {
+  it('`none` gets nothing, not even a mention; at `all` another person’s new message is a `message`', () => {
     const plan = planMessageNotifications(facts({ mentionIds: ['priya'] }), [
       person('joris', { notify: 'all' }),
       person('priya', { notify: 'none' }),
       person('tom'),
     ]);
-    expect(who(plan)).toEqual([]);
+    expect(who(plan)).toEqual(['joris:message']);
+  });
+
+  it('a channel tells everyone about every new message and reply by default, less to whoever chose less', () => {
+    const top = facts({ kind: 'channel', mentionIds: ['priya'] });
+    expect(
+      who(
+        planMessageNotifications(top, [
+          person('mara'),
+          person('joris'),
+          person('priya', { notify: 'mentions' }),
+          person('tom', { notify: 'mentions' }),
+          person('noor', { notify: 'none' }),
+        ]),
+      ),
+    ).toEqual(['joris:message', 'priya:mention']);
+    const reply = facts({ kind: 'channel', isReply: true });
+    expect(
+      who(
+        planMessageNotifications(reply, [
+          person('joris'),
+          person('tom', { notify: 'mentions' }),
+          person('noor', { notify: 'mentions', inThread: true }),
+        ]),
+      ),
+    ).toEqual(['joris:reply', 'noor:reply']);
+    const agent = facts({ kind: 'channel', authorId: 'dusty', authorKind: 'agent' });
+    expect(who(planMessageNotifications(agent, [person('joris')]))).toEqual(['joris:agent_update']);
   });
 
   it('a thread reply reaches the people in the thread unless they turned thread replies off', () => {
@@ -91,9 +118,9 @@ describe('who a message notifies (essentials-people.md EP-11…EP-13)', () => {
     expect(who(plan)).toEqual(['joris:mention']);
   });
 
-  it('maps reasons to inbox kinds: thread replies are replies, agents’ messages agent updates', () => {
+  it('maps reasons to inbox kinds: thread replies are replies, agents’ messages agent updates, people’s messages messages', () => {
     expect(notificationKindFor('all', { isReply: true, authorKind: 'person' })).toBe('reply');
     expect(notificationKindFor('all', { isReply: false, authorKind: 'agent' })).toBe('agent_update');
-    expect(notificationKindFor('all', { isReply: false, authorKind: 'person' })).toBeNull();
+    expect(notificationKindFor('all', { isReply: false, authorKind: 'person' })).toBe('message');
   });
 });

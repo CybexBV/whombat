@@ -54,8 +54,8 @@ export interface PlannedNotification {
 
 /**
  * The inbox kind for a reason (EP-13): a mention is a `mention`, a thread reply a `reply`. At level `all`: a thread reply
- * is a `reply`, the agent's message an `agent_update`; another person's top-level message makes none (one-agent.md
- * OA-S60: there is no `direct` kind without conversations between people).
+ * is a `reply`, the agent's message an `agent_update`, another person's new message (a channel's, as only channels have
+ * other people) a `message`.
  */
 export function notificationKindFor(
   reason: NotifyReason,
@@ -68,7 +68,7 @@ export function notificationKindFor(
       return 'reply';
     case 'all':
       if (facts.isReply) return 'reply';
-      return facts.authorKind === 'agent' ? 'agent_update' : null;
+      return facts.authorKind === 'agent' ? 'agent_update' : 'message';
   }
 }
 

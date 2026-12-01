@@ -193,6 +193,7 @@ export const PEOPLE_SETTINGS = {
   'push.token.clear': NONE,
   'push.token.set': NONE,
   'push.resolve': NONE,
+  'viewing.set': NONE,
 
   'recovery.enroll': NONE,
   'recovery.kit.confirm': never('you.devices', 'Confirm the recovery kit is saved'),

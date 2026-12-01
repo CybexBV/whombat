@@ -186,6 +186,7 @@ export const PushPayload = z.object({
     'agent_update',
     'direct',
     'reply',
+    'message',
     'run_progress',
     'approval_updated',
   ]),

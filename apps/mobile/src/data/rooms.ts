@@ -118,23 +118,25 @@ export function chatPlace(rooms: readonly RoomEntry[], chosen: string | null): C
   return first ? { kind: 'room', room: first } : { kind: 'none' };
 }
 
-/** What a room's menu offers: reading all of it, copying its link, its settings. */
-export type RoomMenuAction = 'read' | 'link' | 'settings';
+/** What a room's menu offers: reading all of it, copying its link, what the viewer hears about it, its settings. */
+export type RoomMenuAction = 'read' | 'link' | 'notify' | 'settings';
 
 const ROOM_MENU_SYMBOLS: Record<RoomMenuAction, string> = {
   read: 'envelope.open',
   link: 'link',
+  notify: 'bell',
   settings: 'gearshape',
 };
 
 /**
  * A room's menu, from a long press on its row: Mark all as read while something in it is new, Copy link where the
- * Whombat has a web address (not in the demo world), and a channel's settings for the owner and admins. Null when it
- * would be empty, so the row has no menu then.
+ * Whombat has a web address (not in the demo world), a channel's Notifications for everyone who sees it where the
+ * Whombat lets each person choose (`notify`), and its settings for the owner and admins. Null when it would be empty,
+ * so the row has no menu then.
  */
 export function roomMenu(
   room: RoomEntry,
-  input: { manages: boolean; canLink: boolean },
+  input: { manages: boolean; canLink: boolean; notify?: boolean },
   locale?: string | null,
 ): NativeMenuSpec | null {
   if (room.kind === 'new') return null;
@@ -143,7 +145,10 @@ export function roomMenu(
   const sections = [
     room.unread > 0 || room.mentions > 0 ? [item('read', t('rooms.markAllRead'))] : [],
     input.canLink ? [item('link', t('data.common.copyLink'))] : [],
-    room.kind === 'channel' && input.manages ? [item('settings', t('channel.settings'))] : [],
+    [
+      ...(room.kind === 'channel' && input.notify ? [item('notify', t('channel.notifications'))] : []),
+      ...(room.kind === 'channel' && input.manages ? [item('settings', t('channel.settings'))] : []),
+    ],
   ];
   const menu = plainMenu(sections, room.label);
   return menu.sections.length ? menu : null;
@@ -151,7 +156,7 @@ export function roomMenu(
 
 /** A room menu's pick, or null for an id it never sent. */
 export function parseRoomPick(id: string): RoomMenuAction | null {
-  return id === 'read' || id === 'link' || id === 'settings' ? id : null;
+  return id === 'read' || id === 'link' || id === 'notify' || id === 'settings' ? id : null;
 }
 
 /** Where a room's link goes on the web: the owner's Chat, or the channel. */

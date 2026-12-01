@@ -47,6 +47,7 @@ import { NeedsYouBarLink } from './NeedsYouBarLink';
 import { ShellError, ShellLayout, ShellPending } from './ShellLayout';
 import { modalFor, paneFor } from './shellState';
 import { useThreadOrigin } from './threadOrigin';
+import { useReportScreenView } from './useReportScreenView';
 import { useUnreadIndicator } from './useUnreadIndicator';
 
 /** The servers' task tracker (PX-05): outcome toasts and the task dialog, wherever the person goes meanwhile. */
@@ -64,6 +65,8 @@ export function BurrowShell() {
   const burrow = useOpenBurrow();
   const role = useMyRole(burrow);
   const member = role.known ? role.role === 'member' : isRememberedMember(burrow);
+  // What is on screen, so the Whombat keeps back a push for what the person is reading already.
+  useReportScreenView(burrow, !member);
   return member ? <MemberShell burrow={burrow} /> : <OwnerShell burrow={burrow} />;
 }
 

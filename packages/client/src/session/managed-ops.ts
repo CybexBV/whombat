@@ -244,6 +244,7 @@ import {
   ScreenStateOutput,
   ScreenUnlockInput,
   SESSION_OPERATIONS,
+  ViewingSetInput,
   VoiceDutchInput,
   VoiceModelInput,
   VoiceUpdateInput,
@@ -1199,6 +1200,22 @@ export const sessionOps = {
     run(s, 'push.token.set', PushTokenSetInput.parse({ token }), PushTokenSetOutput, o),
   /** This device wants no more pushes through the box (signed out). */
   pushTokenClear: (s: ApplianceSession, o?: CallOptions) => run(s, 'push.token.clear', {}, OkOutput, o),
+  /**
+   * What is on screen (minor 27): the conversation and the thread open in it, or null when nothing is. Use
+   * `ViewingReporter`, which sends only changes, only over an open session to a box that knows it.
+   */
+  viewingSet: (
+    s: ApplianceSession,
+    view: { conversationId: string; threadRootId: string | null } | null,
+    o?: CallOptions,
+  ) =>
+    run(
+      s,
+      'viewing.set',
+      ViewingSetInput.parse(view ?? { conversationId: null, threadRootId: null }),
+      OkOutput,
+      o,
+    ),
   /** Whose account a link code belongs to, before linking (a read: nothing is used up). */
   accountLinkLookup: (s: ApplianceSession, code: string, o?: CallOptions) =>
     run(s, 'account.link.lookup', AccountLinkLookupInput.parse({ code }), AccountLinkLookupOutput, o),

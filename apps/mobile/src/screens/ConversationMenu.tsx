@@ -14,7 +14,7 @@ import { View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { filesCopy } from '../data/filesCopy';
 import { type ConversationMenuLink, conversationMenu, parseConversationPick } from '../data/nativeMenu';
-import { notifyBody, notifyOptions } from '../data/notify';
+import { type NotifyOption, notifyBody, notifyOptions } from '../data/notify';
 import { useSetNotify } from '../data/useEssentials';
 import { useFilesSpace } from '../data/useFiles';
 import { useI18n, useMobileT } from '../i18n';
@@ -148,86 +148,121 @@ export function ConversationMenuSheet({
 }) {
   const { rawLocale, tClient } = useI18n();
   const { t: tMobile } = useMobileT();
-  const theme = useTheme();
   const { pick, links } = useConversationMenu(conversation, menuLinks);
   return (
     <Sheet visible={visible} onClose={onClose} label={tMobile('screens.conversation-options')}>
-      <View accessibilityRole="radiogroup" accessibilityLabel={tClient('settings.you.notifications')}>
-        <Text
-          size={11}
-          weight={500}
-          mono
-          tracking={0.05}
-          color={theme.colors.mut}
-          accessibilityRole="header"
-          style={{ paddingHorizontal: 22, paddingTop: 4, paddingBottom: 8 }}
-        >
-          {tMobile('screens.notifications')}
-        </Text>
-        {notifyOptions(conversation, rawLocale).map((o) => (
-          <Touchable
-            key={o.level}
-            onPress={() => pick(o.level)}
-            feedback="wash"
-            accessibilityRole="radio"
-            accessibilityState={{ selected: o.selected }}
-            accessibilityLabel={`${o.label}, ${o.detail}`}
-            style={{
-              minHeight: 60,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              paddingVertical: 10,
-              paddingHorizontal: 22,
-              borderTopWidth: 1,
-              borderTopColor: theme.colors.line,
-            }}
-          >
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text size={16} weight={o.selected ? 600 : 500}>
-                {o.label}
-              </Text>
-              <Text size={13} lh={1.4} color={theme.colors.mut}>
-                {o.detail}
-              </Text>
-            </View>
-            {o.selected ? <Check size={20} color={theme.colors.brand} strokeWidth={2.25} /> : null}
-          </Touchable>
-        ))}
-      </View>
-      {links.map((l) => {
-        const Icon = l.icon;
-        return (
-          <Touchable
-            key={l.key}
-            onPress={() => {
-              onClose();
-              l.onPress();
-            }}
-            feedback="wash"
-            accessibilityRole="link"
-            accessibilityLabel={l.label}
-            style={{
-              minHeight: 52,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 14,
-              paddingHorizontal: 22,
-              borderTopWidth: 1,
-              borderTopColor: theme.colors.line,
-            }}
-          >
-            <Icon size={19} color={theme.colors.ink2} strokeWidth={1.75} />
-            <Text size={16} weight={500} style={{ flex: 1 }}>
-              {l.label}
-            </Text>
-            <RowChevron />
-          </Touchable>
-        );
-      })}
+      <NotifyChoices options={notifyOptions(conversation, rawLocale)} onPick={pick} />
+      {links.map((l) => (
+        <MenuLinkRow
+          key={l.key}
+          label={l.label}
+          icon={l.icon}
+          onPress={() => {
+            onClose();
+            l.onPress();
+          }}
+        />
+      ))}
       <View style={{ paddingHorizontal: 22, paddingTop: 12 }}>
         <Button label={tClient('schedules.end.done')} variant="secondary" onPress={onClose} />
       </View>
     </Sheet>
+  );
+}
+
+/**
+ * What the person hears about a conversation, as a radio group under NOTIFICATIONS: All, Mentions and Nothing, each with
+ * what it lets through, the one in effect checked. The conversation menu's, and a channel's menu's.
+ */
+export function NotifyChoices({
+  options,
+  onPick,
+}: {
+  options: readonly NotifyOption[];
+  onPick: (level: NotifyLevel) => void;
+}) {
+  const { tClient } = useI18n();
+  const { t: tMobile } = useMobileT();
+  const theme = useTheme();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={tClient('settings.you.notifications')}>
+      <Text
+        size={11}
+        weight={500}
+        mono
+        tracking={0.05}
+        color={theme.colors.mut}
+        accessibilityRole="header"
+        style={{ paddingHorizontal: 22, paddingTop: 4, paddingBottom: 8 }}
+      >
+        {tMobile('screens.notifications')}
+      </Text>
+      {options.map((o) => (
+        <Touchable
+          key={o.level}
+          onPress={() => onPick(o.level)}
+          feedback="wash"
+          accessibilityRole="radio"
+          accessibilityState={{ selected: o.selected }}
+          accessibilityLabel={`${o.label}, ${o.detail}`}
+          style={{
+            minHeight: 60,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingVertical: 10,
+            paddingHorizontal: 22,
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.line,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text size={16} weight={o.selected ? 600 : 500}>
+              {o.label}
+            </Text>
+            <Text size={13} lh={1.4} color={theme.colors.mut}>
+              {o.detail}
+            </Text>
+          </View>
+          {o.selected ? <Check size={20} color={theme.colors.brand} strokeWidth={2.25} /> : null}
+        </Touchable>
+      ))}
+    </View>
+  );
+}
+
+/** A menu sheet's row that opens a page or another sheet: its icon, its name and a chevron, 52dp high. */
+export function MenuLinkRow({
+  label,
+  icon: Icon,
+  onPress,
+}: {
+  label: string;
+  icon: LucideIcon;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="wash"
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      style={{
+        minHeight: 52,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        paddingHorizontal: 22,
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.line,
+      }}
+    >
+      <Icon size={19} color={theme.colors.ink2} strokeWidth={1.75} />
+      <Text size={16} weight={500} style={{ flex: 1 }}>
+        {label}
+      </Text>
+      <RowChevron />
+    </Touchable>
   );
 }

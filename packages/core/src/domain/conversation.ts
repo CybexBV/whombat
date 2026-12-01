@@ -25,11 +25,11 @@ export const NotifyLevel = z.enum(['all', 'mentions', 'none']);
 export type NotifyLevel = z.infer<typeof NotifyLevel>;
 
 /**
- * The level a conversation has until the person picks one: `dm` → `all`, branch rooms and channels → `mentions` (in a
- * channel that is mentions and replies in threads the person wrote in).
+ * The level a conversation has until the person picks one: `dm` and channels → `all` (a Whombat has few people, so
+ * every new message and reply is worth hearing about), branch rooms → `mentions`.
  */
 export function defaultNotifyLevel(kind: ConversationKind): NotifyLevel {
-  return kind === 'dm' ? 'all' : 'mentions';
+  return kind === 'branch' ? 'mentions' : 'all';
 }
 
 /** The level in effect: the person's own (`notify`), else the kind's default. */

@@ -69,6 +69,7 @@ export const WORK_SETTINGS = {
   'channels.people': NONE,
   'channels.readThread': NONE,
   'channels.settle': NONE,
+  'channels.setNotify': NONE,
   'channels.threads': NONE,
   'channels.unread': NONE,
   'channels.update': never('you.people', 'Rename, set up or archive a channel'),
