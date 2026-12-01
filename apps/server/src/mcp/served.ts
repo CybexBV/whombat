@@ -16,6 +16,7 @@ import {
   type ConnectorService,
   DELEGATE_TOOL_NAMES,
   FEEDBACK_ONLY_TOOL_NAMES,
+  FINANCE_TOOL_NAMES,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -662,6 +663,12 @@ export interface ServedSelection {
    * serves `automation_continue_run`. Never in an automation step, Looks ahead check, or outsiders' turn. Absent: no.
    */
   unlandedFix?: boolean;
+  /**
+   * Finance is on and this is the owner's own turn (`financeServedIn`, finance.md “Assistant”): their conversation
+   * with the assistant, for them, not in a channel, not capped and not asked by a member. Serves the Finance tools.
+   * Absent: no.
+   */
+  finance?: boolean;
 }
 
 /** Reports to the Whombat Team (team-reports.md): the person's own turns, where they can send reports or have some. */
@@ -746,6 +753,13 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (
     (TEAM_REPORT_TOOL_NAMES as readonly string[]).includes(name) &&
     (!sel.teamReports || sel.automationStep)
+  )
+    return false;
+  // The books are the owner's: only in their own turn while Finance is on, never an automation's step, a member's ask
+  // or a search answer, whatever else the turn is served (finance.md “Assistant”).
+  if (
+    (FINANCE_TOOL_NAMES as readonly string[]).includes(name) &&
+    (!sel.finance || sel.automationStep || sel.memberAsked || sel.turn.answer)
   )
     return false;
   // Settings are the person's to change, when they ask: never from an automation's own step (assistant-settings.md).

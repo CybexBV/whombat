@@ -86,6 +86,7 @@ import { COUNCIL_MCP_TOOLS } from './mcp-council.js';
 import { DELEGATE_MCP_TOOLS } from './mcp-delegate.js';
 import { DEPLOY_MCP_TOOLS } from './mcp-deploy.js';
 import { FEEDBACK_MCP_TOOLS } from './mcp-feedback.js';
+import { FINANCE_MCP_TOOLS } from './mcp-finance.js';
 import { GUIDE_MCP_TOOLS } from './mcp-guides.js';
 import { NEWS_MCP_TOOLS } from './mcp-news.js';
 import { ONE_MCP_TOOLS } from './mcp-one.js';
@@ -987,6 +988,9 @@ export const MCP_TOOLS = {
   // Reports to the Whombat Team (Whombat team-reports.md): drafted for the person's press, read without the team's words;
   // only in the person's turn, where they can send reports or have some.
   ...TEAM_REPORT_MCP_TOOLS,
+  // The owner's books (Whombat finance.md): read, drafted as the assistant's, and every act on the owner's card; only in
+  // the owner's own turns while Finance is on.
+  ...FINANCE_MCP_TOOLS,
   // The council the agent leads (Whombat council.md): members as T3 Code threads; only in the person's turn.
   ...COUNCIL_MCP_TOOLS,
   // Tasks the agent hands to T3 Code from a checklist card (Whombat delegate.md): only in the person's turn.
