@@ -36,7 +36,7 @@ import { useTestServer } from '../test/harness';
 import { waitFor } from '../test/runner';
 import { CHANNEL_GONE } from './asker';
 import { buildDispatchContext } from './context';
-import { chooseSession } from './sessions';
+import { chooseSession, sessionForClaim } from './sessions';
 import { cancelDispatch } from './stop';
 
 const t = useTestServer({ seed: true, app: true });
@@ -676,6 +676,55 @@ describe('a Chat thread’s Hermes session', () => {
       .from(hermesSessionDrops)
       .where(eq(hermesSessionDrops.sessionId, 'local-safe'));
     expect(drops).toHaveLength(1);
+  });
+
+  it('an edited message drops a session a stopped turn names after it, also when the turn ended badly', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'The bike lock is 1357.');
+    const turn = await claim();
+    expect((await t.commit(IDS.mara, cancelDispatch, { dispatchId: turn.dispatch.id })).status).toBe('ok');
+    expect(
+      (
+        await t.commit(IDS.mara, editMessage, {
+          messageId: root,
+          text: 'The bike lock code is in the vault.',
+        })
+      ).status,
+    ).toBe('ok');
+    await complete(turn, { outcome: 'failed', error: 'stopped', providerSessionId: 'hermes:local-bike' });
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-bike'));
+    expect(drops).toHaveLength(1);
+  });
+
+  it('a turn an edit marked between its claim and its session’s choice starts fresh', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'The attic key is under the mat.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-attic' });
+    await say(IDS.mara, IDS.dmDusty, 'And the cellar key?', root);
+    const [queued] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(and(eq(dispatches.threadRootId, root), eq(dispatches.state, 'queued')));
+    if (!queued) throw new Error('no turn');
+    const claimed = { id: queued.id, attempts: queued.attempts + 1 };
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'claimed', attempts: claimed.attempts, claimedAt: new Date() })
+      .where(eq(dispatches.id, queued.id));
+    const choose = () =>
+      t.services.pipeline.transactAccount((tx) => sessionForClaim(tx, claimed, queued, null));
+    expect(await choose()).toBe('hermes:local-attic');
+    await t.services.db
+      .update(dispatches)
+      .set({ contextForgottenAt: new Date() })
+      .where(eq(dispatches.id, queued.id));
+    expect(await choose()).toBeNull();
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: new Date() })
+      .where(eq(dispatches.id, queued.id));
   });
 
   it('an edited message drops the session of a turn waiting to try again', async () => {

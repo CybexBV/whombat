@@ -185,6 +185,25 @@ export async function chooseSession(
 }
 
 /**
+ * `chooseSession` for a turn just claimed (`d` as it was queued), its row locked first: an edit, a delete or a restore's repair that marked it
+ * meanwhile (`markTurnsAtWork`) may have forgotten the session it would choose, so it starts fresh; one that comes after
+ * waits for this choice and then finds the session on the turn.
+ */
+export async function sessionForClaim(
+  tx: Tx,
+  claimed: Pick<DispatchRow, 'id' | 'attempts'>,
+  d: DispatchRow,
+  served: readonly string[] | null,
+): Promise<string | null> {
+  const [now] = await tx
+    .select({ forgotten: dispatches.contextForgottenAt })
+    .from(dispatches)
+    .where(and(eq(dispatches.id, claimed.id), eq(dispatches.attempts, claimed.attempts)))
+    .for('update');
+  return now && !now.forgotten ? chooseSession(tx, d, served) : null;
+}
+
+/**
  * Where outsiders' messages are, the person's turns start afresh every time (`buildDispatchContext`): a session another
  * turn ran in (the thread's, a run's) would never reach the runner, and the turn would then leave it, deleting a session
  * its own turn still names.
@@ -681,6 +700,20 @@ export async function turnEnded(
     )
     .limit(1);
   if (waiting) kickHermesHousekeeping(ctx);
+}
+
+/**
+ * What a turn someone stopped reports when its runner lets go: its session when it ended well, and one it names after an
+ * edit forgot what it read is forgotten however it ended.
+ */
+export function stoppedSessionReport(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  row: Parameters<typeof sessionReport>[1],
+  body: { outcome: string; providerSessionId?: string | undefined },
+): Promise<{ providerSessionId?: string }> {
+  return body.outcome !== 'failed' || row.contextForgottenAt
+    ? sessionReport(ctx, row, body)
+    : Promise.resolve({});
 }
 
 /**
