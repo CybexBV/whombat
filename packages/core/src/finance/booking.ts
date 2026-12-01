@@ -244,6 +244,10 @@ export function buildInvoiceProposal(input: InvoiceBookingInput): BookingResult 
           ]
         : [];
   if (raw.length === 0) missing.push('amounts');
+  // A credit note's amounts are the amount credited, positive: booking turns them round, so a minus sign as well would
+  // book the credit note as an invoice.
+  const totals = [fields.totalNet, fields.totalVat, fields.totalGross, fields.amountDue, net];
+  if (credit && totals.some((v) => v !== null && v < 0)) missing.push('amounts');
 
   const itemRole: AccountRole = side === 'sale' ? 'receivables' : 'payables';
   const vatRole: AccountRole = side === 'sale' ? 'vat_payable' : 'vat_receivable';
@@ -643,22 +647,41 @@ export function scoreBankMatch(line: BankLineFacts, item: OpenItemFacts): BankMa
 /**
  * The open item a bank line pays, when one stands out: strong or likely, and ahead of every other item (a higher
  * strength, or the same strength and a higher score). Otherwise null, and the candidates for the owner to choose from.
+ * `item` is the very item that scored: two businesses can each have an item with the same reference, and a supplier
+ * can be a customer too, so a reference alone doesn't say which one it was.
  */
-export function bestBankMatch(
+export function bestBankMatch<Item extends OpenItemFacts>(
   line: BankLineFacts,
-  items: readonly OpenItemFacts[],
-): { match: BankMatch | null; candidates: BankMatch[] } {
+  items: readonly Item[],
+): { match: BankMatch | null; item: Item | null; candidates: BankMatch[] } {
   const rank = { strong: 3, likely: 2, weak: 1, none: 0 } as const;
-  const candidates = items
-    .map((item) => scoreBankMatch(line, item))
-    .filter((m) => m.strength !== 'none')
-    .sort((a, b) => rank[b.strength] - rank[a.strength] || b.score - a.score);
-  const [first, second] = candidates;
-  if (!first || rank[first.strength] < rank.likely) return { match: null, candidates };
-  if (second && rank[second.strength] === rank[first.strength] && second.score === first.score) {
-    return { match: null, candidates };
+  const scored = items
+    .map((item) => ({ item, match: scoreBankMatch(line, item) }))
+    .filter((s) => s.match.strength !== 'none')
+    .sort((a, b) => rank[b.match.strength] - rank[a.match.strength] || b.match.score - a.match.score);
+  const candidates = scored.map((s) => s.match);
+  const [first, second] = scored;
+  if (!first || rank[first.match.strength] < rank.likely) return { match: null, item: null, candidates };
+  if (
+    second &&
+    rank[second.match.strength] === rank[first.match.strength] &&
+    second.match.score === first.match.score
+  ) {
+    return { match: null, item: null, candidates };
   }
-  return { match: first, candidates };
+  return { match: first.match, item: first.item, candidates };
+}
+
+/**
+ * Whether settling `settles` of an item (in its own direction) takes it past zero, when `open` is what the journal
+ * says is open now: the item is settled already, or the payment is more than what is left. Paying an item further
+ * away from zero (money back on an open item) never does.
+ */
+export function settlesPastOpen(open: number, settles: number): boolean {
+  if (settles === 0) return false;
+  if (open === 0) return true;
+  const after = open - settles;
+  return after !== 0 && Math.sign(after) !== Math.sign(open);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

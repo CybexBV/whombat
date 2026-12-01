@@ -92,6 +92,22 @@ describe('what to do with a line', () => {
     expect(decideBankLine(vague, [], [item({})]).kind).toBe('none');
   });
 
+  it('names the item that scored, when two businesses have one with the same reference', () => {
+    type Item = OpenItemFacts & { administrationId: string };
+    const at = (administrationId: string, open: number): Item => ({ ...item({ open }), administrationId });
+    // The same supplier and invoice number in two businesses; the payment is exactly the second one's amount.
+    const others = [at('fad_holding', 5000), at('fad_trading', 12100)];
+    const decided = decideBankLine(line({ amount: -12100, description: 'Factuur 2027-001' }), [], others);
+    expect(decided).toMatchObject({
+      kind: 'other_administration',
+      item: { administrationId: 'fad_trading', open: 12100 },
+    });
+    // A counterparty that is a customer too: the payment in pays the receivable, not the payable.
+    const both = [item({ side: 'payable' }), item({ side: 'receivable' })];
+    const paidIn = decideBankLine(line({ amount: 12100, description: 'Factuur 2027-001' }), both);
+    expect(paidIn).toMatchObject({ kind: 'item', item: { side: 'receivable' } });
+  });
+
   it('leaves two equally good items to the owner', () => {
     const decided = decideBankLine(line({ amount: -12100, counterpartyIban: 'NL02RABO0123456789' }), [
       item({}),

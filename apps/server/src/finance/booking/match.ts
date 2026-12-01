@@ -47,16 +47,11 @@ export function decideBankLine<Item extends OpenItemFacts>(
   others: readonly Item[] = [],
 ): BankLineDecision<Item> {
   const mine = bestBankMatch(line, own);
-  if (mine.match) {
-    const item = own.find((i) => i.itemRef === mine.match?.itemRef);
-    if (item) return { kind: 'item', item, match: mine.match };
-  }
+  if (mine.match && mine.item) return { kind: 'item', item: mine.item, match: mine.match };
   if (looksLikeBankCosts(line)) return { kind: 'bank_costs' };
   const theirs = bestBankMatch(line, others);
-  if (theirs.match) {
-    const item = others.find((i) => i.itemRef === theirs.match?.itemRef);
-    if (item) return { kind: 'other_administration', item, match: theirs.match };
-  }
+  if (theirs.match && theirs.item)
+    return { kind: 'other_administration', item: theirs.item, match: theirs.match };
   return { kind: 'none', candidates: mine.candidates };
 }
 
