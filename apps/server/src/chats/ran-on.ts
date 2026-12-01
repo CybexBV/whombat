@@ -71,6 +71,20 @@ export async function ranOnForPost(
 }
 
 /**
+ * `correctRanOn` once the turn's transaction has committed, in a transaction of its own: an edit or a delete locks a
+ * reply before the conversation's turns, so correcting the reply while the turn is still locked could deadlock with it.
+ */
+export function correctRanOnAfterCommit(
+  session: TxSession,
+  dispatchId: string,
+  report: Parameters<typeof correctRanOn>[2],
+): void {
+  session.after(async () => {
+    await session.services.pipeline.transactAccount((_, s) => correctRanOn(s, dispatchId, report));
+  });
+}
+
+/**
  * A turn completed (CR-S09): its replies in Chat say what really ran — the runner's `ran` (model, effort, fast, why not)
  * and the model it asked for when the runner fell back to the default — each changed one told to the room. Nothing
  * without either (an older runner keeps the post-time values).

@@ -283,7 +283,12 @@ export async function buildDispatchContext(
       // starts instead doesn't make this turn leave (delete) it.
       if (row.providerSessionId && route.borrowedSession) await withholdSession(services, row);
     }
-    const since = await sessionSince(db, runnerRow, trigger ? new Date(trigger.createdAt) : null);
+    const since = await sessionSince(
+      db,
+      runnerRow,
+      trigger ? new Date(trigger.createdAt) : null,
+      route.borrowedSession === true,
+    );
     const shown = (m: MessageCandidate) =>
       m.id === trigger?.id ||
       !since ||
@@ -484,7 +489,7 @@ export async function buildDispatchContext(
     // The server tasks it started that ended, for it to tell the person how they went.
     outside ? null : side(async () => taskFinishedOf(db, row)),
     // The T3 Code threads it handed work to that finished or ask something; for a member, without what only the owner
-    // reads (MC-24).
+    // reads: T3 Code's question, its permission, its page and the owner's words to it.
     outside
       ? null
       : side(async () => {

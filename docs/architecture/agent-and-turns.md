@@ -164,15 +164,16 @@ Automations. Code finds it by kind
 - **Sessions**: one Chat thread is one Hermes or `digger:` session, resumed on its own engine, provider and model (a
   Digger thread whose route Digger lacks, or when `diggerNewChats` turns off, continues on a fresh Hermes session); a turn sends only what
   is new since the session's last turn that finished (one that failed or was stopped may never have reached the
-  session), a new session gets the window (the thread's first message and last 60 replies,
+  session; a retry is sent only its request when it resumes the session its own earlier attempt ran in, not one its
+  claim took from another turn), a new session gets the window (the thread's first message and last 60 replies,
   in a channel after the room's last 30 top-level messages; a flat room's last 30 messages), and a failed resume is
   retried on a fresh session. Hermes keeps the tools a session began with, so a turn served a tool its session's last
   turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too, and so does a turn a member
   asked for when someone else's turn ran in the thread's session, or one of theirs from before a channel was taken from
   them (`mayCarryOn`, which a retry's kept session and a run's session pass too). In the person's Chat and Feedback a turn never reads the room's other threads: a new
   thread starts fresh. Edits, deletes and
-  Clear chats forget the sessions that saw them, and a session a turn at work names only after an edit
-  (`dispatches.context_forgotten_at`); sessions no turn names are pruned after a week idle.
+  Clear chats forget the sessions that saw them, and a session a turn at work (or stopped, its runner not yet let go)
+  names only after an edit (`dispatches.context_forgotten_at`); sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and
   skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
   final answer still goes out after a progress message, and the same words again in the same place only add their

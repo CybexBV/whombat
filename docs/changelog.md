@@ -10,9 +10,13 @@ them once they have been tried on Beta.
 - People you invite no longer see the commands, files, searches or web addresses your assistant works on in a
   channel: only what kind of work it does and how it went.
 - When an answer from your assistant fails or you stop it, its next answer no longer misses what you wrote before it.
-- Words you edit out of a message right after sending it no longer stay in your assistant’s conversation.
+- Words you edit out of a message right after sending it no longer stay in your assistant’s conversation, also
+  when you stopped its answer first.
+- Editing or deleting a reply just as your assistant finishes no longer fails now and then.
 - A moment when the AI gateway can’t be reached no longer makes your assistant lose the conversation it was having.
 - When someone you invited asks for more detail on a message, your own view of it keeps its links to T3 Code.
+- When someone you invited asks your assistant to pass a message to a T3 Code job that waits for your answer, it
+  tells them you need to answer first, without repeating the question.
 - Search no longer finds a message by words you edited out or deleted.
 - A restored backup no longer shows what a request for your OK would have run: its message says such a request was
   there. Restoring a backup again also fixes messages an earlier restore brought back with those words.

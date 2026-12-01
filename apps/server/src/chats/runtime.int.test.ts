@@ -24,7 +24,7 @@ import {
   runnerApi,
   topics,
 } from '@whombat/core';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { updateAgent } from '../commands/agents';
 import { sendMessage } from '../commands/messages';
@@ -42,6 +42,7 @@ import { IDS } from '../seed/test-world';
 import { signInsEnv } from '../test/github';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
+import { waitFor } from '../test/runner';
 import { sessionFor } from '../test/tokens';
 import { startChat } from './commands';
 import { listThreads } from './read';
@@ -566,6 +567,48 @@ describe('a turn on a thread’s choice (CR-02, CR-03, CR-07, CR-08)', () => {
         }),
       }),
     });
+  });
+
+  it('a turn ending while an edit holds its reply doesn’t deadlock with the edit marking the turn', async () => {
+    const root = await ask('Find me a soup.', { runtime: { provider: 'codex', effort: 'high' } });
+    const ctx = await claim(CODEX_RUNNER, ['codex']);
+    if (!ctx) throw new Error('no turn');
+    const replied = await runInDispatchScope(
+      { dispatchId: ctx.dispatch.id, agentId: mine.agentId, onBehalfOfAccountId: maraAccount },
+      () =>
+        t.commit(mine.agentId, sendMessage, {
+          conversationId: mine.dmId,
+          threadRootId: root,
+          text: 'Here’s a leek soup.',
+        }),
+    );
+    if (replied.status !== 'ok') throw new Error(replied.status);
+    const replyId = (replied.result as { id: string }).id;
+    // An edit or a delete locks the reply first and then marks the conversation's turns at work.
+    let ended: Promise<void> | null = null;
+    await t.services.db.transaction(async (tx) => {
+      await tx.select().from(messages).where(eq(messages.id, replyId)).for('update');
+      ended = complete(CODEX_RUNNER, ctx, {
+        outcome: 'done',
+        ran: { model: null, effort: 'low', fast: false },
+      });
+      await waitFor(
+        async () => {
+          const waiting = await t.services.db.execute(
+            sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          return waiting.length > 0;
+        },
+        5_000,
+        'the turn’s end waiting for the reply',
+      );
+      await tx
+        .update(dispatches)
+        .set({ contextForgottenAt: new Date() })
+        .where(eq(dispatches.id, ctx.dispatch.id));
+    });
+    await ended;
+    expect((await messageRow(replyId))?.ranOn).toMatchObject({ effort: 'low', fast: false });
   });
 
   it('a thread’s model that wasn’t available shows on its reply, never on the assistant (CR-08)', async () => {

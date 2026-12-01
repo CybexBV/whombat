@@ -8,6 +8,7 @@
 import { api, buildPath, JOB_REPORT_MARK, T3_HANDOFFS_MAX } from '@whombat/core';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { addTestMember } from '../channels/testing';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { dispatches, messages, notifications, t3Watches, vaultNetworks } from '../db/schema/index';
 import { buildDispatchContext } from '../runtime/context';
@@ -17,6 +18,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
+import { OWNERS_QUESTION } from './open-question';
 import { PERSON_WORDS_MARK } from './person-words';
 import { progressOf } from './progress';
 import { fillWatchRepos } from './project-repo';
@@ -248,6 +250,14 @@ describe('a thread the agent handed work to wakes it', () => {
     expect(refused.status).toBe('blocked');
     for (const fact of ['t3_pending_request', 'respond', 'request-7', '"q1"', '"Green"'])
       expect(refused.message).toContain(fact);
+    // In a turn a member asked for, only that the owner answers it: the question is the owner's.
+    const otto = await addTestMember(t, 'Otto', 'work', IDS.mara);
+    const asked = await turn();
+    await db().update(dispatches).set({ askedById: otto }).where(eq(dispatches.id, asked.id));
+    const theirs = await asked.call('t3_thread_send', { threadId, message: 'Otto chose blue.' });
+    await asked.end();
+    expect(theirs.status).toBe('blocked');
+    expect(theirs.message).toBe(OWNERS_QUESTION);
 
     const { cookie } = await sessionFor(t.services, IDS.mara);
     const ep = api.conversations.handoffSend;

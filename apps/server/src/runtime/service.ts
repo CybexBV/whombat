@@ -48,7 +48,7 @@ import { slidTokenExpiry } from '../auth/agent-tokens';
 import { HANDED_OVER_ERROR } from '../automations/handed-over';
 import { forgetLateMailSession } from '../automations/mail-text';
 import { previewsFor } from '../browser/previews';
-import { correctRanOn } from '../chats/ran-on';
+import { correctRanOnAfterCommit } from '../chats/ran-on';
 import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
 import type { TxSession } from '../commit/types';
@@ -104,12 +104,13 @@ import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
 import { attemptsAfterRequeue, waitedForProfile } from './requeue';
 import { afterRunTurn, reconcileLiveRuns } from './run-recovery';
 import {
-  chooseSession,
   claimedSession,
   forgetAheadSession,
   resumedCacheResult,
   retriesFresh,
+  sessionForClaim,
   sessionReport,
+  stoppedSessionReport,
   turnEnded,
   usesSessions,
 } from './sessions';
@@ -721,8 +722,9 @@ export class RunnerRuntime {
     return this.services.pipeline.transactAccount(async (tx) => {
       // Capped, engine and hidden channels as claimed: who asked, what they see or the engine may have changed since the
       // turn was queued.
-      const session = await chooseSession(
+      const session = await sessionForClaim(
         tx,
+        claimed,
         { ...queued, capped: claimed.capped, engine: claimed.engine, hiddenChannels: claimed.hiddenChannels },
         served,
       );
@@ -961,8 +963,8 @@ export class RunnerRuntime {
         // What the turn was still doing is interrupted, never done (WS-15); a new state is a lifecycle frame.
         await interruptActivity(tx, session, [id], now);
         if (outcome.changed) await publishDispatches(tx, session, [id]);
-        // Its replies in Chat say what really ran (chat-runtime.md CR-07, CR-08; chat-runtime-server.md CR-S09).
-        await correctRanOn(session, id, body);
+        // Its replies in Chat say what really ran, once this commits.
+        correctRanOnAfterCommit(session, id, body);
       }
       return outcome;
     });
@@ -1052,7 +1054,7 @@ export class RunnerRuntime {
           .update(dispatches)
           .set({
             leaseExpiresAt: null,
-            ...(body.outcome !== 'failed' ? await sessionReport(ctx, row, body) : {}),
+            ...(await stoppedSessionReport(ctx, row, body)),
             ...(body.usage ? { usage: body.usage } : {}),
           })
           .where(eq(dispatches.id, id));

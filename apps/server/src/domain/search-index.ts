@@ -16,7 +16,7 @@ import {
   type StoredCard,
   type Tone,
 } from '@whombat/core';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { outsidersRun } from '../automations/runs';
 import { markdownPlainText } from '../collab/document';
 import type { ApplyContext } from '../commit/types';
@@ -189,6 +189,27 @@ export function dropEntriesAfterCommit(
   ctx.after(async () => {
     await dbWrite(db, (w) => w.delete(searchDocuments).where(inArray(searchDocuments.id, gone)));
   });
+}
+
+/**
+ * Entries of messages that are gone, which the take-out after a delete's commit missed (the server stopped, or the
+ * database was out of reach just then): taken out on an hourly round, so a deleted message's words don't stay
+ * findable. Search-only history without a conversation (a seed's) isn't a message's.
+ */
+export async function dropEntriesOfGoneMessages(db: Db): Promise<number> {
+  const gone = await dbWrite(db, (w) =>
+    w
+      .delete(searchDocuments)
+      .where(
+        and(
+          inArray(searchDocuments.type, ['MESSAGE', 'THREAD']),
+          isNotNull(searchDocuments.conversationId),
+          sql`not exists (select 1 from ${messages} where ${messages.id} = ${searchDocuments.id})`,
+        ),
+      )
+      .returning({ id: searchDocuments.id }),
+  );
+  return gone.length;
 }
 
 /** Indexes the message as it reads now; what it read, or null when there is nothing to index it in. */

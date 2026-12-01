@@ -842,6 +842,25 @@ describe('delegationTurnLines (Whombat delegate.md)', () => {
     expect(text).not.toContain('delegate_finish');
   });
 
+  it('in a member’s turn woken by a task’s thread, its question waits for the owner and isn’t answered here', () => {
+    const asking = delegation({
+      event: 'reply' as never,
+      tasks: [task({ state: 'working', pending: 'question', told: false, answer: null })],
+    });
+    const ctx = (askedBy: unknown) =>
+      DispatchContext.parse({ ...turnWith(asking, 't3_thread'), ...(askedBy ? { askedBy } : {}) });
+    const theirs = delegationTurnLines(
+      ctx({ id: 'prn_noor', name: 'Noor', access: 'work', capped: false }),
+      'NO_REPLY',
+    ).join('\n');
+    expect(theirs).toContain('asking the owner a question');
+    expect(theirs).toContain('only the owner answers');
+    expect(theirs).not.toContain('answer their questions yourself');
+    const owners = delegationTurnLines(ctx(null), 'NO_REPLY').join('\n');
+    expect(owners).toContain('asking you a question');
+    expect(owners).toContain('answer their questions yourself');
+  });
+
   it('points a task done in one thread with another to the answer they share, by its number there', () => {
     const text = delegationTurnLines(
       turnWith(
