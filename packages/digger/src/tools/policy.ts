@@ -59,7 +59,15 @@ export const ToolPolicySchema = z.object({
   /** Policies are always fail-closed: anything unmatched by a rule is refused. */
   default: z.literal('block').default('block'),
   review: z.boolean().optional(),
-  privateTools: z.object({ tools: z.array(z.string().min(1)).min(1), message: z.string().min(1) }).optional(),
+  privateTools: z
+    .object({
+      tools: z.array(z.string().min(1)).min(1),
+      message: z.string().min(1),
+      allow: z.array(z.string().min(1)).optional(),
+      refused: z.string().min(1).optional(),
+    })
+    .refine((p) => !p.allow?.length || p.refused !== undefined, 'a short list needs its refusal')
+    .optional(),
 });
 
 /** The tools that write to the profile's memory and skills. */
@@ -92,18 +100,23 @@ async function writesMemory(
 }
 
 /**
- * The turn's policy with its private tools (Finance's, and the search of past sessions where those hold Finance's
- * answers: `ToolPolicyInput.privateTools`): once a call to one is let through, memory and skill writes (skill files
- * included) are refused with its message for the rest of the turn, and `review` turns false so the post-answer review
- * doesn't read what it gave back. Delegated helpers share the parent's policy, so a helper's call counts too.
+ * The turn's policy with its private tools (Finance's: `ToolPolicyInput.privateTools`): once a call to one is let
+ * through, memory and skill writes (skill files included) are refused with its message for the rest of the turn, and
+ * `review` turns false so the post-answer review doesn't read what it gave back. With a short list (`allow`: the owner's
+ * books are open), every tool off it is refused too and no longer offered to the model. Delegated helpers share the
+ * parent's policy, so a helper's call counts too, and a helper's calls keep to the list.
  */
 function withPrivateTools(
-  privateTools: { tools: readonly string[]; message: string } | undefined,
+  privateTools:
+    | { tools: readonly string[]; message: string; allow?: readonly string[]; refused?: string }
+    | undefined,
   skillsRoot: string | null,
   base: CompiledToolPolicy,
 ): CompiledToolPolicy {
   if (!privateTools) return base;
   let ran = false;
+  const allow = privateTools.allow?.length ? privateTools.allow : null;
+  const offList = (toolName: string) => ran && allow !== null && !allow.some((p) => fnmatch(toolName, p));
   return {
     valid: base.valid,
     get review() {
@@ -111,6 +124,10 @@ function withPrivateTools(
     },
     defaultAction: base.defaultAction,
     async evaluate(toolName, input, evalCtx) {
+      if (offList(toolName)) {
+        const message = privateTools.refused ?? privateTools.message;
+        return { action: 'block', reason: message, message, rule: 'whombat:private-list' };
+      }
       if (ran && (await writesMemory(toolName, input, evalCtx, skillsRoot))) {
         const message = privateTools.message;
         return { action: 'block', reason: message, message, rule: 'whombat:private' };
@@ -119,8 +136,10 @@ function withPrivateTools(
       if (decision.action !== 'block' && privateTools.tools.some((p) => fnmatch(toolName, p))) ran = true;
       return decision;
     },
-    canAllowTool: (toolName) => base.canAllowTool(toolName),
-    ...(base.canAskTool ? { canAskTool: base.canAskTool.bind(base) } : {}),
+    canAllowTool: (toolName) => !offList(toolName) && base.canAllowTool(toolName),
+    ...(base.canAskTool
+      ? { canAskTool: (toolName: string) => !offList(toolName) && (base.canAskTool?.(toolName) ?? false) }
+      : {}),
   };
 }
 

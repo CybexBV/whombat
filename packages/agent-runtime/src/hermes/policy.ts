@@ -34,10 +34,20 @@
  *   `memory`, `skill_manage` and file writes under the profile's skills are refused for the rest of it and the
  *   post-answer review does nothing; a turn that has Finance's answers in view from its start
  *   (`DispatchContext.memoryWrites` false) has none of them at all.
+ * - A turn with the owner's books open runs only Finance's short list: Whombat's `FINANCE_TURN_TOOL_NAMES` (the server
+ *   refuses the rest of its own) and the engine's local reads and questions (`FINANCE_TURN_LOCAL_TOOLS`). Commands,
+ *   file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused with
+ *   `FINANCE_TURN_REFUSED`: from its start when the server says so (`DispatchContext.financeTurn`), and from its first
+ *   Finance call on otherwise (`privateTools.allow`, kept per call by the plugin and by Digger).
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
-import { type DispatchContext, FINANCE_TOOL_NAMES } from '@whombat/core/contracts';
+import {
+  type DispatchContext,
+  FINANCE_TOOL_NAMES,
+  FINANCE_TURN_REFUSED,
+  FINANCE_TURN_TOOL_NAMES,
+} from '@whombat/core/contracts';
 import { AHEAD_TOOL_NAMES, quietTurn, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import type { ToolAsk } from '../contract';
@@ -72,10 +82,11 @@ export interface HermesPolicy {
   review?: boolean;
   /**
    * Tools whose results stay out of memory (Finance's): once one is called in a turn, `memory` and `skill_manage` are
-   * refused with `message` for the rest of it and the post-answer review does nothing. The plugin and Digger keep this
-   * per call; absent: no such tools.
+   * refused with `message` for the rest of it and the post-answer review does nothing; with `allow`, every tool none of
+   * its patterns matches is refused with `refused` too (the rules still decide the rest). The plugin and Digger keep
+   * this per call; absent: no such tools.
    */
-  privateTools?: { tools: string[]; message: string };
+  privateTools?: { tools: string[]; message: string; allow?: string[]; refused?: string };
 }
 
 /**
@@ -292,6 +303,11 @@ export function memoryWritesClosed(ctx: Pick<DispatchContext, 'memoryWrites'>): 
   return ctx.memoryWrites === false;
 }
 
+/** Whether the turn has the owner's books open from its start: only Finance's short list runs. */
+export function financeTurn(ctx: Pick<DispatchContext, 'financeTurn'>): boolean {
+  return ctx.financeTurn === true;
+}
+
 /** What the agent reads when a key is off for a tool. */
 export function keyOffText(keyId: ToolKeyId): string {
   return `“${KEY_CATALOG[keyId].label}” is off for you, so this didn’t run.`;
@@ -349,10 +365,34 @@ const AHEAD_TOOL_PATTERNS = whombatToolPatterns(AHEAD_TOOL_NAMES.filter((t) => t
 export const UPDATE_NOTE_REFUSED = 'While writing the update note you only write it: end with update_note.';
 const UPDATE_NOTE_PATTERNS = whombatToolPatterns(UPDATE_NOTE_TOOL_NAMES);
 
-/** Finance's tools: what they give back never goes into memory or skills (`HermesPolicy.privateTools`). */
+/**
+ * The engine's own tools a Finance turn may still use: reading files where it works (never the profile, whose rules
+ * come first), reading skills, and asking the person. None of them sends anything out.
+ */
+export const FINANCE_TURN_LOCAL_TOOLS = [
+  'read_file',
+  'search_files',
+  'Read',
+  'Glob',
+  'Grep',
+  'LS',
+  'skills_list',
+  'skill_view',
+  'clarify',
+];
+
+/** What a Finance turn may call: Whombat's short list and the engine's local reads. */
+const FINANCE_TURN_PATTERNS = [...whombatToolPatterns(FINANCE_TURN_TOOL_NAMES), ...FINANCE_TURN_LOCAL_TOOLS];
+
+/**
+ * Finance's tools: what they give back never goes into memory or skills, and from the first one on the turn runs only
+ * Finance's short list (`HermesPolicy.privateTools`).
+ */
 const FINANCE_PRIVATE_TOOLS = {
   tools: whombatToolPatterns(FINANCE_TOOL_NAMES),
   message: FINANCE_MEMORY_REFUSED,
+  allow: FINANCE_TURN_PATTERNS,
+  refused: FINANCE_TURN_REFUSED,
 };
 
 /**
@@ -427,6 +467,35 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ],
     };
   }
+  // A turn with the owner's books open from its start: Finance's short list only, the profile still out of reach.
+  if (financeTurn(ctx))
+    return {
+      review: false,
+      privateTools: FINANCE_PRIVATE_TOOLS,
+      rules: [
+        { tools: whombatToolPatterns(FINANCE_TURN_TOOL_NAMES), action: 'allow' },
+        {
+          tools: [...FILE_TOOLS, ...HERMES_FILE_TOOLS],
+          paths: [`$HERMES_HOME/skills/${SKILLS_STATE_DIR}`],
+          action: 'block',
+          message: PROFILE_REFUSED,
+        },
+        {
+          tools: ['read_file', 'search_files', ...READ_TOOLS],
+          paths: ['$HERMES_HOME/skills'],
+          action: 'allow',
+        },
+        {
+          tools: [...FILE_TOOLS, ...HERMES_FILE_TOOLS],
+          paths: ['$HERMES_HOME', ...(options.privateDirs ?? [])],
+          action: 'block',
+          message: PROFILE_REFUSED,
+        },
+        { tools: FINANCE_TURN_LOCAL_TOOLS, action: 'allow' },
+        { tools: ['*'], action: 'block', message: FINANCE_TURN_REFUSED },
+      ],
+      default: 'block',
+    };
   const keyed: HermesPolicyRule[] = (Object.keys(KEYED_TOOLS) as ToolKeyId[]).map((key) => {
     const tools = [...KEYED_TOOLS[key]];
     const access = toolKeyAccess(ctx, key);

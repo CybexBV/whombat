@@ -244,6 +244,31 @@ def test_where_finance_was_the_search_of_past_sessions_never_runs(policy, fresh_
     assert pre_tool_call(tool_name="memory", policy_file=pf) is None
 
 
+def test_after_a_private_tool_ran_only_the_short_list_runs(policy, fresh_private_runs):
+    """The owner's books are open: from the first Finance call on, commands, the web, helpers, to-dos and Whombat's
+    other tools are refused with the list's words; the list's own tools still go by the rules."""
+    path, pf = policy
+    short = {**PRIVATE, "allow": ["mcp__whombat__finance_*", "mcp__whombat__post_message", "read_file"],
+             "refused": "The books are open."}
+    write(path, {"rules": [{"tools": ["read_file"], "paths": ["/"], "action": "block", "message": "No."},
+                           {"tools": "*", "action": "allow"}],
+                 "privateTools": short})
+    assert pre_tool_call(tool_name="terminal", args={"command": "ls"}, policy_file=pf) is None
+    assert pre_tool_call(tool_name="mcp__whombat__finance_overview", policy_file=pf) is None
+    for tool in ("terminal", "web_search", "delegate_task", "todo_list", "memory", "mcp__whombat__set_status"):
+        assert pre_tool_call(tool_name=tool, args={"command": "ls"}, policy_file=pf) == {
+            "action": "block", "message": "The books are open."}, tool
+    assert pre_tool_call(tool_name="mcp__whombat__post_message", policy_file=pf) is None
+    # On the list, the rules still decide.
+    assert pre_tool_call(tool_name="read_file", args={"path": "/etc/hosts"}, policy_file=pf) == {
+        "action": "block", "message": "No."}
+
+
+def test_a_short_list_needs_its_refusal():
+    with pytest.raises(PolicyError):
+        parse_policy({"rules": [], "privateTools": {**PRIVATE, "allow": ["read_file"]}})
+
+
 def test_a_blocked_private_tool_counts_for_nothing(policy, fresh_private_runs):
     path, pf = policy
     write(path, {"rules": [{"tools": "mcp__whombat__finance_*", "action": "block"}, {"tools": "*", "action": "allow"}],
