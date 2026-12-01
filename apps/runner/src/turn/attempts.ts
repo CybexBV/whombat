@@ -22,6 +22,18 @@ const ACTING_EVENTS: ReadonlySet<TurnEvent['type']> = new Set([
 const RECOVER_REPLY =
   'The work in this session has ended without an answer to the person. Give the result now, from what you already found: what you found or did, what remains uncertain, and anything they need to decide. Do not repeat the investigation or run tools. An earlier progress message and report_done are not the answer. Your final text will be posted in the conversation. Do not end with only NO_REPLY, a MORE: hint or REPLIES: line.';
 
+/**
+ * The turn's context for a later run of it: once the books came into view (a Finance call, or Whombat's answer to a
+ * conversation read that showed a Finance answer), that run is a Finance turn from its start, with no memory writes.
+ * The engine's own record of the first run's view (Hermes's mark file) ends with that run.
+ */
+function carriedContext(
+  context: ReadyTurn['input']['context'],
+  activity: Pick<ReadyTurn['activity'], 'financeInView'>,
+): ReadyTurn['input']['context'] {
+  return activity.financeInView ? { ...context, financeTurn: true, memoryWrites: false } : context;
+}
+
 export async function runProvider(
   turn: Pick<
     TurnScope,
@@ -184,6 +196,7 @@ export async function runProvider(
           ...ready,
           input: {
             ...input,
+            context: carriedContext(input.context, activity),
             prompt: RECOVER_REPLY,
             resumeSessionId: session.id,
             freshIfSessionGone: false,

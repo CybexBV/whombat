@@ -275,10 +275,13 @@ export function adaptRegistryToLoopTools(registry: ToolRegistry, options: AdaptR
           ask: (ask, sig) => askForCall(loopCtx.callId, ask, sig),
         };
         const res = await executeToolCall(registry, { id: loopCtx.callId, name: tool.name, input }, toolCtx);
+        // Once the books are in view, every result says so, for the runner's activity: a helper's or a code run's
+        // calls closed the shared policy, but their own results stay inside the call that ran them.
+        const inView = policy.privateInView === true;
         return {
           content: toolResultModelContent(res),
           isError: !res.ok,
-          outcome: res.outcome,
+          outcome: inView ? { ...res.outcome, financeTurn: true } : res.outcome,
           ...(res.usage ? { usage: res.usage } : {}),
         };
       },

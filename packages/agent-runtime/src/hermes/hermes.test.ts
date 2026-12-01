@@ -556,6 +556,35 @@ describe('HermesProvider', () => {
     }
   });
 
+  it('recovers a missing answer after such a mark without the review, the mark gone with the first run', async () => {
+    const books = await startStubMcpServer({
+      token: 'agent-token-123',
+      meta: () => ({ [FINANCE_TURN_META]: true }),
+    });
+    try {
+      const { dir, profile, provider } = setup('stdio-mcp');
+      const turn = input(dir, { mcp: { url: books.url, token: books.token } });
+      const mark = hermesFinanceMark(profile, turn.context.dispatch.id);
+      const policy = () => JSON.parse(readFileSync(join(profile, 'whombat-policy.json'), 'utf8'));
+      const first = await collect(provider.runTurn(turn, new AbortController().signal));
+      const session = first.find((event) => event.type === 'session');
+      if (session?.type !== 'session') throw new Error('the first run did not start a session');
+      expect(existsSync(mark)).toBe(false);
+      // The runner's recovery: the same turn, its session, reply only.
+      const recovery = await collect(
+        provider.runTurn(
+          { ...turn, resumeSessionId: session.sessionId, replyOnly: true },
+          new AbortController().signal,
+        ),
+      );
+      expect(error(recovery)).toBeUndefined();
+      expect(policy()).toMatchObject({ default: 'block', review: false });
+      expect(policy().rules).toEqual([expect.objectContaining({ tools: ['*'], action: 'block' })]);
+    } finally {
+      await books.close();
+    }
+  });
+
   it('answers Hermes’s permission cards by Whombat’s policy, its questions with Skip, never “cancelled”', async () => {
     const walled = setup('hermes-permission');
     const yes = await collect(walled.provider.runTurn(input(walled.dir), new AbortController().signal));

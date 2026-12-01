@@ -187,7 +187,7 @@ Automations. Code finds it by kind
   ([dusty-replies.md](../decisions/dusty-replies.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
   a box's numbers per day. A direct Chat request ending without an answer after its
-  work (a schedule it made counts as one) gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final
+  work (a schedule it made counts as one) gets one same-session recovery with tools blocked, no post-answer review and a 45-second deadline. Missing answers and failed final
   Chat posts complete as failures, with a Try again card. Runs and search answers use their own completion tools.
   Stop is `session/cancel`; a crashed turn is retried once,
   then the failure is classified and the agent says why with a Try again card.

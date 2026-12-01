@@ -302,6 +302,53 @@ describe('runDispatch', () => {
     },
   );
 
+  it.each([
+    ['a conversation read showed a Finance answer', true],
+    ['nothing showed the books', false],
+  ] as const)('recovers a missing answer as a Finance turn when %s', async (_label, marked) => {
+    const api = new FakeApi();
+    const ctx = testContext();
+    ctx.conversation.kind = 'dm';
+    ctx.dispatch.trigger = 'dm';
+    ctx.dispatch.threadRootId = 'msg_books';
+    const inputs: TurnInput[] = [];
+    const p: AgentProvider = {
+      kind: 'local',
+      available: async () => ({ ok: true, version: 'test' }),
+      capabilities: () => ({ ...BASIC_CAPABILITIES, sessionResume: true }),
+      async *runTurn(input) {
+        inputs.push(input);
+        yield { type: 'session', sessionId: 'hermes:books' };
+        if (!input.replyOnly) {
+          yield { type: 'tool_call', name: 'read_conversation', id: 'read', input: { limit: 5 } };
+          yield {
+            type: 'tool_result',
+            name: 'read_conversation',
+            id: 'read',
+            ok: true,
+            ...(marked ? { outcome: { financeTurn: true } } : {}),
+          };
+          // The turn ends without an answer to the person.
+          yield { type: 'final', text: 'MORE: the figures' };
+        } else {
+          yield { type: 'final', text: 'The invoice is paid.' };
+        }
+      },
+    };
+    const d = { ...deps(api, p), replyRecoveryMs: 1_000 };
+    const out = await runDispatch(ctx, d, new AbortController().signal);
+    expect(out.outcome).toBe('done');
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]?.context.financeTurn).toBeUndefined();
+    expect(inputs[1]).toMatchObject({ replyOnly: true, resumeSessionId: 'hermes:books' });
+    // The recovery keeps what the first run saw: the engine closes its tools, memory and review from its start.
+    if (marked) expect(inputs[1]?.context).toMatchObject({ financeTurn: true, memoryWrites: false });
+    else {
+      expect(inputs[1]?.context.financeTurn).toBeUndefined();
+      expect(inputs[1]?.context.memoryWrites).toBeUndefined();
+    }
+  });
+
   it('reports failure when the final answer cannot be delivered', async () => {
     const api = new FakeApi();
     const { p } = provider([{ type: 'final', text: 'The disk check is complete.' }]);

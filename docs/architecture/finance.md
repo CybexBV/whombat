@@ -924,14 +924,21 @@ call. The engines keep their own tools to the same list (`hermes/policy.ts`): fr
 says `financeTurn`, only Whombat's short list and the local reads (`read_file`, `search_files`, Claude Code's `Read`,
 `Glob`, `Grep`, `LS`, the skills' list and pages, `clarify`) run; otherwise the policy's `privateTools.allow` and
 `refused` switch them to it at the first Finance call, per call in Hermes's plugin (`whombat_hermes/policy.py`) and in
-Digger (`withPrivateTools`, which also drops the rest from the model's tool list; helpers share its policy). Commands,
+Digger (`withPrivateTools`, which also drops the rest from the model's tool list; helpers share its policy; `turn.start`
+carries `allow` and `refused` in `DiggerToolPolicy`). Commands,
 file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused. A turn that becomes
 one through a read switches the same way before its model reads that answer, from the `_meta` mark: Digger's MCP tool
 (`digger/src/tools/mcp.ts`) marks the shared policy (`markPrivate`) and flags the result (`outcome.financeTurn`);
 Hermes's MCP bridge (`hermes/mcp-bridge.mjs`) first leaves a file in the profile (`whombat-finance/<dispatch>`,
 `hermesFinanceMark` in `hermes/config.ts`), which the policy names as `privateTools.seen` and the plugin reads before each
 call and before the review. An answer the bridge can't mark is held back. The Hermes provider flags every tool result
-once the file is there and removes it when the turn ends; the plugin keeps the switch for the session.
+once the file is there and removes it when the turn ends; the plugin keeps the switch for the session. Digger flags
+every result it hands on once its policy has Finance in view (`privateInView`, `adaptRegistryToLoopTools` in
+`digger/src/tool-adapter.ts`), so a helper's or a code run's call that showed the books, whose own events stay inside
+that call, still reaches the runner on the parent's result. A missing answer's recovery (`replyOnly`) runs no tools and
+has no post-answer review in either engine, and when the runner's activity saw the books in the first run, the runner
+starts it with `financeTurn: true` and `memoryWrites: false` (`carriedContext` in `runner/src/turn/attempts.ts`): the
+bridge's file ended with that run.
 
 What such a turn leaves behind keeps no words. Its activity rows from the server keep the tool, the state, their ids and
 an error code (`failureCodeOf` in `runtime/activity-mcp.ts`), never an object or a reason; the runner's rows of its
