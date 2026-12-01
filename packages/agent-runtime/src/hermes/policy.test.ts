@@ -285,9 +285,10 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
     expect(decide(browsing(false), 'browser_navigate')).toMatchObject({ action: 'allow' });
   });
 
-  it('recovers a missing answer without the review after it', () => {
+  it('recovers a missing answer without the review after it, in every turn', () => {
     expect(hermesPolicy(asked(true), { replyOnly: true }).review).toBe(false);
-    expect(hermesPolicy(asked(false), { replyOnly: true }).review).not.toBe(false);
+    expect(hermesPolicy(asked(false), { replyOnly: true }).review).toBe(false);
+    expect(hermesPolicy(asked(false)).review).not.toBe(false);
   });
 
   it('blocks the Vault’s servers in a pod too, before their own rules', () => {
@@ -404,6 +405,16 @@ describe('Finance’s results stay out of memory and skills (Whombat finance.md)
     ])
       expect(policy.privateTools?.seen).toBe(mark);
     expect(hermesPolicy(turn({})).privateTools?.seen).toBeUndefined();
+  });
+
+  it('a recovery after a conversation read showed the books has no review, though the bridge’s mark ended with the run', () => {
+    // The owner's ordinary turn: nothing from the server says Finance, and the mark the first run left is gone.
+    const recovery = hermesPolicy(turn({}), {
+      replyOnly: true,
+      financeMark: '/profiles/mara/whombat-finance/dsp_1',
+    });
+    expect(recovery.review).toBe(false);
+    expect(recovery.rules).toEqual([expect.objectContaining({ tools: ['*'], action: 'block' })]);
   });
 
   it('a turn whose session already holds Finance’s results writes nothing to memory or skills and has no review', () => {

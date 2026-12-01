@@ -412,6 +412,14 @@ export class ActivityRecorder {
     return false;
   }
 
+  /**
+   * The turn has the owner's books in view: from its start, or since a Finance call or a result that said so. A later
+   * run of the same turn (the answer's recovery) starts as a Finance turn from this.
+   */
+  get financeInView(): boolean {
+    return this.#opts.finance === true || this.#financeInView;
+  }
+
   /** All rows as reports (latest state), oldest first; for tests and diagnostics. */
   rows(): ActivityReport[] {
     return [...this.#rows.values()].sort((a, b) => a.seq - b.seq).map((r) => this.#report(r));

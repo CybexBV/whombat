@@ -20,8 +20,11 @@
  * - A capped turn (a member who may only ask, Whombat members-channels.md) looks and reads but changes nothing itself: no
  *   file writes or code of its own (`write_file`, `patch`, Claude Code's editors, `execute_code`), no memory or skill
  *   writes, no helpers, no Vault MCP servers, no browser (`browser_*`: it holds the owner's sign-ins), and no
- *   post-answer review (`review: false`, also when a missing answer is recovered); its keys already ask
- *   (`DispatchContext.agent.keys`) and its commands are the runner's to refuse or ask about.
+ *   post-answer review (`review: false`); its keys already ask (`DispatchContext.agent.keys`) and its commands are the
+ *   runner's to refuse or ask about.
+ * - A missing answer recovered from the work already done (`replyOnly`) runs no tools and has no post-answer review in
+ *   any turn: the first run had its review, and what that run saw (a Finance answer whose mark ended with it) is in the
+ *   session a second review would read.
  * - A turn a member asked for (`askedByMember`: an admin and a member who sees every channel too) doesn't search past
  *   sessions (`session_search`): the owner's profile keeps every thread's, with the approval cards the owner's turns
  *   read in full and the channels the member may not see.
@@ -50,7 +53,7 @@ import {
   FINANCE_TURN_REFUSED,
   FINANCE_TURN_TOOL_NAMES,
 } from '@whombat/core/contracts';
-import { AHEAD_TOOL_NAMES, quietTurn, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
+import { AHEAD_TOOL_NAMES, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import type { ToolAsk } from '../contract';
 import { isOutsideTurn } from '../outside';
@@ -444,10 +447,9 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
   if (options.replyOnly)
     return {
       default: 'block',
-      ...(quietTurn(ctx.dispatch.trigger) || cappedTurn(ctx) || outside || memoryClosed
-        ? { review: false }
-        : {}),
-      // The review reads the whole session: one a Finance tool ran in gets none.
+      // A recovery is a later run of a turn that already ran: what that run saw (a Finance answer read in a conversation,
+      // whose mark ended with it) is in the session the review would read. The first run had its own review.
+      review: false,
       privateTools: financePrivateTools(options),
       rules: [
         {
