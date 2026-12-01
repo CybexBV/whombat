@@ -120,6 +120,8 @@ export interface RowHandlers {
   retryTurn(dispatchId: string, agentName: string): void;
   askMore(messageId: string): void;
   pickQuick(text: string): void;
+  /** “Ignore” after a question's quick replies (`messages.ignore`). */
+  ignoreQuestion(messageId: string): void;
   openRun(runNumber: number): void;
   tryRunAgain(runNumber: number, agentName: string): void;
   openApproval(approvalNumber: number): void;
@@ -207,6 +209,9 @@ export interface MessageRowProps {
   /** Quick replies on the agent's newest message (RM-05). */
   quick: readonly string[] | null;
   quickBusy: boolean;
+  /** The quick replies' message asks and waits (`asks`): “Ignore” follows them, and whether it is going. */
+  quickAsks: boolean;
+  ignoreBusy: boolean;
   /** Its failed turn's Try again: running, and what went wrong with it. */
   retryBusy: boolean;
   retryProblem: { text: string; final: boolean } | null;
@@ -255,6 +260,8 @@ export const MessageRow = memo(function MessageRow({
   moreBusy,
   quick,
   quickBusy,
+  quickAsks,
+  ignoreBusy,
   retryBusy,
   retryProblem,
   reactBusy,
@@ -680,7 +687,15 @@ export const MessageRow = memo(function MessageRow({
           disabled={moreBusy}
         />
       ) : null}
-      {quick ? <QuickReplies suggestions={quick} onPick={on.pickQuick} disabled={quickBusy} /> : null}
+      {quick ? (
+        <QuickReplies
+          suggestions={quick}
+          onPick={on.pickQuick}
+          disabled={quickBusy}
+          onIgnore={quickAsks ? () => on.ignoreQuestion(id) : null}
+          ignoreBusy={ignoreBusy}
+        />
+      ) : null}
     </>
   );
   const cards =

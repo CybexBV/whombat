@@ -73,7 +73,7 @@ import { completeOnboarding, setRepoEnabled, updateBurrow, updateOnboarding } fr
 import { addCanvasComment, askSearch, createCanvas, postAnswer, resolveCanvasComment } from './content';
 import { updateConversation } from './conversations';
 import { deleteMessage, editMessage, pinMessage } from './message-edits';
-import { markRead, reactToMessage, requestMore, sendMessage } from './messages';
+import { ignoreQuestion, markRead, reactToMessage, requestMore, sendMessage } from './messages';
 import { PEOPLE_COMMANDS } from './people';
 import {
   addPlanStep,
@@ -95,6 +95,7 @@ export const COMMANDS: CommandDef[] = [
   sendMessage,
   reactToMessage,
   requestMore,
+  ignoreQuestion,
   markRead,
   decideApproval,
   undoDecision,

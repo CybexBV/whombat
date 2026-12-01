@@ -423,13 +423,13 @@ export function parseReaction(text: string): { value: string; count: number } | 
  * The quick replies to show under a list of messages (oldest first: one conversation's main list, or one
  * thread): the newest message's, when an agent wrote it and it is not the viewer's own. Anything said after
  * it (the reader's answer, another message, a reply in its thread) retires them, so they never pile up in
- * the history.
+ * the history. `asks`: the message waits for the answer, so the person may also ignore it (`messages.ignore`).
  */
 export function replySuggestions(
-  messages: readonly Pick<Message, 'id' | 'authorId' | 'suggestions' | 'replyCount'>[],
+  messages: readonly Pick<Message, 'id' | 'authorId' | 'suggestions' | 'replyCount' | 'asks'>[],
   viewerId: string | undefined,
   isAgent: (principalId: string) => boolean,
-): { messageId: string; authorId: string; suggestions: string[] } | null {
+): { messageId: string; authorId: string; suggestions: string[]; asks: boolean } | null {
   const last = messages.at(-1);
   if (
     !last ||
@@ -439,7 +439,7 @@ export function replySuggestions(
     !isAgent(last.authorId)
   )
     return null;
-  return { messageId: last.id, authorId: last.authorId, suggestions: last.suggestions };
+  return { messageId: last.id, authorId: last.authorId, suggestions: last.suggestions, asks: !!last.asks };
 }
 
 /** Whether the viewer gets “More detail” under a message: the agent offered it, nobody asked yet, and the viewer is a person. */

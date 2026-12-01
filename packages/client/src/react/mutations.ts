@@ -279,6 +279,30 @@ export function useRequestMore(
   });
 }
 
+/**
+ * “Ignore” under an agent's question: its quick replies go at once (the server's copy, without them), and the thread
+ * lists read again, since nothing waits on that question any more.
+ */
+export function useIgnoreQuestion(
+  burrow: string,
+  options?: MutationOptions<CommitResult<ResponseData<typeof api.messages.ignore>>, { messageId: string }>,
+) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<CommitResult<ResponseData<typeof api.messages.ignore>>, Error, { messageId: string }>({
+    ...options,
+    mutationFn: (v) => client.request(api.messages.ignore, { params: { burrow, messageId: v.messageId } }),
+    onSuccess: (result, v, context, ctx) => {
+      if (result.status === 'ok') {
+        upsertMessageEverywhere(qc, result.data.message);
+        for (const id of ['chats.threads', 'channels.threads'])
+          void qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
+      }
+      return options?.onSuccess?.(result, v, context, ctx);
+    },
+  });
+}
+
 /* Editing, deleting and pinning messages (contracts CT-173, CT-174) ----------------------------------- */
 
 export interface EditMessageVariables {

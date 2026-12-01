@@ -66,6 +66,7 @@ import {
   useFindMyWatchCancel,
   useGuideAct,
   useHandoffs,
+  useIgnoreQuestion,
   useMarkRead,
   useMessagesInfinite,
   usePinMessage,
@@ -376,6 +377,8 @@ export function ChatView({
   );
   // “More detail” under an agent's short reply (docs/decisions/concise-replies.md).
   const more = useRequestMore(slug, { onSuccess: feedback.onResult, onError: feedback.onError });
+  // “Ignore” after a question's quick replies: nothing waits on it any more, and the agent isn't woken.
+  const ignore = useIgnoreQuestion(slug, { onSuccess: feedback.onResult, onError: feedback.onError });
   const markRead = useMarkRead(slug);
   const readInbox = useReadInboxAt(slug);
   const [fill, setFill] = useState<{ text: string; seq: number } | null>(null);
@@ -1241,6 +1244,7 @@ export function ChatView({
     retryTurn,
     askMore: (messageId) => more.mutate({ messageId }),
     pickQuick: pick,
+    ignoreQuestion: (messageId) => ignore.mutate({ messageId }),
     openRun,
     tryRunAgain,
     openApproval: (number) => navigation.navigate('Approval', { number, back: backLabel }),
@@ -1327,6 +1331,7 @@ export function ChatView({
   const branchRooms = bootstrap.sidebar.branchRooms;
   const earlierRow: MessageRowProps['earlier'] = threadView.more ? (loadingOlder ? 'busy' : 'idle') : 'none';
   const moreBusy = more.isPending;
+  const ignoreBusy = ignore.isPending;
   const sendBusy = send.isPending;
   // Each row's menu, iOS's menu and swipe, kept per message while what decides them is the same.
   const rowMenus = useMemo(() => createRowMenus(!!NativeMenuView), []);
@@ -1376,6 +1381,8 @@ export function ChatView({
           moreBusy={offersMore && moreBusy}
           quick={quickHere}
           quickBusy={!!quickHere && sendBusy}
+          quickAsks={!!quickHere && !!quick?.asks}
+          ignoreBusy={!!quickHere && ignoreBusy}
           retryBusy={!!failed && retryingDispatch === failed.dispatchId}
           retryProblem={(failed && retryProblems.get(failed.dispatchId)) ?? null}
           reactBusy={reactingTo === item.id}
@@ -1432,6 +1439,7 @@ export function ChatView({
       openCards,
       quick,
       moreBusy,
+      ignoreBusy,
       sendBusy,
       retryingDispatch,
       retryProblems,

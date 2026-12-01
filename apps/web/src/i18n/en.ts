@@ -1457,6 +1457,8 @@ export const EN = {
   'messages.previewUnavailable': 'Preview isn’t available.',
   'messages.loadingPreview': 'Loading preview…',
   'messages.quickReplies': 'Quick replies',
+  'messages.ignoreQuestion': 'Ignore',
+  'messages.ignoreQuestionLabel': 'Ignore this question',
   'messages.openDrawing': 'Open drawing',
   'messages.drawing': 'Drawing',
   'messages.replyInThread': 'Reply in thread',

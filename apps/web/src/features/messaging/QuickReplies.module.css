@@ -26,3 +26,15 @@
   cursor: default;
   opacity: 0.6;
 }
+
+/* “Ignore” after a question's chips: there, but quieter than the answers. */
+.ignore {
+  border-color: transparent;
+  background: transparent;
+  color: var(--mut);
+}
+
+.ignore:hover {
+  border-color: var(--line2);
+  color: var(--ink2);
+}

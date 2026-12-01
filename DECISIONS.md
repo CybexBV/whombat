@@ -88,7 +88,7 @@ decision gets a row in the section it belongs to.
 | TC-01…TC-07 | Progress never replaces the answer: every turn delivers its final reply or fails visibly. (`turn-completion.md`) |
 | RCN-01…RCN-06 | Unfinished runs recover from durable state. (`run-reconciliation.md`) |
 | CNR-01…CNR-07, CNR-12…CNR-15, CW-01, CW-03…CW-05 | The agent replies short and gives more detail on request. (`concise-replies.md`) |
-| DR-01…DR-15 | A question with quick replies waits for its answer, and a person is answered in the language they wrote. (`dusty-replies.md`) |
+| DR-01…DR-16 | A question with quick replies waits for its answer, or until the person ignores it, and a person is answered in the language they wrote. (`dusty-replies.md`) |
 | C-08, HN-T01 | Invariants from the Buzz study: one turn per thread at a time, locked hash-chain appends, safe fetches. (`hermes-native.md`) |
 
 ## Writes, keys and the audit log

@@ -7,10 +7,11 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { setAgentStatus } from '../commands/agent-status';
 import { sendMessage } from '../commands/messages';
-import { dispatches, events, principals } from '../db/schema/index';
+import { dispatches, events, messages, principals } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { waitFor } from '../test/runner';
+import { sessionFor } from '../test/tokens';
 
 const t = useTestServer({ seed: true, app: true });
 const AUTH = { authorization: 'Bearer dev-runner-token' };
@@ -129,6 +130,42 @@ describe('agent status around turns', () => {
     });
     await waitFor(async () => ((await status(IDS.dusty))?.status === 'idle' ? true : null));
     await drain();
+  });
+
+  it('a question the person ignores waits no more, loses its buttons and wakes nobody', async () => {
+    await say(IDS.billing, '@Dusty should I promote it?');
+    const ctx = await claim();
+    const asked = await t.commit(IDS.dusty, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'Promote it now, or wait a day?',
+      suggestions: ['Promote now', 'Wait a day'],
+    });
+    if (asked.status !== 'ok') throw new Error('ask failed');
+    await complete(ctx.dispatch.id);
+    expect((await status(IDS.dusty))?.status).toBe('waiting');
+
+    const { cookie } = await sessionFor(t.services, IDS.mara);
+    const ignore = () =>
+      t.api.inject({
+        method: 'POST',
+        url: `/api/v1/burrows/burrow-hq/messages/${asked.result.id}/ignore`,
+        headers: { cookie },
+      });
+    const res = await ignore();
+    expect(res.statusCode).toBe(200);
+    const [row] = await t.services.db
+      .select({ asks: messages.asks, suggestions: messages.suggestions })
+      .from(messages)
+      .where(eq(messages.id, asked.result.id));
+    expect(row).toEqual({ asks: false, suggestions: [] });
+    await waitFor(async () => ((await status(IDS.dusty))?.status === 'idle' ? true : null));
+    // Ignoring is no answer: no turn for it, and a second Ignore changes nothing.
+    const queued = await t.services.db
+      .select({ id: dispatches.id })
+      .from(dispatches)
+      .where(inArray(dispatches.state, ['queued', 'claimed', 'running']));
+    expect(queued).toEqual([]);
+    expect((await ignore()).statusCode).toBe(200);
   });
 
   it('stays working while another of its turns runs, and stays working through a retry', async () => {

@@ -530,7 +530,12 @@ export function ThreadPane({
                   <MoreDetail burrow={burrow} messageId={m.id} />
                 )}
                 {quick && m.id === quick.messageId && (
-                  <QuickReplies suggestions={quick.suggestions} onPick={pick} disabled={sender.sending} />
+                  <QuickReplies
+                    suggestions={quick.suggestions}
+                    onPick={pick}
+                    disabled={sender.sending}
+                    ignore={quick.asks ? { burrow, messageId: m.id } : null}
+                  />
                 )}
                 {m.id === jobAfter && jobDetails}
               </>

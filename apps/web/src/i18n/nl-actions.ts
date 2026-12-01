@@ -74,6 +74,7 @@ export const NL_ACTIONS = {
   'actionText.home.remind': 'Ik herinner je eraan {at}.',
   'actionText.markReadFailed': 'Het kon niet als gelezen worden gemarkeerd. Probeer het opnieuw.',
   'actionText.moreDetailFailed': 'Meer details vragen lukte niet. Probeer het opnieuw.',
+  'actionText.ignoreQuestionFailed': 'De vraag negeren lukte niet. Probeer het opnieuw.',
   'actionText.notInConversation': 'Dat kun je in dit gesprek niet doen.',
   'actionText.notOnThisWhombat': 'Dat is op deze Whombat nog niet beschikbaar.',
   'actionText.notThrough': 'Dat is niet gelukt. Probeer het opnieuw.',
