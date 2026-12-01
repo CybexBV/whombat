@@ -38,3 +38,11 @@ export const PastSessions = z.boolean().optional();
  * `privateTools`). Only ever sent as false.
  */
 export const MemoryWrites = z.boolean().optional();
+
+/**
+ * `DispatchContext.financeTurn`. True: the turn has what Finance gave back in view from its start (its session, its
+ * thread, a Finance card it carries on after), so the engine runs only Finance's short list of tools in it
+ * (`FINANCE_TURN_TOOL_NAMES` and its own local reads): see `runner-finance.ts`. Absent: as before; within a turn the
+ * engines switch to that list once a Finance tool runs (the tool policy's `privateTools.allow`). Only ever sent as true.
+ */
+export const FinanceTurn = z.literal(true).optional();
