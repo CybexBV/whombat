@@ -4,7 +4,8 @@
  *
  * - **When.** On a managed Whombat (an appliance) only: for every burrow where the person has their Chat with the agent — checked every
  *   minute, and at once when the screen pairs itself (DK-17), so right after the claim — then at every runtime start
- *   (the first check after it) and once a day; never after the screen's Not now put the view away (DF-04).
+ *   (the first check after it) and once a day, a scan that failed again 10 minutes later; never after the screen's Not
+ *   now put the view away (DF-04).
  * - **How.** The same scan as Found on your network (`scanBurrow`): one per burrow at a time, a running or fresh one
  *   taken over, planned as the person DF-03 names (the screen's paired person in that burrow, else the person).
  * - **After.** The burrow's first automatic scan's finish is kept (`connection_found_state.first_scan_at`: until then
@@ -32,6 +33,8 @@ import type { ConnectionViewer } from './store';
 export const FOUND_CHECK_MS = 60_000;
 /** A burrow's automatic scans are this far apart (DF-02: once a day). */
 export const FOUND_EVERY_MS = 24 * 3_600_000;
+/** A scan that failed is tried again this much later: soon, but not every minute while it keeps failing. */
+export const FOUND_RETRY_MS = 10 * 60_000;
 export interface FoundState {
   firstScanAt: Date | null;
   toldAt: Date | null;
@@ -206,8 +209,8 @@ async function welcomed(tx: Tx, burrowId: string, personId: string): Promise<boo
 /** The automatic scans of one runtime (DF-02). */
 export class FoundScans {
   #off: (() => void) | null = null;
-  /** When each burrow's last automatic scan started in this runtime: none yet means due (each start). */
-  readonly #startedAt = new Map<string, number>();
+  /** When each burrow's next automatic scan is due in this runtime: none yet means due (each start). */
+  readonly #dueAt = new Map<string, number>();
   readonly #scans = new Map<string, Promise<void>>();
   #check: Promise<void> | null = null;
   #closed = false;
@@ -276,13 +279,15 @@ export class FoundScans {
     const now = this.services.clock().getTime();
     for (const burrowId of places.keys()) {
       if (away.has(burrowId) || this.#scans.has(burrowId)) continue;
-      const last = this.#startedAt.get(burrowId);
-      if (last !== undefined && now - last < FOUND_EVERY_MS) continue;
-      this.#startedAt.set(burrowId, now);
+      const due = this.#dueAt.get(burrowId);
+      if (due !== undefined && now < due) continue;
+      this.#dueAt.set(burrowId, now + FOUND_EVERY_MS);
       const scan = this.#scan(burrowId, places)
-        .catch((err) =>
-          this.services.log.warn({ err: String(err), burrowId }, 'found scans: the scan failed'),
-        )
+        .catch((err) => {
+          // A failed scan found nothing: waiting a whole day would leave the screen without its finds.
+          this.#dueAt.set(burrowId, this.services.clock().getTime() + FOUND_RETRY_MS);
+          this.services.log.warn({ err: String(err), burrowId }, 'found scans: the scan failed');
+        })
         .finally(() => this.#scans.delete(burrowId));
       this.#scans.set(burrowId, scan);
     }
