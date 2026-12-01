@@ -16,6 +16,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { providerMode, providerWorkspace } from '../connectors/providers';
 import type { Db, Tx } from '../db/client';
 import { connections } from '../db/schema/index';
+import { financeMailFolders, takenByFinance } from '../finance/mail/exclusion';
 import type { Services } from '../services';
 import { withAccountToken } from '../things/accounts/reads';
 
@@ -133,7 +134,8 @@ export interface Sweep {
 
 /**
  * The newest inbox mail of the last 48 hours across all connected mailboxes, newest first, without the person's own
- * mail, bulk mail marked. A mailbox that can't be read is skipped this time (`partial`).
+ * mail and without mail Finance takes (its label or folder), bulk mail marked. A mailbox that can't be read is skipped
+ * this time (`partial`).
  */
 export async function sweepMail(
   services: Services,
@@ -142,6 +144,11 @@ export async function sweepMail(
   fresh = false,
 ): Promise<Sweep> {
   const ownAddresses = accounts.map((a) => a.email).filter(Boolean);
+  // Invoices Finance reads are left out here, before any list is built, so no AI pass reads them.
+  const finance = await financeMailFolders(
+    services.db,
+    accounts.map((a) => a.connectionId),
+  );
   const cutoff = now.getTime() - MAIL_MAX_AGE_MS;
   const out: SweptMail[] = [];
   const seen = new Set<string>();
@@ -167,6 +174,7 @@ export async function sweepMail(
       const at = m.date ? Date.parse(m.date) : Number.NaN;
       if (Number.isFinite(at) && at < cutoff) continue;
       if (aheadMailOwn({ from: m.from, ownAddresses })) continue;
+      if (takenByFinance(finance, account.connectionId, m)) continue;
       out.push({
         key,
         version: mailVersion(m.id),

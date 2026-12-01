@@ -1,7 +1,359 @@
 /**
- * Mail intake: the folders Finance reads invoices from, and reading them (docs/architecture/finance.md). Built by a later part of Finance: its commands are made with
- * `financeCommand` (`../module`), so they check the owner and the switch, and are listed here.
+ * Mail intake (docs/architecture/finance.md, "Mail intake"): the folders Finance reads invoices from, and what reading
+ * them stored. The owner adds, changes and removes a source and asks for a backfill; Finance's mail signer moves a
+ * source's place in its folder and records each message's outcome, storing its documents in the same transaction.
+ * Events carry ids and counts only: never a subject, a sender, a file name or a folder name.
  */
-import type { CommandDef } from '../../commit/types';
+import {
+  FinanceDate,
+  FinanceMailSourceId,
+  FinanceMailSourceUpsertBody,
+  newId,
+  Sha256Hex,
+} from '@whombat/core';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import {
+  financeAdministrations,
+  financeDocumentSources,
+  financeMailItems,
+  financeMailSources,
+} from '../../db/schema/index';
+import { badRequest, conflict, notFound } from '../../lib/errors';
+import { dayStart } from '../../read/search';
+import { storeDocument } from '../archive';
+import { dayIn } from '../dates';
+import { cursorJson, IntakeCursorSchema, readCursor, startScan } from '../mail/cursor';
+import { requireFinanceMailSigner } from '../mail/principal';
+import { type MailSourceRow, ownerMailConnection } from '../mail/sources';
+import { financeCommand, publishFinanceChanged } from '../module';
 
-export const FINANCE_MAIL_COMMANDS: CommandDef[] = [];
+/** The first instant of `day` on the box's clock. */
+export function dayStartMs(day: string, timeZone: string): number {
+  return dayStart(day, timeZone).getTime();
+}
+
+async function sourceForUpdate(tx: Tx, burrowId: string, id: string): Promise<MailSourceRow | null> {
+  const [row] = await tx
+    .select()
+    .from(financeMailSources)
+    .where(and(eq(financeMailSources.id, id), eq(financeMailSources.burrowId, burrowId)))
+    .for('update');
+  return row ?? null;
+}
+
+async function requireAdministrations(tx: Tx, burrowId: string, ids: readonly string[]): Promise<void> {
+  const found = await tx
+    .select({ id: financeAdministrations.id })
+    .from(financeAdministrations)
+    .where(and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, [...ids])));
+  if (found.length !== new Set(ids).size) throw notFound('Administration');
+}
+
+async function sourceSaved(
+  ctx: ApplyContext,
+  ownerId: string,
+  sourceId: string,
+  change: 'added' | 'changed' | 'removed' | 'backfill',
+  extra: Record<string, number> = {},
+): Promise<void> {
+  await ctx.emit({
+    type: 'finance.mail_source_saved',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: { mailSourceId: sourceId, change, ...extra },
+  });
+  publishFinanceChanged(ctx, ownerId, null, ['mail']);
+}
+
+/* The owner's sources ------------------------------------------------------------------------------------------- */
+
+/**
+ * Adds a folder Finance reads, or changes one. The route has checked the folder with the provider and passes its own
+ * name for it. The same connection and folder again changes the source already there. A source that moves to another
+ * connection or folder starts over there, from its start day.
+ */
+export const financeMailSourceUpsert = financeCommand({
+  name: 'finance_mail_source_upsert',
+  schema: FinanceMailSourceUpsertBody.extend({ provider: z.enum(['google', 'microsoft', 'imap']) }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const connection = await ownerMailConnection(tx, ctx.burrow.id, input.connectionId);
+    if (connection.provider !== input.provider)
+      throw badRequest('That connection is another kind of mailbox.');
+    await requireAdministrations(tx, ctx.burrow.id, input.administrationIds);
+    const [sameFolder] = await tx
+      .select()
+      .from(financeMailSources)
+      .where(
+        and(
+          eq(financeMailSources.burrowId, ctx.burrow.id),
+          eq(financeMailSources.connectionId, input.connectionId),
+          eq(financeMailSources.folderId, input.folderId),
+        ),
+      )
+      .for('update');
+    const existing = input.id ? await sourceForUpdate(tx, ctx.burrow.id, input.id) : (sameFolder ?? null);
+    if (input.id && !existing) throw notFound('Mail source');
+    if (existing && sameFolder && sameFolder.id !== existing.id)
+      throw conflict('Finance reads that folder already.');
+    const adminIds = [...new Set(input.administrationIds)];
+    if (!existing) {
+      const [row] = await tx
+        .insert(financeMailSources)
+        .values({
+          id: newId('financeMailSource'),
+          burrowId: ctx.burrow.id,
+          connectionId: input.connectionId,
+          provider: input.provider,
+          folderId: input.folderId,
+          folderName: input.folderName,
+          adminIds,
+          activeFrom: input.activeFrom,
+          enabled: input.enabled,
+          cursor: null,
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+        })
+        .returning();
+      if (!row) throw new Error('mail source not saved');
+      await sourceSaved(ctx, ownerId, row.id, 'added', { administrations: adminIds.length });
+      return row;
+    }
+    const moved = existing.connectionId !== input.connectionId || existing.folderId !== input.folderId;
+    const [row] = await tx
+      .update(financeMailSources)
+      .set({
+        connectionId: input.connectionId,
+        provider: input.provider,
+        folderId: input.folderId,
+        folderName: input.folderName,
+        adminIds,
+        activeFrom: input.activeFrom,
+        enabled: input.enabled,
+        ...(moved ? { cursor: null, error: null } : {}),
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeMailSources.id, existing.id))
+      .returning();
+    if (!row) throw new Error('mail source not saved');
+    await sourceSaved(ctx, ownerId, row.id, 'changed', { administrations: adminIds.length });
+    return row;
+  },
+});
+
+/**
+ * Stops reading a folder. What Finance remembers of its messages goes with it; the documents it stored stay, with
+ * their sources, so reading the same folder again later doesn't store them twice.
+ */
+export const financeMailSourceRemove = financeCommand({
+  name: 'finance_mail_source_remove',
+  schema: z.object({ sourceId: FinanceMailSourceId }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
+    if (!row) throw notFound('Mail source');
+    await tx.delete(financeMailItems).where(eq(financeMailItems.sourceId, row.id));
+    await tx.delete(financeMailSources).where(eq(financeMailSources.id, row.id));
+    await sourceSaved(ctx, ownerId, row.id, 'removed');
+    return { ok: true as const };
+  },
+});
+
+/** Asks for a look through the folder's mail back to `from` (bounded: see `../mail/cursor`). */
+export const financeMailBackfill = financeCommand({
+  name: 'finance_mail_backfill',
+  schema: z.object({ sourceId: FinanceMailSourceId, from: FinanceDate }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
+    if (!row) throw notFound('Mail source');
+    if (input.from > dayIn(ctx.now, ctx.burrow.timeZone)) throw badRequest('Pick a day that has been.');
+    const cursor = readCursor(row.cursor);
+    const scan = startScan(cursor.scan, dayStartMs(input.from, ctx.burrow.timeZone));
+    const [updated] = await tx
+      .update(financeMailSources)
+      .set({ cursor: cursorJson({ ...cursor, scan }), updatedAt: ctx.now })
+      .where(eq(financeMailSources.id, row.id))
+      .returning();
+    await sourceSaved(ctx, ownerId, row.id, 'backfill');
+    return updated ?? row;
+  },
+});
+
+/* Finance's mail signer ----------------------------------------------------------------------------------------- */
+
+const ProblemCode = z.enum(['needs_reconnect', 'folder_gone', 'unavailable', 'read_failed']);
+
+/**
+ * Where the reader stands in a source's folder, or what went wrong. `basedOn` is the source's `updatedAt` as the reader
+ * last saw it: when the owner changed the source since (another folder, a backfill), nothing is written and the reader
+ * starts again from the source as it is now.
+ */
+export const financeMailSetState = financeCommand({
+  name: 'finance_mail_set_state',
+  schema: z.object({
+    sourceId: FinanceMailSourceId,
+    basedOn: z.string().datetime(),
+    cursor: IntakeCursorSchema.optional(),
+    problem: ProblemCode.nullable(),
+    succeeded: z.boolean(),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    await requireFinanceMailSigner(tx, ctx.actor.id);
+    const row = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
+    if (!row) return { status: 'gone' as const, updatedAt: null };
+    if (row.updatedAt.getTime() !== Date.parse(input.basedOn))
+      return { status: 'stale' as const, updatedAt: null };
+    const problemChanged = (row.error?.code ?? null) !== input.problem;
+    const [updated] = await tx
+      .update(financeMailSources)
+      .set({
+        ...(input.cursor ? { cursor: cursorJson(input.cursor) } : {}),
+        error: input.problem ? { code: input.problem } : null,
+        lastAttemptAt: ctx.now,
+        ...(input.succeeded ? { lastSuccessAt: ctx.now } : {}),
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeMailSources.id, row.id))
+      .returning();
+    if (problemChanged) publishFinanceChanged(ctx, ownerId, null, ['mail']);
+    return { status: 'ok' as const, updatedAt: updated?.updatedAt.toISOString() ?? null };
+  },
+});
+
+const StagedMailDocument = z.object({
+  staged: z.object({
+    token: z.string().regex(/^[0-9a-f-]{36}$/),
+    size: z.number().int().positive(),
+    sha256: Sha256Hex,
+  }),
+  mediaType: z.string().min(1).max(100),
+  name: z.string().min(1).max(255),
+  attachmentId: z.string().min(1).max(2048),
+});
+
+/**
+ * One message's outcome in a source: its documents stored (in this transaction, so the message is marked read only
+ * with its documents in the archive), a retry queued, gone, or without documents. A message already done keeps its
+ * outcome and nothing is stored again. A message the same folder gave under another id before (a renumbered folder, a
+ * forgotten feed) is matched by its Message-ID to the documents already stored for it.
+ */
+export const financeMailRecord = financeCommand({
+  name: 'finance_mail_record',
+  schema: z.object({
+    sourceId: FinanceMailSourceId,
+    messageId: z.string().min(1).max(400),
+    rfcMessageId: z.string().min(1).max(998).nullable(),
+    status: z.enum(['stored', 'retry', 'gone', 'no_documents']),
+    attempts: z.number().int().nonnegative(),
+    nextAttemptAt: z.string().datetime().nullable(),
+    documents: z.array(StagedMailDocument).max(50),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    await requireFinanceMailSigner(tx, ctx.actor.id);
+    const source = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
+    if (!source) return { status: 'no_source' as const, documentIds: [] as string[], used: false };
+    const [item] = await tx
+      .select()
+      .from(financeMailItems)
+      .where(and(eq(financeMailItems.sourceId, source.id), eq(financeMailItems.messageId, input.messageId)))
+      .for('update');
+    if (item && item.status !== 'retry')
+      return { status: item.status, documentIds: item.documentIds, used: false };
+    let documentIds: string[] = [];
+    let used = false;
+    if (input.status === 'stored') {
+      const earlier = input.rfcMessageId
+        ? await storedFor(tx, ctx.burrow.id, source, input.rfcMessageId)
+        : [];
+      if (earlier.length > 0) documentIds = earlier;
+      else {
+        for (const doc of input.documents) {
+          const { document } = await storeDocument(
+            tx,
+            ctx,
+            { staged: doc.staged, mediaType: doc.mediaType, name: doc.name },
+            {
+              kind: 'mail',
+              ref: {
+                mailSourceId: source.id,
+                connectionId: source.connectionId,
+                provider: source.provider,
+                folderId: source.folderId,
+                messageId: input.messageId,
+                rfcMessageId: input.rfcMessageId,
+                attachmentId: doc.attachmentId,
+                adminIds: source.adminIds,
+              },
+            },
+          );
+          if (!documentIds.includes(document.id)) documentIds.push(document.id);
+        }
+        used = true;
+      }
+    }
+    const values = {
+      status: input.status,
+      attempts: input.attempts,
+      nextAttemptAt: input.status === 'retry' && input.nextAttemptAt ? new Date(input.nextAttemptAt) : null,
+      documentIds,
+      updatedAt: ctx.now,
+    };
+    await tx
+      .insert(financeMailItems)
+      .values({
+        burrowId: ctx.burrow.id,
+        sourceId: source.id,
+        messageId: input.messageId,
+        seenAt: ctx.now,
+        ...values,
+      })
+      .onConflictDoUpdate({ target: [financeMailItems.sourceId, financeMailItems.messageId], set: values });
+    await ctx.emit({
+      type: 'finance.mail_stored',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: {
+        mailSourceId: source.id,
+        status: input.status,
+        documents: documentIds.length,
+        attempts: input.attempts,
+      },
+    });
+    publishFinanceChanged(ctx, ownerId, null, used ? ['mail', 'documents'] : ['mail']);
+    return { status: input.status, documentIds, used };
+  },
+});
+
+/** The documents this folder already gave for a Message-ID (under another message id), oldest first. */
+async function storedFor(
+  tx: Tx,
+  burrowId: string,
+  source: MailSourceRow,
+  rfcMessageId: string,
+): Promise<string[]> {
+  const rows = await tx
+    .select({ documentId: financeDocumentSources.documentId })
+    .from(financeDocumentSources)
+    .where(
+      and(
+        eq(financeDocumentSources.burrowId, burrowId),
+        eq(financeDocumentSources.source, 'mail'),
+        sql`${financeDocumentSources.sourceRef}->>'connectionId' = ${source.connectionId}`,
+        sql`${financeDocumentSources.sourceRef}->>'folderId' = ${source.folderId}`,
+        sql`${financeDocumentSources.sourceRef}->>'rfcMessageId' = ${rfcMessageId}`,
+      ),
+    )
+    .orderBy(financeDocumentSources.seenAt);
+  return [...new Set(rows.map((r) => r.documentId))];
+}
+
+export const FINANCE_MAIL_COMMANDS = [
+  financeMailSourceUpsert,
+  financeMailSourceRemove,
+  financeMailBackfill,
+  financeMailSetState,
+  financeMailRecord,
+];
