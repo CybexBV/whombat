@@ -87,6 +87,7 @@ import {
   removeFromChannelThreads,
   setChannelUnread,
 } from './channels';
+import { invalidateFinance } from './finance';
 import { markInboxReadAt } from './inboxRead';
 import { type AgentNowEntry, parseKey, QUERY_ROOT, queryKeys, type TypingEntry } from './keys';
 import {
@@ -864,8 +865,7 @@ const handlers: Handlers = {
     void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('channels.people') });
     return true;
   },
-  // Something in Finance changed (session minor 28; Whombat finance.md; topic `me`, the owner's only): the frame says
-  // which parts moved but carries no figures, so every Finance read refetches.
+  // Something in the owner's books changed (topic `me`): see `finance.ts`.
   'finance.changed': (ctx) => {
     invalidateFinance(ctx.qc);
     return true;
@@ -1495,11 +1495,4 @@ function conversationTitleOf(qc: QueryClient, conversationId: string | null): st
     if (s) return conversationLabel(s);
   }
   return null;
-}
-
-/** Every Finance read (`finance.*`), for `finance.changed` and a resync of the owner's `me` topic. */
-export function invalidateFinance(qc: QueryClient): void {
-  void qc.invalidateQueries({
-    predicate: (q) => parseKey(q.queryKey)?.endpointId.startsWith('finance.') === true,
-  });
 }

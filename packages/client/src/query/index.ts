@@ -5,6 +5,7 @@
 export * from './apply';
 export * from './cache';
 export * from './connect';
+export * from './finance';
 export * from './inboxRead';
 export * from './keys';
 export * from './optimistic';
