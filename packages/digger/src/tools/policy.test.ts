@@ -237,14 +237,14 @@ describe('private tools (Whombat finance.md)', () => {
       {
         rules: [{ tools: ['*'], action: 'allow' }],
         default: 'block',
-        privateTools: { tools: ['mcp__whombat__finance_*', 'session_search'], message: 'Not saved now.' },
+        privateTools: { tools: ['mcp__whombat__finance_*'], message: 'Not saved now.' },
       },
       { env },
     );
     const ctx = { cwd: work };
     const skill = { path: join(hermesHome, 'skills', 'deploy', 'SKILL.md'), content: '# deploy' };
     expect(await policy.evaluate('write_file', skill, ctx)).toMatchObject({ action: 'allow' });
-    expect(await policy.evaluate('session_search', { query: 'invoice' }, ctx)).toMatchObject({
+    expect(await policy.evaluate('mcp__whombat__finance_overview', {}, ctx)).toMatchObject({
       action: 'allow',
     });
     expect(policy.review).toBe(false);

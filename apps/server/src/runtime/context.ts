@@ -572,10 +572,9 @@ export async function buildDispatchContext(
     outside || row.trigger === 'automation' || !row.threadRootId
       ? null
       : side(async () => ((await askedByMember(db, row)) ? null : unlandedFixOf(db, row))),
-    // Whether the engine may search its past sessions: not once Finance was on here and others read this turn's
-    // answer; in the owner's private Chat what it finds counts as Finance's. An outsiders' turn has a profile of its
-    // own, without the owner's sessions.
-    outside ? ('open' as const) : side(async () => pastSessionsOf(db, row.burrowId, row, conversation)),
+    // Whether the engine may search its past sessions: not once Finance was on here, since they hold what it gave
+    // back. An outsiders' turn has a profile of its own, without the owner's sessions.
+    outside ? ('open' as const) : side(async () => pastSessionsOf(db, row.burrowId)),
     // Whether it may write to memory and skills: not when it has what Finance gave back in view (its session, its
     // thread, a card it carries on after): memory goes into every later prompt. An outsiders' turn writes to a profile
     // of its own.
@@ -651,7 +650,6 @@ export async function buildDispatchContext(
     // The thread's Hermes session (HE-40).
     session,
     ...(pastSessions === 'closed' ? { pastSessions: false } : {}),
-    ...(pastSessions === 'private' ? { privateSessions: true } : {}),
     ...(memoryWrites ? {} : { memoryWrites: false }),
     notes,
     vault,

@@ -600,7 +600,7 @@ describe('anywhere else', () => {
     expect(kept).toBeNull();
   });
 
-  it('the engine’s search of past sessions is off wherever others read the answer, once Finance was on', async () => {
+  it('the engine’s search of past sessions is off in every turn once Finance was on, the owner’s Chat included', async () => {
     const made = await t.commit(IDS.mara, createChannel, { name: 'books-elsewhere' });
     if (made.status !== 'ok') throw new Error('no channel');
     const channel = made.result.conversationId;
@@ -613,14 +613,15 @@ describe('anywhere else', () => {
     expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBe(false);
     expect(await pastSessions(await turn(IDS.general, { trigger: 'mention' }))).toBe(false);
     expect(await pastSessions(await turn(channel, { trigger: 'automation' }))).toBe(false);
-    // The owner's private Chat: only they read it, whatever woke the turn.
-    expect(await pastSessions(await turn())).toBeUndefined();
-    expect(await pastSessions(await turn(CHAT, { trigger: 'schedule' }))).toBeUndefined();
-    // Switched off, the sessions still hold what Finance gave back: a channel's turn still doesn't search them.
+    // The owner's private Chat too, whatever woke the turn: what the search finds reaches Whombat too late to mark the
+    // reply built on it.
+    expect(await pastSessions(await turn())).toBe(false);
+    expect(await pastSessions(await turn(CHAT, { trigger: 'schedule' }))).toBe(false);
+    // Switched off, the sessions still hold what Finance gave back.
     await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
     try {
       expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBe(false);
-      expect(await pastSessions(await turn())).toBeUndefined();
+      expect(await pastSessions(await turn())).toBe(false);
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }
@@ -628,6 +629,7 @@ describe('anywhere else', () => {
     await db().delete(financeModule).where(eq(financeModule.burrowId, TEST_BURROW_ID));
     try {
       expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBeUndefined();
+      expect(await pastSessions(await turn())).toBeUndefined();
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }

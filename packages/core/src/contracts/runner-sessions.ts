@@ -23,10 +23,10 @@ export type DispatchSession = z.infer<typeof DispatchSession>;
 
 /**
  * `DispatchContext.pastSessions`. False: the engine's own search of past sessions (`session_search`, Hermes's and
- * Digger's) is off in this turn. The server says so while Finance is on and the turn's answer is read by others than
- * the owner (anywhere but the owner's private Chat with this assistant), because Finance's tool results stay in the
- * sessions they ran in (Whombat finance.md). Absent: searched as before; a turn a member asked for has its own rule
- * (`askedBy`). Only ever sent as false, so a runner from before it reads nothing it doesn't know.
+ * Digger's) is off in this turn. The server says so in every turn once Finance was ever on here, because Finance's tool
+ * results stay in the sessions they ran in and the search's results reach the server too late to keep a reply built on
+ * them private (Whombat finance.md). Absent: searched as before; a turn a member asked for has its own rule (`askedBy`).
+ * Only ever sent as false, so a runner from before it reads nothing it doesn't know.
  */
 export const PastSessions = z.boolean().optional();
 
@@ -38,11 +38,3 @@ export const PastSessions = z.boolean().optional();
  * `privateTools`). Only ever sent as false.
  */
 export const MemoryWrites = z.boolean().optional();
-
-/**
- * `DispatchContext.privateSessions`. True: the past sessions this turn may search hold what a Finance tool gave back
- * (Finance was on here once, and the turn is in the owner's private Chat), so a search of them counts as a Finance
- * tool's call: nothing goes into memory or skills after it, and no post-answer review runs (Whombat finance.md). Absent:
- * a search of them is like any other tool. Only ever sent as true.
- */
-export const PrivateSessions = z.boolean().optional();

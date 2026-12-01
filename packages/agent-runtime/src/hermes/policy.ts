@@ -25,14 +25,14 @@
  * - A turn a member asked for (`askedByMember`: an admin and a member who sees every channel too) doesn't search past
  *   sessions (`session_search`): the owner's profile keeps every thread's, with the approval cards the owner's turns
  *   read in full and the channels the member may not see.
- * - A turn the server keeps out of past sessions (`DispatchContext.pastSessions` false: Finance was on and others read
- *   this turn's answer) doesn't search them either: the owner's Finance turns left invoices and amounts in them. Digger
- *   follows this policy too, so it neither offers nor runs `session_search` there.
+ * - A turn the server keeps out of past sessions (`DispatchContext.pastSessions` false: Finance was ever on here)
+ *   doesn't search them either: the owner's Finance turns left invoices and amounts in them, and what the search finds
+ *   reaches the server too late to keep the reply private. Digger follows this policy too, so it neither offers nor runs
+ *   `session_search` there.
  * - What a Finance tool gives back stays out of memory and skills, which go into every later prompt, members' turns
  *   included: once one of Finance's tools runs in a turn (`privateTools`, kept per call by the plugin and by Digger),
  *   `memory`, `skill_manage` and file writes under the profile's skills are refused for the rest of it and the
- *   post-answer review does nothing; where past sessions hold Finance's answers (`DispatchContext.privateSessions`)
- *   `session_search` counts as one of those tools; a turn that has Finance's answers in view from its start
+ *   post-answer review does nothing; a turn that has Finance's answers in view from its start
  *   (`DispatchContext.memoryWrites` false) has none of them at all.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
@@ -228,11 +228,11 @@ export const MEMBER_SESSIONS_REFUSED =
   'Someone other than the owner asked for this, so your past conversations aren’t searched now. Answer from this conversation and Whombat’s tools.';
 
 /**
- * What the agent reads when a turn the server keeps out of past sessions searches them: Finance is on, so they hold the
- * owner's books, and others read this conversation.
+ * What the agent reads when a turn the server keeps out of past sessions searches them: Finance was on here, so they hold
+ * the owner's books. Whombat's own search and conversation reads still look back, and keep Finance's answers private.
  */
-export const SHARED_ANSWER_SESSIONS_REFUSED =
-  'Others can read this conversation, so your past conversations aren’t searched now. Answer from this conversation and Whombat’s tools.';
+export const FINANCE_SESSIONS_REFUSED =
+  'Past conversations aren’t searched on this Whombat, because they may hold the owner’s books. Look back with Whombat’s search and read_conversation instead.';
 
 /** Hermes's tools that change the profile's memory or skills. */
 const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
@@ -282,7 +282,7 @@ export function askedByMember(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
   return askerMissesChannels(ctx) || (ctx.askedBy != null && ctx.askedBy.access !== null);
 }
 
-/** Whether the server keeps this turn out of past sessions (Finance was on and others read its answer). */
+/** Whether the server keeps this turn out of past sessions (Finance was ever on here). */
 export function pastSessionsClosed(ctx: Pick<DispatchContext, 'pastSessions'>): boolean {
   return ctx.pastSessions === false;
 }
@@ -356,16 +356,6 @@ const FINANCE_PRIVATE_TOOLS = {
 };
 
 /**
- * The turn's private tools: Finance's, and the engine's search of past sessions where those hold what Finance gave
- * back (`DispatchContext.privateSessions`): what it finds may be a Finance answer.
- */
-function privateToolsOf(ctx: Pick<DispatchContext, 'privateSessions'>): HermesPolicy['privateTools'] {
-  return ctx.privateSessions === true
-    ? { ...FINANCE_PRIVATE_TOOLS, tools: [...FINANCE_PRIVATE_TOOLS.tools, 'session_search'] }
-    : FINANCE_PRIVATE_TOOLS;
-}
-
-/**
  * Hermes's file tools that write a file: under the profile's skills they change a skill as `skill_manage` does, so they
  * close with memory (the plugin and Digger also close them once a private tool ran).
  */
@@ -402,7 +392,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         ? { review: false }
         : {}),
       // The review reads the whole session: one a Finance tool ran in gets none.
-      privateTools: privateToolsOf(ctx),
+      privateTools: FINANCE_PRIVATE_TOOLS,
       rules: [
         {
           tools: ['*'],
@@ -461,7 +451,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
     : [];
   // Past sessions hold every thread the owner's assistant talked in, with approval cards read in full and channels this
   // asker may not see; the tools that read conversations leave those out server side, the engine's own search can't.
-  // With Finance on they hold the owner's books too, so a turn others read along with doesn't search them either.
+  // Once Finance was on they hold the owner's books too, so no turn searches them.
   const askerRules: HermesPolicyRule[] = askedByMember(ctx)
     ? [
         {
@@ -471,7 +461,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         },
       ]
     : pastSessionsClosed(ctx)
-      ? [{ tools: ['session_search'], action: 'block', message: SHARED_ANSWER_SESSIONS_REFUSED }]
+      ? [{ tools: ['session_search'], action: 'block', message: FINANCE_SESSIONS_REFUSED }]
       : [];
   // A turn with Finance's results in view keeps them out of memory and skills from its start, skill files included.
   const memoryRules: HermesPolicyRule[] = memoryClosed
@@ -529,7 +519,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ];
   return {
     ...(capped || outside || memoryClosed ? { review: false } : {}),
-    privateTools: privateToolsOf(ctx),
+    privateTools: FINANCE_PRIVATE_TOOLS,
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
       ...outsideRules,

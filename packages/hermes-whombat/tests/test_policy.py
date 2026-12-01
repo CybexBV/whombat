@@ -215,22 +215,33 @@ def test_after_a_private_tool_ran_memory_and_skills_are_not_written(policy, fres
 
 
 def test_after_a_private_tool_ran_no_skill_file_is_written(tmp_path, monkeypatch, policy, fresh_private_runs):
-    """A skill written as a file is a skill too; files elsewhere, and reading the skills, stay as they were. The search
-    of past sessions counts as private when the policy names it."""
+    """A skill written as a file is a skill too; files elsewhere, and reading the skills, stay as they were."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     path, pf = policy
-    write(path, {"rules": [{"tools": "*", "action": "allow"}],
-                 "privateTools": {**PRIVATE, "tools": [*PRIVATE["tools"], "session_search"]}})
+    write(path, {"rules": [{"tools": "*", "action": "allow"}], "privateTools": PRIVATE})
     skill = str(tmp_path / "skills" / "books" / "SKILL.md")
     elsewhere = str(tmp_path.parent / "work" / "notes.md")
     assert pre_tool_call(tool_name="write_file", args={"path": skill}, policy_file=pf) is None
-    assert pre_tool_call(tool_name="session_search", args={"query": "invoice"}, policy_file=pf) is None
+    assert pre_tool_call(tool_name="mcp__whombat__finance_overview", policy_file=pf) is None
     assert pre_tool_call(tool_name="write_file", args={"path": skill}, policy_file=pf) == {
         "action": "block", "message": "Not saved now."}
     patch = f"*** Begin Patch\n*** Update File: {skill}\n@@\n-a\n+b\n*** End Patch"
     assert pre_tool_call(tool_name="patch", args={"patch": patch}, policy_file=pf)["action"] == "block"
     assert pre_tool_call(tool_name="write_file", args={"path": elsewhere}, policy_file=pf) is None
     assert pre_tool_call(tool_name="read_file", args={"path": skill}, policy_file=pf) is None
+
+
+def test_where_finance_was_the_search_of_past_sessions_never_runs(policy, fresh_private_runs):
+    """A turn in the owner's own Chat on a box that had Finance: the policy blocks the search before it runs (what it
+    finds would reach Whombat too late to keep the reply private), and it marks nothing."""
+    path, pf = policy
+    refused = "Past conversations aren’t searched on this Whombat."
+    write(path, {"rules": [{"tools": ["session_search"], "action": "block", "message": refused},
+                           {"tools": "*", "action": "allow"}],
+                 "privateTools": PRIVATE})
+    assert pre_tool_call(tool_name="session_search", args={"query": "invoice"}, policy_file=pf) == {
+        "action": "block", "message": refused}
+    assert pre_tool_call(tool_name="memory", policy_file=pf) is None
 
 
 def test_a_blocked_private_tool_counts_for_nothing(policy, fresh_private_runs):

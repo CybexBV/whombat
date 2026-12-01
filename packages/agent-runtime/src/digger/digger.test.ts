@@ -745,13 +745,14 @@ describe('DiggerProvider against DiggerServer in-process', () => {
       }),
     ).toBe(false);
     expect(await searchable(null)).toBe(true);
-    // Any member's turn, one who sees every channel too, and a turn others read along with while Finance is on.
+    // Any member's turn, one who sees every channel too, and on a box that had Finance every turn, the owner's own
+    // personal Chat included (the server sends `pastSessions: false` in each).
     expect(await searchable({ id: 'prn_member', name: 'Noor', access: 'work', capped: false })).toBe(false);
-    const sharedCtx = makeCtx();
-    sharedCtx.diggerStage = 'parity';
-    sharedCtx.pastSessions = false;
-    const shared = await provider.buildTurnStart(makeInput(dir, { context: sharedCtx }), 'digger-att-shared');
-    expect(parseToolPolicy(shared.policy, { hermesHome: ownerProfile }).canAllowTool('session_search')).toBe(
+    const booksCtx = makeCtx();
+    booksCtx.diggerStage = 'parity';
+    booksCtx.pastSessions = false;
+    const books = await provider.buildTurnStart(makeInput(dir, { context: booksCtx }), 'digger-att-books');
+    expect(parseToolPolicy(books.policy, { hermesHome: ownerProfile }).canAllowTool('session_search')).toBe(
       false,
     );
   });

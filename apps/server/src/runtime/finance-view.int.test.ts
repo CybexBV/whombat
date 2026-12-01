@@ -1,9 +1,9 @@
 /**
  * What Finance gave back stays in the owner's private Chat (`finance-view.ts`, docs/architecture/finance.md): what the
  * assistant posts once a Finance answer is in view is a Finance answer itself; a turn with one in view (a fresh session
- * in that thread, a reminder, a yes to a Finance card) writes nothing to memory; in the owner's Chat the engine's search
- * of past sessions counts as Finance's; search never finds a Finance answer, a read from another thread or a channel
- * gets one line, and its notification says only who answered in Finance.
+ * in that thread, a reminder, a yes to a Finance card) writes nothing to memory; no turn searches the engine's past
+ * sessions, the owner's Chat included; search never finds a Finance answer, a read by a turn without one in view gets
+ * one line, and its notification says only who answered in Finance.
  * Needs Postgres: turns, messages, activity rows, approvals, notifications and search entries are rows, and posting
  * goes through the commit pipeline.
  */
@@ -156,23 +156,18 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     expect((await context(granted)).memoryWrites).toBe(false);
   });
 
-  it('in the owner’s Chat a search of past sessions counts as Finance’s; elsewhere there is none', async () => {
+  it('once Finance was here no turn searches past sessions, the owner’s private Chat included', async () => {
     const made = await t.commit(IDS.mara, createChannel, { name: 'books-view' });
     if (made.status !== 'ok') throw new Error('no channel');
-    const mine = await context(await turn());
-    expect(mine.privateSessions).toBe(true);
-    expect(mine.pastSessions).toBeUndefined();
+    expect((await context(await turn())).pastSessions).toBe(false);
     const shared = await context(
       await turn({ conversationId: made.result.conversationId, trigger: 'mention' }),
     );
     expect(shared.pastSessions).toBe(false);
-    expect(shared.privateSessions).toBeUndefined();
     // A box that never had Finance: as before.
     await db().delete(financeModule).where(eq(financeModule.burrowId, TEST_BURROW_ID));
     try {
-      const plain = await context(await turn());
-      expect(plain.privateSessions).toBeUndefined();
-      expect(plain.pastSessions).toBeUndefined();
+      expect((await context(await turn())).pastSessions).toBeUndefined();
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }

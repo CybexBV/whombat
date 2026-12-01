@@ -191,20 +191,14 @@ async function placeOf(db: Db | Tx, conversationId: string): Promise<PlaceRow | 
 
 /**
  * How a turn's engine may search its past sessions, as far as Finance goes. Finance's tool results stay in the sessions
- * they ran in, and the engine's search reads every session of the owner's profile. So once Finance was ever on, switched
- * off since or not, only a turn whose answer the owner alone reads may search (one in their private Chat with this
- * assistant), and what it finds counts as Finance's answer there (`private`: nothing goes into memory or skills after
- * it). Elsewhere it doesn't search (`closed`). A box that never had Finance (most boxes): `open`, at the cost of one read.
+ * they ran in, and the engine's search reads every session of the owner's profile. Its results reach the server only
+ * after the turn's reply may already be posted, so nothing could mark that reply in time. So once Finance was ever on,
+ * switched off since or not, no turn searches them (`closed`), the owner's private Chat included: Whombat's own `search`
+ * and `read_conversation` still recall what was said, and they keep Finance's answers to the turns that have them in
+ * view. A box that never had Finance (most boxes): `open`, at the cost of one read.
  */
-export async function pastSessionsOf(
-  db: Db | Tx,
-  burrowId: string,
-  turn: { agentId: string },
-  conversation: PlaceRow,
-): Promise<'open' | 'private' | 'closed'> {
-  if (!(await financeExisted(db, burrowId))) return 'open';
-  const owner = await thePerson(db, burrowId);
-  return owner && ownersPrivateChat(conversation, owner.id, turn.agentId) ? 'private' : 'closed';
+export async function pastSessionsOf(db: Db | Tx, burrowId: string): Promise<'open' | 'closed'> {
+  return (await financeExisted(db, burrowId)) ? 'closed' : 'open';
 }
 
 /**

@@ -629,19 +629,19 @@ session with the thread's recent messages, so turning Finance off, or a turn tha
 it back.
 
 The engines' own search of past sessions (`session_search`) reads every session of the owner's profile, Finance's
-included. So once Finance was ever on (a `finance_module` row, whether it is on or off now), only a turn whose
-answer the owner alone reads keeps it: one in their private Chat with this assistant, whatever woke it. Everywhere else (a channel, a branch room, a member's chat, an automation posting
-there) the server sends `pastSessions: false` in the turn's dispatch context (`pastSessionsOf` in `module.ts`, called
-from `runtime/context.ts`). The turn's tool policy (`hermes/policy.ts`) then blocks `session_search` with a plain reason
-for Hermes, and Digger, whose tool list follows that policy, neither offers the tool nor names it in its prompt. A turn
-a member asked for has its own block there already. In the owner's private Chat it sends `privateSessions: true`
-instead, and the policy counts `session_search` among its private tools (below): what the search finds may be what
-Finance gave back. On a box that never had Finance both fields are absent and nothing changes.
+included. It runs inside the engine, and the server hears of it only as a late activity beat, while the agent's posts go
+straight to the server, so a reply built from what it found could not be marked in time. So once Finance was ever on (a
+`finance_module` row, whether it is on or off now), no turn keeps it, the owner's private Chat included: the server
+sends `pastSessions: false` in every turn's dispatch context (`pastSessionsOf` in `module.ts`, called from
+`runtime/context.ts`). The turn's tool policy (`hermes/policy.ts`) then blocks `session_search` with a plain reason that
+points to Whombat's own `search` and `read_conversation`, which still give the owner's recall and keep Finance's answers
+private (below). Digger, whose tool list follows that policy, neither offers the tool nor names it in its prompt. A turn
+a member asked for has its own block there already. On a box that never had Finance the field is absent and nothing
+changes.
 
 **Memory.** The engines' memory and skills go into every later prompt, channels and members' turns included, so a
 turn in which a Finance tool ran writes nothing there. The turn's tool policy names Finance's tools as `privateTools`
-(`privateToolsOf` in `hermes/policy.ts`; `session_search` too with `privateSessions`), and each engine decides per
-call. Once one is let through, `memory`, `skill_manage` and `write_file` or `patch` under the profile's skills are
+(`FINANCE_PRIVATE_TOOLS` in `hermes/policy.ts`), and each engine decides per call. Once one is let through, `memory`, `skill_manage` and `write_file` or `patch` under the profile's skills are
 refused with a plain reason, and the turn gets no post-answer review. In Hermes the plugin keeps that mark per session
 (`whombat_hermes/policy.py`), and its review wrapper (`review.py`) also skips a review whose conversation called a
 private tool. Digger's compiled policy keeps it for the turn (`withPrivateTools` in `digger/src/tools/policy.ts`). A
@@ -819,10 +819,10 @@ Finance's signers run only their own commands. `mcp/served.test.ts` checks where
 and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused, and that Digger neither
 offers nor names it; `turn-runner.test.ts` also checks that a turn that ran a Finance tool writes no memory and is not
 reviewed, and one that didn't is. The Hermes plugin's tests (`packages/hermes-whombat/tests/test_policy.py`,
-`test_review.py`) check the same per session, and with Digger's `tools/policy.test.ts` that skill files and a private
-`session_search` close too. `runtime/finance-view.int.test.ts` checks what makes a Finance answer (a reply after a
+`test_review.py`) check the same per session, and with Digger's `tools/policy.test.ts` that skill files close too; the
+plugin's also that `session_search` never runs where the policy closes it. `runtime/finance-view.int.test.ts` checks what makes a Finance answer (a reply after a
 Finance call, a reminder in that thread), that a turn with one in view or after a yes to a Finance card gets
-`memoryWrites: false`, that the owner's Chat gets `privateSessions: true` and a channel `pastSessions: false`, and that
+`memoryWrites: false`, that every turn, the owner's Chat included, gets `pastSessions: false` once Finance was here, and that
 a Finance answer is never indexed, reads as one line from another thread or a channel, and is told by its fixed line. `desk/desk.int.test.ts` checks that the Desk Display shows a Finance card
 without its words or a yes, and the web's `needsYou.test.tsx` that its Inbox offers only *Open approval*.
 
