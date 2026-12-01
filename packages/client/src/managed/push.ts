@@ -195,7 +195,7 @@ export type PushTarget =
 
 interface InboxLike {
   id: string;
-  kind: 'needs_you' | 'mention' | 'agent_update' | 'direct' | 'reply';
+  kind: 'needs_you' | 'mention' | 'agent_update' | 'direct' | 'reply' | 'message';
   link: { type: string };
   approvalId: string | null;
   createdAt: string;
@@ -221,7 +221,8 @@ export function pushTarget(kind: PushKind, burrow: string, items: readonly Inbox
         : kind === 'run'
           ? (pick((i) => i.link.type === 'run') ?? pick((i) => i.kind === 'agent_update'))
           : kind === 'message'
-            ? (pick((i) => i.kind === 'direct') ?? pick((i) => i.kind === 'agent_update'))
+            ? (pick((i) => i.kind === 'direct' || i.kind === 'message') ??
+              pick((i) => i.kind === 'agent_update'))
             : unread[0];
   if (!found) return { to: 'inbox' };
   return { to: 'item', item: { id: found.id, burrow, link: found.link, approvalId: found.approvalId } };

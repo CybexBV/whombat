@@ -38,4 +38,5 @@ export * from './teamReports';
 export * from './thingButtons';
 export * from './threadUnread';
 export * from './turns';
+export * from './viewing';
 export * from './weatherNews';

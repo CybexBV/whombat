@@ -15,6 +15,7 @@ export * from './scope';
 export { createSecureSession } from './secure';
 export { errorResponse } from './secure-policy';
 export * from './types';
+export * from './viewing';
 export {
   ConnectError,
   type SessionConnector,

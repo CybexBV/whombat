@@ -497,12 +497,14 @@ export function reduceAuditPage(
 
 /* Inbox ------------------------------------------------------------------------------------------ */
 
-const INBOX_COUNT: Record<InboxItem['kind'], Exclude<keyof InboxResponse['counts'], 'all'>> = {
+const INBOX_COUNT: Record<InboxItem['kind'], Exclude<keyof InboxResponse['counts'], 'all'> | null> = {
   needs_you: 'needs_you',
   mention: 'mentions',
   agent_update: 'agents',
   // Thread replies sit under the Mentions chip (contracts CT-179 INBOX_SECTIONS).
   reply: 'mentions',
+  // A new message in a channel counts only under All: it has no chip of its own.
+  message: null,
 };
 
 /** New inbox row: counts always move; the row shows when the filter chip includes it. */
@@ -533,7 +535,7 @@ export function reduceInbox(
   return {
     ...inbox,
     sections,
-    counts: { ...inbox.counts, all: inbox.counts.all + 1, [key]: inbox.counts[key] + 1 },
+    counts: { ...inbox.counts, all: inbox.counts.all + 1, ...(key ? { [key]: inbox.counts[key] + 1 } : {}) },
     unread: item.readAt === null ? inbox.unread + 1 : inbox.unread,
   };
 }
