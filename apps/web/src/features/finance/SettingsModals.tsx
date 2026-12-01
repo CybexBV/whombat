@@ -4,6 +4,7 @@
  * businesses its invoices may be for, from when, older mail too, stop reading) and reopening a month with a reason.
  * Each is one change through the box's pipeline; a refusal says why in its own words.
  */
+import { ApiError } from '@whombat/client';
 import { useFinanceChange, useFinanceChart, useFinanceMailFolders } from '@whombat/client/finance/react';
 import { useConnectors } from '@whombat/client/react';
 import type {
@@ -50,6 +51,17 @@ interface AccountDraft {
 }
 
 const blankAccount: AccountDraft = { code: '', name: '', type: 'expense', role: '', activeUntil: '' };
+
+/**
+ * A chart change refused because a bank account is booked on the account: nothing need be booked there yet, so the
+ * usual “something is booked already” would be wrong.
+ */
+function bankMapped(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    typeof (error.details as { bankAccountId?: unknown } | null | undefined)?.bankAccountId === 'string'
+  );
+}
 
 export function AccountsModal({
   burrow,
@@ -216,7 +228,13 @@ export function AccountsModal({
               />
             </div>
           </div>
-          <Refusal error={upsert.error ?? template.error} />
+          {bankMapped(upsert.error) ? (
+            <div role="alert" data-refusal="in_use">
+              <p className={fin.formError}>{t('fin.acc.bankMapped')}</p>
+            </div>
+          ) : (
+            <Refusal error={upsert.error ?? template.error} />
+          )}
           <div className={fin.modalActions}>
             <button
               type="button"

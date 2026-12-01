@@ -63,6 +63,8 @@ export const StatementHead = z.object({
   /** The statement's own lines in the file, counted and added up (whatever an earlier statement brought already). */
   linesInFile: z.number().int().min(0),
   linesTotal: MinorAmount,
+  /** What the statement says, whole: its figures and every one of its lines (`statementFingerprint`). */
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
 export const BankLineIn = z.object({
@@ -157,6 +159,28 @@ export const ChunkWork = z.discriminatedUnion('type', [
 ]);
 export type ChunkWork = z.infer<typeof ChunkWork>;
 
+/**
+ * What an import's preview read besides the business's version, which running it and each of its chunks need
+ * unchanged: a change in between would write something else than the preview showed.
+ */
+export const ImportDepends = z.object({
+  /** The bank accounts the statements go to, by IBAN: each one's ledger account and currency as the preview read. */
+  bankAccounts: z
+    .array(
+      z.object({
+        iban: z.string().min(1).max(40),
+        id: z.string().min(1).max(80),
+        accountId: z.string().min(1).max(80),
+        currency: z.string().regex(/^[A-Z]{3}$/),
+      }),
+    )
+    .max(500)
+    .optional(),
+  /** The opening of the books' first day as the preview compared the file with (`openingRevision`). */
+  opening: z.object({ date: Day, revision: z.number().int().min(0) }).optional(),
+});
+export type ImportDepends = z.infer<typeof ImportDepends>;
+
 /** A chunk with how many of the file's rows it carries (for the import's progress). */
 export interface Chunk {
   work: ChunkWork;
@@ -219,8 +243,13 @@ export interface ImportNext {
   attempt: number;
   /** The business's last entry number when this run started: another import's opening after it stops this one. */
   floor?: number;
-  /** Each payroll run this import stored, by its reference: the run's fingerprint (`payrollRunHash`). */
+  /**
+   * Each payroll run an earlier release's import stored, by its reference: the run's fingerprint. A run keeps its own
+   * now (`finance_payroll_runs.fingerprint`); this is read only for a run stored without one.
+   */
   runHashes?: Record<string, string>;
+  /** What the preview read besides the business's version (absent on imports previewed before it was kept). */
+  depends?: ImportDepends;
 }
 
 export function importNext(raw: unknown): ImportNext {
@@ -236,6 +265,7 @@ export function importNext(raw: unknown): ImportNext {
     attempt: n.attempt ?? 0,
     ...(n.floor === undefined ? {} : { floor: n.floor }),
     ...(n.runHashes === undefined ? {} : { runHashes: n.runHashes }),
+    ...(n.depends === undefined ? {} : { depends: n.depends }),
   };
 }
 

@@ -1,10 +1,12 @@
 /**
  * The chart dialog in Settings → Finance (Whombat finance.md) saves an account against the chart it showed: when
  * another device changes the chart while the dialog is open and the page reads it again, saving the row picked earlier
- * is refused as stale rather than overwriting that change.
+ * is refused as stale rather than overwriting that change. A refusal because a bank account is booked on the account
+ * says that, not that something is booked already.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ApiError } from '@whombat/client';
 import type { FinanceAccount } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
@@ -75,5 +77,43 @@ describe('the chart dialog', () => {
         'Renamed elsewhere',
       ),
     );
+  });
+
+  it('says a bank account is booked on the account when that keeps its kind', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const request = services.client.request.bind(services.client);
+    // The server's refusal as it comes: the fixture world doesn't map bank accounts to the chart.
+    services.client.request = (async (endpoint: unknown, call: unknown) => {
+      if (endpoint === f.accountsUpsert)
+        throw new ApiError(
+          409,
+          'conflict',
+          'in use',
+          null,
+          'finance.accountsUpsert',
+          {},
+          {
+            code: 'in_use',
+            accountCode: '1100',
+            field: 'type',
+            bankAccountId: 'fba_example',
+          },
+        );
+      return request(endpoint as never, call as never);
+    }) as typeof services.client.request;
+    renderApp('/settings?tab=finance', services);
+    const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
+    const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
+      ?.parentElement as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    const account = (await chart(services)).accounts[0] as FinanceAccount;
+    await user.click(await within(dialog).findByText(account.name));
+    await user.selectOptions(within(dialog).getByLabelText('Kind'), 'revenue');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toMatch(/bank account is booked on this account/);
+    expect(alert.textContent).not.toMatch(/booked already/);
   });
 });

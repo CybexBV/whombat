@@ -5,12 +5,27 @@
  * Opening balance: account code; name; debit; credit (or one signed balance column, debit positive), with a header
  * in Dutch or English, or without one in that order. Open items: counterparty; invoice number; date; amount; side
  * (receivable or payable), with an optional due date. Both are read in the books' base currency (`currency`): the
- * file doesn't say, and a currency it does name must be that one.
+ * file doesn't say, and a currency it does name must be that one. A file with a header may also say whose figures it
+ * holds (a company column: name, VAT id, KVK number) and the day it is as of; the import checks those against the
+ * business and its books' first day.
  */
 
 import type { FinanceDate, ImportProblem } from '@whombat/core';
 import { normalizeInvoiceNumber, parseDateText, sumMinor } from '@whombat/core/finance';
-import { amountTexts, cell, csvAmounts, csvMoney, headerColumns, ProblemList, readCsv } from './csv-common';
+import {
+  AS_OF_COLUMN,
+  amountTexts,
+  COMPANY_COLUMNS,
+  type CsvCompany,
+  cell,
+  csvAmounts,
+  csvAsOf,
+  csvCompany,
+  csvMoney,
+  headerColumns,
+  ProblemList,
+  readCsv,
+} from './csv-common';
 
 export interface OpeningBalanceRow {
   line: number;
@@ -23,6 +38,10 @@ export interface OpeningBalanceRow {
 export interface OpeningBalanceCsv {
   rows: OpeningBalanceRow[];
   totals: { debit: number; credit: number };
+  /** The company the file's own columns name, when they name one. */
+  company: CsvCompany | null;
+  /** The day the file's own column says it is as of, when it has one. */
+  asOf: FinanceDate | null;
   problems: ImportProblem[];
 }
 
@@ -44,6 +63,8 @@ const OPENING_COLUMNS = {
   debit: ['debit', 'debet'],
   credit: ['credit'],
   balance: ['balance', 'saldo', 'amount', 'bedrag'],
+  asOf: [...AS_OF_COLUMN, 'date', 'datum'],
+  ...COMPANY_COLUMNS,
 } as const;
 
 /** Read an opening balance. Rows of zero are left out; the debits and credits must agree. */
@@ -51,7 +72,13 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array, currency: str
   const problems = new ProblemList();
   const money = csvMoney(currency);
   const csv = readCsv(input, problems);
-  const empty = { rows: [], totals: { debit: 0, credit: 0 }, problems: problems.list };
+  const empty = {
+    rows: [],
+    totals: { debit: 0, credit: 0 },
+    company: null,
+    asOf: null,
+    problems: problems.list,
+  };
   if (!csv) return empty;
   const header = new ProblemList();
   let mapped = headerColumns(csv.rows, OPENING_COLUMNS, ['code'], money, header);
@@ -72,6 +99,8 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array, currency: str
   const columns: Partial<Record<keyof typeof OPENING_COLUMNS | 'currency', number>> = mapped.columns;
   // Only a header the file kept speaks for it: a header-less first row is data.
   for (const p of data === csv.rows ? [] : header.list) problems.add(p.code, p.at, p.blocking);
+  const company = csvCompany(data, columns, problems);
+  const asOf = csvAsOf(data, columns.asOf, problems);
   const amounts = csvAmounts(
     amountTexts(data, [columns.debit, columns.credit, columns.balance]),
     money,
@@ -126,7 +155,7 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array, currency: str
   }
   const totals = { debit: sumMinor(rows.map((r) => r.debit)), credit: sumMinor(rows.map((r) => r.credit)) };
   if (totals.debit !== totals.credit) problems.add('unbalanced', null);
-  return { rows, totals, problems: problems.list };
+  return { rows, totals, company, asOf, problems: problems.list };
 }
 
 export interface OpenItemRow {
@@ -143,6 +172,10 @@ export interface OpenItemRow {
 export interface OpenItemsCsv {
   rows: OpenItemRow[];
   totals: { receivable: number; payable: number };
+  /** The company the file's own columns name, when they name one. */
+  company: CsvCompany | null;
+  /** The day the file's own column says the items are open on, when it has one. */
+  asOf: FinanceDate | null;
   problems: ImportProblem[];
 }
 
@@ -172,6 +205,8 @@ const ITEM_COLUMNS = {
   dueDate: ['due date', 'due', 'vervaldatum'],
   amount: ['amount', 'open', 'open amount', 'bedrag', 'openstaand', 'saldo'],
   side: ['side', 'type', 'soort', 'kant'],
+  asOf: AS_OF_COLUMN,
+  ...COMPANY_COLUMNS,
 } as const;
 
 const RECEIVABLE = new Set([
@@ -204,7 +239,13 @@ export function parseOpenItemsCsv(input: string | Uint8Array, currency: string):
   const problems = new ProblemList();
   const money = csvMoney(currency);
   const csv = readCsv(input, problems);
-  const empty = { rows: [], totals: { receivable: 0, payable: 0 }, problems: problems.list };
+  const empty = {
+    rows: [],
+    totals: { receivable: 0, payable: 0 },
+    company: null,
+    asOf: null,
+    problems: problems.list,
+  };
   if (!csv) return empty;
   const mapped =
     headerColumns(
@@ -228,6 +269,8 @@ export function parseOpenItemsCsv(input: string | Uint8Array, currency: string):
     columns: Partial<Record<keyof typeof ITEM_COLUMNS | 'currency', number>>;
     data: typeof csv.rows;
   };
+  const company = csvCompany(data, columns, problems);
+  const asOf = csvAsOf(data, columns.asOf, problems);
   const amounts = csvAmounts(amountTexts(data, [columns.amount]), money, problems);
   if (!amounts) return empty;
   const rows: OpenItemRow[] = [];
@@ -272,6 +315,8 @@ export function parseOpenItemsCsv(input: string | Uint8Array, currency: string):
   return {
     rows,
     totals: { receivable: total('receivable'), payable: total('payable') },
+    company,
+    asOf,
     problems: problems.list,
   };
 }

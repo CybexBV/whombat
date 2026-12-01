@@ -63,6 +63,46 @@ describe('an opening balance as CSV', () => {
   });
 });
 
+describe('a CSV that says whose figures it holds and on which day', () => {
+  it('reads the company and the day from columns of their own', () => {
+    const read = parseOpeningBalanceCsv(
+      'Rekening;Debet;Credit;Bedrijf;KvK-nummer;Btw-nummer;Peildatum\n' +
+        '0100;5.000,00;;Voorbeeld Holding B.V.;00099998;NL000099998B57;1-1-2027\n' +
+        '0500;;5.000,00;Voorbeeld Holding B.V.;00099998;NL000099998B57;1-1-2027\n',
+      'EUR',
+    );
+    expect(read.problems).toEqual([]);
+    expect(read.company).toEqual({
+      name: 'Voorbeeld Holding B.V.',
+      vatId: 'NL000099998B57',
+      registrationId: '00099998',
+    });
+    expect(read.asOf).toBe('2027-01-01');
+    const items = parseOpenItemsCsv(
+      'Relatie;Factuurnummer;Factuurdatum;Bedrag;Soort;Peildatum\nExample Trading B.V.;INV-1;15-12-2026;121,00;debiteur;2027-01-01\n',
+      'EUR',
+    );
+    expect(items.asOf).toBe('2027-01-01');
+    expect(items.company).toBeNull();
+  });
+
+  it('says so when its rows name two companies or two days, or a day it can’t read', () => {
+    const two = parseOpeningBalanceCsv(
+      'Rekening;Debet;Credit;Bedrijf;Datum\n0100;5.000,00;;Voorbeeld Holding B.V.;2027-01-01\n' +
+        '0500;;5.000,00;Example Trading B.V.;2027-01-02\n',
+      'EUR',
+    );
+    expect(codes(two.problems)).toEqual(['other_administration @ company', 'opening_date @ as of']);
+    expect(two.company).toBeNull();
+    expect(two.asOf).toBeNull();
+    const unreadable = parseOpeningBalanceCsv(
+      'Rekening;Debet;Credit;Datum\n0100;5.000,00;;begin\n0500;;5.000,00;begin\n',
+      'EUR',
+    );
+    expect(codes(unreadable.problems)).toEqual(['unreadable @ line 2 as of', 'unreadable @ line 3 as of']);
+  });
+});
+
 describe('open items as CSV', () => {
   it('reads receivables and payables with their dates in any common shape', () => {
     const csv = parseOpenItemsCsv(fixture('open-items.csv'), 'EUR');

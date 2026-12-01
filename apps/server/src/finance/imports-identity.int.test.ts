@@ -1,0 +1,518 @@
+/**
+ * An import writes what its preview showed, and its traces keep the books honest (docs/architecture/finance.md,
+ * Imports and Settings): a bank statement is known by what it says whole, so one stopped after its first chunk goes on
+ * and another under the same reference is refused under the lock; the bank accounts and the opening a preview read must
+ * still be so when it runs and at each chunk; a part of the opening left half posted keeps months closed to closing
+ * until that same part is whole; a ledger account a bank account is booked on stays a bank asset; a CSV that names its
+ * company or its day is checked against them; a corrected payroll run is known by the run's own fingerprint.
+ * Needs Postgres: imports commit in chunks through the pipeline, statements, entries and half-posted parts are rows
+ * read under the box's lock, and the journal's guards are triggers.
+ */
+import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { burrows, financeImports, principals } from '../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { useTestServer } from '../test/harness';
+import { sessionFor } from '../test/tokens';
+import { camtChunks, readCamt } from './bank/camt';
+import { financeFailImport, financeImportChunk, financeRunImport } from './commands/imports';
+import { runImport } from './imports/runner';
+import { financeUploadTarget } from './uploads';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+const AS = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
+const fixture = (name: string) => readFileSync(new URL(`./formats/fixtures/${name}`, import.meta.url));
+let owner = '';
+
+const call = (method: string, path: string, payload?: unknown) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: owner },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+const refusal = (res: { json: () => { error?: { details?: Record<string, unknown> } } }) =>
+  res.json().error?.details ?? {};
+
+async function administration(
+  name: string,
+  startDate: string,
+  extra: { vatId?: string | null } = {},
+): Promise<string> {
+  const made = await call('POST', '/administrations', {
+    name,
+    legalName: `${name} Voorbeeld B.V.`,
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: null,
+    vatId: extra.vatId ?? null,
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate,
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+  });
+  expect(made.statusCode, made.body).toBe(201);
+  return made.json().administration.id;
+}
+
+async function upload(name: string, bytes: Buffer, administrationId?: string): Promise<string> {
+  const reserved = await call('POST', '/document-uploads', {
+    name,
+    size: bytes.length,
+    purpose: 'import',
+    ...(administrationId ? { administrationId } : {}),
+  });
+  expect(reserved.statusCode, reserved.body).toBe(201);
+  const [burrow] = await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+  const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+  if (!burrow || !person) throw new Error('seed');
+  const target = await financeUploadTarget(
+    t.services,
+    { burrow, principal: person },
+    reserved.json().upload.id,
+    { size: bytes.length },
+  );
+  await writeFile(target.path, bytes);
+  return (await target.complete(undefined)).document.id;
+}
+
+async function preview(body: Record<string, unknown>) {
+  const res = await call('POST', '/imports', body);
+  expect(res.statusCode, res.body).toBe(201);
+  return res.json().import;
+}
+
+async function run(importId: string) {
+  const res = await call('POST', `/imports/${importId}/run`);
+  await t.services.background.settle();
+  return { res, import: (await call('GET', `/imports/${importId}`)).json().import };
+}
+
+const statusOf = async (id: string) =>
+  (await t.services.db.select().from(financeImports).where(eq(financeImports.id, id)))[0];
+
+/** A refused command's Finance code, or `ok`. */
+async function commitCode(...args: Parameters<typeof t.services.pipeline.commit>): Promise<string> {
+  try {
+    await t.services.pipeline.commit(...args);
+    return 'ok';
+  } catch (error) {
+    return ((error as { extra?: { details?: { code?: string } } }).extra?.details?.code ?? 'error') as string;
+  }
+}
+
+async function bankAccount(adminId: string, iban: string, accountCode: string, extra: object = {}) {
+  const res = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
+    iban,
+    name: `Rekening ${iban.slice(-4)}`,
+    accountCode,
+    ...extra,
+  });
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json().bankAccount as { id: string; iban: string; currency: string };
+}
+
+async function chartVersion(adminId: string): Promise<number> {
+  return (await call('GET', `/administrations/${adminId}/accounts?limit=1`)).json().administrationVersion;
+}
+
+async function saveAccounts(adminId: string, accounts: Record<string, unknown>[]) {
+  return call('PUT', `/administrations/${adminId}/accounts`, {
+    expectedVersion: await chartVersion(adminId),
+    accounts,
+  });
+}
+
+async function booksOn(adminId: string, day: string): Promise<Record<string, number>> {
+  const rows = (await t.services.sql`
+    select a.code, sum(l.debit - l.credit)::bigint as balance
+    from finance_lines l
+    join finance_entries e on e.id = l.entry_id
+    join finance_accounts a on a.id = l.account_id
+    where l.admin_id = ${adminId} and e.entry_date <= ${day}
+    group by a.code
+  `) as unknown as { code: string; balance: string }[];
+  return Object.fromEntries(
+    rows.filter((r) => Number(r.balance) !== 0).map((r) => [r.code, Number(r.balance)]),
+  );
+}
+
+/* Statement files ---------------------------------------------------------------------------------------------- */
+
+const entry = (amount: string, side: 'CRDT' | 'DBIT', day: string, ref: string, info: string) => `
+      <Ntry>
+        <Amt Ccy="EUR">${amount}</Amt><CdtDbtInd>${side}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>${day}</Dt></BookgDt><ValDt><Dt>${day}</Dt></ValDt>
+        <AcctSvcrRef>${ref}</AcctSvcrRef><AddtlNtryInf>${info}</AddtlNtryInf>
+      </Ntry>`;
+
+function camt(iban: string, id: string, day: string, open: string, close: string, entries: string): Buffer {
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>
+  <GrpHdr><MsgId>${id}-MSG</MsgId><CreDtTm>${day}T06:00:00</CreDtTm></GrpHdr>
+  <Stmt>
+    <Id>${id}</Id>
+    <FrToDt><FrDtTm>${day}T00:00:00</FrDtTm><ToDtTm>${day}T23:59:59</ToDtTm></FrToDt>
+    <Acct><Id><IBAN>${iban}</IBAN></Id><Ccy>EUR</Ccy></Acct>
+    <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">${open}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+    <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">${close}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+    ${entries}
+  </Stmt>
+</BkToCstmrStmt></Document>`);
+}
+
+/** The first chunk the runner would cut from a file, as a runner that planned before a change holds it. */
+function firstChunk(bytes: Buffer) {
+  const { file } = readCamt(bytes);
+  if (!file) throw new Error('unreadable statement');
+  const [chunk] = camtChunks(file, 2000);
+  if (!chunk) throw new Error('no chunk');
+  return chunk;
+}
+
+async function stored(adminId: string) {
+  const [row] = (await t.services.sql`
+    select (select count(*)::int from finance_bank_statements where admin_id = ${adminId}) as statements,
+           (select count(*)::int from finance_bank_lines where admin_id = ${adminId}) as lines
+  `) as unknown as [{ statements: number; lines: number }];
+  return row;
+}
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+});
+
+describe('a bank statement known by what it says whole', () => {
+  it('goes on after a restart that stopped it after its first chunk', async () => {
+    const adminId = await administration('Statement resumed', '2026-01-01');
+    await bankAccount(adminId, 'NL56INGB0001234501', '1100');
+    const file = camt(
+      'NL56INGB0001234501',
+      'RESUME-1',
+      '2026-12-02',
+      '100.00',
+      '70.00',
+      entry('10.00', 'DBIT', '2026-12-02', 'R-1', 'Koffie') +
+        entry('10.00', 'DBIT', '2026-12-02', 'R-2', 'Thee') +
+        entry('10.00', 'DBIT', '2026-12-02', 'R-3', 'Water'),
+    );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('r.xml', file),
+    });
+    expect(imp.preview.problems).toEqual([]);
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 2, start: false }, AS);
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id, { maxChunks: 1 })).toBe('stopped');
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 2 });
+    // The server starts again: the statement half stored is this file's own, so its last line goes in.
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('done');
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 3 });
+    expect((await statusOf(imp.id))?.summary).toMatchObject({ statements: 1, bankLines: 3 });
+  });
+
+  it('refuses under the lock another statement with the same reference and figures but other lines', async () => {
+    const adminId = await administration('Statement twin', '2026-01-01');
+    await bankAccount(adminId, 'NL29INGB0001234502', '1100');
+    // The same reference, days, balances, line count and total; the two lines are each other's amounts.
+    const a = camt(
+      'NL29INGB0001234502',
+      'TWIN-1',
+      '2026-12-03',
+      '100.00',
+      '70.00',
+      entry('10.00', 'DBIT', '2026-12-03', 'T-1', 'Huur') +
+        entry('20.00', 'DBIT', '2026-12-03', 'T-2', 'Porti'),
+    );
+    const b = camt(
+      'NL29INGB0001234502',
+      'TWIN-1',
+      '2026-12-03',
+      '100.00',
+      '70.00',
+      entry('20.00', 'DBIT', '2026-12-03', 'T-1', 'Huur') +
+        entry('10.00', 'DBIT', '2026-12-03', 'T-2', 'Porti'),
+    );
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('a.xml', a),
+    });
+    const second = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('b.xml', b),
+    });
+    expect(second.preview.problems).toEqual([]);
+    // B's runner planned its chunk before A came in; A then runs to the end.
+    await t.services.pipeline.commit(financeRunImport, { importId: second.id, start: false }, AS);
+    const late = firstChunk(b);
+    expect((await run(first.id)).import.status).toBe('done');
+    const code = await commitCode(
+      financeImportChunk,
+      { importId: second.id, chunk: 0, total: late.rows, rows: late.rows, work: late.work },
+      AS,
+    );
+    expect(code).toBe('import_problems');
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 2 });
+  });
+});
+
+describe('an import bound to the bank accounts its preview read', () => {
+  it('asks for a new preview when the ledger account changed before it runs', async () => {
+    const adminId = await administration('Bank moved', '2026-01-01');
+    const bank = await bankAccount(adminId, 'NL02INGB0001234503', '1190');
+    const file = camt(
+      'NL02INGB0001234503',
+      'MOVED-1',
+      '2026-12-04',
+      '100.00',
+      '90.00',
+      entry('10.00', 'DBIT', '2026-12-04', 'M-1', 'Huur'),
+    );
+    const doc = await upload('moved.xml', file);
+    const imp = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
+    await bankAccount(adminId, 'NL02INGB0001234503', '1100', { id: bank.id });
+    const refused = await run(imp.id);
+    expect(refused.res.statusCode, refused.res.body).toBe(409);
+    expect(refusal(refused.res)).toMatchObject({ code: 'stale' });
+    expect(await stored(adminId)).toEqual({ statements: 0, lines: 0 });
+    // The preview read again is of the bank account as it is now, and runs.
+    const again = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
+    expect(again.id).toBe(imp.id);
+    expect((await run(again.id)).import.status).toBe('done');
+  });
+
+  it('stores no statement in a currency its bank account no longer has', async () => {
+    const adminId = await administration('Bank currency', '2026-01-01');
+    const bank = await bankAccount(adminId, 'NL72INGB0001234504', '1100');
+    const file = camt(
+      'NL72INGB0001234504',
+      'CCY-1',
+      '2026-12-05',
+      '100.00',
+      '90.00',
+      entry('10.00', 'DBIT', '2026-12-05', 'C-1', 'Huur'),
+    );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('c.xml', file),
+    });
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, start: false }, AS);
+    // The runner cut its chunk; then the account's currency changes before the chunk is stored.
+    const chunk = firstChunk(file);
+    await bankAccount(adminId, 'NL72INGB0001234504', '1100', { id: bank.id, currency: 'USD' });
+    const code = await commitCode(
+      financeImportChunk,
+      { importId: imp.id, chunk: 0, total: chunk.rows, rows: chunk.rows, work: chunk.work },
+      AS,
+    );
+    expect(code).toBe('stale');
+    expect(await stored(adminId)).toEqual({ statements: 0, lines: 0 });
+  });
+});
+
+describe('an opening balance bound to the opening its preview read', () => {
+  const provisional = fixture('opening-balance-nl.csv');
+  const definitive = Buffer.from(
+    provisional.toString('utf8').replace('5.000,00', '4.000,00').replace('8.210,00', '7.210,00'),
+  );
+
+  it('asks for a new preview when another opening of the day came in before it runs', async () => {
+    const adminId = await administration('Opening moved', '2027-01-01');
+    const docA = await upload('open-a.csv', provisional, adminId);
+    const a = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: docA });
+    const b = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload('open-b.csv', definitive, adminId),
+    });
+    expect((await run(b.id)).import.status).toBe('done');
+    expect((await booksOn(adminId, '2027-01-01'))['0100']).toBe(400000);
+    // A's preview compared its file with no opening at all: what it would post now is something else.
+    const refused = await run(a.id);
+    expect(refused.res.statusCode, refused.res.body).toBe(409);
+    expect(refusal(refused.res)).toMatchObject({ code: 'stale' });
+    expect((await booksOn(adminId, '2027-01-01'))['0100']).toBe(400000);
+    const again = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: docA });
+    expect(again.id).toBe(a.id);
+    expect((await run(again.id)).import.status).toBe('done');
+    expect((await booksOn(adminId, '2027-01-01'))['0100']).toBe(500000);
+  });
+});
+
+describe('a month and half an opening', () => {
+  const close = (adminId: string, month: string) =>
+    call('POST', `/administrations/${adminId}/periods/${month}/close`);
+
+  /** A balance file whose first one-account chunk posted, and which then failed. */
+  async function halfBalances(adminId: string): Promise<{ importId: string; documentId: string }> {
+    const documentId = await upload(`half-${adminId}.csv`, fixture('opening-balance-nl.csv'), adminId);
+    const imp = await preview({ administrationId: adminId, kind: 'opening_csv', documentId });
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 1, start: false }, AS);
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id, { maxChunks: 1 })).toBe('stopped');
+    await t.services.pipeline.commit(financeFailImport, { importId: imp.id, code: 'internal' }, AS);
+    return { importId: imp.id, documentId };
+  }
+
+  it('stays closed to closing when an import of the other part finishes', async () => {
+    const adminId = await administration('Half balances', '2027-01-01');
+    const { importId } = await halfBalances(adminId);
+    const items = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload('posten.csv', fixture('open-items.csv'), adminId),
+    });
+    expect(items.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
+    expect((await run(items.id)).import.status).toBe('done');
+    // The open items are whole; the balances are still half the failed file's.
+    const refused = await close(adminId, '2027-01');
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refusal(refused)).toMatchObject({ code: 'import_unfinished', importId, part: 'balances' });
+    // A balance file run to the end makes the balances whole.
+    const whole = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload('balans-heel.csv', fixture('opening-balance-en.csv'), adminId),
+    });
+    expect((await run(whole.id)).import.status).toBe('done');
+    expect((await close(adminId, '2027-01')).statusCode).toBe(200);
+  });
+
+  it('stays closed to closing when the failed file is previewed again', async () => {
+    const adminId = await administration('Half previewed', '2027-01-01');
+    const { importId, documentId } = await halfBalances(adminId);
+    // The business changes, so dropping the same file again reads a new preview of it.
+    const version = (await call('GET', `/administrations/${adminId}`)).json().administration.version;
+    await call('PATCH', `/administrations/${adminId}`, {
+      expectedVersion: version,
+      changes: { legalForm: 'N.V.' },
+    });
+    const again = await preview({ administrationId: adminId, kind: 'opening_csv', documentId });
+    expect(again).toMatchObject({ id: importId, status: 'previewed' });
+    const refused = await close(adminId, '2027-01');
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refusal(refused)).toMatchObject({ code: 'import_unfinished', importId });
+    expect((await run(importId)).import.status).toBe('done');
+    expect((await close(adminId, '2027-01')).statusCode).toBe(200);
+  });
+});
+
+describe('a ledger account a bank account is booked on', () => {
+  it('stays an asset with the bank role or none, booked or not', async () => {
+    const adminId = await administration('Bank mapped', '2027-01-01');
+    await bankAccount(adminId, 'NL45INGB0001234505', '1190');
+    const asExpense = await saveAccounts(adminId, [{ code: '1190', name: 'Kruisposten', type: 'expense' }]);
+    expect(asExpense.statusCode, asExpense.body).toBe(409);
+    expect(refusal(asExpense)).toMatchObject({ code: 'in_use', accountCode: '1190', field: 'type' });
+    // The suspense role moves to it in one save: refused for the bank account's sake, not for the role.
+    const asSuspense = await saveAccounts(adminId, [
+      { code: '1990', name: 'Vraagposten', type: 'asset', role: null },
+      { code: '1190', name: 'Kruisposten', type: 'asset', role: 'suspense' },
+    ]);
+    expect(asSuspense.statusCode, asSuspense.body).toBe(409);
+    expect(refusal(asSuspense)).toMatchObject({ code: 'in_use', accountCode: '1190', field: 'role' });
+    const asBank = await saveAccounts(adminId, [
+      { code: '1190', name: 'Kruisposten', type: 'asset', role: 'bank' },
+    ]);
+    expect(asBank.statusCode, asBank.body).toBe(200);
+    // An account no bank account is booked on changes as before.
+    const other = await saveAccounts(adminId, [{ code: '1400', name: 'Vooruitbetaald', type: 'expense' }]);
+    expect(other.statusCode, other.body).toBe(200);
+  });
+});
+
+describe('a CSV that names its company or its day', () => {
+  const balances = (header: string, extra: string) =>
+    Buffer.from(
+      `Rekening;Omschrijving;Debet;Credit;${header}\n0100;Inventaris;5.000,00;;${extra}\n0500;Kapitaal;;5.000,00;${extra}\n`,
+    );
+  let adminId = '';
+  let files = 0;
+  const problems = async (bytes: Buffer, kind = 'opening_csv') =>
+    (
+      await preview({
+        administrationId: adminId,
+        kind,
+        documentId: await upload(`genoemd-${++files}.csv`, bytes, adminId),
+      })
+    ).preview.problems.map((p: { code: string; at: string | null }) => `${p.code} @ ${p.at}`);
+
+  beforeAll(async () => {
+    adminId = await administration('Named CSV', '2027-01-01', { vatId: 'NL000099998B57' });
+  });
+
+  it('is refused for another day than the books’ first', async () => {
+    expect(await problems(balances('Datum', '31-12-2026'))).toContain('opening_date @ 2026-12-31');
+  });
+
+  it('is refused for another company by its name', async () => {
+    expect(await problems(balances('Bedrijf', 'Example Trading B.V.'))).toContain(
+      'other_administration @ company name',
+    );
+  });
+
+  it('is refused for another company by its VAT id, a balance file and a payroll file alike', async () => {
+    expect(await problems(balances('Btw-nummer', 'NL000099991B11'))).toContain(
+      'other_administration @ company VAT id',
+    );
+    const payroll = Buffer.from(
+      fixture('payroll.csv')
+        .toString('utf8')
+        .split('\n')
+        .map((line, i) => (line ? `${line};${i === 0 ? 'Btw-nummer' : 'NL000099991B11'}` : line))
+        .join('\n'),
+    );
+    expect(await problems(payroll, 'payroll_csv')).toContain('other_administration @ company VAT id');
+  });
+
+  it('says nothing when it names the business itself and its first day', async () => {
+    expect(await problems(balances('Bedrijf;Datum', 'Named CSV Voorbeeld B.V.;01-01-2027'))).toEqual([]);
+  });
+});
+
+describe('a payroll run corrected under its reference', () => {
+  it('is said however many runs the earlier import stored', async () => {
+    const adminId = await administration('Payroll kept', '2026-01-01');
+    const file = fixture('payroll.csv');
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon.csv', file, adminId),
+    });
+    expect((await run(first.id)).import.status).toBe('done');
+    // As an import past the most fingerprints it kept in its progress: none of them there.
+    await t.services.sql`
+      update finance_imports set progress = progress #- '{next,runHashes}' where id = ${first.id}
+    `;
+    const corrected = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload(
+        'loon-gecorrigeerd.csv',
+        Buffer.from(
+          file
+            .toString('utf8')
+            .replace('4.000,00;;\nLR2026/01', '4.100,00;;\nLR2026/01')
+            .replace(';;3.500,00;E001', ';;3.600,00;E001'),
+        ),
+        adminId,
+      ),
+    });
+    expect(
+      corrected.preview.problems.map((p: { code: string; at: string | null }) => `${p.code} @ ${p.at}`),
+    ).toEqual(['duplicate @ run LR2026/01 changed']);
+  });
+});

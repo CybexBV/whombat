@@ -700,6 +700,8 @@ export const NL_FINANCE = {
   'fin.acc.closedFrom': 'Gesloten vanaf',
   'fin.acc.add': 'Rekening toevoegen',
   'fin.acc.applyTemplate': 'De ontbrekende rekeningen van {template} toevoegen',
+  'fin.acc.bankMapped':
+    'Een bankrekening boekt op deze rekening, dus die blijft Bezit met de rol Bank of Geen.',
   'fin.acc.type.asset': 'Bezit',
   'fin.acc.type.liability': 'Schuld',
   'fin.acc.type.equity': 'Eigen vermogen',

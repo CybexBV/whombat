@@ -29,8 +29,13 @@ describe('an import’s preview', () => {
         documentId: 'fdc_test',
         bytes: Buffer.from(text),
         period: null,
+        importId: null,
       });
-      expect(preview.problems, kind).toContainEqual({ code: 'unreadable', at: 'amounts', blocking: true });
+      expect(preview.preview.problems, kind).toContainEqual({
+        code: 'unreadable',
+        at: 'amounts',
+        blocking: true,
+      });
     }
   });
 });

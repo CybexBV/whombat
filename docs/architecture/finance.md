@@ -47,6 +47,8 @@ the web screens. The phone has no Finance screens: its links open the web app.
   `0064_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
   own lines (`lines_in_file`, `lines_total`) and the administration's chart template, all nullable.
   `0065_finance_entry_line_count` adds an entry's `line_count` and holds the deferred balance check to it.
+  `0068_finance_import_identity` adds a statement's and a payroll run's `fingerprint` and the parts of an opening an
+  import posted only partly (`finance_opening_gaps`), filled from what earlier imports kept.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -114,9 +116,9 @@ months.
   tax number changes carry the day they count from, which is today when none is given and never a later day (a
   change acts when it is saved, so a later day is refused). The base currency, the month the fiscal year starts in
   and the books' start date can't change once an entry exists (`in_use`, with the `field`). The start date also
-  stays while an opening import (`xaf` or `opening_csv`) hasn't finished: one running, or one that failed after
-  posting entries and hasn't run to the end since (`import_unfinished`). A base currency, like a
-  bank account's, must be one whose decimals core knows (`KnownCurrencyCode`).
+  stays while an opening import (`xaf` or `opening_csv`) hasn't finished: one running, or a part of the opening (its
+  balances or its open items) an import posted only partly (`import_unfinished`, with the `part`; see Imports). A base
+  currency, like a bank account's, must be one whose decimals core knows (`KnownCurrencyCode`).
 - **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
   it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
   roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
@@ -126,7 +128,9 @@ months.
   open-item lines, or that role given to one; a VAT return role of an account with lines, or that role given to one;
   the retained-profit role while it holds an earlier fiscal year's result. Any other role change is refused while a
   closed month carries the account's balance: a line on or before the last closed day finds the first closed month
-  from it (`account_in_closed_month`, with the `month`).
+  from it (`account_in_closed_month`, with the `month`). An account a bank account is booked on stays an asset with
+  the `bank` role or none, whether or not anything is booked on it (`in_use`, with the `field` and the
+  `bankAccountId`).
 - **Bank accounts.** One administration per IBAN on the box, each booked on one of that administration's asset
   accounts, with the `bank` role or none. Once a statement is in, its IBAN, currency and ledger account stay
   (`in_use`); its name may change. A change may carry the bank account as the device showed it (`expected`); one that
@@ -465,8 +469,13 @@ that statement's last day), exact or refused (`too_large`).
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
 running. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
-bank account, a statement that doesn't balance and a VAT return without its period. A CSV file names no business, so
-it goes only into the business it was uploaded for as an import (`other_administration`, `upload`). Its amounts are in
+bank account, a statement that doesn't balance and a VAT return without its period. A CSV file goes only into the
+business it was uploaded for as an import (`other_administration`, `upload`). An opening or payroll CSV may name its
+company in columns of its own (a name, a KVK number or a VAT id: `COMPANY_COLUMNS` in `formats/csv-common.ts`); one
+that does is checked against the business like an audit file (`csvCompanyProblems` in `imports/company.ts`, the VAT id
+against those the business had on the opening day or in the payroll's months), on the preview and again when it runs.
+An opening CSV may also say its day (`as of`, `peildatum` and the like, or `date` in a balance file): one day in every
+row, and the books' start date (`opening_date` otherwise). Its amounts are in
 the books' currency (euros for the VAT return), read in the notation the file shows (`formats/csv-common.ts`): a file
 whose separators could be either is `unreadable` (`amount notation`), and another currency in a column, a header or a
 cell is `other_currency`. A file whose amounts add up past
@@ -494,26 +503,30 @@ runs:
 A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
 lines in and out, whether it opens where the statement stored before it closed, and whether each adds up. The command
-`finance_store_import_preview` keeps the answer as a `previewed` import, with the business's version it read
-(`basis`). The same document, kind, administration,
-target and period (only the accountant's VAT return has one, kept in the import's `progress`) again answers with the
-import made of it before, unless that one was only previewed, or failed and its business changed since; then it is
-read again. So a return previewed for one period runs for that period, and the same file previewed for another period
-is another import.
+`finance_store_import_preview` keeps the answer as a `previewed` import, with the business's version it read (`basis`)
+and what else it read that running it needs unchanged (`depends` in its `progress`; `imports/depends.ts` compares them):
+each statement's bank account with its ledger account and currency, and for an opening that day's opening revision (the
+newest entry number among other imports' opening entries of the day and their reversals, `openingRevision` in
+`imports/posted.ts`, read before the posted figures). The same document, kind, administration, target and period (only
+the accountant's VAT return has one, kept in the import's `progress`) again answers with the import made of it before,
+unless that one was only previewed, or failed and its business or what it read changed since; then it is read again. So
+a return previewed for one period runs for that period, and the same file previewed for another period is another
+import.
 
-**Run.** `importsRun` runs only an import whose business is as its preview read it (`stale` otherwise: the Import tab
-reads the preview again), and so does each chunk; a chunk that changes the chart (an audit file's accounts) moves the
-basis on with it. It marks the import `running`, notes who ran it and hands it to the runner (`imports/runner.ts`),
-which works after the commit, one import of a box at a time. The runner reads the file once and cuts it into chunks of
-a few hundred rows (`imports/plan.ts`, `imports/sizes.ts`). Each chunk is one command, `finance_import_chunk`,
-committed as the person who ran the import (`imports/apply.ts`). The import's `progress` says which chunk is next. The
-same file is always cut into the same chunks, so `startFinance` (`start.ts`, called where the server starts) picks up
-every import still `running` after a restart at its next chunk. Turning Finance on does the same for that box's
-imports, which the switch stops between two chunks, and *Run* on a `running` import hands it to the runner again. A
-chunk that comes late is skipped. When every chunk
-is in, `finance_finish_import` marks the import `done` with its summary. A refusal marks it `failed` with its code, and
-running it again goes on where it stopped; the accountant's figures and an opening balance start over instead, since
-each is made equal to the file whole.
+
+**Run.** `importsRun` runs only an import whose business, bank accounts and opening are as its preview read them
+(`stale` otherwise: the Import tab reads the preview again), and so does each chunk; a chunk that changes the chart (an
+audit file's accounts) moves the basis on with it. It marks the import `running`, notes who ran it and hands it to the
+runner (`imports/runner.ts`), which works after the commit, one import of a box at a time. The runner reads the file
+once and cuts it into chunks of a few hundred rows (`imports/plan.ts`, `imports/sizes.ts`). Each chunk is one command,
+`finance_import_chunk`, committed as the person who ran the import (`imports/apply.ts`). The import's `progress` says
+which chunk is next. The same file is always cut into the same chunks, so `startFinance` (`start.ts`, called where the
+server starts) picks up every import still `running` after a restart at its next chunk. Turning Finance on does the same
+for that box's imports, which the switch stops between two chunks, and *Run* on a `running` import hands it to the
+runner again. A chunk that comes late is skipped. When every chunk is in, `finance_finish_import` marks the import
+`done` with its summary. A refusal marks it `failed` with its code, and running it again goes on where it stopped; the
+accountant's figures and an opening balance start over instead, since each is made equal to the file whole.
+
 Each chunk of the accountant's month-end balances after the first checks that the year its first chunk cleared is still
 its own (every row it wrote is there, and no other import's rows came into those months); otherwise another export of
 that year came in while it was stopped, and it is refused as `stale` rather than mix the two. Every chunk emits one `finance.import_chunk` event with ids and counts, and
@@ -544,18 +557,30 @@ the import's id. A definitive balance after a provisional one posts one differen
 imports it corrected (`corrects`). The same figures post nothing. Before the balances, the import adds the accounts an
 audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties.
 
+Each chunk also keeps which part of the opening stands half posted (`finance_opening_gaps`, one row per administration
+and part): a chunk that posts in a part whose ranges go on records it with its import, and the chunk with that part's
+last range clears it, whichever import left it. The row stays whatever happens to the import (a new preview makes it
+`previewed` again while its entries stay), so no month closes and the start date stays until that part is whole
+(Settings).
+
 **Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
 administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
 another currency is `other_currency`; an unknown currency, extra decimals, a missing direction, a first day after the
-last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. A statement
-already there (by bank account and reference) is skipped with its lines only when its days, currency, balances and lines
-are the same; with other figures the preview and the run refuse it (`duplicate`, blocking). A statement without an id or
-sequence number is known by a hash of its account, days, balances and lines. A line already there (by its hash) is
-skipped, so an overlapping export adds only what is new. The preview checks that each statement balances and that it
-follows on from the previous statement's closing; its totals add up only statements of one currency. After the commit,
-the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new` and untouched since it was
-stored (a restart between the commit and the hook) is matched when the server starts and every hour
-(`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
+last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. A statement is
+known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
+One already there (by bank account and reference) with the same fingerprint is the same statement: the lines it lacks go
+in and the rest are skipped, so a statement that stopped after its first chunk goes on after a restart. Another
+fingerprint under that reference is a correction, refused on the preview and again when its chunk is stored, under the
+lock (`duplicate`, blocking). One stored before fingerprints were kept is compared on its days, currency, balances and
+its lines counted and added up; from the same file it goes on and takes its fingerprint. Each chunk reads the
+statement's bank account again: one that is gone is `unknown_account`, one in another currency `other_currency`. A
+statement without an id or sequence number is known by a hash of its account, days, balances and lines. A line already
+there (by its hash) is skipped, so an overlapping export adds only what is new. The preview checks that each statement
+balances and that it follows on from the previous statement's closing; its totals add up only statements of one
+currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
+and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
+every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
+
 
 **Payroll runs** (`imports/payroll.ts`). A run is stored once per administration, provider (`csv`) and run reference
 (`finance_payroll_runs`). It gets one draft `payroll` proposal on the period's last day. Its lines are placed by what
@@ -563,10 +588,11 @@ they are, not by the provider's account codes: on the account with that part's r
 `wage_tax_payable`, `pension_payable`, `wages`, `employer_charges`, `pension_costs`), else on the template's code for it
 (1760, 1770, 4000, 4010, 4020) while that account still has the template's name, so a chart with other codes books
 payroll by its roles. Charges and pension costs fall back to the wider wage accounts. They are added up per account. A
-line whose words say nothing, on either side, can't be placed: it goes to the suspense account, apart per account of
-the provider's and named by it. A run under a reference already stored is skipped; when its period or lines differ
-(compared by a fingerprint the import keeps in its `progress`), the preview says so (`duplicate`, `run <ref> changed`,
-not blocking).
+line whose words say nothing, on either side, can't be placed: it goes to the suspense account, apart per account of the
+provider's and named by it. A run under a reference already stored is skipped; when its period or lines differ (compared
+by the fingerprint the stored run keeps, or for a run stored before it was kept, the one its import kept in its
+`progress`), the preview says so (`duplicate`, `run <ref> changed`, not blocking).
+
 
 **The accountant's figures.** An audit file as reference replaces the month-end balances of its year. Until it is
 done, the comparison of a period in that year waits (see Reports). A VAT return needs its period in the preview and
@@ -1064,6 +1090,11 @@ imports and a mailbox, its dates following today.
 `imports-binding.int.test.ts` checks what binds an import to its preview: a CSV uploaded for another business, a
 business changed before Run and between two chunks, two opening balances of one day (one failed, one stopped mid-run),
 the VAT return's periods, currency and the period and VAT id a file names, and a payroll run sent again changed.
+`imports-identity.int.test.ts` checks a statement that stops after its first chunk and goes on, another statement under
+the same reference and totals refused under the lock, a bank account's ledger account or currency or another opening
+changed before Run (`stale`, then a new preview), half an opening through an open-items file or a new preview of the
+failed file, a bank account's ledger account kept a bank asset, CSVs that name another company or day, and a payroll
+correction known by the run's own fingerprint.
 `counterparties.int.test.ts` checks that a sighting with another VAT id or registration id is another business.
 
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:

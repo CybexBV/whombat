@@ -417,6 +417,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): dispatches.finance, a boolean with default false marking a turn that had Finance's answers in view, so the engine session it ran in carries the mark and every later turn on it runs on Finance's short list of tools. The release before it never reads it and its inserts take the default; after a rollback such a session is resumed like any other. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0068_finance_import_identity": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable fingerprint columns on finance_bank_statements and finance_payroll_runs (what a stored statement and payroll run said, whole, so a resumed statement goes on and a corrected one is refused), filled for payroll runs from their import's progress, and a new table finance_opening_gaps naming a part of the opening balance an import posted only partly, filled for imports left that way. The release before it never reads or writes them; after a rollback statements are compared on their figures, runs by their import's fingerprints, and its month-close guard reads the imports as before; a gap it leaves behind keeps months from closing until an import of that part runs to the end. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

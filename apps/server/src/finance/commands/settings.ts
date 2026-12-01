@@ -34,6 +34,7 @@ import {
   financeImports,
   financeLines,
   financeModule,
+  financeOpeningGaps,
   financePeriods,
   financeProposals,
 } from '../../db/schema/index';
@@ -74,12 +75,17 @@ const BOOKED_FIELDS = new Set(['baseCurrency', 'fiscalYearStartMonth', 'startDat
 const OPENING_KINDS = ['xaf', 'opening_csv'];
 
 /**
- * An import of the opening balance into the books that hasn't finished: one that runs, or one that failed after
- * posting part of its opening, unless an opening import that finished later made the opening whole (each posts what
- * differs from what imports posted that day). Until it finishes, the books hold half an opening.
+ * An import of the opening balance into the books that hasn't finished: one that runs, or a part of the opening (its
+ * balances or its open items) an import posted only partly (`finance_opening_gaps`). That record stays, whatever the
+ * import's status says later (a new preview of the file makes it `previewed` again, and its entries stay), until an
+ * import of that same part posts its last range: an import of the other part finishing leaves it. Until then the books
+ * hold half an opening.
  */
-export async function unfinishedOpeningImport(tx: Tx, adminId: string): Promise<string | null> {
-  const [row] = await tx
+export async function unfinishedOpeningImport(
+  tx: Tx,
+  adminId: string,
+): Promise<{ importId: string; part: string | null } | null> {
+  const [running] = await tx
     .select({ id: financeImports.id })
     .from(financeImports)
     .where(
@@ -87,24 +93,27 @@ export async function unfinishedOpeningImport(tx: Tx, adminId: string): Promise<
         eq(financeImports.adminId, adminId),
         eq(financeImports.target, 'books'),
         inArray(financeImports.kind, OPENING_KINDS),
-        sql`(${financeImports.status} = 'running' or (${financeImports.status} = 'failed'
-          and exists (select 1 from ${financeEntries} where ${financeEntries.importId} = ${financeImports.id})
-          and not exists (select 1 from ${financeImports} as later where later.admin_id = ${financeImports.adminId}
-            and later.target = 'books' and later.kind in ('xaf', 'opening_csv') and later.status = 'done'
-            and later.finished_at > ${financeImports.updatedAt})))`,
+        eq(financeImports.status, 'running'),
       ),
     )
     .limit(1);
-  return row?.id ?? null;
+  if (running) return { importId: running.id, part: null };
+  const [gap] = await tx
+    .select({ importId: financeOpeningGaps.importId, part: financeOpeningGaps.part })
+    .from(financeOpeningGaps)
+    .where(eq(financeOpeningGaps.adminId, adminId))
+    .orderBy(financeOpeningGaps.part)
+    .limit(1);
+  return gap ?? null;
 }
 
 async function refuseWhileOpeningUnfinished(tx: Tx, adminId: string): Promise<void> {
-  const importId = await unfinishedOpeningImport(tx, adminId);
-  if (importId)
+  const unfinished = await unfinishedOpeningImport(tx, adminId);
+  if (unfinished)
     throw financeError(
       'import_unfinished',
       'An import of the opening balance hasn’t finished. Run it again to the end first.',
-      { importId },
+      { importId: unfinished.importId, ...(unfinished.part ? { part: unfinished.part } : {}) },
     );
 }
 
@@ -402,6 +411,45 @@ const VAT_RETURN_ROLES: ReadonlySet<string> = new Set([
 
 type AccountEdit = { before: AccountRow; type: string; role: string | null };
 
+/**
+ * A ledger account a bank account is booked on stays what a bank account may be booked on: an asset with the bank
+ * role or none. Its statements' lines are booked there, and posting and the VAT return count every such account as
+ * the bank, whether or not anything is booked on it yet.
+ */
+async function refuseUnbankingMappedAccounts(
+  tx: Tx,
+  adminId: string,
+  edits: readonly AccountEdit[],
+): Promise<void> {
+  const leaving = edits.filter((e) => e.type !== 'asset' || (e.role !== null && e.role !== 'bank'));
+  if (leaving.length === 0) return;
+  const [mapped] = await tx
+    .select({ accountId: financeBankAccounts.accountId, bankAccountId: financeBankAccounts.id })
+    .from(financeBankAccounts)
+    .where(
+      and(
+        eq(financeBankAccounts.adminId, adminId),
+        inArray(
+          financeBankAccounts.accountId,
+          leaving.map((e) => e.before.id),
+        ),
+      ),
+    )
+    .orderBy(financeBankAccounts.accountId)
+    .limit(1);
+  if (!mapped) return;
+  const edit = leaving.find((e) => e.before.id === mapped.accountId) as AccountEdit;
+  throw financeError(
+    'in_use',
+    'A bank account is booked on this account, so it stays an asset with the bank role or no role. Book the bank account on another account first.',
+    {
+      accountCode: edit.before.code,
+      field: edit.type !== 'asset' ? 'type' : 'role',
+      bankAccountId: mapped.bankAccountId,
+    },
+  );
+}
+
 function inUse(account: Pick<AccountRow, 'code'>, field: 'type' | 'role'): never {
   throw financeError(
     'in_use',
@@ -597,6 +645,11 @@ export const financeUpsertAccounts = financeCommand({
       return diff.length === 0 ? [] : [{ a, before, diff }];
     });
     const reclassified = edits.filter((e) => e.diff.includes('type') || e.diff.includes('role'));
+    await refuseUnbankingMappedAccounts(
+      tx,
+      admin.id,
+      reclassified.map((e) => ({ before: e.before, type: e.a.type, role: e.a.role ?? null })),
+    );
     await refuseRewritingReports(
       tx,
       ctx,

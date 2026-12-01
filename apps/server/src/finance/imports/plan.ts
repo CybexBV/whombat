@@ -21,6 +21,7 @@ import {
   distinctFacts,
   factsKey,
   knownCounterparties,
+  payrollCompanyProblems,
   readOpening,
   readXaf,
   xafCompanyProblems,
@@ -64,7 +65,7 @@ export async function planImport(
   const upload = await uploadProblems(db, imp.kind as ImportKind, imp.documentId, admin.id);
   if (upload.length > 0) refuse(upload);
   if (imp.kind === 'camt053') {
-    const preview = await previewCamt(db, imp.burrowId, admin.id, bytes);
+    const { preview } = await previewCamt(db, imp.burrowId, admin.id, imp.documentId, bytes);
     if (preview.problems.some((p) => p.blocking)) refuse(preview.problems);
     const { file } = readCamt(bytes);
     if (!file) refuse([{ code: 'unreadable', at: null, blocking: true }]);
@@ -73,6 +74,9 @@ export async function planImport(
   if (imp.kind === 'payroll_csv') {
     const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
     if (parsed.problems.some((p) => p.blocking)) refuse(parsed.problems);
+    // Checked again here: the business's identifiers may have changed since the preview.
+    const employer = await payrollCompanyProblems(db, admin, parsed);
+    if (employer.length > 0) refuse(employer);
     return {
       total: parsed.runs.length,
       chunks: fixed(

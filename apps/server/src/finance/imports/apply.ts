@@ -13,6 +13,7 @@ import {
   financeAdministrations,
   financeEntries,
   financeImports,
+  financeOpeningGaps,
   financePayrollRuns,
   financeReferenceBalances,
   financeReferenceVat,
@@ -40,8 +41,6 @@ export interface ChunkDone {
   areas: FinanceChangeArea[];
   /** The business's version after the chunk, when the chunk itself moved it on (accounts it added). */
   version?: number;
-  /** The fingerprints of the payroll runs the chunk stored, by reference. */
-  runHashes?: Record<string, string>;
 }
 
 export interface ChunkContext {
@@ -183,7 +182,10 @@ async function postOpening(
     lines.push(...itemLines(work.items.figures, posted, c.imp.documentId));
   }
   const openItems = work.items?.figures.length ?? 0;
-  if (lines.length === 0) return { counts: { openItems }, entryIds: [], areas: [] };
+  if (lines.length === 0) {
+    await keepOpeningParts(tx, ctx, work, c, false);
+    return { counts: { openItems }, entryIds: [], areas: [] };
+  }
   const draft = await storeDraftProposal(
     tx,
     {
@@ -212,11 +214,43 @@ async function postOpening(
     },
     c.ownerId,
   );
+  await keepOpeningParts(tx, ctx, work, c, true);
   return {
     counts: { entries: 1, openItems },
     entryIds: [posted.entryId],
     areas: ['entries', 'proposals', 'reports'],
   };
+}
+
+/**
+ * Which parts of the opening stand half posted after a chunk (`finance_opening_gaps`): a part whose range posted
+ * something while ranges of it are still to come is half this file's; the part's last range makes the whole part this
+ * file's, whichever import left it half before. A part a chunk changed nothing in stays as it was.
+ */
+async function keepOpeningParts(
+  tx: Tx,
+  ctx: ApplyContext,
+  work: Extract<ChunkWork, { type: 'opening' }>,
+  c: ChunkContext,
+  posted: boolean,
+): Promise<void> {
+  const parts = [
+    ['balances', work.balances],
+    ['items', work.items],
+  ] as const;
+  for (const [part, range] of parts) {
+    if (!range) continue;
+    const gap = and(eq(financeOpeningGaps.adminId, c.admin.id), eq(financeOpeningGaps.part, part));
+    if (range.hi === null) await tx.delete(financeOpeningGaps).where(gap);
+    else if (posted)
+      await tx
+        .insert(financeOpeningGaps)
+        .values({ burrowId: ctx.burrow.id, adminId: c.admin.id, part, importId: c.imp.id, since: ctx.now })
+        .onConflictDoUpdate({
+          target: [financeOpeningGaps.adminId, financeOpeningGaps.part],
+          set: { importId: c.imp.id, since: ctx.now },
+        });
+  }
 }
 
 async function storeReferenceBalances(
@@ -351,7 +385,6 @@ async function storePayrollRuns(
 ): Promise<ChunkDone> {
   const chart = await chartOf(tx, c.admin.id);
   const counts = { payrollRuns: 0, payrollRunsSkipped: 0, proposals: 0 };
-  const runHashes: Record<string, string> = {};
   for (const run of work.runs) {
     const [row] = await tx
       .insert(financePayrollRuns)
@@ -364,6 +397,7 @@ async function storePayrollRuns(
         periodKey: run.period,
         importId: c.imp.id,
         proposalId: null,
+        fingerprint: payrollRunHash(run),
         createdAt: ctx.now,
       })
       .onConflictDoNothing({
@@ -375,7 +409,6 @@ async function storePayrollRuns(
       continue;
     }
     counts.payrollRuns++;
-    runHashes[run.runRef] = payrollRunHash(run);
     const proposal = payrollProposal(run, chart.accounts, c.imp.documentId);
     if (!proposal)
       throw financeError('import_problems', 'This administration has no account for a payroll line.', {
@@ -401,14 +434,14 @@ async function storePayrollRuns(
       .where(eq(financePayrollRuns.id, row.id));
     counts.proposals++;
   }
-  return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [], runHashes };
+  return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [] };
 }
 
 /**
  * The runs of a payroll file whose reference this business imported before with another period or other lines: a
  * corrected run, which is skipped as the same reference, so the preview says so rather than letting it pass as a
- * repeat. Compared by the fingerprint the earlier import kept; for a run imported before fingerprints were kept, by
- * its period alone. A read.
+ * repeat. Compared by the fingerprint the stored run keeps; for one stored without it, by the one its import kept, and
+ * for one stored before either was kept, by its period alone. A read.
  */
 export async function payrollChanges(
   db: Pick<Tx, 'select'>,
@@ -422,6 +455,7 @@ export async function payrollChanges(
     .select({
       runRef: financePayrollRuns.runRef,
       period: financePayrollRuns.periodKey,
+      fingerprint: financePayrollRuns.fingerprint,
       next: sql<unknown>`${financeImports.progress} -> 'next'`,
     })
     .from(financePayrollRuns)
@@ -441,7 +475,7 @@ export async function payrollChanges(
     const was = earlier.get(run.runRef);
     if (!was) continue;
     known.add(run.runRef);
-    const hash = importNext(was.next).runHashes?.[run.runRef];
+    const hash = was.fingerprint ?? importNext(was.next).runHashes?.[run.runRef];
     if (was.period !== run.period || (hash !== undefined && hash !== payrollRunHash(run)))
       changed.add(run.runRef);
   }

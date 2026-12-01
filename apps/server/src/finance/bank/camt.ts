@@ -6,14 +6,18 @@
  *   administration's, or none, keeps the import from running), every amount is in the account's currency with that
  *   currency's decimals, its lines are booked on its own days, the opening balance plus the lines gives the closing
  *   balance, and it follows on from the statement before it (a gap is only said).
- * - A statement already there from another file (same account and reference) is skipped with its lines when it says
- *   the same (days, balances, currency and lines); one that says something else under that reference is a corrected
- *   statement, which keeps the import from running, in the preview and again when its chunk is stored. A line already
- *   there (same account and line hash, so the same line in an overlapping statement) is skipped too. Importing the
- *   same statements again stores nothing.
+ * - A statement is known by what it says whole (`statementFingerprint`: its days, currency, balances and every line).
+ *   One stored before under the same account and reference with the same fingerprint is the same statement: the lines
+ *   of it still missing go in (an import stopped after its first chunk goes on), the rest are skipped. One with
+ *   another fingerprint is a corrected statement, which keeps the import from running, in the preview and again under
+ *   the lock when its chunk is stored. A line already there (same account and line hash, so the same line in an
+ *   overlapping statement) is skipped too. Importing the same statements again stores nothing.
+ * - Each chunk stores its statements only in the bank account the preview read for their IBAN, with the ledger
+ *   account and currency it had then (`ImportDepends`): a change in between asks for a new preview.
  * - After each chunk, the new lines go to booking (`bankLinesStored`), which matches them with open items.
  */
 
+import { createHash } from 'node:crypto';
 import type { ImportPreview, ImportProblem } from '@whombat/core';
 import { newId } from '@whombat/core';
 import { MoneyRangeError, sumMinor } from '@whombat/core/finance';
@@ -24,7 +28,7 @@ import { financeBankAccounts, financeBankLines, financeBankStatements } from '..
 import { CamtError, type CamtFile, type CamtStatement, parseCamt053 } from '../formats/camt053';
 import { emitFinanceHook } from '../hooks';
 import type { ImportRow } from '../imports/views';
-import type { Chunk, ChunkWork, ImportCounts } from '../imports/work';
+import type { Chunk, ChunkWork, ImportCounts, ImportDepends } from '../imports/work';
 import { previewOf } from '../imports/work';
 import { financeError } from '../module';
 
@@ -63,6 +67,39 @@ function ordered(file: CamtFile): CamtStatement[] {
 
 type StatementHead = Omit<Extract<ChunkWork, { type: 'bank' }>['statements'][number], 'first'>;
 
+/**
+ * What a statement says, whole, as one hash: its reference, account, currency, days and balances, and every one of its
+ * lines in the file's order with all that is stored of it. Two statements with the same figures but other lines never
+ * share it; the same statement in another file (another export of it) does.
+ */
+export function statementFingerprint(s: CamtStatement): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        s.statementRef,
+        s.iban,
+        s.currency,
+        s.fromDate,
+        s.toDate,
+        s.openingBalance,
+        s.closingBalance,
+        s.entries.map((e) => [
+          e.lineHash,
+          e.bookingDate,
+          e.valueDate,
+          e.amount,
+          e.currency,
+          e.counterpartyName,
+          e.counterpartyIban,
+          e.description,
+          e.endToEndId,
+          e.bankReference,
+        ]),
+      ]),
+    )
+    .digest('hex');
+}
+
 /** A statement as its chunk carries it: what is stored of it and compared with one stored before. */
 function statementHead(s: CamtStatement): StatementHead | null {
   let linesTotal: number;
@@ -82,6 +119,7 @@ function statementHead(s: CamtStatement): StatementHead | null {
     closingBalance: s.closingBalance ?? 0,
     linesInFile: s.entries.length,
     linesTotal,
+    fingerprint: statementFingerprint(s),
   };
 }
 
@@ -96,6 +134,7 @@ type StoredStatement = Pick<
   | 'closingBalance'
   | 'linesInFile'
   | 'linesTotal'
+  | 'fingerprint'
 >;
 
 async function storedStatement(
@@ -115,6 +154,7 @@ async function storedStatement(
       closingBalance: t.closingBalance,
       linesInFile: t.linesInFile,
       linesTotal: t.linesTotal,
+      fingerprint: t.fingerprint,
     })
     .from(t)
     .where(and(eq(t.bankAccountId, bankAccountId), eq(t.statementRef, ref)));
@@ -122,13 +162,16 @@ async function storedStatement(
 }
 
 /**
- * Whether a statement stored under a reference says what this one says: the same days, currency and balances, and
- * the same lines (as many, adding up to the same, and, where the caller knows, each one stored on the account). A
- * statement stored before its lines were counted is compared on the rest.
+ * Whether a statement stored under a reference is this one. With its fingerprint kept, only the same fingerprint is.
+ * One stored before fingerprints were kept is compared on its figures (days, currency, balances, its lines counted and
+ * added up), and only where `legacyLines` says its lines are this one's too: each one stored on the account, or the
+ * statement came from this very file (the same bytes say the same).
  */
-function sameStatement(known: StoredStatement, head: StatementHead | null, linesThere = true): boolean {
-  if (!head || !linesThere) return false;
+function sameStatement(known: StoredStatement, head: StatementHead | null, legacyLines: boolean): boolean {
+  if (!head) return false;
+  if (known.fingerprint !== null) return known.fingerprint === head.fingerprint;
   return (
+    legacyLines &&
     known.fromDate === head.fromDate &&
     known.toDate === head.toDate &&
     known.currency === head.currency &&
@@ -139,15 +182,27 @@ function sameStatement(known: StoredStatement, head: StatementHead | null, lines
   );
 }
 
-/** What a statement file would store for an administration, and what keeps it from running. */
+export type BankAccountBasis = NonNullable<ImportDepends['bankAccounts']>[number];
+
+/** What a statement file would store, and the bank accounts it read (what running it needs unchanged). */
+export interface CamtPreview {
+  preview: ImportPreview;
+  bankAccounts: BankAccountBasis[];
+}
+
+/**
+ * What a statement file would store for an administration, and what keeps it from running. `documentId` is the file's
+ * own document: a statement it stored part of before (an import that stopped) is this file's to finish.
+ */
 export async function previewCamt(
   db: Db,
   burrowId: string,
   adminId: string,
+  documentId: string,
   bytes: Uint8Array,
-): Promise<ImportPreview> {
+): Promise<CamtPreview> {
   const read = readCamt(bytes);
-  if (!read.file) return previewOf({ problems: read.problems });
+  if (!read.file) return { preview: previewOf({ problems: read.problems }), bankAccounts: [] };
   const problems: ImportProblem[] = [];
   const statements = ordered(read.file);
   const ibans = [...new Set(statements.flatMap((s) => (s.iban ? [s.iban] : [])))];
@@ -201,13 +256,15 @@ export async function previewCamt(
               and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
             );
     const known = await storedStatement(db, account.id, s.statementRef);
+    fresh += hashes.length - there.length;
     if (known) {
-      // The same statement again is skipped; another one under its reference is a correction the owner looks at.
-      if (!sameStatement(known, head, there.length === new Set(hashes).size))
+      // The same statement again: its lines still missing go in (an import that stopped goes on), the rest are
+      // skipped. Another one under its reference is a correction the owner looks at.
+      const linesThere = there.length === new Set(hashes).size;
+      if (!sameStatement(known, head, linesThere || known.documentId === documentId))
         problems.push({ code: 'duplicate', at, blocking: true });
       continue;
     }
-    fresh += hashes.length - there.length;
     // The statement before it: earlier in this file, else the last one stored for the account that ends before its
     // first day (an overlapping export that starts on a day a stored statement covers follows on from the one before).
     let before = closingBefore.get(account.id);
@@ -269,14 +326,20 @@ export async function previewCamt(
           }
         : null
       : null;
-  return previewOf({
-    from: days[0] ?? null,
-    to: days.at(-1) ?? null,
-    counts: { statements: statements.length, bankLines: lines, bankLinesNew: fresh },
-    totals,
-    problems,
-    bank,
-  });
+  return {
+    preview: previewOf({
+      from: days[0] ?? null,
+      to: days.at(-1) ?? null,
+      counts: { statements: statements.length, bankLines: lines, bankLinesNew: fresh },
+      totals,
+      problems,
+      bank,
+    }),
+    bankAccounts: accounts
+      .filter((a) => a.adminId === adminId)
+      .map((a) => ({ iban: a.iban, id: a.id, accountId: a.accountId, currency: a.currency }))
+      .sort((a, b) => a.iban.localeCompare(b.iban)),
+  };
 }
 
 /** The file's statements and lines in chunks of at most `size` lines; a statement's head rides with its lines. */
@@ -317,6 +380,28 @@ export function camtChunks(file: CamtFile, size: number): Chunk[] {
   return chunks;
 }
 
+/** The bank account a statement's IBAN names, refused unless it is kept in the statement's currency. */
+async function accountAsPreviewed(tx: Tx, imp: ImportRow, head: StatementHead) {
+  const at = `statement ${head.ref}`.slice(0, 80);
+  const [account] = await tx
+    .select()
+    .from(financeBankAccounts)
+    .where(and(eq(financeBankAccounts.adminId, imp.adminId), eq(financeBankAccounts.iban, head.iban)));
+  if (!account)
+    throw financeError(
+      'import_problems',
+      'A statement belongs to a bank account this administration doesn’t have.',
+      { problems: [{ code: 'unknown_account', at, blocking: true }] },
+    );
+  // Every amount was read in the statement's currency: only an account kept in that currency takes it. (A change to
+  // the account since the preview is refused before any chunk is written: `dependsChanged`.)
+  if (head.currency !== account.currency)
+    throw financeError('import_problems', 'A statement isn’t in its bank account’s currency.', {
+      problems: [{ code: 'other_currency', at, blocking: true }],
+    });
+  return account;
+}
+
 /** Stores a chunk of statements and lines (inside the chunk's command); new lines go to booking after the commit. */
 export async function applyBankChunk(
   tx: Tx,
@@ -328,21 +413,12 @@ export async function applyBankChunk(
   // Per statement head: where its lines go, or null when the statement came in with another file.
   const targets: ({ statementId: string; bankAccountId: string } | null)[] = [];
   for (const head of work.statements) {
-    const [account] = await tx
-      .select()
-      .from(financeBankAccounts)
-      .where(and(eq(financeBankAccounts.adminId, imp.adminId), eq(financeBankAccounts.iban, head.iban)));
-    if (!account)
-      throw financeError(
-        'import_problems',
-        'A statement belongs to a bank account this administration doesn’t have.',
-        {
-          problems: [{ code: 'unknown_account', at: `statement ${head.ref}`.slice(0, 80), blocking: true }],
-        },
-      );
+    const account = await accountAsPreviewed(tx, imp, head);
     const known = await storedStatement(tx, account.id, head.ref);
-    // A corrected statement under a reference stored before is refused here too: the preview may be older than it.
-    if (known && !sameStatement(known, head))
+    const fromThisFile = known?.documentId === imp.documentId;
+    // A corrected statement under a reference stored before is refused here too, under the lock: the preview may be
+    // older than it, and another file may have stored it since.
+    if (known && !sameStatement(known, head, true))
       throw financeError(
         'import_problems',
         'A statement with this reference was imported before with other figures.',
@@ -350,14 +426,22 @@ export async function applyBankChunk(
           problems: [{ code: 'duplicate', at: `statement ${head.ref}`.slice(0, 80), blocking: true }],
         },
       );
-    // A statement this import's file stored in an earlier chunk takes the rest of its lines; one from another file
-    // was imported before, and its lines with it.
-    if (known && known.documentId !== imp.documentId) {
+    // Stored before its fingerprint was kept, from another file: only its figures could be compared, so it stays as it
+    // came in, with its lines.
+    if (known && known.fingerprint === null && !fromThisFile) {
       if (head.first) counts.statementsSkipped++;
       targets.push(null);
       continue;
     }
     if (known) {
+      // The same statement: the lines of it still missing go in, those there are skipped. Stored from this file before
+      // its fingerprint was kept, it gets it now (the same bytes say the same).
+      if (known.fingerprint === null)
+        await tx
+          .update(financeBankStatements)
+          .set({ fingerprint: head.fingerprint })
+          .where(eq(financeBankStatements.id, known.id));
+      if (head.first && !fromThisFile) counts.statementsSkipped++;
       targets.push({ statementId: known.id, bankAccountId: account.id });
       continue;
     }
@@ -376,6 +460,7 @@ export async function applyBankChunk(
       currency: head.currency,
       linesInFile: head.linesInFile,
       linesTotal: head.linesTotal,
+      fingerprint: head.fingerprint,
       createdAt: ctx.now,
     });
     counts.statements++;
