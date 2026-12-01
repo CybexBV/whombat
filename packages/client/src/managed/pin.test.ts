@@ -17,7 +17,7 @@ import {
 } from './pin';
 import { kitChecksum, kitText, newRecoveryKit, readKitFile } from './recovery';
 import { createRegistry, type KnownAppliance, PinConflictError } from './registry';
-import { parsePastedSetupLink, parseSetupLink } from './setup-link';
+import { computerSetupLinkTarget, parsePastedSetupLink, parseSetupLink } from './setup-link';
 
 /** The real Whombat, and what a lying directory (or a relay it points at) would name instead. */
 const REAL = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
@@ -282,6 +282,32 @@ describe('a link pasted on “Set up this device”', () => {
     });
     // As it arrives from a share sheet or a chat: with spaces around it.
     expect(parsePastedSetupLink(`  ${device}\n`, ui)).toMatchObject({ kind: 'device' });
+  });
+
+  it('on a computer, opens only this page’s add-a-device link and a device link at the box’s own address', () => {
+    expect(computerSetupLinkTarget(` ${add} `, ui)).toBe(add);
+    // The app's own form of the same link opens here, never as `whombat:`.
+    expect(computerSetupLinkTarget(addDeviceAppLink('dev_1', REAL), ui)).toBe(add);
+    expect(computerSetupLinkTarget(device, ui)).toBe(device);
+    expect(new URL(computerSetupLinkTarget(device, ui) as string).host).toBe('quiet-otter-lamp.whombat.app');
+    // A page that only names the own address opens the own address, not itself.
+    const elsewhere = device.replace('https://quiet-otter-lamp.whombat.app', 'https://evil.example.com');
+    expect(parsePastedSetupLink(elsewhere, ui)).toMatchObject({ kind: 'device' });
+    expect(new URL(computerSetupLinkTarget(elsewhere, ui) as string).host).toBe(
+      'quiet-otter-lamp.whombat.app',
+    );
+    // A link with only the local network's way names an address this page can't check: refused.
+    const lanOnly = localLinkFor({
+      kind: 'device',
+      appliance: REAL,
+      secret: SECRET,
+      routes: [{ way: 'lan', web: 'http://10.100.0.5:4480/', socket: 'ws://10.100.0.5:4480/v1/direct' }],
+    });
+    expect(parsePastedSetupLink(lanOnly, ui)).toMatchObject({ kind: 'device' });
+    expect(computerSetupLinkTarget(lanOnly, ui)).toBeNull();
+    // A phone's sign-in code is for a phone.
+    expect(computerSetupLinkTarget(phone, ui)).toBeNull();
+    expect(computerSetupLinkTarget('hello', ui)).toBeNull();
   });
 
   it('refuses what doesn’t set up a device of your own', () => {

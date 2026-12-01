@@ -3548,7 +3548,9 @@ were sent to, and the way it named (Devices, “Add a device”) was gone after 
   Phone app page's sign-in code (`/auth/phone#…`, “Add a phone”; the phone sign-in, as if scanned), and the box's
   device link from “Show QR code” on a Whombat with its own address (`/add-device#…`, joined as from the first screen's
   “Add this phone with a link”). An invitation (`/join`) isn't taken: it joins someone else's Whombat.
-- The computer's field keeps opening only an add-a-device link of its own origin (`parseSetupLink`): it opens what is
-  pasted, and a device link names an address the page can't check.
+- The computer's field (`computerSetupLinkTarget`) never opens the pasted text, only an address rebuilt from what it
+  names: its own origin's add-a-device link, or a device link at the box's own address (a host under Whombat's own
+  zone, whose page lets the device in). A device link with only a local network or Tailscale way, and a phone's
+  sign-in code, are turned down.
 - The way names the page and buttons by their own words: Settings → Sign-in and security, “Add a computer” or
   “Show QR code”. A test checks them against the settings pages' and the buttons' own copy in each language.
