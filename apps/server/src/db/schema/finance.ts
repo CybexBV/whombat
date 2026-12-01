@@ -766,10 +766,10 @@ export const financePayrollRuns = pgTable(
 );
 
 /**
- * A part of the opening balance (`balances` or `items`) that an import posted only partly: a range of it went in, the
- * rest didn't. While one is here no month closes and the books' first day stays. It goes when an import of that part
- * posts its last range (the whole part is then that file's), whichever import that is; a new preview of the file that
- * left it doesn't take it away.
+ * A part of the opening balance (`balances` or `items`) that an import left unfinished: something of its opening went
+ * in while ranges of this part were still to come, a part it hadn't started yet included. While one is here no month
+ * closes and the books' first day stays. It goes when an import of that part posts its last range (the whole part is
+ * then that file's), whichever import that is; a new preview of the file that left it doesn't take it away.
  */
 export const financeOpeningGaps = pgTable(
   'finance_opening_gaps',

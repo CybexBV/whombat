@@ -7,7 +7,7 @@
  *   read (`ImportDepends`: the bank accounts a statement goes to, the opening a file is compared with). The same
  *   document, kind, administration, target and period (only the accountant's VAT return has one) again answers the
  *   import made of it before, unchanged once it ran (a preview not run yet is read again, and so is a failed one whose
- *   business or other reads changed since).
+ *   business or other reads changed since, or that stopped as stale).
  * - `finance_run_import` starts it (`running`) while the business and the rest are still as previewed, or goes on with
  *   one that failed: a bank statement or payroll file where it stopped, an opening balance and the accountant's figures
  *   from the start (each makes what is there equal to the file, so the file decides whole). It hands it to the runner
@@ -99,13 +99,19 @@ async function refuseChangedReads(db: Db, row: ImportRow): Promise<void> {
 }
 
 /**
+ * A failed import that stopped because one of its chunks found, under the lock, that something its preview read had
+ * changed (a payroll run imported since with other figures, say): only a new preview shows it.
+ */
+const stoppedStale = (row: ImportRow) => row.status === 'failed' && row.error?.code === 'stale';
+
+/**
  * A failed import whose business, or anything else its preview read, changed since: dropping the file again reads a
  * new preview. A read.
  */
 export async function outdated(db: Db, row: ImportRow, version: number): Promise<boolean> {
   if (row.status !== 'failed') return false;
   const basis = importNext(row.progress.next).basis;
-  return (basis !== undefined && basis !== version) || (await dependsChanged(db, row));
+  return stoppedStale(row) || (basis !== undefined && basis !== version) || (await dependsChanged(db, row));
 }
 
 /** An opening balance into the books: each run makes the day's opening equal to the file. */
@@ -262,6 +268,12 @@ export const financeRunImport = financeCommand({
     if (!admin) throw notFound('Administration');
     if (before.basis !== undefined && before.basis !== admin.version) changedSince();
     await refuseChangedReads(tx, row);
+    // Running it again would meet the same change: the new preview says it first.
+    if (stoppedStale(row))
+      throw financeError(
+        'stale',
+        'Something this import’s preview read changed while it ran. Look at the preview again.',
+      );
     // A failed import goes on where it stopped, with the chunks it was cut into. The accountant's figures and an
     // opening balance start over instead: each is made equal to the file whole, and another export or opening of the
     // same days may have come in meanwhile, so going on would leave a mix of the two.

@@ -26,6 +26,10 @@ const CounterpartyFactsIn = z.object({
 
 const ItemKeyIn = z.object({ code: Code, ref: z.string().min(1).max(140) });
 
+/** The two parts of an opening balance, each posted in ranges of its own: the accounts' balances and the open items. */
+export const OpeningPart = z.enum(['balances', 'items']);
+export type OpeningPart = z.infer<typeof OpeningPart>;
+
 export const OpeningBalancesWork = z.object({
   lo: Code.nullable(),
   hi: Code.nullable(),
@@ -121,6 +125,11 @@ export const ChunkWork = z.discriminatedUnion('type', [
     date: Day,
     balances: OpeningBalancesWork.nullable(),
     items: OpeningItemsWork.nullable(),
+    /**
+     * The parts of the file's opening whose last range comes after this chunk, a part not started yet included: a
+     * chunk that posts keeps each of them recorded as half posted. Absent on a chunk cut before it was kept.
+     */
+    due: z.array(OpeningPart).max(2).optional(),
   }),
   /** The accountant's month-end balances; the first chunk clears the months the file covers. */
   z.object({
@@ -159,6 +168,9 @@ export const ChunkWork = z.discriminatedUnion('type', [
 ]);
 export type ChunkWork = z.infer<typeof ChunkWork>;
 
+/** The most changed payroll runs one preview keeps by name: a file with more is refused as too large. */
+export const PAYROLL_CHANGED_MAX = 5000;
+
 /**
  * What an import's preview read besides the business's version, which running it and each of its chunks need
  * unchanged: a change in between would write something else than the preview showed.
@@ -178,6 +190,11 @@ export const ImportDepends = z.object({
     .optional(),
   /** The opening of the books' first day as the preview compared the file with (`openingRevision`). */
   opening: z.object({ date: Day, revision: z.number().int().min(0) }).optional(),
+  /**
+   * The payroll runs the preview said were imported before with another period or other lines: they are skipped as
+   * it said. A run found changed under the lock that isn't here came in after the preview.
+   */
+  payrollChanged: z.array(z.string().min(1).max(80)).max(PAYROLL_CHANGED_MAX).optional(),
 });
 export type ImportDepends = z.infer<typeof ImportDepends>;
 

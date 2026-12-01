@@ -32,7 +32,9 @@ import { payrollProposal, payrollRunHash } from './payroll';
 import { postedBalances, postedItems } from './posted';
 import { PAYROLL_PROVIDER } from './sizes';
 import type { ImportRow } from './views';
-import { type ChunkWork, type ImportCounts, importNext } from './work';
+import { type ChunkWork, type ImportCounts, importNext, OpeningPart } from './work';
+
+const OPENING_PARTS = OpeningPart.options;
 
 export interface ChunkDone {
   counts: Partial<ImportCounts>;
@@ -223,9 +225,11 @@ async function postOpening(
 }
 
 /**
- * Which parts of the opening stand half posted after a chunk (`finance_opening_gaps`): a part whose range posted
- * something while ranges of it are still to come is half this file's; the part's last range makes the whole part this
- * file's, whichever import left it half before. A part a chunk changed nothing in stays as it was.
+ * Which parts of the opening stand half posted after a chunk (`finance_opening_gaps`): once a chunk posted something,
+ * every part of the file's opening whose last range is still to come is half this file's, a part not started yet
+ * included, so stopping between the balances and the open items leaves the books unfinished, not whole. Only the
+ * part's last range makes the whole part this file's, whichever import left it half before. A chunk that posted
+ * nothing leaves the other parts as they were.
  */
 async function keepOpeningParts(
   tx: Tx,
@@ -234,15 +238,12 @@ async function keepOpeningParts(
   c: ChunkContext,
   posted: boolean,
 ): Promise<void> {
-  const parts = [
-    ['balances', work.balances],
-    ['items', work.items],
-  ] as const;
-  for (const [part, range] of parts) {
-    if (!range) continue;
+  // A chunk cut before the plan named the parts still due knows only its own part's.
+  const due = new Set(work.due ?? OPENING_PARTS.filter((part) => (work[part]?.hi ?? null) !== null));
+  for (const part of OPENING_PARTS) {
     const gap = and(eq(financeOpeningGaps.adminId, c.admin.id), eq(financeOpeningGaps.part, part));
-    if (range.hi === null) await tx.delete(financeOpeningGaps).where(gap);
-    else if (posted)
+    if (work[part]?.hi === null) await tx.delete(financeOpeningGaps).where(gap);
+    else if (posted && due.has(part))
       await tx
         .insert(financeOpeningGaps)
         .values({ burrowId: ctx.burrow.id, adminId: c.admin.id, part, importId: c.imp.id, since: ctx.now })
@@ -375,7 +376,10 @@ async function storeReferenceVat(
 
 /**
  * Each run once (by administration, provider and run), with one draft proposal for the owner to approve. A run that is
- * there already is skipped; the preview says when its period or lines changed since (`payrollChanges`).
+ * there already with the same period and lines is a repeat and is skipped. One that is there with another period or
+ * other lines is skipped only when the preview said so (`payrollChanges`); otherwise it came in after the preview,
+ * which then showed it as new, and the chunk is refused as stale with the run named, so a new preview says it.
+ * Compared under the box's lock, so nothing comes in between.
  */
 async function storePayrollRuns(
   tx: Tx,
@@ -383,6 +387,9 @@ async function storePayrollRuns(
   work: Extract<ChunkWork, { type: 'payroll' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
+  const said = new Set(importNext(c.imp.progress.next).depends?.payrollChanged ?? []);
+  const { known, changed } = await payrollChanges(tx, c.admin.id, work.runs);
+  refuseUnsaidChanges(work.runs, changed, said);
   const chart = await chartOf(tx, c.admin.id);
   const counts = { payrollRuns: 0, payrollRunsSkipped: 0, proposals: 0 };
   for (const run of work.runs) {
@@ -405,6 +412,9 @@ async function storePayrollRuns(
       })
       .returning();
     if (!row) {
+      // Compared above under the same lock; a run met only now is compared before it counts as a repeat.
+      if (!known.has(run.runRef))
+        refuseUnsaidChanges([run], (await payrollChanges(tx, c.admin.id, [run])).changed, said);
       counts.payrollRunsSkipped++;
       continue;
     }
@@ -436,6 +446,28 @@ async function storePayrollRuns(
   }
   return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [] };
 }
+
+/** A run that changed since it was imported, which the preview didn't say: stale, with each such run named. */
+function refuseUnsaidChanges(
+  runs: readonly { runRef: string }[],
+  changed: ReadonlySet<string>,
+  said: ReadonlySet<string>,
+): void {
+  const unsaid = runs.filter((r) => changed.has(r.runRef) && !said.has(r.runRef));
+  if (unsaid.length > 0)
+    throw financeError(
+      'stale',
+      'A payroll run in this file was imported since its preview, with other figures. Look at the preview again.',
+      {
+        problems: unsaid
+          .slice(0, 200)
+          .map((r) => ({ code: 'duplicate', at: changedRunAt(r.runRef), blocking: true })),
+      },
+    );
+}
+
+/** Where a run that changed since it was imported is said, by the preview and by the chunk that refuses it. */
+export const changedRunAt = (runRef: string) => `${`run ${runRef}`.slice(0, 80)} changed`.slice(0, 80);
 
 /**
  * The runs of a payroll file whose reference this business imported before with another period or other lines: a

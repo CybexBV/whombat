@@ -2,9 +2,10 @@
  * An import writes what its preview showed, and its traces keep the books honest (docs/architecture/finance.md,
  * Imports and Settings): a bank statement is known by what it says whole, so one stopped after its first chunk goes on
  * and another under the same reference is refused under the lock; the bank accounts and the opening a preview read must
- * still be so when it runs and at each chunk; a part of the opening left half posted keeps months closed to closing
- * until that same part is whole; a ledger account a bank account is booked on stays a bank asset; a CSV that names its
- * company or its day is checked against them; a corrected payroll run is known by the run's own fingerprint.
+ * still be so when it runs and at each chunk; a part of the opening left half posted, or not started while the other
+ * posted, keeps months closed to closing until that same part is whole; a ledger account a bank account is booked on
+ * stays a bank asset; a CSV that names its company or its day is checked against them; a corrected payroll run is known
+ * by the run's own fingerprint, and one imported after the preview is compared under the lock.
  * Needs Postgres: imports commit in chunks through the pipeline, statements, entries and half-posted parts are rows
  * read under the box's lock, and the journal's guards are triggers.
  */
@@ -178,6 +179,14 @@ function firstChunk(bytes: Buffer) {
   const [chunk] = camtChunks(file, 2000);
   if (!chunk) throw new Error('no chunk');
   return chunk;
+}
+
+/** How many lines of the books name an open item. */
+async function itemLines(adminId: string): Promise<number> {
+  const [row] = (await t.services.sql`
+    select count(*)::int as n from finance_lines where admin_id = ${adminId} and item_ref is not null
+  `) as unknown as [{ n: number }];
+  return row.n;
 }
 
 async function stored(adminId: string) {
@@ -391,6 +400,54 @@ describe('a month and half an opening', () => {
     expect((await close(adminId, '2027-01')).statusCode).toBe(200);
   });
 
+  it('stays closed to closing when an audit file stops between its balances and its open items', async () => {
+    const adminId = await administration('Half audit file', '2026-01-01', { vatId: 'NL000099998B57' });
+    // The made-up audit file with two open invoices of its customer behind the receivables balance.
+    const items = Buffer.from(
+      fixture('xaf32-opening-two-journals.xaf')
+        .toString('utf8')
+        .replace(
+          '</openingBalance>',
+          '<obSubledgers><obSubledger><sbType>C</sbType>' +
+            '<sbLine><nr>1</nr><obLineNr>3</obLineNr><custSupID>D1001</custSupID><invRef>INV-2025-0098</invRef>' +
+            '<invPurSalTp>S</invPurSalTp><amnt>605.00</amnt><amntTp>D</amntTp></sbLine>' +
+            '<sbLine><nr>2</nr><obLineNr>3</obLineNr><custSupID>D1001</custSupID><invRef>INV-2025-0099</invRef>' +
+            '<invPurSalTp>S</invPurSalTp><amnt>605.00</amnt><amntTp>D</amntTp></sbLine>' +
+            '</obSubledger></obSubledgers></openingBalance>',
+        ),
+    );
+    const documentId = await upload('auditfile-half.xaf', items);
+    const imp = await preview({ administrationId: adminId, kind: 'xaf', documentId });
+    expect(imp.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
+    expect(imp.preview.counts).toMatchObject({ openItems: 2 });
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 2, start: false }, AS);
+    // Chunk by chunk until the balances are whole: the next chunk is the open items' first.
+    const balancesWhole = async () => {
+      const books = await booksOn(adminId, '2026-01-01');
+      return books['0100'] === 500000 && books['1100'] === 200000 && books['1300'] === 121000;
+    };
+    for (let step = 0; step < 20 && !(await balancesWhole()); step++)
+      expect(await runImport(t.services, TEST_BURROW_ID, imp.id, { maxChunks: 1 })).toBe('stopped');
+    expect(await balancesWhole()).toBe(true);
+    expect(await itemLines(adminId)).toBe(0);
+    // The chart changes before the open items' chunk, which is refused, so the import stops there.
+    expect(
+      (await saveAccounts(adminId, [{ code: '4999', name: 'Diverse kosten', type: 'expense' }])).statusCode,
+    ).toBe(200);
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('failed');
+    expect(await itemLines(adminId)).toBe(0);
+    const refused = await close(adminId, '2026-01');
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refusal(refused)).toMatchObject({ code: 'import_unfinished', importId: imp.id, part: 'items' });
+    // A new preview of the file leaves it so; running it to the end makes the open items whole.
+    const again = await preview({ administrationId: adminId, kind: 'xaf', documentId });
+    expect(again).toMatchObject({ id: imp.id, status: 'previewed' });
+    expect((await close(adminId, '2026-01')).statusCode).toBe(409);
+    expect((await run(imp.id)).import.status).toBe('done');
+    expect(await itemLines(adminId)).toBeGreaterThan(0);
+    expect((await close(adminId, '2026-01')).statusCode).toBe(200);
+  });
+
   it('stays closed to closing when the failed file is previewed again', async () => {
     const adminId = await administration('Half previewed', '2027-01-01');
     const { importId, documentId } = await halfBalances(adminId);
@@ -484,6 +541,79 @@ describe('a CSV that names its company or its day', () => {
 });
 
 describe('a payroll run corrected under its reference', () => {
+  const original = fixture('payroll.csv');
+  const corrected = Buffer.from(
+    original
+      .toString('utf8')
+      .replace('4.000,00;;\nLR2026/01', '4.100,00;;\nLR2026/01')
+      .replace(';;3.500,00;E001', ';;3.600,00;E001'),
+  );
+  const runsOf = async (adminId: string) =>
+    (await t.services.sql`
+      select run_ref as "runRef", import_id as "importId" from finance_payroll_runs where admin_id = ${adminId}
+      order by run_ref
+    `) as unknown as { runRef: string; importId: string }[];
+  const problemsOf = (imp: { preview: { problems: { code: string; at: string | null }[] } }) =>
+    imp.preview.problems.map((p) => `${p.code} @ ${p.at}`);
+
+  it('is refused, not skipped, when the original was imported after the correction’s preview', async () => {
+    const adminId = await administration('Payroll late original', '2026-01-01');
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon-a.csv', original, adminId),
+    });
+    const docB = await upload('loon-b.csv', corrected, adminId);
+    const second = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId: docB });
+    // Both read before either ran: each says its runs are new.
+    expect(problemsOf(second)).toEqual([]);
+    expect((await run(first.id)).import.status).toBe('done');
+    // The correction runs from its old preview: under the lock its first run is there with other figures.
+    const late = await run(second.id);
+    expect(late.import).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'stale',
+        problems: [{ code: 'duplicate', at: 'run LR2026/01 changed', blocking: true }],
+      },
+    });
+    expect(await runsOf(adminId)).toEqual([
+      { runRef: 'LR2026/01', importId: first.id },
+      { runRef: 'LR2026/02', importId: first.id },
+    ]);
+    // Running it again asks for the new preview, which says the run changed; then it runs, skipping it as said.
+    const again = await run(second.id);
+    expect(again.res.statusCode, again.res.body).toBe(409);
+    expect(refusal(again.res)).toMatchObject({ code: 'stale' });
+    const fresh = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId: docB });
+    expect(fresh).toMatchObject({ id: second.id, status: 'previewed' });
+    expect(problemsOf(fresh)).toEqual(['duplicate @ run LR2026/01 changed']);
+    expect((await run(second.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 0, payrollRunsSkipped: 2 },
+    });
+    expect((await runsOf(adminId)).map((r) => r.importId)).toEqual([first.id, first.id]);
+  });
+
+  it('skips a repeat whose original was imported after its preview', async () => {
+    const adminId = await administration('Payroll late repeat', '2026-01-01');
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon-c.csv', original, adminId),
+    });
+    const copy = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon-c-kopie.csv', Buffer.concat([original, Buffer.from('\n')]), adminId),
+    });
+    expect((await run(first.id)).import.status).toBe('done');
+    expect((await run(copy.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 0, payrollRunsSkipped: 2 },
+    });
+  });
+
   it('is said however many runs the earlier import stored', async () => {
     const adminId = await administration('Payroll kept', '2026-01-01');
     const file = fixture('payroll.csv');

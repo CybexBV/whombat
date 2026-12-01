@@ -33,6 +33,15 @@ describe('a payroll journal as CSV', () => {
     ]);
   });
 
+  it('keeps runs whose references differ only past what is stored as one run', () => {
+    const long = 'R'.repeat(80);
+    const csv = parsePayrollCsv(
+      `run;periode;rekening;omschrijving;debet;credit\n${long}1;2026-01;4000;Lonen;100,00;\n${long}2;2026-01;1610;Netto;;100,00\n`,
+      'EUR',
+    );
+    expect(csv.runs.map((r) => [r.runRef, r.lines.length, r.balanced])).toEqual([[long, 2, true]]);
+  });
+
   it('says when a run doesn’t balance or spans two periods', () => {
     const csv = parsePayrollCsv(
       'run;periode;rekening;omschrijving;debet;credit\nR1;2026-01;4000;Lonen;100,00;\nR1;2026-01;1610;Netto;;90,00\nR1;2026-02;1610;Netto;;10,00\n',

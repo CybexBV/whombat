@@ -29,7 +29,7 @@ import {
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import type { ChunkSizes } from './sizes';
 import type { ImportRow } from './views';
-import type { Chunk } from './work';
+import type { Chunk, ChunkWork, OpeningPart } from './work';
 
 export interface ImportPlan {
   /** The file's rows, for progress. */
@@ -216,41 +216,59 @@ async function planOpening(
       if (found.unresolved > 0) refuse([{ code: 'missing_field', at: 'counterparty', blocking: true }]);
       items = found.figures;
     }
-    const keys = (balances?.length ?? 0) + (items?.length ?? 0);
-    if (keys <= sizes.opening) {
-      yield {
-        work: {
-          type: 'opening',
-          date,
-          balances: balances ? { lo: null, hi: null, figures: balances } : null,
-          items: items ? { lo: null, hi: null, figures: items } : null,
-        },
-        rows: keys,
-      };
-      return;
-    }
-    if (balances)
-      for (const range of cutRanges(balances, sizes.opening, (b) => b.accountCode))
-        yield {
-          work: {
-            type: 'opening',
-            date,
-            balances: { lo: range.lo, hi: range.hi, figures: range.items },
-            items: null,
-          },
-          rows: range.items.length,
-        };
-    if (items)
-      for (const range of cutRanges(items, sizes.opening, itemKeyOf))
-        yield {
-          work: {
-            type: 'opening',
-            date,
-            balances: null,
-            items: { lo: range.lo, hi: range.hi, figures: range.items },
-          },
-          rows: range.items.length,
-        };
+    yield* openingChunks(date, balances, items, sizes.opening);
   }
   return { total, chunks: chunks() };
+}
+
+type OpeningWork = Extract<ChunkWork, { type: 'opening' }>;
+
+/**
+ * An opening's figures in chunks: both parts in one when they fit, else the balances' ranges, then the items'. Each
+ * chunk names the parts whose last range comes after it, a part not started yet included, so the first chunk that
+ * posts keeps every part of the opening still due recorded as half posted until that part's last range is in: a stop
+ * between the two parts never leaves the books looking whole. Pure.
+ */
+export function openingChunks(
+  date: string,
+  balances: NonNullable<OpeningWork['balances']>['figures'] | null,
+  items: NonNullable<OpeningWork['items']>['figures'] | null,
+  size: number,
+): Chunk[] {
+  const cut: { balances: OpeningWork['balances']; items: OpeningWork['items']; rows: number }[] = [];
+  const keys = (balances?.length ?? 0) + (items?.length ?? 0);
+  if (keys <= size)
+    cut.push({
+      balances: balances ? { lo: null, hi: null, figures: balances } : null,
+      items: items ? { lo: null, hi: null, figures: items } : null,
+      rows: keys,
+    });
+  else {
+    if (balances)
+      for (const range of cutRanges(balances, size, (b) => b.accountCode))
+        cut.push({
+          balances: { lo: range.lo, hi: range.hi, figures: range.items },
+          items: null,
+          rows: range.items.length,
+        });
+    if (items)
+      for (const range of cutRanges(items, size, itemKeyOf))
+        cut.push({
+          balances: null,
+          items: { lo: range.lo, hi: range.hi, figures: range.items },
+          rows: range.items.length,
+        });
+  }
+  // Where each part's last range (the one open at its end) is: a part is due in every chunk before it.
+  const lastOf = (part: OpeningPart) => cut.findLastIndex((p) => p[part]?.hi === null);
+  const last = { balances: lastOf('balances'), items: lastOf('items') };
+  return cut.map(({ rows, ...ranges }, i) => ({
+    work: {
+      type: 'opening',
+      date,
+      ...ranges,
+      due: (['balances', 'items'] as const).filter((part) => last[part] > i),
+    },
+    rows,
+  }));
 }
