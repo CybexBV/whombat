@@ -382,6 +382,7 @@ export const EN_FINANCE = {
   'fin.jr.lineAccount': 'Account',
   'fin.jr.chooseAccount': 'Choose an account',
   'fin.jr.bankLineFixed': 'The line on your bank account stays as the bank gave it.',
+  'fin.chartCut': 'This chart has more accounts than Whombat reads here. Only the first {n} can be chosen.',
   'fin.jr.lineDebit': 'Debit',
   'fin.jr.lineCredit': 'Credit',
   'fin.jr.lineVat': 'VAT',

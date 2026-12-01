@@ -385,6 +385,8 @@ export const NL_FINANCE = {
   'fin.jr.lineAccount': 'Rekening',
   'fin.jr.chooseAccount': 'Kies een rekening',
   'fin.jr.bankLineFixed': 'De regel op je bankrekening blijft zoals de bank hem gaf.',
+  'fin.chartCut':
+    'Dit rekeningschema heeft meer rekeningen dan Whombat hier leest. Je kunt alleen de eerste {n} kiezen.',
   'fin.jr.lineDebit': 'Debet',
   'fin.jr.lineCredit': 'Credit',
   'fin.jr.lineVat': 'Btw',

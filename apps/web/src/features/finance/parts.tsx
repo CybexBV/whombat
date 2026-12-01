@@ -3,8 +3,9 @@
  * source marker, the business picker, a link to a tab that keeps the business, an empty card and a refusal's words.
  */
 import { Link } from '@tanstack/react-router';
-import { type FinanceTab, financeRefusal } from '@whombat/client/finance';
+import { type FinanceChart, type FinanceTab, financeRefusal } from '@whombat/client/finance';
 import type { FinanceAdministration } from '@whombat/core';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import { Building2, ChevronDown, ChevronRight, Info } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cx } from '../../components/cx';
@@ -236,6 +237,22 @@ export function Notice({ children, warn = false }: { children: ReactNode; warn?:
       <Icon icon={Info} size={18} />
       <span>{children}</span>
     </p>
+  );
+}
+
+/**
+ * Where an account is chosen, a chart longer than Whombat reads (`useFinanceChart` stops after its most pages) says so,
+ * so a missing account isn't taken for one that isn't there. Nothing otherwise.
+ */
+export function ChartCut({ chart }: { chart: FinanceChart | undefined }) {
+  const { t, locale } = useWebI18n();
+  if (!chart?.truncated) return null;
+  return (
+    <Notice warn>
+      <span data-chart-cut="">
+        {t('fin.chartCut', { n: formatLocaleNumber(chart.accounts.length, locale) })}
+      </span>
+    </Notice>
   );
 }
 

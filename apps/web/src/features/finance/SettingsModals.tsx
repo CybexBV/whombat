@@ -21,7 +21,7 @@ import { isValidIban, normalizeIban } from '@whombat/core/finance';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useFinanceFormat } from './format';
-import { FinanceModal, fin, Notice, Refusal, today } from './parts';
+import { ChartCut, FinanceModal, fin, Notice, Refusal, today } from './parts';
 
 const f = api.finance;
 
@@ -140,6 +140,7 @@ export function AccountsModal({
             </tbody>
           </table>
         </div>
+        <ChartCut chart={list.data} />
         <form onSubmit={submit}>
           <div className={cx(fin.form, fin.flush)}>
             <div className={fin.fld}>
@@ -357,6 +358,7 @@ export function BankAccountModal({
             ))}
           </select>
         </div>
+        <ChartCut chart={accounts.data} />
         <Refusal error={upsert.error} />
         <Actions pending={upsert.isPending} onCancel={onClose} />
       </form>

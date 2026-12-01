@@ -1,6 +1,7 @@
 /**
  * The last of Finance's web forms and lists against the fixture world (Whombat finance.md): open invoices count and add
- * up every page, not the first 200; the document page's field form and its rejection save against what they opened.
+ * up every page, not the first 200; the document page's field form and its rejection save against what they opened; a
+ * chart longer than Whombat reads says so where an account is chosen.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -147,5 +148,52 @@ describe('the document page’s forms', () => {
     const now = (await call(services, f.proposalsGet, { params: { proposalId: acme.id } }))
       .proposal as FinanceProposal;
     expect(now.status).toBe('draft');
+  });
+});
+
+describe('a chart longer than Whombat reads', () => {
+  it('says so where an account is chosen', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    // After the chart's own first page, the box always has one more: Whombat stops at its most pages.
+    const real = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id !== f.accountsList.id) return real(ep, input, options);
+      const cursor = (input.query as { cursor?: string }).cursor;
+      if (!cursor) {
+        const first = await real(ep, input, options);
+        return { ...first, body: { ...(first.body as object), nextCursor: 'p1' } };
+      }
+      const n = Number(cursor.slice(1));
+      const account = {
+        id: `fac_${String(n).padStart(20, '0')}`,
+        administrationId: HOLD,
+        code: `9${String(n).padStart(3, '0')}`,
+        name: `Project ${n}`,
+        type: 'expense',
+        rgsCode: null,
+        defaultVatCode: null,
+        role: null,
+        activeFrom: null,
+        activeUntil: null,
+      };
+      return {
+        status: 200,
+        body: { administrationVersion: 1, accounts: [account], nextCursor: `p${n + 1}` },
+        requestId: 'req_chart',
+      };
+    });
+
+    renderApp(`/finance/journal?admin=${HOLD}`, services);
+    const draft = await waitFor(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('[data-draft]')].find((el) =>
+        el.textContent?.includes('Office costs'),
+      );
+      expect(row).toBeTruthy();
+      return row as HTMLElement;
+    });
+    await user.click(within(draft).getByRole('button', { name: 'Change' }));
+    const form = await screen.findByRole('dialog');
+    await waitFor(() => expect(form.querySelector('[data-chart-cut]')).toBeTruthy());
   });
 });

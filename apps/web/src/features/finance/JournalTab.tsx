@@ -6,6 +6,7 @@
  * wait above, to change, approve (one key per attempt) or reject; New entry makes a draft of the person's own. Amounts
  * are in the business's own currency.
  */
+import type { FinanceChart } from '@whombat/client/finance';
 import {
   useApproveProposal,
   useFinanceChange,
@@ -37,6 +38,7 @@ import { type FinanceFormat, useFinanceFormat } from './format';
 import { bookingTotals, rateFor, VAT_CHOICES } from './model';
 import {
   BusinessSelect,
+  ChartCut,
   DossierLink,
   Dot,
   EmptyCard,
@@ -179,12 +181,7 @@ export function JournalTab({
         <ReverseEntry burrow={burrow} entry={reversing} onClose={() => setReversing(null)} />
       ) : null}
       {creating ? (
-        <NewEntry
-          burrow={burrow}
-          admin={admin}
-          accounts={accounts.data?.accounts ?? []}
-          onClose={() => setCreating(false)}
-        />
+        <NewEntry burrow={burrow} admin={admin} chart={accounts.data} onClose={() => setCreating(false)} />
       ) : null}
     </div>
   );
@@ -551,16 +548,17 @@ interface DraftLine {
 function NewEntry({
   burrow,
   admin,
-  accounts,
+  chart,
   onClose,
 }: {
   burrow: string;
   admin: FinanceAdministration;
-  accounts: FinanceAccount[];
+  chart: FinanceChart | undefined;
   onClose: () => void;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
+  const accounts = chart?.accounts ?? [];
   const create = useFinanceChange(burrow, api.finance.proposalsCreate);
   const [date, setDate] = useState(today());
   const [what, setWhat] = useState('');
@@ -748,6 +746,7 @@ function NewEntry({
           </span>
         </div>
         <p className={fin.txt}>{t('fin.jr.vatHint')}</p>
+        <ChartCut chart={chart} />
         {bad ? <p className={fin.formError}>{t('fin.err.invalid')}</p> : null}
         <Refusal error={create.error} problems />
         <div className={fin.modalActions}>
