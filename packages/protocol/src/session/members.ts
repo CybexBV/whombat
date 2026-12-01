@@ -162,6 +162,7 @@ export const MEMBER_SESSION_OPS = [
   'messages.delete',
   'messages.react',
   'messages.more',
+  'messages.ignore',
   'uploads.create',
   'uploads.discard',
   'me.get',

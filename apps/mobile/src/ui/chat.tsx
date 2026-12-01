@@ -186,54 +186,6 @@ export function ReceiptsCard({
   );
 }
 
-/**
- * Quick replies under an agent's newest bubble (docs/decisions/rich-messages.md RM-05): pill chips, a tap
- * sends at once. 36dp tall with a hit area grown to 44.
- */
-export function QuickReplies({
-  suggestions,
-  onPick,
-  disabled,
-  label: givenLabel,
-}: {
-  suggestions: readonly string[];
-  onPick: (text: string) => void;
-  disabled?: boolean;
-  /** The group's name for TalkBack. */
-  label?: string;
-}) {
-  const { t: tMobile } = useMobileT();
-  const theme = useTheme();
-  const label = givenLabel ?? tMobile('screens2.chat.quickReplies');
-  return (
-    <View accessibilityLabel={label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {suggestions.map((text) => (
-        <Touchable
-          key={text}
-          onPress={() => onPick(text)}
-          disabled={disabled}
-          feedback="wash"
-          ringRadius={18}
-          accessibilityLabel={text}
-          hitSlop={hitSlopFor(36)}
-          style={{
-            minHeight: 36,
-            justifyContent: 'center',
-            paddingHorizontal: 14,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: theme.colors.line2,
-            backgroundColor: theme.colors.sf,
-            opacity: disabled ? 0.6 : 1,
-          }}
-        >
-          <Text size={14}>{text}</Text>
-        </Touchable>
-      ))}
-    </View>
-  );
-}
-
 function DigestRow({ item }: { item: DigestItem }) {
   const openUrl = useOpenUrl();
   const theme = useTheme();

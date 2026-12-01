@@ -132,6 +132,7 @@ const TABLE = {
   'messages.thread': READ,
   'messages.react': RECEIPT,
   'messages.more': RECEIPT,
+  'messages.ignore': RECEIPT,
   'messages.edit': RECEIPT,
   'messages.delete': DESTRUCTIVE,
   'messages.pin': RECEIPT,

@@ -175,6 +175,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'messages.react': onChannelMessage,
   // “More detail” under the assistant's reply in a channel: the assistant posts it there.
   'messages.more': onChannelMessage,
+  // Ignoring the assistant's question in a channel: anyone there could have answered it.
+  'messages.ignore': onChannelMessage,
   'uploads.create': async (g, i) => {
     await g.channel(body(i).conversationId);
   },

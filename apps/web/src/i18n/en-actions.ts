@@ -68,6 +68,7 @@ export const EN_ACTIONS = {
   'actionText.home.remind': 'I’ll remind you {at}.',
   'actionText.markReadFailed': 'Couldn’t mark it as read. Try again.',
   'actionText.moreDetailFailed': 'Couldn’t ask for more detail. Try again.',
+  'actionText.ignoreQuestionFailed': 'Couldn’t ignore the question. Try again.',
   'actionText.notInConversation': 'You can’t do that in this conversation.',
   'actionText.notOnThisWhombat': 'That isn’t available on this Whombat yet.',
   'actionText.notThrough': 'That didn’t go through. Try again.',

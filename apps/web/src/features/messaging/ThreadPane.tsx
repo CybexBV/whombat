@@ -16,6 +16,7 @@ import {
   useChatThreads,
   useConversation,
   useHandoffs,
+  useIgnoreQuestionOffered,
   useMyRole,
   useSettleChannelThread,
   useSubscription,
@@ -366,6 +367,7 @@ export function ThreadPane({
 
   // Quick replies (RM-05) on the thread's newest message; in the person's own rooms without a mention.
   const quick = replySuggestions(messages, me?.id, (id) => lookup(id)?.kind === 'agent');
+  const ignoreOffered = useIgnoreQuestionOffered();
   const pick = (text: string) => {
     if (!quick) return;
     const author = lookup(quick.authorId);
@@ -530,7 +532,12 @@ export function ThreadPane({
                   <MoreDetail burrow={burrow} messageId={m.id} />
                 )}
                 {quick && m.id === quick.messageId && (
-                  <QuickReplies suggestions={quick.suggestions} onPick={pick} disabled={sender.sending} />
+                  <QuickReplies
+                    suggestions={quick.suggestions}
+                    onPick={pick}
+                    disabled={sender.sending}
+                    ignore={quick.asks && ignoreOffered ? { burrow, messageId: m.id } : null}
+                  />
                 )}
                 {m.id === jobAfter && jobDetails}
               </>

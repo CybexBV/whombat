@@ -32,6 +32,7 @@ import {
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
   HELPDESK_MINOR,
+  IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
   negotiateCapabilities,
@@ -111,7 +112,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HELPDESK_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: IGNORE_QUESTION_MINOR });
+    expect(IGNORE_QUESTION_MINOR).toBe(29);
     expect(HELPDESK_MINOR).toBe(28);
     expect(VIEWING_MINOR).toBe(27);
     expect(CHANNEL_ACCESS_MINOR).toBe(26);

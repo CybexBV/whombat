@@ -31,6 +31,12 @@ describe('replySuggestions', () => {
     expect(replySuggestions([], 'prn_john', isAgent)).toBeNull();
     expect(replySuggestions([msg('m1', 'prn_clove')], 'prn_john', isAgent)).toBeNull();
   });
+
+  it('says whether the agent’s message waits for the answer, so the person may ignore it', () => {
+    const question = { ...msg('m1', 'prn_clove', ['Yes', 'No']), asks: true };
+    expect(replySuggestions([question], 'prn_john', isAgent)?.asks).toBe(true);
+    expect(replySuggestions([msg('m2', 'prn_clove', ['Undo'])], 'prn_john', isAgent)?.asks).toBe(false);
+  });
 });
 
 describe('canAskForMore', () => {

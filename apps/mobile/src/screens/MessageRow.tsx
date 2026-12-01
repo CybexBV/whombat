@@ -69,7 +69,6 @@ import {
   LoadEarlierRow,
   MessageBody,
   MovedCardLinkView,
-  QuickReplies,
   ReceiptsCard,
   ReportLineView,
   RunLineView,
@@ -95,6 +94,7 @@ import {
   TurnFailedCardView,
   VaultSavedLines,
 } from '../ui/messageParts';
+import { QuickReplies } from '../ui/quickReplies';
 import { textSelectionShowing } from '../ui/rich';
 import { registerRowFocus } from '../ui/rowFocus';
 import { SubjectChip } from '../ui/subjectChip';
@@ -103,6 +103,7 @@ import { LiveTaskCardView } from '../ui/taskCard';
 import { SettledMark } from '../ui/threadSettle';
 import { CouncilCard } from './CouncilCard';
 import { DelegationCard } from './DelegationCard';
+import { QuestionReplies } from './questionReplies';
 
 /** What a row asks of its screen. Stable for the screen's life (`useLatestHandlers`): they run its latest render's. */
 export interface RowHandlers {
@@ -680,7 +681,15 @@ export const MessageRow = memo(function MessageRow({
           disabled={moreBusy}
         />
       ) : null}
-      {quick ? <QuickReplies suggestions={quick} onPick={on.pickQuick} disabled={quickBusy} /> : null}
+      {quick ? (
+        <QuestionReplies
+          suggestions={quick}
+          onPick={on.pickQuick}
+          disabled={quickBusy}
+          messageId={id}
+          asks={!!message?.asks}
+        />
+      ) : null}
     </>
   );
   const cards =
