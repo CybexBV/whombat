@@ -6,7 +6,14 @@
  * only way to undo one. Both emit their event (ids and versions only) and tell the owner's apps.
  */
 import type { JsonObject, ProposalLine } from '@whombat/core';
-import { settlesPastOpen, signedAmount, sumMinor } from '@whombat/core/finance';
+import {
+  convertMinor,
+  currencyExponent,
+  isFxRate,
+  settlesPastOpen,
+  signedAmount,
+  sumMinor,
+} from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -210,9 +217,10 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
 
 /**
  * A bank line's draft books the line as the statement has it: its lines on the bank account's ledger account add up to
- * the statement line's signed amount (in another currency, their amounts in that currency do). Approving marks the
- * statement line booked, so a draft changed to another amount, or off the bank account, would mark it booked for money
- * that never moved.
+ * the statement line's signed amount. In another currency their amounts in that currency do, and each one's amount in
+ * the books' currency is that amount at its own rate, rounded as drafting rounds it, so a draft can't book other money
+ * than the bank moved. Approving marks the statement line booked, so a draft changed to another amount, or off the bank
+ * account, would mark it booked for money that never moved.
  */
 async function checkBankLine(db: Reader, row: ProposalRow, baseCurrency: string): Promise<void> {
   if (!row.bankLineId) return;
@@ -228,13 +236,15 @@ async function checkBankLine(db: Reader, row: ProposalRow, baseCurrency: string)
     .where(eq(financeBankLines.id, row.bankLineId));
   const onBank = row.lines.filter((l) => l.accountCode === statement?.code);
   const foreign = statement?.currency !== baseCurrency;
-  const amounts = onBank.map((l) =>
-    !foreign
-      ? signedAmount(l)
-      : l.sourceCurrency === statement?.currency && l.sourceAmount !== null
-        ? Math.sign(signedAmount(l)) * l.sourceAmount
-        : null,
-  );
+  const exponents = { from: currencyExponent(statement?.currency), to: currencyExponent(baseCurrency) };
+  const amounts = onBank.map((l) => {
+    if (!foreign) return signedAmount(l);
+    if (l.sourceCurrency !== statement?.currency || l.sourceAmount === null) return null;
+    const source = Math.sign(signedAmount(l)) * l.sourceAmount;
+    // A rate of zero, or a base amount that isn't the source at the line's rate, is another amount than the bank's.
+    if (!l.fxRate || !isFxRate(l.fxRate)) return null;
+    return convertMinor(source, l.fxRate, exponents) === signedAmount(l) ? source : null;
+  });
   if (
     !statement ||
     onBank.length === 0 ||
