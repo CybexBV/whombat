@@ -11,6 +11,7 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { JsonObject, NeedsYouItem } from '@whombat/core';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_MINOR } from '@whombat/protocol/session';
 import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,6 +35,7 @@ import { financeArchive, storeDocument } from '../archive';
 import { onFinanceHook } from '../hooks';
 import { financeAnswerFor, financeNeedsYou } from '../inbox';
 import { financeCommand } from '../module';
+import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
 import { financeUpdateDossierFields } from './commands';
@@ -504,6 +506,77 @@ describe('a placed document the assistant corrects', () => {
     expect(kept.statusCode, kept.body).toBe(200);
     expect(kept.json().dossier).toMatchObject({ administrationId: trading, status: 'ready' });
     expect(openReasons(kept.json().dossier)).toEqual([]);
+  });
+});
+
+describe('a business whose VAT id changed', () => {
+  // V1 until 1 June, then V3: first saved as V2 from 1 November, then corrected to V3 from 1 June.
+  const [V1, V2, V3] = ['NL000099950B01', 'NL000099951B01', 'NL000099952B01'];
+  let dated = '';
+
+  beforeAll(async () => {
+    const made = await call('POST', '/administrations', {
+      ...ADMIN,
+      name: 'Dated',
+      legalName: 'Voorbeeld Dated B.V.',
+      registrationId: '00099950',
+      vatId: V1,
+      tradeNames: [],
+      addresses: [{ street: 'Voorbeeldweg 3', postcode: '3511 AA', city: 'Utrecht', country: 'NL' }],
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    dated = made.json().administration.id;
+    for (const [version, vatId, effectiveFrom] of [
+      [1, V2, '2026-11-01'],
+      [2, V3, '2026-06-01'],
+    ] as const) {
+      const changed = await call('PATCH', `/administrations/${dated}`, {
+        expectedVersion: version,
+        changes: { vatId },
+        effectiveFrom,
+      });
+      expect(changed.statusCode, changed.body).toBe(200);
+    }
+  });
+
+  it('is known by the VAT id it had on the invoice’s day, whatever order the changes were saved in', async () => {
+    const admins = await routingAdministrations(t.services.db, TEST_BURROW_ID);
+    const to = (vatId: string, issueDate: string) => {
+      const fields = emptyInvoiceFields();
+      return routeFor(
+        'purchase_invoice',
+        { ...fields, documentType: 'invoice', issueDate, buyer: { ...fields.buyer, vatId } },
+        admins,
+        sourceHints([]),
+      );
+    };
+    expect(to(V1, '2026-05-15')).toMatchObject({ decision: 'assigned', candidates: [dated] });
+    expect(to(V3, '2026-07-15')).toMatchObject({ decision: 'assigned', candidates: [dated] });
+    expect(to(V1, '2026-07-15').decision).toBe('ask');
+    expect(to(V3, '2026-12-01')).toMatchObject({ decision: 'assigned', candidates: [dated] });
+  });
+
+  it('is routed again when the owner corrects the invoice’s day', async () => {
+    const placed = await dossierOf(
+      await upload('acme-dated.pdf', invoicePdf({ number: 'AC-4001', buyer: TO_HOLDING })),
+    );
+    expect(placed).toMatchObject({ administrationId: holding });
+    const save = async (patch: Record<string, unknown>) => {
+      await t.services.background.settle();
+      const now = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
+      const res = await call('PATCH', `/dossiers/${placed.id}/fields`, {
+        expectedVersion: now.version,
+        fields: { ...now.fields, ...patch },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().dossier;
+    };
+    const buyer = { ...emptyInvoiceFields().buyer, vatId: V1 };
+    expect(await save({ buyer, issueDate: '2026-05-15' })).toMatchObject({ administrationId: dated });
+    // On 15 July the business's VAT id was V3: V1 names none of the owner's businesses that day.
+    const corrected = await save({ issueDate: '2026-07-15' });
+    expect(corrected).toMatchObject({ administrationId: null, routing: { decision: 'ask' } });
+    expect(openReasons(corrected)).toContain('choose_administration');
   });
 });
 

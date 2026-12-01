@@ -7,6 +7,7 @@
  *   into the source's `source_ref.adminIds`). A mail source never decides on its own: that is weak evidence.
  * - The administration a person uploaded a document in is a hint: it orders the choices, it never assigns.
  * - An invoice dated before a business changed its VAT id is compared with the VAT id the business had on that day.
+ *   Changes are read by their days, not by the order they were saved in (`vatIdTimeline`).
  */
 import type { DossierKind, FinanceDate, FinanceRouting, InvoiceFields, JsonObject } from '@whombat/core';
 import { type RoutingAdministration as CoreAdministration, routeDossier } from '@whombat/core/finance';
@@ -14,9 +15,41 @@ import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAdminChanges, financeAdministrations } from '../../db/schema/index';
 
-/** An administration as routing compares it, with the VAT ids it had before each change (oldest change first). */
+/** An administration as routing compares it, with the VAT ids it had before each change (oldest day first). */
 export interface RoutingAdministration extends CoreAdministration {
   earlierVatIds?: readonly { vatId: string | null; until: FinanceDate }[];
+}
+
+/** One saved change of a business's VAT id. */
+export interface VatIdChange {
+  version: number;
+  effectiveFrom: FinanceDate;
+  from: string | null;
+  to: string | null;
+}
+
+/**
+ * The VAT ids a business had before its current one, each with the day it held until, oldest day first. A change
+ * counts from its day. When one was dated back before a change saved earlier, the change saved last wins from its day
+ * on, so the last span is always the VAT id the business has now; before the first day, it had the VAT id its first
+ * saved change started from.
+ */
+export function vatIdTimeline(
+  changes: readonly VatIdChange[],
+): { vatId: string | null; until: FinanceDate }[] {
+  const saved = [...changes].sort((a, b) => a.version - b.version);
+  const first = saved[0];
+  if (!first) return [];
+  const on = (day: string): string | null => {
+    let value = first.from;
+    for (const c of saved) if (c.effectiveFrom <= day) value = c.to;
+    return value;
+  };
+  const days = [...new Set(saved.map((c) => c.effectiveFrom))].sort();
+  return days.map((until, i) => {
+    const before = days[i - 1];
+    return { vatId: before === undefined ? first.from : on(before), until };
+  });
 }
 
 /** Every administration of the burrow, as routing compares them. */
@@ -41,8 +74,9 @@ export async function routingAdministrations(
     db
       .select({
         adminId: financeAdminChanges.adminId,
+        version: financeAdminChanges.version,
         effectiveFrom: financeAdminChanges.effectiveFrom,
-        vatId: sql<{ from: unknown }>`${financeAdminChanges.changed} -> 'vatId'`,
+        vatId: sql<{ from: unknown; to: unknown }>`${financeAdminChanges.changed} -> 'vatId'`,
       })
       .from(financeAdminChanges)
       .where(
@@ -54,17 +88,22 @@ export async function routingAdministrations(
       )
       .orderBy(asc(financeAdminChanges.version)),
   ]);
-  const earlier = new Map<string, { vatId: string | null; until: FinanceDate }[]>();
+  const text = (v: unknown) => (typeof v === 'string' ? v : null);
+  const byAdmin = new Map<string, VatIdChange[]>();
   for (const c of changes) {
     if (!c.effectiveFrom) continue;
-    const from = c.vatId?.from;
-    const list = earlier.get(c.adminId) ?? [];
-    list.push({ vatId: typeof from === 'string' ? from : null, until: c.effectiveFrom });
-    earlier.set(c.adminId, list);
+    const list = byAdmin.get(c.adminId) ?? [];
+    list.push({
+      version: c.version,
+      effectiveFrom: c.effectiveFrom,
+      from: text(c.vatId?.from),
+      to: text(c.vatId?.to),
+    });
+    byAdmin.set(c.adminId, list);
   }
   return rows.map((r) => {
-    const list = earlier.get(r.id);
-    return list ? { ...r, earlierVatIds: list } : r;
+    const list = byAdmin.get(r.id);
+    return list ? { ...r, earlierVatIds: vatIdTimeline(list) } : r;
   });
 }
 

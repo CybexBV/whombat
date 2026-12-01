@@ -239,7 +239,9 @@ export const financeUpdateDossierFields = financeCommand({
     const chosen = routing?.rule === 'person' || routing?.rule === 'assistant';
     const ourSide = ourParty(kind);
     const ourSideTouched = ourSide !== null && touches(`${ourSide}.`);
-    if (!chosen && (kindChanged || ourSideTouched || !adminId)) {
+    // The day counts too: a business is compared with the VAT id it had on the invoice's day.
+    const dayTouched = touches('issueDate');
+    if (!chosen && (kindChanged || ourSideTouched || dayTouched || !adminId)) {
       const admins = await routingAdministrations(tx, ctx.burrow.id);
       const found = routeFor(kind, fields, admins, await hintsOf(tx, row.id));
       const to = routedAdministration(found);

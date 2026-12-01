@@ -1,7 +1,7 @@
 import type { InvoiceFields, InvoiceParty, JsonObject } from '@whombat/core';
 import { emptyInvoiceFields, type RoutingAdministration } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
-import { dossierKindFor, routeFor, routingPool, sourceHints } from './facts';
+import { dossierKindFor, routeFor, routingPool, sourceHints, vatIdTimeline } from './facts';
 
 const HOLDING: RoutingAdministration = {
   id: 'fad_holding00001',
@@ -172,5 +172,44 @@ describe('a business that changed its VAT id', () => {
     ).toMatchObject({
       decision: 'ask',
     });
+  });
+});
+
+describe('a VAT id history read by its days', () => {
+  const [V1, V2, V3] = ['NL000099950B01', 'NL000099951B01', 'NL000099952B01'];
+
+  it('follows changes saved in the order of their days', () => {
+    expect(
+      vatIdTimeline([
+        { version: 2, effectiveFrom: '2026-03-01', from: V1, to: V2 },
+        { version: 3, effectiveFrom: '2026-09-01', from: V2, to: V3 },
+      ]),
+    ).toEqual([
+      { vatId: V1, until: '2026-03-01' },
+      { vatId: V2, until: '2026-09-01' },
+    ]);
+  });
+
+  it('lets a change dated back win from its day, and keeps the first VAT id before every change', () => {
+    // Saved on 1 November with that day, then corrected: V3 since 1 June.
+    const timeline = vatIdTimeline([
+      { version: 3, effectiveFrom: '2026-06-01', from: V2, to: V3 },
+      { version: 2, effectiveFrom: '2026-11-01', from: V1, to: V2 },
+    ]);
+    expect(timeline).toEqual([
+      { vatId: V1, until: '2026-06-01' },
+      { vatId: V3, until: '2026-11-01' },
+    ]);
+    const dated = [{ ...HOLDING, vatId: V3, earlierVatIds: timeline }, TRADING];
+    const to = (vatId: string, issueDate: string) =>
+      routeFor('purchase_invoice', { ...invoice(SUPPLIER, { vatId }), issueDate }, dated, sourceHints([]));
+    expect(to(V1, '2026-05-15')).toMatchObject({ decision: 'assigned', candidates: [HOLDING.id] });
+    expect(to(V3, '2026-07-15')).toMatchObject({ decision: 'assigned', candidates: [HOLDING.id] });
+    expect(to(V1, '2026-07-15').decision).toBe('ask');
+    expect(to(V3, '2026-12-01')).toMatchObject({ decision: 'assigned', candidates: [HOLDING.id] });
+  });
+
+  it('has nothing without changes', () => {
+    expect(vatIdTimeline([])).toEqual([]);
   });
 });
