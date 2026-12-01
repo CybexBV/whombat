@@ -443,15 +443,23 @@ async function prepareSessionHistoryForTurn(
 
   // If any completed writes are still absent from session history (for example, a retry whose session was
   // missing the assistant/tool pair), synthesize the completed pair so the model sees them as done.
-  const recordedToolResultIds = new Set<string>();
-  for (const msg of session.messages) {
-    if (msg.role === 'tool') recordedToolResultIds.add(msg.toolCallId);
+  // A server can reuse a call id, within a turn and across turns, so ids are counted: each result this turn saved
+  // stands for one finished write under its id, the earliest first, and any write beyond that count is missing.
+  const resultsLeft = new Map<string, number>();
+  for (const { message: msg, dispatchId: savedFor } of session.entries) {
+    if (msg.role === 'tool' && savedFor === dispatchId) {
+      resultsLeft.set(msg.toolCallId, (resultsLeft.get(msg.toolCallId) ?? 0) + 1);
+    }
   }
   // A delegated child's writes are the child's: the parent's history holds the delegate call and its summary, never
   // the child's calls, so they aren't shown as the parent's own.
-  const missingWrites = completedWrites.filter(
-    (w) => !recordedToolResultIds.has(w.callId) && !w.callId.startsWith(DELEGATED_WRITE_CALL_ID_PREFIX),
-  );
+  const missingWrites = completedWrites.filter((w) => {
+    if (w.callId.startsWith(DELEGATED_WRITE_CALL_ID_PREFIX)) return false;
+    const left = resultsLeft.get(w.callId) ?? 0;
+    if (left === 0) return true;
+    resultsLeft.set(w.callId, left - 1);
+    return false;
+  });
   if (missingWrites.length > 0) {
     // A server that reuses call ids can leave two writes under one id, and a request can't carry an id twice: a
     // renamed copy takes a name no call in the history or this repair has.
