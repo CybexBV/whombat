@@ -115,8 +115,8 @@ async function handedOverThreads(
 }
 
 /**
- * How the latest job each thread handed to T3 Code ended (`ChatThread.job`), for threads whose person hasn't written
- * there since: its row then says Done, Didn’t finish or Stopped. A council's or a checklist's threads are their cards'.
+ * How the latest job each thread handed to T3 Code ended (`ChatThread.job`), for threads nobody has written in since
+ * (the person, or in a channel anyone in it): its row then says Done, Didn’t finish or Stopped. A council's or a checklist's threads are their cards'.
  * A thread whose latest job still goes on, or that has none, isn't in the map.
  */
 export async function endedJobs(
@@ -147,9 +147,10 @@ export async function endedJobs(
       )
       .orderBy(desc(t3Watches.armedAt)),
     db.execute<{ root_id: string; at: string | Date }>(sql`
-      select coalesce(thread_root_id, id) as root_id, max(created_at) as at from messages
-       where conversation_id = ${room.conversationId} and author_id = ${room.personId} and deleted_at is null
-         and ${among(sql`coalesce(thread_root_id, id)`, rootIds)}
+      select coalesce(m.thread_root_id, m.id) as root_id, max(m.created_at) as at
+        from messages m join principals p on p.id = m.author_id
+       where m.conversation_id = ${room.conversationId} and p.kind = 'person' and m.deleted_at is null
+         and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
        group by 1`),
   ]);
   const lastWritten = new Map(written.map((r) => [r.root_id, new Date(r.at).getTime()]));
@@ -170,7 +171,7 @@ export async function endedJobs(
 
 /**
  * The threads that wait for the person: a pending approval whose card is in it (a yes or no, a key the agent asked for,
- * a Vault entry it wants to use), a customer's feature request still waiting for their decision, a question of the agent's in it that the person hasn't answered in the thread since
+ * a Vault entry it wants to use), a customer's feature request still waiting for their decision, a question of the agent's in it that nobody (the person, or in a channel anyone in it) has answered in the thread since
  * (the same rule as Home's Needs you: a week unanswered, it waits no more, and a settled thread waits for nothing),
  * or a guide card still open there. With `questions: false` the agent's questions don't count: only what the person
  * must answer before the thread may settle by their hand.
@@ -196,8 +197,8 @@ export async function waitingThreads(
        and q.created_at > ${asked.toISOString()}::timestamptz
        and not exists (select 1 from messages t
              where t.id = coalesce(q.thread_root_id, q.id) and t.settled_at is not null)
-       and not exists (select 1 from messages r
-             where r.conversation_id = q.conversation_id and r.author_id = ${room.personId} and r.ord > q.ord
+       and not exists (select 1 from messages r join principals p on p.id = r.author_id
+             where r.conversation_id = q.conversation_id and p.kind = 'person' and r.ord > q.ord
                and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))`;
   const rows = await db.execute<{ root_id: string }>(sql`
     select coalesce(m.thread_root_id, m.id) as root_id
@@ -301,8 +302,8 @@ export async function endedThreads(db: Db, room: ThreadRoom, rootIds: Roots): Pr
                  and g.status not in ('succeeded', 'failed', 'cancelled', 'skipped'))
     ) x
      where ${among(sql`x.root_id`, rootIds)}
-       and x.ended_at > coalesce((select max(pm.created_at) from messages pm
-             where pm.conversation_id = ${room.conversationId} and pm.author_id = ${room.personId}
+       and x.ended_at > coalesce((select max(pm.created_at) from messages pm join principals pp on pp.id = pm.author_id
+             where pm.conversation_id = ${room.conversationId} and pp.kind = 'person'
                and (pm.id = x.root_id or pm.thread_root_id = x.root_id)), '-infinity'::timestamptz)
      group by x.root_id`);
   return new Map(rows.map((r) => [r.root_id, new Date(r.ended_at)]));
