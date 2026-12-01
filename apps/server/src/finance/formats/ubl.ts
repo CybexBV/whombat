@@ -2,6 +2,11 @@
  * UBL 2.1 invoices and credit notes (and their Dutch SI-UBL and Peppol BIS forms, which are UBL with rules on top) as
  * the fields of a dossier, with the path each value came from and the files the invoice carries inside it (most often
  * the PDF a person reads). Nothing in the file is followed: no schema, no link, no external reference.
+ *
+ * Amounts are read in the document's currency only, to its own decimals: an amount saying another currency, a currency
+ * whose decimals Whombat doesn't know, or more decimals than the currency has leave the amounts unread, so the dossier
+ * waits for a person instead of booking a figure in the wrong unit. The VAT is the tax total in the document's
+ * currency (a second one in the accounting currency is left alone).
  */
 
 import {
@@ -14,13 +19,13 @@ import {
   type VatCode,
 } from '@whombat/core';
 import {
-  currencyExponent,
   decimalToMinor,
   dutchRateCode,
   emptyInvoiceFields,
   isCalendarDate,
   isEuCountry,
   isValidIban,
+  knownCurrencyExponent,
   normalizeIban,
   normalizeVatId,
   partyCountry,
@@ -113,9 +118,17 @@ export function parseUbl(
   fields.currency = currency && /^[A-Z]{3}$/.test(currency) ? currency : null;
   if (fields.currency)
     note('currency', currencyElement ?? kid(root, 'LegalMonetaryTotal', 'PayableAmount'), currency);
-  const exponent = currencyExponent(fields.currency);
+  const exponent = knownCurrencyExponent(fields.currency);
+  // Set when an amount says another currency than the document: then none of its amounts can be trusted.
+  let otherCurrency = false;
   const amount = (field: string, element: XmlElement | null): number | null => {
-    const value = ublAmount(textOf(element), exponent);
+    if (!element) return null;
+    const unit = attr(element, 'currencyID')?.trim().toUpperCase();
+    if (unit && unit !== fields.currency) {
+      otherCurrency = true;
+      return null;
+    }
+    const value = exponent === null ? null : ublAmount(textOf(element), exponent);
     if (value !== null) note(field, element);
     return value;
   };
@@ -143,13 +156,13 @@ export function parseUbl(
   fields.totalNet = amount('totalNet', kid(totals, 'TaxExclusiveAmount'));
   fields.totalGross = amount('totalGross', kid(totals, 'TaxInclusiveAmount'));
   fields.amountDue = amount('amountDue', kid(totals, 'PayableAmount'));
-  // Two tax totals when the VAT is also given in the accounting currency: the document currency's counts.
+  // Two tax totals when the VAT is also given in the accounting currency: the document currency's counts. One without
+  // a currency counts only when it is the only one; a total in another currency is never taken for it.
   const taxTotals = kids(root, 'TaxTotal');
+  const unitOf = (t: XmlElement) => attr(kid(t, 'TaxAmount'), 'currencyID')?.trim().toUpperCase() ?? null;
   const taxTotal =
-    taxTotals.find((t) => attr(kid(t, 'TaxAmount'), 'currencyID')?.toUpperCase() === fields.currency) ??
-    taxTotals.find((t) => kids(t, 'TaxSubtotal').length > 0) ??
-    taxTotals[0] ??
-    null;
+    taxTotals.find((t) => fields.currency !== null && unitOf(t) === fields.currency) ??
+    (taxTotals.length === 1 && taxTotals[0] && unitOf(taxTotals[0]) === null ? taxTotals[0] : null);
   fields.totalVat = amount('totalVat', kid(taxTotal, 'TaxAmount'));
   const countries = { supplier: countryOf(fields.supplier), buyer: countryOf(fields.buyer) };
   fields.vat = kids(taxTotal, 'TaxSubtotal')
@@ -178,6 +191,7 @@ export function parseUbl(
       { description, quantity, net, rate: vatRate(textOf(kid(item, 'ClassifiedTaxCategory', 'Percent'))) },
     ];
   });
+  if (otherCurrency) leaveAmountsUnread(fields, evidence);
   // An `<Invoice>` typed as a credit note (381) may write the amount credited with a minus sign. A credit note's
   // amounts are the amount credited, positive, as a `<CreditNote>` writes them; booking turns them round itself.
   const total = fields.totalGross ?? fields.amountDue ?? fields.totalNet;
@@ -205,6 +219,18 @@ export function parseUbl(
   };
 }
 
+/** Takes every amount of a document out, with where it came from: its totals, its VAT per rate and its lines. */
+function leaveAmountsUnread(fields: InvoiceFields, evidence: Record<string, FieldEvidence>): void {
+  fields.totalNet = null;
+  fields.totalVat = null;
+  fields.totalGross = null;
+  fields.amountDue = null;
+  fields.vat = [];
+  fields.lines = [];
+  for (const key of Object.keys(evidence))
+    if (/^(totalNet|totalVat|totalGross|amountDue|vat\.|lines\.)/.test(key)) delete evidence[key];
+}
+
 /** Every amount of a document the other way round: its totals, its VAT per rate and its lines. */
 function negateAmounts(fields: InvoiceFields): void {
   const minus = (value: number | null) => (value === null || value === 0 ? value : -value);
@@ -225,10 +251,13 @@ function readDate(field: string, element: XmlElement | null, note: Note) {
   return text;
 }
 
-/** A UBL amount (`1234.56`, a dot, an optional minus) in minor units; more decimals than the currency's are rounded. */
+/**
+ * A UBL amount (`1234.56`, a dot, an optional minus) in minor units. More decimals than the currency's are refused
+ * rather than rounded (zeros past them are fine): an invoice's amounts are stated to the cent.
+ */
 export function ublAmount(text: string | null, exponent: number): number | null {
   if (!text || !/^[-+]?\d+(\.\d+)?$/.test(text)) return null;
-  return decimalToMinor(text.replace(/^\+/, ''), exponent, true);
+  return decimalToMinor(text.replace(/^\+/, ''), exponent);
 }
 
 /** A percentage as the shapes write it: `21.00` → `21`, `5.50` → `5.5`; null when it isn't one. */
