@@ -34,12 +34,3 @@ export function parsePastedSetupLink(text: string, uiOrigins: readonly string[])
   const local = parseLocalLink(trimmed);
   return local?.kind === 'device' ? { kind: 'device', link: local } : null;
 }
-
-/**
- * A computer's “Set up this device”: the link to open, or null. It opens like any link to its page: an add-a-device
- * link here, a device link on the Whombat's own page. A phone's sign-in code is for a phone.
- */
-export function computerSetupLinkTarget(text: string, uiOrigins: readonly string[]): string | null {
-  const link = parsePastedSetupLink(text, uiOrigins);
-  return link && link.kind !== 'phone' ? text.trim() : null;
-}

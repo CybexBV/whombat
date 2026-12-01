@@ -17,7 +17,7 @@ import {
 } from './pin';
 import { kitChecksum, kitText, newRecoveryKit, readKitFile } from './recovery';
 import { createRegistry, type KnownAppliance, PinConflictError } from './registry';
-import { computerSetupLinkTarget, parsePastedSetupLink, parseSetupLink } from './setup-link';
+import { parsePastedSetupLink, parseSetupLink } from './setup-link';
 
 /** The real Whombat, and what a lying directory (or a relay it points at) would name instead. */
 const REAL = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
@@ -282,13 +282,6 @@ describe('a link pasted on “Set up this device”', () => {
     });
     // As it arrives from a share sheet or a chat: with spaces around it.
     expect(parsePastedSetupLink(`  ${device}\n`, ui)).toMatchObject({ kind: 'device' });
-  });
-
-  it('on a computer, opens the add-a-device link and the box’s device link, not a phone’s code', () => {
-    expect(computerSetupLinkTarget(` ${add} `, ui)).toBe(add);
-    expect(computerSetupLinkTarget(device, ui)).toBe(device);
-    expect(computerSetupLinkTarget(phone, ui)).toBeNull();
-    expect(computerSetupLinkTarget('hello', ui)).toBeNull();
   });
 
   it('refuses what doesn’t set up a device of your own', () => {

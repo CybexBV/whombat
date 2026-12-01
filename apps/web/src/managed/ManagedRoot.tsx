@@ -24,7 +24,6 @@ import {
   claimAppliance,
   claimErrorText,
   claimRefusalOf,
-  computerSetupLinkTarget,
   createRegistry,
   deleteAccountErrorKey,
   finishGoogleConnection,
@@ -58,6 +57,7 @@ import {
   pairingFingerprint,
   parseAddDeviceLink,
   parseApplianceLinkPath,
+  parseSetupLink,
   passkeyErrorOf,
   passkeyFailureDetail,
   passkeySignIn,
@@ -994,10 +994,10 @@ function SignedIn({
     return (
       <SetupScreen
         onLink={(text) => {
-          // The link opens like any link to its page: its fragment is held and dropped from the address bar.
-          const target = computerSetupLinkTarget(text, [window.location.origin]);
-          if (target) window.location.assign(target);
-          return target !== null;
+          const ok = parseSetupLink(text, [window.location.origin]) !== null;
+          // The link opens like any link to this page: its fragment is held and dropped from the address bar.
+          if (ok) window.location.assign(text.trim());
+          return ok;
         }}
         onKit={() => navigate(recoverPath(setupDevice))}
         onBack={() => navigate('/appliances')}

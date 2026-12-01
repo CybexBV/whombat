@@ -27,7 +27,6 @@ import {
   isNotNearby,
   isRetired,
   type KnownAppliance,
-  type LocalLinkParts,
   letInAlready,
   looksNearbyFirst,
   type NearbyClaimStep,
@@ -141,6 +140,7 @@ import {
   VerifyScreen,
 } from './screens';
 import { secureStore } from './secureStore';
+import { type SetupLinkStep, setupLinkStep } from './setupLinkStep';
 import { preloadedStorage } from './stores';
 import { pushStore } from './usePush';
 import { useYourPasskeySignIn } from './YourPasskeySignIn';
@@ -771,7 +771,7 @@ export function ManagedApp() {
       handoff={handoff}
       onHandoffTaken={() => setHandoff(null)}
       onPhoneLink={startPhone}
-      onDeviceLink={(link) => setCommunity({ name: 'link', link })}
+      onCommunity={setCommunity}
       note={passkeyNote}
       onNoteSeen={() => setPasskeyNote(null)}
       {...(PASSKEYS && { onPasskey: runPasskey })}
@@ -795,7 +795,7 @@ function SignedIn({
   handoff,
   onHandoffTaken,
   onPhoneLink,
-  onDeviceLink,
+  onCommunity,
   note,
   onNoteSeen,
   onPasskey,
@@ -817,8 +817,8 @@ function SignedIn({
   onHandoffTaken: () => void;
   /** A code scanned here (pairing, “Scan again”): exchanged above, then back here as `handoff`. */
   onPhoneLink: (link: PhoneSignInLink) => void;
-  /** A Whombat's device link pasted on Set up this device (“Show QR code” on its own address): joined as from the first screen. */
-  onDeviceLink: (link: LocalLinkParts) => void;
+  /** Where a device link pasted on Set up this device goes (`setupLinkStep`): the join, as from the first screen. */
+  onCommunity: (start: Extract<SetupLinkStep, { to: 'community' }>['start']) => void;
   /** What the list says after a passkey that couldn't open a Whombat. */
   note: string | null;
   onNoteSeen: () => void;
@@ -1200,9 +1200,10 @@ function SignedIn({
     return (
       <SetupScreen
         onLink={(link) => {
-          if (link.kind === 'add') setRoute({ name: 'link', link });
-          else if (link.kind === 'phone') onPhoneLink(link.link);
-          else onDeviceLink(link.link);
+          const step = setupLinkStep(link);
+          if (step.to === 'link') setRoute({ name: 'link', link: step.link });
+          else if (step.to === 'phone') onPhoneLink(step.link);
+          else onCommunity(step.start);
         }}
         onKit={() => setRoute({ name: 'recover', device })}
         onBack={toAppliances}
