@@ -407,6 +407,29 @@ describe('the comparison with the accountant', () => {
   });
 });
 
+describe('the comparison of a box’s two columns', () => {
+  it('compares a box’s turnover and its VAT each on its own', async () => {
+    // The accountant has the same VAT in 1b, and €1 more turnover.
+    const rubrics = THEIR_RETURN.map((r) =>
+      r.rubric === '3b' ? { ...r, base: 51000 } : r.rubric === '1b' ? { ...r, base: 10100 } : r,
+    );
+    await call('PUT', '/reference/vat', { administrationId: admin, period: '2027-Q1', rubrics });
+    const view = (await call('GET', `/reports/comparison?administrationId=${admin}&period=2027-Q1`)).json();
+    const at = (key: string) =>
+      view.rows.find((r: { scope: string; key: string }) => r.scope === 'vat_rubric' && r.key === key);
+    // The rubric's own key stays with its VAT, so what was explained for it before still applies there.
+    expect(at('1b')).toMatchObject({ column: 'vat', status: 'same', ours: 900, theirs: 900 });
+    expect(at('1b.base')).toMatchObject({ column: 'base', status: 'open', ours: 10000, theirs: 10100 });
+    expect(at('3b')).toMatchObject({ column: 'base', status: 'same' });
+    expect(at('3b.base')).toBeUndefined();
+    const kept = await t.services.db
+      .select({ key: financeDifferences.key })
+      .from(financeDifferences)
+      .where(and(eq(financeDifferences.adminId, admin), eq(financeDifferences.periodKey, '2027-Q1')));
+    expect(kept.map((d) => d.key)).toContain('1b.base');
+  });
+});
+
 describe('CSV', () => {
   it('exports the VAT return, the journal and the trial balance as files', async () => {
     const res = await call('GET', `/exports/csv?administrationId=${admin}&report=vat&period=2027-Q1`);

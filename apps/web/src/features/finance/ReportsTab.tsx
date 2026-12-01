@@ -16,9 +16,9 @@ import {
   useFinanceTrialBalance,
   useFinanceVat,
 } from '@whombat/client/finance/react';
-import type { ComparisonRow, FinanceAdministration, OpenItem, VatPeriod } from '@whombat/core';
+import type { ComparisonRow, FinanceAdministration, OpenItem, VatPeriod, VatRubric } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { addDays, periodRange, vatPeriodOf } from '@whombat/core/finance';
+import { addDays, periodRange, rubricColumns, vatPeriodOf } from '@whombat/core/finance';
 import { Check, Ellipsis, Info, List } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -587,6 +587,7 @@ function Compare({
           row={explaining}
           fmt={fmt}
           whole={explaining.scope === 'vat_rubric'}
+          currency={admin.baseCurrency}
           onClose={() => setExplaining(null)}
         />
       ) : null}
@@ -614,8 +615,8 @@ function CompareTable({
   onExplain: (row: ComparisonRow) => void;
 }) {
   const { t } = fmt;
-  // The VAT return's boxes are whole euros; the amounts still come in cents.
-  const amount = (n: number) => (whole ? fmt.whole(Math.trunc(n / 100)) : fmt.money(n, currency));
+  // The VAT return's boxes are whole euros (to the cent where the accountant's figure has cents); amounts are cents.
+  const amount = (n: number) => (whole ? fmt.box(n) : fmt.money(n, currency));
   return (
     <section className={fin.card}>
       <div className={fin.ch}>
@@ -639,9 +640,11 @@ function CompareTable({
           <tbody>
             {rows.map((r) => (
               <tr key={`${r.scope}:${r.key}`} data-difference={r.status}>
-                <td className={cx(fin.code, fin.codeInk)}>{r.key}</td>
+                <td className={cx(fin.code, fin.codeInk)}>
+                  {r.scope === 'vat_rubric' ? rubricOf(r) : r.key}
+                </td>
                 <td className={fin.nm}>
-                  {r.scope === 'vat_rubric' ? t(`fin.rub.${r.key}` as never) : (r.name ?? '')}
+                  {r.scope === 'vat_rubric' ? rubricName(r, t) : (r.name ?? '')}
                   {r.status === 'explained' && r.explanation ? (
                     <small data-explanation="">
                       {r.explainedAt
@@ -680,25 +683,45 @@ function CompareTable({
   );
 }
 
+/** The rubric a VAT row compares (`1a`); its key names the column too when the rubric has two. */
+function rubricOf(row: ComparisonRow): string {
+  return row.key.split('.')[0] ?? row.key;
+}
+
+/** A VAT row's name: the rubric's, and which column when the rubric has both turnover and VAT. */
+function rubricName(row: ComparisonRow, t: FinanceFormat['t']): string {
+  const rubric = rubricOf(row);
+  const name = t(`fin.rub.${rubric}` as never);
+  const columns = rubricColumns(rubric as VatRubric);
+  if (!row.column || !columns.base || !columns.vat) return name;
+  return `${name} · ${t(row.column === 'base' ? 'fin.rep.col.turnover' : 'fin.rep.col.vat')}`;
+}
+
 function Explain({
   burrow,
   row,
   fmt,
   whole,
+  currency,
   onClose,
 }: {
   burrow: string;
   row: ComparisonRow;
   fmt: FinanceFormat;
   whole: boolean;
+  currency: string;
   onClose: () => void;
 }) {
   const { t } = fmt;
   const explain = useFinanceChange(burrow, api.finance.differencesExplain);
   const [text, setText] = useState('');
-  const amount = (n: number) => (whole ? fmt.whole(Math.trunc(n / 100)) : fmt.money(n));
+  const amount = (n: number) => (whole ? fmt.box(n) : fmt.money(n, currency));
+  const key =
+    row.scope === 'vat_rubric' && row.column === 'base' && rubricOf(row) !== row.key
+      ? `${rubricOf(row)} · ${t('fin.rep.col.turnover')}`
+      : row.key;
   return (
-    <FinanceModal onClose={onClose} title={t('fin.cmp.explainTitle', { key: row.key })}>
+    <FinanceModal onClose={onClose} title={t('fin.cmp.explainTitle', { key })}>
       <form
         className={fin.modalBody}
         onSubmit={(e) => {

@@ -946,7 +946,7 @@ export const FinanceDifference = z.object({
   administrationId: FinanceAdministrationId,
   period: PeriodKey,
   scope: z.enum(['account', 'vat_rubric']),
-  /** The account code or the rubric. */
+  /** The account code or the rubric (`1a`); the turnover beside a rubric's VAT is `1a.base`. */
   key: Text(40),
   ours: MinorAmount,
   theirs: MinorAmount,
@@ -958,7 +958,10 @@ export type FinanceDifference = z.infer<typeof FinanceDifference>;
 
 export const ComparisonRow = z.object({
   scope: z.enum(['account', 'vat_rubric']),
+  /** The account code, or the rubric (`1a`); the turnover beside a rubric's VAT is `1a.base`. */
   key: Text(40),
+  /** Which of a VAT rubric's columns the row compares. */
+  column: z.enum(['base', 'vat']).optional(),
   name: Text(200).nullable(),
   ours: MinorAmount,
   theirs: MinorAmount.nullable(),
