@@ -371,6 +371,9 @@ export const NL_FINANCE = {
   'fin.jr.lineAccount': 'Rekening',
   'fin.jr.lineDebit': 'Debet',
   'fin.jr.lineCredit': 'Credit',
+  'fin.jr.lineVat': 'Btw',
+  'fin.jr.vatHint':
+    'Btw verrekenen met de Belastingdienst? Geef de regels op de btw-rekeningen “Geen btw”, dan laat de aangifte ze buiten.',
   'fin.jr.lineRemove': 'Regel {n} verwijderen',
   'fin.jr.makeDraft': 'Concept maken',
   'fin.jr.madeBy.person': 'Door jou gemaakt',

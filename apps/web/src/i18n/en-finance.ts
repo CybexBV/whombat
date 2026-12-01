@@ -368,6 +368,9 @@ export const EN_FINANCE = {
   'fin.jr.lineAccount': 'Account',
   'fin.jr.lineDebit': 'Debit',
   'fin.jr.lineCredit': 'Credit',
+  'fin.jr.lineVat': 'VAT',
+  'fin.jr.vatHint':
+    'Settling VAT with the tax office? Give the lines on the VAT accounts “No VAT”, so the return leaves them out.',
   'fin.jr.lineRemove': 'Remove line {n}',
   'fin.jr.makeDraft': 'Make a draft',
   'fin.jr.madeBy.person': 'Made by you',

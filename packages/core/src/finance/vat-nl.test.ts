@@ -278,6 +278,30 @@ describe('the return', () => {
     });
   });
 
+  it('leaves a settlement on the VAT accounts outside the return', () => {
+    // Last quarter's €42 due and €21 input VAT cleared, the €21 rest paid from the bank.
+    const settlement = [
+      { vatCode: 'none', debit: 4200, credit: 0, account: { type: 'liability', role: 'vat_payable' } },
+      { vatCode: 'none', debit: 0, credit: 2100, account: { type: 'asset', role: 'vat_receivable' } },
+      { vatCode: 'none', debit: 2100, credit: 0, account: { type: 'liability', role: 'vat_reverse_charge' } },
+      { vatCode: null, debit: 0, credit: 4200, account: { type: 'asset', role: 'bank' } },
+    ] as const;
+    const items = settlement.map((l, i) =>
+      vatItemFromLedgerLine(
+        { ref: `s${i}`, vatCode: l.vatCode, debit: l.debit, credit: l.credit },
+        l.account,
+      ),
+    );
+    expect(items).toEqual([null, null, null, null]);
+    // Without the code the VAT accounts still count: input VAT booked by hand is input VAT.
+    expect(
+      vatItemFromLedgerLine(
+        { ref: 'x', vatCode: null, debit: 0, credit: 2100 },
+        { type: 'asset', role: 'vat_receivable' },
+      ),
+    ).toMatchObject({ part: 'input_vat', amount: -2100 });
+  });
+
   it('lists turnover booked without a code', () => {
     const item = vatItemFromLedgerLine(
       { ref: 'r', vatCode: null, debit: 0, credit: 500 },

@@ -17,7 +17,13 @@ import {
   useReverseEntry,
 } from '@whombat/client/finance/react';
 import { useTheAgent } from '@whombat/client/react';
-import type { FinanceAccount, FinanceAdministration, FinanceEntry, FinanceProposal } from '@whombat/core';
+import type {
+  FinanceAccount,
+  FinanceAdministration,
+  FinanceEntry,
+  FinanceProposal,
+  VatCode,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { addMonths, monthOf, parseAmount, periodRange } from '@whombat/core/finance';
 import { Plus, Undo2, X } from 'lucide-react';
@@ -26,7 +32,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { bookingTotals } from './model';
+import { bookingTotals, rateFor, VAT_CHOICES } from './model';
 import {
   BusinessSelect,
   DossierLink,
@@ -507,6 +513,8 @@ interface DraftLine {
   account: string;
   debit: string;
   credit: string;
+  /** Empty: no code. A settlement marks its lines on the VAT accounts `none`, so the return leaves them out. */
+  vat: VatCode | '';
 }
 
 /** A memorial entry of the person's own, made as a draft (approved like any other). */
@@ -528,8 +536,8 @@ function NewEntry({
   const [what, setWhat] = useState('');
   const first = accounts[0]?.code ?? '';
   const [lines, setLines] = useState<DraftLine[]>([
-    { key: 1, account: first, debit: '', credit: '' },
-    { key: 2, account: first, debit: '', credit: '' },
+    { key: 1, account: first, debit: '', credit: '', vat: '' },
+    { key: 2, account: first, debit: '', credit: '', vat: '' },
   ]);
   const [bad, setBad] = useState(false);
   const cents = (s: string) => (s.trim() ? parseAmount(s) : 0);
@@ -564,7 +572,7 @@ function NewEntry({
               debit: l.d ?? 0,
               credit: l.c ?? 0,
               description: what.trim(),
-              vatCode: null,
+              vatCode: l.vat || null,
               vatRate: null,
               vatBase: null,
               sourceCurrency: null,
@@ -614,6 +622,7 @@ function NewEntry({
               <th>{t('fin.jr.lineAccount')}</th>
               <th>{t('fin.jr.lineDebit')}</th>
               <th>{t('fin.jr.lineCredit')}</th>
+              <th>{t('fin.jr.lineVat')}</th>
               <th />
             </tr>
           </thead>
@@ -653,6 +662,21 @@ function NewEntry({
                   />
                 </td>
                 <td>
+                  <select
+                    className={fin.inp}
+                    aria-label={t('fin.jr.lineVat')}
+                    value={l.vat}
+                    onChange={(e) => set(l.key, { vat: e.target.value as VatCode | '' })}
+                  >
+                    <option value="">{t('fin.none')}</option>
+                    {VAT_CHOICES.map((c) => (
+                      <option key={c} value={c}>
+                        {t(`fin.vat.${c}`, { rate: rateFor(c, null) ?? '' })}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td>
                   {lines.length > 2 ? (
                     <button
                       type="button"
@@ -675,7 +699,13 @@ function NewEntry({
             onClick={() =>
               setLines((ls) => [
                 ...ls,
-                { key: Math.max(...ls.map((x) => x.key)) + 1, account: first, debit: '', credit: '' },
+                {
+                  key: Math.max(...ls.map((x) => x.key)) + 1,
+                  account: first,
+                  debit: '',
+                  credit: '',
+                  vat: '',
+                },
               ])
             }
           >
@@ -687,6 +717,7 @@ function NewEntry({
             {fmt.money(totals.credit)}
           </span>
         </div>
+        <p className={fin.txt}>{t('fin.jr.vatHint')}</p>
         {bad ? <p className={fin.formError}>{t('fin.err.invalid')}</p> : null}
         <Refusal error={create.error} problems />
         <div className={fin.modalActions}>

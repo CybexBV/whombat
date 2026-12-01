@@ -57,10 +57,10 @@ function line(
 }
 
 /** Makes a proposal and approves it; the entry's id. */
-async function post(entryDate: string, lines: ProposalLine[]): Promise<string> {
+async function post(entryDate: string, lines: ProposalLine[], kind = 'memorial'): Promise<string> {
   const made = await call('POST', '/proposals', {
     administrationId: admin,
-    kind: 'memorial',
+    kind,
     entryDate,
     description: 'Test',
     lines,
@@ -171,6 +171,33 @@ describe('the VAT return', () => {
     for (const r of report.rubrics) expect(['computed', 'partial', 'not_covered']).toContain(r.coverage);
     expect(by.get('1a')).toMatchObject({ coverage: 'computed' });
     expect(by.get('3c')).toMatchObject({ coverage: 'not_covered' });
+  });
+
+  it('leaves opening balances and a settlement of the VAT accounts out of the return', async () => {
+    // The VAT accounts as the books start them, a sale, and the last quarter settled: what was due and what was paid
+    // cleared against each other, the rest to get back from the tax office.
+    await post(
+      '2027-07-01',
+      [line('1520', 5000, 0), line('1500', 0, 3000), line('0999', 0, 2000)],
+      'opening',
+    );
+    await post('2027-08-10', [
+      line('1000', 12100, 0),
+      line('8000', 0, 10000, vat('nl_high', 10000)),
+      line('1500', 0, 2100, vat('nl_high', 10000)),
+    ]);
+    const none = { vatCode: 'none' as const };
+    await post('2027-08-31', [
+      line('1500', 3000, 0, none),
+      line('1520', 0, 5000, none),
+      line('1540', 2000, 0),
+    ]);
+    const report = (await call('GET', `/reports/vat?administrationId=${admin}&period=2027-Q3`)).json();
+    expect(report.toReview).toEqual([]);
+    const by = new Map(report.rubrics.map((r: { rubric: string }) => [r.rubric, r]));
+    expect(by.get('1a')).toMatchObject({ base: 10000, vat: 2100 });
+    expect(by.get('5b')).toMatchObject({ vat: 0 });
+    expect(by.get('5g')).toMatchObject({ vat: 2100 });
   });
 
   it('lists turnover without a VAT code to review, with the entry it is in', async () => {
