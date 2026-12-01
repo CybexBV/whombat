@@ -16,7 +16,7 @@ import { previewImport } from '../imports/preview';
 import { toFinanceImport, toFinancePayrollRun } from '../imports/views';
 import { previewOf } from '../imports/work';
 import { financeRoute } from '../module';
-import { administrationOf } from './settings';
+import { administrationOf } from '../reads';
 
 const F = api.finance;
 

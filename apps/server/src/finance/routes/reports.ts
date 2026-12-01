@@ -5,13 +5,8 @@
  * journal, and every change goes through a command (`../commands/reports`).
  */
 import { api } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
-import { financeAccounts } from '../../db/schema/index';
-import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import { Raw, type RouteDef } from '../../routes/define';
-import { dossiersOfEntries } from '../booking/entries';
-import { openItems, toOpenItem } from '../booking/facts';
 import {
   financeExplainDifference,
   financeSetReferenceVat,
@@ -19,7 +14,8 @@ import {
 } from '../commands/reports';
 import { dayIn } from '../dates';
 import { financeRoute } from '../module';
-import { generalLedger, trialBalance } from '../reports/balances';
+import { administrationOf, ledgerOf, openItemsOf } from '../reads';
+import { trialBalance } from '../reports/balances';
 import {
   compareFigures,
   comparisonView,
@@ -29,7 +25,6 @@ import {
 } from '../reports/comparison';
 import { financeCsv } from '../reports/csv';
 import { vatReport } from '../reports/vat';
-import { administrationOf } from './settings';
 
 const F = api.finance;
 
@@ -41,34 +36,13 @@ export const financeReportRoutes: RouteDef[] = [
 
   financeRoute(F.reportsLedger, async ({ access, services, query }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
-    const [account] = await services.db
-      .select()
-      .from(financeAccounts)
-      .where(and(eq(financeAccounts.adminId, admin.id), eq(financeAccounts.code, query.accountCode)));
-    if (!account) throw notFound('Account');
-    const page = await generalLedger(services.db, admin, account, query, (ids) =>
-      dossiersOfEntries(services.db, ids),
-    );
-    return {
-      account: page.account,
-      opening: page.opening,
-      rows: page.rows.map(({ entryDescription: _, ...row }) => row),
-      nextCursor: page.nextCursor,
-    };
+    return ledgerOf(services.db, admin, query);
   }),
 
   financeRoute(F.reportsOpenItems, async ({ access, services, query }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     const at = query.at ?? dayIn(services.clock(), access.burrow.timeZone);
-    const all = await openItems(services.db, [admin.id], { at, side: query.side });
-    const after = query.cursor;
-    const rest = after ? all.filter((i) => `${i.entryDate}|${i.itemRef}` > after) : all;
-    const page = rest.slice(0, query.limit);
-    const last = page.at(-1);
-    return {
-      items: page.map(toOpenItem),
-      nextCursor: rest.length > query.limit && last ? `${last.entryDate}|${last.itemRef}` : null,
-    };
+    return openItemsOf(services.db, admin, { ...query, at });
   }),
 
   financeRoute(F.reportsVat, async ({ access, services, query }) => {

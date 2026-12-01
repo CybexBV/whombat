@@ -13,6 +13,7 @@ import { proposalView } from '../booking/proposals';
 import { financeBankAct } from '../commands/booking';
 import { afterPage, encodePage } from '../imports/paging';
 import { financeRoute } from '../module';
+import { listBankLines } from '../reads';
 
 const F = api.finance;
 
@@ -58,29 +59,9 @@ export const financeBankRoutes: RouteDef[] = [
     };
   }),
 
-  financeRoute(F.bankLines, async ({ access, services, query }) => {
-    const rows = await services.db
-      .select()
-      .from(financeBankLines)
-      .where(
-        and(
-          eq(financeBankLines.burrowId, access.burrow.id),
-          ...(query.administrationId ? [eq(financeBankLines.adminId, query.administrationId)] : []),
-          ...(query.bankAccountId ? [eq(financeBankLines.bankAccountId, query.bankAccountId)] : []),
-          ...(query.statementId ? [eq(financeBankLines.statementId, query.statementId)] : []),
-          ...(query.status ? [eq(financeBankLines.status, query.status)] : []),
-          ...afterPage(query.cursor, financeBankLines.bookingDate, financeBankLines.id),
-        ),
-      )
-      .orderBy(desc(financeBankLines.bookingDate), desc(financeBankLines.id))
-      .limit(query.limit + 1);
-    const page = rows.slice(0, query.limit);
-    const last = page.at(-1);
-    return {
-      lines: page.map(toFinanceBankLine),
-      nextCursor: rows.length > query.limit && last ? encodePage(last.bookingDate, last.id) : null,
-    };
-  }),
+  financeRoute(F.bankLines, async ({ access, services, query }) =>
+    listBankLines(services.db, access.burrow.id, query),
+  ),
 
   financeRoute(F.bankAct, async (ctx) => {
     const out = await commitAs(ctx, financeBankAct, { bankLineId: ctx.params.bankLineId, act: ctx.body });
