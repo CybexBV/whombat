@@ -367,7 +367,7 @@ export function servesNoMore(before: readonly string[] | null, served: readonly 
 }
 
 /** The last turn a session ran before this one (another dispatch), or null when the session is this dispatch's own. */
-async function lastTurnOf(db: Queryable, row: DispatchRow) {
+async function lastTurnOf(db: Queryable, row: DispatchRow, claimedOnly = true) {
   if (!row.providerSessionId) return null;
   const [last] = await db
     .select({
@@ -387,7 +387,7 @@ async function lastTurnOf(db: Queryable, row: DispatchRow) {
         ne(dispatches.id, row.id),
         isNotNull(dispatches.finishedAt),
         // One queued again after an attempt and ended before its next claim doesn't say when that attempt ran.
-        isNotNull(dispatches.claimedAt),
+        claimedOnly ? isNotNull(dispatches.claimedAt) : undefined,
       ),
     )
     .orderBy(desc(dispatches.finishedAt))
@@ -438,7 +438,8 @@ export function turnSession(row: DispatchRow, since: { before: Date } | null): D
 
 /** Whether a failed attempt had resumed an earlier turn's session: its retry then starts fresh (BP-B17). */
 export async function resumedEarlierSession(db: Queryable, row: DispatchRow): Promise<boolean> {
-  return (await lastTurnOf(db, row)) !== null;
+  // Any other turn that named it, claimed again or not: the session was there before this attempt.
+  return (await lastTurnOf(db, row, false)) !== null;
 }
 
 /**
@@ -494,16 +495,16 @@ async function sessionsWhere(db: Queryable, where: ReturnType<typeof and>): Prom
 }
 
 /**
- * The sessions of a conversation's turns that began after `since`: what may hold a message from then on (a thread's
- * own turns, and later threads whose opening window showed it, CH-03). A turn queued again after a failed attempt keeps
- * its session but not when that attempt began, so its session counts too.
+ * The sessions of a conversation's turns that hadn't ended by `since`: what may hold a message from then on. A turn that
+ * began after it read it in its window or thread (later threads too, CH-03); one at work then may have been handed it as
+ * a follow-up or read it with its tools; one queued again after a failed attempt keeps its session for the next.
  */
 export function sessionsSince(db: Queryable, conversationId: string, since: Date) {
   return sessionsWhere(
     db,
     and(
       eq(dispatches.conversationId, conversationId),
-      or(gte(dispatches.claimedAt, since), isNull(dispatches.claimedAt)),
+      or(isNull(dispatches.finishedAt), gte(dispatches.finishedAt, since)),
     ),
   );
 }

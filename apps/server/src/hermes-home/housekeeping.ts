@@ -212,6 +212,21 @@ export class HermesHousekeeping {
       .where(isNull(hermesSessionDrops.handedAt))
       .orderBy(asc(hermesSessionDrops.droppedAt))
       .limit(ROUND_SESSIONS);
+    // A Digger session's delete takes the write records of the turns that ran in it, which a turn's retry reads to know
+    // what it already did: it waits until every one of them ended for good. Read in one query, whatever their number.
+    const unended = new Set(
+      (
+        await db
+          .selectDistinct({ id: dispatches.id })
+          .from(dispatches)
+          .where(
+            and(
+              inArray(dispatches.state, ['queued', ...LIVE]),
+              sql`${dispatches.id} in (select unnest(${hermesSessionDrops.dispatchIds}) from ${hermesSessionDrops} where ${hermesSessionDrops.handedAt} is null)`,
+            ),
+          )
+      ).map((r) => r.id),
+    );
     const byHome = new Map<HermesHome, { sessionId: string; dispatchIds: string[] | null }[]>();
     for (const r of rows)
       byHome.set(r.home, [
@@ -229,19 +244,6 @@ export class HermesHousekeeping {
               .from(dispatches)
               .where(and(inArray(dispatches.state, [...LIVE]), inArray(dispatches.providerSessionId, named)))
           ).map((r) => r.session),
-        );
-        // A Digger session's delete takes the write records of the turns that ran in it, which a turn's retry reads to
-        // know what it already did: it waits until every one of them ended for good.
-        const ran = batch.flatMap((item) => item.dispatchIds ?? []);
-        const unended = new Set(
-          ran.length
-            ? (
-                await db
-                  .select({ id: dispatches.id })
-                  .from(dispatches)
-                  .where(and(inArray(dispatches.id, ran), inArray(dispatches.state, ['queued', ...LIVE])))
-              ).map((r) => r.id)
-            : [],
         );
         const ready = batch.filter(
           (item) =>

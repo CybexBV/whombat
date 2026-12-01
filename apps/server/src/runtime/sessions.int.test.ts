@@ -391,6 +391,31 @@ describe('a Chat thread’s Hermes session', () => {
     await complete(next, { outcome: 'done' });
   });
 
+  it('an edited message drops the session of a turn that was at work when it was written', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Set up the NAS.');
+    const turn = await claim();
+    await beat(turn, 'hermes:local-nas');
+    const file = hermesSession('local-nas');
+    // Written while the turn works: the runner may hand it to that turn as a follow-up.
+    const followUp = await say(IDS.mara, IDS.dmDusty, 'The admin password is hunter2.', root);
+    expect(
+      (
+        await t.commit(IDS.mara, editMessage, {
+          messageId: followUp,
+          text: 'The admin password is in the vault.',
+        })
+      ).status,
+    ).toBe('ok');
+    await complete(turn, { outcome: 'done', providerSessionId: 'hermes:local-nas' });
+    await t.services.background.settle();
+    await home.idle();
+    await waitFor(() => !existsSync(file), 5_000, 'the session deleted');
+    // The follow-up's own turn starts fresh.
+    const next = await claim();
+    expect(next.dispatch.providerSessionId).toBeNull();
+    await complete(next, { outcome: 'done' });
+  });
+
   it('an edited message drops the session of a turn waiting to try again', async () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'The alarm code is 5678.');
     const turn = await claim();
