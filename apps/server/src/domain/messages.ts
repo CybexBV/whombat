@@ -33,6 +33,7 @@ import { type ConversationRow, personUnreadCounts } from '../read/conversations'
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { loadAgentRow } from '../read/principals';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
+import { postedWithFinance } from '../runtime/finance-view';
 import type { Services } from '../services';
 import { type DispatchRequest, enqueueInSession } from './dispatch';
 import { linkOfMessage } from './links';
@@ -207,6 +208,9 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     scope.onBehalfOfAccountId === null;
   const outsidersRun = outsidersAgentPost || (args.outsidersRun ?? false);
   const mayOffer = actor.kind === 'agent' && !outsidersRun && !args.provenance;
+  // The assistant's words in a turn that had Finance's answers in view stay in the owner's Chat (finance-view.ts).
+  const turnId = actor.kind === 'agent' && scope?.agentId === actor.id ? scope.dispatchId : null;
+  const finance = turnId ? await postedWithFinance(tx, turnId) : false;
   const stored = {
     asks: mayOffer && (args.asks ?? false),
     suggestions: mayOffer ? [...new Set(args.suggestions ?? [])] : [],
@@ -230,6 +234,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     clientId: args.clientId ?? null,
     provenance: args.provenance ?? null,
     outsidersRun,
+    ...(finance ? { finance } : {}),
     jobResult: args.jobResult ?? null,
     // A thread's subject is on its first message only (CHT-05).
     ...(args.subject && !rootId

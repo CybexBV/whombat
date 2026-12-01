@@ -41,7 +41,7 @@ import {
 } from '@whombat/core';
 import { APPROVAL_ASK_WORDS, approvalAskWords } from '@whombat/core/approvals';
 import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
-import { financeCardHref, isFinanceData } from '../approvals/finance-card';
+import { financeCardHref, financeCardWaits, isFinanceData } from '../approvals/finance-card';
 import { windowStartOf } from '../care/window';
 import { chatListTitle, chatRowsOf } from '../chats/read';
 import { type ChatRoom, roomByKey } from '../chats/rooms';
@@ -227,12 +227,14 @@ async function approvalItems(
 /**
  * A Finance card in the Inbox: only Open, to the approval with every line the yes would book. A yes or a yes tonight
  * from the Inbox row would book what the owner never saw, and a booking waiting for the night could post a draft
- * changed since.
+ * changed since. Its own words (the business, the supplier) stay on the card: the row says only that a step waits.
  */
 function financeItem(item: NeedsYouItem, number: number, locale?: string): NeedsYouItem {
   const href = financeCardHref(number);
   return {
     ...item,
+    title: financeCardWaits(locale),
+    body: '',
     href,
     actions: [
       { id: 'open', label: tServer(locale, 'finance.card.open'), style: 'primary', kind: 'open', href },

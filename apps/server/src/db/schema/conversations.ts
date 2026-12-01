@@ -158,6 +158,13 @@ export const messages = pgTable(
      * only: apps never get it (docs/decisions/outsiders-turns.md).
      */
     outsidersRun: boolean('outsiders_run').notNull().default(false),
+    /**
+     * Posted by the assistant in a turn that had what Finance gave back in view (`runtime/finance-view.ts`): its words
+     * may carry the owner's figures, so they stay in the owner's private Chat. Search leaves it out, a read from
+     * elsewhere and a notification show one fixed line, and a turn that sees it writes nothing to memory. Kept on the
+     * box only: apps never get it.
+     */
+    finance: boolean('finance').notNull().default(false),
     /** A deleted thread root kept for its replies (EC-02): text, card, attachments and previews are gone. */
     deletedAt: ts('deleted_at'),
     /** Pinned in its conversation since then, by whom (EC-14). */
