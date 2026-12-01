@@ -26,8 +26,8 @@ import type { Services } from '../services';
 import { TEST_APP_URL } from '../test/harness';
 import { useManagedRuntime } from '../test/managed';
 import { AdminSocket } from './admin-socket';
-import type { SessionTransport } from './direct/transport';
 import { verifyApplianceChain } from './audit';
+import type { SessionTransport } from './direct/transport';
 import { pakeClaim, pakeScreen, type TestSessionClient, testIdentity } from './testing';
 import { TrustService } from './trust-service';
 
