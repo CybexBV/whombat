@@ -135,12 +135,16 @@ an app that doesn't know Finance still shows the gap. Code: `appliance/backup` (
 
 A backup file (Settings → Backups, `apps/server/src/backups/`) holds no Finance data, but its messages may hold the
 assistant's Finance answers and its Hermes homes sessions with what Finance gave back. A Finance answer's record carries
-`finance: true`, and each `hermes_home` record carries it when the box ever had Finance (both optional members in
-`@whombat/core`'s backup records). A file holding either is written as schema 9 (`CollectOut.schemaVersion`,
+`finance: true`, and each `hermes_home` record carries it when the box ever had Finance, in the file's snapshot or in
+the running Whombat once the runner has packed the homes (`financeSince` in `collect/source.ts`), since the homes are
+packed after the snapshot (both optional members in `@whombat/core`'s backup records). A file holding either is written as schema 9 (`CollectOut.schemaVersion`,
 `backupSchemaVersionFor`), which a release before Finance refuses as `newer_format` rather than drop the mark; a file
 without it stays 8 or lower. A restore puts the mark back on the message, so it stays unsearchable and reads as the
 fixed line elsewhere, and either record writes a switched-off `finance_module` row when there is none
-(`financeWasHere` in `module.ts`), so the rules for a box that had Finance hold there too. Bringing something back from
+(`financeWasHere` in `module.ts`), so the rules for a box that had Finance hold there too. The runner puts a home in
+place outside the restore batch's transaction, so for a marked home that row is committed first, in a batch of its own
+(the `guard` phase, `guardMemories` in `restore/memories.ts`). A file on a Finance answer goes into the file only with
+its message (the Files collector leaves it out), so it comes back with the mark. Bringing something back from
 an opened backup (`backups/look/`) runs the same collectors against the backup's own database, which keeps the schema
 it was made with: the messages collector reads the mark only when that database's `messages` has the column, and reads
 every message of an older backup as unmarked. Going back to a release without Finance isn't blocked (its migrations
@@ -727,6 +731,20 @@ Done today: its `report_done` answers ok and records nothing, so its words never
 answers ok without a `changeId` and records nothing for Home's Done recently or the signed log, and `set_chat_title`
 keeps the chat's title (`mcp/tools.ts`).
 
+The desk never runs Finance: a question asked at the desk screen (its client id `desk:…`) is not the owner's own turn
+(`ownersOwnTurn` in `module.ts`), so it is served no Finance tools and carries on no Finance session. A Finance answer
+or card that still reaches a desk conversation (a phone turn in the desk thread) is shown, said and listed there as
+the fixed line in the owner's language, with nothing of its own, and the screen shows no step of a turn with Finance
+in view (`desk/finance-line.ts`, used by the desk's live answer, its follow and its conversation read in
+`desk/talk.ts`). A shared link shows such a message as the same line, without its pictures, pages or card, and takes
+neither its title nor its warnings from it (`shares/snapshot.ts`, for the Share sheet and `share_link` alike). When a
+turn says its last message's words again after Finance came into view and that message isn't a Finance answer, the
+words are posted as a new Finance answer rather than adding their buttons to it (`joinRepeatedPost` in
+`domain/turn-post.ts`). A file on a Finance answer or card is read only by the owner, and by a turn only with Finance in
+view on a message in its own place (`files/access.ts`); it is in no agent's Files (`notOnFinanceAnswer` in
+`files/space.ts`). A reaction to one is signed without its words (the `react` command), and neither the message nor a
+reaction to it starts an automation (`eventFacts`).
+
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
 Finance on or off, the chart template, addresses, trade and former names, account roles, mail folders and imports stay
@@ -900,8 +918,15 @@ Finance call, a reminder in that thread), that a turn with one in view or after 
 a Finance answer is never indexed, reads as one line from another thread or a channel, and is told by its fixed line,
 that an answer at the edge of a flat room's window stays in view when a newer message pushes it out, and that such a
 turn reports no change and keeps its chat's title. `backups/look/look.int.test.ts` brings a chat back from a backup
-whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9. `desk/desk.int.test.ts` checks that the Desk Display shows a Finance card
-without its words or a yes, and the web's `needsYou.test.tsx` that its Inbox offers only *Open approval*.
+whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9.
+`backups/finance-homes.int.test.ts` checks that a home packed after Finance came on carries the mark and that a restore
+has committed the switch's row before the runner puts the home back. `desk/desk.int.test.ts` checks that the Desk
+Display shows a Finance card without its words or a yes, and `desk/finance.int.test.ts` that a desk question is served
+no Finance while the same words typed in Chat are, and that a Finance answer in a desk conversation is shown and said
+as the line with no step of its turn. `shares/shares.int.test.ts` checks a link's line, pictures and title,
+`domain/finance-posts.int.test.ts` the same words said again and a reaction's event and automations, and
+`files/finance-files.int.test.ts` who reads a Finance answer's file, Files and a backup's Files list. The web's
+`needsYou.test.tsx` checks that its Inbox offers only *Open approval*.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
 
