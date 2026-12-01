@@ -7,7 +7,7 @@ GO      ?= mise exec -- go
 LDFLAGS := -s -w -X main.version=$(VERSION)
 DIST    := dist
 
-.PHONY: all agents agents-unsigned agent-windows-check hub test test-go lint lint-go ci clean deb deploy-dev
+.PHONY: all agents agents-unsigned agent-windows-check hub test test-go lint lint-go ci clean deploy-dev
 
 all: hub
 
@@ -74,13 +74,6 @@ lint-go:
 ## and every agent build (unsigned: the macOS agents' own files build nowhere else), with the artifact scan. Public
 ## CI runs this.
 ci: lint test-go hub agents-unsigned
-	../scripts/scan-artifacts.sh $(DIST)
-
-## deb: Debian packages of the agent, amd64 and arm64 (needs nfpm)
-# dpkg versions must start with a digit: "v1.2.3" -> "1.2.3", "b31a458" -> "0.0.0~b31a458".
-DEB_VERSION := $(shell echo '$(VERSION)' | sed -E 's/^v([0-9])/\1/; s/^([^0-9])/0.0.0~\1/')
-deb: agents
-	cd packaging/agent && for a in amd64 arm64; do VERSION=$(DEB_VERSION) ARCH=$$a nfpm package -p deb -t ../../$(DIST)/ || exit 1; done
 	../scripts/scan-artifacts.sh $(DIST)
 
 ## deploy-dev: retired: the Rackoon dev hub stays on Rackoon builds (AGENTS.md)
