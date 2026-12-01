@@ -69,7 +69,6 @@ import {
   LoadEarlierRow,
   MessageBody,
   MovedCardLinkView,
-  QuickReplies,
   ReceiptsCard,
   ReportLineView,
   RunLineView,
@@ -95,6 +94,7 @@ import {
   TurnFailedCardView,
   VaultSavedLines,
 } from '../ui/messageParts';
+import { QuickReplies } from '../ui/quickReplies';
 import { textSelectionShowing } from '../ui/rich';
 import { registerRowFocus } from '../ui/rowFocus';
 import { SubjectChip } from '../ui/subjectChip';
@@ -103,6 +103,7 @@ import { LiveTaskCardView } from '../ui/taskCard';
 import { SettledMark } from '../ui/threadSettle';
 import { CouncilCard } from './CouncilCard';
 import { DelegationCard } from './DelegationCard';
+import { QuestionReplies } from './questionReplies';
 
 /** What a row asks of its screen. Stable for the screen's life (`useLatestHandlers`): they run its latest render's. */
 export interface RowHandlers {
@@ -120,8 +121,6 @@ export interface RowHandlers {
   retryTurn(dispatchId: string, agentName: string): void;
   askMore(messageId: string): void;
   pickQuick(text: string): void;
-  /** “Ignore” after a question's quick replies (`messages.ignore`). */
-  ignoreQuestion(messageId: string): void;
   openRun(runNumber: number): void;
   tryRunAgain(runNumber: number, agentName: string): void;
   openApproval(approvalNumber: number): void;
@@ -209,9 +208,6 @@ export interface MessageRowProps {
   /** Quick replies on the agent's newest message (RM-05). */
   quick: readonly string[] | null;
   quickBusy: boolean;
-  /** The quick replies' message asks and waits (`asks`): “Ignore” follows them, and whether it is going. */
-  quickAsks: boolean;
-  ignoreBusy: boolean;
   /** Its failed turn's Try again: running, and what went wrong with it. */
   retryBusy: boolean;
   retryProblem: { text: string; final: boolean } | null;
@@ -260,8 +256,6 @@ export const MessageRow = memo(function MessageRow({
   moreBusy,
   quick,
   quickBusy,
-  quickAsks,
-  ignoreBusy,
   retryBusy,
   retryProblem,
   reactBusy,
@@ -688,12 +682,12 @@ export const MessageRow = memo(function MessageRow({
         />
       ) : null}
       {quick ? (
-        <QuickReplies
+        <QuestionReplies
           suggestions={quick}
           onPick={on.pickQuick}
           disabled={quickBusy}
-          onIgnore={quickAsks ? () => on.ignoreQuestion(id) : null}
-          ignoreBusy={ignoreBusy}
+          messageId={id}
+          asks={!!message?.asks}
         />
       ) : null}
     </>
