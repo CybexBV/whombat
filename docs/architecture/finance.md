@@ -76,7 +76,8 @@ The switch also cuts off what is underway. A read (`GET`) checks the switch agai
 `finance_off` when Finance was switched off while it read; a change that committed while Finance was on keeps its
 answer. A document download registers with `whenFinanceOff` before it reads the switch a last time and starts
 sending, and switching Finance off stops every one still sending on the box (`stopFinanceDownloads`, after the
-switch's commit), which reset with `forbidden`.
+switch's commit), which reset with `forbidden`. The assistant's read tools check the switch again after they read in
+the same way.
 
 A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERROR_CODES`:
 
@@ -185,7 +186,8 @@ An upload goes in two steps:
    optional administration, valid for 24 hours.
 2. The bytes arrive as a session upload stream to `{type: 'finance-document', uploadId}`. That stream is resumable,
    like attachments, with a `session_uploads` row keyed by the upload id. At the end, `uploads.ts` stages the file
-   and checks its size and sha256 against the reservation, then commits `finance_store_upload`. The stream's
+   and checks its size and sha256 against the reservation, then commits `finance_store_upload`, which refuses a
+   reservation that ran out while the bytes were staged (`upload_mismatch`). The stream's
    `stream_done` carries the stored document and whether it was a duplicate. A file that doesn't match starts over
    from the first byte.
 
@@ -416,8 +418,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    bank line's draft posts only while its lines on the bank account's ledger account add up to the statement line's
    signed amount; in another currency their amounts in it do, and each has a rate above zero and an amount in the
    books' currency that is its source amount at that rate (`convertMinor`, as drafting rounds it); otherwise
-   `bank_line_mismatch`. These checks are
-   `checkDraftFits`, which the assistant's post card runs too.
+   `bank_line_mismatch`. A draft whose line links no longer stay in its business (as saving checks them) is
+   `draft_outdated`; an import's draft isn't checked again. These checks are `checkDraftFits`, which the assistant's
+   post card runs too.
 4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
 5. It marks the proposal posted with its entry.
 
@@ -609,12 +612,14 @@ order:
    The draft books what the line pays against the receivable or payable with the item's `item_ref`; a part payment
    leaves the rest open. Matching hands on the very item that scored, with its administration and side, since two
    businesses can each have an item with the same reference.
-2. **The bank's own costs.** Money out, no counterparty IBAN, and a fee's words. The draft books it on the account
-   with role `bank_costs` (4900 in the template, VAT exempt), in the base currency only.
-3. **Another administration's item.** The invoice stays where it was booked and the line stays `new` at its own
-   administration. The owner gets the question `paid_by_other` at the invoice's administration, naming the bank line
-   (`bankLineId`): on the invoice's dossier when it has one, once while it is open, else one open question per bank
-   line. Booking or setting the line aside answers it.
+2. **Another administration's item,** on a sure match only. The invoice stays where it was booked and the line stays
+   `new` at its own administration. The owner gets the question `paid_by_other` at the invoice's administration,
+   naming the bank line (`bankLineId`): on the invoice's dossier when it has one, once while it is open, else one open
+   question per bank line. Booking or setting the line aside answers it. This comes before a fee's words: a line with
+   both could be either, so the owner decides.
+3. **The bank's own costs.** Money out, no counterparty IBAN, and a fee's words. The draft books it on the account
+   with role `bank_costs` (4900 in the template, VAT exempt), in the base currency only. Bank lines don't keep the
+   bank's transaction code, so the words are all there is to go on.
 4. **Anything else** stays `new` for the owner.
 
 A drafted line becomes `proposed` with its proposal. A line that has a live draft already keeps it.
@@ -626,8 +631,16 @@ proposal made by hand is the owner's (`person`), or the assistant's in the owner
 changer's, so a later draft run leaves it alone. The assistant's lines carry no placeholder mark, so while the draft
 holds Whombat's guess, a line it leaves on the account that has the suspense role now keeps the mark; only the owner's
 save drops it. A bank line's draft, made or changed, has the bank line stamped on its lines on the statement's bank
-account (`bankLineId`); a line naming any other bank line loses it. A proposal of kind `opening` made by hand is
-refused: only an import posts an opening balance. The list pages by `createdAt|id` and refuses a cursor it never gave.
+account (`bankLineId`); a line naming any other bank line loses it. A line's other links must stay in the draft's
+business (`ledger/links.ts`), or the save is `bad_request`:
+
+- its counterparty is one of this box's;
+- its open item (`itemRef`) names a counterparty of this box, the line's own when it has one, and is this business's,
+  in no business's books yet, or the draft's own invoice (its counterparty and number);
+- its document is one of the draft's dossier's. The owner's own entry without a dossier may also cite a statement or
+  an import file of the business.
+
+A proposal of kind `opening` made by hand is refused: only an import posts an opening balance. The list pages by `createdAt|id` and refuses a cursor it never gave.
 After a posting:
 
 - the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
@@ -691,8 +704,8 @@ the list. One entry comes with its trail:
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
   rubric; the base beside a VAT column is keyed `<rubric>.base`. A column the accountant's figures leave out (a return
   of the VAT only, a blank cell) isn't compared. Per account, the balance at the period's last day against the
-  accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. An explained row
-  carries the owner's explanation and when it was given.
+  accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. A row's difference is
+  exact or refused (`too_large`). An explained row carries the owner's explanation and when it was given.
   An audit file of the accountant's balances replaces the months it covers in chunks, the first clearing them. While
   one that covers the period's last day runs, or stopped or failed with rows of its own written, and no other import's
   rows are on that day (they would have come after its first chunk cleared the month), the comparison waits: `waiting`
@@ -741,7 +754,7 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 
 | Kind | Tools | What happens |
 |---|---|---|
-| Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. |
+| Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
 
@@ -1035,7 +1048,8 @@ waiting payment saved under another kind), each entry's trail, a closed month re
 that no longer books its statement line or pays more than is open (whatever its kind), a refund on a VAT account (also
 with lines that carry no link), the assistant's edit keeping a placeholder (also after the suspense role moved), a
 reverse-charge pair left at an earlier amount, a payment against an item past the exact range, a foreign bank line's
-draft whose amount isn't the bank's at its rate, a reversal that can't be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
+draft whose amount isn't the bank's at its rate, a reversal that can't be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `booking/line-links.int.test.ts` checks a line's
+counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
 
@@ -1044,7 +1058,7 @@ one dossier (not in another currency, and without a number only alone in their m
 businesses and twice at one, a credit note's link (only within its business and side, and taken again when it moves),
 staging with its grouped Inbox item until the owner answers, stale changes, a currency changed without its amounts, a
 business whose VAT id changed (changes saved out of their days' order, and a corrected invoice day routed again), the
-round after a restart, abandoned uploads, and owner only.
+round after a restart, abandoned uploads and one whose reservation ran out while it was staged, and owner only.
 
 `settings-history.int.test.ts` covers what settings keep once booked: an account's kind, a role that open items, a
 VAT return or an earlier year's result read, a role whose balance a closed month carries, the start date (also while
@@ -1069,6 +1083,7 @@ search, a member's copy and a no's signed note, that a Finance session goes on o
 others read along with gets `pastSessions: false` once Finance was on (also after it is turned off), that a session a
 Finance tool was called in gets `memoryWrites: false`, that a card is said yes to only on the approval (the Inbox
 offers Open with the fixed line, *Approve later* is refused, the work list asks no yes and shows none of its words),
+that a read switched off while it read answers `finance_off`,
 that a draft with problems gets no card, that a card to mark a document in another currency ready names its rate (a
 rate of zero is refused before it) and its yes drafts as the assistant, and that
 Finance's signers run only their own commands. `assistant/cards.int.test.ts` checks that a booking card names a line's
