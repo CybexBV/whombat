@@ -187,6 +187,24 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
     expect(probed).toBe(false);
   });
 
+  it('reads a plan window’s own utilization when the event names no unified windows', () => {
+    const resetSec = Date.UTC(2026, 10, 30, 15) / 1000;
+    const parsed = parseRateLimitEvent({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed_warning',
+        rateLimitType: 'five_hour',
+        overageStatus: 'allowed',
+        isUsingOverage: false,
+        resetsAt: resetSec,
+        utilization: 1,
+      },
+    });
+    // The window shows full, and the extra-usage guard is told so.
+    expect(parsed?.reading.observation?.windows[0]?.usedPct).toBe(100);
+    expect(parsed?.reading.utilization).toBe(1);
+  });
+
   it('runs zero-inference probeClaudeUsage against fake-claude and handles success, missing login, and refusal', async () => {
     const dir = makeTemp('digger-usage-probe-');
     const cfgOk = join(dir, 'ok.json');
