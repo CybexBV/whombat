@@ -82,6 +82,23 @@ Within one major, a peer must accept messages from a newer minor:
 Vectors: `schemas.json` cases with `output` (the stripped result, identical in Zod and Go, including a case
 variant `CONN` that must not replace `conn`); `session.json` (messages and strict inputs).
 
+## Options left at zero
+
+Go has no “not given”, so a verifier's option left at its zero value means the default there. TypeScript tells “not
+given” (`undefined`) apart from a real zero, so the same zero means “none” there. Leave an option out to get the
+default in both; never pass `0` or `''` to mean the default from TypeScript.
+
+| Option (Go / TypeScript) | Go, at `0` or `""` | TypeScript, at `0` or `''` |
+| --- | --- | --- |
+| `VerifyAdmissionOptions.ClockSkewS` / `clockSkewS` | `TicketClockSkewS` (30 s) | no skew allowed |
+| `VerifyAdmissionOptions.Issuer`, `Role`, `Worker` / `issuer`, `role`, `worker` | the check is skipped | must equal `''`, so the ticket fails |
+| `AssignmentContext.ClockSkewS`, `ClientChannelContext.ClockSkewS` / `clockSkewS` | 300 s | no skew allowed |
+| `DeviceRequestContext.MaxSkewS` / `maxSkewS` | `DeviceRequestMaxSkewS` (300 s) | no skew allowed |
+| `LicenceStatusParams.GraceS` / `graceS` | `LicenceGraceS` (30 days) | no grace |
+
+No caller passes these zeros today. Changing either side is a behaviour change for the other repositories that
+verify with them, so it waits for a contracts major.
+
 ## Supported schema subset
 
 `checkSubset` (`conformance/src/subset.ts`) enforces the subset. `pnpm contracts:gen` and the conformance test fail on
