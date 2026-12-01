@@ -93,9 +93,9 @@ async function ownTurn(ctx: ToolContext): Promise<void> {
  * A read answers only when Finance was still on after it read, as the owner's screens do: switched off meanwhile,
  * nothing it read leaves. A change already committed while Finance was on, so its answer stands.
  */
-function read<N extends FinanceToolName>(
-  handler: (ctx: ToolContext, input: In<N>) => Promise<Out<N>>,
-): (ctx: ToolContext, input: In<N>) => Promise<Out<N>> {
+function read<I, O>(
+  handler: (ctx: ToolContext, input: I) => Promise<O>,
+): (ctx: ToolContext, input: I) => Promise<O> {
   return async (ctx, input) => {
     const answer = await handler(ctx, input);
     if (!(await financeEnabled(ctx.services.db, ctx.burrowId)))
