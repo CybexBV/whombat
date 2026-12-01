@@ -77,19 +77,25 @@ export function findValidCutPoints(
   const clampedEnd = Math.max(clampedStart, Math.min(endIndex, n));
   if (clampedStart >= clampedEnd) return [];
 
-  // Record the latest index where each toolCallId is answered by a tool result.
-  const latestResultIndex = new Map<string, number>();
+  // Where each toolCallId is answered, in order. A call's result is the first one after it: some model servers number
+  // calls per reply, so an id can come back later, and pairing a call with the id's last result would forbid every
+  // cut between the two uses.
+  const resultIndexes = new Map<string, number[]>();
   for (let i = 0; i < n; i += 1) {
     for (const id of extractToolResultIds(messages[i] as ModelMessage)) {
-      latestResultIndex.set(id, i);
+      const at = resultIndexes.get(id);
+      if (at) at.push(i);
+      else resultIndexes.set(id, [i]);
     }
   }
+  const resultAfter = (id: string, callIndex: number): number | undefined =>
+    resultIndexes.get(id)?.find((at) => at > callIndex);
 
   // Track the furthest result index required by any tool_use seen strictly before `i`.
   let requiredThrough = -1;
   for (let i = 0; i < clampedStart; i += 1) {
     for (const id of extractToolUseIds(messages[i] as ModelMessage)) {
-      const resIdx = latestResultIndex.get(id);
+      const resIdx = resultAfter(id, i);
       if (resIdx !== undefined && resIdx > requiredThrough) {
         requiredThrough = resIdx;
       }
@@ -105,7 +111,7 @@ export function findValidCutPoints(
       cutPoints.push(i);
     }
     for (const id of extractToolUseIds(message)) {
-      const resIdx = latestResultIndex.get(id);
+      const resIdx = resultAfter(id, i);
       if (resIdx !== undefined && resIdx > requiredThrough) {
         requiredThrough = resIdx;
       }

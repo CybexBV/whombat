@@ -45,6 +45,27 @@ function assertNoSplitToolPairs(older: readonly ModelMessage[], kept: readonly M
 }
 
 describe('findValidCutPoints and findCutPoint', () => {
+  it('pairs a call id used again in a later reply with its own result, so the chat can still be cut', () => {
+    // Some model servers number calls per reply, so `call_0` comes back.
+    const call = (id: string): ModelMessage => ({
+      role: 'assistant',
+      content: null,
+      toolCalls: [{ id, name: 'Read', input: { file_path: 'a.ts' } }],
+    });
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'u0' },
+      call('call_0'),
+      { role: 'tool', toolCallId: 'call_0', content: 'r0' },
+      { role: 'user', content: 'u1' },
+      { role: 'assistant', content: 'a1' },
+      { role: 'user', content: 'u2' },
+      call('call_0'),
+      { role: 'tool', toolCallId: 'call_0', content: 'r1' },
+      { role: 'assistant', content: 'a2' },
+    ];
+    expect(findValidCutPoints(messages)).toEqual([0, 1, 3, 4, 5, 6, 8]);
+  });
+
   it('never cuts at a tool result message across single and parallel tool batches', () => {
     const messages: ModelMessage[] = [
       { role: 'user', content: pad('u0', 400) },
