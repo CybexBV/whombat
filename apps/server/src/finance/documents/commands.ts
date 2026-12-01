@@ -1,0 +1,377 @@
+/**
+ * What the owner does with a dossier (docs/architecture/finance.md): correct its fields, choose its administration,
+ * and the dossier's actions (ready, not an invoice, a duplicate or not, link a credit note, reopen). Each answers the
+ * questions it settles and lets the dossier carry on: a dossier that has everything becomes `ready` and goes to
+ * booking. Every change carries `expectedVersion`; a stale device gets `stale` with the dossier as it is now.
+ */
+import {
+  type DossierKind,
+  type FieldEvidence,
+  FinanceAdministrationId,
+  FinanceDossierActBody,
+  FinanceDossierFieldsBody,
+  FinanceDossierId,
+  type FinanceRouting,
+  type InvoiceFields,
+  type JsonValue,
+  type RoutingRule,
+} from '@whombat/core';
+import { normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
+import { and, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import {
+  financeAdministrations,
+  financeDocumentSources,
+  financeDossierDocuments,
+  financeDossiers,
+} from '../../db/schema/index';
+import { notFound } from '../../lib/errors';
+import { dayIn } from '../dates';
+import { financeCommand, financeError, staleError } from '../module';
+import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
+import { meantForDossier } from './intake';
+import {
+  counterpartyFor,
+  creditedInvoice,
+  fieldsKey,
+  linkWaitingCreditNotes,
+  liveTwin,
+  type PlanOptions,
+} from './plan';
+import { closeQuestions, openQuestionsOf } from './questions';
+import { saveDossier } from './save';
+import { type DossierRow, toFinanceDossier } from './views';
+
+/** The dossier, locked for this change, or not found. */
+async function lockDossier(tx: Tx, ctx: Pick<ApplyContext, 'burrow'>, id: string): Promise<DossierRow> {
+  const [row] = await tx
+    .select()
+    .from(financeDossiers)
+    .where(and(eq(financeDossiers.id, id), eq(financeDossiers.burrowId, ctx.burrow.id)))
+    .for('update');
+  if (!row) throw notFound('Dossier');
+  return row;
+}
+
+/** A change against another version than the dossier's: refused with the dossier as it is now. */
+async function expectVersion(tx: Tx, row: DossierRow, expected: number): Promise<void> {
+  if (row.version !== expected) throw staleError((await toFinanceDossier(tx, row)) as unknown as JsonValue);
+}
+
+function refuseBooked(row: DossierRow): void {
+  if (row.status === 'booked')
+    throw financeError('in_use', 'This invoice is booked. Reverse its entry before changing it.');
+}
+
+function refuseBooking(row: DossierRow): void {
+  refuseBooked(row);
+  if (row.status === 'proposed')
+    throw financeError('in_use', 'This invoice has a booking proposal. Reject the proposal first.');
+}
+
+/** Who made a change, as evidence and routing say it. */
+const madeBy = (ctx: Pick<ApplyContext, 'actor'>) => (ctx.actor.kind === 'person' ? 'person' : 'assistant');
+
+const today = (ctx: Pick<ApplyContext, 'now' | 'burrow'>) => dayIn(ctx.now, ctx.burrow.timeZone);
+
+/** A dossier's documents' sources meant for a dossier: what routing may use besides the fields. */
+async function hintsOf(tx: Tx, dossierId: string) {
+  const docs = await tx
+    .select({ id: financeDossierDocuments.documentId })
+    .from(financeDossierDocuments)
+    .where(eq(financeDossierDocuments.dossierId, dossierId));
+  if (docs.length === 0) return sourceHints([]);
+  const sources = await tx
+    .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
+    .from(financeDocumentSources)
+    .where(
+      inArray(
+        financeDocumentSources.documentId,
+        docs.map((d) => d.id),
+      ),
+    );
+  return sourceHints(sources.filter(meantForDossier));
+}
+
+/** Every leaf of a set of fields by its path (`buyer.vatId`, `vat.0.base`), for telling what a person changed. */
+export function fieldLeaves(fields: InvoiceFields): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (value: unknown, path: string) => {
+    if (
+      value !== null &&
+      typeof value === 'object' &&
+      !(path === 'buyer.address' || path === 'supplier.address')
+    ) {
+      for (const [key, inner] of Object.entries(value as Record<string, unknown>))
+        walk(inner, path ? `${path}.${key}` : key);
+      return;
+    }
+    out.set(path, JSON.stringify(value ?? null));
+  };
+  walk(fields, '');
+  return out;
+}
+
+/** The paths whose values differ, and those that are gone. */
+export function changedPaths(
+  before: InvoiceFields,
+  after: InvoiceFields,
+): { changed: string[]; gone: string[] } {
+  const a = fieldLeaves(before);
+  const b = fieldLeaves(after);
+  const changed = [...b].filter(([path, value]) => a.get(path) !== value).map(([path]) => path);
+  const gone = [...a.keys()].filter((path) => !b.has(path));
+  return { changed, gone };
+}
+
+export const financeUpdateDossierFields = financeCommand({
+  name: 'finance_update_dossier_fields',
+  schema: FinanceDossierFieldsBody.extend({ dossierId: FinanceDossierId }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await lockDossier(tx, ctx, input.dossierId);
+    await expectVersion(tx, row, input.expectedVersion);
+    refuseBooked(row);
+    const kind = input.kind ?? (row.kind as DossierKind);
+    const fields = input.fields;
+    const { changed, gone } = changedPaths(row.fields, fields);
+    const kindChanged = kind !== row.kind;
+    if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)
+      return toFinanceDossier(tx, row);
+
+    const source = madeBy(ctx);
+    const evidence: Record<string, FieldEvidence> = { ...row.evidence };
+    for (const path of gone) delete evidence[path];
+    for (const path of changed)
+      if (path.length <= 60)
+        evidence[path] = { source, documentId: null, page: null, path: null, text: null };
+
+    const touches = (prefix: string) =>
+      changed.some((p) => p.startsWith(prefix)) || gone.some((p) => p.startsWith(prefix));
+    const theirSide = ourParty(kind) === 'supplier' ? 'buyer' : 'supplier';
+    const counterpartyId =
+      kindChanged || touches(`${theirSide}.`) || !row.counterpartyId
+        ? await counterpartyFor(tx, ctx, kind, fields)
+        : row.counterpartyId;
+
+    let adminId = row.adminId;
+    let routing = row.routing;
+    const chosen = routing?.rule === 'person' || routing?.rule === 'assistant';
+    const ourSide = ourParty(kind);
+    const ourSideTouched = ourSide !== null && touches(`${ourSide}.`);
+    if (!chosen && (kindChanged || ourSideTouched || !adminId)) {
+      const admins = await routingAdministrations(tx, ctx.burrow.id);
+      routing = routeFor(kind, fields, admins, await hintsOf(tx, row.id));
+      adminId = routedAdministration(routing);
+    }
+
+    let next: DossierRow = {
+      ...row,
+      kind,
+      fields,
+      evidence,
+      counterpartyId,
+      invoiceNumberNorm: normalizeInvoiceNumber(fields.invoiceNumber),
+      adminId,
+      routing,
+      problem: null,
+      version: row.version + 1,
+    };
+    if (
+      !row.relatedDossierId ||
+      kindChanged ||
+      counterpartyId !== row.counterpartyId ||
+      changed.includes('creditedInvoiceNumber')
+    )
+      next = { ...next, relatedDossierId: await creditedInvoice(tx, next) };
+    const saved = await saveDossier(tx, ctx, next, {
+      ownerId,
+      plan: { today: today(ctx), promote: true, duplicates: 'recheck' },
+      settled: { by: ctx.actor.id, answer: { fields: true } },
+      from: row.adminId,
+    });
+    if (saved.row.adminId !== row.adminId) await routed(ctx, saved.row);
+    await linkWaitingCreditNotes(tx, ctx, saved.row);
+    return toFinanceDossier(tx, saved.row);
+  },
+});
+
+/** Signs that a dossier's administration changed (ids and the rule only). */
+async function routed(ctx: ApplyContext, row: DossierRow): Promise<void> {
+  await ctx.emit({
+    type: 'finance.dossier_routed',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: {
+      dossierId: row.id,
+      administrationId: row.adminId,
+      rule: row.routing?.rule ?? null,
+      version: row.version,
+    },
+  });
+}
+
+export const financeRouteDossier = financeCommand({
+  name: 'finance_route_dossier',
+  schema: z.object({
+    dossierId: FinanceDossierId,
+    expectedVersion: z.number().int().min(1),
+    administrationId: FinanceAdministrationId,
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await lockDossier(tx, ctx, input.dossierId);
+    await expectVersion(tx, row, input.expectedVersion);
+    refuseBooked(row);
+    const [admin] = await tx
+      .select({ id: financeAdministrations.id })
+      .from(financeAdministrations)
+      .where(
+        and(
+          eq(financeAdministrations.id, input.administrationId),
+          eq(financeAdministrations.burrowId, ctx.burrow.id),
+        ),
+      );
+    if (!admin) throw notFound('Administration');
+    const rule: RoutingRule = madeBy(ctx);
+    const routing: FinanceRouting = {
+      decision: 'assigned',
+      rule,
+      evidence: [],
+      candidates: [admin.id],
+      reason: null,
+    };
+    let next: DossierRow = { ...row, adminId: admin.id, routing, version: row.version + 1 };
+    if (!next.relatedDossierId) next = { ...next, relatedDossierId: await creditedInvoice(tx, next) };
+    const saved = await saveDossier(tx, ctx, next, {
+      ownerId,
+      plan: { today: today(ctx), promote: true, duplicates: 'keep' },
+      settled: { by: ctx.actor.id, answer: { administrationId: admin.id } },
+      from: row.adminId,
+    });
+    await routed(ctx, saved.row);
+    await linkWaitingCreditNotes(tx, ctx, saved.row);
+    return toFinanceDossier(tx, saved.row);
+  },
+});
+
+export const financeActOnDossier = financeCommand({
+  name: 'finance_act_on_dossier',
+  schema: z.object({ dossierId: FinanceDossierId, act: FinanceDossierActBody }),
+  async apply(tx, ctx, { dossierId, act: input }, { ownerId }) {
+    const row = await lockDossier(tx, ctx, dossierId);
+    await expectVersion(tx, row, input.expectedVersion);
+    const by = ctx.actor.id;
+    const base: PlanOptions = { today: today(ctx), promote: true, duplicates: 'keep' };
+    const save = (next: DossierRow, plan: Partial<PlanOptions>, answer: Record<string, JsonValue> | null) =>
+      saveDossier(tx, ctx, next, {
+        ownerId,
+        plan: { ...base, ...plan },
+        settled: answer ? { by, answer } : { by: null },
+        from: row.adminId,
+      });
+    const bumped: DossierRow = { ...row, version: row.version + 1 };
+    const open = await openQuestionsOf(tx, row.id);
+    const answer = async (reasons: string[], said: Record<string, JsonValue>) =>
+      closeQuestions(
+        tx,
+        ctx,
+        open.filter((q) => reasons.includes(q.reason)),
+        { by, answer: said },
+      );
+
+    switch (input.action) {
+      case 'ready': {
+        refuseBooked(row);
+        if (row.status === 'not_invoice' || row.status === 'duplicate' || row.status === 'error')
+          throw financeError('not_ready', 'Reopen it first.');
+        if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
+        if (!row.counterpartyId)
+          throw financeError('not_ready', 'Fill in who the invoice is from or to first.');
+        // The person checked the fields: what the checks found stays answered until the fields change.
+        await answer(['check_fields', 'amounts_mismatch', 'unreadable'], {
+          accepted: true,
+          fieldsKey: fieldsKey(row.fields),
+        });
+        const saved = await save({ ...bumped, problem: null }, { promote: true }, null);
+        return toFinanceDossier(tx, saved.row);
+      }
+      case 'not_invoice': {
+        refuseBooking(row);
+        const saved = await save(
+          { ...bumped, status: 'not_invoice', duplicateOf: null },
+          {},
+          {
+            action: 'not_invoice',
+          },
+        );
+        return toFinanceDossier(tx, saved.row);
+      }
+      case 'duplicate': {
+        refuseBooking(row);
+        if (input.of === row.id) throw financeError('not_ready', 'A dossier can’t be a duplicate of itself.');
+        const [of] = await tx
+          .select({ id: financeDossiers.id, duplicateOf: financeDossiers.duplicateOf })
+          .from(financeDossiers)
+          .where(and(eq(financeDossiers.id, input.of), eq(financeDossiers.burrowId, ctx.burrow.id)));
+        if (!of) throw notFound('Dossier');
+        // A duplicate of a duplicate points to the original.
+        const original = of.duplicateOf && of.duplicateOf !== row.id ? of.duplicateOf : of.id;
+        await answer(['possible_duplicate'], { duplicate: true });
+        const saved = await save(
+          { ...bumped, status: 'duplicate', duplicateOf: original },
+          { duplicates: 'confirmed' },
+          null,
+        );
+        return toFinanceDossier(tx, saved.row);
+      }
+      case 'not_duplicate':
+      case 'reopen': {
+        refuseBooked(row);
+        const twin = row.status === 'duplicate' ? await liveTwin(tx, row) : null;
+        if (twin)
+          throw financeError(
+            'duplicate_number',
+            'Another invoice here has the same supplier and number. Change the number first.',
+            { dossierId: twin.id },
+          );
+        if (row.status === 'duplicate') await answer(['possible_duplicate'], { duplicate: false });
+        const status = row.status === 'error' ? 'error' : 'needs_review';
+        const saved = await save(
+          { ...bumped, status, duplicateOf: null },
+          { promote: input.action === 'not_duplicate', duplicates: 'recheck' },
+          null,
+        );
+        return toFinanceDossier(tx, saved.row);
+      }
+      case 'link': {
+        refuseBooked(row);
+        let related: string | null = null;
+        if (input.relatedDossierId) {
+          if (input.relatedDossierId === row.id)
+            throw financeError('not_ready', 'A dossier can’t be linked to itself.');
+          const [other] = await tx
+            .select({ id: financeDossiers.id })
+            .from(financeDossiers)
+            .where(
+              and(
+                eq(financeDossiers.id, input.relatedDossierId),
+                eq(financeDossiers.burrowId, ctx.burrow.id),
+              ),
+            );
+          if (!other) throw notFound('Dossier');
+          related = other.id;
+        }
+        const saved = await save({ ...bumped, relatedDossierId: related }, { promote: false }, null);
+        return toFinanceDossier(tx, saved.row);
+      }
+    }
+  },
+});
+
+export const FINANCE_DOSSIER_COMMANDS = [
+  financeUpdateDossierFields,
+  financeRouteDossier,
+  financeActOnDossier,
+];

@@ -126,14 +126,14 @@ describe('the switch and who may use Finance', () => {
     expect(asMember.json().error.details.code).toBe('owner_only');
   });
 
-  it('turns on for the owner, and every part that isn’t built yet says so', async () => {
+  it('turns on for the owner, and its parts then answer the owner only', async () => {
     const on = await call('PUT', '/enabled', { enabled: true });
     expect(on.statusCode).toBe(200);
     expect(on.json()).toMatchObject({ enabled: true });
     expect([true, false, null]).toContain(on.json().diskEncrypted);
     const later = await call('GET', '/dossiers');
-    expect(later.statusCode).toBe(501);
-    expect(later.json().error.details).toMatchObject({ code: 'not_built', endpoint: 'finance.dossiersList' });
+    expect(later.statusCode).toBe(200);
+    expect(later.json()).toMatchObject({ dossiers: [], nextCursor: null });
     for (const who of [memberId, adminId]) {
       const answers = await everyHandler(who);
       for (const [op, said] of answers) expect(said, op).toBe('owner_only');

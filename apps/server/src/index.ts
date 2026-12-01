@@ -12,6 +12,7 @@ import { migrationAuthority, prepareSchema, type SchemaStartup, StartupRefused }
 import { startDeviceReader } from './devices/index';
 import { reconcilePlans } from './domain/plan-follow';
 import { catchUpMessageEntries } from './domain/search-index';
+import { startFinance } from './finance/start';
 import { recoverMergeIntents } from './github/merge-intents';
 import { hermesHousekeeping } from './hermes-home/housekeeping';
 import { closeHermesHome } from './hermes-home/service';
@@ -222,6 +223,8 @@ if (!readOnly) {
   emailDigestFor(services).start();
   // Servers (docs/decisions/one-whombat-servers.md): the hosts service's events, realtime and the Servers connection.
   startHosts(services);
+  // Finance (docs/architecture/finance.md): documents read into dossiers, its Inbox items, leftover uploads cleaned.
+  startFinance(services);
   // The AI clients (SUB-09): catch up with the manager.
   void aiClients(services)
     .then((clients) => clients.start())
