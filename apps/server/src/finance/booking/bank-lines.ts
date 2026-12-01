@@ -34,7 +34,7 @@ import { publishHomeChanged } from '../../home/notify';
 import type { Services } from '../../services';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
-import { financeSigner } from '../signer';
+import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
 import { type BookingChart, bookingChart, type OpenItemRow, openItems } from './facts';

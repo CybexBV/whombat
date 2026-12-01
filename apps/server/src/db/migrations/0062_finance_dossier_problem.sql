@@ -1,0 +1,1 @@
+ALTER TABLE "finance_dossiers" ADD COLUMN "problem" text;

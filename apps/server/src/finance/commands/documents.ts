@@ -2,7 +2,8 @@
  * Documents into Finance's archive (docs/architecture/finance.md): an upload is reserved (`finance_reserve_upload`),
  * its bytes come over the session into a partial file and are staged into the archive outside any transaction
  * (`finance/uploads.ts`), then `finance_store_upload` stores them as a document (the same bytes again become a second
- * source of the document already there) and marks the upload stored. Dossiers and their commands are a later part's.
+ * source of the document already there) and marks the upload stored. Reading it into a dossier and what the owner does
+ * with dossiers are in `../documents/`.
  */
 import { FinanceDocumentUploadBody, FinanceUploadId, newId, Sha256Hex } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -11,6 +12,8 @@ import type { Tx } from '../../db/client';
 import { financeAdministrations, financeUploads } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { storeDocument } from '../archive';
+import { FINANCE_DOSSIER_COMMANDS } from '../documents/commands';
+import { financeStoreExtraction } from '../documents/intake';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 
 export type FinanceUploadRow = typeof financeUploads.$inferSelect;
@@ -114,4 +117,9 @@ export const financeStoreUpload = financeCommand({
   },
 });
 
-export const FINANCE_DOCUMENT_COMMANDS = [financeReserveUpload, financeStoreUpload];
+export const FINANCE_DOCUMENT_COMMANDS = [
+  financeReserveUpload,
+  financeStoreUpload,
+  financeStoreExtraction,
+  ...FINANCE_DOSSIER_COMMANDS,
+];

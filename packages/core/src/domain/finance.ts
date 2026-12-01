@@ -451,6 +451,24 @@ export const FinanceQuestion = z.object({
 });
 export type FinanceQuestion = z.infer<typeof FinanceQuestion>;
 
+/**
+ * Why Whombat couldn't read a dossier's document, in fixed words: a broken or locked PDF, one that took too long, an
+ * XML file that is malformed or isn't an e-invoice, a type it doesn't read, a scan or picture without text (`no_text`,
+ * which waits for a person instead of failing), or an original missing from the archive.
+ */
+export const DossierProblem = z.enum([
+  'pdf_broken',
+  'pdf_password',
+  'pdf_too_slow',
+  'xml_malformed',
+  'not_ubl',
+  'unsupported_type',
+  'no_text',
+  'too_large',
+  'missing_file',
+]);
+export type DossierProblem = z.infer<typeof DossierProblem>;
+
 export const DossierDocument = z.object({
   document: FinanceDocument,
   role: z.enum(['original', 'ubl', 'pdf', 'copy', 'attachment']),
@@ -475,6 +493,8 @@ export const FinanceDossier = z.object({
   questions: z.array(FinanceQuestion).max(20),
   /** The current draft or the posted proposal, if any. */
   proposalId: FinanceProposalId.nullable(),
+  /** Why its document couldn't be read, while that holds (status `error`, or `needs_review` for `no_text`). */
+  problem: DossierProblem.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

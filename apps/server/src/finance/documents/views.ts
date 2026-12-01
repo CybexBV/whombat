@@ -1,0 +1,124 @@
+/**
+ * Dossiers and questions as the apps see them (`FinanceDossier`, `FinanceDossierSummary`, `FinanceQuestion`): a
+ * dossier with its documents, its questions (open ones first) and the proposal booking made of it. Reads only; inside
+ * a command they read through its transaction, so a stale refusal carries the dossier as it is now.
+ */
+import type {
+  DossierKind,
+  DossierStatus,
+  FinanceDossier,
+  FinanceDossierSummary,
+  FinanceQuestion,
+  QuestionReason,
+} from '@whombat/core';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
+import {
+  financeDocuments,
+  financeDossierDocuments,
+  type financeDossiers,
+  financeProposals,
+  financeQuestions,
+} from '../../db/schema/index';
+import { toFinanceDocument } from '../archive';
+
+export type DossierRow = typeof financeDossiers.$inferSelect;
+export type QuestionRow = typeof financeQuestions.$inferSelect;
+type Reader = Pick<Db | Tx, 'select'>;
+
+/** How many questions a dossier shows: its open ones, then the latest answered. */
+const QUESTIONS_SHOWN = 20;
+
+export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
+  return {
+    id: row.id,
+    dossierId: row.dossierId,
+    administrationId: row.adminId,
+    reason: row.reason as QuestionReason,
+    status: row.status,
+    dossierVersion: row.dossierVersion,
+    createdAt: row.createdAt.toISOString(),
+    answeredAt: row.answeredAt?.toISOString() ?? null,
+  };
+}
+
+/** One dossier with everything the dossier screen shows. */
+export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<FinanceDossier> {
+  const [documents, questions, proposals] = await Promise.all([
+    db
+      .select({ document: financeDocuments, role: financeDossierDocuments.role })
+      .from(financeDossierDocuments)
+      .innerJoin(financeDocuments, eq(financeDocuments.id, financeDossierDocuments.documentId))
+      .where(eq(financeDossierDocuments.dossierId, row.id))
+      .orderBy(asc(financeDossierDocuments.createdAt), asc(financeDocuments.id))
+      .limit(50),
+    db
+      .select()
+      .from(financeQuestions)
+      .where(eq(financeQuestions.dossierId, row.id))
+      .orderBy(
+        sql`case when ${financeQuestions.status} = 'open' then 0 else 1 end`,
+        desc(financeQuestions.createdAt),
+        desc(financeQuestions.id),
+      )
+      .limit(QUESTIONS_SHOWN),
+    db
+      .select({ id: financeProposals.id })
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.dossierId, row.id),
+          inArray(financeProposals.status, ['draft', 'approved', 'posted']),
+        ),
+      )
+      .orderBy(desc(financeProposals.createdAt), desc(financeProposals.id))
+      .limit(1),
+  ]);
+  return {
+    id: row.id,
+    administrationId: row.adminId,
+    kind: row.kind as DossierKind,
+    status: row.status as DossierStatus,
+    version: row.version,
+    fields: row.fields,
+    evidence: row.evidence,
+    checks: row.checks,
+    counterpartyId: row.counterpartyId,
+    routing: row.routing,
+    relatedDossierId: row.relatedDossierId,
+    duplicateOf: row.duplicateOf,
+    documents: documents.map((d) => ({ document: toFinanceDocument(d.document), role: d.role })),
+    questions: questions.map(toFinanceQuestion),
+    proposalId: proposals[0]?.id ?? null,
+    problem: row.problem ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** Dossier kinds where the other side is the buyer. */
+const SALES_KINDS = new Set(['sales_invoice', 'sales_credit_note']);
+
+/** A dossier in a list: what its row shows. */
+export function toFinanceDossierSummary(
+  row: DossierRow,
+  counterpartyName: string | null,
+  openQuestions: number,
+): FinanceDossierSummary {
+  const f = row.fields;
+  return {
+    id: row.id,
+    administrationId: row.adminId,
+    kind: row.kind as DossierKind,
+    status: row.status as DossierStatus,
+    counterpartyName:
+      (counterpartyName ?? (SALES_KINDS.has(row.kind) ? f.buyer.name : f.supplier.name))?.slice(0, 200) ??
+      null,
+    invoiceNumber: f.invoiceNumber,
+    issueDate: f.issueDate,
+    totalGross: f.totalGross ?? f.amountDue,
+    currency: f.currency,
+    openQuestions,
+    createdAt: row.createdAt.toISOString(),
+  };
+}

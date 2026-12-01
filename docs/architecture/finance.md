@@ -8,10 +8,11 @@ writes to a bank, an accounting package or the tax office. Each **administration
 entity. Its facts (legal name and form, registration and VAT ids, fiscal year, start date, base currency, who files)
 are stored on it. One box holds up to 50 administrations.
 
-Built so far: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake, the
-ledger and the database's guards, booking proposals and bank matching, the journal's trail, and the reports with the
-VAT return and the comparison with the accountant. Dossiers, routing and the Inbox, imports and bank statements, the
-web screens and the assistant's tools are still to come. Their endpoints exist and answer `not_built`.
+Built so far: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake,
+dossiers with their routing, questions and Inbox items, the ledger and the database's guards, booking proposals and
+bank matching, the journal's trail, and the reports with the VAT return and the comparison with the accountant.
+Imports and bank statements, the web screens and the assistant's tools are still to come. Their endpoints exist and
+answer `not_built`.
 
 ## Where it lives
 
@@ -23,16 +24,21 @@ web screens and the assistant's tools are still to come. Their endpoints exist a
 - The server: `apps/server/src/finance/`. It holds:
   - `module.ts`: the switch, the owner checks, `financeRoute`, `financeCommand` and `financeError`;
   - `archive.ts` and `uploads.ts`;
+  - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
+  - `routing/`: the administrations' facts as routing reads them, and a document's kind;
+  - `inbox.ts`: Finance's Inbox items;
+  - `start.ts`: what starts with the server (`startFinance`), and `principal.ts`, Finance's own signer for the work it
+    does by itself (reading documents, routing, drafts);
   - `ledger/`;
   - `counterparties.ts` and `status.ts`;
-  - `hooks.ts`, the hand-offs between Finance's parts, and `start.ts`, which starts Finance's background parts with
-    the server's other services (`startFinance`); `signer.ts` is Finance's own signer for its background work;
+  - `hooks.ts`: the hand-offs between Finance's parts;
   - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads;
   - `reports/`: balances, the VAT return, the comparison and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0061_finance`. That migration also adds the
-  journal's triggers in hand-written SQL.
+  journal's triggers in hand-written SQL. `0062_finance_dossier_problem` adds a dossier's `problem`.
+- The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 
 ## The switch and the owner
 
@@ -91,7 +97,9 @@ months.
 ## The archive and documents
 
 Originals live under `$WHOMBAT_HOME/finance/` in the attachments' content-addressed layout (`sha256/ab/cd/<sha256>`),
-with its own `.staging` folder. Partial session uploads sit in `.partial`. No sweep or delete reaches this folder.
+with its own `.staging` folder. Partial session uploads sit in `.partial`. Nothing ever deletes an original. An hourly
+round removes only what abandoned uploads left: `.partial` files of uploads that are stored, expired or unknown (with
+their resume rows), and staged files older than six hours (`documents/leftovers.ts`).
 
 Box backups carry the folder in the `home` source (the coverage class `finance`), without `.staging` and `.partial`.
 Each checkpoint reads every `finance_documents.path` in the database snapshot and records their count and digest in
@@ -110,8 +118,8 @@ bytes; XML, XAF, CSV and plain text by name.
 file's sha256 and moves the file into place. It finds or creates the `finance_documents` row (one per sha256 per box)
 and adds a `finance_document_sources` row for this arrival: an upload, a mail or an import, with its name. It emits
 `finance.document_stored` with the document id, whether it was a duplicate, and the kind of source. After the commit,
-every handler registered with `onFinanceDocumentStored` hears about the document. Text extraction, dossiers and
-routing hook in there.
+every handler registered with `onFinanceDocumentStored` hears about the document. Reading it into a dossier hooks in
+there (next section).
 
 An upload goes in two steps:
 
@@ -127,6 +135,77 @@ An upload goes in two steps:
 per page once extraction has read it; until then the status is `pending`. A download stream of
 `{type: 'finance-document', documentId}` sends the original, resumable by range. It is served as its own type when
 that is PDF, XML, CSV, plain text or a common picture, and as plain bytes otherwise.
+
+## Dossiers, routing and questions
+
+A **dossier** is one invoice, credit note or receipt, with the documents it came as. `startFinance` (called with the
+server's other services) registers the listener that reads each stored document into a dossier, and an hourly round
+that reads what a restart left unread. A document already in a dossier is skipped, and so is one that came only as an
+upload meant for an import.
+
+**Reading** happens outside any transaction (`documents/read.ts`):
+
+- A UBL invoice or credit note (XML) gives its fields, each with the element it came from. Its embedded files stay
+  inside it.
+- A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` guesses the fields from it, each
+  with its page and words.
+- A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
+- Whatever goes wrong becomes a fixed `problem` on the dossier: `pdf_broken`, `pdf_password`, `pdf_too_slow`,
+  `xml_malformed`, `not_ubl`, `unsupported_type`, `no_text`, `too_large` or `missing_file`.
+- A value that doesn't fit the contract is left empty.
+
+Then one short command, `finance_store_extraction` (`documents/intake.ts`), runs as Finance's system principal. It keeps
+the pages' text and works out the dossier:
+
+1. Its **kind**: a sale only when the seller block names one of the owner's businesses and the buyer block doesn't
+   (`routing/facts.ts`).
+2. Its **administration**, by core's `routeDossier` over the businesses the document's sources allow. A mail source
+   lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
+   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale.
+3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty`.
+4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
+   supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). The UBL file's fields win
+   unless a person set them.
+5. A **credit note's invoice**: the live invoice of the same supplier with the number it names, linked through
+   `related_dossier_id` when exactly one fits. A credit note that came first is linked when its invoice arrives.
+
+Each save goes through `documents/save.ts`, which plans the dossier first (`documents/plan.ts`):
+
+- A dossier with a problem is `error` (`needs_review` for a scan) and asks `unreadable`.
+- The oldest live dossier with the same administration, supplier, kind and number is the original. A later one becomes
+  `duplicate`, points to it with `duplicate_of`, and asks `possible_duplicate`. The status is planned before the row
+  is written, so the unique index that keeps one live invoice per number never refuses.
+- Otherwise it asks `choose_administration` while it has no administration (it waits in **staging**), and
+  `amounts_mismatch` or `check_fields` when core's checks fail, unless the owner accepted these exact fields.
+- With nothing to ask, an administration and a supplier or customer, it becomes `ready`, and `dossiersReady` tells
+  booking. After *Reopen* it waits for the owner's *Ready*.
+
+**Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
+document questions as the dossier changes. The owner's own action answers them. Booking's own questions
+(`unknown_vat`, `paid_by_other`) keep the dossier waiting until booking settles them.
+
+The owner answers through three commands (`documents/commands.ts`), each against the dossier's `expectedVersion`:
+
+- `dossiersUpdateFields` stores the fields as the owner's (evidence `person`) and runs the checks again. A changed
+  buyer or kind routes the dossier again, unless a person chose its administration.
+- `dossiersRoute` sets the administration (routing rule `person`).
+- `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
+
+`dossiersList` lists dossiers newest first, staging included (`staging=true`), and `questionsList` lists questions by
+administration or staging, reason and status.
+
+## The Inbox
+
+`inbox.ts` is a needs-you source for the owner only, while Finance is on. It gives one item per administration (or
+staging) and reason with open questions, staging first. Each item:
+
+- is an `alert` with fixed words: how many and why, and the business's short name;
+- never shows an amount, a supplier or a number;
+- has one action, *Open*, to `/finance/questions?admin=<administration id or staging>&reason=<reason>`.
+
+The item goes when its questions are answered. The server refuses *Ignore* on the `finance` ref kind
+(`registerAnswerOnly`). An app below `FINANCE_MINOR` gets the item without *Open*, with words saying to update the app
+or use a browser (adapted in `managed/dispatcher.ts`). Finance sends no push of its own.
 
 ## Mail intake
 
@@ -216,7 +295,7 @@ name as compared (`normalizeCounterpartyName`). It adds what a new sighting know
 Finance's parts hand work to each other through `hooks.ts`. After a commit, `dossiersReady` names dossiers that became
 `ready`, and `bankLinesStored` names new bank lines. The listeners run as background work, one burrow at a time.
 `startFinance` registers them when the server starts. They commit in chunks as Finance's own signer, `Finance`
-(`signer.ts`).
+(`principal.ts`).
 
 **Drafts from dossiers** (`booking/dossiers.ts`). A ready dossier with an administration gets a draft from core's
 `buildInvoiceProposal`:
@@ -307,8 +386,12 @@ Column names are English, amounts are decimals with a point, dates are `YYYY-MM-
 
 Finance's audit events are `finance.*`. They carry ids, counts and versions only.
 
+The dossier events are `finance.dossier_changed` (its version and status, and how many questions were asked and
+closed), `finance.dossier_routed` and `finance.question_answered`.
+
 Every change publishes `finance.changed` on the owner's `me:` topic. It names the administration and which areas
-changed, for example `administrations`, `accounts` or `documents`. The client's handler invalidates every Finance
+changed, for example `administrations`, `accounts`, `documents`, `dossiers` or `questions`. A change to the questions
+also refreshes the owner's Inbox. The client's handler invalidates every Finance
 query, so every open screen reads again. A resync of the `me` topic refetches the Finance reads too.
 
 Over the session, Finance ops arrive at minor 28. Every change is a secret op, never resent by itself. Reads that can
@@ -331,7 +414,11 @@ matching (a part payment, bank costs, `paid_by_other`, `bankAct`), each entry's 
 approval. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return against figures worked out
 by hand, the balances and ledger, the comparison's differences, the accountant's return and the CSV files.
 
-`sessions.int.test.ts` does the same over a real session: members and admins have no op and no stream, and the owner
+`documents/documents.int.test.ts` drives documents into dossiers: broken files and scans, a PDF and its UBL file as
+one dossier, the same number at two businesses and twice at one, a credit note's link, staging with its grouped Inbox
+item until the owner answers, stale changes, the round after a restart, abandoned uploads, and owner only.
+
+`sessions.int.test.ts` drives Finance over a real session: members and admins have no op and no stream, and the owner
 uploads twice and downloads. The pure parts have unit tests beside them, and `routes/routes.test.ts` checks that
 every endpoint has exactly one route.
 

@@ -1,0 +1,520 @@
+/**
+ * From a stored document to a dossier (docs/architecture/finance.md): a broken PDF or XML file becomes a dossier that
+ * says why, a scan waits for the owner, the PDF and the UBL file of one invoice make one dossier, the same supplier and
+ * number at two businesses stay apart while a second copy at one business is flagged, a credit note finds its invoice,
+ * and a document Whombat can't place waits in staging under one grouped Inbox item until the owner answers; then it
+ * moves on and Finance's next part hears it is ready. A change against an older version is refused with the dossier as
+ * it is now; events say ids, counts and versions only; members and admins get nothing. Needs Postgres: documents,
+ * dossiers, questions and counterparties are rows, the one-live-invoice rule is a unique index, and every change goes
+ * through the commit pipeline.
+ */
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import type { JsonObject, NeedsYouItem } from '@whombat/core';
+import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { and, eq, like } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { addTestMember } from '../../channels/testing';
+import {
+  burrows,
+  events,
+  financeDossierDocuments,
+  financeUploads,
+  principals,
+  sessionUploads,
+} from '../../db/schema/index';
+import { ignoreNeedsYou } from '../../home/snoozes';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { useTestServer } from '../../test/harness';
+import { minimalPdfPages } from '../../test/pdf';
+import { sessionFor } from '../../test/tokens';
+import { financeArchive, storeDocument } from '../archive';
+import { onFinanceHook } from '../hooks';
+import { financeAnswerFor, financeNeedsYou } from '../inbox';
+import { financeCommand } from '../module';
+import { startFinance } from '../start';
+import { financeUploadTarget } from '../uploads';
+import { sweepFinanceUploads } from './leftovers';
+import { readWaitingDocuments } from './process';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+let owner = '';
+let memberCookie = '';
+let adminCookie = '';
+let memberId = '';
+let holding = '';
+let trading = '';
+let stop: () => void = () => {};
+const ready: string[][] = [];
+
+const call = (method: string, path: string, payload?: unknown, who = owner) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: who },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+const ADMIN = {
+  legalForm: 'B.V.',
+  country: 'NL',
+  vatTaxNumber: null,
+  formerNames: [],
+  baseCurrency: 'EUR',
+  fiscalYearStartMonth: 1,
+  startDate: '2026-01-01',
+  vatPeriod: 'quarter',
+  officialFiler: 'accountant',
+  officialFilerNote: null,
+};
+const HOLDING = {
+  ...ADMIN,
+  name: 'Holding',
+  legalName: 'Voorbeeld Holding B.V.',
+  registrationId: '00099998',
+  vatId: 'NL000099998B57',
+  tradeNames: ['Voorbeeld Studio'],
+  addresses: [{ street: 'Voorbeeldlaan 10', postcode: '1011 AA', city: 'Amsterdam', country: 'NL' }],
+};
+const TRADING = {
+  ...ADMIN,
+  name: 'Trading',
+  legalName: 'Example Trading B.V.',
+  registrationId: '00099981',
+  vatId: 'NL000099981B01',
+  tradeNames: [],
+  addresses: [{ street: 'Handelsweg 5', postcode: '5678 CD', city: 'Rotterdam', country: 'NL' }],
+};
+
+/** A made-up supplier's invoice as PDF text: `buyer` is the block under “Factuur aan:”. */
+function invoicePdf(o: {
+  supplier?: string;
+  number: string;
+  buyer: string[];
+  total?: string;
+  title?: string;
+}): Buffer {
+  const total = o.total ?? '1.428,00';
+  const supplier = o.supplier ?? 'Acme Supplies B.V.';
+  return minimalPdfPages([
+    [
+      supplier,
+      'Voorbeeldstraat 1',
+      '1234 AB Utrecht',
+      'Factuur aan:',
+      ...o.buyer,
+      o.title ?? 'Factuur',
+      `Factuurnummer: ${o.number}`,
+      'Factuurdatum: 01-12-2026',
+    ],
+    [
+      'Subtotaal EUR 1.200,00',
+      'Btw 21% over EUR 1.000,00 EUR 210,00',
+      'Btw 9% over EUR 200,00 EUR 18,00',
+      `Totaal te betalen EUR ${total}`,
+      supplier === 'Acme Supplies B.V.'
+        ? 'Gelieve te betalen op NL91 ABNA 0417 1643 00 t.n.v. Acme Supplies B.V.'
+        : `Gelieve te betalen op NL13 TEST 0123 4567 89 t.n.v. ${supplier}`,
+    ],
+  ]);
+}
+const TO_HOLDING = [
+  'Voorbeeld Holding B.V.',
+  'Voorbeeldlaan 10',
+  '1011 AA Amsterdam',
+  'Uw btw-nummer: NL000099998B57',
+];
+const TO_TRADING = [
+  'Example Trading B.V.',
+  'Handelsweg 5',
+  '5678 CD Rotterdam',
+  'Uw btw-nummer: NL000099981B01',
+];
+
+async function access() {
+  const [burrow] = await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+  const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+  if (!burrow || !person) throw new Error('seed');
+  return { burrow, principal: person };
+}
+
+/** Uploads `bytes` as the owner and waits until Finance has read it; the stored document's id. */
+async function upload(name: string, bytes: Uint8Array, extra: Record<string, unknown> = {}): Promise<string> {
+  const reserved = await call('POST', '/document-uploads', { name, size: bytes.length, ...extra });
+  expect(reserved.statusCode, reserved.body).toBe(201);
+  const target = await financeUploadTarget(t.services, await access(), reserved.json().upload.id, {
+    size: bytes.length,
+  });
+  await writeFile(target.path, bytes);
+  const stored = await target.complete(undefined);
+  await t.services.background.settle();
+  return stored.document.id;
+}
+
+/** Stores bytes as if mail intake had found them in a message (only for this test). */
+const storeMailed = financeCommand({
+  name: 'test_store_mailed_document',
+  schema: z.object({
+    staged: z.object({ token: z.string(), size: z.number(), sha256: z.string() }),
+    mediaType: z.string(),
+    name: z.string(),
+    ref: z.record(z.string(), z.unknown()),
+  }),
+  async apply(tx, ctx, input) {
+    const { document } = await storeDocument(
+      tx,
+      ctx,
+      { staged: input.staged, mediaType: input.mediaType, name: input.name },
+      { kind: 'mail', ref: input.ref as JsonObject },
+    );
+    return document.id;
+  },
+});
+
+async function mailed(name: string, bytes: Uint8Array, ref: JsonObject): Promise<string> {
+  const staged = await financeArchive(t.services).stage([bytes], name);
+  const result = await t.commit(IDS.mara, storeMailed, {
+    staged: staged.staged,
+    mediaType: staged.mediaType,
+    name,
+    ref: { ...ref, name },
+  });
+  if (result.status !== 'ok') throw new Error('not stored');
+  await t.services.background.settle();
+  return result.result;
+}
+
+async function dossierOf(documentId: string) {
+  const [link] = await t.services.db
+    .select({ id: financeDossierDocuments.dossierId })
+    .from(financeDossierDocuments)
+    .where(eq(financeDossierDocuments.documentId, documentId));
+  if (!link) return null;
+  const got = await call('GET', `/dossiers/${link.id}`);
+  expect(got.statusCode, got.body).toBe(200);
+  return got.json().dossier;
+}
+
+const openReasons = (dossier: { questions: { reason: string; status: string }[] }) =>
+  dossier.questions
+    .filter((q) => q.status === 'open')
+    .map((q) => q.reason)
+    .sort();
+
+const inbox = (personId: string = IDS.mara): Promise<NeedsYouItem[]> =>
+  financeNeedsYou({ db: t.services.db, burrowId: TEST_BURROW_ID, personId, now: new Date(), locale: 'en' });
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  memberId = await addTestMember(t, 'Noor', 'work', IDS.mara);
+  const adminId = await addTestMember(t, 'Ada', 'work', IDS.mara);
+  await t.services.db.update(principals).set({ memberRole: 'admin' }).where(eq(principals.id, adminId));
+  memberCookie = (await sessionFor(t.services, memberId)).cookie;
+  adminCookie = (await sessionFor(t.services, adminId)).cookie;
+  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+  const made = await call('POST', '/administrations', HOLDING);
+  expect(made.statusCode, made.body).toBe(201);
+  holding = made.json().administration.id;
+  const other = await call('POST', '/administrations', TRADING);
+  expect(other.statusCode, other.body).toBe(201);
+  trading = other.json().administration.id;
+  stop = startFinance(t.services);
+  onFinanceHook('dossiersReady', async (_services, event) => {
+    ready.push(event.dossierIds);
+  });
+});
+
+afterAll(() => stop());
+
+describe('documents Whombat can’t read', () => {
+  it('makes a dossier that says why for a broken PDF or XML file, and never crashes', async () => {
+    const pdf = await dossierOf(
+      await upload('kapot.pdf', new TextEncoder().encode('%PDF-1.4\nnot really\n')),
+    );
+    expect(pdf).toMatchObject({ status: 'error', problem: 'pdf_broken', administrationId: null });
+    expect(openReasons(pdf)).toEqual(['unreadable']);
+    const xml = await dossierOf(
+      await upload(
+        'factuur.xml',
+        new TextEncoder().encode('<?xml version="1.0"?><Invoice><cbc:ID>1</Invoice'),
+      ),
+    );
+    expect(xml).toMatchObject({ status: 'error', problem: 'xml_malformed' });
+    const camt = await dossierOf(
+      await upload('afschrift.xml', await readBytes('camt053-two-statements.xml')),
+    );
+    expect(camt).toMatchObject({ status: 'error', problem: 'not_ubl' });
+  });
+
+  it('lets a scan wait for the owner’s fields, keeping its page count', async () => {
+    const id = await upload('scan.pdf', minimalPdfPages([[], []]));
+    const scan = await dossierOf(id);
+    expect(scan).toMatchObject({ status: 'needs_review', problem: 'no_text' });
+    expect(openReasons(scan)).toEqual(['unreadable']);
+    const content = await call('GET', `/documents/${id}/content`);
+    expect(content.json()).toMatchObject({ pageCount: 2, pages: [] });
+  });
+
+  it('leaves a document meant for an import alone', async () => {
+    const id = await upload('beginbalans.pdf', invoicePdf({ number: 'IMP-1', buyer: TO_HOLDING }), {
+      purpose: 'import',
+    });
+    expect(await dossierOf(id)).toBeNull();
+  });
+});
+
+let invoiceId = '';
+
+describe('invoices', () => {
+  it('makes one dossier of an invoice’s PDF and its UBL file, ready for its business', async () => {
+    const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0001', adminIds: [holding, trading] };
+    const pdf = await dossierOf(
+      await mailed('INV-2026-0042.pdf', invoicePdf({ number: 'INV-2026-0042', buyer: TO_HOLDING }), ref),
+    );
+    expect(pdf).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    const ubl = await dossierOf(await mailed('INV-2026-0042.xml', await readBytes('ubl-invoice.xml'), ref));
+    expect(ubl.id).toBe(pdf.id);
+    expect(ubl.documents.map((d: { role: string }) => d.role).sort()).toEqual(['pdf', 'ubl']);
+    expect(ubl).toMatchObject({
+      status: 'ready',
+      administrationId: holding,
+      fields: { invoiceNumber: 'INV-2026-0042', supplier: { vatId: 'NL000099995B12' } },
+    });
+    expect(ubl.evidence.invoiceNumber).toMatchObject({ source: 'ubl' });
+    expect(openReasons(ubl)).toEqual([]);
+    expect(ready.flat()).toContain(ubl.id);
+    invoiceId = ubl.id;
+  });
+
+  it('keeps the same supplier and number at another business apart', async () => {
+    const other = await dossierOf(
+      await upload('trading.pdf', invoicePdf({ number: 'INV-2026-0042', buyer: TO_TRADING })),
+    );
+    expect(other.id).not.toBe(invoiceId);
+    expect(other).toMatchObject({ administrationId: trading, duplicateOf: null });
+    expect(other.status).not.toBe('duplicate');
+  });
+
+  it('flags a second invoice with the same number at one business', async () => {
+    const copy = await dossierOf(
+      await upload(
+        'nog-een-keer.pdf',
+        invoicePdf({ number: 'INV-2026-0042', buyer: TO_HOLDING, title: 'Herinnering factuur' }),
+      ),
+    );
+    expect(copy).toMatchObject({ status: 'duplicate', duplicateOf: invoiceId, administrationId: holding });
+    expect(openReasons(copy)).toEqual(['possible_duplicate']);
+    const items = await inbox();
+    expect(items.find((i) => i.id === `finance:${holding}:possible_duplicate`)).toBeTruthy();
+    const confirmed = await call('POST', `/dossiers/${copy.id}/act`, {
+      action: 'duplicate',
+      expectedVersion: copy.version,
+      of: invoiceId,
+    });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(openReasons(confirmed.json().dossier)).toEqual([]);
+    expect((await inbox()).find((i) => i.id === `finance:${holding}:possible_duplicate`)).toBeUndefined();
+  });
+
+  it('links a credit note to the invoice it corrects', async () => {
+    const note = await dossierOf(await upload('CN-2026-0007.xml', await readBytes('ubl-credit-note.xml')));
+    expect(note).toMatchObject({
+      kind: 'purchase_credit_note',
+      administrationId: holding,
+      relatedDossierId: invoiceId,
+    });
+  });
+});
+
+describe('a document Whombat can’t place', () => {
+  let first: { id: string; version: number } = { id: '', version: 0 };
+  let second: { id: string; version: number } = { id: '', version: 0 };
+
+  it('waits in staging under one Inbox item for all of them', async () => {
+    first = await dossierOf(
+      await upload(
+        'bolt-1.pdf',
+        invoicePdf({ supplier: 'Bolt Office B.V.', number: 'BO-1001', buyer: ['Voorbeeld Studio'] }),
+      ),
+    );
+    second = await dossierOf(
+      await upload(
+        'bolt-2.pdf',
+        invoicePdf({ supplier: 'Bolt Office B.V.', number: 'BO-1002', buyer: ['Voorbeeld Studio'] }),
+      ),
+    );
+    for (const d of [first, second]) {
+      expect(d).toMatchObject({ administrationId: null, status: 'needs_review' });
+      expect(openReasons(d as never)).toEqual(['choose_administration']);
+    }
+    const staging = await call('GET', '/dossiers?staging=true');
+    expect(staging.json().dossiers.map((d: { id: string }) => d.id)).toEqual(
+      expect.arrayContaining([first.id, second.id]),
+    );
+    const items = (await inbox()).filter((i) => i.id === 'finance:staging:choose_administration');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      href: '/finance/questions?admin=staging&reason=choose_administration',
+      actions: [{ id: 'open', kind: 'open' }],
+    });
+    expect(items[0]?.title).toContain('2');
+    const said = JSON.stringify(items);
+    for (const secret of ['Bolt', 'BO-100', '1.428', '1428', 'Voorbeeld']) expect(said).not.toContain(secret);
+    const questions = await call('GET', '/questions?staging=true&reason=choose_administration');
+    expect(questions.json().questions).toHaveLength(2);
+  });
+
+  it('can’t be ignored, and an app from before Finance gets an item it understands', async () => {
+    await expect(
+      t.services.pipeline.commit(
+        ignoreNeedsYou,
+        { ref: { kind: 'finance', id: 'staging:choose_administration' }, ignored: true },
+        { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+      ),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    const items = await inbox();
+    const older = (await financeAnswerFor(
+      t.services,
+      'home.overview',
+      { needsYou: items },
+      FINANCE_MINOR - 1,
+    )) as {
+      needsYou: NeedsYouItem[];
+    };
+    const item = older.needsYou.find((i) => i.ref.kind === 'finance');
+    expect(item?.actions).toEqual([]);
+    expect(item?.href).toBeUndefined();
+    expect(await financeAnswerFor(t.services, 'home.overview', { needsYou: items }, FINANCE_MINOR)).toEqual({
+      needsYou: items,
+    });
+  });
+
+  it('moves on once the owner says which business it is for, and tells the next part it is ready', async () => {
+    const routed = await call('POST', `/dossiers/${first.id}/route`, {
+      expectedVersion: first.version,
+      administrationId: holding,
+    });
+    expect(routed.statusCode, routed.body).toBe(200);
+    const dossier = routed.json().dossier;
+    expect(dossier).toMatchObject({
+      administrationId: holding,
+      status: 'ready',
+      routing: { rule: 'person' },
+    });
+    expect(
+      dossier.questions.find((q: { reason: string }) => q.reason === 'choose_administration'),
+    ).toMatchObject({
+      status: 'answered',
+    });
+    await t.services.background.settle();
+    expect(ready.flat()).toContain(first.id);
+    const items = (await inbox()).filter((i) => i.id === 'finance:staging:choose_administration');
+    expect(items[0]?.title).toContain('1');
+  });
+
+  it('refuses a change made against an older version, with the dossier as it is now', async () => {
+    const stale = await call('PATCH', `/dossiers/${first.id}/fields`, {
+      expectedVersion: first.version,
+      fields: { ...(first as unknown as { fields: object }).fields, invoiceNumber: 'BO-9999' },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.details).toMatchObject({ code: 'stale' });
+    expect(JSON.stringify(stale.json())).toContain(first.id);
+  });
+
+  it('is routed again when the owner corrects whom it is for', async () => {
+    const now = (await call('GET', `/dossiers/${second.id}`)).json().dossier;
+    const fields = { ...now.fields, buyer: { ...now.fields.buyer, vatId: 'NL000099981B01' } };
+    const changed = await call('PATCH', `/dossiers/${second.id}/fields`, {
+      expectedVersion: now.version,
+      fields,
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(changed.json().dossier).toMatchObject({ administrationId: trading, status: 'ready' });
+    expect(changed.json().dossier.evidence['buyer.vatId']).toMatchObject({ source: 'person' });
+    expect((await inbox()).find((i) => i.id === 'finance:staging:choose_administration')).toBeUndefined();
+  });
+});
+
+describe('after a restart and for abandoned uploads', () => {
+  it('reads a document stored while nobody listened', async () => {
+    stop();
+    const id = await upload('later.pdf', invoicePdf({ number: 'LATE-1', buyer: TO_HOLDING }));
+    expect(await dossierOf(id)).toBeNull();
+    expect(await readWaitingDocuments(t.services)).toMatchObject({ read: 1, failed: 0 });
+    expect(await dossierOf(id)).toMatchObject({ administrationId: holding });
+    stop = startFinance(t.services);
+  });
+
+  it('removes what an expired upload left behind', async () => {
+    const reserved = await call('POST', '/document-uploads', { name: 'half.pdf', size: 1000 });
+    const uploadId = reserved.json().upload.id;
+    const target = await financeUploadTarget(t.services, await access(), uploadId, { size: 1000 });
+    await mkdir(dirname(target.path), { recursive: true });
+    await writeFile(target.path, Buffer.alloc(100));
+    await t.services.db
+      .update(financeUploads)
+      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(financeUploads.id, uploadId));
+    const swept = await sweepFinanceUploads(t.services);
+    expect(swept.partial).toBeGreaterThanOrEqual(1);
+    await expect(stat(target.path)).rejects.toThrow();
+    const left = await t.services.db
+      .select()
+      .from(sessionUploads)
+      .where(eq(sessionUploads.attachmentId, uploadId));
+    expect(left).toEqual([]);
+  });
+});
+
+describe('who sees what', () => {
+  it('refuses members and admins, and shows them nothing in the Inbox', async () => {
+    for (const who of [memberCookie, adminCookie]) {
+      for (const path of ['/dossiers', `/dossiers/${invoiceId}`, '/questions']) {
+        const refused = await call('GET', path, undefined, who);
+        expect(refused.statusCode, path).toBe(403);
+        expect(refused.json().error.details.code).toBe('owner_only');
+      }
+      const act = await call(
+        'POST',
+        `/dossiers/${invoiceId}/act`,
+        { action: 'reopen', expectedVersion: 1 },
+        who,
+      );
+      expect(act.statusCode).toBe(403);
+    }
+    expect(await inbox(memberId)).toEqual([]);
+  });
+
+  it('signs ids, counts and versions only', async () => {
+    const rows = await t.services.db
+      .select({ type: events.type, payload: events.payload })
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), like(events.type, 'finance.%')));
+    const types = new Set(rows.map((r) => r.type));
+    expect([...types]).toEqual(
+      expect.arrayContaining(['finance.dossier_changed', 'finance.question_answered']),
+    );
+    const said = JSON.stringify(rows.map((r) => r.payload));
+    for (const secret of [
+      'Acme',
+      'Voorbeeld',
+      'Bolt',
+      'INV-2026',
+      'INV20260042',
+      'BO-100',
+      'NL000099995B12',
+      'NL000099998B57',
+      'NL91ABNA0417164300',
+      '142800',
+      '1428',
+    ])
+      expect(said, secret).not.toContain(secret);
+  });
+});
+
+async function readBytes(name: string): Promise<Uint8Array> {
+  return new Uint8Array(await readFile(new URL(`../formats/fixtures/${name}`, import.meta.url)));
+}
