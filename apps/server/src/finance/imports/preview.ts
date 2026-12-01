@@ -3,7 +3,7 @@
  * totals and the problems, in summary form. Nothing is written here; `finance_store_import_preview` keeps the answer.
  */
 import type { ImportKind, ImportPreview, ImportProblem } from '@whombat/core';
-import { periodRange, sumMinor } from '@whombat/core/finance';
+import { MoneyRangeError, periodRange, sumMinor } from '@whombat/core/finance';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financePayrollRuns } from '../../db/schema/index';
@@ -38,6 +38,17 @@ export interface PreviewRequest {
 }
 
 export async function previewImport(db: Db, request: PreviewRequest): Promise<ImportPreview> {
+  try {
+    return await previewOfKind(db, request);
+  } catch (error) {
+    // Amounts whose sum passes what a cent count can hold exactly: the file is refused, not the request.
+    if (error instanceof MoneyRangeError)
+      return previewOf({ problems: [{ code: 'unreadable', at: 'amounts', blocking: true }] });
+    throw error;
+  }
+}
+
+async function previewOfKind(db: Db, request: PreviewRequest): Promise<ImportPreview> {
   const { admin, kind, target, bytes } = request;
   if (!kindFits(kind, target))
     return previewOf({ problems: [{ code: 'wrong_format', at: 'target', blocking: true }] });

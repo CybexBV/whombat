@@ -384,6 +384,11 @@ function ComingIn({
                   businesses: businessesWords(s.administrationIds, admins, fmt),
                 })}
               </small>
+              {s.counts.gone ? (
+                <small className={fin.warnText} data-mail-gone={s.counts.gone}>
+                  {fmt.tp('fin.mail.gone', s.counts.gone)}
+                </small>
+              ) : null}
             </div>
             <div className={fin.fg}>
               <small className={s.problem ? fin.warnText : undefined}>

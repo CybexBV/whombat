@@ -22,6 +22,7 @@ import type {
   FinancePeriod,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { fiscalYearOf } from '@whombat/core/finance';
 import { Book, Building2, Check, Landmark, Mail, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -31,7 +32,7 @@ import { useNow } from '../messaging/useRoom';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { lastClosed, nextToClose } from './model';
-import { businessesWords, Chevron, Dot, fin, Notice, Refusal, today } from './parts';
+import { businessesWords, Chevron, Dot, fin, Notice, PlainSelect, Refusal, today } from './parts';
 import { AccountsModal, BankAccountModal, MailSourceModal, ReopenModal } from './SettingsModals';
 
 const f = api.finance;
@@ -347,7 +348,7 @@ function Mailboxes({
           <button
             key={s.id}
             type="button"
-            className={cx(fin.row, fin.click, i === 0 && fin.first)}
+            className={cx(fin.row, fin.rowButton, fin.click, i === 0 && fin.first)}
             onClick={() => setOpen(s)}
           >
             <span className={fin.ic}>
@@ -362,6 +363,11 @@ function Mailboxes({
                   date: fmt.day(s.activeFrom),
                 })}
               </small>
+              {s.counts.gone ? (
+                <small className={fin.warnText} data-mail-gone={s.counts.gone}>
+                  {fmt.tp('fin.mail.gone', s.counts.gone)}
+                </small>
+              ) : null}
             </span>
             <span className={fin.fg}>
               <small className={s.problem ? fin.warnText : undefined}>
@@ -433,13 +439,19 @@ function BusinessMonths({
 }) {
   const { t } = fmt;
   const day = today();
-  const year = Math.max(Number(day.slice(0, 4)), Number(admin.startDate.slice(0, 4)));
+  const years = bookYears(admin, day);
+  const [chosenYear, setYear] = useState<number | null>(null);
+  const year =
+    chosenYear !== null && years.includes(chosenYear) ? chosenYear : (years[0] ?? fiscalYearOf(day));
   const periods = useFinancePeriods({ params: { burrow, administrationId: admin.id }, query: { year } });
+  // The last closed month of all years, as the overview says it; the year shown may have none closed yet.
+  const status = useFinanceStatus(burrow);
+  const closedThrough = status.data?.administrations.find((a) => a.id === admin.id)?.closedThrough;
   const close = useFinanceChange(burrow, f.periodsClose);
   const [reopening, setReopening] = useState(false);
   const all = periods.data?.periods ?? [];
   const shown = all.filter((p) => p.startsOn <= day);
-  const closed = lastClosed(all);
+  const closed = closedThrough ?? (closedThrough === null ? null : lastClosed(all)?.period);
   const next = nextToClose(all, day);
   const closeMonth = (p: FinancePeriod) =>
     close.mutate({ params: { administrationId: admin.id, period: p.period } });
@@ -449,12 +461,21 @@ function BusinessMonths({
         <div>
           <h3>{admin.legalName}</h3>
           <small>
-            {closed
-              ? t('fin.set.closedUpTo', { month: fmt.month(closed.period) })
-              : t('fin.set.nothingClosed')}
+            {closed ? t('fin.set.closedUpTo', { month: fmt.month(closed) }) : t('fin.set.nothingClosed')}
           </small>
         </div>
         <div className={fin.chRight}>
+          {years.length > 1 ? (
+            <PlainSelect
+              label={t('fin.set.monthsYear', { business: admin.legalName })}
+              value={String(year)}
+              onChange={(next) => setYear(Number(next))}
+              options={years.map((y) => ({
+                value: String(y),
+                label: yearLabel(y, admin.fiscalYearStartMonth),
+              }))}
+            />
+          ) : null}
           {next ? (
             <button
               type="button"
@@ -510,6 +531,24 @@ function BusinessMonths({
       ) : null}
     </>
   );
+}
+
+/**
+ * The fiscal years the books have, newest first: from the one the books start in to the one today is in (the year a
+ * fiscal year starts in names it, as the months list takes it).
+ */
+export function bookYears(
+  admin: Pick<FinanceAdministration, 'startDate' | 'fiscalYearStartMonth'>,
+  day: string,
+): number[] {
+  const first = fiscalYearOf(admin.startDate, admin.fiscalYearStartMonth);
+  const last = Math.max(first, fiscalYearOf(day, admin.fiscalYearStartMonth));
+  return Array.from({ length: last - first + 1 }, (_, i) => last - i);
+}
+
+/** A fiscal year as the picker shows it: “2027”, or “2026–2027” when it doesn't start in January. */
+function yearLabel(year: number, startMonth: number): string {
+  return startMonth === 1 ? String(year) : `${year}–${year + 1}`;
 }
 
 function MonthChip({ period, fmt }: { period: FinancePeriod; fmt: FinanceFormat }) {

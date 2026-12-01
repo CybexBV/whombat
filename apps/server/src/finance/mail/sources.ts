@@ -16,12 +16,17 @@ export type MailSourceProblem = NonNullable<FinanceMailSource['problem']>;
 
 const PROBLEMS = new Set<MailSourceProblem>(['needs_reconnect', 'folder_gone', 'unavailable', 'read_failed']);
 
-/** Stored and waiting messages per source. */
+type MailCounts = FinanceMailSource['counts'];
+
+/**
+ * Stored and waiting messages per source, and those that left the folder before they could be read: a message that
+ * went is a gap the owner should see until they say they dealt with it, not one that quietly leaves the counts.
+ */
 export async function mailSourceCounts(
   db: Db | Tx,
   sourceIds: readonly string[],
-): Promise<Map<string, { stored: number; waiting: number }>> {
-  const out = new Map<string, { stored: number; waiting: number }>();
+): Promise<Map<string, MailCounts>> {
+  const out = new Map<string, MailCounts>();
   if (sourceIds.length === 0) return out;
   const rows = await db
     .select({ sourceId: financeMailItems.sourceId, status: financeMailItems.status, n: count() })
@@ -29,13 +34,14 @@ export async function mailSourceCounts(
     .where(
       and(
         inArray(financeMailItems.sourceId, [...sourceIds]),
-        inArray(financeMailItems.status, ['stored', 'retry']),
+        inArray(financeMailItems.status, ['stored', 'retry', 'gone']),
       ),
     )
     .groupBy(financeMailItems.sourceId, financeMailItems.status);
   for (const r of rows) {
-    const c = out.get(r.sourceId) ?? { stored: 0, waiting: 0 };
+    const c = out.get(r.sourceId) ?? { stored: 0, waiting: 0, gone: 0 };
     if (r.status === 'stored') c.stored = Number(r.n);
+    else if (r.status === 'gone') c.gone = Number(r.n);
     else c.waiting = Number(r.n);
     out.set(r.sourceId, c);
   }
@@ -44,7 +50,7 @@ export async function mailSourceCounts(
 
 export function toFinanceMailSource(
   row: MailSourceRow,
-  counts: { stored: number; waiting: number } = { stored: 0, waiting: 0 },
+  counts: MailCounts = { stored: 0, waiting: 0, gone: 0 },
 ): FinanceMailSource {
   const code = row.error?.code as MailSourceProblem | undefined;
   return {

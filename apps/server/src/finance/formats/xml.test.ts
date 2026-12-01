@@ -53,6 +53,9 @@ describe('reading XML', () => {
   it('refuses a file over the size limit or nested too deep', () => {
     expect(codeOf(() => parseXml('<a>12345</a>', { maxBytes: 5 }))).toBe('too_large');
     expect(codeOf(() => parseXml(`${'<a>'.repeat(300)}${'</a>'.repeat(300)}`))).toBe('too_deep');
+    // Every element is an object in memory: a file of too many tiny ones is refused, one at the cap is read.
+    expect(codeOf(() => parseXml(`<a>${'<b/>'.repeat(10)}</a>`, { maxElements: 10 }))).toBe('too_large');
+    expect(codeOf(() => parseXml(`<a>${'<b/>'.repeat(9)}</a>`, { maxElements: 10 }))).toBeNull();
   });
 
   it('decodes UTF-8, UTF-16 and the Windows-1252 of older exports', () => {

@@ -153,6 +153,9 @@ export const financeRunImport = financeCommand({
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockImport(tx, ctx.burrow.id, input.importId);
+    // Run again on one that is running hands it to the runner again: one stopped between two chunks (Finance turned
+    // off meanwhile) goes on, and one whose runner is still going waits behind it in the box's queue and finds it done.
+    if (row.status === 'running' && input.start) scheduleImport(ctx, ctx.burrow.id, row.id);
     if (row.status === 'running' || row.status === 'done') return row;
     const blocking =
       row.status === 'previewed' ? (row.preview?.problems ?? []).filter((p) => p.blocking) : [];

@@ -1,3 +1,5 @@
+import { newId } from '@whombat/core';
+import { FinanceImportPreviewBody } from '@whombat/core/contracts';
 import { FINANCE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
@@ -12,6 +14,7 @@ import {
   isFinanceTab,
   newIdempotencyKey,
 } from './index';
+import { previewBody } from './react';
 
 const speaks = { major: 5, minor: FINANCE_MINOR };
 const older = { major: 5, minor: FINANCE_MINOR - 1 };
@@ -31,6 +34,25 @@ describe('when Finance shows', () => {
     expect(financeSettingsShown({ protocol: speaks, owner: true })).toBe(true);
     expect(financeSettingsShown({ protocol: speaks, owner: false })).toBe(false);
     expect(financeSettingsShown({ protocol: older, owner: true })).toBe(false);
+  });
+});
+
+describe('an import’s preview', () => {
+  const file = { administrationId: newId('financeAdministration'), documentId: newId('financeDocument') };
+
+  it('sends where an audit file goes and which period the accountant’s VAT return covers', () => {
+    const books = previewBody({ ...file, kind: 'xaf' });
+    const reference = previewBody({ ...file, kind: 'xaf', target: 'reference' });
+    const vat = previewBody({ ...file, kind: 'reference_vat_csv', period: '2027-Q1' });
+    expect(books).toMatchObject({ kind: 'xaf', target: 'books' });
+    expect(reference).toMatchObject({ kind: 'xaf', target: 'reference' });
+    expect(vat).toMatchObject({ target: 'reference', period: '2027-Q1' });
+    // Other kinds always go into the books, without a period.
+    const bank = previewBody({ ...file, kind: 'camt053', target: 'reference', period: '2027-Q1' });
+    expect(bank).toMatchObject({ target: 'books' });
+    expect(bank).not.toHaveProperty('period');
+    for (const body of [books, reference, vat, bank])
+      expect(FinanceImportPreviewBody.safeParse(body).success).toBe(true);
   });
 });
 

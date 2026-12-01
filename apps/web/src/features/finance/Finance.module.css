@@ -582,7 +582,8 @@
 }
 
 .warnText,
-.fg small.warnText {
+.fg small.warnText,
+.tx small.warnText {
   color: var(--warn-text);
 }
 

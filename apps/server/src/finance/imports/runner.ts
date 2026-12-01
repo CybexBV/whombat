@@ -7,7 +7,8 @@
  * A failure ends the import as `failed` with its code; running it again goes on where it stopped.
  */
 import type { JsonObject } from '@whombat/core';
-import { asc, eq } from 'drizzle-orm';
+import { MoneyRangeError } from '@whombat/core/finance';
+import { and, asc, eq } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import { financeAdministrations, financeImports } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
@@ -45,12 +46,20 @@ export function scheduleImport(
   );
 }
 
-/** Every import that was running when the server stopped goes on, oldest first. Returns how many. */
-export async function resumeFinanceImports(services: Services): Promise<number> {
+/**
+ * Every import that was running when the server stopped goes on, oldest first; with `burrowId`, only that box's.
+ * Returns how many. An import whose runner is still going waits behind it in the box's queue and then finds nothing
+ * left to do.
+ */
+export async function resumeFinanceImports(services: Services, burrowId?: string): Promise<number> {
   const running = await services.db
     .select({ id: financeImports.id, burrowId: financeImports.burrowId })
     .from(financeImports)
-    .where(eq(financeImports.status, 'running'))
+    .where(
+      burrowId
+        ? and(eq(financeImports.status, 'running'), eq(financeImports.burrowId, burrowId))
+        : eq(financeImports.status, 'running'),
+    )
     .orderBy(asc(financeImports.createdAt), asc(financeImports.id));
   for (const r of running)
     services.background.serial(importKey(r.burrowId), 'finance import', () =>
@@ -59,8 +68,23 @@ export async function resumeFinanceImports(services: Services): Promise<number> 
   return running.length;
 }
 
+/**
+ * After Finance is turned on, the box's imports that the switch stopped between two chunks go on. Turning it off
+ * refuses the next chunk and the failure alike, so such an import is still `running` with nobody running it.
+ */
+export function resumeImportsWhenOn(
+  ctx: Pick<ApplyContext, 'background' | 'services'>,
+  burrowId: string,
+): void {
+  const services = ctx.services;
+  ctx.background('finance imports go on', async () => {
+    await resumeFinanceImports(services, burrowId);
+  });
+}
+
 /** What a refusal says, as the code an import keeps. */
 function failureOf(err: unknown): { code: string; problems: JsonObject[] } {
+  if (err instanceof MoneyRangeError) return { code: 'unreadable', problems: [] };
   if (err instanceof ApiError) {
     const details = (err.extra.details ?? {}) as { code?: string; problems?: JsonObject[] };
     return {

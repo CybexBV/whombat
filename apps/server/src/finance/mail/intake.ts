@@ -33,7 +33,7 @@ import {
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeArchive, type StagedDocument } from '../archive';
-import { dayStartMs, financeMailRecord, financeMailSetState } from '../commands/mail';
+import { dayStartMs, financeMailRecord, financeMailSetState, MAIL_DOCUMENTS_MAX } from '../commands/mail';
 import {
   type IntakeCursor,
   isDocumentAttachment,
@@ -413,8 +413,14 @@ export class FinanceMailIntake {
       attachments = full.attachments ?? [];
     }
     const archive = financeArchive(this.services);
+    let left = 0;
     for (const a of attachments) {
       if (!isDocumentAttachment(a) || !a.id) continue;
+      // One record holds this many documents: more would be refused every time and keep the folder from moving on.
+      if (staged.length >= MAIL_DOCUMENTS_MAX) {
+        left++;
+        continue;
+      }
       const attachmentId = a.id;
       if (a.size > ATTACHMENT_MAX_BYTES) {
         this.services.log.warn({ mailSourceId: run.row.id }, 'finance mail: an attachment was too large');
@@ -443,6 +449,11 @@ export class FinanceMailIntake {
       const name = (a.name || 'document').slice(0, 255);
       staged.push({ ...(await archive.stage([bytes], name)), attachmentId: attachmentId.slice(0, 2048) });
     }
+    if (left > 0)
+      this.services.log.warn(
+        { mailSourceId: run.row.id, stored: staged.length, left },
+        'finance mail: a message had more documents than Finance takes from one message',
+      );
     return staged.length > 0 ? 'stored' : 'no_documents';
   }
 

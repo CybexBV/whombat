@@ -850,7 +850,12 @@ export const FinanceMailSource = z.object({
   lastSuccessAt: z.string().nullable(),
   /** What went wrong last, as a code. */
   problem: z.enum(['needs_reconnect', 'folder_gone', 'unavailable', 'read_failed']).nullable(),
-  counts: z.object({ stored: z.number().int().min(0), waiting: z.number().int().min(0) }),
+  counts: z.object({
+    stored: z.number().int().min(0),
+    waiting: z.number().int().min(0),
+    /** Messages that left the folder before Finance could read them: their invoices may be missing. */
+    gone: z.number().int().min(0).optional(),
+  }),
 });
 export type FinanceMailSource = z.infer<typeof FinanceMailSource>;
 
