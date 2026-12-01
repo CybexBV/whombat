@@ -1,7 +1,7 @@
 Run;Periode;Rekening;Omschrijving;Debet;Credit;Werknemer
-LR-2026-01;2026-01;4000;Brutolonen;4.000,00;;
-LR-2026-01;2026-01;4010;Werkgeverslasten;800,00;;
-LR-2026-01;2026-01;1600;Af te dragen loonheffing;;1.300,00;
-LR-2026-01;2026-01;1610;Netto lonen;;3.500,00;E001
-LR-2026-02;februari 2026;4000;Brutolonen;4.000,00;;
-LR-2026-02;februari 2026;1610;Netto lonen;;4.000,00;E001
+LR2026/01;2026-01;4000;Brutolonen;4.000,00;;
+LR2026/01;2026-01;4010;Werkgeverslasten;800,00;;
+LR2026/01;2026-01;1600;Af te dragen loonheffing;;1.300,00;
+LR2026/01;2026-01;1610;Netto lonen;;3.500,00;E001
+LR2026/02;februari 2026;4000;Brutolonen;4.000,00;;
+LR2026/02;februari 2026;1610;Netto lonen;;4.000,00;E001

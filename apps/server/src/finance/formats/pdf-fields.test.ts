@@ -91,7 +91,7 @@ describe('an English credit note', () => {
   const guess = guessPdfFields([
     [
       'Credit note',
-      'Credit note number: CN-2026-0007',
+      'Credit note number: CN2026/0007',
       'Date: 2026-12-05',
       'Bill to: Voorbeeld Holding B.V.',
       'Our VAT number: NL000099995B12',
@@ -106,7 +106,7 @@ describe('an English credit note', () => {
   it('keeps the amounts positive, the amount credited', () => {
     expect(guess.fields).toMatchObject({
       documentType: 'credit_note',
-      invoiceNumber: 'CN-2026-0007',
+      invoiceNumber: 'CN2026/0007',
       issueDate: '2026-12-05',
       totalNet: 25000,
       totalVat: 5250,

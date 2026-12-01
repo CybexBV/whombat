@@ -9,8 +9,8 @@ describe('a payroll journal as CSV', () => {
   it('groups lines per run, each in its period and balanced', () => {
     const csv = parsePayrollCsv(fixture);
     expect(csv.runs.map((r) => [r.runRef, r.period, r.lines.length, r.totals.debit, r.balanced])).toEqual([
-      ['LR-2026-01', '2026-01', 4, 480000, true],
-      ['LR-2026-02', '2026-02', 2, 400000, true],
+      ['LR2026/01', '2026-01', 4, 480000, true],
+      ['LR2026/02', '2026-02', 2, 400000, true],
     ]);
     expect(csv.runs[0]?.lines[3]).toEqual({
       line: 5,

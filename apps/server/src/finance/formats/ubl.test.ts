@@ -74,7 +74,7 @@ describe('a UBL credit note', () => {
     const doc = parseUbl(fixture('ubl-credit-note.xml'));
     expect(doc.fields).toMatchObject({
       documentType: 'credit_note',
-      invoiceNumber: 'CN-2026-0007',
+      invoiceNumber: 'CN2026/0007',
       creditedInvoiceNumber: 'INV-2026-0042',
       totalNet: 25000,
       totalVat: 5250,
