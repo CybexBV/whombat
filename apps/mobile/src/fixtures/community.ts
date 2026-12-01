@@ -166,6 +166,9 @@ export function createCommunityBox(options: {
             ],
             preferences: { theme: 'system', timeZone: null },
           });
+        // What is on screen: the box takes it, as a Whombat does.
+        case 'viewing.set':
+          return ok({ ok: true });
         default:
           if (op.startsWith('desk.') || op.startsWith('remoteHelp.') || op.startsWith('passkey'))
             return err(403, 'not_allowed', 'Not on this Whombat.');

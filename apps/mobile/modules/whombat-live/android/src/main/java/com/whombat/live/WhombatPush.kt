@@ -76,7 +76,7 @@ object WhombatPush {
     val kind = when (payload.optString("kind")) {
       "needs_you", "approval_updated" -> "approval"
       "mention" -> "mention"
-      "agent_update", "direct", "reply" -> "message"
+      "agent_update", "direct", "reply", "message" -> "message"
       "run_progress" -> "run"
       else -> "generic"
     }

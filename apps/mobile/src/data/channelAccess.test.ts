@@ -28,6 +28,7 @@ const channel = (name: string, extra: Partial<Channel> = {}): Channel => ({
   visibility: 'everyone',
   memberIds: [],
   working: false,
+  notify: 'all',
   ...extra,
 });
 

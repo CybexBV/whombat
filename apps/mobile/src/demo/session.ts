@@ -4,7 +4,13 @@
  * speech service answers (`fixtures/voice.ts`). The demo app and the tests of the fixture world use it alike.
  */
 import { createClient, type WhombatClient } from '@whombat/client';
-import { createFakeSession, type RestFetch, restHandler, restResources } from '@whombat/client/fake';
+import {
+  createFakeSession,
+  type FakeHandler,
+  type RestFetch,
+  restHandler,
+  restResources,
+} from '@whombat/client/fake';
 import { withFakeVoice } from '@whombat/client/voice/fake';
 import { FIXTURE_ORIGIN } from '../data/config';
 import { demoVoiceService } from '../fixtures/voice';
@@ -18,7 +24,10 @@ export function demoClient(
   options: { validateResponses?: boolean } = {},
 ): WhombatClient {
   const rest = fetch as RestFetch;
-  const handle = restHandler(rest, { origin: FIXTURE_ORIGIN });
+  const answer = restHandler(rest, { origin: FIXTURE_ORIGIN });
+  // What is on screen (`viewing.set`) has no REST call: the demo box takes it, as a Whombat does, and sends no pushes.
+  const handle: FakeHandler = async (op, input, context) =>
+    op === 'viewing.set' ? { status: 200, body: { ok: true } } : answer(op, input, context);
   const { session } = createFakeSession({
     // Voice typing's ops and recordings go to the demo's speech service (`fixtures/voice.ts`).
     ...withFakeVoice({ handle }, demoVoiceService()),

@@ -2,7 +2,7 @@ import type { MessageValue } from '@whombat/core/i18n';
 
 /**
  * The phone's words for people and channels (Whombat members-channels.md; app members-channels.md): the Chat tab's rooms,
- * a channel's header and settings, a member's view of an approval, Settings → People, the members' app and joining by
+ * a channel's header, menu and settings, a member's view of an approval, Settings → People, the members' app and joining by
  * an invitation. The shared words (Private, the kinds of access, the refusals) are the client's `membersWords`.
  */
 export const MEMBERS_EN = {
@@ -16,6 +16,8 @@ export const MEMBERS_EN = {
 
   'channel.people': { one: '{count} person', other: '{count} people' },
   'channel.settings': 'Channel settings',
+  'channel.menu': 'Channel options',
+  'channel.notifications': 'Notifications',
   'channel.name': 'Name',
   'channel.topic': 'Topic',
   'channel.topicHint': 'Optional. What the channel is about.',
@@ -111,6 +113,8 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
 
   'channel.people': { one: '{count} persoon', other: '{count} mensen' },
   'channel.settings': 'Kanaalinstellingen',
+  'channel.menu': 'Kanaalopties',
+  'channel.notifications': 'Meldingen',
   'channel.name': 'Naam',
   'channel.topic': 'Onderwerp',
   'channel.topicHint': 'Mag leeg blijven. Waar het kanaal over gaat.',

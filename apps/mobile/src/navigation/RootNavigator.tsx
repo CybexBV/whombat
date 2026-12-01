@@ -86,6 +86,7 @@ import { createSplitStackNavigator } from './SplitStack';
 import { tabBarKind } from './systemTabs';
 import { TabBar } from './TabBar';
 import { useNavigationPersistence } from './useNavigationPersistence';
+import { ViewingProvider } from './ViewingReport';
 
 const Stack = createSplitStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
@@ -522,7 +523,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
     </StartHold>
   );
   if (!persistence.ready) return waiting;
-  return (
+  const container = (
     <NavigationContainer
       ref={navRef}
       theme={navTheme}
@@ -1170,4 +1171,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       <ToastHost />
     </NavigationContainer>
   );
+  // What is on screen, told to this Whombat so it keeps back the push for what the person is reading.
+  return <ViewingProvider>{container}</ViewingProvider>;
 }

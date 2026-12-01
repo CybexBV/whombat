@@ -33,6 +33,7 @@ const channel = (name: string, extra: Partial<Channel> = {}): Channel => ({
   visibility: 'everyone',
   memberIds: [],
   working: false,
+  notify: 'all',
   ...extra,
 });
 
@@ -125,7 +126,10 @@ describe('chatPlace', () => {
 });
 
 describe('roomMenu', () => {
-  const ids = (room: RoomEntry | undefined, input: { manages: boolean; canLink: boolean }) =>
+  const ids = (
+    room: RoomEntry | undefined,
+    input: { manages: boolean; canLink: boolean; notify?: boolean },
+  ) =>
     room
       ? (roomMenu(room, input)
           ?.sections.flat()
@@ -151,6 +155,13 @@ describe('roomMenu', () => {
     expect(ids(find(owner, 'cnv_quiet'), { manages: true, canLink: false })).toEqual(['settings']);
   });
 
+  it('offers a channel’s Notifications to everyone who sees it, where the Whombat lets each person choose', () => {
+    const asMember = { manages: false, canLink: false, notify: true };
+    expect(ids(find(member, 'cnv_quiet'), asMember)).toEqual(['notify']);
+    expect(ids(find(owner, 'cnv_quiet'), { ...all, notify: true })).toEqual(['link', 'notify', 'settings']);
+    expect(ids(find(owner, PRIVATE_ROOM), { ...all, notify: true })).toEqual(['read', 'link']);
+  });
+
   it('gives New channel no menu, and names the room on top', () => {
     expect(ids(find(owner, NEW_CHANNEL), all)).toBeNull();
     const shop = find(owner, 'cnv_shop');
@@ -161,7 +172,12 @@ describe('roomMenu', () => {
   });
 
   it('reads back only the ids it sent', () => {
-    expect(['read', 'link', 'settings'].map(parseRoomPick)).toEqual(['read', 'link', 'settings']);
+    expect(['read', 'link', 'notify', 'settings'].map(parseRoomPick)).toEqual([
+      'read',
+      'link',
+      'notify',
+      'settings',
+    ]);
     expect(parseRoomPick('delete')).toBeNull();
   });
 

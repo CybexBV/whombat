@@ -44,6 +44,7 @@ import { useSettleThread } from '../data/useThreadSettle';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import type { RootStackParamList } from '../navigation/routes';
+import { useShowsConversation } from '../navigation/ViewingReport';
 import { Text } from '../theme/Text';
 import {
   BackButton,
@@ -82,6 +83,8 @@ export function ThreadScreen({ route, navigation }: Props) {
   // A member taken out of the channel loses it at once, also while one of its threads is open here.
   const takenAway = channelTakenAway({ manages: useManagesChannels(), channels, conversationId });
   const room = channel ? null : roomOfConversation(rooms, query.data?.conversationId);
+  // The thread open here, for the Whombat's pushes: one in a channel or in the person's own room counts.
+  useShowsConversation(takenAway ? null : conversationId, channel ? 'channel' : room ? 'room' : 'other');
   // Whether it can settle now: the room's threads (the list Chat already reads) say whether the agent works on it or it
   // waits for the person; a turn going on in it now says the first.
   const chatThreads = useChatThreads(slug, room ?? 'chat', { conversationId, enabled: !!room });

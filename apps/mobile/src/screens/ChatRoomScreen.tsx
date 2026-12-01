@@ -8,8 +8,10 @@
  *
  * Once the Whombat has a channel (members-channels.md) Chat opens on the list of its rooms — Private, the channels, New
  * channel — and a room opens over the list in the same tab, with a back to it; a held room has its menu (Mark all as
- * read, Copy link, Channel settings). Without a channel Chat opens straight into Private; the owner and admins make
- * channels in Settings → People (and, once there is one, from the list's last row).
+ * read, Copy link, Notifications, Channel settings). A channel's ⋯ opens its menu: what the viewer hears about it (All,
+ * Mentions, Nothing; members-channels.md MC-46) and, for the owner and admins, its settings. Without a channel Chat
+ * opens straight into Private; the owner and admins make channels in Settings → People (and, once there is one, from
+ * the list's last row).
  *
  * A new thread starts in the new chat (`NewChatPage`): the room's box alone, with the cursor in it, and what is sent
  * opens as its thread. The button opens it as a page of its own (`NewChatScreen`); with two pages Chat's new chat is
@@ -24,7 +26,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { figurePoseAt } from '@whombat/avatars/figures';
 import { channelLabel, chatWords, membersWords } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
-import { useChannelPeople, useChannels, useChatRooms, useHandoffs } from '@whombat/client/react';
+import {
+  useChannelNotifyChoice,
+  useChannelPeople,
+  useChannels,
+  useChatRooms,
+  useHandoffs,
+} from '@whombat/client/react';
 import type { Channel, ChatRoom } from '@whombat/core';
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { BackHandler, View } from 'react-native';
@@ -55,6 +63,7 @@ import { useAppNavigation } from '../navigation/hooks';
 import { ListToggleContext, RestingPageContext, useBeside, usePaneRole } from '../navigation/panes';
 import type { RootStackParamList, TabParamList } from '../navigation/routes';
 import { useTabPressedAgain } from '../navigation/tabAgain';
+import { useShowsConversation } from '../navigation/ViewingReport';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { copyToClipboard } from '../ui/clipboard';
@@ -75,7 +84,7 @@ import { RoomList } from '../ui/roomList';
 import { SlideOver } from '../ui/slideOver';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
-import { ChannelSettingsSheet, NewChannelSheet } from './ChannelSheets';
+import { ChannelMenuSheet, ChannelSettingsSheet, NewChannelSheet } from './ChannelSheets';
 import { ChatInbox } from './ChatInbox';
 import { ChatView } from './ChatView';
 
@@ -144,13 +153,17 @@ export function ChatRoomScreen() {
   // The channel whose settings are open, read from the list each time so a change shows as soon as the box has it.
   const [settingUpId, setSettingUp] = useState<string | null>(null);
   const settingUp = channels?.find((c) => c.id === settingUpId) ?? null;
+  // A channel's menu, everyone's: what they hear about it, and its settings for the owner and admins.
+  const notifyChoice = useChannelNotifyChoice();
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const menuChannel = channels?.find((c) => c.id === menuId) ?? null;
   // A room's menu: Copy link where the Whombat has a web address (not in the demo world).
   const webUrl = useWebUrl();
   const canLink = mode !== 'fixtures' && webUrl('/') !== null;
   const markRead = useMarkRoomRead(rawLocale);
   const menuOf = useCallback(
-    (room: RoomEntry) => roomMenu(room, { manages, canLink }, rawLocale),
-    [manages, canLink, rawLocale],
+    (room: RoomEntry) => roomMenu(room, { manages, canLink, notify: notifyChoice }, rawLocale),
+    [manages, canLink, notifyChoice, rawLocale],
   );
   const pickInMenu = (room: RoomEntry, id: string) => {
     if (room.kind === 'new') return;
@@ -165,6 +178,9 @@ export function ChatRoomScreen() {
         if (url) void copyToClipboard(url, copiedText(rawLocale).link, rawLocale);
         return;
       }
+      case 'notify':
+        if (room.kind === 'channel') setMenuId(room.channel.id);
+        return;
       case 'settings':
         if (room.kind === 'channel') setSettingUp(room.channel.id);
         return;
@@ -176,12 +192,20 @@ export function ChatRoomScreen() {
     if (room.kind === 'new') setMaking(true);
     else setChosen(room.key);
   };
-  const settingsButton =
-    channel && manages ? (
-      <ChannelSettingsButton label={tMobile('channel.settings')} onPress={() => setSettingUp(channel.id)} />
-    ) : null;
+  // The ⋯ beside a channel's name: its menu where the Whombat lets each person choose what they hear, else (an older
+  // Whombat) the settings straight away, the owner's and admins' only.
+  const settingsButton = !channel ? null : notifyChoice ? (
+    <ChannelSettingsButton label={tMobile('channel.menu')} onPress={() => setMenuId(channel.id)} />
+  ) : manages ? (
+    <ChannelSettingsButton label={tMobile('channel.settings')} onPress={() => setSettingUp(channel.id)} />
+  ) : null;
   // The owner's chat: while the channels are first read, a moment, so Chat doesn't show it and then the list.
   const firstRead = owner && channels === null && channelsRead.isLoading;
+  // The room open here, for the Whombat's pushes: a channel, or Private (the owner's Chat); the list is none.
+  useShowsConversation(
+    firstRead || open === null ? null : channel ? channel.id : (rooms.chat?.id ?? null),
+    channel ? 'channel' : 'room',
+  );
   const reach = useScreenReach();
   const roomPage =
     open === null ? null : (
@@ -269,6 +293,12 @@ export function ChatRoomScreen() {
           }}
         />
       ) : null}
+      <ChannelMenuSheet
+        channel={menuChannel}
+        notify={notifyChoice}
+        onClose={() => setMenuId(null)}
+        onSettings={manages ? setSettingUp : null}
+      />
       {manages ? (
         <ChannelSettingsSheet
           channel={settingUp}
@@ -368,7 +398,7 @@ function ChannelBody({ channel }: { channel: Channel }) {
   );
 }
 
-/** A channel's settings, the owner's: a 44dp ⋯ beside the title. */
+/** A channel's menu (or, on an older Whombat, the owner's and admins' settings): a 44dp ⋯ beside the title. */
 function ChannelSettingsButton({ label, onPress }: { label: string; onPress: () => void }) {
   const theme = useTheme();
   return (
@@ -393,6 +423,7 @@ export function FeedbackScreen() {
   const from = useRoute<RouteProp<RootStackParamList, 'Feedback'>>().params?.back;
   const { slug } = useBurrowBase();
   const rooms = useChatRooms(slug);
+  useShowsConversation(rooms.feedback?.id ?? null, 'room');
   const goBack = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'ChatRoom' });
   return (

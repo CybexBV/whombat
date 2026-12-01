@@ -1,8 +1,9 @@
 /**
  * The demo world's channels (Whombat members-channels.md; app members-channels.md): Mara's Whombat shares `# general`
  * with everyone, `# shop` (where the assistant is at work) with Sam, whom she invited (Ask), and `# ops` only with
- * Noor, her admin, and herself. The Chat tab shows its rooms with them; making, renaming, archiving and choosing who
- * sees one works in memory. Their threads start empty: what is said in a channel is the live world's.
+ * Noor, her admin, and herself. The Chat tab shows its rooms with them; making, renaming, archiving, choosing who sees
+ * one and what Mara hears about it works in memory. Their threads start empty: what is said in a channel is the live
+ * world's.
  */
 import type { Channel, ChannelPerson } from '@whombat/core';
 import { AGENT, mara } from '@whombat/fixtures';
@@ -27,6 +28,7 @@ function channel(slug: string, name: string, topic: string, extra: Partial<Chann
     visibility: 'everyone',
     memberIds: [],
     working: false,
+    notify: 'all',
     ...extra,
   };
 }
@@ -131,6 +133,14 @@ export function createChannelFixtures(now: () => Date): ChannelFixtures {
           const found = find(params.conversationId);
           if (!found) return missing();
           const next = { ...found, ...(body() as Partial<Channel>) };
+          list = list.map((c) => (c.id === found.id ? next : c));
+          return json({ channel: next });
+        }
+        case 'channels.setNotify': {
+          const found = find(params.conversationId);
+          if (!found) return missing();
+          const { notify } = body() as { notify: Channel['notify'] | null };
+          const next = { ...found, notify: notify ?? 'all' };
           list = list.map((c) => (c.id === found.id ? next : c));
           return json({ channel: next });
         }
