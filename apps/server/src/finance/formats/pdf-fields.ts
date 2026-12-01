@@ -11,14 +11,18 @@
 
 import type { FieldEvidence, FinanceDate, InvoiceFields, InvoiceVatAmount } from '@whombat/core';
 import {
+  currencyExponent,
   DATE_PATTERN,
+  decimalToMinor,
   emptyInvoiceFields,
+  isKnownCurrency,
   isValidIban,
   isVatIdFormat,
   normalizeIban,
   normalizeVatId,
   parseAmount,
   parseDateText,
+  parseDecimalText,
 } from '@whombat/core/finance';
 
 export interface PdfFieldGuess {
@@ -57,20 +61,45 @@ const PAYEE_CUE =
 const PAYER_CUE =
   /\b(incasso|ge[iï]ncasseerd|afgeschreven|direct debit|machtiging|mandate|uw rekening|your account)\b/i;
 
-/** Money on a line: `1.234,56`, `1,234.56`, `12,50`, `€ 12,50-`; never a percentage, a date or part of a longer number. */
-const MONEY =
-  /(?:[-−]\s?)?(?:€|EUR)?\s?(?<![\d.,])(?:\d{1,3}(?:[., \u00a0]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?!\d|[.,/-]\d)(?:-(?!\d))?/g;
+/**
+ * Money on a line, written with the currency's own decimals (`exponent`): `1.234,56`, `1,234.56`, `12,50`, `€ 12,50-`
+ * in euros, `12.500` in dinars, `1,500` or `1,500.00` in yen; never a percentage, a date or part of a longer number.
+ */
+function moneyPattern(exponent: number): RegExp {
+  const fraction = exponent > 0 ? `[.,]\\d{${exponent}}` : '(?:[.,]00)?';
+  // A whole amount has no decimals to tell it from other numbers: never one that ends a date or a code, and one
+  // thousands separator throughout, so `1,500 150` is two amounts.
+  const start = exponent > 0 ? '' : '(?<![\\d.,/-])';
+  const groups = exponent > 0 ? '(?:[., \\u00a0]\\d{3})+' : '([., \\u00a0])\\d{3}(?:\\1\\d{3})*';
+  return new RegExp(
+    `${start}(?:[-−]\\s?)?(?:€|EUR)?\\s?(?<![\\d.,])(?:\\d{1,3}${groups}${fraction}|\\d+${fraction})(?!\\d|[.,/-]\\d)(?:-(?!\\d))?`,
+    'g',
+  );
+}
 
-function amountsOn(text: string): { value: number; raw: string }[] {
+function amountsOn(text: string, exponent: number): { value: number; raw: string }[] {
   const found: { value: number; raw: string }[] = [];
-  for (const match of text.matchAll(MONEY)) {
-    const raw = match[0];
-    const after = text.slice((match.index ?? 0) + raw.length).trimStart();
+  for (const match of text.matchAll(moneyPattern(exponent))) {
+    const raw = match[0].trim();
+    const after = text.slice((match.index ?? 0) + match[0].length).trimStart();
     if (after.startsWith('%')) continue;
-    const value = parseAmount(raw.trim());
-    if (value !== null) found.push({ value, raw: raw.trim() });
+    const value = moneyOf(raw, exponent);
+    if (value !== null) found.push({ value, raw });
   }
   return found;
+}
+
+/**
+ * An amount as the pattern found it, in minor units. With decimals, the last separator is the decimal one (`12.500`
+ * dinars are 12.5, not 12 500); a whole amount's separators group thousands, and its `.00` adds nothing.
+ */
+function moneyOf(raw: string, exponent: number): number | null {
+  if (exponent === 0) {
+    const decimal = parseDecimalText(raw);
+    return decimal === null ? null : decimalToMinor(decimal.replace(/\.0+$/, ''), 0);
+  }
+  const notation = raw.lastIndexOf('.') > raw.lastIndexOf(',') ? 'en' : 'nl';
+  return parseAmount(raw, { exponent, notation });
 }
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
@@ -146,10 +175,12 @@ export function guessPdfFields(pages: readonly string[]): PdfFieldGuess {
       ? 'USD'
       : /£|\bGBP\b/.test(all)
         ? 'GBP'
-        : null;
+        : ([...all.matchAll(/\b[A-Z]{3}\b/g)].map((m) => m[0]).find(isKnownCurrency) ?? null);
+  // Amounts are read with that currency's own decimals: none in yen, three in dinars.
+  const exponent = currencyExponent(fields.currency);
 
   // Totals: the last amount on the label's line, or the first on the next line.
-  const lastAmount = (rest: string) => amountsOn(rest).at(-1)?.value ?? null;
+  const lastAmount = (rest: string) => amountsOn(rest, exponent).at(-1)?.value ?? null;
   const net = labelled(
     lines,
     /\b(subtota(?:al|l)|totaal\s*excl(?:\.|usief)?\s*btw|total\s*excl(?:\.|uding)?\s*vat|net\s*(?:amount|total)|netto(?:bedrag)?)\b/i,
@@ -186,7 +217,7 @@ export function guessPdfFields(pages: readonly string[]): PdfFieldGuess {
     if (!rate) continue;
     const rateText = (rate[1] ?? rate[2] ?? '').replace(',', '.').replace(/\.0+$/, '');
     if (groups.some((g) => g.rate === rateText) || groups.length >= 10) continue;
-    const amounts = amountsOn(line.text);
+    const amounts = amountsOn(line.text, exponent);
     const vat = amounts.at(-1)?.value;
     if (vat === undefined) continue;
     const base = amounts.length >= 2 ? amounts[0]?.value : undefined;
