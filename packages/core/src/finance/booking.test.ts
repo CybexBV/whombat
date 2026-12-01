@@ -592,6 +592,7 @@ describe('a payment', () => {
       'payable',
       invoiceLines.filter((l) => l.itemRef === ref),
     ),
+    currency: 'EUR',
     counterpartyIbans: ['NL91ABNA0417164300'],
   };
   const line = (amount: number, extra: Partial<BankLineFacts> = {}): BankLineFacts => ({
@@ -722,6 +723,7 @@ describe('matching bank lines to open items', () => {
     counterpartyName: 'Acme Supplies B.V.',
     invoiceNumber: 'INV-2027-001',
     open: 12100,
+    currency: 'EUR',
     paymentReference: '1234 5678 9012 3456',
     counterpartyIbans: ['NL91ABNA0417164300'],
   };
@@ -776,6 +778,17 @@ describe('matching bank lines to open items', () => {
     expect(
       scoreBankMatch(line({ description: 'ref 20270011' }), { ...item, invoiceNumber: '2027001' }).strength,
     ).toBe('none');
+  });
+
+  it('compares amounts only in one currency, and matches a foreign line by a reference alone', () => {
+    // 12100 yen and €121.00 are the same integer, not the same money.
+    const yen = { currency: 'JPY', counterpartyIban: 'NL91ABNA0417164300' };
+    expect(scoreBankMatch(line(yen), item)).toMatchObject({ strength: 'none', signals: ['iban'] });
+    expect(bestBankMatch(line(yen), [item]).match).toBeNull();
+    expect(scoreBankMatch(line({ ...yen, description: 'INV-2027-001' }), item)).toMatchObject({
+      strength: 'strong',
+      signals: ['invoice_number', 'iban'],
+    });
   });
 
   it('picks the item that stands out, and asks on a tie', () => {

@@ -518,8 +518,10 @@ export interface OpenItemFacts {
   counterpartyId: string | null;
   counterpartyName: string | null;
   invoiceNumber: string | null;
-  /** Positive while money is still owed in the item's direction (`openAmountOf`). */
+  /** Positive while money is still owed in the item's direction (`openAmountOf`), in `currency`. */
   open: number;
+  /** The currency `open` is in: the books' own, which a bank line in another currency isn't comparable with. */
+  currency: string;
   /** The payment reference the invoice asked for (a structured reference, a customer number). */
   paymentReference?: string | null;
   /** The counterparty's known IBANs. */
@@ -683,7 +685,11 @@ function mentions(text: string, reference: string | null | undefined, minLength:
   return haystack.split(' ').some((w) => w === compact);
 }
 
-/** How well a bank line fits an open item. A line that would move the item the wrong way fits not at all. */
+/**
+ * How well a bank line fits an open item. A line that would move the item the wrong way fits not at all. Amounts are
+ * compared only in one currency: a line in another currency than the item's has no rate to compare at here, so it
+ * fits only by a reference (1500 yen are never €15.00 because the integers agree).
+ */
 export function scoreBankMatch(line: BankLineFacts, item: OpenItemFacts): BankMatch {
   const settles = item.side === 'receivable' ? line.amount : -line.amount;
   const none: BankMatch = { itemRef: item.itemRef, score: 0, signals: [], strength: 'none' };
@@ -697,8 +703,9 @@ export function scoreBankMatch(line: BankLineFacts, item: OpenItemFacts): BankMa
   if (mentions(text, item.invoiceNumber, 4)) signals.push('invoice_number');
   const iban = normalizeIban(line.counterpartyIban);
   if (iban && (item.counterpartyIbans ?? []).some((i) => normalizeIban(i) === iban)) signals.push('iban');
-  if (Math.abs(settles) === Math.abs(item.open)) signals.push('amount_exact');
-  else if (Math.abs(settles) < Math.abs(item.open)) signals.push('amount_partial');
+  const comparable = line.currency.toUpperCase() === item.currency.toUpperCase();
+  if (comparable && Math.abs(settles) === Math.abs(item.open)) signals.push('amount_exact');
+  else if (comparable && Math.abs(settles) < Math.abs(item.open)) signals.push('amount_partial');
   const theirs = normalizeName(line.counterpartyName);
   const ours = normalizeName(item.counterpartyName);
   if (

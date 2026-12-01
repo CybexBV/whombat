@@ -20,6 +20,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
+import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import type { AccountRow, AdministrationRow } from '../views';
 
@@ -94,7 +95,7 @@ export async function bookingCounterparty(
   };
 }
 
-/** An open item with what matching and the report need beside core's facts. */
+/** An open item with what matching and the report need beside core's facts (`currency` is its books' own). */
 export interface OpenItemRow extends OpenItemFacts {
   administrationId: string;
   /** The day of its first line. */
@@ -111,8 +112,9 @@ export interface OpenItemRow extends OpenItemFacts {
 
 /**
  * The open items of administrations on a day (every line dated on or before it), with their counterparty's name
- * and IBANs, the invoice number as written and the dossier the first booking came from. Items that are settled
- * (their lines add up to zero) are left out.
+ * and IBANs, the invoice number as written, the dossier the first booking came from and the books' currency their
+ * amounts are in. Items that are settled (their lines add up to zero) are left out. Read in one snapshot, so an item's
+ * balance and its invoice never come from either side of a posting.
  */
 export async function openItems(
   db: Reader,
@@ -120,6 +122,14 @@ export async function openItems(
   options: { at?: string; side?: 'receivable' | 'payable' } = {},
 ): Promise<OpenItemRow[]> {
   if (adminIds.length === 0) return [];
+  return inSnapshot(db, (snapshot) => readOpenItems(snapshot, adminIds, options));
+}
+
+async function readOpenItems(
+  db: Reader,
+  adminIds: readonly string[],
+  options: { at?: string; side?: 'receivable' | 'payable' },
+): Promise<OpenItemRow[]> {
   const roles =
     options.side === 'receivable'
       ? ['receivables']
@@ -204,6 +214,11 @@ export async function openItems(
           .from(financeCounterparties)
           .where(inArray(financeCounterparties.id, partyIds));
   const party = new Map(parties.map((p) => [p.id, p]));
+  const books = await db
+    .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
+    .from(financeAdministrations)
+    .where(inArray(financeAdministrations.id, [...new Set(sums.map((s) => s.adminId))]));
+  const currencyOf = new Map(books.map((b) => [b.id, b.currency]));
 
   return sums
     .map((s): OpenItemRow => {
@@ -219,6 +234,7 @@ export async function openItems(
         // An item an import brought has no proposal: its key holds the number as compared.
         invoiceNumber: f?.invoiceNumber ?? invoiceNumberOfRef(s.itemRef),
         open: side === 'receivable' ? s.balance : -s.balance,
+        currency: currencyOf.get(s.adminId) ?? 'EUR',
         original: side === 'receivable' ? s.debits : s.credits,
         paymentReference: f?.paymentReference ?? null,
         counterpartyIbans: p?.ibans ?? [],
