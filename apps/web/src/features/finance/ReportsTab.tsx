@@ -450,8 +450,10 @@ function Vat({
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
+  const refused = useRefusalWords();
   const vat = useFinanceVat({ params: { burrow }, query: { administrationId: admin.id, period } });
-  if (vat.error && !vat.data) return <EmptyCard title={t('fin.loadFailed')} />;
+  if (vat.error && !vat.data)
+    return <EmptyCard title={notEuro(vat.error) ? refused(vat.error) : t('fin.loadFailed')} />;
   if (!vat.data) return null;
   const lines = vatLines(vat.data.rubrics);
   const coverage = vatCoverage(lines);
@@ -576,7 +578,9 @@ function Compare({
   const last = imports.data?.imports[0] ?? null;
   const file = useFinanceDocument(last ? { params: { burrow, documentId: last.documentId } } : null);
   const [explaining, setExplaining] = useState<ComparisonRow | null>(null);
-  if (cmp.error && !cmp.data) return <EmptyCard title={t('fin.loadFailed')} />;
+  const refused = useRefusalWords();
+  if (cmp.error && !cmp.data)
+    return <EmptyCard title={notEuro(cmp.error) ? refused(cmp.error) : t('fin.loadFailed')} />;
   if (!cmp.data) return null;
   const rows = cmp.data.rows;
   const open = openDifferences(rows);
@@ -726,6 +730,11 @@ function CompareTable({
 }
 
 /** The rubric a VAT row compares (`1a`); its key names the column too when the rubric has two. */
+/** A VAT return refused because the books aren't kept in euros: its own words say why, not “couldn't load”. */
+function notEuro(error: Parameters<typeof financeRefusal>[0]): boolean {
+  return financeRefusal(error)?.code === 'vat_not_eur';
+}
+
 function rubricOf(row: ComparisonRow): string {
   return row.key.split('.')[0] ?? row.key;
 }

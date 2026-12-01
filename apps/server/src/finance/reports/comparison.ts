@@ -28,7 +28,7 @@ import type { Db, Tx } from '../../db/client';
 import { financeDifferences, financeReferenceBalances, financeReferenceVat } from '../../db/schema/index';
 import type { AdministrationRow } from '../views';
 import { balancesAt } from './balances';
-import { vatReport } from './vat';
+import { requireEuroBooks, vatReport } from './vat';
 
 type Reader = Db | Tx;
 export type DifferenceRow = typeof financeDifferences.$inferSelect;
@@ -56,6 +56,7 @@ export async function compareFigures(
   administration: AdministrationRow,
   period: PeriodKey,
 ): Promise<ComparedFigures> {
+  requireEuroBooks(administration);
   const [vat, refVat, ourBalances, refBalances] = await Promise.all([
     vatReport(db, administration, period),
     db

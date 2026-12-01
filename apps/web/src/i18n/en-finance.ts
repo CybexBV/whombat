@@ -74,6 +74,8 @@ export const EN_FINANCE = {
     'This account has bookings in a closed month, so its kind and role stay as they are. Reopen that month first, or make a new account.',
   'fin.err.no_retained_earnings':
     'Last year’s result has no account to go to yet. In Settings → Finance → Accounts, give an account of the kind “Equity” the role “Retained profit”.',
+  'fin.err.vat_not_eur':
+    'The VAT return is in euros, and this business keeps its books in another currency. Whombat can’t make or compare it from these books.',
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',

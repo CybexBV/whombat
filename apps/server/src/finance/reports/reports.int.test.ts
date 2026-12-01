@@ -366,6 +366,47 @@ describe('a trial balance it won’t give', () => {
   });
 });
 
+describe('books kept in another currency', () => {
+  it('refuses the VAT return, the comparison and their exports, which are in euros', async () => {
+    const made = await call('POST', '/administrations', {
+      name: 'Dollars',
+      legalName: 'Example Trading B.V.',
+      legalForm: 'B.V.',
+      country: 'NL',
+      registrationId: null,
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'USD',
+      fiscalYearStartMonth: 1,
+      startDate: '2027-01-01',
+      vatPeriod: 'quarter',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = made.json().administration.id as string;
+    for (const path of [
+      `/reports/vat?administrationId=${id}&period=2027-Q1`,
+      `/reports/comparison?administrationId=${id}&period=2027-Q1`,
+      `/exports/csv?administrationId=${id}&report=vat&period=2027-Q1`,
+      `/exports/csv?administrationId=${id}&report=comparison&period=2027-Q1`,
+    ]) {
+      const res = await call('GET', path);
+      expect(res.statusCode, path).toBe(409);
+      expect(res.json().error.details.code, path).toBe('vat_not_eur');
+    }
+    // The trial balance has no currency of its own to keep to.
+    const trial = await call(
+      'GET',
+      `/reports/trial-balance?administrationId=${id}&from=2027-01-01&to=2027-03-31`,
+    );
+    expect(trial.statusCode, trial.body).toBe(200);
+  });
+});
+
 describe('the comparison with the accountant', () => {
   const differences = () =>
     t.services.db
