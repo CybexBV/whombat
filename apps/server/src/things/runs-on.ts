@@ -485,7 +485,7 @@ const machineReads = new WeakMap<Services, Map<string, CachedMachine>>();
 
 /** How long a machine's read is kept per range (a page's 30 s, CP-04). */
 export const MACHINE_CACHE_MS = 30_000;
-/** How long a machine's last figures serve while new ones are read or can't be (page-speed.md PS-03). */
+/** How long a machine's last figures serve while new ones are read or can't be (docs/decisions/page-speed.md). */
 const MACHINE_KEEP_MS = 15 * 60_000;
 
 /** A read's figures, or its last good ones once it has taken longer than a page waits. */
@@ -503,7 +503,7 @@ function served(entry: CachedMachine): Promise<MachineFigures | null> {
 /**
  * Reads the figures of the machine a connection runs on (null when it can't be read now), with its CPU and memory over
  * `range` (none without one: the health pass wants the figures only). Kept 30 seconds per machine and range; past that,
- * a new read is waited for up to `PAGE_WAIT_MS` and else the last figures serve (PS-03), as they do when it fails.
+ * a new read is waited for up to `PAGE_WAIT_MS` and else the last figures serve, as they do when it fails.
  */
 export function readMachine(
   services: Services,

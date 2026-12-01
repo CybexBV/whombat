@@ -5,7 +5,7 @@
  * - **When.** On a managed Whombat (an appliance) only: for every burrow where the person has their Chat with the agent — checked every
  *   minute, and at once when the screen pairs itself (DK-17), so right after the claim — then at every runtime start
  *   (the first check after it) and once a day, a scan that failed again 10 minutes later; never after the screen's Not
- *   now put the view away (DF-04).
+ *   now put the view away.
  * - **How.** The same scan as Found on your network (`scanBurrow`): one per burrow at a time, a running or fresh one
  *   taken over, planned as the person DF-03 names (the screen's paired person in that burrow, else the person).
  * - **After.** The burrow's first automatic scan's finish is kept (`connection_found_state.first_scan_at`: until then

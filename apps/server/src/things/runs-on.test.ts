@@ -229,7 +229,7 @@ describe('runs on', () => {
   });
 });
 
-describe('a machine’s figures (PS-03)', () => {
+describe('a machine’s figures', () => {
   /** A hosts service whose fleet reads the test settles by hand, and services that use it. */
   function servedBy() {
     const reads: { resolve: (fleet: unknown) => void; reject: (err: Error) => void }[] = [];
