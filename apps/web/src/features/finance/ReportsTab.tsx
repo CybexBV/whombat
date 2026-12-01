@@ -4,6 +4,8 @@
  * won't decide (to review) and the boxes it fills only partly or not at all, and the comparison with the accountant's
  * figures, each difference with Explain until explained and then its explanation. Every view saves as CSV from ⋯.
  */
+
+import { financeRefusal } from '@whombat/client/finance';
 import {
   useFinanceChange,
   useFinanceComparison,
@@ -18,7 +20,14 @@ import {
 } from '@whombat/client/finance/react';
 import type { ComparisonRow, FinanceAdministration, OpenItem, VatPeriod, VatRubric } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { addDays, periodRange, rubricColumns, vatPeriodOf } from '@whombat/core/finance';
+import {
+  addDays,
+  fiscalYearOf,
+  fiscalYearRange,
+  periodRange,
+  rubricColumns,
+  vatPeriodOf,
+} from '@whombat/core/finance';
 import { Check, Ellipsis, Info, List } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -26,7 +35,17 @@ import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { daysLate, openDifferences, vatCoverage, vatDueDate, vatLines } from './model';
-import { BusinessSelect, Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today } from './parts';
+import {
+  BusinessSelect,
+  Dot,
+  EmptyCard,
+  FinanceModal,
+  fin,
+  PlainSelect,
+  Refusal,
+  today,
+  useRefusalWords,
+} from './parts';
 import { type FinanceReport, type FinanceSearch, STAGING } from './search';
 
 type Props = {
@@ -48,6 +67,18 @@ export function recentPeriods(kind: VatPeriod, day: string, count: number): stri
   return out;
 }
 
+/**
+ * The days a trial balance choice covers. The server keeps a trial balance to one fiscal year: a year choice is the
+ * fiscal year named by it, and a VAT period that starts before the fiscal year its last day is in starts with that
+ * year instead (the picker says the days, so nothing is hidden).
+ */
+export function trialRange(period: string, fiscalYearStartMonth: number): { from: string; to: string } {
+  if (/^\d{4}$/.test(period)) return fiscalYearRange(Number(period), fiscalYearStartMonth);
+  const { from, to } = periodRange(period);
+  const start = fiscalYearRange(fiscalYearOf(to, fiscalYearStartMonth), fiscalYearStartMonth).from;
+  return { from: from < start ? start : from, to };
+}
+
 export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -60,18 +91,18 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
   const day = today();
   const periods = recentPeriods(admin.vatPeriod, day, admin.vatPeriod === 'month' ? 12 : 6);
   // Without a choice: the last VAT period that is over, as the accountant last filed it.
-  const period =
-    search.period && report !== 'open' ? search.period : (periods[1] ?? periods[0] ?? day.slice(0, 4));
-  const range = periodRange(period);
+  const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
+  const period = search.period && report !== 'open' ? search.period : (periods[1] ?? periods[0] ?? year);
+  const range = report === 'trial' ? trialRange(period, admin.fiscalYearStartMonth) : periodRange(period);
   // The trial balance's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
     if (report !== 'trial') return fmt.period(p);
-    const r = periodRange(p);
+    const r = trialRange(p, admin.fiscalYearStartMonth);
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
   const choices =
     report === 'trial'
-      ? [...periods, day.slice(0, 4)].map((p) => ({ value: p, label: periodLabel(p) }))
+      ? [...periods, year].map((p) => ({ value: p, label: periodLabel(p) }))
       : periods.map((p) => ({ value: p, label: periodLabel(p) }));
 
   const exportCsv = async () => {
@@ -200,11 +231,21 @@ function Trial({
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
+  const refused = useRefusalWords();
   const trial = useFinanceTrialBalance({
     params: { burrow },
     query: { administrationId: admin.id, from, to },
   });
-  if (trial.error && !trial.data) return <EmptyCard title={t('fin.loadFailed')} />;
+  if (trial.error && !trial.data)
+    return (
+      <EmptyCard
+        title={
+          financeRefusal(trial.error)?.code === 'no_retained_earnings'
+            ? refused(trial.error)
+            : t('fin.loadFailed')
+        }
+      />
+    );
   const rows = (trial.data?.rows ?? []).filter((r) => r.closing !== 0 || r.debit || r.credit);
   const debit = rows.reduce((n, r) => n + Math.max(r.closing, 0), 0);
   const credit = rows.reduce((n, r) => n + Math.max(-r.closing, 0), 0);

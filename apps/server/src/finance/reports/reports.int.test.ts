@@ -260,6 +260,100 @@ describe('balances', () => {
   });
 });
 
+describe('a trial balance it won’t give', () => {
+  /** A business of its own with a bare chart: what a chart imported without roles looks like. */
+  async function bareBusiness(name: string): Promise<string> {
+    const made = await call('POST', '/administrations', {
+      name,
+      legalName: `${name} B.V.`,
+      legalForm: 'B.V.',
+      country: 'NL',
+      registrationId: null,
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2027-01-01',
+      vatPeriod: 'quarter',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+      chart: 'empty',
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = made.json().administration.id as string;
+    const chart = await call('PUT', `/administrations/${id}/accounts`, {
+      expectedVersion: made.json().administration.version,
+      accounts: [
+        { code: '1000', name: 'Kas', type: 'asset' },
+        { code: '0500', name: 'Kapitaal', type: 'equity' },
+        { code: '8900', name: 'Opbrengsten', type: 'revenue' },
+      ],
+    });
+    expect(chart.statusCode, chart.body).toBe(200);
+    return id;
+  }
+
+  async function postTo(administrationId: string, entryDate: string, lines: ProposalLine[]) {
+    const made = await call('POST', '/proposals', {
+      administrationId,
+      kind: 'memorial',
+      entryDate,
+      description: 'Test',
+      lines,
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const id = made.json().proposal.id as string;
+    const posted = await call('POST', `/proposals/${id}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `approve-${id}`,
+    });
+    expect(posted.statusCode, posted.body).toBe(200);
+  }
+
+  const trial = (id: string, from: string, to: string) =>
+    call('GET', `/reports/trial-balance?administrationId=${id}&from=${from}&to=${to}`);
+
+  it('refuses a span across the start of a fiscal year', async () => {
+    const res = await trial(admin, '2027-07-01', '2028-06-30');
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('bad_request');
+  });
+
+  it('refuses while earlier years’ result has no retained earnings account, and gives it there once it has', async () => {
+    const id = await bareBusiness('Bare');
+    await postTo(id, '2027-05-01', [line('1000', 10000, 0), line('8900', 0, 10000)]);
+    expect((await trial(id, '2027-01-01', '2027-12-31')).statusCode).toBe(200);
+    const refused = await trial(id, '2028-01-01', '2028-12-31');
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details.code).toBe('no_retained_earnings');
+    const version = (await call('GET', `/administrations/${id}/accounts?limit=1`)).json()
+      .administrationVersion;
+    const role = await call('PUT', `/administrations/${id}/accounts`, {
+      expectedVersion: version,
+      accounts: [{ code: '0500', name: 'Kapitaal', type: 'equity', role: 'retained_earnings' }],
+    });
+    expect(role.statusCode, role.body).toBe(200);
+    const given = await trial(id, '2028-01-01', '2028-12-31');
+    expect(given.statusCode, given.body).toBe(200);
+    expect(given.json().rows.find((r: { code: string }) => r.code === '0500')).toMatchObject({
+      opening: -10000,
+    });
+  });
+
+  it('refuses sums past what a number holds to the cent, rather than round them', async () => {
+    const id = await bareBusiness('Big');
+    // Each entry is exact on its own; together the cash account's debits pass 2^53 cents.
+    for (const day of ['2027-02-01', '2027-02-02'])
+      await postTo(id, day, [line('1000', 5_000_000_000_000_001, 0), line('0500', 0, 5_000_000_000_000_001)]);
+    const res = await trial(id, '2027-01-01', '2027-12-31');
+    expect(res.statusCode).toBe(413);
+    expect(res.json().error.details.code).toBe('too_large');
+  });
+});
+
 describe('the comparison with the accountant', () => {
   const differences = () =>
     t.services.db
