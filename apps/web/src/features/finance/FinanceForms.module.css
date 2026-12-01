@@ -340,3 +340,10 @@ textarea.inp {
   font: inherit;
   text-align: left;
 }
+
+/* Book with Choose… beside it, on a bank line whose booking was refused. */
+.lineActs {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

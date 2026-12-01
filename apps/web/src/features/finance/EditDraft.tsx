@@ -3,9 +3,10 @@
  * words and its lines (each line's account, debit or credit and VAT, and lines added or taken out), saved against the
  * version the owner saw. A line Whombat put on the suspense account because it didn't know better shows “Choose an
  * account” until the owner picks one, suspense too. Choosing reverse charge on a purchase line brings the VAT due and
- * input VAT in beside it, as Whombat books them itself.
+ * input VAT in beside it, as Whombat books them itself. A bank line's draft keeps its line on the bank account as the
+ * bank gave it: that is what happened, the rest is how to book it.
  */
-import { useFinanceAccounts, useFinanceChange } from '@whombat/client/finance/react';
+import { useFinanceBankAccounts, useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
 import type { FinanceProposal, VatCode } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { X } from 'lucide-react';
@@ -14,6 +15,8 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
 import {
+  amountText,
+  bankAccountLine,
   bookingTotals,
   type DraftRow,
   draftRows,
@@ -28,7 +31,7 @@ import { Dot, FinanceModal, fin, Refusal } from './parts';
 
 export function EditDraft({
   burrow,
-  proposal,
+  proposal: given,
   currency,
   onClose,
 }: {
@@ -40,12 +43,22 @@ export function EditDraft({
 }) {
   const fmt = useFinanceFormat();
   const { t, locale } = fmt;
-  const chart = useFinanceAccounts({
-    params: { burrow, administrationId: proposal.administrationId },
-    query: { limit: 200 },
-  });
+  // The draft as the form opened it: a newer one read meanwhile must make the save stale, not take these rows.
+  const [proposal] = useState(given);
+  const chart = useFinanceChart(burrow, proposal.administrationId);
   const accounts = chart.data?.accounts ?? [];
   const suspense = accounts.find((a) => a.role === 'suspense')?.code ?? null;
+  const banks = useFinanceBankAccounts(
+    proposal.bankLineId
+      ? { params: { burrow }, query: { administrationId: proposal.administrationId } }
+      : null,
+  );
+  const fixed = bankAccountLine(
+    proposal,
+    banks.data?.bankAccounts.map((b) => b.accountCode),
+  );
+  // Rows are keyed by their place in the draft as opened (`draftRows`), and the fixed one can't be taken out.
+  const fixedKey = fixed === null ? null : fixed + 1;
   const update = useFinanceChange(burrow, api.finance.proposalsUpdate);
   const [entryDate, setEntryDate] = useState(proposal.entryDate);
   const [description, setDescription] = useState(proposal.description);
@@ -53,11 +66,13 @@ export function EditDraft({
   const [bad, setBad] = useState(false);
   const set = (key: number, patch: Partial<DraftRow>) =>
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const totals = bookingTotals(rowsToLines(rows, description) ?? []);
+  // The bank's own line counts and goes back as it came, even if it was typed in before the bank accounts were known.
+  const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale) : r));
+  const totals = bookingTotals(rowsToLines(kept, description) ?? []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const lines = rowsToLines(rows, description.trim());
+    const lines = rowsToLines(kept, description.trim());
     if (!lines) {
       setBad(true);
       return;
@@ -111,6 +126,8 @@ export function EditDraft({
             </thead>
             <tbody>
               {rows.map((r, i) => {
+                if (r.key === fixedKey && r.line)
+                  return <BankRow key={r.key} n={i + 1} row={savedRow(r, locale)} accounts={accounts} />;
                 // A line Whombat parked, or one the owner added, offers no account until one is chosen.
                 const unchosen = !r.line || !r.account || isPlaceholder(r.line, suspense);
                 const vatChoices: readonly (VatCode | '')[] = [
@@ -198,6 +215,9 @@ export function EditDraft({
             </tbody>
           </table>
         </div>
+        {fixedKey !== null ? (
+          <p className={cx(fin.txt, fin.small13, fin.muted)}>{t('fin.jr.bankLineFixed')}</p>
+        ) : null}
         <div className={fin.filters}>
           <button
             type="button"
@@ -218,11 +238,78 @@ export function EditDraft({
           <button type="button" className={fin.btn} onClick={onClose}>
             {t('fin.cancel')}
           </button>
-          <button type="submit" className={cx(fin.btn, fin.primary)} disabled={update.isPending}>
+          <button
+            type="submit"
+            className={cx(fin.btn, fin.primary)}
+            // A bank line's draft waits until its line on the bank account is known, so that line goes back unchanged.
+            disabled={update.isPending || (!!proposal.bankLineId && banks.isPending)}
+          >
             {update.isPending ? t('fin.saving') : t('fin.save')}
           </button>
         </div>
       </form>
     </FinanceModal>
+  );
+}
+
+/** A row as its line was saved. */
+function savedRow(row: DraftRow, locale: string): DraftRow {
+  const line = row.line;
+  if (!line) return row;
+  return {
+    ...row,
+    account: line.accountCode,
+    debit: amountText(line.debit, locale),
+    credit: amountText(line.credit, locale),
+    vatCode: line.vatCode ?? '',
+  };
+}
+
+/** The line on the bank account of a bank line's draft: shown in the form's own fields, none of them to change. */
+function BankRow({
+  n,
+  row,
+  accounts,
+}: {
+  n: number;
+  row: DraftRow;
+  accounts: readonly { code: string; name: string }[];
+}) {
+  const { t } = useFinanceFormat();
+  const name = accounts.find((a) => a.code === row.account)?.name;
+  return (
+    <tr data-draft-row={n} data-bank-account-line="">
+      <td>
+        <select className={fin.inp} aria-label={t('fin.jr.lineAccount')} value={row.account} disabled>
+          <option value={row.account}>{name ? `${row.account} · ${name}` : row.account}</option>
+        </select>
+      </td>
+      <td>
+        <input
+          className={cx(fin.inp, fin.inpNum)}
+          aria-label={t('fin.jr.lineDebit')}
+          value={row.debit}
+          readOnly
+          disabled
+        />
+      </td>
+      <td>
+        <input
+          className={cx(fin.inp, fin.inpNum)}
+          aria-label={t('fin.jr.lineCredit')}
+          value={row.credit}
+          readOnly
+          disabled
+        />
+      </td>
+      <td>
+        <select className={fin.inp} aria-label={t('fin.col.vat')} value={row.vatCode} disabled>
+          <option value={row.vatCode}>
+            {row.vatCode ? t(`fin.vat.${row.vatCode}`, { rate: '' }) : t('fin.none')}
+          </option>
+        </select>
+      </td>
+      <td />
+    </tr>
   );
 }

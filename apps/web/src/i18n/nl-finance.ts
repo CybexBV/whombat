@@ -380,6 +380,7 @@ export const NL_FINANCE = {
   'fin.jr.addLine': 'Regel toevoegen',
   'fin.jr.lineAccount': 'Rekening',
   'fin.jr.chooseAccount': 'Kies een rekening',
+  'fin.jr.bankLineFixed': 'De regel op je bankrekening blijft zoals de bank hem gaf.',
   'fin.jr.lineDebit': 'Debet',
   'fin.jr.lineCredit': 'Credit',
   'fin.jr.lineVat': 'Btw',

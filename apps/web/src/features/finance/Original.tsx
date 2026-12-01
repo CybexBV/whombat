@@ -60,8 +60,14 @@ export function Original({
       async ({ bytes, type }) => {
         const media = type || doc.mediaType;
         if (media === 'application/pdf') {
-          const { openPdf } = await import('../messaging/pdf');
-          const pdf = await openPdf(bytes);
+          // A PDF that can't be drawn shows the text read from it, instead of loading for ever.
+          const pdf = await import('../messaging/pdf')
+            .then(({ openPdf }) => openPdf(bytes))
+            .catch(() => null);
+          if (!pdf) {
+            if (!abort.signal.aborted) setLoaded({ kind: 'failed' });
+            return;
+          }
           if (!abort.signal.aborted) setLoaded({ kind: 'pdf', bytes, type: media, pages: pdf.numPages });
           void pdf.destroy();
         } else if (media.startsWith('image/')) {

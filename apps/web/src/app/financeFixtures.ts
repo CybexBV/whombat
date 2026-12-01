@@ -22,6 +22,7 @@ import { api, matchPath } from '@whombat/core/contracts';
 import {
   addDays,
   addMonths,
+  fiscalYearOf,
   monthOf,
   periodRange,
   VAT_NL_RUBRIC_COVERAGE,
@@ -191,10 +192,17 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.accountsList.id: {
         const a = adminOf(params.administrationId);
         if (!a) return notFound();
+        // In code order, a page at a time after the cursor's code, as the box lists them.
+        const after = q('cursor');
+        const limit = Number(q('limit') ?? 200);
+        const rest = world.accounts
+          .filter((x) => x.administrationId === a.id && (!after || x.code > after))
+          .sort((x, y) => x.code.localeCompare(y.code));
+        const accounts = rest.slice(0, limit);
         return json({
           administrationVersion: a.version,
-          accounts: world.accounts.filter((x) => x.administrationId === a.id),
-          nextCursor: null,
+          accounts,
+          nextCursor: rest.length > limit ? (accounts.at(-1)?.code ?? null) : null,
         });
       }
       case f.accountsUpsert.id:
@@ -206,17 +214,19 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           accounts?: Omit<FinanceAccount, 'id' | 'administrationId'>[];
         }>(req);
         if (b.expectedVersion !== a.version) return stale(a);
+        // The answer names the accounts added or changed, as the box's does: never the whole chart.
+        const changed: FinanceAccount[] = [];
         for (const input of b.accounts ?? []) {
           const kept = world.accounts.find((x) => x.administrationId === a.id && x.code === input.code);
-          if (kept) Object.assign(kept, input);
-          else world.accounts.push({ ...input, id: `fac_fx${world.next++}`, administrationId: a.id });
+          if (kept) changed.push(Object.assign(kept, input));
+          else {
+            const added = { ...input, id: `fac_fx${world.next++}`, administrationId: a.id };
+            world.accounts.push(added);
+            changed.push(added);
+          }
         }
         a.version += 1;
-        return json({
-          administrationVersion: a.version,
-          accounts: world.accounts.filter((x) => x.administrationId === a.id),
-          nextCursor: null,
-        });
+        return json({ administrationVersion: a.version, accounts: changed });
       }
       case f.bankAccountsList.id: {
         const only = q('administrationId');
@@ -239,7 +249,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.periodsList.id: {
         const a = adminOf(params.administrationId);
         if (!a) return notFound();
-        const year = Number(q('year') ?? today().slice(0, 4));
+        const year = Number(q('year') ?? fiscalYearOf(today(), a.fiscalYearStartMonth));
         return json({ administrationId: a.id, year, periods: periodsOf(world, a, year) });
       }
       case f.periodsClose.id:
@@ -254,8 +264,10 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           const { reason } = await body<{ reason: string }>(req);
           world.reopened[a.id] = { period, at: new Date().toISOString(), reason };
         }
-        const p = periodsOf(world, a, Number(period.slice(0, 4))).find((x) => x.period === period);
-        return json({ period: p });
+        const p = periodsOf(world, a, fiscalYearOf(`${period}-01`, a.fiscalYearStartMonth)).find(
+          (x) => x.period === period,
+        );
+        return json({ period: p, proposalsToDraft: 0 });
       }
       case f.documentsUpload.id: {
         const b = await body<{

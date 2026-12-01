@@ -377,6 +377,7 @@ export const EN_FINANCE = {
   'fin.jr.addLine': 'Add a line',
   'fin.jr.lineAccount': 'Account',
   'fin.jr.chooseAccount': 'Choose an account',
+  'fin.jr.bankLineFixed': 'The line on your bank account stays as the bank gave it.',
   'fin.jr.lineDebit': 'Debit',
   'fin.jr.lineCredit': 'Credit',
   'fin.jr.lineVat': 'VAT',

@@ -9,8 +9,8 @@ import { Link } from '@tanstack/react-router';
 import { financeRefusal } from '@whombat/client/finance';
 import {
   useApproveProposal,
-  useFinanceAccounts,
   useFinanceChange,
+  useFinanceChart,
   useFinanceDossier,
   useFinanceDossiers,
   useFinanceEntry,
@@ -29,7 +29,7 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { isReverseCharge, monthOf, parseAmount } from '@whombat/core/finance';
+import { fiscalYearOf, isReverseCharge, monthOf, parseAmount } from '@whombat/core/finance';
 import { Building2, Check, ChevronLeft, Copy, Ellipsis } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -276,6 +276,7 @@ export function DossierScreen({
             dossier={dossier}
             proposal={proposal}
             currency={admins.find((a) => a.id === dossier.administrationId)?.baseCurrency}
+            startMonth={admins.find((a) => a.id === dossier.administrationId)?.fiscalYearStartMonth}
             fmt={fmt}
           />
         </div>
@@ -529,6 +530,7 @@ function Booking({
   dossier,
   proposal,
   currency,
+  startMonth,
   fmt,
 }: {
   burrow: string;
@@ -536,20 +538,21 @@ function Booking({
   proposal: FinanceProposal | null;
   /** The business's own currency, which the booking's amounts are in. */
   currency: string | undefined;
+  /** The month its fiscal year starts in, which the months are read by. */
+  startMonth: number | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
   const [changing, setChanging] = useState(false);
-  const [vatLine, setVatLine] = useState<number | null>(null);
+  // The draft as it was when Choose VAT opened, and its line there: a newer draft makes the save stale.
+  const [vatLine, setVatLine] = useState<{ proposal: FinanceProposal; index: number } | null>(null);
   const adminId = dossier.administrationId;
-  const accounts = useFinanceAccounts(
-    adminId && proposal ? { params: { burrow, administrationId: adminId }, query: { limit: 200 } } : null,
-  );
+  const accounts = useFinanceChart(burrow, proposal ? adminId : null);
   const periods = useFinancePeriods(
     adminId && proposal
       ? {
           params: { burrow, administrationId: adminId },
-          query: { year: Number(proposal.entryDate.slice(0, 4)) },
+          query: { year: fiscalYearOf(proposal.entryDate, startMonth ?? 1) },
         }
       : null,
   );
@@ -627,7 +630,7 @@ function Booking({
                       type="button"
                       className={cx(fin.btn, fin.small)}
                       data-choose-vat={i}
-                      onClick={() => setVatLine(i)}
+                      onClick={() => setVatLine({ proposal, index: i })}
                     >
                       {t('fin.dos.chooseVat')}
                     </button>
@@ -678,8 +681,8 @@ function Booking({
       {vatLine !== null ? (
         <ChooseVat
           burrow={burrow}
-          proposal={proposal}
-          index={vatLine}
+          proposal={vatLine.proposal}
+          index={vatLine.index}
           accounts={accounts.data?.accounts ?? []}
           onClose={() => setVatLine(null)}
         />

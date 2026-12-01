@@ -2,8 +2,9 @@
  * Finance → Bank (Whombat finance.md): each bank account with its last statement (opening, closing, balanced or not)
  * and how many lines wait, then the lines to book. A line with a proposed booking says what Whombat proposes and is
  * booked with Book (approved, one key per attempt); a line without one has Choose… to propose a booking or set it
- * aside, and a line whose booking waits has Choose… to change that booking or set the line aside; a line set aside can
- * be brought back.
+ * aside, and a line whose booking waits has Choose… to change or reject that booking or set the line aside. Once Book
+ * is refused (the draft no longer fits what is open, say) the same Choose… shows beside it. A line set aside can be
+ * brought back.
  */
 import {
   useApproveProposal,
@@ -219,10 +220,13 @@ function BankRow({
   const { t } = fmt;
   const act = useFinanceChange(burrow, api.finance.bankAct);
   const approve = useApproveProposal(burrow);
+  const reject = useFinanceChange(burrow, api.finance.proposalsReject);
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const ignored = line.status === 'ignored';
   const ready = proposal && proposal.status === 'draft' && proposal.problems.length === 0;
+  // Book alone, as drawn, until it is refused: then the owner needs the other ways out beside it.
+  const choices = !ready || !!approve.error;
   const run = (action: 'ignore' | 'restore' | 'propose') =>
     act.mutate({ params: { bankLineId: line.id }, body: { action } });
   return (
@@ -254,7 +258,7 @@ function BankRow({
             <b>{t('fin.bank.noMatch')}</b>
           </div>
         )}
-        <Refusal error={act.error ?? approve.error} />
+        <Refusal error={act.error ?? approve.error ?? reject.error} />
       </td>
       <td>{business}</td>
       <td className={fin.right}>
@@ -267,62 +271,83 @@ function BankRow({
           >
             {t('fin.bank.restore')}
           </button>
-        ) : ready && proposal ? (
-          <button
-            type="button"
-            className={cx(fin.btn, fin.small)}
-            disabled={approve.isPending}
-            data-book=""
-            onClick={() => approve.mutate({ id: proposal.id, version: proposal.version })}
-          >
-            {t('fin.bank.book')}
-          </button>
         ) : (
-          <span className={fin.menuWrap}>
-            <button
-              type="button"
-              className={cx(fin.btn, fin.small)}
-              aria-expanded={menu}
-              aria-haspopup="menu"
-              onClick={() => setMenu((m) => !m)}
-            >
-              {t('fin.bank.chooseMenu')}
-            </button>
-            {menu ? (
-              <span className={fin.menu} role="menu">
-                {proposal ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenu(false);
-                      setEditing(proposal);
-                    }}
-                  >
-                    {t('fin.editDraft')}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenu(false);
-                      run('propose');
-                    }}
-                  >
-                    {t('fin.bank.propose')}
-                  </button>
-                )}
+          <span className={fin.lineActs}>
+            {ready && proposal ? (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                disabled={approve.isPending}
+                data-book=""
+                onClick={() => approve.mutate({ id: proposal.id, version: proposal.version })}
+              >
+                {t('fin.bank.book')}
+              </button>
+            ) : null}
+            {choices ? (
+              <span className={fin.menuWrap}>
                 <button
                   type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenu(false);
-                    run('ignore');
-                  }}
+                  className={cx(fin.btn, fin.small)}
+                  aria-expanded={menu}
+                  aria-haspopup="menu"
+                  onClick={() => setMenu((m) => !m)}
                 >
-                  {t('fin.bank.ignore')}
+                  {t('fin.bank.chooseMenu')}
                 </button>
+                {menu ? (
+                  <span className={fin.menu} role="menu">
+                    {proposal ? (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenu(false);
+                            setEditing(proposal);
+                          }}
+                        >
+                          {t('fin.editDraft')}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenu(false);
+                            approve.reset();
+                            reject.mutate({
+                              params: { proposalId: proposal.id },
+                              body: { expectedVersion: proposal.version },
+                            });
+                          }}
+                        >
+                          {t('fin.dos.reject')}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenu(false);
+                          run('propose');
+                        }}
+                      >
+                        {t('fin.bank.propose')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenu(false);
+                        run('ignore');
+                      }}
+                    >
+                      {t('fin.bank.ignore')}
+                    </button>
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </span>

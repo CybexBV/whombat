@@ -6,10 +6,10 @@
  */
 import { Link, useSearch } from '@tanstack/react-router';
 import {
-  useFinanceAccounts,
   useFinanceAdministrations,
   useFinanceBankAccounts,
   useFinanceChange,
+  useFinanceChart,
   useFinanceMailSources,
   useFinancePeriods,
 } from '@whombat/client/finance/react';
@@ -203,10 +203,7 @@ function AccountsRow({
   onEdit: () => void;
 }) {
   const { t, tp } = fmt;
-  const accounts = useFinanceAccounts({
-    params: { burrow, administrationId: admin.id },
-    query: { limit: 200 },
-  });
+  const accounts = useFinanceChart(burrow, admin.id);
   const count = accounts.data?.accounts.length;
   return (
     <div className={cx(fin.row, first && fin.first)}>
@@ -296,10 +293,7 @@ function BankRow({
 }) {
   const { t } = fmt;
   // The same list the accounts row reads, so one request serves both.
-  const accounts = useFinanceAccounts({
-    params: { burrow, administrationId: bank.administrationId },
-    query: { limit: 200 },
-  });
+  const accounts = useFinanceChart(burrow, bank.administrationId);
   const account = accounts.data?.accounts.find((a) => a.code === bank.accountCode);
   return (
     <div className={cx(fin.row, first && fin.first)}>

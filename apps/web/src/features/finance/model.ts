@@ -16,6 +16,7 @@ import type {
   FinanceDossierSummary,
   FinanceImport,
   FinancePeriod,
+  FinanceProposal,
   FinanceQuestion,
   ProposalLine,
   QuestionReason,
@@ -461,6 +462,20 @@ export interface DraftRow {
 /** Whether a saved line is Whombat's own guess, still on the suspense account (any suspense line while unknown). */
 export function isPlaceholder(line: ProposalLine, suspense: string | null): boolean {
   return line.placeholder === true && (suspense === null || line.accountCode === suspense);
+}
+
+/**
+ * The line of a bank draft that books the statement line on its bank account: the first on one of the business's bank
+ * accounts, as Whombat makes it. It is what the bank says happened, so the editor keeps it as it is; null for a draft
+ * that isn't a bank line's, or while the bank accounts aren't known.
+ */
+export function bankAccountLine(
+  proposal: Pick<FinanceProposal, 'bankLineId' | 'lines'>,
+  bankCodes: readonly string[] | undefined,
+): number | null {
+  if (!proposal.bankLineId || !bankCodes) return null;
+  const at = proposal.lines.findIndex((l) => bankCodes.includes(l.accountCode));
+  return at < 0 ? null : at;
 }
 
 /** Cents as an amount to type over: `1150.00`, `1150,00` in Dutch; empty for none. */
