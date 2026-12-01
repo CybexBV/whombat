@@ -5,6 +5,16 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- On the web, a message that may have gone through when the connection dropped no longer comes back into the box
+  saying it couldn’t be sent, so you don’t send it twice.
+- On the phone, a message waiting to send keeps trying by itself while you’re connected, instead of waiting until
+  you go offline and back.
+- Chat’s thread list shows straight away when your assistant asks you something and when you’ve answered it.
+- In a channel, a thread stops waiting once anyone in it answers your assistant’s question.
+- People you invite no longer get a notification on their phone for a message they’re reading in the app.
+- Chat no longer leaves out a thread now and then when you scroll back to older ones.
+- With quiet hours that start just after midnight, the weekly backup of your virtual machines runs on Saturday
+  evening, before Sunday’s updates instead of after them.
 - When someone you invited asks your assistant in a channel, it starts fresh from that thread instead of carrying on
   your own conversation there, and it never repeats to them a command you said yes to.
 - People you invite no longer see the commands, files, searches or web addresses your assistant works on in a
