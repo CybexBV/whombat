@@ -1424,29 +1424,24 @@ export const controlAutomationRun = defineCommand({
     if (finished) throw conflict('This run has finished.');
     if (input.action === 'pause' && run.status === 'paused') throw conflict('It is paused already.');
     if (input.action === 'resume' && run.status !== 'paused') throw conflict('It isn’t paused.');
-    // A run paused before it ever started goes back in line: the engine's start then counts its time limit from then
-    // and keeps it to the automation's runs at once, as it would have without the pause.
-    const resumed = run.startedAt === null ? 'queued' : 'running';
-    const status = input.action === 'pause' ? 'paused' : input.action === 'resume' ? resumed : 'cancelled';
-    await tx
-      .update(automationRuns)
-      .set({
-        status,
-        updatedAt: ctx.now,
-        ...(status === 'cancelled'
-          ? { finishedAt: ctx.now, error: `Cancelled by ${ctx.actor.shortName}.` }
-          : {}),
-      })
-      .where(eq(automationRuns.id, run.id));
-    if (status === 'cancelled') await stopRunTail(ctx, run, `Cancelled by ${ctx.actor.shortName}.`);
-    await ctx.emit({
-      type: `automation.run.${input.action === 'cancel' ? 'cancelled' : input.action === 'pause' ? 'paused' : 'resumed'}`,
-      kind: 'System',
-      text: `${input.action === 'cancel' ? 'Cancelled' : input.action === 'pause' ? 'Paused' : 'Resumed'} automation run #${run.number}`,
-      where: null,
-      payload: { automationId: run.automationId, runId: run.id, number: run.number },
-    });
-    await publishRun(ctx, run.id);
+    if (input.action === 'cancel') await cancelRunFor(ctx, run, `Cancelled by ${ctx.actor.shortName}.`);
+    else {
+      // A run paused before it ever started goes back in line: the engine's start then counts its time limit from
+      // then and keeps it to the automation's runs at once, as it would have without the pause.
+      const resumed = run.startedAt === null ? 'queued' : 'running';
+      await tx
+        .update(automationRuns)
+        .set({ status: input.action === 'pause' ? 'paused' : resumed, updatedAt: ctx.now })
+        .where(eq(automationRuns.id, run.id));
+      await ctx.emit({
+        type: `automation.run.${input.action === 'pause' ? 'paused' : 'resumed'}`,
+        kind: 'System',
+        text: `${input.action === 'pause' ? 'Paused' : 'Resumed'} automation run #${run.number}`,
+        where: null,
+        payload: { automationId: run.automationId, runId: run.id, number: run.number },
+      });
+      await publishRun(ctx, run.id);
+    }
     await publishAutomation(ctx, ctx.burrow.id, run.automationId);
     const services = ctx.services;
     ctx.after(async () => services.automations.nudge());

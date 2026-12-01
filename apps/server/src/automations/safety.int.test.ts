@@ -284,6 +284,15 @@ describe('webhook triggers (nothing can call one on a box)', () => {
   });
 });
 
+async function leaseOf(runId: string) {
+  const [row] = await w.services.db
+    .select({ leaseOwner: automationRuns.leaseOwner, leaseExpiresAt: automationRuns.leaseExpiresAt })
+    .from(automationRuns)
+    .where(eq(automationRuns.id, runId));
+  if (!row) throw new Error('no run');
+  return row;
+}
+
 describe('cancellation', () => {
   it('cancelling mid-dispatch cancels the agent’s turn', async () => {
     const id = await w.publish(def([{ id: 'ask', kind: 'dispatch_agent', prompt: 'Take a look.' }]), {
@@ -297,7 +306,10 @@ describe('cancellation', () => {
       .update(dispatches)
       .set({ state: 'running', runnerId: 'rnr_test' })
       .where(eq(dispatches.id, dispatchId));
+    expect((await leaseOf(runId)).leaseOwner).not.toBeNull();
     await w.ok(IDS.mara, controlAutomationRun, { number: run.number, action: 'cancel' });
+    // The engine's lease goes with it.
+    expect(await leaseOf(runId)).toEqual({ leaseOwner: null, leaseExpiresAt: null });
     const [d] = await w.services.db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
     expect(d?.state).toBe('cancelled');
     expect(await w.services.runtime.progress(dispatchId, { state: 'running', thinking: false })).toEqual({
@@ -369,6 +381,18 @@ describe('schedules', () => {
     expect((await w.runs(queue)).map((r) => r.status)).toEqual(['waiting', 'queued']);
     const cancelled = await w.runs(cancel);
     expect(cancelled.map((r) => r.status)).toEqual(['cancelled', 'waiting']);
+    // Stopped as Cancel stops a run: signed, its thread told why, its unfinished step cancelled, no lease left.
+    const replaced = cancelled[0]?.id as string;
+    const signed = await w.services.db
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, 'automation.run.cancelled'), sql`${events.payload}->>'runId' = ${replaced}`),
+      );
+    expect(signed).toHaveLength(1);
+    expect((await w.runThread(replaced)).some((m) => m.text.includes('replaced it'))).toBe(true);
+    expect(cancelled[0]?.steps[0]?.state).toBe('cancelled');
+    expect(await leaseOf(replaced)).toEqual({ leaseOwner: null, leaseExpiresAt: null });
     const [old] = await w.services.db
       .select()
       .from(dispatches)
