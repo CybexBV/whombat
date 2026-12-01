@@ -22,6 +22,7 @@ import {
   notifications,
   searchDocuments,
 } from '../db/schema/index';
+import { indexMessage } from '../domain/search-index';
 import { financeSetEnabled } from '../finance/commands/settings';
 import { tServer } from '../i18n/catalog';
 import { callTool } from '../mcp/server';
@@ -221,6 +222,17 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     await t.services.background.settle();
 
     expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, secret.id))).toEqual([]);
+    // Nor an entry made before its mark: search leaves it out while it is there.
+    await db().update(messages).set({ finance: false }).where(eq(messages.id, secret.id));
+    await indexMessage(db(), secret.id);
+    await db().update(messages).set({ finance: true }).where(eq(messages.id, secret.id));
+    expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, secret.id))).toHaveLength(
+      1,
+    );
+    const found = await callTool(t.services, books, 'search', { query: 'Acme' });
+    expect(found.isError, JSON.stringify(found.structuredContent)).not.toBe(true);
+    expect(JSON.stringify(found.structuredContent)).not.toContain(secret.id);
+    await db().delete(searchDocuments).where(eq(searchDocuments.id, secret.id));
 
     // The Inbox row and push preview: who answered, in Finance; never the figure.
     const told = await db().select().from(notifications).where(eq(notifications.messageId, secret.id));
