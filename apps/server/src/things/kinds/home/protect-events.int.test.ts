@@ -1,5 +1,5 @@
 /**
- * Protect's detections on a real database (service-slots.md, migration 0135 `connection_events`): it needs Postgres for
+ * Protect's detections on a real database (service-slots.md, `connection_events`): it needs Postgres for
  * the upsert that lets an event's update replace its add, the 24-hour window the page reads, the count per day in the
  * burrow's zone, the hourly prune after 14 days, and the rows going with their connection.
  */

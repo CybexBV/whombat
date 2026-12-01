@@ -1,5 +1,5 @@
 /**
- * UniFi Protect's detections (service-slots.md, migration 0135 `connection_events`): Protect's API keeps no history,
+ * UniFi Protect's detections (service-slots.md, `connection_events`): Protect's API keeps no history,
  * so the server follows each active Protect connection's event stream (`/v1/subscribe/events`, a WebSocket under the
  * connection's policy, its API key on the handshake) while it runs, and keeps the detections of the last 14 days for
  * its page's Today and This week (a bar per day, and the change on the week before) and its card's Detections today.
