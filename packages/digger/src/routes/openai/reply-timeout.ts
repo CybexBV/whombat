@@ -4,6 +4,12 @@
  * A long, healthy reply (a big file written through a tool call, a long answer at high effort) can stream for well
  * over the timeout. Cutting it there loses the reply and makes the retry repeat the same work, so the limit applies
  * only to silence: waiting for the reply to start, or for its next piece, as Hermes and Digger's Claude route do.
+ *
+ * What counts as a piece depends on who reads the stream. Routes that parse the stream themselves (ChatGPT, Chat
+ * Completions) start the wait over on any bytes (`touch` from `parseSseJsonEvents`' `onBytes`), keep-alive comment
+ * lines included. Routes read through a provider's SDK (the Anthropic and OpenAI APIs, the AI gateway's ChatGPT form)
+ * start it over only on each event the SDK hands on (`watch`), so a keep-alive the SDK drops, such as a comment line,
+ * doesn't count there.
  */
 
 export interface ReplyTimeout {

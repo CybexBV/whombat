@@ -205,15 +205,18 @@ export class ChatGptCodexModelTransport implements ModelTransport {
         return;
       }
 
-      yield* processResponsesStreamEvents(abort.watch(parseSseJsonEvents(response, abort.signal)), {
-        providerLabel: 'ChatGPT',
-        routeKind: 'chatgpt-subscription',
-        headers: response.headers,
-        requestId,
-        signal: abort.signal,
-        emitCodexRateLimits: true,
-        now: this.#options.now,
-      });
+      yield* processResponsesStreamEvents(
+        abort.watch(parseSseJsonEvents(response, abort.signal, { onBytes: abort.touch })),
+        {
+          providerLabel: 'ChatGPT',
+          routeKind: 'chatgpt-subscription',
+          headers: response.headers,
+          requestId,
+          signal: abort.signal,
+          emitCodexRateLimits: true,
+          now: this.#options.now,
+        },
+      );
     } catch (err) {
       yield {
         type: 'error',

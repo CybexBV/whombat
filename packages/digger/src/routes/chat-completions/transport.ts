@@ -234,7 +234,9 @@ export class ChatCompletionsModelTransport implements ModelTransport {
       const toolSlotsByStreamIndex = new Map<number, StreamingToolSlot>();
       const toolSlotsInOrder: StreamingToolSlot[] = [];
 
-      for await (const chunk of abort.watch(parseSseJsonEvents(response, abort.signal))) {
+      for await (const chunk of abort.watch(
+        parseSseJsonEvents(response, abort.signal, { onBytes: abort.touch }),
+      )) {
         if (abort.signal.aborted) {
           throw new Error('Request cancelled');
         }

@@ -465,6 +465,26 @@ describe('a reply that streams for longer than the timeout', () => {
     expect(complete?.type === 'message_complete' && complete.message.content).toBe('One two three four.');
   });
 
+  it('is not cut off while only keep-alive comment lines arrive', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send(piece('Thinking it over. '));
+    for (let i = 0; i < 4; i += 1) {
+      await vi.advanceTimersByTimeAsync(600);
+      sse.comment();
+    }
+    await vi.advanceTimersByTimeAsync(600);
+    sse.send(piece('Done.', 'stop'));
+    sse.end();
+
+    const events = await collected;
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    const complete = events.find((e) => e.type === 'message_complete');
+    expect(complete?.type === 'message_complete' && complete.message.content).toBe('Thinking it over. Done.');
+  });
+
   it('times out after a silence as long as the timeout', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const sse = pacedSse();

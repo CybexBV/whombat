@@ -9,6 +9,8 @@ export interface PacedSse {
   readonly requested: Promise<void>;
   /** Sends one event, named by its `type` (the Anthropic SDK reads the name) unless `named` is false. */
   send(event: Record<string, unknown>, named?: boolean): void;
+  /** Sends a keep-alive comment line, which carries no event. */
+  comment(text?: string): void;
   end(): void;
 }
 
@@ -48,6 +50,9 @@ export function pacedSse(): PacedSse {
     send(event, named = true) {
       const name = named && typeof event.type === 'string' ? `event: ${event.type}\n` : '';
       write(() => controller?.enqueue(encoder.encode(`${name}data: ${JSON.stringify(event)}\n\n`)));
+    },
+    comment(text = 'keep-alive') {
+      write(() => controller?.enqueue(encoder.encode(`: ${text}\n\n`)));
     },
     end() {
       write(() => controller?.close());
