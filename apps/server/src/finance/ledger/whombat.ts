@@ -219,6 +219,10 @@ export const whombatLedger: LedgerPort = {
       .from(financeEntries)
       .where(and(eq(financeEntries.id, request.entryId), eq(financeEntries.adminId, admin.id)));
     if (!original) throw notFound('Entry');
+    // Undoing a reversal would make an entry that is neither the original nor its undoing, and the open item it
+    // touched would lose track of what it first came to: the original is booked again as a new entry instead.
+    if (original.reversesEntryId)
+      throw conflict('A reversal can’t be reversed. Book the original again instead.');
     const [already] = await tx
       .select({ id: financeEntries.id })
       .from(financeEntries)

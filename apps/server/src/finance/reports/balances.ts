@@ -26,7 +26,7 @@ function tooLarge(): never {
 }
 
 /** A sum from the database as a number, only while the number holds it to the cent. */
-function exactCents(value: unknown): number {
+export function exactCents(value: unknown): number {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isSafeInteger(n)) tooLarge();
   return n;

@@ -6,13 +6,15 @@
  * only way to undo one. Both emit their event (ids and versions only) and tell the owner's apps.
  */
 import type { JsonObject, ProposalLine } from '@whombat/core';
-import { settlesPastOpen, sumMinor } from '@whombat/core/finance';
+import { settlesPastOpen, signedAmount, sumMinor } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
+  financeBankAccounts,
+  financeBankLines,
   financeDossiers,
   financeLines,
   financePostings,
@@ -90,6 +92,7 @@ export async function approveAndPost(
     .select({
       id: financeAdministrations.id,
       startDate: financeAdministrations.startDate,
+      baseCurrency: financeAdministrations.baseCurrency,
       ledgerOfRecord: financeAdministrations.ledgerOfRecord,
     })
     .from(financeAdministrations)
@@ -106,6 +109,7 @@ export async function approveAndPost(
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDossier(tx, row);
+  await checkBankLine(tx, row, admin.baseCurrency);
   await checkOpenItems(tx, row);
   const snapshot: ApprovedSnapshot = {
     version: row.version,
@@ -182,6 +186,45 @@ async function checkDossier(tx: Tx, row: ProposalRow): Promise<void> {
     .for('update');
   if (dossier?.adminId !== row.adminId || dossier.status !== 'proposed')
     throw financeError('draft_outdated', OUTDATED);
+}
+
+/**
+ * A bank line's draft books the line as the statement has it: its lines on the bank account's ledger account add up to
+ * the statement line's signed amount (in another currency, their amounts in that currency do). Approving marks the
+ * statement line booked, so a draft changed to another amount, or off the bank account, would mark it booked for money
+ * that never moved.
+ */
+async function checkBankLine(tx: Tx, row: ProposalRow, baseCurrency: string): Promise<void> {
+  if (!row.bankLineId) return;
+  const [statement] = await tx
+    .select({
+      amount: financeBankLines.amount,
+      currency: financeBankLines.currency,
+      code: financeAccounts.code,
+    })
+    .from(financeBankLines)
+    .innerJoin(financeBankAccounts, eq(financeBankAccounts.id, financeBankLines.bankAccountId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+    .where(eq(financeBankLines.id, row.bankLineId));
+  const onBank = row.lines.filter((l) => l.accountCode === statement?.code);
+  const foreign = statement?.currency !== baseCurrency;
+  const amounts = onBank.map((l) =>
+    !foreign
+      ? signedAmount(l)
+      : l.sourceCurrency === statement?.currency && l.sourceAmount !== null
+        ? Math.sign(signedAmount(l)) * l.sourceAmount
+        : null,
+  );
+  if (
+    !statement ||
+    onBank.length === 0 ||
+    amounts.some((a) => a === null) ||
+    sumMinor(amounts as number[]) !== statement.amount
+  )
+    throw financeError(
+      'bank_line_mismatch',
+      'This draft doesn’t book the bank line as the statement has it. Put the bank account’s line back, or make the draft again.',
+    );
 }
 
 /**

@@ -10,6 +10,7 @@ import type {
   FinanceProposalCreateBody,
   FinanceProposalUpdateBody,
   JsonObject,
+  ProposalLine,
   ProposalProblem,
   VatCode,
 } from '@whombat/core';
@@ -209,6 +210,16 @@ async function emitSaved(ctx: ApplyContext, row: ProposalRow): Promise<void> {
 }
 
 /**
+ * The assistant's lines with Whombat's guess kept: its tool writes no `placeholder` mark, so a line it leaves on the
+ * account Whombat parked money on is still that guess, and the owner still chooses where the money goes. Only the owner
+ * makes such a line their own choice.
+ */
+function keepPlaceholders(before: readonly ProposalLine[], after: readonly ProposalLine[]): ProposalLine[] {
+  const parked = new Set(before.filter((l) => l.placeholder).map((l) => l.accountCode));
+  return after.map((l) => (parked.has(l.accountCode) && !l.placeholder ? { ...l, placeholder: true } : l));
+}
+
+/**
  * Changes a draft made against `expectedVersion`. The draft becomes the changer's (`madeBy`): a draft the owner or the
  * assistant changed is no longer Whombat's own, so a later run of the rules keeps it.
  */
@@ -230,7 +241,9 @@ export async function updateProposal(
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
-      ...(input.lines !== undefined ? { lines: input.lines } : {}),
+      ...(input.lines !== undefined
+        ? { lines: madeBy === 'assistant' ? keepPlaceholders(row.lines, input.lines) : input.lines }
+        : {}),
       madeBy,
       version: row.version + 1,
       updatedAt: ctx.now,

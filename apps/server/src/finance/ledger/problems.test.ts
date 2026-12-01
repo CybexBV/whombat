@@ -9,6 +9,8 @@ const facts = (over: Partial<ProblemFacts> = {}): ProblemFacts => ({
     ['1600', { id: 'fac_b', code: '1600', role: null, activeFrom: null, activeUntil: '2027-04-30' }],
     ['1610', { id: 'fac_c', code: '1610', role: null, activeFrom: '2027-05-01', activeUntil: null }],
     ['1990', { id: 'fac_d', code: '1990', role: 'suspense', activeFrom: null, activeUntil: null }],
+    ['1100', { id: 'fac_e', code: '1100', role: 'bank', activeFrom: null, activeUntil: null }],
+    ['1520', { id: 'fac_f', code: '1520', role: 'vat_receivable', activeFrom: null, activeUntil: null }],
   ]),
   closed: false,
   ...over,
@@ -58,6 +60,16 @@ describe('what keeps a booking from being posted', () => {
     // Moved to another account, or saved on suspense on purpose, it may be posted.
     expect(proposalProblems([line('4200', 1000, 0, null, true), line('1610', 0, 1000)], facts())).toEqual([]);
     expect(proposalProblems([line('1990', 1000, 0), line('1610', 0, 1000)], facts())).toEqual([]);
+  });
+
+  it('asks for the VAT of a bank line’s money moved to or from a VAT account', () => {
+    const fromBank = { bankLineId: 'fbn_refund' };
+    // The tax office pays back VAT: without a code it would lower the input VAT of the return it lands in.
+    const refund = [{ ...line('1100', 3000, 0), ...fromBank }, line('1520', 0, 3000)];
+    expect(proposalProblems(refund, facts())).toEqual(['vat_review']);
+    expect(proposalProblems([refund[0] as never, line('1520', 0, 3000, 'none')], facts())).toEqual([]);
+    // Input VAT booked by hand, not from a bank line, still counts as it is.
+    expect(proposalProblems([line('1100', 0, 3000), line('1520', 3000, 0)], facts())).toEqual([]);
   });
 
   it('refuses sums past what a number holds exactly', () => {

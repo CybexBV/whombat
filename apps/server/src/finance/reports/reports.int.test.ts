@@ -352,6 +352,18 @@ describe('a trial balance it won’t give', () => {
     expect(res.statusCode).toBe(413);
     expect(res.json().error.details.code).toBe('too_large');
   });
+
+  it('refuses a VAT return past what a number holds to the cent, rather than fail', async () => {
+    const id = await bareBusiness('Bigger');
+    for (const day of ['2027-02-01', '2027-02-02'])
+      await postTo(id, day, [
+        line('1000', 5_000_000_000_000_001, 0),
+        line('8900', 0, 5_000_000_000_000_001, vat('nl_zero', 5_000_000_000_000_001)),
+      ]);
+    const res = await call('GET', `/reports/vat?administrationId=${id}&period=2027-Q1`);
+    expect(res.statusCode).toBe(413);
+    expect(res.json().error.details.code).toBe('too_large');
+  });
 });
 
 describe('the comparison with the accountant', () => {

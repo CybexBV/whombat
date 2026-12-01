@@ -3,8 +3,9 @@
  * or the suspense account with its VAT to review; a stored bank line is matched with the open item it pays, the
  * bank's costs go to the costs account, and an invoice another administration paid is asked about; the owner makes,
  * changes, rejects and approves proposals, and approving books the dossier and the bank line; every entry leads to its
- * documents, dossier, bank line, proposal and approval; a closed month refuses a posting. Events say ids, counts and
- * versions only, and only the owner gets in. Needs Postgres: drafts, postings, open items and questions are rows,
+ * documents, dossier, bank line, proposal and approval; a closed month refuses a posting. A bank line's draft books
+ * the statement line as it is, a reversal stays reversed, and open items keep each side's own invoice. Events say ids,
+ * counts and versions only, and only the owner gets in. Needs Postgres: drafts, postings, open items and questions are rows,
  * written through the commit pipeline, and the journal holds itself to its rules with triggers.
  */
 import { randomBytes } from 'node:crypto';
@@ -13,6 +14,7 @@ import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import { and, eq, like } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../../channels/testing';
+import { sendMessage } from '../../commands/messages';
 import {
   events,
   financeBankLines,
@@ -24,9 +26,10 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
+import { callTool } from '../../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
-import { sessionFor } from '../../test/tokens';
+import { agentTokenFor, sessionFor } from '../../test/tokens';
 import { financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import { matchStoredBankLines } from './bank-lines';
 import { draftReadyDossiers } from './dossiers';
@@ -918,5 +921,177 @@ describe('who may book, and what Finance signs', () => {
     for (const r of rows) walk(r.payload);
     for (const amount of [12100, 10000, 2100, 24200, 20000, 4200, 5000, 7100, 1250, 3000, 1210, 500])
       expect(numbers).not.toContain(amount);
+  });
+});
+
+describe('a bank line’s draft books the statement as it is', () => {
+  const change = async (id: string, expectedVersion: number, lines: ProposalLine[]) => {
+    const res = await call('PATCH', `/proposals/${id}`, { expectedVersion, lines });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json().proposal as { id: string; version: number; problems: string[]; lines: ProposalLine[] };
+  };
+  async function proposed(amount: number, description: string) {
+    const statement = await seedBankLine('holding', { amount, bookingDate: '2027-03-03', description });
+    const res = await call('POST', `/bank/lines/${statement.bankLineId}/act`, { action: 'propose' });
+    expect(res.statusCode, res.body).toBe(200);
+    return {
+      bankLineId: statement.bankLineId,
+      proposal: res.json().proposal as { id: string; version: number },
+    };
+  }
+
+  it('refuses a draft changed to another amount, off the bank account or the other way round', async () => {
+    const { bankLineId, proposal } = await proposed(3000, 'Storting kas');
+    const onBank = { bankLineId };
+    let version = proposal.version;
+    for (const lines of [
+      [line('1100', 2500, 0, onBank), line('1990', 0, 2500, onBank)],
+      [line('1000', 3000, 0, onBank), line('1990', 0, 3000, onBank)],
+      [line('1100', 0, 3000, onBank), line('1990', 3000, 0, onBank)],
+    ]) {
+      version = (await change(proposal.id, version, lines)).version;
+      const refused = await approve(proposal.id, version);
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json().error.details).toMatchObject({ code: 'bank_line_mismatch' });
+    }
+    const [statementLine] = await db()
+      .select()
+      .from(financeBankLines)
+      .where(eq(financeBankLines.id, bankLineId));
+    expect(statementLine?.status).toBe('proposed');
+    version = (
+      await change(proposal.id, version, [line('1100', 3000, 0, onBank), line('1990', 0, 3000, onBank)])
+    ).version;
+    expect((await approve(proposal.id, version)).statusCode).toBe(200);
+  });
+
+  it('asks for the VAT of money from the bank booked on a VAT account', async () => {
+    // The tax office pays back VAT: booked on the input VAT account without a code, it would lower 5b unseen.
+    const { bankLineId, proposal } = await proposed(5000, 'Teruggaaf');
+    const onBank = { bankLineId };
+    const bare = await change(proposal.id, proposal.version, [
+      line('1100', 5000, 0, onBank),
+      line('1520', 0, 5000),
+    ]);
+    expect(bare.problems).toEqual(['vat_review']);
+    expect((await approve(proposal.id, bare.version)).json().error.details).toMatchObject({
+      code: 'proposal_problems',
+    });
+    const settled = await change(proposal.id, bare.version, [
+      line('1100', 5000, 0, onBank),
+      line('1520', 0, 5000, { vatCode: 'none' }),
+    ]);
+    expect(settled.problems).toEqual([]);
+    expect((await approve(proposal.id, settled.version)).statusCode).toBe(200);
+  });
+
+  it('keeps Whombat’s guess when the assistant changes the draft, until it chooses an account', async () => {
+    const { bankLineId, proposal } = await proposed(-2000, 'Onbekend');
+    const sent = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Look at the bank?',
+    });
+    if (sent.status !== 'ok') throw new Error('not sent');
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+      trigger: 'dm',
+      messageId: sent.result.id,
+    });
+    const auth = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    const propose = async (version: number, accountCode: string) => {
+      const res = await callTool(t.services, auth, 'finance_propose', {
+        proposalId: proposal.id,
+        expectedVersion: version,
+        description: 'To check',
+        lines: [
+          { accountCode: '1100', credit: 2000, bankLineId },
+          { accountCode, debit: 2000, bankLineId },
+        ],
+      });
+      expect(res.isError, JSON.stringify(res.structuredContent)).toBeFalsy();
+      const view = await call('GET', `/proposals/${proposal.id}`);
+      return view.json().proposal as { version: number; problems: string[]; lines: ProposalLine[] };
+    };
+    const kept = await propose(proposal.version, '1990');
+    expect(kept.problems).toEqual(['choose_account']);
+    expect(kept.lines.map((l) => [l.accountCode, !!l.placeholder])).toEqual([
+      ['1100', false],
+      ['1990', true],
+    ]);
+    const chosen = await propose(kept.version, '4220');
+    expect(chosen.problems).toEqual([]);
+  });
+
+  it('refuses to reverse a reversal', async () => {
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-03-04',
+      description: 'Correction',
+      lines: [line('4220', 1500, 0), line('1990', 0, 1500)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const posted = await approve(made.json().proposal.id);
+    const undo = (entryId: string, key: string) =>
+      call('POST', `/entries/${entryId}/reverse`, {
+        entryDate: '2027-03-05',
+        reason: 'Twice',
+        idempotencyKey: key,
+      });
+    const reversed = await undo(posted.json().entry.id, 'undo-correction-1');
+    expect(reversed.statusCode, reversed.body).toBe(200);
+    const again = await undo(reversed.json().reversal.id, 'undo-correction-2');
+    expect(again.statusCode, again.body).toBe(409);
+  });
+});
+
+describe('open items', () => {
+  const postItem = async (invoiceNumber: string, lines: ProposalLine[], administrationId = holding) => {
+    const made = await call('POST', '/proposals', {
+      administrationId,
+      kind: 'memorial',
+      entryDate: '2027-03-06',
+      description: 'Opening item',
+      invoiceNumber,
+      lines,
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    expect((await approve(made.json().proposal.id)).statusCode).toBe(200);
+  };
+
+  it('gives a counterparty’s receivable and payable of the same number each their own invoice', async () => {
+    const ref = { counterpartyId: customer, itemRef: itemRefFor(customer, '77') };
+    await postItem('S-77', [line('1300', 1000, 0, ref), line('8000', 0, 1000)]);
+    await postItem('P-77', [line('4220', 700, 0), line('1600', 0, 700, ref)]);
+    const open = await call('GET', `/reports/open-items?administrationId=${holding}&at=2027-12-31`);
+    expect(open.statusCode, open.body).toBe(200);
+    const mine = open
+      .json()
+      .items.filter((i: { itemRef: string }) => i.itemRef === ref.itemRef)
+      .map((i: { side: string; invoiceNumber: string }) => [i.side, i.invoiceNumber])
+      .sort();
+    expect(mine).toEqual([
+      ['payable', 'P-77'],
+      ['receivable', 'S-77'],
+    ]);
+  });
+
+  it('refuses sums past what a number holds to the cent, rather than round them', async () => {
+    const huge = (
+      await call('POST', '/administrations', {
+        ...ADMINISTRATION,
+        name: 'Huge',
+        legalName: 'Huge Example B.V.',
+      })
+    ).json().administration.id as string;
+    const ref = { counterpartyId: acme, itemRef: itemRefFor(acme, '99') };
+    for (const n of ['H-1', 'H-2'])
+      await postItem(
+        n,
+        [line('4220', 5_000_000_000_000_001, 0), line('1600', 0, 5_000_000_000_000_001, ref)],
+        huge,
+      );
+    const open = await call('GET', `/reports/open-items?administrationId=${huge}&at=2027-12-31`);
+    expect(open.statusCode, open.body).toBe(413);
+    expect(open.json().error.details.code).toBe('too_large');
   });
 });

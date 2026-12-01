@@ -62,6 +62,8 @@ export const EN_FINANCE = {
   'fin.err.proposal_problems': 'This booking can’t be approved yet.',
   'fin.err.draft_outdated':
     'This draft no longer fits: its invoice or what is still open changed. Make the draft again.',
+  'fin.err.bank_line_mismatch':
+    'This draft doesn’t book the bank line as the statement has it. Put the bank account’s line back, or make the draft again.',
   'fin.err.closed_period': 'That month is closed. Reopen it in Settings → Finance first.',
   'fin.err.iban_taken': 'Another business has this IBAN already.',
   'fin.err.name_taken': 'Another business has this short name already.',
