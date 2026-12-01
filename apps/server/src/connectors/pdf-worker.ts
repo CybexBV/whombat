@@ -18,7 +18,15 @@ export interface PdfJob {
 }
 
 export type PdfReply =
-  | { ok: true; pages: number; text: string; truncated: boolean }
+  | {
+      ok: true;
+      /** How many pages the PDF has. */
+      pages: number;
+      text: string;
+      /** The text of each page read (page 1 first, empty for a page without text), within the same `maxChars`. */
+      pageTexts: string[];
+      truncated: boolean;
+    }
   | { ok: false; why: 'password' | 'broken' };
 
 /**
@@ -99,7 +107,10 @@ class Matrix2D {
   }
 }
 
-/** The text of a PDF: its pages in order, a blank line between them, cut at `maxChars` or after `maxPages`. */
+/**
+ * The text of a PDF: its pages in order, a blank line between them, cut at `maxChars` or after `maxPages`; and the
+ * same text page by page, for readers that say on which page they found something.
+ */
 export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: number): Promise<PdfReply> {
   const dom = globalThis as { DOMMatrix?: unknown };
   dom.DOMMatrix ??= Matrix2D;
@@ -131,6 +142,8 @@ export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: num
   }
   try {
     const pages: string[] = [];
+    const pageTexts: string[] = [];
+    let used = 0;
     let length = 0;
     let truncated = doc.numPages > maxPages;
     for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
@@ -140,6 +153,8 @@ export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: num
       for (const item of content.items) if ('str' in item) text += item.str + (item.hasEOL ? '\n' : '');
       page.cleanup();
       text = tidy(text);
+      pageTexts.push(text.slice(0, Math.max(0, maxChars - used)));
+      used += text.length;
       if (!text) continue;
       pages.push(text);
       length += text.length + 2;
@@ -153,6 +168,7 @@ export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: num
       ok: true,
       pages: doc.numPages,
       text: text.length > maxChars ? text.slice(0, maxChars) : text,
+      pageTexts,
       truncated: truncated || text.length > maxChars,
     };
   } finally {

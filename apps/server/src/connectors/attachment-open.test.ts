@@ -2,7 +2,7 @@ import { ATTACHMENT_TEXT_CAP, type ConnectorBinary } from '@whombat/core';
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
 import type { ImageJob, ImageRunner } from '../feedback/image-pool';
-import { minimalPdf } from '../test/pdf';
+import { minimalPdf, minimalPdfPages } from '../test/pdf';
 import { ATTACHMENT_PICTURE_EDGE, openAttachment } from './attachment-open';
 import { readPdf } from './pdf-read';
 
@@ -38,6 +38,22 @@ describe('reading a PDF in a worker of its own', () => {
     expect(read).toMatchObject({ ok: true, pages: 1, truncated: false });
     expect(read.ok && read.text).toContain('EUR 45.00');
     expect(read.ok && read.text.split('\n')).toEqual(LETTER);
+    expect(read.ok && read.pageTexts).toEqual([LETTER.join('\n')]);
+  });
+
+  it('keeps each page apart, an empty one as empty, within the same cut', async () => {
+    const pdf = minimalPdfPages([['Invoice 2026-001'], [], ['Total EUR 121.00']]);
+    const read = await readPdf(pdf, ATTACHMENT_TEXT_CAP);
+    expect(read).toMatchObject({
+      ok: true,
+      pages: 3,
+      pageTexts: ['Invoice 2026-001', '', 'Total EUR 121.00'],
+    });
+    expect(read.ok && read.text).toBe('Invoice 2026-001\n\nTotal EUR 121.00');
+    const cut = await readPdf(pdf, 20);
+    expect(cut).toMatchObject({ ok: true, truncated: true });
+    expect(cut.ok && cut.pageTexts.join('').length).toBeLessThanOrEqual(20);
+    expect(cut.ok && cut.pageTexts[0]).toBe('Invoice 2026-001');
   });
 
   it('cuts the text where it is asked to', async () => {
@@ -66,7 +82,13 @@ describe('opening a mail attachment', () => {
   });
 
   it('says why a PDF has nothing to read', async () => {
-    const readPdf = vi.fn(async () => ({ ok: true as const, pages: 2, text: '', truncated: false }));
+    const readPdf = vi.fn(async () => ({
+      ok: true as const,
+      pages: 2,
+      text: '',
+      pageTexts: ['', ''],
+      truncated: false,
+    }));
     const scan = await openAttachment(file(minimalPdf([]), 'scan.pdf', 'application/pdf'), {
       images: images(),
       readPdf,
