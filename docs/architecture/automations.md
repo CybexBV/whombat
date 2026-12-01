@@ -166,7 +166,11 @@ published automation details read their definition and publisher from one versio
   `deadline_at` at the epoch: the release before mail triggers checks a started run's deadline before any step, so after
   a rollback it fails such a run instead of asking the agent as the person; here its deadline is its own time limit after
   it first started (`runDeadline`, docs/decisions/automation-recipes.md). Every other run's `deadline_at` is set again
-  at its first start (`automation.step` `start`): the time it waited in line for a place doesn't count.
+  at its first start (`automation.step` `start`), when it goes again and when it is continued (`timeLimitFrom`): the
+  time it waited in line for a place doesn't count, and a run paused before it started goes back in line when resumed.
+  A run held by a gate uses its own `deadline_at` when that is later. A run that runs out of time first settles a step
+  still under way (done, reconciled or `uncertain`), and a run that stops cancels the steps it waited on, as Cancel
+  does; a schedule's `cancel_previous` cancels the older run the same way.
 - **Identity**: each automation signs as its own system principal, with authority = its grants ∩ the publisher's
   current authority, checked before every step and inside approval execution; the rooms a step uses must still be the
   burrow's. The agent can only draft until the
