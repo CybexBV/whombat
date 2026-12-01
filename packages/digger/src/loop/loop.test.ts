@@ -167,6 +167,42 @@ describe('Digger agent loop', () => {
     expect(anchors).toEqual([{ measured: 2, length: 3 }]);
   });
 
+  it('still estimates the reply when the server reported no output tokens for it', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const readTool: LoopTool = {
+      name: 'read_file',
+      description: 'Read a file',
+      inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
+      readOnly: true,
+      run: () => ({ content: 'hello' }),
+    };
+    const anchors: { measured: number; length: number }[] = [];
+    await runDiggerLoop({
+      transport: new FakeModelTransport([
+        // A compatible server that reports the prompt's tokens but leaves out the reply's.
+        fakeToolCallReply([{ id: 'tc_1', name: 'read_file', input: { path: 'a.txt' } }], {
+          usage: { uncachedInputTokens: 900, outputTokens: 0 },
+        }),
+        fakeTextReply('Done.'),
+      ]),
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_anchor_no_output',
+      model: 'claude-sonnet-5-5',
+      prompt: 'Read a.txt',
+      tools: [readTool],
+      beforeModelCall: (ctx) => {
+        if (ctx.lastCallUsage) {
+          anchors.push({ measured: ctx.lastCallUsage.measuredMessageCount, length: ctx.messages.length });
+        }
+        return undefined;
+      },
+      emit: () => {},
+    });
+    // The measured part covers only the prompt, so the reply is estimated with the tool result.
+    expect(anchors).toEqual([{ measured: 1, length: 3 }]);
+  });
+
   it('sends the current tool list, system prompt, and effort on every request without resetting the session', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const readTool: LoopTool = {

@@ -872,9 +872,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     const before = session.messages.length;
     await session.appendMany(asked ? [{ role: 'user', content: asked }, message] : [message], { dispatchId });
     // The last call's measured tokens already hold the note it was sent with and the reply it wrote: the next size
-    // estimate starts after them instead of counting them again.
+    // estimate starts after them instead of counting them again. A server that reported no tokens for the reply
+    // measured only the note, so the reply is still estimated.
     if (lastCallUsage && lastCallUsage.measuredMessageCount === before) {
-      lastCallUsage = { ...lastCallUsage, measuredMessageCount: session.messages.length };
+      const measured = lastCallUsage.outputTokens > 0 ? session.messages.length : before + (asked ? 1 : 0);
+      lastCallUsage = { ...lastCallUsage, measuredMessageCount: measured };
     }
   };
 
