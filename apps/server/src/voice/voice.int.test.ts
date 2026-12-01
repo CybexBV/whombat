@@ -1,6 +1,6 @@
 /**
  * Voice typing against a real database (docs/decisions/dictation.md): it needs Postgres because `voice.update` is a
- * command of the pipeline (migration 0009's `voice_typing` row and its signed event), what is in use and downloaded
+ * command of the pipeline (the `voice_typing` row and its signed event), what is in use and downloaded
  * follows the desk's Talk switch in `desk_screens`, the `voice.*` ops run through the session's dispatcher as the
  * person, and a recording goes up a session stream into the person's burrow, whose assistant Whisper is told about.
  * The speech service and the model fetcher are the fakes, with downloads of a few milliseconds.

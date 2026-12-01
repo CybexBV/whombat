@@ -1,5 +1,5 @@
 /**
- * What the runtime remembers about the box's own backups between its starts (`box_backup`, one row, migration 0038;
+ * What the runtime remembers about the box's own backups between its starts (`box_backup`, one row;
  * docs/decisions/backup-options.md): things the keep-the-place-right job still has to do or say. Read leniently (a
  * member that doesn't parse is left out), written only here through the commit pipeline.
  */

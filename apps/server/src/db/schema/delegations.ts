@@ -1,5 +1,5 @@
 /**
- * Delegations (docs/decisions/delegate.md), migration 0046: tasks the agent offered to hand to T3 Code from a checklist
+ * Delegations (docs/decisions/delegate.md): tasks the agent offered to hand to T3 Code from a checklist
  * card (where it is told, what it is for, the T3 Code project, how many work at once, the card's message), and one row
  * per task (its brief, whether it is ticked, the task it comes after, its T3 Code thread, branch and pull request, its
  * last answer). Written by the delegation's commands (`delegate/commands.ts`), as the agent, the card's presses as the
@@ -62,14 +62,14 @@ export const delegations = pgTable(
     delivery: jsonb('delivery'),
     /** Batch integration checks the combined work before it reaches the default branch. */
     integrationMode: text('integration_mode').$type<'batch' | 'legacy'>().notNull().default('batch'),
-    /** The council whose agreed plan it carries out (council.md CNL-60, migration 0048). */
+    /** The council whose agreed plan it carries out (council.md CNL-60). */
     councilId: text('council_id').references(() => councils.id, { onDelete: 'set null' }),
     /** What every task keeps to alike, in the agent's words (DLG-24). */
     rules: text('rules'),
     /** The branch its pull requests target, once T3 Code said (DLG-23): later tasks start from it, fetched fresh. */
     baseBranch: text('base_branch'),
     /**
-     * The AI the person chose on the checklist for every task without a choice of its own (migration 0049): T3 Code's
+     * The AI the person chose on the checklist for every task without a choice of its own: T3 Code's
      * provider instance and model, its name and its options (effort, fast tier); null: T3 Code's default.
      */
     aiProvider: text('ai_provider'),
@@ -122,7 +122,7 @@ export const delegationTasks = pgTable(
      * The ordinary work, or the combined check Whombat reserves before an automatic list can merge.
      */
     kind: text('kind').$type<'task' | 'final'>().notNull().default('task'),
-    /** The files, folders or parts it said it changes (DLG-24, migration 0048). */
+    /** The files, folders or parts it said it changes (DLG-24). */
     areas: text('areas').array().notNull().default(sql`'{}'::text[]`),
     /**
      * T3 Code's provider instance and model the person named for it (in the chat or on the checklist), and the model's
@@ -159,7 +159,7 @@ export const delegationTasks = pgTable(
     /** Its thread's last answer, when it ended. */
     answer: text('answer'),
     /**
-     * Its pull request when Whombat merges them (migration 0047): `waiting` its turn, `merging`, `merged`, `not_merged`,
+     * Its pull request when Whombat merges them: `waiting` its turn, `merging`, `merged`, `not_merged`,
      * or `kept` (the person keeps it to merge themselves); null: as the delegation says, once it is done.
      */
     mergeState: text('merge_state').$type<DelegationTaskMerge | 'kept'>(),
@@ -207,7 +207,7 @@ export const delegationTasks = pgTable(
 export type DelegationTaskRow = typeof delegationTasks.$inferSelect;
 
 /**
- * A task's pictures of what it changed (DLG-27, migration 0048), as the council's were (CNL-30…CNL-33): per screen the
+ * A task's pictures of what it changed (DLG-27), as the council's were (CNL-30…CNL-33): per screen the
  * before, the after and the one picture Whombat draws of them, attachments of the delegation's conversation, the areas it
  * numbered and the task's notes.
  */

@@ -1,5 +1,5 @@
 /**
- * What changed before it broke (docs/decisions/outside-changes.md), migration 0044: the changes Whombat saw on a thing
+ * What changed before it broke (docs/decisions/outside-changes.md): the changes Whombat saw on a thing
  * between two reads (kept 90 days), what it read last of each thing to compare the next read with, and the settings
  * copies it keeps of a few services, sealed with the master key, with how their last tries went.
  */

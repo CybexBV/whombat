@@ -39,7 +39,7 @@ export const vaultEntries = pgTable(
     secretSetAt: ts('secret_set_at'),
     /**
      * A `login` entry's authenticator key (docs/decisions/vault-simplify.md VLT-46): `vaultTotpCanonical` of it, sealed with
-     * AAD `vault:<id>:totp`; null: none. `totp_set_at` says since when (migration 0033).
+     * AAD `vault:<id>:totp`; null: none. `totp_set_at` says since when.
      */
     totpSealed: text('totp_sealed'),
     totpSetAt: ts('totp_set_at'),
@@ -181,7 +181,7 @@ export const vaultSshServers = pgTable(
     checkSummary: text('check_summary').notNull().default(''),
     checkedAt: ts('checked_at'),
     /**
-     * The server's kept password (docs/decisions/vault-simplify.md VLT-42, “Keep the password”; migration 0033): sealed
+     * The server's kept password (docs/decisions/vault-simplify.md VLT-42, “Keep the password”): sealed
      * with AAD `vault:<entryId>:server:<id>:password`, null: the commands sign in with the key alone. Only the `server`
      * card sets it; a new host or port forgets it.
      */

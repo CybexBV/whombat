@@ -1,6 +1,6 @@
 /**
  * The box's own screen paired to one person (docs/decisions/desk-display.md DK-02…DK-09, DK-16…DK-21;
- * desk-display-server.md DK-S01…), migrations 0122…0126 and 0010. At most one row each (`id` = 1): no `desk_screens` row means
+ * desk-display-server.md DK-S01…). At most one row each (`id` = 1): no `desk_screens` row means
  * nobody paired the screen, no `desk_display` row that the person hasn't chosen whether it shows Whombat. Written
  * only through the commit pipeline (`desk/store.ts`). The pairing letters and whether the screen is unlocked live in
  * memory; only the boot an unlock that stays was made on is kept (DK-75), so an update on the same boot keeps it.
@@ -50,7 +50,7 @@ export const deskScreens = pgTable(
     unlockedBoot: text('unlocked_boot'),
     /**
      * What the screen shows (`DeskShow` of core, desk-display.md DK-102): only what the person changed, read through
-     * `DeskShow` so an older or unknown part reads as its default (migration 0010).
+     * `DeskShow` so an older or unknown part reads as its default.
      */
     show: jsonb('show').notNull().default({}),
     pairedAt: ts('paired_at').notNull(),
@@ -84,7 +84,7 @@ export const deskDisplay = pgTable(
     screenOn: boolean('screen_on'),
     /**
      * The Whombat's name for the screen's top bar (DK-119), as the app last gave it (`desk.setName`); the box's, so it
-     * outlives an unpairing (migration 0010). Null until given: the org's name.
+     * outlives an unpairing. Null until given: the org's name.
      */
     whombatName: text('whombat_name'),
     updatedAt: ts('updated_at').notNull(),
@@ -93,7 +93,7 @@ export const deskDisplay = pgTable(
 );
 
 /**
- * The screens of widgets (docs/decisions/desk-display.md DK-126…DK-149; migration 0013): the box's own display (`box`,
+ * The screens of widgets (docs/decisions/desk-display.md DK-126…DK-149): the box's own display (`box`,
  * written the first time someone changes it), each monitor on the box (`out_<output>`, while seen and after) and each
  * tablet or computer that became a screen (`scr_…`, with its endpoint), each with its layout and choices. Written only
  * through the commit pipeline (`desk/screens.ts`). The box's own *What’s going on* and *Servers* choices stay in

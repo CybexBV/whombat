@@ -1,5 +1,5 @@
 /**
- * Backup files (docs/decisions/backup-file.md BF-01…, BF-D01…; contracts CT-335), migration 0103. A file, an upload and
+ * Backup files (docs/decisions/backup-file.md BF-01…, BF-D01…; contracts CT-335). A file, an upload and
  * a restore belong to the person who made them. No password, key or secret is stored here: the files themselves are in
  * the staging directory under WHOMBAT_HOME (`backups/paths.ts`), encrypted with the maker's password.
  */
@@ -103,7 +103,7 @@ export const backupRestores = pgTable(
   },
   (t) => [
     index('backup_restores_burrow_idx').on(t.burrowId, t.startedAt),
-    // One restore at a time per burrow (migration 0038): two at once would replay the same rows twice.
+    // One restore at a time per burrow: two at once would replay the same rows twice.
     uniqueIndex('backup_restores_one_running').on(t.burrowId).where(sql`${t.status} = 'restoring'`),
   ],
 );

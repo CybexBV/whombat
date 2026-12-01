@@ -74,7 +74,7 @@ export const catalogConnections = pgTable(
      */
     clientSecretEnc: text('client_secret_enc'),
     /**
-     * A session sign-in's trusted-device token (docs/decisions/connection-signin.md SG-09, migration 0128): what the
+     * A session sign-in's trusted-device token (docs/decisions/connection-signin.md SG-09): what the
      * service gave Whombat to skip its two-step code next time (Synology DSM's device id), sealed with AAD
      * `catalog_connection:<id>:remembered`. Dropped with the connection or a new password. Null: none.
      */
@@ -118,18 +118,18 @@ export const catalogConnections = pgTable(
     /** When a call was last allowed to run, whatever came of it. */
     lastUsedAt: ts('last_used_at'),
     /**
-     * When a call of an agent or an automation last worked (`finish_connection_tool`, outcome `done`; migration 0112):
+     * When a call of an agent or an automation last worked (`finish_connection_tool`, outcome `done`):
      * Home's “Connected · used today” (`ThingSummary.usedAt`, home-redesign.md HR-45). Null: none yet.
      */
     lastWorkedAt: ts('last_worked_at'),
     /**
-     * What the connection health poller last saw (one-whombat-assistant.md, migration 0104): status, a line and a few
+     * What the connection health poller last saw (one-whombat-assistant.md): status, a line and a few
      * facts for its tile on Home and in Your things. Null: not looked at yet.
      */
     glance: jsonb('glance').$type<ConnectionGlance>(),
     glanceAt: ts('glance_at'),
     /**
-     * Its own backups as the health pass last read them, for What's protected (backup-trust.md, migration 0044): where
+     * Its own backups as the health pass last read them, for What's protected (backup-trust.md): where
      * the newest copy is and how old. Null: the kind reads no backups, or none was read yet.
      */
     protection: jsonb('protection').$type<StoredProtection | null>(),
@@ -138,7 +138,7 @@ export const catalogConnections = pgTable(
     /** A reading before these probe settings were applied describes a different check. */
     hubCheckChangedAt: ts('hub_check_changed_at'),
     /**
-     * What a person said it runs on (connection-pages.md CP-08, migration 0110): `{mode: 'none'}` or a chosen server or
+     * What a person said it runs on (connection-pages.md CP-08): `{mode: 'none'}` or a chosen server or
      * guest. Null: Whombat finds it by the connection's address (`things/runs-on.ts`).
      */
     runsOn: jsonb('runs_on').$type<StoredRunsOn | null>(),
@@ -167,7 +167,7 @@ export interface StoredLogo {
 export type StoredRunsOn = { mode: 'none' } | { mode: 'chosen'; serverId: string; guestId: string | null };
 
 /**
- * 24 hours of figures per connection (connection-pages.md CP-15, migration 0110): the health pass's response time
+ * 24 hours of figures per connection (connection-pages.md CP-15): the health pass's response time
  * (`rtt_ms`, null when the check failed), UniFi's internet down and up (`wan_rx_mbps`, `wan_tx_mbps`), a device's
  * numeric readings (`r_<key>`). The hourly prune removes older points.
  */
@@ -206,7 +206,7 @@ export const connectionTools = pgTable(
     origin: text('origin').notNull(),
     position: integer('position').notNull().default(0),
     /**
-     * The person's limits on the tool's arguments (one-whombat-devices.md ONE-DD04, migration 0106): JSON pointers into
+     * The person's limits on the tool's arguments (one-whombat-devices.md ONE-DD04): JSON pointers into
      * the arguments with a range, steps or choices, checked before the keys decide (`connections/limits.ts`). Null: none.
      */
     limits: jsonb('limits').$type<ToolLimits | null>(),
@@ -272,7 +272,7 @@ export const connectionFoundHidden = pgTable(
 );
 
 /**
- * Found on your network as the burrow's own (docs/decisions/desk-found.md DF-02…DF-07, migration 0127): one row per
+ * Found on your network as the burrow's own (docs/decisions/desk-found.md DF-02…DF-07): one row per
  * burrow, made by the automatic scans. When its first automatic scan finished (until then the screen shows that scan's
  * progress), when its assistant told the person what was found (once), and when the screen's Not now put the view
  * away (final: the panel and the automatic scans stop).

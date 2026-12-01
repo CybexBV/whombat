@@ -3,7 +3,7 @@
  * the saving are the point. Signing in on the service's own page (SG-01…SG-05: Plex's PIN, the flow a sealed
  * `connection_pending` row bound to its account and used once, the token stored as the Plex token, a reconnect), a
  * second factor's challenge handed back sealed and opened again (SG-06), and Synology's two-step code asked once with
- * the trusted device kept in migration 0128's `remembered_enc` (SG-09).
+ * the trusted device kept in `remembered_enc` (SG-09).
  *
  * Stubs listen on 127.0.0.1 behind home-network addresses (the Vault's network seam): a plex.tv, a Plex Media Server,
  * a Synology DSM and a UniFi console's API.

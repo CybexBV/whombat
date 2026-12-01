@@ -356,7 +356,7 @@ export const grantRequestedKey = defineCommand({
 /**
  * Its DMs are titled with its name (mobile lists them by title; `where`s and search say it): they follow a rename
  * (IN-28), and so do the `where`s of those DMs' search documents (the DM title, “Plan · Hazel”, “Approval #3 · Hazel”;
- * five-agents.md FA-DS04, as migration 0062 does). Returns the DMs.
+ * five-agents.md FA-DS04). Returns the DMs.
  */
 export async function renameAgentDms(tx: ApplyContext['tx'], agentId: string, name: string) {
   const dms = await tx

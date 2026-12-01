@@ -20,7 +20,7 @@ import { burrows } from './tenancy';
 
 /**
  * A burrow connected to GitHub through the host's gh (the person connected it). `login` is the gh account at
- * that moment; null for connections carried over from the removed GitHub App (migration 0007).
+ * that moment; null for connections carried over from the removed GitHub App.
  */
 export const githubConnections = pgTable('github_connections', {
   burrowId: text('burrow_id')
