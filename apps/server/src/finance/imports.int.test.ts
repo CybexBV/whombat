@@ -14,6 +14,7 @@ import { proposalLine } from '@whombat/core/finance';
 import { and, count, eq, like } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
+import { drizzleFor, type Sql } from '../db/client';
 import {
   burrows,
   events,
@@ -37,6 +38,7 @@ import { parseOpenItemsCsv } from './formats/opening-csv';
 import { parsePayrollCsv } from './formats/payroll-csv';
 import { parseXaf } from './formats/xaf';
 import { resumeFinanceImports, runImport } from './imports/runner';
+import { compareFigures } from './reports/comparison';
 import { financeUploadTarget } from './uploads';
 
 const t = useTestServer({ seed: true, app: true });
@@ -382,6 +384,33 @@ describe('an audit file that isn’t the business’s own', () => {
     expect(refusedFor(imp)).toEqual([{ code: 'other_currency', at: 'currency USD', blocking: true }]);
   });
 
+  it('refuses a file that names nothing to compare, and one without a currency for books in another', async () => {
+    const plain = xaf()
+      .toString('utf8')
+      .replace('<companyIdent>00099998</companyIdent>', '')
+      .replace('<companyName>Voorbeeld Holding B.V.</companyName>', '')
+      .replace('<taxRegIdent>NL000099998B57</taxRegIdent>', '');
+    const nameless = await preview({
+      administrationId: await administration('Any company', '2026-01-01', FIXTURE_COMPANY),
+      kind: 'xaf',
+      documentId: await upload('auditfile-nameless.xaf', Buffer.from(plain)),
+    });
+    expect(refusedFor(nameless)).toEqual([{ code: 'missing_field', at: 'company', blocking: true }]);
+    expect((await call('POST', `/imports/${nameless.id}/run`)).statusCode).toBe(409);
+
+    const noCurrency = xaf().toString('utf8').replace('<curCode>EUR</curCode>', '');
+    const yen = await preview({
+      administrationId: await administration('Yen company', '2026-01-01', {
+        ...FIXTURE_COMPANY,
+        baseCurrency: 'JPY',
+      }),
+      kind: 'xaf',
+      documentId: await upload('auditfile-no-currency.xaf', Buffer.from(noCurrency)),
+      target: 'reference',
+    });
+    expect(refusedFor(yen)).toEqual([{ code: 'other_currency', at: 'currency EUR', blocking: true }]);
+  });
+
   it('checks again when it runs, so a business changed since the preview gets nothing', async () => {
     const adminId = await administration('Changed company', '2026-01-01', FIXTURE_COMPANY);
     const imp = await preview({
@@ -543,6 +572,99 @@ describe('the accountant’s balances from two exports of one year', () => {
     expect(after.waiting ?? null).toBeNull();
     expect(after.rows.filter((r: { status: string }) => r.status === 'open')).toHaveLength(kept);
     expect(await differences()).toBe(kept);
+  });
+
+  it('compares the months a later export replaced, while a failed export of the year still holds the rest', async () => {
+    const adminId = await administration('Half a year again', '2026-01-01', FIXTURE_COMPANY);
+    const bytes = fixture('xaf32-opening-two-journals.xaf');
+    const year = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-whole-year.xaf', bytes),
+      target: 'reference',
+    });
+    await t.services.pipeline.commit(
+      financeRunImport,
+      { importId: year.id, chunkRows: 10, start: false },
+      as,
+    );
+    expect(await runImport(t.services, TEST_BURROW_ID, year.id, { maxChunks: 1 })).toBe('stopped');
+    await t.services.pipeline.commit(financeFailImport, { importId: year.id, code: 'internal' }, as);
+    // An export of July to December only, done; the failed one keeps its rows of January.
+    const secondHalf = Buffer.from(
+      bytes.toString('utf8').replace('<startDate>2026-01-01', '<startDate>2026-07-01'),
+    );
+    const half = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-july.xaf', secondHalf),
+      target: 'reference',
+    });
+    expect(half.preview.from).toBe('2026-07-01');
+    expect((await run(half.id)).status).toBe('done');
+    expect(Object.keys(await rowsByImport(adminId)).sort()).toEqual([half.id, year.id].sort());
+
+    const compare = async (period: string) =>
+      (await call('GET', `/reports/comparison?administrationId=${adminId}&period=${period}`)).json();
+    for (const period of ['2026-12', '2026-Q4', '2026']) {
+      const whole = await compare(period);
+      expect(whole.waiting ?? null, period).toBeNull();
+      expect(whole.hasReference.balances, period).toBe(true);
+    }
+    // March: the failed export cleared it and never brought it back.
+    expect((await compare('2026-03')).waiting).toEqual({ importId: year.id, status: 'failed' });
+  });
+
+  it('asks whether it waits and reads the figures in one snapshot', async () => {
+    const adminId = await administration('One snapshot', '2026-01-01', FIXTURE_COMPANY);
+    const bytes = fixture('xaf32-opening-two-journals.xaf');
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-snapshot.xaf', bytes),
+      target: 'reference',
+    });
+    expect((await run(first.id)).status).toBe('done');
+    const next = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload(
+        'auditfile-snapshot-next.xaf',
+        Buffer.from(bytes.toString('utf8').replace('<dateCreated>2026-03-01', '<dateCreated>2026-06-01')),
+      ),
+      target: 'reference',
+    });
+    await t.services.pipeline.commit(
+      financeRunImport,
+      { importId: next.id, chunkRows: 10, start: false },
+      as,
+    );
+    const [admin] = await t.services.db
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, adminId));
+    if (!admin) throw new Error('administration');
+    const before = await compareFigures(t.services.db, admin, '2026-02');
+    expect(before.waiting).toBeNull();
+    expect(before.hasReference.balances).toBe(true);
+
+    // The next export's first chunk (it clears the year) commits right after the comparison asked whether to wait.
+    const paused = drizzleFor(
+      afterFirst(
+        t.services.sql,
+        (query) => query.includes('"finance_imports"'),
+        async () => {
+          expect(await runImport(t.services, TEST_BURROW_ID, next.id, { maxChunks: 1 })).toBe('stopped');
+        },
+      ),
+    );
+    expect(await compareFigures(paused, admin, '2026-02')).toEqual(before);
+    expect((await compareFigures(t.services.db, admin, '2026-02')).waiting).toEqual({
+      importId: next.id,
+      status: 'running',
+    });
+    // Not left running, so the restart test below counts only its own.
+    await t.services.pipeline.commit(financeFailImport, { importId: next.id, code: 'internal' }, as);
   });
 
   it('refuses a stopped import that goes on after the other replaced its year', async () => {
@@ -968,3 +1090,44 @@ describe('who may import, and what imports sign', () => {
       expect(said).not.toContain(secret);
   });
 });
+
+/**
+ * The database as `sql` reaches it, except that the first query `matches` accepts waits for `then` once it has its
+ * answer: a write that lands between two reads, without a sleep. A transaction's queries wait the same way.
+ */
+function afterFirst(sql: Sql, matches: (query: string) => boolean, then: () => Promise<void>): Sql {
+  let fired = false;
+  const waitAfter = async <T>(answer: PromiseLike<T>): Promise<T> => {
+    const value = await answer;
+    await then();
+    return value;
+  };
+  const wrap = <C extends object>(client: C): C =>
+    new Proxy(client, {
+      get(target, prop, receiver) {
+        const real = Reflect.get(target, prop, receiver);
+        if (prop === 'unsafe')
+          return (query: string, params?: unknown[]) => {
+            const pending = (target as unknown as Sql).unsafe(query, params as never);
+            if (fired || !matches(query)) return pending;
+            fired = true;
+            return {
+              values: () => waitAfter(pending.values()),
+              // biome-ignore lint/suspicious/noThenProperty: drizzle awaits the query itself
+              then: (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) =>
+                waitAfter(pending).then(ok, no),
+            };
+          };
+        if (prop === 'begin')
+          return (...args: unknown[]) => {
+            const body = args.at(-1) as (tx: object) => unknown;
+            return (target as unknown as { begin: (...a: unknown[]) => unknown }).begin(
+              ...args.slice(0, -1),
+              (tx: object) => body(wrap(tx)),
+            );
+          };
+        return real;
+      },
+    });
+  return wrap(sql);
+}

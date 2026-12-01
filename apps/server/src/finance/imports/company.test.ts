@@ -14,7 +14,12 @@ const business: BusinessIdentity = {
   earlierVatIds: [],
 };
 
-const file = (company: Partial<XafFile['company']>, currency: string | null = 'EUR') => ({
+const file = (
+  company: Partial<XafFile['company']>,
+  currency: string | null = 'EUR',
+  problems: XafFile['problems'] = [],
+) => ({
+  problems,
   header: {
     fiscalYear: '2026',
     startDate: '2026-01-01',
@@ -71,9 +76,38 @@ describe('an audit file of the chosen business', () => {
     // A fiscal number where the VAT id goes, and a branch number where the KVK number goes.
     const odd = file({ name: 'Voorbeeld Holding BV', registrationId: '000099980001', vatId: '000099998' });
     expect(companyProblems(odd, business)).toEqual([]);
-    expect(companyProblems(file({}), business)).toEqual([]);
-    // Nor is a missing currency.
+    // Nor is a missing currency in books kept in euros.
     expect(companyProblems(file({ registrationId: '00099998' }, null), business)).toEqual([]);
+  });
+
+  it('refuses a file that gives nothing to compare with the business', () => {
+    expect(where(companyProblems(file({}), business))).toEqual([['missing_field', 'company']]);
+    // Only identifiers the business doesn't have, and no name.
+    const plain = { ...business, registrationId: null, vatId: null };
+    expect(
+      where(companyProblems(file({ registrationId: '00099998', vatId: 'NL000099998B57' }), plain)),
+    ).toEqual([['missing_field', 'company']]);
+    // A file without its company says so once.
+    const without = file({}, 'EUR', [{ code: 'missing_field', at: 'company', blocking: true }]);
+    expect(companyProblems(without, business)).toEqual([]);
+  });
+
+  it('reads a file without a currency as euros, so only books kept in euros take it', () => {
+    const yen = { ...business, baseCurrency: 'JPY' };
+    expect(where(companyProblems(file({ registrationId: '00099998' }, null), yen))).toEqual([
+      ['other_currency', 'currency EUR'],
+    ]);
+    expect(companyProblems(file({ registrationId: '00099998' }, 'JPY'), yen)).toEqual([]);
+  });
+
+  it('compares a Dutch VAT number written without its NL', () => {
+    expect(companyProblems(file({ vatId: '000099998B57' }), business)).toEqual([]);
+    expect(
+      where(companyProblems(file({ name: 'Voorbeeld Holding B.V.', vatId: '000099991B11' }), business)),
+    ).toEqual([['other_administration', 'company VAT id']]);
+    // Against the business's VAT number as well.
+    const numbered = { ...business, vatId: null, vatTaxNumber: 'NL000099993B01' };
+    expect(companyProblems(file({ vatId: '000099993B01' }), numbered)).toEqual([]);
   });
 
   it('decides by the name only when no identifier could be compared', () => {
