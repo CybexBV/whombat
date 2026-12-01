@@ -17,6 +17,7 @@ import { addTestMember } from '../channels/testing';
 import {
   burrows,
   events,
+  financeAdministrations,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
@@ -56,20 +57,27 @@ const call = (method: string, path: string, payload?: unknown, who = owner) =>
     ...(payload === undefined ? {} : { payload }),
   });
 
+/** The made-up company the audit-file fixture is the export of. */
+const FIXTURE_COMPANY = { registrationId: '00099998', vatId: 'NL000099998B57' };
+
 /** A made-up administration whose books start on `startDate`, with the template's chart. */
-async function administration(name: string, startDate: string): Promise<string> {
+async function administration(
+  name: string,
+  startDate: string,
+  ids: { registrationId?: string | null; vatId?: string | null; baseCurrency?: string } = {},
+): Promise<string> {
   const made = await call('POST', '/administrations', {
     name,
     legalName: `${name} Voorbeeld B.V.`,
     legalForm: 'B.V.',
     country: 'NL',
-    registrationId: null,
-    vatId: null,
+    registrationId: ids.registrationId ?? null,
+    vatId: ids.vatId ?? null,
     vatTaxNumber: null,
     tradeNames: [],
     addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
     formerNames: [],
-    baseCurrency: 'EUR',
+    baseCurrency: ids.baseCurrency ?? 'EUR',
     fiscalYearStartMonth: 1,
     startDate,
     vatPeriod: 'quarter',
@@ -265,7 +273,7 @@ describe('open items, page by page', () => {
 
 describe('an audit file', () => {
   it('ties a closed month of the accountant’s balances to the books, to the cent', async () => {
-    const adminId = await administration('Audit', '2026-01-01');
+    const adminId = await administration('Audit', '2026-01-01', FIXTURE_COMPANY);
     const bytes = fixture('xaf32-opening-two-journals.xaf');
     const doc = await upload('auditfile-2026.xaf', bytes);
     const books = await preview({ administrationId: adminId, kind: 'xaf', documentId: doc });
@@ -337,6 +345,95 @@ describe('an audit file', () => {
   });
 });
 
+describe('an audit file that isn’t the business’s own', () => {
+  const xaf = () => fixture('xaf32-opening-two-journals.xaf');
+  const refusedFor = (imp: { preview: { problems: unknown[] } }) =>
+    imp.preview.problems.filter((p) => (p as { blocking: boolean }).blocking);
+
+  it('refuses another business’s file, into the books and as the accountant’s figures', async () => {
+    const own = await administration('Own company', '2026-01-01', FIXTURE_COMPANY);
+    const other = await administration('Other company', '2026-01-01', { registrationId: '00099997' });
+    const doc = await upload('auditfile-holding.xaf', xaf());
+    const fits = await preview({ administrationId: own, kind: 'xaf', documentId: doc });
+    expect(refusedFor(fits)).toEqual([]);
+    for (const target of ['books', 'reference'] as const) {
+      const wrong = await preview({ administrationId: other, kind: 'xaf', documentId: doc, target });
+      expect(refusedFor(wrong), target).toEqual([
+        { code: 'other_administration', at: 'company registration id', blocking: true },
+      ]);
+      const refused = await call('POST', `/imports/${wrong.id}/run`);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.details.code).toBe('import_problems');
+    }
+    expect(await entriesOf(other)).toBe(0);
+  });
+
+  it('refuses a file in another currency', async () => {
+    const adminId = await administration('Euro company', '2026-01-01', FIXTURE_COMPANY);
+    const dollars = Buffer.from(
+      xaf().toString('utf8').replace('<curCode>EUR</curCode>', '<curCode>USD</curCode>'),
+    );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-usd.xaf', dollars),
+      target: 'reference',
+    });
+    expect(refusedFor(imp)).toEqual([{ code: 'other_currency', at: 'currency USD', blocking: true }]);
+  });
+
+  it('checks again when it runs, so a business changed since the preview gets nothing', async () => {
+    const adminId = await administration('Changed company', '2026-01-01', FIXTURE_COMPANY);
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-changed.xaf', xaf()),
+      target: 'reference',
+    });
+    expect(refusedFor(imp)).toEqual([]);
+    await t.services.db
+      .update(financeAdministrations)
+      .set({ registrationId: '00099997' })
+      .where(eq(financeAdministrations.id, adminId));
+    const done = await run(imp.id);
+    expect(done).toMatchObject({ status: 'failed', error: { code: 'import_problems' } });
+    expect(done.error.problems).toEqual([
+      { code: 'other_administration', at: 'company registration id', blocking: true },
+    ]);
+    const rows = await t.services.db
+      .select({ n: count() })
+      .from(financeReferenceBalances)
+      .where(eq(financeReferenceBalances.adminId, adminId));
+    expect(rows[0]?.n).toBe(0);
+  });
+
+  it('asks for the receivables role on the account the file keeps its open invoices on', async () => {
+    const adminId = await administration('Own receivables', '2026-01-01', FIXTURE_COMPANY);
+    // The file keeps its customers on 1310, an account the business doesn't have; its own receivables are on 1300.
+    const items = Buffer.from(
+      xaf()
+        .toString('utf8')
+        .replaceAll('<accID>1300</accID>', '<accID>1310</accID>')
+        .replace(
+          '</openingBalance>',
+          '<obSubledgers><obSubledger><sbType>C</sbType><sbLine><nr>1</nr><obLineNr>3</obLineNr>' +
+            '<custSupID>D1001</custSupID><invRef>INV-2025-0099</invRef><invPurSalTp>S</invPurSalTp>' +
+            '<amnt>1210.00</amnt><amntTp>D</amntTp></sbLine></obSubledger></obSubledgers></openingBalance>',
+        ),
+    );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-1310.xaf', items),
+    });
+    expect(imp.preview.counts).toMatchObject({ openItems: 1 });
+    expect(refusedFor(imp)).toEqual([{ code: 'missing_field', at: 'account 1310 role', blocking: true }]);
+    const refused = await call('POST', `/imports/${imp.id}/run`);
+    expect(refused.statusCode).toBe(409);
+    expect(await entriesOf(adminId)).toBe(0);
+  });
+});
+
 describe('the accountant’s balances from two exports of one year', () => {
   const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
   const statusOf = async (id: string) =>
@@ -354,7 +451,7 @@ describe('the accountant’s balances from two exports of one year', () => {
 
   /** Two exports of the same year (the second made a month later), A cut in small chunks and stopped after one. */
   async function aHalfway(name: string) {
-    const adminId = await administration(name, '2026-01-01');
+    const adminId = await administration(name, '2026-01-01', FIXTURE_COMPANY);
     const bytes = fixture('xaf32-opening-two-journals.xaf');
     const later = Buffer.from(
       bytes.toString('utf8').replace('<dateCreated>2026-03-01', '<dateCreated>2026-04-01'),

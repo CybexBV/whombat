@@ -8,8 +8,10 @@ import type { Db, Tx } from '../../db/client';
 import { type CounterpartyFacts, findCounterparty, normalizeCounterpartyName } from '../counterparties';
 import { parseXaf, XafError, type XafFile } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
+import { routingAdministrations } from '../routing/facts';
 import type { AdministrationRow } from '../views';
 import { chartOf, type ImportChart } from './chart';
+import { type BusinessIdentity, companyProblems } from './company';
 import { accountsToAdd, type FileAccount, type OpeningFile, openingFromCsv, openingFromXaf } from './opening';
 
 /** The same counterparty facts twice are looked up once. */
@@ -70,6 +72,31 @@ export function readXaf(bytes: Uint8Array): { file: XafFile | null; problems: Im
   }
 }
 
+/** The business an audit file goes into, as `companyProblems` checks it: with the VAT ids it had before. A read. */
+export async function businessIdentity(db: Db, admin: AdministrationRow): Promise<BusinessIdentity> {
+  const routing = (await routingAdministrations(db, admin.burrowId)).find((a) => a.id === admin.id);
+  return {
+    name: admin.name,
+    legalName: admin.legalName,
+    tradeNames: admin.tradeNames,
+    formerNames: admin.formerNames,
+    registrationId: admin.registrationId,
+    vatId: admin.vatId,
+    vatTaxNumber: admin.vatTaxNumber,
+    baseCurrency: admin.baseCurrency,
+    earlierVatIds: routing?.earlierVatIds?.map((c) => c.vatId) ?? [],
+  };
+}
+
+/** Why an audit file isn't the business's own (another company, another currency); empty when it is. */
+export async function xafCompanyProblems(
+  db: Db,
+  admin: AdministrationRow,
+  file: XafFile,
+): Promise<ImportProblem[]> {
+  return companyProblems(file, await businessIdentity(db, admin));
+}
+
 /** An opening balance read for the books, with the chart it would post on and what keeps it from posting. */
 export interface OpeningRead {
   file: OpeningFile;
@@ -88,12 +115,14 @@ export async function readOpening(
   bytes: Uint8Array,
 ): Promise<OpeningRead | { problems: ImportProblem[] }> {
   let file: OpeningFile;
+  const problems: ImportProblem[] = [];
   if (kind === 'xaf') {
     const read = readXaf(bytes);
     if (!read.file) return { problems: read.problems };
+    problems.push(...(await xafCompanyProblems(db, admin, read.file)));
     file = openingFromXaf(read.file);
   } else file = openingFromCsv(bytes);
-  const problems = [...file.problems];
+  problems.push(...file.problems);
   const date = admin.startDate;
   if (file.date && file.date !== date) problems.push({ code: 'opening_date', at: file.date, blocking: true });
   if (file.balances && file.balances.length === 0 && !file.items?.length)

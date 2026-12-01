@@ -7,6 +7,7 @@
 import { and, eq, inArray, isNotNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
+import { exactCents } from '../reports/balances';
 import type { PostedItem } from './opening';
 import type { ItemKey } from './ranges';
 
@@ -60,8 +61,12 @@ export async function postedBalances(
       ),
     )
     .groupBy(financeAccounts.code);
+  // A sum past what a number holds to the cent is refused (`too_large`), never rounded into the next difference.
   return new Map(
-    rows.map((r) => [r.code, Number(r.amount)]).filter(([, amount]) => amount !== 0) as [string, number][],
+    rows.map((r) => [r.code, exactCents(r.amount)]).filter(([, amount]) => amount !== 0) as [
+      string,
+      number,
+    ][],
   );
 }
 
@@ -97,7 +102,7 @@ export async function postedItems(
     .groupBy(financeAccounts.code, financeLines.itemRef);
   const out = new Map<string, PostedItem>();
   for (const r of rows) {
-    const amount = Number(r.amount);
+    const amount = exactCents(r.amount);
     if (amount === 0 || !r.itemRef) continue;
     out.set(`${r.code}\u0000${r.itemRef}`, {
       accountCode: r.code,

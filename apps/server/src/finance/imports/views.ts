@@ -15,7 +15,12 @@ export function toFinanceImport(row: ImportRow): FinanceImport {
     documentId: row.documentId,
     preview: row.preview ?? null,
     progress: { done: row.progress.done, total: row.progress.total },
-    error: row.error ? { code: row.error.code } : null,
+    error: row.error
+      ? {
+          code: row.error.code,
+          ...(row.error.problems?.length ? { problems: row.error.problems.slice(0, 200) } : {}),
+        }
+      : null,
     summary: (row.summary as ImportSummary | null) ?? null,
     createdAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,

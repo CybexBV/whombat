@@ -17,7 +17,7 @@ import { chartOf } from './chart';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
 import { payrollProposal } from './payroll';
 import { postedBalances, postedItems } from './posted';
-import { factsKey, knownCounterparties, readOpening, readXaf } from './read';
+import { factsKey, knownCounterparties, readOpening, readXaf, xafCompanyProblems } from './read';
 import { CHUNK_ROWS, PAYROLL_PROVIDER } from './sizes';
 import { previewOf } from './work';
 
@@ -56,7 +56,9 @@ async function previewOfKind(db: Db, request: PreviewRequest): Promise<ImportPre
     case 'opening_csv':
       return previewOpening(db, admin, kind, bytes);
     case 'xaf':
-      return target === 'books' ? previewOpening(db, admin, kind, bytes) : previewXafReference(bytes);
+      return target === 'books'
+        ? previewOpening(db, admin, kind, bytes)
+        : previewXafReference(db, admin, bytes);
     case 'camt053':
       return previewCamt(db, request.burrowId, admin.id, bytes);
     case 'payroll_csv':
@@ -124,9 +126,14 @@ async function previewOpening(
   });
 }
 
-function previewXafReference(bytes: Uint8Array): ImportPreview {
+async function previewXafReference(
+  db: Db,
+  admin: AdministrationRow,
+  bytes: Uint8Array,
+): Promise<ImportPreview> {
   const read = readXaf(bytes);
   if (!read.file) return previewOf({ problems: read.problems });
+  const company = await xafCompanyProblems(db, admin, read.file);
   const months = xafMonthEndBalances(read.file);
   return previewOf({
     from: read.file.header.startDate,
@@ -136,10 +143,13 @@ function previewXafReference(bytes: Uint8Array): ImportPreview {
       lines: months.reduce((n, m) => n + Object.keys(m.balances).length, 0),
     },
     totals: { debit: read.file.totals.debit, credit: read.file.totals.credit },
-    problems:
-      months.length === 0
-        ? [...read.file.problems, { code: 'missing_field', at: 'header dates', blocking: true }]
-        : read.file.problems,
+    problems: [
+      ...company,
+      ...read.file.problems,
+      ...(months.length === 0
+        ? [{ code: 'missing_field' as const, at: 'header dates', blocking: true }]
+        : []),
+    ],
   });
 }
 

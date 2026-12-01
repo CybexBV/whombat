@@ -822,7 +822,8 @@ export const FinanceImport = z.object({
   documentId: FinanceDocumentId,
   preview: ImportPreview.nullable(),
   progress: z.object({ done: z.number().int().min(0), total: z.number().int().min(0) }),
-  error: z.object({ code: Text(60) }).nullable(),
+  /** Why it failed; `problems` names what kept it from running when that was the file (another business's, say). */
+  error: z.object({ code: Text(60), problems: z.array(ImportProblem).max(200).optional() }).nullable(),
   /** Once done. */
   summary: ImportSummary.nullable(),
   createdAt: z.string(),
