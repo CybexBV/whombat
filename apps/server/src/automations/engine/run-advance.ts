@@ -96,6 +96,20 @@ export class RunAdvancer {
         continue;
       }
       if (now > runDeadline(run)) {
+        // An effect already under way is done or reconciled first, as after a restart: stopping the run under it would
+        // leave a call or a pull request that may have happened marked as nothing. One that can't be told needs a person.
+        const inFlight = (await loadStepRows(this.services.db, run.id)).find((s) => s.state === 'running');
+        if (inFlight) {
+          const moved = await this.step(
+            run,
+            fence,
+            inFlight,
+            definitionStep(run.definition, inFlight.idx),
+            now,
+          );
+          if (!moved) return;
+          continue;
+        }
         await this.commit(run, fence, {
           op: 'finish',
           status: 'failed',

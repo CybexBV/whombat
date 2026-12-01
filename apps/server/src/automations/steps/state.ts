@@ -8,7 +8,7 @@ import { revokeSettledGrants } from '../../trackers/access';
 import { stopRunRequests } from '../../trackers/features';
 import { scopeReport } from '../../trackers/items';
 import { noticeUnlandedFix } from '../../trackers/unlanded';
-import { cancelRunDispatches } from '../commands';
+import { cancelOpenSteps, cancelRunDispatches } from '../commands';
 import { postRunNotice } from '../notice';
 import { type AutomationRunRow, loadStepRows, publishAutomation } from '../store';
 
@@ -75,6 +75,10 @@ export async function stopRun(
     .where(eq(automationRuns.id, run.id));
   if (finished) {
     await cancelRunDispatches(ctx.tx, run.id, ctx.now, ctx);
+    // A step left waiting (a yes asked for, a turn, checks) waits for nothing any more: settled as Cancel settles it,
+    // so the run's page doesn't offer to approve it. Steps it never reached stay as they are: what a report's thread
+    // says about an unlanded fix reads them.
+    if (status !== 'succeeded') await cancelOpenSteps(ctx.tx, run.id, ctx.now, ['waiting']);
     revokeTrackerAccessAfter(ctx, run);
     // A feature request it still waited on no longer waits (report-trackers.md TA-44).
     await stopRunRequests(ctx, run.id);
