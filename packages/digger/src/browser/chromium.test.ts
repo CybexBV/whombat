@@ -523,17 +523,21 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
         if (!ref) throw new Error(`No ${role} "${name}" in the snapshot`);
         return `@${ref}`;
       };
-      // Waits for the window to be checked, or to load anyway; then the next look at the page says what happened.
+      // Waits for the window to be checked, or to load anyway; then the tool that started it, or the next look at the
+      // page if the check finished after that tool, says what happened.
       const stoppedAfter = async (act: () => Promise<BrowserToolResult>, query: string) => {
         const outcome = Promise.race([checkedElsewhere(), sentElsewhere()]);
-        expect(JSON.parse((await act()).text).success).toBe(true);
+        const acted = JSON.parse((await act()).text) as { success: boolean; blocked_page?: string };
+        expect(acted.success).toBe(true);
         expect(await outcome).toBe('checked');
         expect(elsewhereRequests).toBe(0);
         const after = JSON.parse((await tool('browser_snapshot').run({}, makeCtx())).text) as {
           blocked_page?: string;
         };
-        expect(after.blocked_page).toContain(`${elsewherePath}?${query}`);
-        expect(after.blocked_page).toMatch(/window/);
+        const note = acted.blocked_page ?? after.blocked_page;
+        expect(note).toContain(`${elsewherePath}?${query}`);
+        expect(note).toMatch(/window/);
+        expect(acted.blocked_page && after.blocked_page).toBeFalsy();
       };
 
       // A key press on a button. (Chromium hides a page once it opened a tab, and then holds the next mouse move sent
