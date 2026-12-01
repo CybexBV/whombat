@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { networkFor, toolKeyAccess } from '../persona/access';
 import { base } from '../testing/contexts';
 import {
+  FINANCE_MEMORY_REFUSED,
   HERMES_POLICY_FILE,
   type HermesPolicy,
   HIDDEN_CHANNELS_SESSIONS_REFUSED,
@@ -373,6 +374,41 @@ describe('a turn the server keeps out of past sessions (Whombat finance.md)', ()
     expect(decide(hermesPolicy(shared({ pastSessions: true })), 'session_search')).toMatchObject({
       action: 'allow',
     });
+  });
+});
+
+describe('Finance’s results stay out of memory and skills (Whombat finance.md)', () => {
+  const matches = (patterns: readonly string[], name: string) =>
+    patterns.some((p) =>
+      new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(name),
+    );
+
+  it('names every Finance tool as private, as Claude Code and Hermes name it, in every turn that may run tools', () => {
+    for (const policy of [hermesPolicy(turn({})), hermesPolicy(turn({}), { replyOnly: true })]) {
+      expect(policy.privateTools?.message).toBe(FINANCE_MEMORY_REFUSED);
+      const tools = policy.privateTools?.tools ?? [];
+      expect(matches(tools, 'mcp__whombat__finance_overview')).toBe(true);
+      expect(matches(tools, 'mcp__editor_whombat_abcdef01__finance_post')).toBe(true);
+      expect(matches(tools, 'mcp__whombat__read_conversation')).toBe(false);
+      expect(matches(tools, 'memory')).toBe(false);
+    }
+  });
+
+  it('a turn whose session already holds Finance’s results writes nothing to memory or skills and has no review', () => {
+    const books = DispatchContext.parse({ ...turn({}), memoryWrites: false });
+    const policy = hermesPolicy(books);
+    expect(policy.review).toBe(false);
+    for (const tool of ['memory', 'skill_manage'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'block', message: FINANCE_MEMORY_REFUSED });
+    for (const tool of ['skills_list', 'skill_view', 'session_search', 'mcp__whombat__finance_overview'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'allow' });
+    expect(hermesPolicy(books, { replyOnly: true }).review).toBe(false);
+  });
+
+  it('any other turn keeps memory and its review', () => {
+    const policy = hermesPolicy(turn({}));
+    expect(policy.review).not.toBe(false);
+    expect(decide(policy, 'memory')).toMatchObject({ action: 'allow' });
   });
 });
 

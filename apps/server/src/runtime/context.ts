@@ -99,6 +99,7 @@ import { forOutsiders, forPersonTurn, hasOutsidersMessages } from './outsiders-v
 import { dispatchPerson, outsidersTurn } from './person';
 import { dispatchReplyLanguage } from './reply-language';
 import {
+  financeCalledIn,
   isEngineSessionId,
   namesForgottenSession,
   sessionMatchesEngine,
@@ -439,6 +440,8 @@ export async function buildDispatchContext(
     return side(() => t3HandoffsOf(db, row, outside));
   })();
 
+  // The engine session this turn continues, when it continues one.
+  const continued = runnerRow.providerSessionId;
   // A search answer is written in the language it was asked in, even when the person switched languages since: its
   // turn and its results follow the answer, so it isn't written in one language and kept as another.
   const searchPart = side(async () => searchAnswerOf(services, row));
@@ -476,6 +479,7 @@ export async function buildDispatchContext(
     schedule,
     unlandedFix,
     pastSessions,
+    memoryWrites,
   ] = await Promise.all([
     runPart,
     approvalPart,
@@ -571,6 +575,9 @@ export async function buildDispatchContext(
     // Whether the engine may search its past sessions: not while Finance is on and others read this turn's answer.
     // An outsiders' turn has a profile of its own, without the owner's sessions.
     outside ? true : side(async () => pastSessionsOpen(db, row.burrowId, row, conversation)),
+    // Whether it may write to memory and skills: not when the session it continues already holds a Finance tool's
+    // results (memory goes into every later prompt). An outsiders' turn writes to a profile of its own.
+    outside || !continued ? true : side(async () => !(await financeCalledIn(db, runnerRow, continued))),
   ]);
   // What a background job of the agent said, from its post (resourceful-agents.md RA-31).
   const notify = outside ? null : notifyContextOf(row, trigger);
@@ -642,6 +649,7 @@ export async function buildDispatchContext(
     // The thread's Hermes session (HE-40).
     session,
     ...(pastSessions ? {} : { pastSessions: false }),
+    ...(memoryWrites ? {} : { memoryWrites: false }),
     notes,
     vault,
     ...connectionsOfTurn,

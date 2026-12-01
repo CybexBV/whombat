@@ -149,7 +149,7 @@ import {
   LocalModelDispatchContext,
   WebSearchDispatchContext,
 } from './runner-gateway.js';
-import { DispatchSession, PastSessions } from './runner-sessions.js';
+import { DispatchSession, MemoryWrites, PastSessions } from './runner-sessions.js';
 import { VaultDispatchContext } from './vault.js';
 
 export {
@@ -1016,6 +1016,8 @@ export const DispatchContext = z.object({
   session: DispatchSession.nullable().default(null),
   /** False: the engine doesn't search past sessions in this turn (`PastSessions`). Absent: it does. */
   pastSessions: PastSessions,
+  /** False: nothing is written to memory or skills in this turn (`MemoryWrites`). Absent: as before. */
+  memoryWrites: MemoryWrites,
   /** A Whombat Feedback assessment (trigger `feedback`): the report and what the turn may do. */
   feedback: FeedbackDispatchContext.nullable().optional(),
   /** An approved development handoff (the trigger is its message): the report and its assessment as data. */

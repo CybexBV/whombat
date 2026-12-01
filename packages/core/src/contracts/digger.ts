@@ -156,6 +156,16 @@ export const DiggerToolPolicy = z.object({
   rules: z.array(DiggerPolicyRule).max(DIGGER_POLICY_RULES_MAX),
   default: DiggerPolicyAction,
   review: z.boolean().optional(),
+  /**
+   * Tools whose results stay out of memory (Whombat's Finance tools): once one runs in the turn, `memory` and
+   * `skill_manage` are refused with `message` and the post-answer review doesn't run. Absent: none.
+   */
+  privateTools: z
+    .object({
+      tools: z.array(z.string().min(1).max(DIGGER_TOOL_NAME_MAX)).min(1).max(DIGGER_POLICY_PATTERNS_MAX),
+      message: z.string().min(1).max(DIGGER_MESSAGE_MAX),
+    })
+    .optional(),
 });
 export type DiggerToolPolicy = z.infer<typeof DiggerToolPolicy>;
 

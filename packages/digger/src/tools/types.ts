@@ -119,6 +119,11 @@ export interface ToolPolicyInput {
   rules: readonly ToolPolicyRuleInput[];
   default?: ToolPolicyAction;
   review?: boolean;
+  /**
+   * Tools whose results stay out of memory (Whombat's Finance tools): once one is called in the turn, `memory` and
+   * `skill_manage` are refused with `message` and the post-answer review is off (`CompiledToolPolicy.review`).
+   */
+  privateTools?: { tools: readonly string[]; message: string };
 }
 
 /** Result of evaluating the turn policy for a single tool call. */
@@ -142,6 +147,7 @@ export type PolicyDecision =
 /** Compiled, fail-closed policy evaluator for a single turn. */
 export interface CompiledToolPolicy {
   readonly valid: boolean;
+  /** Whether the post-answer review may run; turns false once a private tool ran (`ToolPolicyInput.privateTools`). */
   readonly review: boolean;
   readonly defaultAction: ToolPolicyAction;
   /** Evaluates a specific call asynchronously (resolving path symlinks for path-scoped rules). */

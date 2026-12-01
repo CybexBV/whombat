@@ -5,8 +5,9 @@
  * served nor run in a turn a member asked for, in a channel or a branch room, in a turn Whombat woke by itself, or while
  * Finance is off, and the switch stays the owner's. The signed log keeps ids and counts, never the amounts or names; a
  * card's words stay on the card (the Inbox, search and a member's copy say only which act it was); a session Finance's
- * tools ran in goes on only in another Finance turn, and the engine's search of past sessions is off wherever others read
- * the answer; and Finance's two signers run only their own background commands.
+ * tools ran in goes on only in another Finance turn, the engine's search of past sessions is off wherever others read
+ * the answer, and a turn continuing a session a Finance tool was called in writes nothing to memory; and Finance's two
+ * signers run only their own background commands.
  * Needs Postgres: turns, approvals, dossiers, drafts, sessions and the journal are rows, and every change goes through
  * the commit pipeline.
  */
@@ -40,6 +41,7 @@ import { thePersonAccountId } from '../../domain/the-person';
 import { callTool, mcpToolList } from '../../mcp/server';
 import { approvalForMember } from '../../members/approval-view';
 import { toApproval } from '../../read/work';
+import { withToolActivity } from '../../runtime/activity-mcp';
 import { buildDispatchContext } from '../../runtime/context';
 import { chooseSession, claimedSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
@@ -515,6 +517,40 @@ describe('anywhere else', () => {
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }
+  });
+
+  it('a turn that continues a session a Finance tool was called in writes nothing to memory; one only offered it does', async () => {
+    const memoryWrites = async (auth: AgentAuth) => {
+      const [row] = await db().select().from(dispatches).where(eq(dispatches.id, auth.dispatchId));
+      if (!row) throw new Error('no turn');
+      return (await buildDispatchContext(t.services, row)).memoryWrites;
+    };
+    const inSession = async (auth: AgentAuth, session: string, state: 'done' | 'queued') =>
+      db()
+        .update(dispatches)
+        .set({ providerSessionId: session, state, ...(state === 'done' ? { finishedAt: now() } : {}) })
+        .where(eq(dispatches.id, auth.dispatchId));
+    // The first turn of a session: nothing to keep out yet. It reads the books, through the server's own record.
+    const books = await turn();
+    expect(await memoryWrites(books)).toBeUndefined();
+    const read = await withToolActivity(t.services, books, 'finance_overview', {}, () =>
+      callTool(t.services, books, 'finance_overview', {}),
+    );
+    expect(read.isError).not.toBe(true);
+    const used = `hermes:books-${newId('dispatch')}`;
+    await inSession(books, used, 'done');
+    const next = await turn();
+    await inSession(next, used, 'queued');
+    expect(await memoryWrites(next)).toBe(false);
+
+    // A session whose turns were offered Finance but never called it keeps memory as ever.
+    const chat = await turn();
+    await withToolActivity(t.services, chat, 'post_message', {}, async () => ({ content: [] }));
+    const offered = `hermes:chat-${newId('dispatch')}`;
+    await inSession(chat, offered, 'done');
+    const later = await turn();
+    await inSession(later, offered, 'queued');
+    expect(await memoryWrites(later)).toBeUndefined();
   });
 
   it('Finance’s own signers run only their own background commands; no other system signer acts on the books', async () => {
