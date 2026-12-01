@@ -1,0 +1,449 @@
+/**
+ * Finance's reports (docs/architecture/finance.md) over a made-up first quarter posted through proposals: the VAT
+ * return per rubric as worked out by hand (cents added up, what is owed rounded down and what is claimed back rounded
+ * up), the trial balance and an account's ledger with its running balance, and a new year starting its result
+ * accounts at zero. The comparison with the accountant's figures keeps each difference until it is explained, opens
+ * it again when an amount changes and drops an open one that went away. The accountant's return can be typed in, and
+ * every report comes out as CSV. Only the owner gets in, and events carry no amounts. Needs Postgres: reports add up
+ * journal lines in SQL, and differences are rows kept through the commit pipeline.
+ */
+import { newId, type ProposalLine } from '@whombat/core';
+import { and, eq, like } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { addTestMember } from '../../channels/testing';
+import { events, financeDifferences, financeReferenceBalances } from '../../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { useTestServer } from '../../test/harness';
+import { sessionFor } from '../../test/tokens';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+let owner = '';
+let others: string[] = [];
+let admin = '';
+
+const call = (method: string, path: string, payload?: unknown, who = owner) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: who },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+function line(
+  accountCode: string,
+  debit: number,
+  credit: number,
+  extra: Partial<ProposalLine> = {},
+): ProposalLine {
+  return {
+    accountCode,
+    debit,
+    credit,
+    description: 'Test',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    sourceCurrency: null,
+    sourceAmount: null,
+    fxRate: null,
+    fxSource: null,
+    counterpartyId: null,
+    itemRef: null,
+    documentId: null,
+    bankLineId: null,
+    ...extra,
+  };
+}
+
+/** Makes a proposal and approves it; the entry's id. */
+async function post(entryDate: string, lines: ProposalLine[]): Promise<string> {
+  const made = await call('POST', '/proposals', {
+    administrationId: admin,
+    kind: 'memorial',
+    entryDate,
+    description: 'Test',
+    lines,
+  });
+  expect(made.statusCode, made.body).toBeLessThan(300);
+  const id = made.json().proposal.id as string;
+  const posted = await call('POST', `/proposals/${id}/approve`, {
+    expectedVersion: 1,
+    idempotencyKey: `approve-${id}`,
+  });
+  expect(posted.statusCode, posted.body).toBe(200);
+  return posted.json().entry.id as string;
+}
+
+const vat = (code: ProposalLine['vatCode'], base: number) => ({ vatCode: code, vatBase: base });
+
+/** The accountant's return for the first quarter: all as Whombat has it, but 3b €10 lower. */
+const THEIR_RETURN = [
+  { rubric: '1a', base: 104900, vat: 22000 },
+  { rubric: '1b', base: 10000, vat: 900 },
+  { rubric: '3b', base: 49000, vat: null },
+  { rubric: '4b', base: 30000, vat: 6300 },
+  { rubric: '5a', base: null, vat: 29200 },
+  { rubric: '5b', base: null, vat: 10600 },
+  { rubric: '5c', base: null, vat: 18600 },
+  { rubric: '5g', base: null, vat: 18600 },
+];
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  const member = await addTestMember(t, 'Noor', 'work', IDS.mara);
+  const boardAdmin = await addTestMember(t, 'Ada', 'work', IDS.mara);
+  await t.services.sql`update principals set member_role = 'admin' where id = ${boardAdmin}`;
+  others = [(await sessionFor(t.services, member)).cookie, (await sessionFor(t.services, boardAdmin)).cookie];
+  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+  const made = await call('POST', '/administrations', {
+    name: 'Holding',
+    legalName: 'Voorbeeld Holding B.V.',
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: '12345678',
+    vatId: 'NL000099998B57',
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: '2027-01-01',
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+  });
+  admin = made.json().administration.id;
+
+  // The quarter: sales at 21% and 9%, services to an EU business, a purchase at 21% and an EU service bought with
+  // the VAT shifted to us, and a last sale with cents.
+  await post('2027-01-10', [
+    line('1300', 121000, 0),
+    line('8000', 0, 100000, vat('nl_high', 100000)),
+    line('1500', 0, 21000, vat('nl_high', 100000)),
+  ]);
+  await post('2027-02-05', [
+    line('1300', 10900, 0),
+    line('8010', 0, 10000, vat('nl_low', 10000)),
+    line('1500', 0, 900, vat('nl_low', 10000)),
+  ]);
+  await post('2027-02-20', [line('1300', 50000, 0), line('8040', 0, 50000, vat('eu_services', 50000))]);
+  await post('2027-03-01', [
+    line('4220', 20001, 0, vat('nl_high', 20001)),
+    line('1520', 4201, 0, vat('nl_high', 20001)),
+    line('1600', 0, 24202),
+  ]);
+  await post('2027-03-10', [
+    line('4600', 30000, 0, vat('eu_services', 30000)),
+    line('1520', 6300, 0, vat('eu_services', 30000)),
+    line('1530', 0, 6300, vat('eu_services', 30000)),
+    line('1600', 0, 30000),
+  ]);
+  await post('2027-03-20', [
+    line('1300', 6049, 0),
+    line('8000', 0, 4999, vat('nl_high', 4999)),
+    line('1500', 0, 1050, vat('nl_high', 4999)),
+  ]);
+});
+
+describe('the VAT return', () => {
+  it('matches the quarter worked out by hand, with a coverage note on every rubric', async () => {
+    const res = await call('GET', `/reports/vat?administrationId=${admin}&period=2027-Q1`);
+    expect(res.statusCode, res.body).toBe(200);
+    const report = res.json();
+    expect(report).toMatchObject({ from: '2027-01-01', to: '2027-03-31', toReview: [], closed: false });
+    const by = new Map(report.rubrics.map((r: { rubric: string }) => [r.rubric, r]));
+    const figures = (rubric: string) => {
+      const r = by.get(rubric) as { base: number; vat: number; baseWhole: number; vatWhole: number };
+      return [r.base, r.vat, r.baseWhole, r.vatWhole];
+    };
+    // Turnover and VAT due round down per rubric; input VAT rounds up; 5a adds the rounded rubrics.
+    expect(figures('1a')).toEqual([104999, 22050, 1049, 220]);
+    expect(figures('1b')).toEqual([10000, 900, 100, 9]);
+    expect(figures('3b')).toEqual([50000, null, 500, null]);
+    expect(figures('4b')).toEqual([30000, 6300, 300, 63]);
+    expect(figures('5a')).toEqual([null, 29250, null, 292]);
+    expect(figures('5b')).toEqual([null, 10501, null, 106]);
+    expect(figures('5c')).toEqual([null, 18749, null, 186]);
+    expect(figures('5g')).toEqual([null, 18749, null, 186]);
+    expect(figures('1e')).toEqual([0, null, 0, null]);
+    for (const r of report.rubrics) expect(['computed', 'partial', 'not_covered']).toContain(r.coverage);
+    expect(by.get('1a')).toMatchObject({ coverage: 'computed' });
+    expect(by.get('3c')).toMatchObject({ coverage: 'not_covered' });
+  });
+
+  it('lists turnover without a VAT code to review, with the entry it is in', async () => {
+    const entryId = await post('2027-04-05', [line('1000', 500, 0), line('8900', 0, 500)]);
+    const report = (await call('GET', `/reports/vat?administrationId=${admin}&period=2027-Q2`)).json();
+    expect(report.toReview).toEqual([{ lineId: expect.any(String), entryId, reason: 'no_code' }]);
+  });
+});
+
+describe('balances', () => {
+  it('gives a trial balance that balances, and an account’s ledger with its running balance', async () => {
+    const tb = await call(
+      'GET',
+      `/reports/trial-balance?administrationId=${admin}&from=2027-01-01&to=2027-03-31`,
+    );
+    expect(tb.statusCode, tb.body).toBe(200);
+    const { rows, totals } = tb.json();
+    expect(totals.debit).toBe(totals.credit);
+    const closing = (code: string) => rows.find((r: { code: string }) => r.code === code)?.closing;
+    expect(closing('1300')).toBe(187949);
+    expect(closing('8000')).toBe(-104999);
+    expect(closing('1520')).toBe(10501);
+
+    const page = (cursor?: string) =>
+      call(
+        'GET',
+        `/reports/ledger?administrationId=${admin}&accountCode=1300&from=2027-01-01&to=2027-03-31&limit=2${
+          cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+        }`,
+      );
+    const first = (await page()).json();
+    expect(first).toMatchObject({ account: { code: '1300' }, opening: 0 });
+    expect(first.rows.map((r: { balance: number }) => r.balance)).toEqual([121000, 131900]);
+    expect(first.nextCursor).toBeTruthy();
+    const second = (await page(first.nextCursor)).json();
+    expect(second.rows.map((r: { balance: number }) => r.balance)).toEqual([181900, 187949]);
+    expect(second.nextCursor).toBeNull();
+    const later = await call(
+      'GET',
+      `/reports/ledger?administrationId=${admin}&accountCode=1300&from=2027-03-01&to=2027-03-31`,
+    );
+    expect(later.json()).toMatchObject({ opening: 181900, rows: [{ debit: 6049, balance: 187949 }] });
+  });
+
+  it('starts a new year’s result accounts at zero, last year’s result in retained earnings', async () => {
+    const year = (
+      await call('GET', `/reports/trial-balance?administrationId=${admin}&from=2027-01-01&to=2027-12-31`)
+    ).json();
+    const result = year.rows
+      .filter((r: { type: string }) => r.type === 'revenue' || r.type === 'expense')
+      .reduce((sum: number, r: { closing: number }) => sum + r.closing, 0);
+    expect(result).not.toBe(0);
+    const next = (
+      await call('GET', `/reports/trial-balance?administrationId=${admin}&from=2028-01-01&to=2028-01-31`)
+    ).json();
+    const codes = next.rows.map((r: { code: string }) => r.code);
+    expect(codes).not.toContain('8000');
+    expect(next.rows.find((r: { code: string }) => r.code === '0550')).toMatchObject({ opening: result });
+    expect(next.rows.find((r: { code: string }) => r.code === '1300')).toMatchObject({ opening: 187949 });
+  });
+});
+
+describe('the comparison with the accountant', () => {
+  const differences = () =>
+    t.services.db
+      .select()
+      .from(financeDifferences)
+      .where(and(eq(financeDifferences.adminId, admin), eq(financeDifferences.periodKey, '2027-Q1')));
+  const compare = async (scope?: string) => {
+    const res = await call(
+      'GET',
+      `/reports/comparison?administrationId=${admin}&period=2027-Q1${scope ? `&scope=${scope}` : ''}`,
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json() as {
+      hasReference: { balances: boolean; vat: boolean };
+      rows: {
+        scope: string;
+        key: string;
+        ours: number;
+        theirs: number | null;
+        status: string;
+        differenceId: string | null;
+      }[];
+    };
+  };
+  const row = (view: Awaited<ReturnType<typeof compare>>, scope: string, key: string) =>
+    view.rows.find((r) => r.scope === scope && r.key === key);
+
+  it('says there is nothing to compare with before the accountant’s figures are in', async () => {
+    const view = await compare();
+    expect(view.hasReference).toEqual({ balances: false, vat: false });
+    expect(new Set(view.rows.map((r) => r.status))).toEqual(new Set(['no_reference']));
+    expect(await differences()).toEqual([]);
+  });
+
+  it('takes the accountant’s return as typed, replacing what was there', async () => {
+    const first = await call('PUT', '/reference/vat', {
+      administrationId: admin,
+      period: '2027-Q1',
+      rubrics: [{ rubric: '1a', base: 1, vat: 1 }],
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    const set = await call('PUT', '/reference/vat', {
+      administrationId: admin,
+      period: '2027-Q1',
+      rubrics: THEIR_RETURN,
+    });
+    expect(set.statusCode, set.body).toBe(200);
+    expect(set.json()).toMatchObject({ administrationId: admin, period: '2027-Q1' });
+    expect(set.json().rubrics).toHaveLength(THEIR_RETURN.length);
+  });
+
+  it('lists each difference and keeps it until it is explained', async () => {
+    // The accountant's balances at the quarter's end: all as Whombat has them, but 4600 €10 lower.
+    const balances: [string, number][] = [
+      ['1300', 187949],
+      ['1500', -22950],
+      ['1520', 10501],
+      ['1530', -6300],
+      ['1600', -54202],
+      ['4220', 20001],
+      ['4600', 29000],
+      ['8000', -104999],
+      ['8010', -10000],
+      ['8040', -50000],
+    ];
+    await t.services.db.insert(financeReferenceBalances).values(
+      balances.map(([accountCode, balance]) => ({
+        burrowId: TEST_BURROW_ID,
+        adminId: admin,
+        periodEnd: '2027-03-31',
+        accountCode,
+        balance,
+        createdAt: new Date(),
+      })),
+    );
+    const view = await compare();
+    expect(view.hasReference).toEqual({ balances: true, vat: true });
+    const open = view.rows.filter((r) => r.status === 'open').map((r) => `${r.scope} ${r.key}`);
+    expect(open.sort()).toEqual(['account 4600', 'vat_rubric 3b']);
+    expect(view.rows.filter((r) => r.status !== 'open').every((r) => r.status === 'same')).toBe(true);
+    expect(row(view, 'vat_rubric', '3b')).toMatchObject({ ours: 50000, theirs: 49000 });
+    const kept = await differences();
+    expect(kept.map((d) => [d.scope, d.key, d.status]).sort()).toEqual([
+      ['account', '4600', 'open'],
+      ['vat_rubric', '3b', 'open'],
+    ]);
+    // Reading again changes nothing.
+    await compare();
+    expect((await differences()).map((d) => d.id).sort()).toEqual(kept.map((d) => d.id).sort());
+    const vatOnly = await compare('vat_rubric');
+    expect(vatOnly.rows.every((r) => r.scope === 'vat_rubric')).toBe(true);
+  });
+
+  it('explains a difference only against the amounts the owner saw', async () => {
+    const id = row(await compare(), 'vat_rubric', '3b')?.differenceId as string;
+    const stale = await call('POST', `/differences/${id}/explain`, {
+      ours: 40000,
+      theirs: 49000,
+      explanation: 'A credit note the accountant booked later',
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.details).toMatchObject({
+      code: 'stale',
+      current: { ours: 50000, theirs: 49000 },
+    });
+    const explained = await call('POST', `/differences/${id}/explain`, {
+      ours: 50000,
+      theirs: 49000,
+      explanation: 'A credit note the accountant booked later',
+    });
+    expect(explained.statusCode, explained.body).toBe(200);
+    expect(explained.json().difference).toMatchObject({ id, status: 'explained' });
+    expect(row(await compare(), 'vat_rubric', '3b')).toMatchObject({ status: 'explained', differenceId: id });
+  });
+
+  it('opens an explained difference again when an amount changes, and drops one that went away', async () => {
+    const id = row(await compare(), 'vat_rubric', '3b')?.differenceId as string;
+    await post('2027-03-25', [line('1300', 1000, 0), line('8040', 0, 1000, vat('eu_services', 1000))]);
+    const view = await compare();
+    expect(row(view, 'vat_rubric', '3b')).toMatchObject({ status: 'open', differenceId: id, ours: 51000 });
+    const [again] = (await differences()).filter((d) => d.id === id);
+    expect(again).toMatchObject({
+      status: 'open',
+      ours: 51000,
+      explainedAt: null,
+      explanation: 'A credit note the accountant booked later',
+    });
+    // The same posting moved two balances away from the accountant's.
+    expect(row(view, 'account', '1300')).toMatchObject({ status: 'open', ours: 188949, theirs: 187949 });
+    expect(row(view, 'account', '8040')).toMatchObject({ status: 'open' });
+
+    // The accountant corrects 3b: the open difference has nothing left to explain.
+    const corrected = THEIR_RETURN.map((r) => (r.rubric === '3b' ? { ...r, base: 51000 } : r));
+    await call('PUT', '/reference/vat', { administrationId: admin, period: '2027-Q1', rubrics: corrected });
+    expect(row(await compare(), 'vat_rubric', '3b')).toMatchObject({ status: 'same', differenceId: null });
+    expect((await differences()).some((d) => d.id === id)).toBe(false);
+  });
+});
+
+describe('CSV', () => {
+  it('exports the VAT return, the journal and the trial balance as files', async () => {
+    const res = await call('GET', `/exports/csv?administrationId=${admin}&report=vat&period=2027-Q1`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/csv/);
+    expect(res.headers['content-disposition']).toBe('attachment; filename="finance-vat-2027-Q1.csv"');
+    const rows = res.body.trim().split(/\r?\n/);
+    expect(rows[0]).toBe('rubric,base,vat,base whole euros,vat whole euros,lines,coverage');
+    expect(rows.find((r) => r.startsWith('1a,'))).toMatch(/^1a,1049\.99,220\.50,1049,220,\d+,computed$/);
+
+    const journal = await call(
+      'GET',
+      `/exports/csv?administrationId=${admin}&report=journal&from=2027-01-01&to=2027-03-31`,
+    );
+    const lines = journal.body.trim().split(/\r?\n/);
+    expect(lines[0]?.startsWith('entry,date,kind')).toBe(true);
+    // Six entries of the quarter plus the later one in March: 3 + 3 + 2 + 3 + 4 + 3 + 2 lines.
+    expect(lines).toHaveLength(1 + 20);
+    const tb = await call(
+      'GET',
+      `/exports/csv?administrationId=${admin}&report=trial_balance&from=2027-01-01&to=2027-03-31`,
+    );
+    expect(tb.body).toContain('1300,Debiteuren,asset,');
+    const ledger = await call('GET', `/exports/csv?administrationId=${admin}&report=ledger`);
+    expect(ledger.statusCode).toBe(400);
+  });
+});
+
+describe('closing and who may look', () => {
+  it('marks a period’s return closed once all its months are', async () => {
+    for (const month of ['2027-04', '2027-05', '2027-06'])
+      expect((await call('POST', `/administrations/${admin}/periods/${month}/close`)).statusCode).toBe(200);
+    const q2 = (await call('GET', `/reports/vat?administrationId=${admin}&period=2027-Q2`)).json();
+    expect(q2.closed).toBe(true);
+    const q1 = (await call('GET', `/reports/vat?administrationId=${admin}&period=2027-Q1`)).json();
+    expect(q1.closed).toBe(false);
+  });
+
+  it('refuses a member and an admin', async () => {
+    const difference = newId('financeDifference');
+    for (const who of others)
+      for (const [method, path, body] of [
+        ['GET', `/reports/vat?administrationId=${admin}&period=2027-Q1`, undefined],
+        ['GET', `/reports/trial-balance?administrationId=${admin}&from=2027-01-01&to=2027-03-31`, undefined],
+        ['GET', `/reports/comparison?administrationId=${admin}&period=2027-Q1`, undefined],
+        ['GET', `/exports/csv?administrationId=${admin}&report=vat&period=2027-Q1`, undefined],
+        ['PUT', '/reference/vat', { administrationId: admin, period: '2027-Q1', rubrics: [] }],
+        ['POST', `/differences/${difference}/explain`, { ours: 1, theirs: 2, explanation: 'x' }],
+      ] as const) {
+        const res = await call(method, path, body, who);
+        expect(res.statusCode, `${method} ${path}`).toBe(403);
+        expect(res.json().error.details.code).toBe('owner_only');
+      }
+  });
+
+  it('signs no amounts or explanations', async () => {
+    const rows = await t.services.db
+      .select({ type: events.type, payload: events.payload })
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), like(events.type, 'finance.%')));
+    const types = new Set(rows.map((r) => r.type));
+    expect(types).toContain('finance.reference_set');
+    expect(types).toContain('finance.difference_explained');
+    const said = JSON.stringify(rows.map((r) => r.payload));
+    expect(said).not.toContain('credit note');
+    const numbers: number[] = [];
+    const walk = (v: unknown) => {
+      if (typeof v === 'number') numbers.push(v);
+      else if (v && typeof v === 'object') for (const x of Object.values(v)) walk(x);
+    };
+    for (const r of rows) walk(r.payload);
+    for (const amount of [49000, 50000, 51000, 22000, 29200, 18600, 104999, 187949])
+      expect(numbers).not.toContain(amount);
+  });
+});
