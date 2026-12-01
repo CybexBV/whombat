@@ -52,6 +52,8 @@ import type { Db, Tx } from '../db/client';
 import {
   automationRunSteps,
   catalogConnections,
+  delegations,
+  delegationTasks,
   dispatches,
   type T3WatchRow,
   t3WatchColumns,
@@ -59,7 +61,7 @@ import {
 } from '../db/schema/index';
 import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
 import { agentBriefOf } from '../domain/agent-brief';
-import { type Asked, askedFrom, wakeQuietly } from '../domain/wake';
+import { type Asked, askedFrom, askedOfTurns, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -315,11 +317,24 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
 }
 
 /**
- * Who asked for the turn that handed the thread work, capped or not. A watch that doesn't name it (armed before members,
- * or by a council or a delegation) goes by the agent's latest turn in its place up to then.
+ * Who asked for the turn that handed the thread work, capped or not. A council's or a checklist's thread goes by the
+ * turn that posted its card, wherever the card moved, not by whoever talked in the thread since. A watch that names
+ * neither (armed before members, a card older than that) goes by the agent's latest turn in its place up to then.
  */
 async function originAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Asked> {
   if (row.originDispatchId) return askedFrom(tx, { dispatchId: row.originDispatchId });
+  const [list] = row.delegationTaskId
+    ? await tx
+        .select({ messageId: delegations.messageId, councilId: delegations.councilId })
+        .from(delegationTasks)
+        .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
+        .where(eq(delegationTasks.id, row.delegationTaskId))
+    : [];
+  const card = await askedOfTurns(tx, {
+    messageId: list?.messageId,
+    councilId: list?.councilId ?? row.councilId,
+  });
+  if (card) return card;
   const [last] = await tx
     .select({ id: dispatches.id })
     .from(dispatches)

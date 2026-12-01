@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { api, buildPath, DelegationCard, newId } from '@whombat/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../channels/testing';
@@ -1351,6 +1351,22 @@ describe('a list a member asked for', () => {
       const moved = (await card(id)).message;
       expect(moved?.id).not.toBe(offered);
       expect(moved?.dispatchId).toBe(a.id);
+
+      // The task Mara's turn added asks a question: the wake is still Otto's, though her turn came after the card.
+      const added = (await tasksOf(id))[1];
+      t3.ask(added?.threadId as string, 'req-links', 'Keep every link?', ['Yes', 'No']);
+      await pass();
+      const asking = await db()
+        .select()
+        .from(dispatches)
+        .where(and(eq(dispatches.agentId, IDS.dusty), eq(dispatches.trigger, 't3_thread')))
+        .orderBy(desc(dispatches.createdAt))
+        .limit(1);
+      expect(asking[0]).toMatchObject({ state: 'queued', askedById: otto, capped: true });
+      await db()
+        .update(dispatches)
+        .set({ state: 'done' })
+        .where(eq(dispatches.id, asking[0]?.id as string));
 
       for (const task of await tasksOf(id))
         if (task.state === 'working') t3.finish(task.threadId as string, `Done: ${task.title}.`);

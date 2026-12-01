@@ -54,17 +54,22 @@ export function joinAsked(a: Asked, b: Asked): Asked {
  * started a run, that posted a message (a card), or the turn itself. Capped when any of them was, so a chain a member
  * who may only ask started stays capped whatever wakes it next.
  */
-export async function askedFrom(
-  db: Db | Tx,
-  from: {
-    approvalId?: string | null;
-    runId?: string | null;
-    messageId?: string | null;
-    /** A council: the cards it posted (a checklist that carries out its plan reads them too). */
-    councilId?: string | null;
-    dispatchId?: string | null;
-  },
-): Promise<Asked> {
+export async function askedFrom(db: Db | Tx, from: AskedSources): Promise<Asked> {
+  return (await askedOfTurns(db, from)) ?? NOT_ASKED;
+}
+
+/** Where `askedFrom` reads who asked. */
+export interface AskedSources {
+  approvalId?: string | null;
+  runId?: string | null;
+  messageId?: string | null;
+  /** A council: the cards it posted (a checklist that carries out its plan reads them too). */
+  councilId?: string | null;
+  dispatchId?: string | null;
+}
+
+/** `askedFrom`, or null when none of its sources names a turn (an older card, a row without one). */
+export async function askedOfTurns(db: Db | Tx, from: AskedSources): Promise<Asked | null> {
   const ids = new Set<string>();
   if (from.dispatchId) ids.add(from.dispatchId);
   if (from.approvalId) {
@@ -94,7 +99,7 @@ export async function askedFrom(
       .where(inArray(messages.id, messageIds));
     for (const row of rows) if (row.id) ids.add(row.id);
   }
-  if (!ids.size) return NOT_ASKED;
+  if (!ids.size) return null;
   const rows = await db
     .select({ askedById: dispatches.askedById, capped: dispatches.capped })
     .from(dispatches)
