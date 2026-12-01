@@ -32,6 +32,7 @@ import { useTestServer } from '../../test/harness';
 import { minimalPdfPages } from '../../test/pdf';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
+import { financeStoreUpload } from '../commands/documents';
 import { onFinanceHook } from '../hooks';
 import { financeAnswerFor, financeNeedsYou } from '../inbox';
 import { financeCommand } from '../module';
@@ -717,6 +718,36 @@ describe('after a restart and for abandoned uploads', () => {
       .from(sessionUploads)
       .where(eq(sessionUploads.attachmentId, uploadId));
     expect(left).toEqual([]);
+  });
+
+  it('refuses to store an upload whose reservation ran out while its bytes were staged', async () => {
+    const bytes = invoicePdf({ number: 'SLOW-1', buyer: TO_HOLDING });
+    const reserved = await call('POST', '/document-uploads', { name: 'slow.pdf', size: bytes.length });
+    const uploadId = reserved.json().upload.id;
+    const archive = financeArchive(t.services);
+    const staged = await archive.stage([bytes], 'slow.pdf', bytes.length);
+    // The reservation runs out after the bytes were staged and before the commit.
+    await t.services.db
+      .update(financeUploads)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(financeUploads.id, uploadId));
+    try {
+      await expect(
+        t.services.pipeline.commit(
+          financeStoreUpload,
+          {
+            uploadId,
+            staged: { token: staged.staged.token, size: staged.staged.size, sha256: staged.staged.sha256 },
+            mediaType: staged.mediaType,
+          },
+          { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+        ),
+      ).rejects.toMatchObject({ extra: { details: { code: 'upload_mismatch' } } });
+    } finally {
+      await archive.discard(staged);
+    }
+    const [row] = await t.services.db.select().from(financeUploads).where(eq(financeUploads.id, uploadId));
+    expect(row?.status).toBe('uploading');
   });
 });
 
