@@ -508,6 +508,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
       preview: null,
       progress: { done: 1, total: 1 },
       error: null,
+      summary: null,
       createdAt: STAMP(at),
       finishedAt: STAMP(at),
     });

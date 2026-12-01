@@ -591,6 +591,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           },
           progress: { done: 0, total: 21 },
           error: null,
+          summary: null,
           createdAt: new Date().toISOString(),
           finishedAt: null,
         };

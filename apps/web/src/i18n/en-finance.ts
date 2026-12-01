@@ -67,6 +67,12 @@ export const EN_FINANCE = {
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
+  'fin.err.not_ready':
+    'This can’t be ready yet: it needs a business and a supplier or customer, and it can’t be a duplicate.',
+  'fin.err.duplicate_number':
+    'Another invoice from this supplier has that number already. Change the number first.',
+  'fin.err.import_problems':
+    'This import can’t run: its preview found a problem. Look at the problems first.',
   'fin.err.not_found': 'This isn’t here any more.',
   'fin.err.invalid': 'Something in it isn’t right. Check the fields.',
   'fin.err.failed': 'That didn’t work. Try again.',
@@ -467,6 +473,7 @@ export const EN_FINANCE = {
   'fin.imp.problem.other_administration': 'It belongs to another business',
   'fin.imp.problem.other_currency': 'It’s in another currency',
   'fin.imp.problem.before_start': 'It’s before the books start',
+  'fin.imp.problem.opening_date': 'Its opening day isn’t the day the books start',
   'fin.imp.problem.closed_period': 'It falls in a closed month',
   'fin.imp.problem.missing_field': 'Something it needs is missing',
   'fin.imp.problem.balance_mismatch': 'The balances don’t follow from the lines',
@@ -596,6 +603,7 @@ export const EN_FINANCE = {
   'fin.acc.type.revenue': 'Revenue',
   'fin.acc.type.expense': 'Expense',
   'fin.acc.role.bank': 'Bank',
+  'fin.acc.role.bank_costs': 'Bank costs',
   'fin.acc.role.receivables': 'Customers to receive',
   'fin.acc.role.payables': 'Suppliers to pay',
   'fin.acc.role.vat_payable': 'VAT to pay',

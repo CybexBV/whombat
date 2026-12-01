@@ -66,6 +66,12 @@ export const NL_FINANCE = {
   'fin.err.too_large': 'Dat bestand is te groot.',
   'fin.err.upload_mismatch': 'Het bestand kwam niet heel aan. Probeer het opnieuw.',
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',
+  'fin.err.not_ready':
+    'Dit kan nog niet klaarstaan: er moet een bedrijf en een leverancier of klant bij, en het mag geen dubbele zijn.',
+  'fin.err.duplicate_number':
+    'Een andere factuur van deze leverancier heeft dat nummer al. Pas eerst het nummer aan.',
+  'fin.err.import_problems':
+    'Deze import kan niet draaien: het voorbeeld vond een probleem. Bekijk eerst de problemen.',
   'fin.err.not_found': 'Dit is er niet meer.',
   'fin.err.invalid': 'Er klopt iets niet. Controleer de velden.',
   'fin.err.failed': 'Dat lukte niet. Probeer het opnieuw.',
@@ -474,6 +480,7 @@ export const NL_FINANCE = {
   'fin.imp.problem.other_administration': 'Het hoort bij een ander bedrijf',
   'fin.imp.problem.other_currency': 'Het is in een andere valuta',
   'fin.imp.problem.before_start': 'Het ligt voor het begin van de boekhouding',
+  'fin.imp.problem.opening_date': 'De openingsdag is niet de dag waarop de boekhouding begint',
   'fin.imp.problem.closed_period': 'Het valt in een afgesloten maand',
   'fin.imp.problem.missing_field': 'Er ontbreekt iets wat het nodig heeft',
   'fin.imp.problem.balance_mismatch': 'De saldi volgen niet uit de regels',
@@ -603,6 +610,7 @@ export const NL_FINANCE = {
   'fin.acc.type.revenue': 'Opbrengst',
   'fin.acc.type.expense': 'Kosten',
   'fin.acc.role.bank': 'Bank',
+  'fin.acc.role.bank_costs': 'Bankkosten',
   'fin.acc.role.receivables': 'Te ontvangen van klanten',
   'fin.acc.role.payables': 'Te betalen aan leveranciers',
   'fin.acc.role.vat_payable': 'Te betalen btw',
