@@ -351,7 +351,8 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
     await t.services.db.insert(runs).values({
       id: runId,
       burrowId: t.burrowId,
-      number: 9951,
+      // A number of its own each try: a retried test finds the row its first try made.
+      number: 9000 + Math.floor(Math.random() * 900),
       agentId: IDS.dusty,
       title: 'Parity Digger run',
       branch: 'feat/digger-parity',
