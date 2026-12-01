@@ -101,6 +101,18 @@ export async function financeExisted(db: Db | Tx, burrowId: string): Promise<boo
   return !!row;
 }
 
+/**
+ * Records that Finance was here once, switched off, unless its switch already has a row: a restore that brings back
+ * what Finance gave back (its answers, sessions that hold its results) keeps the rules that `financeExisted` turns on.
+ * Nothing else of Finance changes.
+ */
+export async function financeWasHere(tx: Tx, burrowId: string, now: Date): Promise<void> {
+  await tx
+    .insert(financeModule)
+    .values({ burrowId, enabled: false, changedAt: now, changedBy: null })
+    .onConflictDoNothing();
+}
+
 /** Refuses with `finance_off` while Finance is off. */
 export async function requireFinanceOn(db: Db | Tx, burrowId: string): Promise<void> {
   if (!(await financeEnabled(db, burrowId))) throw financeError('finance_off', FINANCE_OFF);

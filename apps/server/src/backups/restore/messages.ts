@@ -45,6 +45,7 @@ import { forgetStaleContext } from '../../domain/message-edits';
 import { indexCanvas, indexMessage } from '../../domain/search-index';
 import { lockBlob } from '../../files/service';
 import { blobKey } from '../../files/store';
+import { financeWasHere } from '../../finance/module';
 import { tServer } from '../../i18n/catalog';
 import { burrowLocale } from '../../i18n/locale';
 import { loadAgentRow } from '../../read/principals';
@@ -338,6 +339,7 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
     threadRootId: threadRoot,
     provenance: r.provenance,
     outsidersRun: r.outsidersRun,
+    finance: r.finance === true,
     deletedAt: r.deleted ? createdAt : null,
     pinnedAt: r.pinned && pinnedBy && !run.isStandIn(pinnedBy) ? new Date(r.pinned.at) : null,
     pinnedById: r.pinned && pinnedBy && !run.isStandIn(pinnedBy) ? pinnedBy : null,
@@ -379,6 +381,8 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
         lastMessageAt: sql`greatest(${conversations.lastMessageAt}, ${createdAt.toISOString()}::timestamptz)`,
       })
       .where(eq(conversations.id, conversationId));
+  // A Finance answer back here means Finance was here: its rules hold from now on (switched off, nothing else changes).
+  if (r.finance) await financeWasHere(run.tx, run.burrow.id, run.ctx.now);
   run.remember(r.id, id, 'message');
   run.touched.add(conversationId);
   const db = run.services.db;

@@ -133,6 +133,13 @@ documents among the files that weren't on the box (`incomplete.attachments`, wit
 an app that doesn't know Finance still shows the gap. Code: `appliance/backup` (`pgtool.ReadFacts`, `checkpoint`,
 `restore.verifyFinance`, `coverage`).
 
+A backup file (Settings → Backups, `apps/server/src/backups/`) holds no Finance data, but its messages may hold the
+assistant's Finance answers and its Hermes homes sessions with what Finance gave back. A Finance answer's record carries
+`finance: true`, and each `hermes_home` record carries it when the box ever had Finance (both optional members in
+`@whombat/core`'s backup records, which an older release drops). A restore puts the mark back on the message, so it
+stays unsearchable and reads as the fixed line elsewhere, and either record writes a switched-off `finance_module` row
+when there is none (`financeWasHere` in `module.ts`), so the rules for a box that had Finance hold there too.
+
 `FinanceArchive.stage` streams bytes into staging outside any transaction. It enforces the 50 MB limit
 (`FINANCE_DOCUMENT_MAX_BYTES`) and works out the media type from the bytes and the name: PDF and pictures by their
 bytes; XML, XAF, CSV and plain text by name.

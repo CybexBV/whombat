@@ -169,6 +169,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
             deleted: !!m.deletedAt,
             provenance: m.provenance ?? null,
             outsidersRun: m.outsidersRun,
+            ...(m.finance ? { finance: true as const } : {}),
             previews: m.previews ? (m.previews.slice(0, 3) as unknown as Record<string, never>[]) : null,
             subject,
           }),
