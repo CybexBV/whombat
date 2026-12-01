@@ -350,6 +350,16 @@ export function parseRateLimitEvent(
 
 /** Classifies a `ClaudeExtraUsageError` into a `ModelErrorInfo` compatible with Whombat's `failures.ts`. */
 export function classifyExtraUsageError(error: ClaudeExtraUsageError): ModelErrorInfo {
+  if (error.reason === 'signed_out') {
+    return {
+      message: error.message,
+      code: 'logged_out',
+      statusCode: null,
+      retryable: false,
+      credentialState: 'auth_expired',
+      credentialUntil: null,
+    };
+  }
   if (error.reason === 'unknown') {
     return {
       message: error.message,

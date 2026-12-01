@@ -15,6 +15,8 @@ them once they have been tried on Beta.
   instead of stopping.
 - On Beta, Digger's browser checks every page a click or the page itself opens, and a slow model on a key, ChatGPT
   or a local model is no longer cut off after three minutes.
+- On Beta, when your own Claude plan is signed out, Digger asks you to sign in again instead of saying it couldn't
+  check extra usage.
 - While T3 Code works on a job, your phone buzzes again when it finishes or asks you something.
 - Chat no longer reloads itself every few seconds while T3 Code works on a job.
 - The Servers page follows your servers live again instead of waiting for a refresh, and picks up again by itself
