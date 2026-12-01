@@ -24,9 +24,10 @@ import {
 } from '../../db/schema/index';
 import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
 import { conflict, notFound } from '../../lib/errors';
+import { proposalView } from '../booking/proposals';
 import { toFinanceDossierSummary } from '../documents/views';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
-import { staleError } from '../module';
+import { financeError, staleError } from '../module';
 
 /** The most accounts a card lists; the rest are counted. */
 const CARD_LINES = 12;
@@ -161,6 +162,11 @@ async function dossierAt(db: Db, burrowId: string, dossierId: string, expectedVe
 export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }> = async (input, ask) => {
   const t = wordsFor(ask);
   const row = await draftAt(ask.db, ask.burrowId, input.proposalId, input.expectedVersion);
+  // A draft that can't be posted gets no card: the owner's yes would only fail. The assistant hears what is wrong, as
+  // posting would say it, and fixes the draft first.
+  const { problems } = await proposalView(ask.db, row);
+  if (problems.length)
+    throw financeError('proposal_problems', 'This booking can’t be posted yet.', { problems });
   const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
   const business = admin?.name ?? null;
   return card(ask, t, {

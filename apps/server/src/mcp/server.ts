@@ -77,6 +77,7 @@ import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { NOT_AN_UPDATE_NOTE, UPDATE_NOTE_TOOL_REFUSED } from '../update-notes/commands';
 import { vaultToolList } from '../vault/context';
+import { toolFailureLog } from './failure-log';
 import { imageOf } from './image';
 import {
   loadSelection,
@@ -576,13 +577,8 @@ export async function callTool(
         ...(err.extra.details !== undefined ? { details: err.extra.details } : {}),
       });
     }
-    // A Vault call logs only the kind of error (VT-04): nothing it touched may reach the log.
-    services.log.error(
-      (VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name)
-        ? { err: err instanceof Error ? err.name : 'error', tool: name }
-        : { err, tool: name },
-      'MCP tool failed',
-    );
+    // A Vault or Finance call logs only the kind of error: nothing it touched may reach the log.
+    services.log.error(toolFailureLog(name, err), 'MCP tool failed');
     return errorResult('internal', 'Something went wrong on our side.');
   }
 }

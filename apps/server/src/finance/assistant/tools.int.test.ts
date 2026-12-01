@@ -333,6 +333,33 @@ describe('in the owner’s own turn', () => {
     expect(trail.body.trail.approval).toMatchObject({ decisionRef: card?.id, version: proposal.version });
   });
 
+  it('asks no yes for a draft that can’t be posted: the assistant hears what is wrong instead', async () => {
+    const mine = await turn();
+    const drafted = await call(mine, 'finance_propose', {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-01-29',
+      description: 'Desk lamp',
+      lines: [
+        { accountCode: expense, debit: 10000, description: 'Desk lamp' },
+        { accountCode: liability, credit: 9000, description: 'Desk lamp' },
+      ],
+    });
+    expect(drafted.isError, JSON.stringify(drafted.body)).toBe(false);
+    const proposal = drafted.body.proposal;
+    expect(proposal.problems).toContain('unbalanced');
+
+    const cardsBefore = (await db().select({ id: approvals.id }).from(approvals)).length;
+    const asked = await call(mine, 'finance_post', {
+      proposalId: proposal.id,
+      expectedVersion: proposal.version,
+    });
+    expect(asked.isError).toBe(true);
+    expect(asked.body.error.details).toMatchObject({ code: 'proposal_problems' });
+    expect(asked.body.error.details.problems).toContain('unbalanced');
+    expect((await db().select({ id: approvals.id }).from(approvals)).length).toBe(cardsBefore);
+  });
+
   it('keeps the amounts, names and numbers out of the signed log', async () => {
     const rows = await db()
       .select()
