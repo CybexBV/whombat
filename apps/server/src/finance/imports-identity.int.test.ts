@@ -466,6 +466,18 @@ describe('a month and half an opening', () => {
     return { importId: imp.id, documentId };
   }
 
+  it('says every entry it posted when it runs again from the start, those of the try that stopped included', async () => {
+    const adminId = await administration('Half then whole', '2027-01-01');
+    const { importId } = await halfBalances(adminId);
+    const done = await run(importId);
+    expect(done.import.status).toBe('done');
+    const posted = (await t.services.sql`
+      select id from finance_entries where import_id = ${importId} order by number
+    `) as unknown as { id: string }[];
+    expect(posted).toHaveLength(2);
+    expect(done.import.summary).toMatchObject({ entries: 2, entryIds: posted.map((r) => r.id) });
+  });
+
   it('stays closed to closing when an import of the other part finishes', async () => {
     const adminId = await administration('Half balances', '2027-01-01');
     const { importId } = await halfBalances(adminId);
@@ -839,6 +851,26 @@ describe('a payroll file with changed runs among many warnings', () => {
         code: 'stale',
         problems: [{ code: 'duplicate', at: 'run LR-CHANGED changed', blocking: true }],
       },
+    });
+  });
+
+  it('counts the runs and drafts it made before a re-preview as its own, not as repeats', async () => {
+    const adminId = await administration('Payroll stopped midway', '2026-01-01');
+    const file = payrollFile([
+      ...numbered('LR', 50, '2026-01', '100,00'),
+      ['LR-LATE', '2026-02', '1.100,00'],
+    ]);
+    const documentId = await upload('loon-51.csv', file, adminId);
+    const imp = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    // The 51st run's original comes in after the preview: the first chunk makes 50 runs, the second stops on it.
+    await imported(adminId, 'loon-laat.csv', payrollFile([['LR-LATE', '2026-02', '1.000,00']]));
+    expect((await run(imp.id)).import).toMatchObject({ status: 'failed', error: { code: 'stale' } });
+    const again = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    expect(again).toMatchObject({ id: imp.id, status: 'previewed' });
+    expect(problemsOf(again)).toEqual(['duplicate @ run LR-LATE changed']);
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 50, proposals: 50, payrollRunsSkipped: 0, payrollRunsChanged: 1 },
     });
   });
 });
