@@ -12,6 +12,7 @@ import { migrationAuthority, prepareSchema, type SchemaStartup, StartupRefused }
 import { startDeviceReader } from './devices/index';
 import { reconcilePlans } from './domain/plan-follow';
 import { catchUpMessageEntries } from './domain/search-index';
+import { startFinance } from './finance/start';
 import { recoverMergeIntents } from './github/merge-intents';
 import { hermesHousekeeping } from './hermes-home/housekeeping';
 import { closeHermesHome } from './hermes-home/service';
@@ -171,6 +172,8 @@ if (!readOnly) {
     .catch((err) => app.log.warn({ err: String(err) }, 'automations’ wording update failed'));
   // Whombat Feedback (docs/decisions/feedback.md): the assessment worker and the retention sweep.
   services.feedback.start();
+  // Whombat Finance (docs/architecture/finance.md): drafts from dossiers that became ready and from new bank lines.
+  startFinance(services);
   // Report trackers through automations (docs/decisions/report-trackers.md TA-05): the connections automations read.
   services.tracker.start();
   // Connected mailboxes watched by live mail-triggered automations.

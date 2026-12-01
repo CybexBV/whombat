@@ -1,0 +1,412 @@
+/**
+ * Draft bookings from bank lines (docs/architecture/finance.md). When an import says new lines arrived
+ * (`bankLinesStored`), each `new` line is matched with the open items (`match.ts`):
+ *
+ * - a sure match with an item of its own administration gets a `bank` draft against that item's receivable or
+ *   payable, with the same `item_ref`, so a partial payment leaves the rest open, a refund settles a credit, and a
+ *   payment beyond what is open puts the rest on suspense;
+ * - the bank's own costs get a draft on the costs account;
+ * - a sure match with another administration's invoice keeps the invoice where it is and raises the question
+ *   `paid_by_other` there; the line waits for the owner;
+ * - anything less sure waits for the owner as `new`.
+ *
+ * A line with a draft is `proposed`; approving the draft makes it `booked`. Running twice drafts nothing new: only a
+ * `new` line is matched, and a question already open isn't asked again.
+ *
+ * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
+ * sure, for the owner to change before approving.
+ */
+import { type FinanceBankLine, newId, type ProposalLine } from '@whombat/core';
+import { type BankLineFacts, type BookingMissing, buildPaymentProposal } from '@whombat/core/finance';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import {
+  financeAdministrations,
+  financeBankAccounts,
+  financeBankLines,
+  financeDossiers,
+  financeProposals,
+  financeQuestions,
+} from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
+import type { Services } from '../../services';
+import { onFinanceHook } from '../hooks';
+import { financeCommand, publishFinanceChanged } from '../module';
+import { financeSigner } from '../signer';
+import type { ProposalRow } from '../views';
+import { storeDraftProposal } from './drafts';
+import { type BookingChart, bookingChart, type OpenItemRow, openItems } from './facts';
+import { bankCostsLines, decideBankLine, lessPending } from './match';
+
+export type BankLineRow = typeof financeBankLines.$inferSelect;
+
+/** Lines per command: matching is in memory, so a chunk of this size commits in well under a second. */
+const CHUNK = 100;
+
+export function bankLineFacts(row: BankLineRow): BankLineFacts {
+  return {
+    id: row.id,
+    amount: row.amount,
+    currency: row.currency,
+    bookingDate: row.bookingDate,
+    counterpartyName: row.counterpartyName,
+    counterpartyIban: row.counterpartyIban,
+    description: row.description,
+    endToEndId: row.endToEndId,
+  };
+}
+
+/** A bank line as the apps see it. */
+export function toFinanceBankLine(row: BankLineRow): FinanceBankLine {
+  return {
+    id: row.id,
+    administrationId: row.adminId,
+    bankAccountId: row.bankAccountId,
+    statementId: row.statementId,
+    bookingDate: row.bookingDate,
+    valueDate: row.valueDate,
+    amount: row.amount,
+    currency: row.currency,
+    counterpartyName: row.counterpartyName,
+    counterpartyIban: row.counterpartyIban,
+    description: row.description,
+    endToEndId: row.endToEndId,
+    status: row.status,
+    proposalId: row.proposalId,
+  };
+}
+
+/** What draft payments of an administration already take of each item, in the item's direction. */
+async function pendingPayments(
+  tx: Tx,
+  adminId: string,
+  items: readonly OpenItemRow[],
+): Promise<Map<string, number>> {
+  const sides = new Map(items.map((i) => [i.itemRef, i.side]));
+  const drafts = await tx
+    .select({ lines: financeProposals.lines })
+    .from(financeProposals)
+    .where(
+      and(
+        eq(financeProposals.adminId, adminId),
+        eq(financeProposals.status, 'draft'),
+        eq(financeProposals.kind, 'bank'),
+      ),
+    );
+  const pending = new Map<string, number>();
+  for (const { lines } of drafts)
+    for (const l of lines) {
+      const side = l.itemRef ? sides.get(l.itemRef) : undefined;
+      if (!side || !l.itemRef) continue;
+      const settles = side === 'receivable' ? l.credit - l.debit : l.debit - l.credit;
+      pending.set(l.itemRef, (pending.get(l.itemRef) ?? 0) + settles);
+    }
+  return pending;
+}
+
+/** The ledger account a bank account's lines book on. */
+async function bankAccountCode(tx: Tx, chart: BookingChart, bankAccountId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ accountId: financeBankAccounts.accountId })
+    .from(financeBankAccounts)
+    .where(eq(financeBankAccounts.id, bankAccountId));
+  return row ? (chart.byId.get(row.accountId)?.code ?? null) : null;
+}
+
+/** One administration's facts for matching, read once per command. */
+interface AdminMatching {
+  chart: BookingChart;
+  items: OpenItemRow[];
+}
+
+type Outcome =
+  | { kind: 'draft'; proposal: ProposalRow }
+  | { kind: 'question'; questionId: string | null; adminId: string }
+  | { kind: 'none'; missing?: BookingMissing[] };
+
+/**
+ * Builds and stores the draft for a line, or raises `paid_by_other`. `fallback` books an unsure line on the suspense
+ * account (the owner asked for a draft) instead of leaving it.
+ */
+async function bookLine(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  line: BankLineRow,
+  own: AdminMatching,
+  others: readonly OpenItemRow[],
+  options: { madeBy: ProposalRow['madeBy']; fallback: boolean },
+): Promise<Outcome> {
+  const { chart } = own;
+  const facts = bankLineFacts(line);
+  const bankCode = await bankAccountCode(tx, chart, line.bankAccountId);
+  if (!bankCode) return { kind: 'none', missing: ['role:bank'] };
+  const decision = decideBankLine(facts, own.items, others);
+  const store = (
+    lines: ProposalLine[],
+    extra: { counterpartyId: string | null; invoiceNumber: string | null; description: string },
+  ) =>
+    storeDraftProposal(
+      tx,
+      {
+        burrowId: ctx.burrow.id,
+        adminId: chart.administration.id,
+        kind: 'bank',
+        entryDate: line.bookingDate,
+        description: extra.description,
+        lines,
+        madeBy: options.madeBy,
+        bankLineId: line.id,
+        counterpartyId: extra.counterpartyId,
+        invoiceNumber: extra.invoiceNumber,
+      },
+      ctx.now,
+    );
+
+  if (decision.kind === 'bank_costs') {
+    const costs = chart.role('bank_costs');
+    const foreign = line.currency !== chart.administration.baseCurrency;
+    if (costs && !foreign) {
+      const lines = bankCostsLines({
+        line: facts,
+        bankAccountCode: bankCode,
+        costsAccountCode: costs.code,
+        costsVatCode: costs.defaultVatCode,
+      });
+      const description = (line.description || line.counterpartyName || '').slice(0, 200);
+      return {
+        kind: 'draft',
+        proposal: await store(lines, { counterpartyId: null, invoiceNumber: null, description }),
+      };
+    }
+  }
+
+  if (decision.kind === 'other_administration' && !options.fallback) {
+    return { kind: 'question', ...(await askPaidByOther(tx, ctx, decision.item)) };
+  }
+
+  const item = decision.kind === 'item' ? decision.item : null;
+  if (!item && !options.fallback) return { kind: 'none' };
+  const built = buildPaymentProposal({
+    bankLine: facts,
+    bankAccountCode: bankCode,
+    item,
+    accounts: chart.booking,
+    baseCurrency: chart.administration.baseCurrency,
+  });
+  if (!built.ok) return { kind: 'none', missing: built.missing };
+  if (item) item.open -= built.applied;
+  return {
+    kind: 'draft',
+    proposal: await store(built.lines, {
+      counterpartyId: built.counterpartyId,
+      invoiceNumber: built.invoiceNumber,
+      description: built.description,
+    }),
+  };
+}
+
+/**
+ * The question `paid_by_other` on the invoice's own administration: its dossier when the item came from one, else
+ * the administration. Asked once while it is open.
+ */
+async function askPaidByOther(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  item: OpenItemRow,
+): Promise<{ questionId: string | null; adminId: string }> {
+  const adminId = item.administrationId;
+  const [dossier] = item.dossierId
+    ? await tx
+        .select({ id: financeDossiers.id, version: financeDossiers.version })
+        .from(financeDossiers)
+        .where(eq(financeDossiers.id, item.dossierId))
+    : [];
+  const [open] = await tx
+    .select({ id: financeQuestions.id })
+    .from(financeQuestions)
+    .where(
+      and(
+        eq(financeQuestions.burrowId, ctx.burrow.id),
+        eq(financeQuestions.adminId, adminId),
+        eq(financeQuestions.reason, 'paid_by_other'),
+        eq(financeQuestions.status, 'open'),
+        dossier ? eq(financeQuestions.dossierId, dossier.id) : isNull(financeQuestions.dossierId),
+      ),
+    );
+  if (open) return { questionId: null, adminId };
+  const id = newId('financeQuestion');
+  const inserted = await tx
+    .insert(financeQuestions)
+    .values({
+      id,
+      burrowId: ctx.burrow.id,
+      dossierId: dossier?.id ?? null,
+      adminId,
+      reason: 'paid_by_other',
+      status: 'open',
+      dossierVersion: dossier?.version ?? null,
+      createdAt: ctx.now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: financeQuestions.id });
+  return { questionId: inserted[0]?.id ?? null, adminId };
+}
+
+/** Reads what matching needs for the administrations of some lines, and the other administrations' items. */
+async function matchingFacts(
+  tx: Tx,
+  burrowId: string,
+  adminIds: readonly string[],
+): Promise<{ byAdmin: Map<string, AdminMatching>; all: OpenItemRow[] }> {
+  const admins = await tx
+    .select({ id: financeAdministrations.id })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId));
+  const all = await openItems(
+    tx,
+    admins.map((a) => a.id),
+  );
+  const byAdmin = new Map<string, AdminMatching>();
+  for (const adminId of new Set(adminIds)) {
+    const chart = await bookingChart(tx, burrowId, adminId);
+    const mine = all.filter((i) => i.administrationId === adminId);
+    const items = lessPending(mine, await pendingPayments(tx, adminId, mine));
+    byAdmin.set(adminId, { chart, items });
+  }
+  return { byAdmin, all };
+}
+
+export const financeMatchBankLines = financeCommand({
+  name: 'finance_match_bank_lines',
+  schema: z.object({ bankLineIds: z.array(z.string().min(1).max(64)).min(1).max(CHUNK) }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const lines = await tx
+      .select()
+      .from(financeBankLines)
+      .where(
+        and(
+          eq(financeBankLines.burrowId, ctx.burrow.id),
+          inArray(financeBankLines.id, input.bankLineIds),
+          eq(financeBankLines.status, 'new'),
+        ),
+      )
+      .orderBy(financeBankLines.bookingDate, financeBankLines.id)
+      .for('update');
+    // A line that has a draft already (made by the owner while it was still `new`) keeps it.
+    const drafted = new Set(
+      (
+        await tx
+          .select({ id: financeProposals.bankLineId })
+          .from(financeProposals)
+          .where(
+            and(
+              inArray(financeProposals.bankLineId, input.bankLineIds),
+              ne(financeProposals.status, 'superseded'),
+              ne(financeProposals.status, 'rejected'),
+            ),
+          )
+      ).map((r) => r.id),
+    );
+    const todo = lines.filter((l) => !drafted.has(l.id));
+    const { byAdmin, all } = await matchingFacts(
+      tx,
+      ctx.burrow.id,
+      todo.map((l) => l.adminId),
+    );
+    const proposalIds: string[] = [];
+    const questionIds: string[] = [];
+    const touched = new Set<string>();
+    const asked = new Set<string>();
+    for (const line of todo) {
+      const own = byAdmin.get(line.adminId);
+      if (!own) continue;
+      const others = all.filter((i) => i.administrationId !== line.adminId);
+      const out = await bookLine(tx, ctx, line, own, others, { madeBy: 'rule', fallback: false });
+      if (out.kind === 'draft') {
+        await tx
+          .update(financeBankLines)
+          .set({ status: 'proposed', proposalId: out.proposal.id, updatedAt: ctx.now })
+          .where(eq(financeBankLines.id, line.id));
+        proposalIds.push(out.proposal.id);
+        touched.add(line.adminId);
+      } else if (out.kind === 'question' && out.questionId) {
+        questionIds.push(out.questionId);
+        asked.add(out.adminId);
+      }
+    }
+    const skipped = input.bankLineIds.length - proposalIds.length;
+    if (proposalIds.length > 0 || questionIds.length > 0) {
+      await ctx.emit({
+        type: 'finance.drafts_made',
+        kind: 'System',
+        text: null,
+        where: null,
+        payload: {
+          source: 'bank_lines',
+          administrationIds: [...new Set([...touched, ...asked])],
+          proposalIds,
+          questionIds,
+          drafts: proposalIds.length,
+          questions: questionIds.length,
+          skipped,
+        },
+      });
+      for (const admin of touched) publishFinanceChanged(ctx, ownerId, admin, ['proposals', 'bank']);
+      for (const admin of asked) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
+      if (asked.size > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    }
+    return { proposalIds, questionIds, skipped };
+  },
+});
+
+/** The `bankLinesStored` listener: matches in chunks, signed by Finance's signer. */
+export async function matchStoredBankLines(
+  services: Services,
+  event: { burrowId: string; bankLineIds: string[] },
+): Promise<{ drafts: number; questions: number }> {
+  if (event.bankLineIds.length === 0) return { drafts: 0, questions: 0 };
+  const signer = await financeSigner(services, event.burrowId);
+  let drafts = 0;
+  let questions = 0;
+  for (let i = 0; i < event.bankLineIds.length; i += CHUNK) {
+    const out = await services.pipeline.commit(
+      financeMatchBankLines,
+      { bankLineIds: event.bankLineIds.slice(i, i + CHUNK) },
+      { burrowId: event.burrowId, actorId: signer },
+    );
+    if (out.status === 'ok') {
+      drafts += out.result.proposalIds.length;
+      questions += out.result.questionIds.length;
+    }
+  }
+  return { drafts, questions };
+}
+
+export function listenForBankLines(): () => void {
+  return onFinanceHook('bankLinesStored', async (services, event) => {
+    await matchStoredBankLines(services, event);
+  });
+}
+
+/**
+ * The owner's own request for a draft from a line (`bank.act` `propose`): a sure match or the bank's costs as the rule
+ * would, else the suspense account. A line booked already can't get another.
+ */
+export async function proposeForBankLine(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  line: BankLineRow,
+  madeBy: ProposalRow['madeBy'],
+): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
+  const { byAdmin } = await matchingFacts(tx, ctx.burrow.id, [line.adminId]);
+  const own = byAdmin.get(line.adminId) as AdminMatching;
+  const out = await bookLine(tx, ctx, line, own, [], { madeBy, fallback: true });
+  if (out.kind !== 'draft') return { missing: out.kind === 'none' ? (out.missing ?? []) : [] };
+  await tx
+    .update(financeBankLines)
+    .set({ status: 'proposed', proposalId: out.proposal.id, updatedAt: ctx.now })
+    .where(eq(financeBankLines.id, line.id));
+  return { proposal: out.proposal };
+}
