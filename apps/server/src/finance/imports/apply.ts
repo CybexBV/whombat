@@ -29,7 +29,7 @@ import { payrollProposal } from './payroll';
 import { postedBalances, postedItems } from './posted';
 import { PAYROLL_PROVIDER } from './sizes';
 import type { ImportRow } from './views';
-import type { ChunkWork, ImportCounts } from './work';
+import { type ChunkWork, type ImportCounts, importNext } from './work';
 
 export interface ChunkDone {
   counts: Partial<ImportCounts>;
@@ -189,6 +189,7 @@ async function storeReferenceBalances(
   work: Extract<ChunkWork, { type: 'reference_balances' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
+  if (!work.clear) await refuseReplacedReference(tx, work.span, c);
   if (work.clear)
     await tx
       .delete(financeReferenceBalances)
@@ -230,6 +231,29 @@ async function storeReferenceBalances(
         },
       });
   return { counts: { referenceRows: work.rows.length }, entryIds: [], areas: ['reports'] };
+}
+
+/**
+ * A later chunk of the accountant's balances goes on only while the year its first chunk cleared is still this
+ * import's: every row it wrote so far is there, and no other import's rows came into those months. Otherwise another
+ * export of that year was imported while this one had failed or stopped, and going on would mix the two.
+ */
+async function refuseReplacedReference(
+  tx: Tx,
+  span: { from: string; to: string },
+  c: ChunkContext,
+): Promise<void> {
+  const wrote = importNext(c.imp.progress.next).counts.referenceRows;
+  const b = financeReferenceBalances;
+  const [found] = await tx
+    .select({
+      ours: sql<number>`count(*) filter (where ${b.importId} = ${c.imp.id})::int`,
+      others: sql<number>`count(*) filter (where ${b.importId} is distinct from ${c.imp.id} and ${b.periodEnd} between ${span.from} and ${span.to})::int`,
+    })
+    .from(b)
+    .where(eq(b.adminId, c.admin.id));
+  if ((found?.ours ?? 0) !== wrote || (found?.others ?? 0) > 0)
+    throw financeError('stale', 'Another import replaced these figures while this one was stopped.');
 }
 
 /** The accountant's return for a period: an earlier import of it goes, a figure typed by hand for a rubric is replaced. */

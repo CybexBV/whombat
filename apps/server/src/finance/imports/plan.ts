@@ -128,6 +128,7 @@ function planXafReference(bytes: Uint8Array, sizes: ChunkSizes): ImportPlan {
           type: 'reference_balances',
           // The first chunk clears the year the file covers, so a newer file of it replaces the older one whole.
           clear: i === 0 ? { from: startDate, to: endDate } : null,
+          span: { from: startDate, to: endDate },
           rows: part,
         },
         rows: part.length,

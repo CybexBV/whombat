@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import {
   attemptKeys,
+  FINANCE_OPEN_ITEMS_PAGES_MAX,
   financeDossierHref,
   financeQuestionsHref,
   financeRefusal,
@@ -12,6 +13,7 @@ import {
   financeShown,
   financeTabPath,
   isFinanceTab,
+  loadFinanceOpenItems,
   newIdempotencyKey,
 } from './index';
 import { previewBody } from './react';
@@ -122,5 +124,43 @@ describe('a key per attempt', () => {
     const again = keys.for('fpp_1:3');
     keys.done();
     expect(keys.for('fpp_1:3')).not.toBe(again);
+  });
+});
+
+describe('every open item', () => {
+  const item = (n: number) => ({
+    itemRef: `fcp_example:${n}`,
+    side: 'receivable' as const,
+    counterpartyId: null,
+    counterpartyName: null,
+    invoiceNumber: String(n),
+    entryDate: '2027-01-05',
+    original: 100,
+    open: 100,
+    dossierId: null,
+    dueDate: null,
+  });
+
+  it('follows the cursor to the last page', async () => {
+    const asked: (string | null)[] = [];
+    const out = await loadFinanceOpenItems(async (cursor) => {
+      asked.push(cursor);
+      const from = cursor ? Number(cursor) : 0;
+      const items = Array.from({ length: Math.min(200, 450 - from) }, (_, i) => item(from + i));
+      return { items, nextCursor: from + 200 < 450 ? String(from + 200) : null };
+    });
+    expect(out.items).toHaveLength(450);
+    expect(out.truncated).toBe(false);
+    expect(asked).toEqual([null, '200', '400']);
+  });
+
+  it('stops after its most pages and says so', async () => {
+    let n = 0;
+    const out = await loadFinanceOpenItems(async () => {
+      n += 1;
+      return { items: [item(n)], nextCursor: 'more' };
+    });
+    expect(n).toBe(FINANCE_OPEN_ITEMS_PAGES_MAX);
+    expect(out.truncated).toBe(true);
   });
 });

@@ -398,8 +398,8 @@ export class FinanceMailIntake {
 
   /**
    * Stages a message's PDF and XML attachments into `staged` and says what became of the message: `skipped` when it
-   * had some but none could be taken (too large, refused), a gap the owner sees. Throws when it couldn't be read (the
-   * caller queues a retry).
+   * had some but none could be taken (too large, refused, empty, or gone from a message that is still there), a gap the
+   * owner sees. Throws when it couldn't be read (the caller queues a retry).
    */
   private async stage(
     run: Run,
@@ -414,9 +414,15 @@ export class FinanceMailIntake {
     }
     const archive = financeArchive(this.services);
     let left = 0;
+    // Documents the message has that Finance couldn't take: with none taken, the message is a gap, not mail without
+    // invoices.
     let refused = 0;
     for (const a of attachments) {
-      if (!isDocumentAttachment(a) || !a.id) continue;
+      if (!isDocumentAttachment(a)) continue;
+      if (!a.id) {
+        refused++;
+        continue;
+      }
       // One record holds this many documents: more would be refused every time and keep the folder from moving on.
       if (staged.length >= MAIL_DOCUMENTS_MAX) {
         left++;
@@ -436,6 +442,7 @@ export class FinanceMailIntake {
         if (isGone(err)) {
           // The message went, or only this attachment did: ask the folder which.
           if (!(await run.reader.folderMessage(run.token, run.row.folderId, header.id))) return 'gone';
+          refused++;
           continue;
         }
         if (isRefused(err)) {
@@ -448,8 +455,10 @@ export class FinanceMailIntake {
         }
         throw err;
       }
-      if (bytes.length > ATTACHMENT_MAX_BYTES) refused++;
-      if (bytes.length === 0 || bytes.length > ATTACHMENT_MAX_BYTES) continue;
+      if (bytes.length === 0 || bytes.length > ATTACHMENT_MAX_BYTES) {
+        refused++;
+        continue;
+      }
       const name = (a.name || 'document').slice(0, 255);
       staged.push({ ...(await archive.stage([bytes], name)), attachmentId: attachmentId.slice(0, 2048) });
     }

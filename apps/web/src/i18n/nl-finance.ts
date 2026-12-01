@@ -385,6 +385,8 @@ export const NL_FINANCE = {
   'fin.jr.lineAccount': 'Rekening',
   'fin.jr.chooseAccount': 'Kies een rekening',
   'fin.jr.bankLineFixed': 'De regel op je bankrekening blijft zoals de bank hem gaf.',
+  'fin.chartCut':
+    'Dit rekeningschema heeft meer rekeningen dan Whombat hier leest. Je kunt alleen de eerste {n} kiezen.',
   'fin.jr.lineDebit': 'Debet',
   'fin.jr.lineCredit': 'Credit',
   'fin.jr.lineVat': 'Btw',
@@ -420,6 +422,7 @@ export const NL_FINANCE = {
     '{boxes}: Whombat vult de gewone gevallen in. De rest staat bij de regels om na te kijken.',
   'fin.rep.notCovered': '{boxes}: die vult Whombat niet in. Dat doe jij of je accountant, op de aangifte.',
   'fin.rep.noneOpen': 'Niets open.',
+  'fin.rep.openTruncated': 'Hier staan alleen de eerste {n} openstaande facturen, en alleen die tellen mee.',
   'fin.rep.toReview': { one: '1 regel om na te kijken', other: '{n} regels om na te kijken' },
   'fin.rep.toReviewLine': 'De aangifte is pas compleet als je hierover hebt beslist',
   'fin.rep.review.review_code': 'De btw is gemarkeerd om na te kijken',

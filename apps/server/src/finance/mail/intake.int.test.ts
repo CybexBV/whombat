@@ -409,6 +409,35 @@ describe('reading the label', () => {
     expect(after.counts.gone).toBe((before.counts.gone ?? 0) + 2);
   });
 
+  it('counts an empty attachment, or one gone from a message that is still there, as a file it couldn’t take', async () => {
+    const one = (id: string, contentBase64: string) =>
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id,
+        from: 'Acme Supplies B.V. <billing@example.com>',
+        to: ['you@example.com'],
+        subject: `Invoice ${id}`,
+        body: 'Attached.',
+        date: new Date(Date.now() - 3_600_000),
+        labelIds: [label],
+        messageId: `<${id}@example.com>`,
+        attachments: [{ id: 'a1', name: `${id}.pdf`, mimeType: 'application/pdf', size: 40, contentBase64 }],
+      });
+    one('m-empty', '');
+    one('m-missing', pdf('m-missing'));
+    const read = fake.mailAttachment.bind(fake);
+    vi.spyOn(fake, 'mailAttachment').mockImplementation(async (token, ref) => {
+      if (ref.messageId === 'm-missing') throw new ApiError('not_found', 'No such attachment.');
+      return read(token, ref);
+    });
+    const [before] = (await call('GET', '/mail-sources')).json().sources;
+    await readMail();
+    vi.restoreAllMocks();
+    expect(await item('m-empty')).toMatchObject({ status: 'skipped', documentIds: [] });
+    expect(await item('m-missing')).toMatchObject({ status: 'skipped', documentIds: [] });
+    const [after] = (await call('GET', '/mail-sources')).json().sources;
+    expect(after.counts.gone).toBe((before.counts.gone ?? 0) + 2);
+  });
+
   it('backfills older mail back to a day', async () => {
     deliver('m-old', { labels: [label], date: new Date(Date.now() - 60 * DAY) });
     await readMail();

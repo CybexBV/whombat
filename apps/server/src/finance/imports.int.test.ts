@@ -31,7 +31,7 @@ import {
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
-import { financeImportChunk, financeRunImport } from './commands/imports';
+import { financeFailImport, financeImportChunk, financeRunImport } from './commands/imports';
 import { parseOpenItemsCsv } from './formats/opening-csv';
 import { parsePayrollCsv } from './formats/payroll-csv';
 import { parseXaf } from './formats/xaf';
@@ -237,6 +237,32 @@ describe('an opening balance', () => {
   });
 });
 
+describe('open items, page by page', () => {
+  it('lists every item once, also a receivable and a payable with the same number at a page boundary', async () => {
+    const adminId = await administration('Pages', '2027-01-01');
+    const csv = [
+      'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort',
+      'Example Trading B.V.;X1;15-12-2026;;100,00;debiteur',
+      'Example Trading B.V.;X1;15-12-2026;;40,00;crediteur',
+      'Example Trading B.V.;X2;16-12-2026;;10,00;debiteur',
+    ].join('\n');
+    const doc = await upload('openstaande-posten-pages.csv', Buffer.from(csv));
+    const items = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    expect(await run(items.id)).toMatchObject({ status: 'done', summary: { openItems: 3 } });
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const query = `administrationId=${adminId}&at=2027-12-31&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const res = await call('GET', `/reports/open-items?${query}`);
+      expect(res.statusCode, res.body).toBe(200);
+      for (const i of res.json().items) seen.push(`${i.side} ${i.invoiceNumber}`);
+      cursor = res.json().nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen.sort()).toEqual(['payable X1', 'receivable X1', 'receivable X2']);
+  });
+});
+
 describe('an audit file', () => {
   it('ties a closed month of the accountant’s balances to the books, to the cent', async () => {
     const adminId = await administration('Audit', '2026-01-01');
@@ -308,6 +334,68 @@ describe('an audit file', () => {
       target: 'reference',
     });
     expect(again).toMatchObject({ id: reference.id, status: 'done' });
+  });
+});
+
+describe('the accountant’s balances from two exports of one year', () => {
+  const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
+  const statusOf = async (id: string) =>
+    (await t.services.db.select().from(financeImports).where(eq(financeImports.id, id)))[0];
+  /** Which import each of the year's rows came from, and how many rows. */
+  const rowsByImport = async (adminId: string) => {
+    const rows = await t.services.db
+      .select({ importId: financeReferenceBalances.importId })
+      .from(financeReferenceBalances)
+      .where(eq(financeReferenceBalances.adminId, adminId));
+    const by: Record<string, number> = {};
+    for (const r of rows) by[r.importId ?? ''] = (by[r.importId ?? ''] ?? 0) + 1;
+    return by;
+  };
+
+  /** Two exports of the same year (the second made a month later), A cut in small chunks and stopped after one. */
+  async function aHalfway(name: string) {
+    const adminId = await administration(name, '2026-01-01');
+    const bytes = fixture('xaf32-opening-two-journals.xaf');
+    const later = Buffer.from(
+      bytes.toString('utf8').replace('<dateCreated>2026-03-01', '<dateCreated>2026-04-01'),
+    );
+    const a = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-march.xaf', bytes),
+      target: 'reference',
+    });
+    const b = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-april.xaf', later),
+      target: 'reference',
+    });
+    await t.services.pipeline.commit(financeRunImport, { importId: a.id, chunkRows: 10, start: false }, as);
+    expect(await runImport(t.services, TEST_BURROW_ID, a.id, { maxChunks: 1 })).toBe('stopped');
+    return { adminId, a: a.id, b: b.id };
+  }
+
+  it('starts a failed import over when it runs again after the other came in, so one export is kept whole', async () => {
+    const { adminId, a, b } = await aHalfway('Two exports failed');
+    await t.services.pipeline.commit(financeFailImport, { importId: a, code: 'internal' }, as);
+    const replaced = await run(b);
+    expect(replaced.status).toBe('done');
+    const total = replaced.summary.referenceRows;
+    expect(total).toBeGreaterThan(10);
+    expect(await rowsByImport(adminId)).toEqual({ [b]: total });
+
+    expect(await run(a)).toMatchObject({ status: 'done', summary: { referenceRows: total } });
+    expect(await rowsByImport(adminId)).toEqual({ [a]: total });
+  });
+
+  it('refuses a stopped import that goes on after the other replaced its year', async () => {
+    const { adminId, a, b } = await aHalfway('Two exports stopped');
+    const replaced = await run(b);
+    expect(replaced.status).toBe('done');
+    expect(await runImport(t.services, TEST_BURROW_ID, a)).toBe('failed');
+    expect((await statusOf(a))?.error?.code).toBe('stale');
+    expect(await rowsByImport(adminId)).toEqual({ [b]: replaced.summary.referenceRows });
   });
 });
 

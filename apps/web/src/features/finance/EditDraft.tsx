@@ -27,7 +27,7 @@ import {
   rowsWithVat,
   VAT_CHOICES,
 } from './model';
-import { Dot, FinanceModal, fin, Refusal } from './parts';
+import { ChartCut, Dot, FinanceModal, fin, Refusal } from './parts';
 
 export function EditDraft({
   burrow,
@@ -218,6 +218,7 @@ export function EditDraft({
         {fixedKey !== null ? (
           <p className={cx(fin.txt, fin.small13, fin.muted)}>{t('fin.jr.bankLineFixed')}</p>
         ) : null}
+        <ChartCut chart={chart.data} />
         <div className={fin.filters}>
           <button
             type="button"

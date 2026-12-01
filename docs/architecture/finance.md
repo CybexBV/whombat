@@ -187,7 +187,8 @@ the pages' text and works out the dossier:
    lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
    among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. An
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
-   `finance_admin_changes`).
+   `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
+   day the business had the VAT id its first saved change started from).
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty`.
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). The UBL file's fields win
@@ -216,7 +217,7 @@ document questions as the dossier changes. The owner's own action answers them. 
 The owner answers through three commands (`documents/commands.ts`), each against the dossier's `expectedVersion`:
 
 - `dossiersUpdateFields` stores the fields as the owner's (evidence `person`) and runs the checks again. A changed
-  buyer or kind routes the dossier again, unless a person chose its administration. Fields the assistant sets
+  buyer, kind or invoice day routes the dossier again, unless a person chose its administration. Fields the assistant sets
   (evidence `assistant`) never move the dossier into, out of or to another administration: routing then keeps the
   dossier where it is and its routing question stays open for the owner's card. When they point a dossier that is in
   a business away from it, the dossier stays there and its routing asks (`decision: 'ask'`, reason `conflict`, with
@@ -273,8 +274,8 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
   IMAP renumbered the folder), again from the start day. A look takes at most 500 new messages and reads at most 40
   pages. One run of a source reads at most 4 pages or feed reads and 20 retries, then the next source has its turn.
 - **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone`,
-  `no_documents`, or `skipped` when it had PDF or XML attachments but none could be taken (too large, or refused by
-  the provider). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
+  `no_documents`, or `skipped` when it had PDF or XML attachments but none could be taken (too large, refused by the
+  provider, empty, without an id, or gone from a message that is still in the folder). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
   logged with counts) are downloaded and staged outside any transaction. They are stored with the record in one
   commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
   folder, message, Message-ID and attachment, and carries the source's administrations (`adminIds`) for routing. The
@@ -391,7 +392,10 @@ every import still `running` after a restart at its next chunk. Turning Finance 
 imports, which the switch stops between two chunks, and *Run* on a `running` import hands it to the runner again. A
 chunk that comes late is skipped. When every chunk
 is in, `finance_finish_import` marks the import `done` with its summary. A refusal marks it `failed` with its code, and
-running it again goes on where it stopped. Every chunk emits one `finance.import_chunk` event with ids and counts, and
+running it again goes on where it stopped; the accountant's figures start over instead, since they are replaced whole.
+Each chunk of the accountant's month-end balances after the first checks that the year its first chunk cleared is still
+its own (every row it wrote is there, and no other import's rows came into those months); otherwise another export of
+that year came in while it was stopped, and it is refused as `stale` rather than mix the two. Every chunk emits one `finance.import_chunk` event with ids and counts, and
 publishes `finance.changed`.
 
 **Opening balances** (`imports/opening.ts`, `imports/posted.ts`). The opening day is the administration's start date.
@@ -515,7 +519,8 @@ the list. One entry comes with its trail:
   (cursor `date|number|line`). Each row names its document, dossier and bank line.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
   dossier's fields), original amount (reversals come off it) and dossier, each from that side's own first booking. Sums
-  are exact or refused (`too_large`).
+  are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
+  (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
 - **VAT return** (`vat.ts`): every line of the period counted by core's Dutch rules (`vat-nl.ts`), except opening
   entries and lines on the VAT accounts marked `none` (a settlement with the tax office, a transfer between the VAT
   accounts), which carry VAT an earlier return counted. Cents are added per
@@ -700,7 +705,8 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   suspense shows “Choose an account” until the owner picks one. A line's reverse-charge VAT rows follow it: a changed
   amount drops the VAT base that was its own amount, another reverse-charge code makes the rows again, any other code
   takes them out, and a row not yet readable takes no part. The form and *Choose VAT* keep the draft as they opened it
-  and save against that version, so a draft changed meanwhile is refused as stale. The booking says whether its month
+  and save against that version, so a draft changed meanwhile is refused as stale; so do the page's field form
+  (*Edit*) with the dossier and *Reject the booking* with the draft. The booking says whether its month
   is open or closed by the business's fiscal year.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. A line whose draft
@@ -712,7 +718,8 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   its files to save. *New entry* takes a VAT code per line, so a VAT settlement marks its VAT-account lines `none`.
   Amounts are in the business's own currency.
 - **Reports**: trial balance (a VAT period or the fiscal year, never across a year's start), ledger, open items with
-  their due date or how late they are, the VAT return with a note on the rubrics Whombat counts only in part or not,
+  their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
+  of them; past 50 pages of 200 it says so), the VAT return with a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
   figures differ by cents), with Explain, the explanation given, and a CSV of each.
 - **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
@@ -725,7 +732,9 @@ its other actions under ⋯, tables scroll inside their cards, the report switch
 wider than the screen.
 
 Every read and change goes through `@whombat/client/finance`. A screen that offers accounts reads the whole chart
-(`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200). A refusal is said by its `details.code`; a
+(`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200); past that, the forms where an account is
+chosen (a draft's, a new entry's, the chart editor and the bank-account form) say only the first ones can be chosen
+(`ChartCut`). A refusal is said by its `details.code`; a
 `stale` one shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
 opens the web app in the browser.
 
@@ -738,7 +747,10 @@ imports and a mailbox, its dates following today.
 `imports.int.test.ts` runs every kind of import through the routes. It covers:
 
 - the same file twice, another file with the same figures, and a definitive balance after a provisional one;
-- open items, and an audit file's month-end balances tied to the books to the cent after a month is closed;
+- open items, read a page of one at a time with the same item on both sides, and an audit file's month-end balances
+  tied to the books to the cent after a month is closed;
+- two exports of one year as the accountant's figures: one that failed starts over when run again, and one stopped
+  meanwhile is refused when it goes on;
 - the same statements twice, balanced statements with their preview figures, a gap, and an unknown IBAN;
 - a payroll run stored once with one draft, and a VAT return replaced;
 - an import stopped mid-run that goes on after a restart, when Finance is turned on again, and when Run is pressed
@@ -763,7 +775,8 @@ by hand, the balances and ledger, the comparison's differences, the accountant's
 
 `documents/documents.int.test.ts` drives documents into dossiers: broken files and scans, a PDF and its UBL file as
 one dossier, the same number at two businesses and twice at one, a credit note's link, staging with its grouped Inbox
-item until the owner answers, stale changes, the round after a restart, abandoned uploads, and owner only.
+item until the owner answers, stale changes, a business whose VAT id changed (changes saved out of their days' order,
+and a corrected invoice day routed again), the round after a restart, abandoned uploads, and owner only.
 
 `sessions.int.test.ts` drives Finance over a real session: members and admins have no op and no stream, and the owner
 uploads twice and downloads. The pure parts have unit tests beside them, and `routes/routes.test.ts` checks that
@@ -795,7 +808,8 @@ without its words or a yes, and the web's `needsYou.test.tsx` that its Inbox off
 
 - labels in, mail outside the label never read, a label put on later;
 - a stop between storing and moving on, a forgotten history, a renumbered message;
-- retries and gone messages in the counts until marked dealt with, backfill, Finance off;
+- retries and gone messages in the counts until marked dealt with, attachments too large, refused, empty or gone,
+  backfill, Finance off;
 - a message with more than 50 documents, and a source moved to another folder;
 - Looks ahead's exclusion;
 - members, admins and Outlook refused.
@@ -804,4 +818,6 @@ without its words or a yes, and the web's `needsYou.test.tsx` that its Inbox off
 
 On the web, `features/finance/*.test.ts` cover the formatters, the screens' reducers and who sees Finance,
 `financeFixtures.test.ts` parses every fixture answer against its contract, and `finance.test.tsx` drives the place,
-the switch, the Inbox's link and the Import tab's choices through the whole app.
+the switch, the Inbox's link and the Import tab's choices through the whole app. `lastForms.test.tsx` checks that
+open invoices count every page, that the page's field form and its rejection save against what they opened, and that a
+chart longer than Whombat reads says so where an account is chosen.
