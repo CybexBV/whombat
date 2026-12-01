@@ -255,3 +255,31 @@ export async function forPersonTurn(db: Db, shown: readonly Message[], toolRead 
     );
   });
 }
+
+/** What a conversation read shows of a Finance answer outside the turn's own thread (for the agent only). */
+export const FINANCE_ANSWER_LINE =
+  'An answer with what Finance showed the owner: only their private Chat shows it, in its own thread.';
+
+/**
+ * A conversation read: the assistant's Finance answers (`messages.finance`) and Finance cards read in full only in the
+ * thread (or, without one, the room's top level) the turn itself is in, which its window shows anyway and which keeps
+ * what it then writes in that Chat (`finance-view.ts`); anywhere else as one line, so a turn elsewhere, in a channel or
+ * another of the owner's threads, never carries their figures out.
+ */
+export async function financeAnswersAsLines(
+  db: Db,
+  shown: readonly Message[],
+  turn: { conversationId: string; threadRootId: string | null },
+): Promise<Message[]> {
+  if (!shown.length) return [...shown];
+  const rows = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.finance, true), inArray(messages.id, [...new Set(shown.map((m) => m.id))])));
+  if (!rows.length) return [...shown];
+  const finance = new Set(rows.map((r) => r.id));
+  const inView = (m: Message) =>
+    m.conversationId === turn.conversationId &&
+    (turn.threadRootId ? (m.threadRootId ?? m.id) === turn.threadRootId : m.threadRootId === null);
+  return shown.map((m) => (finance.has(m.id) && !inView(m) ? asLine(m, FINANCE_ANSWER_LINE) : m));
+}

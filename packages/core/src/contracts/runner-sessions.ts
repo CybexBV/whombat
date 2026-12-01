@@ -38,3 +38,11 @@ export const PastSessions = z.boolean().optional();
  * `privateTools`). Only ever sent as false.
  */
 export const MemoryWrites = z.boolean().optional();
+
+/**
+ * `DispatchContext.privateSessions`. True: the past sessions this turn may search hold what a Finance tool gave back
+ * (Finance was on here once, and the turn is in the owner's private Chat), so a search of them counts as a Finance
+ * tool's call: nothing goes into memory or skills after it, and no post-answer review runs (Whombat finance.md). Absent:
+ * a search of them is like any other tool. Only ever sent as true.
+ */
+export const PrivateSessions = z.boolean().optional();

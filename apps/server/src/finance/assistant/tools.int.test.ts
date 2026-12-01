@@ -79,12 +79,14 @@ async function post(conversationId: string, text: string): Promise<string> {
 /** A turn of Dusty's, woken by the owner's message in their Chat unless said otherwise. */
 async function turn(
   conversationId: string = CHAT,
-  options: { askedById?: string; capped?: boolean; trigger?: DispatchTrigger } = {},
+  options: { askedById?: string; capped?: boolean; trigger?: DispatchTrigger; ownThread?: boolean } = {},
 ): Promise<AgentAuth> {
   const messageId = await post(conversationId, 'Can you look at my books?');
   const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, conversationId, {
     trigger: options.trigger ?? 'dm',
     messageId,
+    // A thread of its own: the cards earlier tests left in the Chat aren't in its view.
+    ...(options.ownThread ? { threadRootId: messageId } : {}),
   });
   if (options.askedById || options.capped)
     await db()
@@ -442,6 +444,9 @@ describe('in the owner’s own turn', () => {
     );
     expect(item?.actions.map((a) => a.kind)).toEqual(['open']);
     expect(item?.actions[0]?.href).toBe(`/chat?approval=${card.number}`);
+    // Its words stay on the card: the row says only that a Finance step waits.
+    expect(item?.title).toBe(financeCardWaits(null));
+    expect(JSON.stringify(item)).not.toMatch(/Holding|25,00|Desk lamp/);
     // A yes for tonight would book a draft that may change before then.
     await expect(
       t.commit(IDS.mara, decideApproval, {
@@ -456,6 +461,7 @@ describe('in the owner’s own turn', () => {
       .flatMap((section) => section.items)
       .find((i) => i.refs?.approvalNumber === card.number);
     expect(listed?.actions).toEqual(['decline', 'open']);
+    expect(JSON.stringify(listed)).not.toMatch(/Holding|25,00|Desk lamp/);
     // On the approval itself the yes posts it.
     const yes = await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
     expect(yes.status).toBe('ok');
@@ -598,7 +604,7 @@ describe('anywhere else', () => {
         .set({ providerSessionId: session, state, ...(state === 'done' ? { finishedAt: now() } : {}) })
         .where(eq(dispatches.id, auth.dispatchId));
     // The first turn of a session: nothing to keep out yet. It reads the books, through the server's own record.
-    const books = await turn();
+    const books = await turn(CHAT, { ownThread: true });
     expect(await memoryWrites(books)).toBeUndefined();
     const read = await withToolActivity(t.services, books, 'finance_overview', {}, () =>
       callTool(t.services, books, 'finance_overview', {}),
@@ -606,16 +612,16 @@ describe('anywhere else', () => {
     expect(read.isError).not.toBe(true);
     const used = `hermes:books-${newId('dispatch')}`;
     await inSession(books, used, 'done');
-    const next = await turn();
+    const next = await turn(CHAT, { ownThread: true });
     await inSession(next, used, 'queued');
     expect(await memoryWrites(next)).toBe(false);
 
     // A session whose turns were offered Finance but never called it keeps memory as ever.
-    const chat = await turn();
+    const chat = await turn(CHAT, { ownThread: true });
     await withToolActivity(t.services, chat, 'post_message', {}, async () => ({ content: [] }));
     const offered = `hermes:chat-${newId('dispatch')}`;
     await inSession(chat, offered, 'done');
-    const later = await turn();
+    const later = await turn(CHAT, { ownThread: true });
     await inSession(later, offered, 'queued');
     expect(await memoryWrites(later)).toBeUndefined();
   });

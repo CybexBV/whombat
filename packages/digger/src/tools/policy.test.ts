@@ -229,3 +229,35 @@ describe('fail-closed tool policy', () => {
     }
   });
 });
+
+describe('private tools (Whombat finance.md)', () => {
+  it('after one ran, refuses memory and skill writes, skill files included, and keeps other files', async () => {
+    const env = { HERMES_HOME: hermesHome };
+    const policy = parseToolPolicy(
+      {
+        rules: [{ tools: ['*'], action: 'allow' }],
+        default: 'block',
+        privateTools: { tools: ['mcp__whombat__finance_*', 'session_search'], message: 'Not saved now.' },
+      },
+      { env },
+    );
+    const ctx = { cwd: work };
+    const skill = { path: join(hermesHome, 'skills', 'deploy', 'SKILL.md'), content: '# deploy' };
+    expect(await policy.evaluate('write_file', skill, ctx)).toMatchObject({ action: 'allow' });
+    expect(await policy.evaluate('session_search', { query: 'invoice' }, ctx)).toMatchObject({
+      action: 'allow',
+    });
+    expect(policy.review).toBe(false);
+    expect(await policy.evaluate('write_file', skill, ctx)).toMatchObject({
+      action: 'block',
+      message: 'Not saved now.',
+    });
+    const patch = `*** Begin Patch\n*** Update File: ${skill.path}\n@@\n-a\n+b\n*** End Patch`;
+    expect(await policy.evaluate('patch', { patch }, ctx)).toMatchObject({ action: 'block' });
+    expect(await policy.evaluate('memory', {}, ctx)).toMatchObject({ action: 'block' });
+    expect(
+      await policy.evaluate('write_file', { path: join(work, 'notes.md'), content: 'x' }, ctx),
+    ).toMatchObject({ action: 'allow' });
+    expect(await policy.evaluate('read_file', { path: skill.path }, ctx)).toMatchObject({ action: 'allow' });
+  });
+});

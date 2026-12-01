@@ -359,7 +359,7 @@ function servesFinance(served: readonly string[] | null): boolean {
 }
 
 /** Finance's tools as their activity rows name them (`whombat.finance_…`): every call the server ran has one. */
-const FINANCE_ACTIVITY_TOOLS = FINANCE_TOOL_NAMES.map((name) => mcpActivityCall(name, null).tool);
+export const FINANCE_ACTIVITY_TOOLS = FINANCE_TOOL_NAMES.map((name) => mcpActivityCall(name, null).tool);
 
 /**
  * Whether a Finance tool was called in this session (an activity row of a turn that ran in it, an earlier attempt of

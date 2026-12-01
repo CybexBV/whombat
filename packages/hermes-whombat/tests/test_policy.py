@@ -214,6 +214,25 @@ def test_after_a_private_tool_ran_memory_and_skills_are_not_written(policy, fres
     assert pre_tool_call(tool_name="skills_list", policy_file=pf) is None
 
 
+def test_after_a_private_tool_ran_no_skill_file_is_written(tmp_path, monkeypatch, policy, fresh_private_runs):
+    """A skill written as a file is a skill too; files elsewhere, and reading the skills, stay as they were. The search
+    of past sessions counts as private when the policy names it."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    path, pf = policy
+    write(path, {"rules": [{"tools": "*", "action": "allow"}],
+                 "privateTools": {**PRIVATE, "tools": [*PRIVATE["tools"], "session_search"]}})
+    skill = str(tmp_path / "skills" / "books" / "SKILL.md")
+    elsewhere = str(tmp_path.parent / "work" / "notes.md")
+    assert pre_tool_call(tool_name="write_file", args={"path": skill}, policy_file=pf) is None
+    assert pre_tool_call(tool_name="session_search", args={"query": "invoice"}, policy_file=pf) is None
+    assert pre_tool_call(tool_name="write_file", args={"path": skill}, policy_file=pf) == {
+        "action": "block", "message": "Not saved now."}
+    patch = f"*** Begin Patch\n*** Update File: {skill}\n@@\n-a\n+b\n*** End Patch"
+    assert pre_tool_call(tool_name="patch", args={"patch": patch}, policy_file=pf)["action"] == "block"
+    assert pre_tool_call(tool_name="write_file", args={"path": elsewhere}, policy_file=pf) is None
+    assert pre_tool_call(tool_name="read_file", args={"path": skill}, policy_file=pf) is None
+
+
 def test_a_blocked_private_tool_counts_for_nothing(policy, fresh_private_runs):
     path, pf = policy
     write(path, {"rules": [{"tools": "mcp__whombat__finance_*", "action": "block"}, {"tools": "*", "action": "allow"}],

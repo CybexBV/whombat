@@ -120,14 +120,20 @@ function cardText(card: StoredCard | null): string {
  * is text outsiders can steer, which every prompt shows only inside an untrusted wrapper, and a search snippet (search
  * page, search answers, the `search` tool) carries none (docs/decisions/feedback.md FB-F3-03,
  * docs/decisions/outsiders-turns.md). The handoff message (`feedback_handoff`) is Whombat's own fixed text and stays
- * searchable.
+ * searchable. Nor is the assistant's Finance answer (`messages.finance`): only the owner's Chat shows what Finance gave
+ * back, and anyone's search, the assistant's in a channel among them, would find its words.
  */
 export const UNSEARCHABLE_PROVENANCE = [
   'feedback_assessment',
 ] as const satisfies readonly MessageProvenance[];
 
-const unsearchable = (row: { provenance: MessageProvenance | null; outsidersRun: boolean }) =>
+const unsearchable = (row: {
+  provenance: MessageProvenance | null;
+  outsidersRun: boolean;
+  finance: boolean;
+}) =>
   row.outsidersRun ||
+  row.finance ||
   (UNSEARCHABLE_PROVENANCE as readonly (MessageProvenance | null)[]).includes(row.provenance);
 
 /**
@@ -146,6 +152,7 @@ const indexedParts = {
   replyCount: messages.replyCount,
   threadRootId: messages.threadRootId,
   outsidersRun: messages.outsidersRun,
+  finance: messages.finance,
   provenance: messages.provenance,
 };
 type IndexedParts = Pick<typeof messages.$inferSelect, keyof typeof indexedParts>;
@@ -331,7 +338,12 @@ const upper = (s: string) => s.toUpperCase().slice(0, 60);
 async function cardMessageText(db: Db, messageId: string | null): Promise<string> {
   if (!messageId) return '';
   const [row] = await db
-    .select({ text: messages.text, provenance: messages.provenance, outsidersRun: messages.outsidersRun })
+    .select({
+      text: messages.text,
+      provenance: messages.provenance,
+      outsidersRun: messages.outsidersRun,
+      finance: messages.finance,
+    })
     .from(messages)
     .where(eq(messages.id, messageId));
   if (!row || unsearchable(row)) return '';

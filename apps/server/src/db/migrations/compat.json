@@ -405,6 +405,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): finance_entries.line_count, the number of lines an entry was posted with, filled for entries already there, and the journal's deferred balance check now refuses an entry whose lines differ from it, so no later transaction adds lines to a posted entry. The release before it never reads or writes the journal. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0066_finance_answers": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): messages.finance, a boolean with default false marking the assistant's messages written with Finance's answers in view, so search, reads from elsewhere and notifications keep them to the owner's Chat. The release before it never reads it and its inserts take the default; after a rollback such a message is treated like any other. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

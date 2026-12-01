@@ -53,7 +53,7 @@ import { assessorBrowser } from '../feedback/browser';
 import { type FeedbackDispatchParts, feedbackDispatchParts, feedbackHandoffPart } from '../feedback/dispatch';
 import { outsidersFileIds } from '../files/access';
 import { dispatchAttachments, dispatchFiles } from '../files/dispatch';
-import { pastSessionsOpen } from '../finance/module';
+import { pastSessionsOf } from '../finance/module';
 import { ghContextFor } from '../github/agent-gh-context';
 import { undoRequestOf } from '../home/reports';
 import { taskFinishedOf } from '../hosts/followed';
@@ -94,12 +94,12 @@ import { vaultContextFor } from '../vault/context';
 import { webSearchDispatch } from '../web-search/store';
 import { askedByMember } from './asker';
 import { contextThreadCandidates, contextWindowCandidates } from './context-selection';
+import { financeInView } from './finance-view';
 import { notifyContextOf } from './job-notify';
 import { forOutsiders, forPersonTurn, hasOutsidersMessages } from './outsiders-view';
 import { dispatchPerson, outsidersTurn } from './person';
 import { dispatchReplyLanguage } from './reply-language';
 import {
-  financeCalledIn,
   isEngineSessionId,
   namesForgottenSession,
   sessionMatchesEngine,
@@ -572,12 +572,14 @@ export async function buildDispatchContext(
     outside || row.trigger === 'automation' || !row.threadRootId
       ? null
       : side(async () => ((await askedByMember(db, row)) ? null : unlandedFixOf(db, row))),
-    // Whether the engine may search its past sessions: not while Finance is on and others read this turn's answer.
-    // An outsiders' turn has a profile of its own, without the owner's sessions.
-    outside ? true : side(async () => pastSessionsOpen(db, row.burrowId, row, conversation)),
-    // Whether it may write to memory and skills: not when the session it continues already holds a Finance tool's
-    // results (memory goes into every later prompt). An outsiders' turn writes to a profile of its own.
-    outside || !continued ? true : side(async () => !(await financeCalledIn(db, runnerRow, continued))),
+    // Whether the engine may search its past sessions: not once Finance was on here and others read this turn's
+    // answer; in the owner's private Chat what it finds counts as Finance's. An outsiders' turn has a profile of its
+    // own, without the owner's sessions.
+    outside ? ('open' as const) : side(async () => pastSessionsOf(db, row.burrowId, row, conversation)),
+    // Whether it may write to memory and skills: not when it has what Finance gave back in view (its session, its
+    // thread, a card it carries on after): memory goes into every later prompt. An outsiders' turn writes to a profile
+    // of its own.
+    outside ? true : side(async () => !(await financeInView(db, row, continued))),
   ]);
   // What a background job of the agent said, from its post (resourceful-agents.md RA-31).
   const notify = outside ? null : notifyContextOf(row, trigger);
@@ -648,7 +650,8 @@ export async function buildDispatchContext(
     files,
     // The thread's Hermes session (HE-40).
     session,
-    ...(pastSessions ? {} : { pastSessions: false }),
+    ...(pastSessions === 'closed' ? { pastSessions: false } : {}),
+    ...(pastSessions === 'private' ? { privateSessions: true } : {}),
     ...(memoryWrites ? {} : { memoryWrites: false }),
     notes,
     vault,

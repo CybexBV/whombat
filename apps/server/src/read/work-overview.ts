@@ -34,7 +34,7 @@ import {
   workHealth,
 } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { isFinanceAction } from '../approvals/finance-card';
+import { financeCardOutside, isFinanceAction } from '../approvals/finance-card';
 import { roomByKey } from '../chats/rooms';
 import {
   activities,
@@ -49,6 +49,7 @@ import {
   runs,
 } from '../db/schema/index';
 import { chatPart } from '../domain/links';
+import { configuredAccountLocale } from '../i18n/locale';
 import { iso, isoOrNull } from '../lib/time';
 import { type ActivityRow, toActivities } from '../runtime/activity';
 import { retryable } from '../runtime/failure';
@@ -381,8 +382,13 @@ export async function workOverview(
     const pendingApprovals = new Map<string, Approval>();
     /** Approvals the viewer has as a Needs-you item: a plan step they gate isn't a second item (one decision). */
     const approvalItems = new Set<string>();
+    // A Finance card's own words (the business, the supplier) stay on the card: the list says only that a step waits.
+    const financeLocale =
+      viewer.accountId && approvalRows.some((r) => isFinanceAction(r.action))
+        ? await configuredAccountLocale(services, viewer.accountId)
+        : null;
     for (const row of approvalRows) {
-      const a = toApproval(row);
+      const a = financeCardOutside(toApproval(row), financeLocale);
       pendingApprovals.set(a.id, a);
       if (canDecide(a, decider) !== null) continue;
       const place = inLink(a.conversationId);

@@ -97,7 +97,7 @@ import { canvasDetail, readableCanvas } from '../read/work-views';
 import { checkoutBlocker, startRunRefusalText } from '../runtime/checkout-access';
 import { completionEvidence } from '../runtime/completion-evidence';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
-import { forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
+import { financeAnswersAsLines, forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import { scheduleTool } from '../schedules/tool';
 import type { Services } from '../services';
@@ -487,6 +487,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         reportRootId: ctx.dispatch.trigger === 'feedback' ? ctx.dispatch.threadRootId : null,
       });
     else messages = await forPersonTurn(ctx.services.db, messages, true);
+    // What Finance gave back reads in full only in the turn's own thread of the owner's Chat.
+    messages = await financeAnswersAsLines(ctx.services.db, messages, ctx.dispatch);
     return {
       status: 'ok',
       conversation: {
