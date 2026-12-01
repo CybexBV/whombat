@@ -170,6 +170,10 @@ export const ID_PREFIXES = {
   financeDifference: 'fdf',
   financePayrollRun: 'fpr',
   financeMailSource: 'fml',
+  /** A document upload in flight, reserved before its bytes come over the session. */
+  financeUpload: 'fup',
+  /** One change to an administration's settings that affects bookings, kept with its effective date. */
+  financeAdminChange: 'fch',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

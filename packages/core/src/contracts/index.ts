@@ -22,6 +22,7 @@ import { dispatchEndpoints } from './dispatches.js';
 import type { AnyEndpoint } from './endpoint.js';
 import { feedbackEndpoints } from './feedback.js';
 import { filesEndpoints } from './files.js';
+import { financeEndpoints } from './finance.js';
 import { findMyTimelineEndpoints } from './findmy-timeline.js';
 import { findMyWatchEndpoints } from './findmy-watch.js';
 import { githubEndpoints } from './github.js';
@@ -95,6 +96,7 @@ export * from './endpoint.js';
 export * from './errors.js';
 export * from './feedback.js';
 export * from './files.js';
+export * from './finance.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
 export * from './github.js';
@@ -230,6 +232,7 @@ export interface Api {
   deviceSkills: typeof deviceSkillEndpoints;
   things: typeof thingEndpoints;
   hosts: typeof hostsEndpoints;
+  finance: typeof financeEndpoints;
 }
 
 /** Every REST endpoint, grouped by area. */
@@ -363,6 +366,8 @@ export const api: Api = {
   things: thingEndpoints,
   /** Servers through the hosts service (ONE-11…ONE-15). */
   hosts: hostsEndpoints,
+  /** Whombat Finance: the owner's books, owner only (Whombat finance.md, session minor 28). */
+  finance: financeEndpoints,
 };
 
 /** Runner-only endpoints (`/internal/runner`), with the kept sites' (Whombat kept-sites.md). */
