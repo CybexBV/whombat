@@ -405,6 +405,11 @@ export const ConfigSchema = z
      * `$WHOMBAT_HOME/backup-files` (a directory with a `CACHEDIR.TAG`). Set by tests; nothing else needs to.
      */
     WHOMBAT_BACKUP_FILES_DIR: z.string().optional(),
+    /**
+     * Finance's archive of original documents (docs/decisions/finance.md): default `$WHOMBAT_HOME/finance`. Set by
+     * tests; nothing else needs to.
+     */
+    WHOMBAT_FINANCE_DIR: z.string().optional(),
     WHOMBAT_UPLOAD_MAX_BYTES: z.coerce
       .number()
       .int()
