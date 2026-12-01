@@ -146,6 +146,7 @@ decision gets a row in the section it belongs to.
 | BP-F01, BP-F07, BP-F20 | **Runtime bundles are reproducible and signed** (`SHA256SUMS.sig`); migrations run under one advisory lock. (`bp-distribution.md`) |
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
+| FIN-* | Finance keeps the owner's books, off until turned on: owner only, a journal the database guards, originals never deleted, no figures in events. (`finance.md`) |
 
 ## Conversations and behaviour
 

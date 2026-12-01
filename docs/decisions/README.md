@@ -323,6 +323,10 @@ them. How the split was made: `docs.md`.
 - `backup-trust.md` — What's protected (everything that holds data and where its copy is) and weekly restore tests of
   Proxmox machines on a copy with its network off.
 
+## Finance
+
+- `finance.md` — the owner's books: the switch and owner only, the assistant in the owner's turns, money in cents, the journal's guards, the ledger port, the archive, the session and rollback.
+
 ## Server internals
 
 - `server-core.md` — schema, key custody, commit pipeline, dispatch queue, approvals engine, realtime (*in part*).
