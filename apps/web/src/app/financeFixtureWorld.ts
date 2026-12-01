@@ -32,7 +32,14 @@ import type {
   VatCode,
   VatRubricRow,
 } from '@whombat/core';
-import { addDays, addMonths, monthOf, periodRange, vatPeriodOf } from '@whombat/core/finance';
+import {
+  addDays,
+  addMonths,
+  monthOf,
+  monthsOfFiscalYear,
+  periodRange,
+  vatPeriodOf,
+} from '@whombat/core/finance';
 
 /** `seeded` is the mock's world with Finance on; `new` is Finance off with nothing yet; `off` isn't answered. */
 export type FinanceFixtureKind = 'off' | 'seeded' | 'new';
@@ -964,8 +971,8 @@ export function problemsOf(lines: readonly ProposalLine[]): FinanceProposal['pro
 export function periodsOf(world: World, admin: FinanceAdministration, year: number): FinancePeriod[] {
   const closed = world.closed[admin.id] ?? null;
   const reopened = world.reopened[admin.id] ?? null;
-  return Array.from({ length: 12 }, (_, i) => {
-    const period = `${year}-${pad(i + 1)}`;
+  // A fiscal year's twelve months, as the box lists them: from the business's start month.
+  return monthsOfFiscalYear(year, admin.fiscalYearStartMonth).map((period) => {
     const range = periodRange(period);
     const isReopened = reopened?.period === period;
     const isClosed = !isReopened && closed !== null && period <= closed && period >= monthOf(admin.startDate);

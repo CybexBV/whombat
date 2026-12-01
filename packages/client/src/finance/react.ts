@@ -5,7 +5,7 @@
  * read once it is done, as `finance.changed` does for the other devices; a change refused as stale puts the object as it
  * is now in the cache, so the screen shows it. Works in React DOM and React Native.
  */
-import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FinanceAdministration, FinanceDossier, FinanceProposal, ImportKind } from '@whombat/core';
 import {
   type AnyEndpoint,
@@ -21,7 +21,7 @@ import { endpointKey } from '../query/keys';
 import { useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import type { ChunkSource, UploadProgress } from '../session/types';
-import { attemptKeys, financeRefusal } from './index';
+import { attemptKeys, type FinanceChart, financeRefusal, loadFinanceChart } from './index';
 
 const f = api.finance;
 
@@ -37,6 +37,33 @@ function read<E extends AnyEndpoint>(ep: E) {
 export const useFinanceAdministrations = read(f.administrationsList);
 export const useFinanceAdministration = read(f.administrationsGet);
 export const useFinanceAccounts = read(f.accountsList);
+
+/**
+ * A business's whole chart of accounts (`finance.accountsList`, every page; `loadFinanceChart`): what a screen offers
+ * to choose from, so an account past the first 200 can be chosen too. Null waits. Kept under the list's own name, so
+ * `finance.changed` and every change read it again like any Finance read.
+ */
+export function useFinanceChart(burrow: string, administrationId: string | null | undefined) {
+  const { client } = useWhombat();
+  const params = { burrow, administrationId: administrationId ?? '' };
+  return useQuery<FinanceChart, Error>({
+    queryKey: [...endpointKey(f.accountsList, { params }), 'all'],
+    enabled: !!administrationId,
+    retry: false,
+    staleTime: FRESH_MS,
+    queryFn: ({ signal }) =>
+      loadFinanceChart(async (cursor) =>
+        okOrThrow(
+          await client.request(f.accountsList, {
+            params,
+            query: { limit: 200, ...(cursor ? { cursor } : {}) },
+            signal,
+          }),
+        ),
+      ),
+  });
+}
+
 export const useFinanceBankAccounts = read(f.bankAccountsList);
 export const useFinancePeriods = read(f.periodsList);
 export const useFinanceDocument = read(f.documentsGet);

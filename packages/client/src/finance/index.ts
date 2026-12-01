@@ -4,8 +4,8 @@
  * Pure, so web and phone read it the same way. The hooks are `@whombat/client/finance/react`; the sidebar's one read
  * is `@whombat/client/finance/status`, so the page's first download doesn't carry the rest.
  */
-import type { QuestionReason } from '@whombat/core';
-import type { FinanceErrorCode } from '@whombat/core/contracts';
+import type { FinanceAccount, QuestionReason } from '@whombat/core';
+import type { FinanceAccountsList, FinanceErrorCode } from '@whombat/core/contracts';
 import { FINANCE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
 
@@ -87,6 +87,41 @@ export function financeDossierHref(dossierId: string): string {
 /** Settings → Finance, or one business's form on it (`new` for a new one). */
 export function financeSettingsHref(admin?: string | 'new' | null): string {
   return `/settings?tab=finance${admin ? `&admin=${encodeURIComponent(admin)}` : ''}`;
+}
+
+/** Most pages one chart of accounts is read in (200 accounts each): past 10,000 accounts it says it stops there. */
+export const FINANCE_CHART_PAGES_MAX = 50;
+
+/** A business's whole chart of accounts in code order, with the version a chart change sends. */
+export interface FinanceChart {
+  administrationVersion: number;
+  accounts: FinanceAccount[];
+  /** More accounts than `FINANCE_CHART_PAGES_MAX` pages hold. */
+  truncated: boolean;
+}
+
+/**
+ * Every account of a chart, page after page (`finance.accountsList` gives at most 200 at a time). An audit file's chart
+ * easily has more, and a screen that read only the first page couldn't offer the rest. The version is the first
+ * page's: if the chart changed while the pages were read, a change sent with it is refused as stale, never applied to
+ * a chart the owner didn't see.
+ */
+export async function loadFinanceChart(
+  page: (
+    cursor: string | null,
+  ) => Promise<Pick<FinanceAccountsList, 'administrationVersion' | 'accounts' | 'nextCursor'>>,
+): Promise<FinanceChart> {
+  const accounts: FinanceAccount[] = [];
+  let version: number | null = null;
+  let cursor: string | null = null;
+  for (let n = 0; n < FINANCE_CHART_PAGES_MAX; n += 1) {
+    const data = await page(cursor);
+    version ??= data.administrationVersion;
+    accounts.push(...data.accounts);
+    cursor = data.nextCursor;
+    if (!cursor) return { administrationVersion: version, accounts, truncated: false };
+  }
+  return { administrationVersion: version ?? 1, accounts, truncated: true };
 }
 
 /** Why the box refused a Finance change, read from its answer. */

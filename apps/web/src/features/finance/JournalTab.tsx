@@ -8,8 +8,8 @@
  */
 import {
   useApproveProposal,
-  useFinanceAccounts,
   useFinanceChange,
+  useFinanceChart,
   useFinanceDocument,
   useFinanceEntries,
   useFinanceEntry,
@@ -80,9 +80,7 @@ export function JournalTab({
   const drafts = useFinanceProposals(
     admin ? { params: { burrow }, query: { administrationId: admin.id, status: 'draft', limit: 200 } } : null,
   );
-  const accounts = useFinanceAccounts(
-    admin ? { params: { burrow, administrationId: admin.id }, query: { limit: 200 } } : null,
-  );
+  const accounts = useFinanceChart(burrow, admin?.id);
   const agent = useTheAgent(burrow);
   const [reversing, setReversing] = useState<FinanceEntry | null>(null);
   const [creating, setCreating] = useState(false);

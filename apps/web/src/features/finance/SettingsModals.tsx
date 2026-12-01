@@ -4,7 +4,7 @@
  * businesses its invoices may be for, from when, older mail too, stop reading) and reopening a month with a reason.
  * Each is one change through the box's pipeline; a refusal says why in its own words.
  */
-import { useFinanceAccounts, useFinanceChange, useFinanceMailFolders } from '@whombat/client/finance/react';
+import { useFinanceChange, useFinanceChart, useFinanceMailFolders } from '@whombat/client/finance/react';
 import { useConnectors } from '@whombat/client/react';
 import type {
   AccountRole,
@@ -61,7 +61,7 @@ export function AccountsModal({
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
-  const list = useFinanceAccounts({ params: { burrow, administrationId: admin.id }, query: { limit: 200 } });
+  const list = useFinanceChart(burrow, admin.id);
   const upsert = useFinanceChange(burrow, f.accountsUpsert);
   const template = useFinanceChange(burrow, f.accountsApplyTemplate);
   const [draft, setDraft] = useState<AccountDraft>(blankAccount);
@@ -269,9 +269,7 @@ export function BankAccountModal({
   const [name, setName] = useState(account?.name ?? '');
   const [code, setCode] = useState(account?.accountCode ?? '');
   const [bad, setBad] = useState(false);
-  const accounts = useFinanceAccounts(
-    adminId ? { params: { burrow, administrationId: adminId }, query: { limit: 200 } } : null,
-  );
+  const accounts = useFinanceChart(burrow, adminId);
   const upsert = useFinanceChange(burrow, f.bankAccountsUpsert);
   const choices = (accounts.data?.accounts ?? []).filter((a) => a.type === 'asset');
   const chosen = code || choices.find((a) => a.role === 'bank')?.code || '';
