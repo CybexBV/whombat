@@ -232,11 +232,13 @@ of their own mail connections, one label (Gmail) or folder (IMAP) in it, the adm
 and the day it starts from (`finance_mail_sources`). Outlook can't be read this way yet: its folders answer
 `not_built`. Finance only lists and reads that folder's mail. It never sends, marks, moves or labels anything.
 
-- **Routes** (`routes/mail.ts`): the sources with their counts (stored, waiting) and last problem; the labels or
+- **Routes** (`routes/mail.ts`): the sources with their counts (stored, waiting, gone) and last problem; the labels or
   folders of one of the owner's connections (the person's own, not the inbox or the special folders); add or change a
   source; remove one; and a backfill to a day. A folder new to a source is checked with the provider first, and its
   name is the provider's own. The same connection and folder again changes the source already there. A source moved
-  to another folder starts over there. Only the owner's own connections count; their sign-in stays sealed with them.
+  to another folder starts over there and forgets the old folder's message records. Saving a source with `forgetGone`
+  drops its `gone` records once the owner dealt with them. Only the owner's own connections count; their sign-in
+  stays sealed with them.
 - **The reader** (`mail/intake.ts`) runs every 5 minutes, and right after the owner adds a source or asks for a
   backfill. It reads each enabled source of a box with Finance on, signed by Whombat's Finance mail signer
   (`finance-mail`). Only that signer may move a source's place or record a message.
@@ -247,17 +249,18 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
   IMAP renumbered the folder), again from the start day. A look takes at most 500 new messages and reads at most 40
   pages. One run of a source reads at most 4 pages or feed reads and 20 retries, then the next source has its turn.
 - **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone` or
-  `no_documents`. Its PDF and XML attachments (by type or name, up to 10 MB each) are downloaded and staged outside any
-  transaction. They are stored with the record in one commit (`finance_mail_record`, with `storeDocument`, source
-  `mail`). The source ref names the source, connection, folder, message, Message-ID and attachment, and carries the
-  source's administrations (`adminIds`) for routing.
+  `no_documents`. Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
+  logged with counts) are downloaded and staged outside any transaction. They are stored with the record in one
+  commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
+  folder, message, Message-ID and attachment, and carries the source's administrations (`adminIds`) for routing.
 - **The place moves only after every message before it has its record.** A box that stops between storing a message
   and moving on reads the same messages again, and their records say they are done. A message that comes again under
   another id (a renumbered folder) is matched by its Message-ID to the documents this folder already gave, so nothing
   is stored twice.
 - **A failed read** is queued as `retry`, tried again after 5 minutes, doubling to at most a day. After three failures
-  the source shows `read_failed`. A message that was deleted or left the folder becomes `gone`, a gap the owner can
-  see. A broken connection shows `needs_reconnect`, a deleted label `folder_gone`, a provider failure `unavailable`.
+  the source shows `read_failed`. A message that was deleted or left the folder becomes `gone`, a gap the owner sees
+  in the source's counts until they mark it dealt with. A broken connection shows `needs_reconnect`, a deleted label
+  `folder_gone`, a provider failure `unavailable`.
 - **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
 - **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
   changed the source meanwhile (a backfill, another folder), the write is refused and the reader starts again from the
@@ -331,7 +334,9 @@ where the account's statement before it closed (`gap`, with that statement's las
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
 running. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
-bank account, a statement that doesn't balance and a VAT return without its period. A statement file for one of the
+bank account, a statement that doesn't balance and a VAT return without its period. A file whose amounts add up past
+what an exact cent count holds is `unreadable`, and an XML file of more than 2,000,000 elements `too_large`
+(`formats/xml.ts`). A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
 lines in and out, whether it opens where the statement stored before it closed, and whether each adds up. The command
 `finance_store_import_preview` keeps the answer as a `previewed` import. The same document, kind, administration and
@@ -342,7 +347,9 @@ which works after the commit, one import of a box at a time. The runner reads th
 a few hundred rows (`imports/plan.ts`, `imports/sizes.ts`). Each chunk is one command, `finance_import_chunk`,
 committed as the person who ran the import (`imports/apply.ts`). The import's `progress` says which chunk is next. The
 same file is always cut into the same chunks, so `startFinance` (`start.ts`, called where the server starts) picks up
-every import still `running` after a restart at its next chunk. A chunk that comes late is skipped. When every chunk
+every import still `running` after a restart at its next chunk. Turning Finance on does the same for that box's
+imports, which the switch stops between two chunks, and *Run* on a `running` import hands it to the runner again. A
+chunk that comes late is skipped. When every chunk
 is in, `finance_finish_import` marks the import `done` with its summary. A refusal marks it `failed` with its code, and
 running it again goes on where it stopped. Every chunk emits one `finance.import_chunk` event with ids and counts, and
 publishes `finance.changed`.
@@ -543,15 +550,16 @@ be long go through an export stream.
 
 The owner of a box that speaks Finance (`financeAvailable`) has Settings → Finance, under This Whombat. It holds the
 switch, a note when the disk isn't encrypted, the businesses, their accounts and bank accounts, the mailboxes Finance
-reads and each business's months, closed and reopened with a reason. A business's accounts row names its chart
-template. A business's form opens on the same page
+reads (with the messages that left a folder before they could be read, until the owner marks them dealt with) and
+each business's months, closed and reopened with a reason, a fiscal year at a time. A business's accounts row names
+its chart template. A business's form opens on the same page
 (`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts.
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
 that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
 
 - **Overview**: what waits in each business and in staging, each business's last closed month and who files, and
-  where documents come in from.
+  where documents come in from, with any messages a mailbox lost before they were read.
 - **Questions**: open questions by business and reason, filtered by the server. The Inbox links here with
   `?admin=<id|staging>&reason=…`. A payment another business made shows its bank line, linked to Bank.
 - **Documents**: the list with a filter and search, and uploads by drag and drop. A document's page
@@ -566,8 +574,9 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
 - **Reports**: trial balance, ledger, open items with their due date or how late they are, the VAT return with a note on
   the rubrics Whombat counts only in part or not, and the comparison with the accountant's figures, with Explain, the
   explanation given, and a CSV of each.
-- **Import**: a file's preview (a bank statement's account, balances and lines in and out), then its run and progress,
-  earlier imports with what each brought, and payroll runs.
+- **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
+  accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out), then its
+  run and progress, earlier imports with what each brought, and payroll runs.
 
 At phone width (720 px and less) a document's page starts at its back link with *Approve and book* across the row and
 its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page is
@@ -589,7 +598,8 @@ imports and a mailbox, its dates following today.
 - open items, and an audit file's month-end balances tied to the books to the cent after a month is closed;
 - the same statements twice, balanced statements with their preview figures, a gap, and an unknown IBAN;
 - a payroll run stored once with one draft, and a VAT return replaced;
-- an import stopped mid-run that goes on after a restart;
+- an import stopped mid-run that goes on after a restart, when Finance is turned on again, and when Run is pressed
+  again;
 - members and admins refused, and events without figures, names or IBANs.
 
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:
@@ -625,7 +635,8 @@ are served.
 
 - labels in, mail outside the label never read, a label put on later;
 - a stop between storing and moving on, a forgotten history, a renumbered message;
-- retries and gone messages, backfill, Finance off;
+- retries and gone messages in the counts until marked dealt with, backfill, Finance off;
+- a message with more than 50 documents, and a source moved to another folder;
 - Looks ahead's exclusion;
 - members, admins and Outlook refused.
 
@@ -633,4 +644,4 @@ are served.
 
 On the web, `features/finance/*.test.ts` cover the formatters, the screens' reducers and who sees Finance,
 `financeFixtures.test.ts` parses every fixture answer against its contract, and `finance.test.tsx` drives the place,
-the switch and the Inbox's link through the whole app.
+the switch, the Inbox's link and the Import tab's choices through the whole app.
