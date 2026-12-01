@@ -2,7 +2,7 @@
  * Presence over a managed session (docs/decisions/essentials-conversations.md EC-27; one-person.md OP-S14): following a
  * burrow counts as the person's connection there, and the session closing takes it away.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../channels/testing';
 import { PUSH_HOLD_ACTIVE_MS } from '../domain/notify';
 import { presenceFor } from '../realtime/presence-tracker';
@@ -44,5 +44,44 @@ describe('a managed session’s presence', () => {
       await new Promise((r) => setTimeout(r, 20));
     expect(tracker.activeWithin(noor, PUSH_HOLD_ACTIVE_MS)).toBe(true);
     session.close();
+  });
+
+  describe('a view too large to send', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('subscribing again after it isn’t the person coming back, so their pushes aren’t held', async () => {
+      const connect = vi.spyOn(presenceFor(m.t.services), 'connect');
+      const session = await m.client(mara);
+      const topics = [`burrow:${TEST_BURROW_ID}`, `me:${IDS.mara}`, `conv:${IDS.general}`];
+      const calls = async (n: number) => {
+        for (let i = 0; i < 100 && connect.mock.calls.length < n; i++)
+          await new Promise((r) => setTimeout(r, 20));
+        return connect.mock.calls.length;
+      };
+      session.send({ t: 'subscribe', sub: 'all', topics });
+      expect(await calls(1)).toBe(1);
+      // A job's list of hand-overs grew past what one session message holds: the box drops the subscription.
+      m.t.services.bus.publish({
+        topic: `conv:${IDS.general}`,
+        event: { type: 'pr.updated', pr: { id: 'pr_big', body: 'x'.repeat(100_000) } } as never,
+        eventId: null,
+        at: new Date().toISOString(),
+        outboxId: null,
+      });
+      const snap = (await session.waitFor((x) => x.t === 'snapshot_required')) as { cursor: string };
+      const before = session.received.length;
+      session.send({ t: 'subscribe', sub: 'all', topics, after: snap.cursor });
+      await session.waitFor((x) => session.received.indexOf(x) >= before && x.t === 'subscribed');
+      // The person opening another view still counts, and only that: the subscribe before it didn't.
+      session.send({ t: 'subscribe', sub: 'all', topics: [...topics, `conv:${IDS.incidents}`] });
+      expect(await calls(2)).toBe(2);
+      session.send({ t: 'ping', n: 1 });
+      await session.waitFor((x) => x.t === 'pong');
+      expect(connect).toHaveBeenCalledTimes(2);
+      session.close();
+      expect(await until('offline')).toBe('offline');
+    });
   });
 });
