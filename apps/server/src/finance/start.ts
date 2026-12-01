@@ -5,14 +5,15 @@
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked;
  * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts,
- *   and drafts the ready dossiers a restart left without one;
+ *   drafts the ready dossiers a restart left without one, and matches the bank lines a restart or a failed hand-off
+ *   left unmatched (at the start and every hour);
  * - imports that were running when the server stopped, which go on from their next chunk.
  * Each part checks the switch itself, so a box with Finance off reads and drafts nothing. Returns what stops the
  * listeners and rounds, for tests.
  */
 import type { Services } from '../services';
 import { onFinanceDocumentStored } from './archive';
-import { listenForBankLines } from './booking/bank-lines';
+import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
@@ -39,12 +40,18 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     services.housekeeping.add('finance leftover uploads', FINANCE_ROUND_MS, () =>
       sweepFinanceUploads(services),
     ),
+    services.housekeeping.add('finance bank lines to match', FINANCE_ROUND_MS, () =>
+      matchStrandedBankLines(services),
+    ),
     listenForReadyDossiers(),
     listenForBankLines(),
   ];
   void draftStrandedDossiers(services)
     .then((n) => n && services.log.info({ dossiers: n }, 'finance drafts ready dossiers a restart left'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance stranded dossiers not drafted'));
+  void matchStrandedBankLines(services)
+    .then((n) => n && services.log.info({ bankLines: n }, 'finance matches bank lines a restart left'))
+    .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance stranded bank lines not matched'));
   void resumeFinanceImports(services)
     .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance imports did not go on'));

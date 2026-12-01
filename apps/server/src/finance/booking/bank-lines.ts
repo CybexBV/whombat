@@ -11,14 +11,16 @@
  * - anything less sure waits for the owner as `new`.
  *
  * A line with a draft is `proposed`; approving the draft makes it `booked`. Running twice drafts nothing new: only a
- * `new` line is matched, and a question already open isn't asked again.
+ * `new` line is matched, and a question already open isn't asked again. Matching marks every line it looked at (its
+ * `updated_at` moves past `created_at`), so a line a restart or a failed hand-off left unmatched is found again
+ * (`matchStrandedBankLines`, at the server's start and every hour).
  *
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
 import { newId, type ProposalLine } from '@whombat/core';
 import { type BankLineFacts, type BookingMissing, buildPaymentProposal } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -27,6 +29,7 @@ import {
   financeBankAccounts,
   financeBankLines,
   financeDossiers,
+  financeModule,
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
@@ -343,6 +346,23 @@ export const financeMatchBankLines = financeCommand({
         asked.add(out.adminId);
       }
     }
+    // Every line looked at is matched, with or without an outcome: the catch-up leaves it alone from now on.
+    if (lines.length > 0)
+      await tx
+        .update(financeBankLines)
+        .set({
+          updatedAt: sql`greatest(${ctx.now.toISOString()}::timestamptz, ${financeBankLines.createdAt} + interval '1 millisecond')`,
+        })
+        .where(
+          and(
+            inArray(
+              financeBankLines.id,
+              lines.map((l) => l.id),
+            ),
+            eq(financeBankLines.status, 'new'),
+            eq(financeBankLines.updatedAt, financeBankLines.createdAt),
+          ),
+        );
     const skipped = input.bankLineIds.length - proposalIds.length;
     if (proposalIds.length > 0 || questionIds.length > 0) {
       await ctx.emit({
@@ -389,6 +409,39 @@ export async function matchStoredBankLines(
     }
   }
   return { drafts, questions };
+}
+
+/** The most unmatched lines one catch-up looks at, so a box with many can't hold up the server's start. */
+const STRANDED_MAX = 1000;
+
+/**
+ * Bank lines an import stored that matching never looked at, on boxes with Finance on (with `burrowId`, only that
+ * box's): a restart between a chunk's commit and its hand-off, a hand-off that failed, or one the switch refused. A line
+ * still untouched since it was stored is one of them; each goes to matching on the box's hand-off queue.
+ */
+export async function matchStrandedBankLines(services: Services, burrowId?: string): Promise<number> {
+  const l = financeBankLines;
+  const stranded = await services.db
+    .select({ id: l.id, burrowId: l.burrowId })
+    .from(l)
+    .innerJoin(financeModule, eq(financeModule.burrowId, l.burrowId))
+    .where(
+      and(
+        eq(financeModule.enabled, true),
+        ...(burrowId ? [eq(l.burrowId, burrowId)] : []),
+        eq(l.status, 'new'),
+        eq(l.updatedAt, l.createdAt),
+      ),
+    )
+    .orderBy(asc(l.createdAt), asc(l.id))
+    .limit(STRANDED_MAX);
+  const byBurrow = new Map<string, string[]>();
+  for (const line of stranded) byBurrow.set(line.burrowId, [...(byBurrow.get(line.burrowId) ?? []), line.id]);
+  for (const [box, bankLineIds] of byBurrow)
+    services.background.serial(`finance-hook:${box}`, 'finance stranded bank lines', () =>
+      matchStoredBankLines(services, { burrowId: box, bankLineIds }),
+    );
+  return stranded.length;
 }
 
 export function listenForBankLines(): () => void {
