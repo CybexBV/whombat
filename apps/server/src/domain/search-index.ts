@@ -137,21 +137,51 @@ export const FOLDED_CARD_KINDS = ['plan', 'approval'] as const;
 const folded = (card: StoredCard | null) =>
   !!card && (FOLDED_CARD_KINDS as readonly string[]).includes(card.kind);
 
-/** Messages index as MESSAGE, thread roots with replies as THREAD. */
+/** What of a message its search document is made from. */
+const indexedParts = {
+  text: messages.text,
+  card: messages.card,
+  replyCount: messages.replyCount,
+  threadRootId: messages.threadRootId,
+  outsidersRun: messages.outsidersRun,
+  provenance: messages.provenance,
+};
+type IndexedParts = Pick<typeof messages.$inferSelect, keyof typeof indexedParts>;
+
+const sameParts = (a: IndexedParts, b: IndexedParts) =>
+  (Object.keys(indexedParts) as (keyof IndexedParts)[]).every(
+    (k) => JSON.stringify(a[k]) === JSON.stringify(b[k]),
+  );
+
+/**
+ * Messages index as MESSAGE, thread roots with replies as THREAD. The message is read again once its document is
+ * written, and indexed again when it changed meanwhile: an edit (or a restore's repair) that landed after this read
+ * may have indexed its own words before this write, which would put the old words back.
+ */
 export async function indexMessage(db: Db, messageId: string): Promise<void> {
+  for (let tries = 0; tries < 3; tries++) {
+    const indexed = await indexMessageAsRead(db, messageId);
+    if (!indexed) return;
+    const [now] = await db.select(indexedParts).from(messages).where(eq(messages.id, messageId));
+    if (!now || sameParts(now, indexed)) return;
+  }
+}
+
+/** Indexes the message as it reads now; what it read, or null when there is nothing to index it in. */
+async function indexMessageAsRead(db: Db, messageId: string): Promise<IndexedParts | null> {
   const [row] = await db.select().from(messages).where(eq(messages.id, messageId));
-  if (!row) return;
+  if (!row) return null;
   if (unsearchable(row) || folded(row.card)) {
     // Also drops a document indexed before this rule existed.
     await dbWrite(db, (w) => w.delete(searchDocuments).where(eq(searchDocuments.id, row.id)));
-    return;
+    return row;
   }
   const conversation = await loadConversationRow(db, row.conversationId);
-  if (!conversation) return;
+  if (!conversation) return null;
   const isThread = row.threadRootId === null && row.replyCount > 0;
   // Plain words, not Markdown: snippets read “Worth a look”, not “**Worth a look**” (RM-03).
   const text = [plainMessageText(row.text), cardText(row.card)].filter(Boolean).join(' ').trim();
-  if (!text) return;
+  if (!text) return row;
   await upsertSearchDoc(db, {
     id: row.id,
     burrowId: row.burrowId,
@@ -163,6 +193,7 @@ export async function indexMessage(db: Db, messageId: string): Promise<void> {
     link: await linkOfMessage(db, conversation, row.id, isThread ? row.id : row.threadRootId),
     createdAt: row.createdAt,
   });
+  return row;
 }
 
 export async function indexRun(db: Db, runId: string): Promise<void> {

@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
 import { messages, searchDocuments } from '../db/schema/index';
+import { guardWrites } from '../db/writes';
 import { loadConversationRow } from '../read/conversations';
 import { IDS } from '../seed/test-world';
 import type { InProcessApi } from '../test/api';
@@ -104,5 +105,41 @@ describe('assessor output is not searchable (review-3 NEW-3)', () => {
       .from(searchDocuments)
       .where(eq(searchDocuments.id, posted.result.id));
     expect(docs).toEqual([]);
+  });
+});
+
+describe('a message edited while its older words were being indexed', () => {
+  it('ends up found by the edit’s words, not the words read before it', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The gate code is quillamore.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    const real = t.services.db;
+    // The same pool, whose next write waits (as at a backup's hold) until the edit landed and indexed its own words.
+    const db = new Proxy(real, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const gate = {
+      writesHeld: true,
+      activeWrites: 0,
+      async writeBarrier() {
+        await real.update(messages).set({ text: 'The gate code is secret.' }).where(eq(messages.id, id));
+        await indexMessage(real, id);
+        gate.writesHeld = false;
+      },
+    };
+    guardWrites(db, gate);
+    await indexMessage(db, id);
+    const [doc] = await real
+      .select({ text: searchDocuments.text })
+      .from(searchDocuments)
+      .where(eq(searchDocuments.id, id));
+    expect(doc?.text).toContain('secret');
+    expect(doc?.text).not.toContain('quillamore');
   });
 });
