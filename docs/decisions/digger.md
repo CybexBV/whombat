@@ -1,4 +1,4 @@
-# Digger: Whombat's own engine (DGR-01…DGR-64)
+# Digger: Whombat's own engine (DGR-01…DGR-65)
 
 Owner accepted [the Digger plan](../digger/plan.md) on 30 November 2026, with two choices settled at acceptance:
 the pilot supports both Claude forms (the owner's own plan and the AI gateway), and parity work may be built behind
@@ -71,3 +71,4 @@ decision.
 | DGR-62 | **Once a ChatGPT token refresh is sent, Stop waits for it** (its own 20 s timeout at most), so the new pair is written before `auth.lock` is let go; Stop still ends the wait for the lock and anything before the request. | OpenAI may rotate the single-use refresh token as soon as it gets the request; a refresh cut short could sign the person out. |
 | DGR-63 | **Digger's browser checks every page it loads against the turn's access for the whole session**, whoever starts the load (a click, a key press, a form, the page's script), before the request is sent; a refused page load is named in the next browser tool's result. | A click could take the page where `browser_navigate` would refuse to go. |
 | DGR-64 | **A short rate limit is waited out, not taken for the plan's limit**: only the plan's limit codes, a reset in the error itself or the header naming the window that ran out count as a usage limit; the wait comes from `Retry-After` or the error's own “try again in”. | Codex sends its window headers on every reply, so a limit of a second or two ended the turn as a usage limit. |
+| DGR-65 | **On a retry, a write that succeeded in an earlier attempt answers the first identical call only**, its result led by a note that it was not run again; a further identical call runs. | A model repeating its steps after a crash doesn't send an email twice, while one that means to do it again (a restart after a config change) can, and no stale result passes as new. |

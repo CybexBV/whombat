@@ -1086,6 +1086,63 @@ describe('Digger agent loop', () => {
     expect(sideEffects).toBe(1);
   });
 
+  it('on a retry, says an earlier write was not run again and runs it when the model calls it once more', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    let restarts = 0;
+    const restartTool: LoopTool = {
+      name: 'restart_app',
+      description: 'Restart the app',
+      inputSchema: { type: 'object' },
+      readOnly: false,
+      run: () => {
+        restarts += 1;
+        return { content: `Restarted (#${restarts})` };
+      },
+    };
+    const attempt1 = await runDiggerLoop({
+      transport: new FakeModelTransport([
+        fakeToolCallReply([{ id: 'r_1', name: 'restart_app', input: {} }]),
+        fakeErrorReply({ message: 'Upstream overloaded', code: 'overloaded', retryable: true }),
+      ]),
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_rerun',
+      attempt: 1,
+      model: 'claude-sonnet-5-5',
+      tools: [restartTool],
+      prompt: 'Restart the app',
+      retry: { maxRetries: 0 },
+      emit: () => {},
+    });
+    expect(restarts).toBe(1);
+
+    // The model repeats the restart blindly, then once more on purpose after reading that it wasn't run again.
+    const transport2 = new FakeModelTransport([
+      fakeToolCallReply([{ id: 'r_dup', name: 'restart_app', input: {} }]),
+      fakeToolCallReply([{ id: 'r_again', name: 'restart_app', input: {} }]),
+      fakeTextReply('Restarted again.'),
+    ]);
+    const attempt2 = await runDiggerLoop({
+      transport: transport2,
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_rerun',
+      attempt: 2,
+      resumeSessionId: attempt1.sessionId ?? undefined,
+      model: 'claude-sonnet-5-5',
+      tools: [restartTool],
+      prompt: 'Restart the app',
+      emit: () => {},
+    });
+    expect(attempt2.status).toBe('done');
+    const reused = (transport2.requests[1]?.request.messages ?? []).find(
+      (m) => m.role === 'tool' && m.toolCallId === 'r_dup',
+    );
+    expect(JSON.stringify(reused)).toMatch(/not run again/i);
+    expect(JSON.stringify(reused)).toContain('Restarted (#1)');
+    expect(restarts).toBe(2);
+  });
+
   it('refuses immediately with provider.uncertain_write on retry when a prior write has no recorded result', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const session = await sessionStore.create();
