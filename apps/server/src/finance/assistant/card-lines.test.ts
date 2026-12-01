@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { cardFactsDigest, cardLines } from '../module';
+import { shortName } from './cards';
+
+describe('a Finance card’s lines', () => {
+  it('goes on over the next line between words, never cutting what a line says', () => {
+    const words = Array.from({ length: 120 }, (_, i) => `woord${i}`).join(' ');
+    const lines = cardLines(`Uitleg: ${words}`);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.every((l) => l.length <= 280)).toBe(true);
+    expect(lines.join(' ')).toBe(`Uitleg: ${words}`);
+    // A word longer than a line is broken, and a character of two halves stays whole.
+    const long = `${'x'.repeat(279)}😀${'y'.repeat(10)}`;
+    const broken = cardLines(long);
+    expect(broken.every((l) => l.length <= 280 && !/^[\udc00-\udfff]/.test(l))).toBe(true);
+    expect(broken.join('')).toBe(long);
+    expect(cardLines('  kort  ')).toEqual(['kort']);
+  });
+
+  it('shortens a name only inside its own line', () => {
+    expect(shortName('Kantoor')).toBe('Kantoor');
+    const name = 'Kantoorkosten '.repeat(10);
+    expect(shortName(name).length).toBeLessThanOrEqual(60);
+    expect(shortName(name).endsWith('…')).toBe(true);
+  });
+
+  it('binds a yes to the whole facts, in any order of their fields', () => {
+    const facts = { accounts: [{ code: '4500', name: 'Reclame', defaultVatCode: 'nl_high' }], version: 3 };
+    const same = { version: 3, accounts: [{ defaultVatCode: 'nl_high', name: 'Reclame', code: '4500' }] };
+    expect(cardFactsDigest({ act: 'upsert_accounts', facts })).toBe(
+      cardFactsDigest({ act: 'upsert_accounts', facts: same }),
+    );
+    const changed = { ...facts, accounts: [{ ...facts.accounts[0], defaultVatCode: 'nl_low' }] };
+    expect(cardFactsDigest({ act: 'upsert_accounts', facts: changed })).not.toBe(
+      cardFactsDigest({ act: 'upsert_accounts', facts }),
+    );
+    expect(cardFactsDigest({ act: 'post', facts })).not.toBe(
+      cardFactsDigest({ act: 'upsert_accounts', facts }),
+    );
+  });
+});

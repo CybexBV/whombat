@@ -30,6 +30,7 @@ import {
   isFxRate,
   knownCurrencyExponent,
   percentOf,
+  sameFxRate,
   sumMinor,
 } from './money.js';
 import { isInClosedMonths } from './periods.js';
@@ -50,6 +51,14 @@ export interface BookingAccount {
   role: AccountRole | null;
   activeFrom: FinanceDate | null;
   activeUntil: FinanceDate | null;
+}
+
+/**
+ * Whether a bank account's lines can be booked on an account: an asset with the bank role or none. Money in the bank is
+ * an asset, and an account that plays another part (receivables, VAT, suspense) would mix the bank into it.
+ */
+export function canHoldBankAccount(account: Pick<BookingAccount, 'type' | 'role'>): boolean {
+  return account.type === 'asset' && (account.role === null || account.role === 'bank');
 }
 
 /** The counterparty a document is from or to, with its defaults in this administration. */
@@ -940,16 +949,46 @@ function isPurchaseLine(
 }
 
 /**
+ * Whether a foreign purchase's VAT pair is in the purchase's currency at the purchase's own rate, each line's amount in
+ * the books' currency being its foreign amount at that rate when the books' currency is known.
+ */
+function pairAtRateOf(
+  purchase: ProposalLine,
+  pair: readonly ProposalLine[],
+  baseCurrency: string | null | undefined,
+): boolean {
+  const from = knownCurrencyExponent(purchase.sourceCurrency);
+  const to = baseCurrency ? knownCurrencyExponent(baseCurrency) : null;
+  return pair.every((l) => {
+    if (l.sourceCurrency !== purchase.sourceCurrency || l.sourceAmount === null) return false;
+    if (!sameFxRate(l.fxRate, purchase.fxRate)) return false;
+    if (!baseCurrency) return true;
+    if (from === null || to === null) return false;
+    const signed = signedAmount(l);
+    return (
+      convertMinor(Math.sign(signed) * l.sourceAmount, purchase.fxRate as string, { from, to }) === signed
+    );
+  });
+}
+
+/**
  * The lines under reverse charge whose VAT doesn't fit: a purchase line without an input VAT and VAT due pair of its
  * code and base beside it, with a pair that isn't its Dutch rate of that base (21% or 9% when it names no rate above
- * 0%), at a foreign rate, or with a base that is no longer its own amount (a changed amount whose VAT stayed behind); and VAT under a reverse-charge code that no purchase line's
- * pair holds (the supplier's VAT, or a pair left behind). Posting one would put the purchase in the return with the VAT
- * of another amount, or none, or deduct VAT the buyer can't. A purchase kept in another currency is checked in that
- * currency when its pair is too, so a conversion's cent never counts against it.
+ * 0%), at a foreign rate, or with a base that is no longer its own amount (a changed amount whose VAT stayed behind);
+ * and VAT under a reverse-charge code that no purchase line's pair holds (the supplier's VAT, or a pair left behind).
+ * Posting one would put the purchase in the return with the VAT of another amount, or none, or deduct VAT the buyer
+ * can't.
+ *
+ * A purchase kept in another currency is checked in that currency when its pair names its amount there too, so a
+ * conversion's cent never counts against it. Such a pair is in the purchase's currency at the purchase's own rate, and
+ * its amount in the books' currency (`baseCurrency`, when given) is that foreign amount at that rate: the return counts
+ * the books' amounts, and a pair at another rate would put other VAT in it than the purchase's. A pair kept in the
+ * books' currency alone is checked there, against the purchase's amount in the books.
  */
 export function reverseChargeMisfits(
   lines: readonly ProposalLine[],
   accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[],
+  baseCurrency?: string | null,
 ): number[] {
   const role = new Map(accounts.map((a) => [a.code, a.role]));
   const paired = new Set<number>();
@@ -973,9 +1012,10 @@ export function reverseChargeMisfits(
     const input = lines[pair.input] as ProposalLine;
     const due = lines[pair.due] as ProposalLine;
     const sign = Math.sign(signedAmount(line));
-    const inSource =
-      foreign &&
-      [input, due].every((l) => l.sourceCurrency === line.sourceCurrency && l.sourceAmount !== null);
+    const namesForeign = (l: ProposalLine) =>
+      l.sourceCurrency !== null || l.sourceAmount !== null || l.fxRate !== null;
+    const inSource = foreign && (namesForeign(input) || namesForeign(due));
+    if (inSource && !pairAtRateOf(line, [input, due], baseCurrency)) return [index];
     const fits = rates.some((rate) =>
       inSource
         ? input.sourceAmount === percentOf(line.sourceAmount as number, rate) &&
@@ -1150,7 +1190,7 @@ export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
   if (debit !== credit) found.add('unbalanced');
   // A line whose euros aren't its foreign amount at its rate doesn't balance with what its documents say.
   if (input.baseCurrency && fxMisfits(lines, input.baseCurrency).length > 0) found.add('unbalanced');
-  if (reverseChargeMisfits(lines, input.accounts).length > 0) found.add('vat_review');
+  if (reverseChargeMisfits(lines, input.accounts, input.baseCurrency).length > 0) found.add('vat_review');
   // Where a VAT code may stand is judged once the accounts are a person's: Whombat's guess still on suspense says
   // "choose an account" already.
   if (!found.has('choose_account') && vatLineMisfits(lines, (l) => byCode.get(l.accountCode)).length > 0)

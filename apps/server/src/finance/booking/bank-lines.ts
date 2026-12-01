@@ -18,12 +18,13 @@
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
-import { newId, type ProposalLine } from '@whombat/core';
+import { type AccountRole, newId, type ProposalLine } from '@whombat/core';
 import {
   addMinor,
   type BankLineFacts,
   type BookingMissing,
   buildPaymentProposal,
+  canHoldBankAccount,
   type FxChoice,
   isFxRate,
   MoneyRangeError,
@@ -112,13 +113,19 @@ async function pendingPayments(
   return pending;
 }
 
-/** The ledger account a bank account's lines book on. */
+/**
+ * The ledger account a bank account's lines book on, while it is still money in the bank (an asset with the bank role
+ * or none): one a chart edit made something else has no code, so no draft is made on it.
+ */
 async function bankAccountCode(tx: Tx, chart: BookingChart, bankAccountId: string): Promise<string | null> {
   const [row] = await tx
     .select({ accountId: financeBankAccounts.accountId })
     .from(financeBankAccounts)
     .where(eq(financeBankAccounts.id, bankAccountId));
-  return row ? (chart.byId.get(row.accountId)?.code ?? null) : null;
+  const account = row ? chart.byId.get(row.accountId) : undefined;
+  return account && canHoldBankAccount({ type: account.type, role: account.role as AccountRole | null })
+    ? account.code
+    : null;
 }
 
 /** One administration's facts for matching, read once per command. */

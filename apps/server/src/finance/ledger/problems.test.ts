@@ -146,9 +146,15 @@ describe('what keeps a booking from being posted', () => {
     expect(
       proposalProblems([...purchase, rc('1520', 1890, 0, 2100), rc('1530', 0, 1890, 2100)], facts()),
     ).toEqual([]);
+    // Its euros aren't its dollars at its rate, and so its VAT isn't the purchase's either.
     expect(
       proposalProblems([...purchase, rc('1520', 2100, 0, 2100), rc('1530', 0, 2100, 2100)], facts()),
-    ).toEqual(['unbalanced']);
+    ).toEqual(['unbalanced', 'vat_review']);
+    // At another rate than the purchase's, its euros are its dollars at its own rate, but not the purchase's VAT.
+    const at = (l: ReturnType<typeof rc>) => ({ ...l, fxRate: '1.00' });
+    expect(
+      proposalProblems([...purchase, at(rc('1520', 2100, 0, 2100)), at(rc('1530', 0, 2100, 2100))], facts()),
+    ).toEqual(['vat_review']);
   });
 
   it('holds back a VAT code where the return can’t count it', () => {
@@ -172,6 +178,19 @@ describe('what keeps a booking from being posted', () => {
     expect(proposalProblems([line('1100', 1000, 0, 'eu_services'), line('1300', 0, 1000)], facts())).toEqual([
       'vat_review',
     ]);
+    // An expense the chart gives the bank role (a bank account books on it) is the bank too.
+    const accounts = new Map(facts().accounts);
+    accounts.set('4300', {
+      id: 'fac_4300',
+      code: '4300',
+      type: 'expense',
+      role: 'bank',
+      activeFrom: null,
+      activeUntil: null,
+    });
+    expect(
+      proposalProblems([line('4300', 1000, 0, 'nl_high'), line('1610', 0, 1000)], facts({ accounts })),
+    ).toEqual(['vat_review']);
   });
 
   it('refuses sums past what a number holds exactly', () => {

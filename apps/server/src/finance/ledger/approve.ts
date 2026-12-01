@@ -5,8 +5,9 @@
  * result and writes nothing; a stale version is refused with the proposal as it is now. Reversing a posted entry is the
  * only way to undo one. Both emit their event (ids and versions only) and tell the owner's apps.
  */
-import type { JsonObject, ProposalLine } from '@whombat/core';
+import type { AccountRole, JsonObject, ProposalLine } from '@whombat/core';
 import {
+  canHoldBankAccount,
   convertMinor,
   currencyExponent,
   isFxRate,
@@ -227,7 +228,8 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
  * the bank account's ledger account add up to the statement line's signed amount. In another currency their amounts in
  * that currency do, and each one's amount in the books' currency is that amount at its own rate, rounded as drafting
  * rounds it, so a draft can't book other money than the bank moved. Approving marks the statement line booked, so a
- * draft changed to another amount, or off the bank account, would mark it booked for money that never moved.
+ * draft changed to another amount, or off the bank account, would mark it booked for money that never moved. The bank
+ * account's ledger account is still an asset with the bank role or none, as settings first allowed it.
  */
 async function checkBankLine(
   db: Reader,
@@ -257,11 +259,23 @@ async function checkBankLine(
   if (!line || line.adminId !== row.adminId || line.status !== 'proposed' || line.proposalId !== row.id)
     throw financeError('draft_outdated', OUTDATED);
   const [account] = await db
-    .select({ code: financeAccounts.code, adminId: financeBankAccounts.adminId })
+    .select({
+      code: financeAccounts.code,
+      type: financeAccounts.type,
+      role: financeAccounts.role,
+      adminId: financeBankAccounts.adminId,
+    })
     .from(financeBankAccounts)
     .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
     .where(eq(financeBankAccounts.id, line.bankAccountId));
   if (!account || account.adminId !== row.adminId) throw mismatch();
+  // The bank account's ledger account as it is now: a chart edit since the statement came in can have made it something
+  // other than money in the bank, and the statement line would then be booked as that.
+  if (!canHoldBankAccount({ type: account.type, role: account.role as AccountRole | null }))
+    throw financeError(
+      'bank_line_mismatch',
+      'The bank account is booked on a ledger account that isn’t a bank account any more. Choose a bank account in the chart for it first.',
+    );
   const onBank = row.lines.filter((l) => l.accountCode === account.code);
   const foreign = line.currency !== baseCurrency;
   const exponents = { from: currencyExponent(line.currency), to: currencyExponent(baseCurrency) };

@@ -289,6 +289,16 @@ export function isFxRate(rate: string): boolean {
   return /^\d{1,9}(\.\d{1,10})?$/.test(rate) && /[1-9]/.test(rate);
 }
 
+/** Whether two rates are the same usable rate, however many zeros each is written with (`'0.9'` and `'0.90'`). */
+export function sameFxRate(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b || !isFxRate(a) || !isFxRate(b)) return false;
+  const x = decimalParts(a);
+  const y = decimalParts(b);
+  if (!x || !y) return false;
+  const scale = Math.max(x.scale, y.scale);
+  return x.units * 10n ** BigInt(scale - x.scale) === y.units * 10n ** BigInt(scale - y.scale);
+}
+
 /**
  * An amount in another currency converted to the base currency: `rate` is base currency per unit of the source
  * currency (`'0.9215'` turns USD into EUR), as a decimal string so no float touches it. Rounded half away from zero,

@@ -688,6 +688,38 @@ describe('an invoice whose currency is corrected', () => {
     expect(dollars.statusCode, dollars.body).toBe(200);
     expect(dollars.json().dossier.fields).toMatchObject({ currency: 'USD', totalGross: 142800 });
   });
+
+  it('is refused when one amount is given anew and another keeps the old number', async () => {
+    const placed = await dossierOf(
+      await upload('acme-yen-2.pdf', invoicePdf({ number: 'AC-5002', buyer: TO_HOLDING })),
+    );
+    await t.services.background.settle();
+    const now = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
+    const save = (fields: Record<string, unknown>) =>
+      call('PATCH', `/dossiers/${placed.id}/fields`, { expectedVersion: now.version, fields });
+    // ¥1,428 given anew, the other amounts left as cent numbers that would be read as yen.
+    const mixed = await save({ ...now.fields, currency: 'JPY', totalGross: 1428 });
+    expect(mixed.statusCode, mixed.body).toBe(400);
+    expect((await call('GET', `/dossiers/${placed.id}`)).json().dossier.fields).toMatchObject({
+      currency: 'EUR',
+      totalGross: 142800,
+    });
+    // Every amount in yen: saved.
+    const yen = (cents: number | null) => (cents === null ? null : cents / 100);
+    const f = now.fields;
+    const whole = await save({
+      ...f,
+      currency: 'JPY',
+      totalNet: yen(f.totalNet),
+      totalVat: yen(f.totalVat),
+      totalGross: yen(f.totalGross),
+      amountDue: yen(f.amountDue),
+      vat: f.vat.map((v: { base: number; vat: number }) => ({ ...v, base: yen(v.base), vat: yen(v.vat) })),
+      lines: f.lines.map((l: { net: number }) => ({ ...l, net: yen(l.net) })),
+    });
+    expect(whole.statusCode, whole.body).toBe(200);
+    expect(whole.json().dossier.fields).toMatchObject({ currency: 'JPY', totalGross: 1428 });
+  });
 });
 
 describe('after a restart and for abandoned uploads', () => {

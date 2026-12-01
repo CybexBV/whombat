@@ -34,7 +34,7 @@ import { openItems, toOpenItem } from './booking/facts';
 import { fiscalYearMonths, fiscalYearOf } from './dates';
 import { toFinanceDossierSummary } from './documents/views';
 import { afterPage, encodePage } from './imports/paging';
-import { generalLedger } from './reports/balances';
+import { generalLedger, inSnapshot } from './reports/balances';
 import { type AdministrationRow, toFinanceAccount, toFinanceBankAccount, toFinancePeriod } from './views';
 
 /** An administration of the burrow, or `not_found`. */
@@ -317,24 +317,29 @@ export async function listPeriods(
 
 /* Reports ---------------------------------------------------------------------------------------------------------- */
 
-/** One account's general ledger, a page at a time. */
+/**
+ * One account's general ledger, a page at a time. The account, its lines and the dossiers they came from are read in
+ * one snapshot, so a chart change or a posting that lands meanwhile is in all of the page or in none of it.
+ */
 export async function ledgerOf(
   db: Db,
   admin: AdministrationRow,
   query: { accountCode: string; from: string; to: string; cursor?: string | undefined; limit: number },
 ) {
-  const [account] = await db
-    .select()
-    .from(financeAccounts)
-    .where(and(eq(financeAccounts.adminId, admin.id), eq(financeAccounts.code, query.accountCode)));
-  if (!account) throw notFound('Account');
   const span = {
     from: query.from,
     to: query.to,
     limit: query.limit,
     ...(query.cursor ? { cursor: query.cursor } : {}),
   };
-  const page = await generalLedger(db, admin, account, span, (ids) => dossiersOfEntries(db, ids));
+  const page = await inSnapshot(db, async (snapshot) => {
+    const [account] = await snapshot
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, admin.id), eq(financeAccounts.code, query.accountCode)));
+    if (!account) throw notFound('Account');
+    return generalLedger(snapshot, admin, account, span, dossiersOfEntries);
+  });
   return {
     account: page.account,
     opening: page.opening,

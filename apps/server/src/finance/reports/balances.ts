@@ -227,7 +227,7 @@ export async function generalLedger(
   administration: AdministrationRow,
   account: AccountRow,
   query: { from: string; to: string; cursor?: string; limit: number },
-  dossierOf: (entryIds: string[]) => Promise<Map<string, string>>,
+  dossierOf: (snapshot: Reader, entryIds: string[]) => Promise<Map<string, string>>,
 ): Promise<LedgerPage> {
   return inSnapshot(db, (tx) => ledgerPage(tx, administration, account, query, dossierOf));
 }
@@ -237,7 +237,7 @@ async function ledgerPage(
   administration: AdministrationRow,
   account: AccountRow,
   query: { from: string; to: string; cursor?: string; limit: number },
-  dossierOf: (entryIds: string[]) => Promise<Map<string, string>>,
+  dossierOf: (snapshot: Reader, entryIds: string[]) => Promise<Map<string, string>>,
 ): Promise<LedgerPage> {
   const movements = await accountMovements(db, administration, query.from, query.from);
   const opening = movements.find((m) => m.account.id === account.id)?.opening ?? 0;
@@ -279,7 +279,8 @@ async function ledgerPage(
     .orderBy(asc(financeEntries.entryDate), asc(financeEntries.number), asc(financeLines.lineNo))
     .limit(query.limit + 1);
   const page = lines.slice(0, query.limit);
-  const dossiers = await dossierOf([...new Set(page.map((l) => l.entryId))]);
+  // The rows' dossiers from the same snapshot as the rows.
+  const dossiers = await dossierOf(db, [...new Set(page.map((l) => l.entryId))]);
   let balance = exact(() => addMinor(opening, before?.sum ?? 0));
   const rows = page.map((l) => {
     balance = exact(() => addMinor(balance, l.debit, -l.credit));

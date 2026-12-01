@@ -7,8 +7,12 @@
  *
  * A builder also refuses what the yes would refuse anyway (a draft that changed, a document that is gone), so the
  * assistant hears it now rather than the owner later.
+ *
+ * Each changed field has a line of its own, so a long name never pushes another change off the card: a name that only
+ * says which account or party a line is about is shortened inside its line, and a line that is still too long goes on
+ * over the next. Each card also carries its whole facts (`FinanceCard.facts`), which the yes is bound to.
  */
-import { formatEuro, type ProposalLine } from '@whombat/core';
+import { formatEuro, type JsonValue, type ProposalLine } from '@whombat/core';
 import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client';
@@ -44,6 +48,17 @@ export function cardMoney(cents: number, currency = 'EUR'): string {
     ? formatEuro(cents)
     : `${currency} ${minorToDecimal(cents, currencyExponent(currency))}`;
 }
+
+/** How much of a name a line keeps when the name only says what the line is about. */
+const NAME_MAX = 60;
+
+/** A name shortened inside its own line, so what follows it on the line stays there. */
+export function shortName(text: string, max = NAME_MAX): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** A value as the facts keep it: JSON, with nothing left undefined. */
+const asFacts = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
 
 /** The parts every card shares. */
 function card(
@@ -93,7 +108,7 @@ async function bookingLines(
   lines: readonly ProposalLine[],
   currency: string,
   t: Words,
-): Promise<string[]> {
+): Promise<{ words: string[]; names: Record<string, string> }> {
   const codes = [...new Set(lines.map((l) => l.accountCode))];
   const named = codes.length
     ? await db
@@ -102,10 +117,10 @@ async function bookingLines(
         .where(and(eq(financeAccounts.adminId, adminId), inArray(financeAccounts.code, codes)))
     : [];
   const names = new Map(named.map((a) => [a.code, a.name]));
-  return lines.map((l) => {
+  const words = lines.map((l) => {
     const account = t('finance.card.account', {
       code: l.accountCode,
-      name: names.get(l.accountCode) ?? '',
+      name: shortName(names.get(l.accountCode) ?? ''),
     }).trim();
     const side =
       l.debit > 0
@@ -121,6 +136,7 @@ async function bookingLines(
         : side;
     return l.vatCode ? t('finance.card.vat', { line: fx, code: l.vatCode }) : fx;
   });
+  return { words, names: Object.fromEntries(names) };
 }
 
 /** A draft booking at the version the assistant read, or refused as the owner would be. */
@@ -136,8 +152,18 @@ async function draftAt(db: Db, burrowId: string, proposalId: string, expectedVer
   return row;
 }
 
-/** A dossier as one line: who, which number, how much. */
-async function dossierLine(db: Db, burrowId: string, dossierId: string, t: Words): Promise<string> {
+/** What a card says of a dossier: who, which number, which day, how much. */
+interface DossierFacts {
+  id: string;
+  version: number;
+  counterpartyName: string | null;
+  invoiceNumber: string | null;
+  issueDate: string | null;
+  totalGross: number | null;
+  currency: string | null;
+}
+
+async function dossierFacts(db: Db, burrowId: string, dossierId: string): Promise<DossierFacts> {
   const [row] = await db
     .select({ dossier: financeDossiers, counterparty: financeCounterparties.name })
     .from(financeDossiers)
@@ -145,11 +171,24 @@ async function dossierLine(db: Db, burrowId: string, dossierId: string, t: Words
     .where(and(eq(financeDossiers.id, dossierId), eq(financeDossiers.burrowId, burrowId)));
   if (!row) throw notFound('Dossier');
   const s = toFinanceDossierSummary(row.dossier, row.counterparty, 0);
+  return {
+    id: row.dossier.id,
+    version: row.dossier.version,
+    counterpartyName: s.counterpartyName ?? null,
+    invoiceNumber: s.invoiceNumber ?? null,
+    issueDate: s.issueDate ?? null,
+    totalGross: s.totalGross ?? null,
+    currency: s.currency ?? null,
+  };
+}
+
+/** A dossier as one line, its party's name shortened so its number and amount stay on it. */
+function dossierLine(d: DossierFacts, t: Words): string {
   const parts = [
-    s.counterpartyName,
-    s.invoiceNumber,
-    s.issueDate,
-    s.totalGross !== null ? cardMoney(s.totalGross, s.currency ?? 'EUR') : null,
+    d.counterpartyName ? shortName(d.counterpartyName) : null,
+    d.invoiceNumber,
+    d.issueDate,
+    d.totalGross !== null ? cardMoney(d.totalGross, d.currency ?? 'EUR') : null,
   ].filter((p): p is string => !!p);
   return parts.length ? parts.join(' · ') : t('finance.card.document.none');
 }
@@ -180,6 +219,8 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
   // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
   await checkDraftFits(ask.db, row, admin?.currency ?? 'EUR');
   const business = admin?.name ?? null;
+  const currency = admin?.currency ?? 'EUR';
+  const booked = await bookingLines(ask.db, row.adminId, row.lines, currency, t);
   return card(ask, t, {
     attempt: 'post a booking in Finance',
     act: 'post',
@@ -193,12 +234,40 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
       }),
       // The yes posts exactly this version of the draft: a later change asks again.
       t('finance.card.version', { version: row.version }),
-      ...(await bookingLines(ask.db, row.adminId, row.lines, admin?.currency ?? 'EUR', t)),
+      ...booked.words,
       t('finance.card.post.after'),
     ],
     cardText: t('finance.card.post.ask'),
+    facts: draftFacts(row, business, currency, booked.names),
   });
 };
+
+/** A draft as its card states it: which version of which draft, its day, words and lines, and its accounts' names. */
+function draftFacts(
+  row: {
+    id: string;
+    adminId: string;
+    version: number;
+    entryDate: string;
+    description: string;
+    lines: unknown;
+  },
+  business: string | null,
+  currency: string,
+  names: Record<string, string>,
+): JsonValue {
+  return asFacts({
+    proposalId: row.id,
+    administrationId: row.adminId,
+    business,
+    currency,
+    version: row.version,
+    entryDate: row.entryDate,
+    description: row.description,
+    lines: row.lines,
+    accounts: names,
+  });
+}
 
 /** Rejecting a draft. */
 export const askReject: FinanceAsk<{
@@ -210,6 +279,8 @@ export const askReject: FinanceAsk<{
   const row = await draftAt(ask.db, ask.burrowId, input.proposalId, input.expectedVersion);
   const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
   const business = admin?.name ?? null;
+  const currency = admin?.currency ?? 'EUR';
+  const booked = await bookingLines(ask.db, row.adminId, row.lines, currency, t);
   return card(ask, t, {
     attempt: 'reject a draft booking in Finance',
     act: 'reject',
@@ -222,11 +293,15 @@ export const askReject: FinanceAsk<{
         description: row.description || t('finance.card.noDescription'),
       }),
       t('finance.card.version', { version: row.version }),
-      ...(await bookingLines(ask.db, row.adminId, row.lines, admin?.currency ?? 'EUR', t)),
+      ...booked.words,
       ...(input.reason ? [t('finance.card.why', { reason: input.reason })] : []),
       t('finance.card.reject.after'),
     ],
     cardText: t('finance.card.reject.ask'),
+    facts: asFacts({
+      draft: draftFacts(row, business, currency, booked.names),
+      reason: input.reason ?? null,
+    }),
   });
 };
 
@@ -259,6 +334,16 @@ export const askReverse: FinanceAsk<{ entryId: string; entryDate: string; reason
       t('finance.card.reverse.after'),
     ],
     cardText: t('finance.card.reverse.ask'),
+    facts: asFacts({
+      entryId: entry.id,
+      administrationId: entry.adminId,
+      business,
+      number: entry.number,
+      entryDate: entry.entryDate,
+      description: entry.description,
+      reversedOn: input.entryDate,
+      reason: input.reason,
+    }),
   });
 };
 
@@ -285,13 +370,24 @@ export const askBankLine: FinanceAsk<{
     whatHappens: [
       t('finance.card.bankLine', {
         date: line.bookingDate,
-        party: line.counterpartyName || t('finance.card.bankLine.noParty'),
+        party: line.counterpartyName ? shortName(line.counterpartyName) : t('finance.card.bankLine.noParty'),
         amount: cardMoney(line.amount, line.currency),
       }),
       ...(line.description ? [line.description] : []),
       t(action === 'ignore' ? 'finance.card.ignore.after' : 'finance.card.restore.after'),
     ],
     cardText: t('finance.card.bank.ask'),
+    facts: asFacts({
+      bankLineId: line.id,
+      administrationId: line.adminId,
+      business,
+      action,
+      bookingDate: line.bookingDate,
+      party: line.counterpartyName,
+      amount: line.amount,
+      currency: line.currency,
+      description: line.description,
+    }),
   });
 };
 
@@ -306,17 +402,16 @@ export const askRoute: FinanceAsk<{
   const t = wordsFor(ask);
   await dossierAt(ask.db, ask.burrowId, input.dossierId, input.expectedVersion);
   const admin = await requireBusiness(ask.db, ask.burrowId, input.administrationId);
+  const dossier = await dossierFacts(ask.db, ask.burrowId, input.dossierId);
   return card(ask, t, {
     attempt: 'put a document in a business in Finance',
     act: 'route',
     business: admin.name,
     title: t('finance.card.route.title', { business: admin.name }),
     question: t('finance.card.route.question', { business: admin.name }),
-    whatHappens: [
-      await dossierLine(ask.db, ask.burrowId, input.dossierId, t),
-      t('finance.card.route.after', { business: admin.name }),
-    ],
+    whatHappens: [dossierLine(dossier, t), t('finance.card.route.after', { business: admin.name })],
     cardText: t('finance.card.document.ask'),
+    facts: asFacts({ dossier, administrationId: admin.id, business: admin.name }),
   });
 };
 
@@ -341,20 +436,23 @@ export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> =
       ? t(act.relatedDossierId ? 'finance.card.link.title' : 'finance.card.unlink.title')
       : t(`finance.card.${act.action}.title` as ServerMessageKey);
   const extra: string[] = [];
-  if (act.action === 'duplicate')
-    extra.push(
-      t('finance.card.duplicate.of', { document: await dossierLine(ask.db, ask.burrowId, act.of, t) }),
-    );
-  if (act.action === 'link' && act.relatedDossierId)
-    extra.push(
-      t('finance.card.link.to', {
-        document: await dossierLine(ask.db, ask.burrowId, act.relatedDossierId, t),
-      }),
-    );
+  const other =
+    act.action === 'duplicate'
+      ? await dossierFacts(ask.db, ask.burrowId, act.of)
+      : act.action === 'link' && act.relatedDossierId
+        ? await dossierFacts(ask.db, ask.burrowId, act.relatedDossierId)
+        : null;
+  if (act.action === 'duplicate' && other)
+    extra.push(t('finance.card.duplicate.of', { document: dossierLine(other, t) }));
+  if (act.action === 'link' && other)
+    extra.push(t('finance.card.link.to', { document: dossierLine(other, t) }));
+  // The rate is used only for an invoice in another currency than the books': the owner sees the one the yes uses.
+  const currency = row.fields.currency;
+  const rate =
+    act.action === 'ready' && act.fxRate && admin && currency && currency !== admin.currency
+      ? act.fxRate
+      : null;
   if (act.action === 'ready') {
-    // The rate is used only for an invoice in another currency than the books': the owner sees the one the yes uses.
-    const currency = row.fields.currency;
-    const rate = act.fxRate && admin && currency && currency !== admin.currency ? act.fxRate : null;
     extra.push(
       rate
         ? t('finance.card.ready.afterAtRate', { rate, base: admin?.currency ?? '', currency: currency ?? '' })
@@ -364,14 +462,25 @@ export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> =
   if (act.action === 'not_invoice' || act.action === 'duplicate')
     extra.push(t('finance.card.not_invoice.after'));
   if (act.action === 'reopen') extra.push(t('finance.card.reopen.after'));
+  const dossier = await dossierFacts(ask.db, ask.burrowId, input.dossierId);
   return card(ask, t, {
     attempt: 'decide on a document in Finance',
     act: act.action,
     business,
     title,
     question: `${title}?`,
-    whatHappens: [await dossierLine(ask.db, ask.burrowId, input.dossierId, t), ...extra],
+    whatHappens: [dossierLine(dossier, t), ...extra],
     cardText: t('finance.card.document.ask'),
+    facts: asFacts({
+      dossier,
+      administrationId: row.adminId,
+      business,
+      act,
+      other,
+      rate,
+      currency,
+      base: admin?.currency ?? null,
+    }),
   });
 };
 
@@ -411,6 +520,18 @@ export const askExplain: FinanceAsk<{
       t('finance.card.explain.text', { text: input.explanation }),
     ],
     cardText: t('finance.card.explain.ask'),
+    facts: asFacts({
+      differenceId: row.id,
+      administrationId: row.adminId,
+      business,
+      scope: row.scope,
+      key: row.key,
+      period: row.periodKey,
+      currency,
+      ours: input.ours,
+      theirs: input.theirs,
+      explanation: input.explanation,
+    }),
   });
 };
 
@@ -469,8 +590,21 @@ function fieldLines(values: Record<string, unknown>, t: Words, skipBlank = false
 const settingsCard = (
   ask: FinanceAskContext,
   t: Words,
-  parts: { act: string; business: string | null; title: string; question: string; whatHappens: string[] },
-) => card(ask, t, { ...parts, attempt: 'change Finance settings', cardText: t('finance.card.settings.ask') });
+  parts: {
+    act: string;
+    business: string | null;
+    title: string;
+    question: string;
+    whatHappens: string[];
+    facts: unknown;
+  },
+) =>
+  card(ask, t, {
+    ...parts,
+    facts: asFacts(parts.facts),
+    attempt: 'change Finance settings',
+    cardText: t('finance.card.settings.ask'),
+  });
 
 /** Adding a business. */
 export const askAddAdministration: FinanceAsk<
@@ -486,6 +620,7 @@ export const askAddAdministration: FinanceAsk<
       ...fieldLines(input, t, true),
       t(input.chart === 'empty' ? 'finance.card.add.empty' : 'finance.card.add.chart'),
     ],
+    facts: { input },
   });
 };
 
@@ -508,6 +643,13 @@ export const askUpdateAdministration: FinanceAsk<{
       ...fieldLines(input.changes, t),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
     ],
+    facts: {
+      administrationId: admin.id,
+      business: admin.name,
+      version: admin.version,
+      changes: input.changes,
+      effectiveFrom: input.effectiveFrom ?? null,
+    },
   });
 };
 
@@ -534,37 +676,54 @@ function accountValue(field: AccountField, value: string | null | undefined, t: 
   return value || t('finance.card.field.empty');
 }
 
+type AccountNow = AccountValues & Record<AccountField, string | null>;
+
 /**
- * What saving an account does, as one line: a new account with its kind and whatever else it is given, a changed one
- * with each field from what it is to what it becomes (a field left out is emptied, so that shows too).
+ * What saving an account does, a line for each field: a new account with its kind, then whatever else it is given; a
+ * changed one with each field from what it is to what it becomes (a field left out is emptied, so that shows too). The
+ * account's name at the start of a line only says which account it is about, so it is shortened there; a name it is
+ * given or changed to is written in full on its own line.
  */
-function accountLine(
-  given: AccountValues,
-  now: (AccountValues & Record<AccountField, string | null>) | undefined,
-  t: Words,
-): string {
+function accountLines(given: AccountValues, now: AccountNow | undefined, t: Words): string[] {
   const label = (f: AccountField) => t(`finance.card.accountField.${f}` as ServerMessageKey);
-  if (!now) {
-    const details = ACCOUNT_FIELDS.filter((f) => f !== 'name' && (f === 'type' || given[f])).map((f) =>
-      t('finance.card.field', { label: label(f), value: accountValue(f, given[f], t) }),
-    );
-    return t('finance.card.account.new', {
-      account: t('finance.card.account', { code: given.code, name: given.name }),
-      details: details.join(' · '),
+  const field = (account: string, f: AccountField, value: string | null | undefined) =>
+    t('finance.card.account.changes', {
+      account,
+      changes: t('finance.card.field', { label: label(f), value: accountValue(f, value, t) }),
     });
+  if (!now) {
+    const account = t('finance.card.account', { code: given.code, name: shortName(given.name) });
+    return [
+      t('finance.card.account.new', {
+        account,
+        details: t('finance.card.field', {
+          label: label('type'),
+          value: accountValue('type', given.type, t),
+        }),
+      }),
+      ...(shortName(given.name) !== given.name ? [field(account, 'name', given.name)] : []),
+      ...ACCOUNT_FIELDS.filter((f) => f !== 'name' && f !== 'type' && given[f]).map((f) =>
+        field(account, f, given[f]),
+      ),
+    ];
   }
-  const account = t('finance.card.account', { code: now.code, name: now.name });
+  const account = t('finance.card.account', { code: now.code, name: shortName(now.name) });
   const changes = ACCOUNT_FIELDS.filter((f) => (given[f] ?? null) !== (now[f] ?? null)).map((f) =>
-    t('finance.card.change', {
-      label: label(f),
-      from: accountValue(f, now[f], t),
-      to: accountValue(f, given[f], t),
+    t('finance.card.account.changes', {
+      account,
+      changes: t('finance.card.change', {
+        label: label(f),
+        from: accountValue(f, now[f], t),
+        to: accountValue(f, given[f], t),
+      }),
     }),
   );
-  return changes.length
-    ? t('finance.card.account.changes', { account, changes: changes.join('; ') })
-    : t('finance.card.account.same', { account });
+  return changes.length ? changes : [t('finance.card.account.same', { account })];
 }
+
+/** An account as a card's facts keep it: each field it shows, in full. */
+const accountFacts = (a: Partial<AccountNow> & { code: string }) =>
+  Object.fromEntries(['code', ...ACCOUNT_FIELDS].map((f) => [f, a[f as AccountField] ?? null]));
 
 /** Adding or changing accounts: every one of them, as it is now and as it would be. */
 export const askAccounts: FinanceAsk<{
@@ -590,9 +749,19 @@ export const askAccounts: FinanceAsk<{
     title: t('finance.card.accounts.title', { business: admin.name }),
     question: t('finance.card.accounts.question'),
     whatHappens: [
-      ...input.accounts.map((a) => accountLine(a, byCode.get(a.code), t)),
+      ...input.accounts.flatMap((a) => accountLines(a, byCode.get(a.code), t)),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
     ],
+    facts: {
+      administrationId: admin.id,
+      business: admin.name,
+      version: admin.version,
+      effectiveFrom: input.effectiveFrom ?? null,
+      accounts: input.accounts.map((a) => {
+        const now = byCode.get(a.code);
+        return { given: accountFacts(a), now: now ? accountFacts(now) : null };
+      }),
+    },
   });
 };
 
@@ -629,32 +798,58 @@ export const askBankAccount: FinanceAsk<{
     currency: input.currency,
     account: t('finance.card.account', { code: input.accountCode, name: ledger?.name ?? '' }).trim(),
   };
-  let line: string;
-  if (!before) line = t('finance.card.bankAccount.line', after);
+  const now = before
+    ? {
+        name: before.bank.name,
+        iban: before.bank.iban,
+        currency: before.bank.currency,
+        account: t('finance.card.account', { code: before.code, name: before.accountName }).trim(),
+      }
+    : null;
+  let lines: string[];
+  if (!now) lines = [t('finance.card.bankAccount.line', after)];
   else {
-    const now = {
-      name: before.bank.name,
-      iban: before.bank.iban,
-      currency: before.bank.currency,
-      account: t('finance.card.account', { code: before.code, name: before.accountName }).trim(),
-    };
+    // A line for each field it changes, the bank account named by its name as it is now.
+    const account = shortName(now.name);
     const changes = BANK_FIELDS.filter((f) => now[f] !== after[f]).map((f) =>
-      t('finance.card.change', {
-        label: t(`finance.card.bankField.${f}` as ServerMessageKey),
-        from: now[f],
-        to: after[f],
+      t('finance.card.account.changes', {
+        account,
+        changes: t('finance.card.change', {
+          label: t(`finance.card.bankField.${f}` as ServerMessageKey),
+          from: now[f],
+          to: after[f],
+        }),
       }),
     );
-    line = changes.length
-      ? t('finance.card.account.changes', { account: now.name, changes: changes.join('; ') })
-      : t('finance.card.account.same', { account: now.name });
+    lines = changes.length ? changes : [t('finance.card.account.same', { account })];
   }
   return settingsCard(ask, t, {
     act: 'upsert_bank_account',
     business: admin.name,
     title: t('finance.card.bankAccount.title', { business: admin.name }),
     question: t('finance.card.bankAccount.question'),
-    whatHappens: [line],
+    whatHappens: lines,
+    facts: {
+      administrationId: admin.id,
+      business: admin.name,
+      bankAccountId: input.id ?? null,
+      before: before
+        ? {
+            name: before.bank.name,
+            iban: before.bank.iban,
+            currency: before.bank.currency,
+            accountCode: before.code,
+            accountName: before.accountName,
+          }
+        : null,
+      after: {
+        name: after.name,
+        iban: after.iban,
+        currency: after.currency,
+        accountCode: input.accountCode,
+        accountName: ledger?.name ?? null,
+      },
+    },
   });
 };
 
@@ -669,6 +864,7 @@ export const askCloseMonth: FinanceAsk<{ administrationId: string; period: strin
     title: t('finance.card.close.title', vars),
     question: t('finance.card.close.question', vars),
     whatHappens: [t('finance.card.close.after', vars)],
+    facts: { administrationId: admin.id, ...vars },
   });
 };
 
@@ -690,5 +886,6 @@ export const askReopenMonth: FinanceAsk<{
       t('finance.card.reopen_month.after', vars),
       t('finance.card.why', { reason: input.reason }),
     ],
+    facts: { administrationId: admin.id, ...vars, reason: input.reason },
   });
 };

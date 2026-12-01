@@ -1139,7 +1139,62 @@ describe('VAT the owner chooses', () => {
     const main = lines[0] as ProposalLine;
     const input = lines.find((l) => l.accountCode === '1520') as ProposalLine;
     expect(input.debit).not.toBe(Math.round((main.debit * 21) / 100));
-    expect(reverseChargeMisfits(lines, ACCOUNTS)).toEqual([]);
+    expect(reverseChargeMisfits(lines, ACCOUNTS, 'EUR')).toEqual([]);
+  });
+
+  it('holds back a foreign purchase’s pair at another rate than the purchase’s', () => {
+    // $100 at 0.90 is €90.00, so its VAT under reverse charge is $21 = €18.90 each way.
+    const usd = (amount: number, rate: string, over: Partial<ProposalLine> = {}) =>
+      proposalLine('', Math.round(amount * Number(rate)), {
+        sourceCurrency: 'USD',
+        sourceAmount: Math.abs(amount),
+        fxRate: rate,
+        fxSource: 'manual',
+        ...over,
+      });
+    const vat = { vatCode: 'eu_services' as const, vatRate: '21', vatBase: 9000 };
+    const at = (rate: string, inputRate = rate) => [
+      { ...usd(10000, '0.90', vat), accountCode: '4500' },
+      { ...usd(2100, inputRate, vat), accountCode: '1520' },
+      { ...usd(-2100, rate, vat), accountCode: '1530' },
+      { ...usd(-10000, '0.90'), accountCode: '1600' },
+    ];
+    const check = (lines: ProposalLine[]) =>
+      proposalProblems({ lines, entryDate: '2027-01-12', accounts: ACCOUNTS, baseCurrency: 'EUR' });
+    // At the purchase's rate, however it is written, the pair fits and the return shows €18.90.
+    expect(reverseChargeMisfits(at('0.9'), ACCOUNTS, 'EUR')).toEqual([]);
+    expect(check(at('0.9000'))).toEqual([]);
+    expect(boxes(at('0.90'))).toMatchObject({ '4b': [9000, 1890], '5b': 1890 });
+    // At 1.00 every line is its own dollars at its own rate and the dollars are 21%, but the return would show €21.
+    const other = at('1.00');
+    expect(fxMisfits(other, 'EUR')).toEqual([]);
+    expect(boxes(other)).toMatchObject({ '4b': [9000, 2100], '5b': 2100 });
+    expect(reverseChargeMisfits(other, ACCOUNTS, 'EUR')).toEqual([0]);
+    expect(check(other)).toEqual(['vat_review']);
+    // One side of the pair at another rate: its euros no longer pair, so both are VAT no purchase holds.
+    expect(reverseChargeMisfits(at('0.90', '1.00'), ACCOUNTS, 'EUR')).not.toEqual([]);
+    // Without the books' currency the rate alone still holds it back.
+    expect(reverseChargeMisfits(other, ACCOUNTS)).toEqual([0]);
+    // Euros typed over at the purchase's rate: the dollars are 21%, the euros aren't those dollars at the rate.
+    const typed = at('0.90').map((l) =>
+      l.accountCode === '1520'
+        ? { ...l, debit: 2000 }
+        : l.accountCode === '1530'
+          ? { ...l, credit: 2000 }
+          : l,
+    );
+    expect(reverseChargeMisfits(typed, ACCOUNTS, 'EUR')).toEqual([0]);
+    // A pair kept in euros is checked in euros: 21% of the purchase's €90.00.
+    const euros = (amount: number) =>
+      at('0.90').map((l) =>
+        l.accountCode === '1520' || l.accountCode === '1530'
+          ? {
+              ...proposalLine(l.accountCode, l.accountCode === '1520' ? amount : -amount, vat),
+            }
+          : l,
+      );
+    expect(reverseChargeMisfits(euros(1890), ACCOUNTS, 'EUR')).toEqual([]);
+    expect(reverseChargeMisfits(euros(2100), ACCOUNTS, 'EUR')).toEqual([0]);
   });
 
   it('charges VAT under reverse charge at a Dutch rate only, and holds back VAT no purchase’s pair holds', () => {

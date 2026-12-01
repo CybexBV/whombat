@@ -3,6 +3,7 @@ import { VatCode, type VatRubric } from '../domain/finance.js';
 import { MoneyRangeError } from './money.js';
 import {
   isEuCountry,
+  isPurchaseBaseAccount,
   partyCountry,
   rubricColumns,
   VAT_NL_MATRIX,
@@ -434,6 +435,21 @@ describe('where a VAT code may stand', () => {
         ['1000', 0, 10000, 'none'],
       ]),
     ).toEqual([0]);
+  });
+
+  it('takes the bank for the bank whatever type the chart gives it, and counts it nowhere', () => {
+    // A bank account's ledger account, whatever its type, is given the bank role by the caller.
+    for (const type of ['asset', 'expense', 'revenue', 'liability'] as const) {
+      const bank = at(type, 'bank');
+      expect(
+        vatLineMisfits([{ debit: 10000, credit: 0, vatCode: 'eu_services' as VatCode }], () => bank),
+      ).toEqual([0]);
+      expect(isPurchaseBaseAccount(bank)).toBe(false);
+      for (const vatCode of [null, 'nl_high', 'eu_services'] as const)
+        expect(vatItemFromLedgerLine({ ref: 'l1', vatCode, debit: 10000, credit: 0 }, bank)).toBeNull();
+    }
+    // The same asset without the role is a purchase's base.
+    expect(isPurchaseBaseAccount(at('asset'))).toBe(true);
   });
 
   it('lists a misfit for review in the return and counts it nowhere', () => {

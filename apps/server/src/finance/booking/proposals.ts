@@ -30,6 +30,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { publishFinanceChanged, staleError } from '../module';
@@ -43,9 +44,9 @@ type Reader = Db | Tx;
 export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Promise<FinanceProposal[]> {
   const open = rows.filter((r) => r.status === 'draft' || r.status === 'approved');
   const adminIds = [...new Set(open.map((r) => r.adminId))];
-  const [admins, accounts, closed] =
+  const [admins, accounts, closed, bank] =
     adminIds.length === 0
-      ? [[], [], []]
+      ? [[], [], [], new Set<string>()]
       : await Promise.all([
           db
             .select({
@@ -75,13 +76,15 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
             })
             .from(financePeriods)
             .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
+          bankLedgerAccountIds(db, adminIds),
         ]);
   const start = new Map(admins.map((a) => [a.id, a.startDate]));
   const books = new Map(admins.map((a) => [a.id, a.baseCurrency]));
   const charts = new Map<string, Map<string, ProblemAccount>>();
   for (const a of accounts) {
     const chart = charts.get(a.adminId) ?? new Map<string, ProblemAccount>();
-    chart.set(a.code, a);
+    // An account a bank account books on is the bank in the checks, as at posting.
+    chart.set(a.code, { ...a, role: checkedRole(a, bank) });
     charts.set(a.adminId, chart);
   }
   return rows.map((row) => {

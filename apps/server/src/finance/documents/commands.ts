@@ -34,7 +34,7 @@ import { draftAtOwnersRate } from '../booking/dossiers';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
-import { currencyAlone } from './currency';
+import { keptInOldDecimals } from './currency';
 import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
 import { meantForDossier } from './intake';
 import {
@@ -194,8 +194,8 @@ export const financeUpdateDossierFields = financeCommand({
     if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)
       return toFinanceDossier(tx, row);
     // Amounts are in the currency's decimals: another currency with other decimals and the same amounts would read
-    // each of them anew. Whoever corrects the currency gives its amounts with it.
-    if (currencyAlone(row.fields, fields))
+    // each of them anew. Whoever corrects the currency gives every amount with it, moved or given anew.
+    if (keptInOldDecimals(row.fields, fields))
       throw badRequest(
         'The amounts are in the old currency’s decimals: give them again with the new currency.',
       );

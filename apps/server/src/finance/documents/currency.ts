@@ -2,8 +2,8 @@
  * An invoice's amounts when its currency is corrected (docs/architecture/finance.md, Documents): amounts are kept in
  * the currency's decimals, so another currency with other decimals would read every amount anew (`150000` read as
  * cents is €1,500.00, read as yen ¥150,000). A correction is one change to the currency and its amounts: those not
- * given again with it keep their value in the new currency's decimals (`150000` cents become `1500` yen), and one the
- * new currency can't hold refuses it. Pure.
+ * given again with it keep their value in the new currency's decimals (`150000` cents become `1500` yen), one the new
+ * currency can't hold refuses it, and so does a save that keeps any amount as the old number. Pure.
  */
 import type { InvoiceFields } from '@whombat/core';
 import { currencyExponent, decimalToMinor, minorToDecimal } from '@whombat/core/finance';
@@ -78,13 +78,19 @@ export function amountsInCurrency(
 }
 
 /**
- * Whether a save changes the currency to one with other decimals and leaves its amounts as they were: each would then
- * be read anew in the new decimals without anyone saying so.
+ * The first amount a save that changes the currency to one with other decimals keeps as the same number, or null: that
+ * number would be read anew in the new decimals without anyone saying so (`150000` cents, €1,500.00, read as ¥150,000),
+ * beside amounts that did move. In such a save each amount is either its old value in the new decimals or given anew;
+ * one given anew that happens to be the old number is saved in two steps, the currency first.
  */
-export function currencyAlone(before: InvoiceFields, after: InvoiceFields): boolean {
-  if (currencyExponent(before.currency) === currencyExponent(after.currency)) return false;
-  const a = amountPaths(before);
-  const b = amountPaths(after);
-  const nonZero = [...b].filter(([, v]) => v !== 0);
-  return nonZero.length > 0 && nonZero.every(([path, v]) => a.get(path) === v);
+export function keptInOldDecimals(before: InvoiceFields, after: InvoiceFields): string | null {
+  const from = currencyExponent(before.currency);
+  const to = currencyExponent(after.currency);
+  if (from === to) return null;
+  const old = amountPaths(before);
+  for (const [path, value] of amountPaths(after)) {
+    if (value === 0 || old.get(path) !== value) continue;
+    if (rescaledMinor(value, from, to) !== value) return path;
+  }
+  return null;
 }
