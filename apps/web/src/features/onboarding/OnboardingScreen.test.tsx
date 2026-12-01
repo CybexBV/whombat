@@ -37,7 +37,7 @@ describe('OnboardingScreen (fixture bootstrap)', () => {
 
     await user.type(screen.getByLabelText('WHOMBAT NAME'), 'Burrow HQ');
     expect(await screen.findByText('That name is already taken.')).toBeTruthy();
-    // Burrows are path-based at app.whombat.com (docs/decisions/production.md).
+    // Burrows are path-based at app.whombat.com.
     expect(screen.getByText('app.whombat.com/burrow-hq')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
   });

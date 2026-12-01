@@ -1,5 +1,5 @@
 /**
- * The Servers and Connections lists (servers-connections-places.md) from the reads Overview already
+ * The Servers and Connections lists (servers-connections-places.md) from the reads the app already
  * makes — Home's things and its tiles, the hosts fleet — so a place asks nothing new. The rows and their words are the
  * shared `serverPlaceRows` and `connectionPlaceRows`; this only gathers their inputs.
  */

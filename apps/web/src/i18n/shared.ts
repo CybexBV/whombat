@@ -16,7 +16,7 @@ import {
 } from '@whombat/client';
 import { liveTranslator, liveWords } from './live';
 
-/** What every screen calls the places (Chat, Feedback, Overview…). */
+/** What every screen calls the places (Chat, Feedback, …). */
 export const CHAT_WORDS = liveWords(CHAT_WORDS_EN, 'chat', {
   'chat.feedbackUnread': ['n'],
   'chat.replyTo': ['name'],

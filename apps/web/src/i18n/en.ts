@@ -19,7 +19,7 @@ export const EN = {
   'common.back': 'Back',
   'common.loading': 'Loading…',
   'common.couldntSave': 'Couldn’t save that. Try again.',
-  // Sidebar, account menu and Overview
+  // Sidebar and account menu
   'common.copy': 'Copy',
   'common.copyDenied': 'Couldn’t copy. Your browser didn’t allow it.',
   'common.moreDetail': 'More detail',

@@ -1,5 +1,5 @@
 /**
- * Literal secrets (docs/decisions/bp-packs.md; since 0.113 `skills/`, CT-804): values that look like credentials — known
+ * Literal secrets (since 0.113 `skills/`, CT-804): values that look like credentials — known
  * token prefixes, private keys, JWTs, or long high-entropy strings — found (`literalSecretKind`) and redacted where
  * someone's text is shown (`redactSecrets`): a turn's failure detail (`turnFailureDetail`) and the text a finding of
  * Hermes's scan quotes (`ScanFinding.match`, CT-1407). `${secret:NAME}` placeholders hold no secret and are left alone.

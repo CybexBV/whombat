@@ -40,7 +40,7 @@
   font-size: 14px;
 }
 
-/* The thinking line with the agent's face (docs/decisions/face-motion.md): it starts where the agent's next message
+/* The thinking line with the agent's face (docs/decisions/archive/face-motion.md): it starts where the agent's next message
    will, the face in the avatars' column, the dots and words beside it. 14px after a room's face, 12px after a task
    chat's or a thread's, as their messages. */
 .typingRow {

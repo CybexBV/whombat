@@ -1,7 +1,7 @@
 /**
  * Whether a server's or connection's page is drawn in its place (servers-connections-places.md): beside
  * the list the page has no crumb (the list is right there); alone on a narrow window its crumb goes back to the list
- * (“‹ Servers”). Outside a place (no provider, or undefined) the page keeps its own crumb to Overview.
+ * (“‹ Servers”). Outside a place (no provider, or undefined) the page keeps its own crumb.
  */
 import { createContext, useContext } from 'react';
 

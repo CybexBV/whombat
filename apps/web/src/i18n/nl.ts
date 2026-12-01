@@ -19,7 +19,7 @@ export const NL = {
   'common.back': 'Terug',
   'common.loading': 'Laden…',
   'common.couldntSave': 'Dat kon niet worden opgeslagen. Probeer het opnieuw.',
-  // Sidebar, account menu and Overview
+  // Sidebar and account menu
   'common.copy': 'Kopiëren',
   'common.copyDenied': 'Kopiëren is niet gelukt. Je browser stond dit niet toe.',
   'common.moreDetail': 'Meer details',
