@@ -7,6 +7,8 @@ import type { Dirent } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
+import { hermesToolNameNote, hermesToolNamesIn } from './hermes-names.js';
 
 export const WHOMBAT_SKILLS_NAMESPACE = 'whombat';
 
@@ -27,6 +29,9 @@ export const WHOMBAT_OWN_SKILLS: Readonly<Record<string, string>> = {
 };
 
 export const WHOMBAT_OWN_SKILL_NAMES = Object.keys(WHOMBAT_OWN_SKILLS) as readonly string[];
+
+/** Hermes's own manual (how to set Hermes up): never seeded on a Whombat and never listed in Settings → Skills. */
+export const HERMES_MANUAL_SKILL = 'hermes-agent';
 
 const EXCLUDED_DIRS = new Set([
   '.git',
@@ -60,9 +65,22 @@ const PLATFORM_MAP: Record<string, string> = {
 
 const NAMESPACE_RE = /^[a-zA-Z0-9_-]+$/;
 const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[\\/]/;
-const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const FRONTMATTER_RE = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const LAST_WS_RE = /\s\S*$/;
 const CLIP_TRAIL_RE = /[\s.,;:\-\u2013\u2014(/]+$/;
+
+/**
+ * When Hermes's skills index shows a skill (`metadata.hermes.*`): only while every `requires_*` toolset or tool is
+ * there, only while no `fallback_for_*` one is (a fallback for something the turn has is noise), and only in the
+ * listed session platforms.
+ */
+export interface SkillConditions {
+  requires_toolsets: string[];
+  requires_tools: string[];
+  fallback_for_toolsets: string[];
+  fallback_for_tools: string[];
+  session_platforms: string[];
+}
 
 export interface SkillFrontmatter {
   name?: string;
@@ -71,6 +89,11 @@ export interface SkillFrontmatter {
   tags?: string[];
   related_skills?: string[];
   compatibility?: string;
+  /** Runtime environments the skill is for (`environments:`); one of them active is enough. */
+  environments?: string[];
+  /** Apps the skill needs (`requires_apps:`). */
+  requires_apps?: string[];
+  conditions: SkillConditions;
   raw: Record<string, unknown>;
 }
 
@@ -84,6 +107,13 @@ export interface SkillEntry {
   source: 'whombat' | 'profile';
   skillDir: string;
   skillMdPath: string;
+  /**
+   * The heading the skills index files the skill under when it isn't `category`: a skill at the top of the skills
+   * folder is its own (one row each, as in Hermes's index), while `skills_list` keeps calling them `general`.
+   */
+  indexCategory?: string;
+  /** When the skills index shows it, from its `metadata.hermes`; absent: always. */
+  conditions?: SkillConditions;
 }
 
 export interface SkillCatalogOptions {
@@ -97,6 +127,11 @@ export interface SkillCatalogOptions {
   readProfileDisabled?: boolean;
   /** Host platform override for tests (default `process.platform`). */
   platform?: NodeJS.Platform;
+  /**
+   * Whether each runtime environment a skill's `environments:` names is active here (default: detected, see
+   * `detectSkillEnvironment`). Tests set it.
+   */
+  environments?: Readonly<Record<string, boolean>>;
 }
 
 export interface SkillViewResult {
@@ -119,6 +154,13 @@ export interface SkillViewResult {
   available_skills?: string[];
   load_names?: string[];
   hint?: string;
+  /** Which tools to use for the Hermes tool names the skill's text uses (absent when it uses none). */
+  tool_names_note?: string;
+}
+
+export interface SkillViewOptions {
+  /** The session the turn runs in, for `${HERMES_SESSION_ID}` in a skill's text (left as written when absent). */
+  sessionId?: string | null;
 }
 
 /** Default path to Whombat's four own skills in this repository (or `WHOMBAT_DIGGER_SKILLS_DIR`). */
@@ -150,19 +192,11 @@ function parseListValue(raw: string): string[] {
     .filter(Boolean);
 }
 
-/** Lightweight YAML frontmatter parser covering the fields Hermes skills use (strings and string lists). */
-export function parseSkillFrontmatter(content: string): { frontmatter: SkillFrontmatter; body: string } {
-  const clean = content.replace(/^\uFEFF/, '');
-  const match = FRONTMATTER_RE.exec(clean);
-  if (!match) return { frontmatter: { raw: {} }, body: clean };
-
-  const yamlText = match[1] ?? '';
-  const body = clean.slice(match[0].length);
+/** The header lines as plain `key: value` pairs and `- item` lists: the fallback when a header isn't valid YAML. */
+function parseHeaderLines(yamlText: string): Record<string, unknown> {
   const raw: Record<string, unknown> = {};
-  const lines = yamlText.split(/\r?\n/);
-
   let currentListKey: string | null = null;
-  for (const line of lines) {
+  for (const line of yamlText.split(/\r?\n/)) {
     if (!line.trim() || line.trim().startsWith('#')) continue;
     if (currentListKey && /^\s+-\s+/.test(line)) {
       const item = unquote(line.replace(/^\s+-\s+/, ''));
@@ -189,26 +223,86 @@ export function parseSkillFrontmatter(content: string): { frontmatter: SkillFron
       raw[key] = unquote(val);
     }
   }
+  return raw;
+}
 
-  const strOf = (v: unknown): string | undefined =>
-    typeof v === 'string' && v.trim() ? v.trim() : undefined;
-  const listOf = (v: unknown): string[] | undefined => {
-    if (Array.isArray(v)) {
-      const items = v.map((x) => String(x).trim()).filter(Boolean);
-      return items.length > 0 ? items : undefined;
-    }
-    if (typeof v === 'string' && v.trim()) return parseListValue(v);
-    return undefined;
-  };
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The header as YAML (nested `metadata.hermes`, block scalars, flow lists), as Hermes reads it: not a mapping gives
+ * `{}`, and a header YAML can't read falls back to plain `key: value` lines, so one odd skill never hides the others.
+ */
+function parseHeader(yamlText: string): Record<string, unknown> {
+  try {
+    const data = parseYaml(yamlText, { maxAliasCount: 10, uniqueKeys: false, logLevel: 'error' }) as unknown;
+    return isRecord(data) ? data : {};
+  } catch {
+    return parseHeaderLines(yamlText);
+  }
+}
+
+const scalarOf = (v: unknown): string | undefined => {
+  const text = typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+  return text.trim() || undefined;
+};
+
+const listOf = (v: unknown): string[] | undefined => {
+  if (Array.isArray(v)) {
+    const items = v.map((x) => scalarOf(x)).filter((x): x is string => x !== undefined);
+    return items.length > 0 ? items : undefined;
+  }
+  const text = scalarOf(v);
+  if (!text) return undefined;
+  const items = parseListValue(text);
+  return items.length > 0 ? items : undefined;
+};
+
+/** `metadata.hermes`, where Hermes's skills keep their conditions, tags and related skills (`{}` when absent). */
+function hermesMetadata(raw: Record<string, unknown>): Record<string, unknown> {
+  const metadata = raw.metadata;
+  const hermes = isRecord(metadata) ? metadata.hermes : undefined;
+  return isRecord(hermes) ? hermes : {};
+}
+
+export const emptySkillConditions = (): SkillConditions => ({
+  requires_toolsets: [],
+  requires_tools: [],
+  fallback_for_toolsets: [],
+  fallback_for_tools: [],
+  session_platforms: [],
+});
+
+/** YAML frontmatter of a `SKILL.md`, with the fields Digger uses read the way Hermes reads them. */
+export function parseSkillFrontmatter(content: string): { frontmatter: SkillFrontmatter; body: string } {
+  const clean = content.replace(/^\uFEFF/, '');
+  const match = FRONTMATTER_RE.exec(clean);
+  if (!match) return { frontmatter: { conditions: emptySkillConditions(), raw: {} }, body: clean };
+
+  const body = clean.slice(match[0].length);
+  const raw = parseHeader(match[1] ?? '');
+  const hermes = hermesMetadata(raw);
+  const conditions = emptySkillConditions();
+  for (const key of Object.keys(conditions) as Array<keyof SkillConditions>) {
+    conditions[key] = listOf(hermes[key]) ?? [];
+  }
+  // Hermes strips quotes left around a description (a header that fell back to plain lines keeps them).
+  const description =
+    scalarOf(raw.description)
+      ?.replace(/^['"]+|['"]+$/g, '')
+      .trim() || undefined;
 
   return {
     frontmatter: {
-      name: strOf(raw.name),
-      description: strOf(raw.description),
+      name: scalarOf(raw.name),
+      description,
       platforms: listOf(raw.platforms),
-      tags: listOf(raw.tags),
-      related_skills: listOf(raw.related_skills),
-      compatibility: strOf(raw.compatibility),
+      tags: listOf(hermes.tags) ?? listOf(raw.tags),
+      related_skills: listOf(hermes.related_skills) ?? listOf(raw.related_skills),
+      compatibility: scalarOf(raw.compatibility),
+      environments: listOf(raw.environments),
+      requires_apps: listOf(raw.requires_apps),
+      conditions,
       raw,
     },
     body,
@@ -242,6 +336,68 @@ export function skillMatchesPlatform(
     if (currentPlatform.startsWith(mapped)) return true;
   }
   return false;
+}
+
+const exists = (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+
+const CONTAINER_CGROUP_MARKS = ['docker', 'podman', '/lxc/', 'kubepods', 'containerd', 'crio'];
+
+async function detectEnvironment(tag: string): Promise<boolean> {
+  switch (tag) {
+    // Hermes's kanban board and its tools don't exist in Digger.
+    case 'kanban':
+      return false;
+    case 'docker': {
+      if ((await exists('/.dockerenv')) || (await exists('/run/.containerenv'))) return true;
+      if (process.env.KUBERNETES_SERVICE_HOST) return true;
+      const cgroup = await readFile('/proc/1/cgroup', 'utf8').catch(() => '');
+      return CONTAINER_CGROUP_MARKS.some((mark) => cgroup.includes(mark));
+    }
+    case 's6':
+      return (await exists('/run/s6')) || (await exists('/package/admin/s6-overlay'));
+    default:
+      return true;
+  }
+}
+
+const environmentCache = new Map<string, Promise<boolean>>();
+
+/**
+ * Whether a runtime environment named in a skill's `environments:` is active here, as Hermes detects it: `kanban`
+ * never (Digger has no kanban), `docker` inside a container, `s6` under s6-overlay, and any other name counts as
+ * active (Hermes fails open on names it doesn't know). Detected once per process.
+ */
+export function detectSkillEnvironment(tag: string): Promise<boolean> {
+  const key = tag.trim().toLowerCase();
+  let found = environmentCache.get(key);
+  if (!found) {
+    found = detectEnvironment(key);
+    environmentCache.set(key, found);
+  }
+  return found;
+}
+
+const SKILL_TEMPLATE_RE = /\$\{(HERMES_SKILL_DIR|HERMES_SESSION_ID)\}/g;
+
+/**
+ * A skill's text with `${HERMES_SKILL_DIR}` (its absolute folder) and `${HERMES_SESSION_ID}` filled in, as Hermes does
+ * when a skill is viewed, so the scripts a skill runs are found where they are. A token without a value stays as
+ * written, so whoever wrote the skill can see it wasn't filled.
+ */
+export function substituteSkillTemplateVars(
+  content: string,
+  skillDir: string | null | undefined,
+  sessionId: string | null | undefined,
+): string {
+  const values: Record<string, string | null> = {
+    HERMES_SKILL_DIR: skillDir ? resolve(skillDir) : null,
+    HERMES_SESSION_ID: sessionId || null,
+  };
+  return content.replace(SKILL_TEMPLATE_RE, (whole, key: string) => values[key] ?? whole);
 }
 
 /** Reads disabled skill names from `<profileSkillsDir>/.whombat/skills.json` (empty when absent). */
@@ -375,8 +531,13 @@ interface ScannedProfileSkill {
   folderName: string;
   relativePath: string;
   category: string;
+  /** Set for a skill at the top of the skills folder: the index gives it a row of its own. */
+  indexCategory?: string;
   description: string;
   platforms?: string[];
+  environments?: string[];
+  requiresApps?: string[];
+  conditions: SkillConditions;
   tags?: string[];
   relatedSkills?: string[];
   skillDir: string;
@@ -397,6 +558,7 @@ export class SkillCatalog {
   readonly #explicitDisabled: ReadonlySet<string>;
   readonly #readProfileDisabled: boolean;
   readonly #platform: NodeJS.Platform;
+  readonly #environments: Readonly<Record<string, boolean>>;
 
   constructor(options: SkillCatalogOptions = {}) {
     this.whombatSkillsDir = options.whombatSkillsDir ?? defaultWhombatSkillsDir();
@@ -404,6 +566,25 @@ export class SkillCatalog {
     this.#explicitDisabled = new Set((options.disabledSkills ?? []).map((s) => s.trim()).filter(Boolean));
     this.#readProfileDisabled = options.readProfileDisabled ?? true;
     this.#platform = options.platform ?? process.platform;
+    this.#environments = options.environments ?? {};
+  }
+
+  /**
+   * Hermes's offer-time gates besides the platform: one of the skill's `environments:` is active, and every app in
+   * `requires_apps:` is there. Digger registers no apps, so a skill that needs one is never offered (Hermes hides a
+   * name it can't resolve too). An explicit `skill_view` still loads it, as in Hermes.
+   */
+  async #offeredHere(skill: ScannedProfileSkill): Promise<boolean> {
+    if (skill.requiresApps && skill.requiresApps.length > 0) return false;
+    const tags = (skill.environments ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean);
+    if (tags.length === 0) return true;
+    for (const tag of tags) {
+      const active = Object.hasOwn(this.#environments, tag)
+        ? this.#environments[tag] === true
+        : await detectSkillEnvironment(tag);
+      if (active) return true;
+    }
+    return false;
   }
 
   /** Effective set of disabled skill identifiers (explicit + profile `.whombat/skills.json`). */
@@ -446,7 +627,9 @@ export class SkillCatalog {
         nameCounts.set(s.declaredName, (nameCounts.get(s.declaredName) ?? 0) + 1);
       }
       for (const s of scanned) {
+        if (s.declaredName === HERMES_MANUAL_SKILL) continue;
         if (!skillMatchesPlatform(s.platforms, this.#platform)) continue;
+        if (!(await this.#offeredHere(s))) continue;
         const loadName = (nameCounts.get(s.declaredName) ?? 0) > 1 ? s.relativePath : s.declaredName;
         if (disabled.has(s.declaredName) || disabled.has(loadName)) continue;
         results.push({
@@ -454,9 +637,11 @@ export class SkillCatalog {
           bareName: s.declaredName,
           description: s.description,
           category: s.category,
+          ...(s.indexCategory ? { indexCategory: s.indexCategory } : {}),
           source: 'profile',
           skillDir: s.skillDir,
           skillMdPath: s.skillMdPath,
+          conditions: s.conditions,
         });
       }
     }
@@ -465,8 +650,11 @@ export class SkillCatalog {
     return filtered.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   }
 
-  /** Reads a skill's `SKILL.md` or one of its linked files (read-only). */
-  async view(rawName: string, filePath?: string): Promise<SkillViewResult> {
+  /**
+   * Reads a skill's `SKILL.md` (template tokens filled, see `substituteSkillTemplateVars`) or one of its linked files
+   * (as they are), read-only.
+   */
+  async view(rawName: string, filePath?: string, options: SkillViewOptions = {}): Promise<SkillViewResult> {
     const lookupErr = skillLookupPathError(rawName);
     if (lookupErr) {
       return {
@@ -497,14 +685,21 @@ export class SkillCatalog {
         };
       }
       if (namespace === WHOMBAT_SKILLS_NAMESPACE) {
-        return this.#viewWhombatSkill(bare, filePath, disabled);
+        return this.#viewWhombatSkill(bare, filePath, disabled, options);
       }
       localCategoryFallback = bare ? `${namespace}/${bare}` : null;
     }
 
     // 2. Profile skill lookup.
     if (this.profileSkillsDir) {
-      return this.#viewProfileSkill(this.profileSkillsDir, name, localCategoryFallback, filePath, disabled);
+      return this.#viewProfileSkill(
+        this.profileSkillsDir,
+        name,
+        localCategoryFallback,
+        filePath,
+        disabled,
+        options,
+      );
     }
 
     const available = (await this.list()).map((s) => s.name);
@@ -520,6 +715,7 @@ export class SkillCatalog {
     bare: string,
     filePath: string | undefined,
     disabled: ReadonlySet<string>,
+    options: SkillViewOptions,
   ): Promise<SkillViewResult> {
     const qualified = `${WHOMBAT_SKILLS_NAMESPACE}:${bare}`;
     if (!(bare in WHOMBAT_OWN_SKILLS)) {
@@ -564,11 +760,13 @@ export class SkillCatalog {
         : '') +
       ']\n\n';
     const linkedFiles = await listSkillLinkedFiles(skillDir, false);
+    const toolNamesNote = hermesToolNameNote(hermesToolNamesIn(content));
     return {
       success: true,
       name: qualified,
       description: truncateDescription(frontmatter.description ?? WHOMBAT_OWN_SKILLS[bare] ?? ''),
-      content: banner + content,
+      ...(toolNamesNote ? { tool_names_note: toolNamesNote } : {}),
+      content: banner + substituteSkillTemplateVars(content, skillDir, options.sessionId),
       linked_files: linkedFiles,
       usage_hint: linkedFiles
         ? "To view linked files, call skill_view(name, file_path) where file_path is e.g. 'references/you.md'"
@@ -584,6 +782,7 @@ export class SkillCatalog {
     localCategoryFallback: string | null,
     filePath: string | undefined,
     disabled: ReadonlySet<string>,
+    options: SkillViewOptions,
   ): Promise<SkillViewResult> {
     const scanned = await this.#scanProfileSkills(root);
     const candidates = scanned.filter(
@@ -646,13 +845,15 @@ export class SkillCatalog {
     }
 
     const linkedFiles = await listSkillLinkedFiles(match.skillDir, false);
+    const toolNamesNote = hermesToolNameNote(hermesToolNamesIn(content));
     return {
       success: true,
       name: match.declaredName,
       description: match.description,
       tags: match.tags ?? [],
       related_skills: match.relatedSkills ?? [],
-      content,
+      ...(toolNamesNote ? { tool_names_note: toolNamesNote } : {}),
+      content: substituteSkillTemplateVars(content, match.skillDir, options.sessionId),
       path: toPosix(relative(root, match.skillMdPath)),
       skill_dir: match.skillDir,
       linked_files: linkedFiles,
@@ -725,7 +926,8 @@ export class SkillCatalog {
         const relDir = toPosix(relative(root, skillDir));
         const parts = relDir.split('/');
         const folderName = parts[parts.length - 1] ?? relDir;
-        const category = parts.length >= 2 ? parts.slice(0, -1).join('/') : 'general';
+        const topLevel = parts.length < 2;
+        const category = topLevel ? 'general' : parts.slice(0, -1).join('/');
         const declaredName = (frontmatter.name ?? folderName).slice(0, MAX_SKILL_NAME_LENGTH);
         const description = truncateDescription(frontmatter.description ?? firstBodyLine(body));
         out.push({
@@ -733,8 +935,12 @@ export class SkillCatalog {
           folderName,
           relativePath: relDir,
           category,
+          ...(topLevel ? { indexCategory: folderName } : {}),
           description,
           platforms: frontmatter.platforms,
+          environments: frontmatter.environments,
+          requiresApps: frontmatter.requires_apps,
+          conditions: frontmatter.conditions,
           tags: frontmatter.tags,
           relatedSkills: frontmatter.related_skills,
           skillDir,

@@ -358,6 +358,47 @@ describe('executeToolCall: policy, keyed asks, permission events, parallel safet
     expect(allowedEvents.every((e) => e.allowed)).toBe(true);
   });
 
+  it('points a call by a Hermes tool name to the tool to use, without a refusal or permission event', async () => {
+    const policy = parseToolPolicy({
+      rules: [{ tools: ['Read', 'Bash', 'patch'], action: 'allow' }],
+      default: 'block',
+    });
+    const evaluate = vi.spyOn(policy, 'evaluate');
+    const patchTool: DiggerTool = {
+      name: 'patch',
+      description: 'A real tool that happens to carry a Hermes name.',
+      inputSchema: { type: 'object', properties: {} },
+      category: 'read',
+      readOnly: true,
+      run: async () => makeToolResult({ ok: true, output: 'patched' }),
+    };
+    const registry = createTurnRegistry({ policy, extra: [patchTool] });
+    const events: PermissionEvent[] = [];
+    const ctx = makeTestContext({ policy, events });
+
+    for (const [name, use] of [
+      ['terminal', 'Bash'],
+      ['read_file', 'Read'],
+      ['search_files', 'Grep'],
+      ['web_extract', 'curl'],
+    ] as const) {
+      const res = await registry.execute({ id: `h_${name}`, name, input: { command: 'ls' } }, ctx);
+      expect(res.ok).toBe(false);
+      expect(res.outcome.error).toBe('error');
+      expect(res.output).toContain(use);
+      expect(res.output).not.toContain('policy');
+      expect(res.permission).toBeUndefined();
+    }
+    expect(events).toEqual([]);
+    expect(evaluate).not.toHaveBeenCalled();
+
+    // A registered tool keeps its own name, and any other unknown name is still refused by the policy.
+    expect((await registry.execute({ id: 'h_patch', name: 'patch', input: {} }, ctx)).output).toBe('patched');
+    const unknown = await registry.execute({ id: 'h_x', name: 'made_up_tool', input: {} }, ctx);
+    expect(unknown.outcome.error).toBe('denied');
+    expect(events.map((e) => e.tool)).toEqual(['made_up_tool']);
+  });
+
   it('only allows read-only allowlisted tools with an allow policy decision to run in parallel', async () => {
     const policy = parseToolPolicy({
       rules: [

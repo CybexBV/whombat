@@ -1,6 +1,8 @@
 export {
   clipSkillDescription,
   defaultWhombatSkillsDir,
+  detectSkillEnvironment,
+  emptySkillConditions,
   listSkillLinkedFiles,
   MAX_SKILL_DESCRIPTION_LENGTH,
   MAX_SKILL_NAME_LENGTH,
@@ -9,10 +11,13 @@ export {
   SKILL_PROMPT_DESC_LIMIT,
   SkillCatalog,
   type SkillCatalogOptions,
+  type SkillConditions,
   type SkillEntry,
   type SkillFrontmatter,
+  type SkillViewOptions,
   type SkillViewResult,
   skillMatchesPlatform,
+  substituteSkillTemplateVars,
   WHOMBAT_OWN_SKILL_NAMES,
   WHOMBAT_OWN_SKILLS,
   WHOMBAT_SKILLS_NAMESPACE,
@@ -24,6 +29,14 @@ export {
   IDENTICAL_STRINGS_ERROR,
   type MatchSpan,
 } from './fuzzy-match.ts';
+export {
+  HERMES_TOOL_NAMES,
+  hermesTermsFor,
+  hermesToolCallError,
+  hermesToolNameNote,
+  hermesToolNamesIn,
+  hermesToolReplacement,
+} from './hermes-names.ts';
 export {
   buildSkillManageSchema,
   createSkillManageTool,
@@ -53,7 +66,7 @@ export {
   validateSkillName,
   withSkillLocks,
 } from './manager.ts';
-export { type RenderSkillsIndexOptions, renderSkillsIndex } from './prompt.ts';
+export { type RenderSkillsIndexOptions, renderSkillsIndex, skillShouldShow } from './prompt.ts';
 export {
   captureSkillScanBaseline,
   determineSkillVerdict,
@@ -79,4 +92,5 @@ export {
   createSkillViewTool,
   type SkillsListInput,
   type SkillViewInput,
+  type SkillViewToolOptions,
 } from './tool.ts';

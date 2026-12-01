@@ -13,8 +13,16 @@ export interface SkillsListInput {
   category?: string;
 }
 
+export interface SkillViewToolOptions {
+  /** The turn's session id, read at each call, for `${HERMES_SESSION_ID}` in a skill's text. */
+  getSessionId?: () => string | null | undefined;
+}
+
 /** Creates the read-only `skill_view` tool backed by `catalog`. */
-export function createSkillViewTool(catalog: SkillCatalog): DiggerTool<SkillViewInput> {
+export function createSkillViewTool(
+  catalog: SkillCatalog,
+  options: SkillViewToolOptions = {},
+): DiggerTool<SkillViewInput> {
   return {
     name: 'skill_view',
     description:
@@ -40,7 +48,7 @@ export function createSkillViewTool(catalog: SkillCatalog): DiggerTool<SkillView
       const name = typeof input?.name === 'string' ? input.name : '';
       const filePath =
         typeof input?.file_path === 'string' && input.file_path.trim() ? input.file_path.trim() : undefined;
-      const result = await catalog.view(name, filePath);
+      const result = await catalog.view(name, filePath, { sessionId: options.getSessionId?.() ?? null });
       return {
         content: JSON.stringify(result),
         ...(result.success ? {} : { isError: true }),

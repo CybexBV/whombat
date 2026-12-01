@@ -18,6 +18,7 @@ import {
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { type FileLockOptions, withFileLock } from '../memory/lock.ts';
 import {
+  HERMES_MANUAL_SKILL,
   MAX_SKILL_DESCRIPTION_LENGTH,
   MAX_SKILL_NAME_LENGTH,
   parseSkillFrontmatter,
@@ -25,11 +26,12 @@ import {
   WHOMBAT_SKILLS_NAMESPACE,
 } from './catalog.ts';
 
+export { HERMES_MANUAL_SKILL };
+
 export const MAX_SKILL_CONTENT_CHARS = 100_000;
 export const MAX_SKILL_MD_BYTES = 256 * 1024;
 export const MAX_SKILL_FILE_BYTES = 1_048_576;
 export const MAX_SKILL_BATCH_OPS = 20;
-export const HERMES_MANUAL_SKILL = 'hermes-agent';
 export const VALID_SKILL_NAME_RE = /^[a-z0-9][a-z0-9._-]*$/;
 export const ALLOWED_SUPPORT_SUBDIRS: ReadonlySet<string> = new Set([
   'references',
