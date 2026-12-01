@@ -509,13 +509,15 @@ each statement's bank account with its ledger account and currency, and for an o
 newest entry number among other imports' opening entries of the day and their reversals, `openingRevision` in
 `imports/posted.ts`, read before the posted figures). The same document, kind, administration, target and period (only
 the accountant's VAT return has one, kept in the import's `progress`) again answers with the import made of it before,
-unless that one was only previewed, or failed and its business or what it read changed since; then it is read again. So
+unless that one was only previewed, or failed and its business or what it read changed since, or failed as `stale`
+(a chunk found a change under the lock); then it is read again. So
 a return previewed for one period runs for that period, and the same file previewed for another period is another
 import.
 
 
 **Run.** `importsRun` runs only an import whose business, bank accounts and opening are as its preview read them
-(`stale` otherwise: the Import tab reads the preview again), and so does each chunk; a chunk that changes the chart (an
+(`stale` otherwise: the Import tab reads the preview again), and so does each chunk; one that failed as `stale` is
+refused the same way until it is previewed again. A chunk that changes the chart (an
 audit file's accounts) moves the basis on with it. It marks the import `running`, notes who ran it and hands it to the
 runner (`imports/runner.ts`), which works after the commit, one import of a box at a time. The runner reads the file
 once and cuts it into chunks of a few hundred rows (`imports/plan.ts`, `imports/sizes.ts`). Each chunk is one command,
@@ -558,10 +560,12 @@ imports it corrected (`corrects`). The same figures post nothing. Before the bal
 audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties.
 
 Each chunk also keeps which part of the opening stands half posted (`finance_opening_gaps`, one row per administration
-and part): a chunk that posts in a part whose ranges go on records it with its import, and the chunk with that part's
-last range clears it, whichever import left it. The row stays whatever happens to the import (a new preview makes it
-`previewed` again while its entries stay), so no month closes and the start date stays until that part is whole
-(Settings).
+and part). The plan names in each opening chunk the parts whose last range comes after it (`due`), a part not started yet
+included: an audit file's balances go first and its open items after, so its balance chunks name the open items too. A
+chunk that posts records every part it names with its import, and the chunk with a part's last range clears that part,
+whichever import left it. So an import that stops between the balances and the open items leaves the open items
+recorded. The row stays whatever happens to the import (a new preview makes it `previewed` again while its entries
+stay), so no month closes and the start date stays until that part is whole (Settings).
 
 **Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
 administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
@@ -589,9 +593,13 @@ they are, not by the provider's account codes: on the account with that part's r
 (1760, 1770, 4000, 4010, 4020) while that account still has the template's name, so a chart with other codes books
 payroll by its roles. Charges and pension costs fall back to the wider wage accounts. They are added up per account. A
 line whose words say nothing, on either side, can't be placed: it goes to the suspense account, apart per account of the
-provider's and named by it. A run under a reference already stored is skipped; when its period or lines differ (compared
-by the fingerprint the stored run keeps, or for a run stored before it was kept, the one its import kept in its
-`progress`), the preview says so (`duplicate`, `run <ref> changed`, not blocking).
+provider's and named by it. A file's runs are told apart by the reference as stored (its first 80 characters). A run
+under a reference already stored is skipped; when its period or lines differ (compared by the fingerprint the stored run
+keeps, or for a run stored before it was kept, the one its import kept in its `progress`), the preview says so
+(`duplicate`, `run <ref> changed`, not blocking) and keeps the runs it said (`depends.payrollChanged`). Each chunk
+compares its runs again under the lock: a repeat is skipped, and so is a changed run the preview said; a changed run it
+didn't say (its original came in after the preview) refuses the chunk as `stale`, naming the run (`duplicate`, blocking),
+and a new preview of the file says it.
 
 
 **The accountant's figures.** An audit file as reference replaces the month-end balances of its year. Until it is
@@ -1093,8 +1101,9 @@ the VAT return's periods, currency and the period and VAT id a file names, and a
 `imports-identity.int.test.ts` checks a statement that stops after its first chunk and goes on, another statement under
 the same reference and totals refused under the lock, a bank account's ledger account or currency or another opening
 changed before Run (`stale`, then a new preview), half an opening through an open-items file or a new preview of the
-failed file, a bank account's ledger account kept a bank asset, CSVs that name another company or day, and a payroll
-correction known by the run's own fingerprint.
+failed file, an audit file stopped between its balances and its open items, a bank account's ledger account kept a bank
+asset, CSVs that name another company or day, a payroll correction known by the run's own fingerprint, and one whose
+original came in after its preview (refused, then said by a new preview) next to a repeat that is skipped.
 `counterparties.int.test.ts` checks that a sighting with another VAT id or registration id is another business.
 
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:
