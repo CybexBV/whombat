@@ -7,9 +7,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { CommitResult } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { queryHook, useApiMutation } from '@whombat/client/react';
-import type { Prompt } from '@whombat/core';
+import type { CouncilProviderOption, Prompt, PromptAi } from '@whombat/core';
 import {
   api,
+  type DelegationModelsResponse,
   type PromptProject,
   type PromptProjectsResponse,
   type PromptsResponse,
@@ -19,10 +20,13 @@ import { promptsMissing } from './promptsModel';
 
 const usePromptList = queryHook(api.prompts.list);
 const usePromptProjectsQuery = queryHook(api.prompts.projects);
+const useDelegationModelsQuery = queryHook(api.delegations.models);
 const NONE: Prompt[] = [];
 
 export interface PromptsState {
   prompts: readonly Prompt[];
+  /** Whether T3 Code is connected at Manage; null while unknown or on an older box. */
+  t3Connected: boolean | null;
   /** The list has answered (empty on a box without prompts). */
   known: boolean;
   /** The box has prompts; false while unknown or on a box from before. */
@@ -39,6 +43,7 @@ export function usePrompts(burrow: string, enabled = true): PromptsState {
   const missing = promptsMissing(q.error);
   return {
     prompts: q.data?.prompts ?? NONE,
+    t3Connected: q.data?.t3Connected ?? null,
     known: q.data !== undefined || missing,
     available: q.data !== undefined,
     loading: enabled && q.isPending && !q.error,
@@ -53,12 +58,26 @@ export interface PromptProjectsState {
   loading: boolean;
 }
 
-/** T3 Code's projects, asked only while `enabled` (the picker is open). An error reads as T3 Code unreachable. */
+/** T3 Code's projects, asked only while `enabled` (the `/code` modal is open). An error reads as T3 Code unreachable. */
 export function usePromptProjects(burrow: string, enabled: boolean): PromptProjectsState {
   const q = usePromptProjectsQuery({ params: { burrow } }, { enabled, retry: false, staleTime: 30_000 });
   if (q.data) return { projects: q.data.projects, t3: q.data.t3, loading: false };
   if (q.error) return { projects: null, t3: 'unreachable', loading: false };
   return { projects: null, t3: null, loading: enabled };
+}
+
+export interface PromptModelsState {
+  options: readonly CouncilProviderOption[] | null;
+  t3: DelegationModelsResponse['t3'] | null;
+  loading: boolean;
+}
+
+/** T3 Code's own models and efforts (`delegations.models`), asked only while `/code` is open. */
+export function usePromptModels(burrow: string, enabled: boolean): PromptModelsState {
+  const q = useDelegationModelsQuery({ params: { burrow } }, { enabled, retry: false, staleTime: 60_000 });
+  if (q.data) return { options: q.data.options, t3: q.data.t3, loading: false };
+  if (q.error) return { options: null, t3: 'unreachable', loading: false };
+  return { options: null, t3: null, loading: enabled };
 }
 
 function okData<T>(result: CommitResult<T>): T {
@@ -70,11 +89,15 @@ function okData<T>(result: CommitResult<T>): T {
 export function usePromptWrites(burrow: string) {
   const qc = useQueryClient();
   const listKey = queryKeys.endpoint(api.prompts.list, { params: { burrow } });
-  const putList = (data: PromptsResponse) => qc.setQueryData(listKey, data);
+  const putList = (data: PromptsResponse) =>
+    qc.setQueryData<PromptsResponse>(listKey, (was) =>
+      was && data.t3Connected === undefined ? { ...was, ...data } : data,
+    );
   const putOne = (prompt: Prompt) =>
     qc.setQueryData<PromptsResponse>(listKey, (was) =>
       was
         ? {
+            ...was,
             prompts: was.prompts.some((p) => p.id === prompt.id)
               ? was.prompts.map((p) => (p.id === prompt.id ? prompt : p))
               : [...was.prompts, prompt],
@@ -118,9 +141,16 @@ export function usePromptWrites(burrow: string) {
   );
 }
 
+export interface UsePromptOverrides {
+  ai?: PromptAi | null;
+  ownIt?: boolean;
+  merge?: boolean;
+}
+
 /**
- * Use a prompt on a project in a Chat room (as a new thread, or with `rootId` a reply there). Resolves with where the
- * message is; the list (its runs) and the room's messages are read again.
+ * Use a prompt on a project in a Chat room (as a new thread, or with `rootId` a reply there), with optional per-run
+ * overrides from `/code`. Resolves with where the message is; the list (its runs) and the room's messages are read
+ * again.
  */
 export function useUsePrompt(burrow: string) {
   const qc = useQueryClient();
@@ -130,6 +160,7 @@ export function useUsePrompt(burrow: string) {
       prompt: Pick<Prompt, 'id'>,
       where: { conversationId: string; rootId?: string | null },
       project: Pick<PromptProject, 'id' | 'title'>,
+      overrides?: UsePromptOverrides,
     ) => {
       const result = okData(
         await use.mutateAsync({
@@ -138,6 +169,9 @@ export function useUsePrompt(burrow: string) {
             conversationId: where.conversationId as never,
             ...(where.rootId ? { rootId: where.rootId as never } : {}),
             project: { id: project.id, title: project.title.trim() || project.id },
+            ...(overrides?.ai !== undefined ? { ai: overrides.ai } : {}),
+            ...(overrides?.ownIt !== undefined ? { ownIt: overrides.ownIt } : {}),
+            ...(overrides?.merge !== undefined ? { merge: overrides.merge } : {}),
           },
         }),
       );
@@ -148,4 +182,44 @@ export function useUsePrompt(burrow: string) {
     [burrow, qc, use],
   );
   return { run, pending: use.isPending };
+}
+
+/** Run custom words on a T3 Code project from `/code`. */
+export function useRunCodePrompt(burrow: string) {
+  const qc = useQueryClient();
+  const runMutation = useApiMutation(api.prompts.run);
+  const run = useCallback(
+    async (
+      where: { conversationId: string; rootId?: string | null },
+      input: {
+        project: Pick<PromptProject, 'id' | 'title'>;
+        text: string;
+        title?: string;
+        ai?: PromptAi | null;
+        ownIt?: boolean;
+        merge?: boolean;
+      },
+    ) => {
+      const result = okData(
+        await runMutation.mutateAsync({
+          params: { burrow },
+          body: {
+            conversationId: where.conversationId as never,
+            ...(where.rootId ? { rootId: where.rootId as never } : {}),
+            project: { id: input.project.id, title: input.project.title.trim() || input.project.id },
+            ...(input.title?.trim() ? { title: input.title.trim() } : {}),
+            text: input.text.trim(),
+            ...(input.ownIt !== undefined ? { ownIt: input.ownIt } : {}),
+            ...(input.merge !== undefined ? { merge: input.merge } : {}),
+            ...(input.ai !== undefined ? { ai: input.ai } : {}),
+          },
+        }),
+      );
+      for (const id of ['messages.list', 'messages.thread', 'chats.threads'])
+        void qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
+      return result;
+    },
+    [burrow, qc, runMutation],
+  );
+  return { run, pending: runMutation.isPending };
 }

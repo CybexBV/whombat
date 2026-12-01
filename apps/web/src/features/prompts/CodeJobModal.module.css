@@ -1,0 +1,284 @@
+/* The `/code` launcher modal: Prompt → Project → T3 Code model & effort → Options. */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.title {
+  margin: 0;
+  font: var(--type-heading-23);
+  letter-spacing: var(--type-heading-23-tracking);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+}
+
+.tab {
+  margin: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--ink2);
+  font: 500 12.5px var(--font-sans);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.tabOn {
+  background: var(--sf);
+  box-shadow: 0 0 0 1px var(--line2);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  overflow: hidden;
+}
+
+.search {
+  width: 100%;
+  margin: 0;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.search::placeholder {
+  color: var(--mut);
+}
+
+.search:focus-visible {
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  max-height: 176px;
+  padding: 5px;
+  overflow-y: auto;
+  gap: 2px;
+}
+
+.modelsList {
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.modelsFieldset {
+  border-top: 0;
+  border-bottom: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--sel);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.rowOn {
+  background: var(--sel);
+}
+
+.check {
+  flex: none;
+  width: 16px;
+  color: var(--brand);
+  font: 600 14px var(--font-sans);
+  text-align: center;
+}
+
+.rowBody {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowTitle {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMeta {
+  overflow: hidden;
+  color: var(--mut);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder {
+  overflow: hidden;
+  color: var(--mut);
+  font: 400 12px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ran {
+  flex: none;
+  color: var(--mut);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.textarea {
+  min-height: 112px;
+  margin: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  background: var(--sf);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.textarea::placeholder {
+  color: var(--mut);
+}
+
+.textarea:focus-visible {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.quiet {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--mut);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.effortBlock {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.defaultModel {
+  font-weight: 500;
+}
+
+.switches {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  overflow: hidden;
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.switchRow:last-child {
+  border-bottom: none;
+}
+
+.switchText {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.switchTitle {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hint {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+  font: var(--type-small);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}

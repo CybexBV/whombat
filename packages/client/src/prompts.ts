@@ -14,8 +14,11 @@ export function promptWords(locale?: string | null) {
   return {
     /** The group's label in the `/` menu, above the skills. */
     group: w.group,
+    /** The default slash commands' group label in the `/` menu. */
+    commandsGroup: w.commandsGroup,
     title: w.title,
     intro: w.intro,
+    introWithCode: w.introWithCode,
     add: w.add,
     edit: w.edit,
     fieldTitle: w.fieldTitle,
@@ -48,7 +51,107 @@ export function promptWords(locale?: string | null) {
     pickInstead: w.pickInstead,
     t3: { not_connected: w.t3.not_connected, unreachable: w.t3.unreachable },
     useFailed: w.useFailed,
+    slash: w.slash,
+    savedPicker: w.savedPicker,
+    code: w.code,
   };
+}
+
+/** A built-in `/` command in Chat. */
+export type SlashCommandId = 'code' | 'council' | 'prompt' | 'automate' | 'remind' | 'remember';
+
+export interface SlashCommand {
+  id: SlashCommandId;
+  /** The name typed after `/`, e.g. `code`, `prompt`. */
+  name: SlashCommandId;
+  description: string;
+  /** `code`: open the T3 Code launcher modal; `prompt`: open saved prompts; `insert`: fill the draft. */
+  kind: 'code' | 'prompt' | 'insert';
+  /** Draft starter text for `kind === 'insert'`, in the viewer's language. */
+  insert: string | null;
+}
+
+/**
+ * The default `/` commands offered in the owner's Chat: `/code` and `/council` only when T3 Code is connected at Manage,
+ * `/prompt` when the box keeps prompts, and `/automate`, `/remind` and `/remember` for everyone.
+ */
+export function defaultSlashCommands(options: {
+  promptsAvailable: boolean;
+  t3Connected: boolean;
+  locale?: string | null;
+}): SlashCommand[] {
+  const s = promptWords(options.locale).slash;
+  const out: SlashCommand[] = [];
+  if (options.promptsAvailable && options.t3Connected) {
+    out.push(
+      { id: 'code', name: 'code', description: s.code.description, kind: 'code', insert: null },
+      {
+        id: 'council',
+        name: 'council',
+        description: s.council.description,
+        kind: 'insert',
+        insert: s.council.insert,
+      },
+    );
+  }
+  if (options.promptsAvailable) {
+    out.push({
+      id: 'prompt',
+      name: 'prompt',
+      description: s.prompt.description,
+      kind: 'prompt',
+      insert: null,
+    });
+  }
+  out.push(
+    {
+      id: 'automate',
+      name: 'automate',
+      description: s.automate.description,
+      kind: 'insert',
+      insert: s.automate.insert,
+    },
+    {
+      id: 'remind',
+      name: 'remind',
+      description: s.remind.description,
+      kind: 'insert',
+      insert: s.remind.insert,
+    },
+    {
+      id: 'remember',
+      name: 'remember',
+      description: s.remember.description,
+      kind: 'insert',
+      insert: s.remember.insert,
+    },
+  );
+  return out;
+}
+
+/** The default slash commands matching what was typed after `/`. */
+export function slashCommandsFor(commands: readonly SlashCommand[], query = ''): SlashCommand[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...commands];
+  return commands.filter((c) => c.name.startsWith(q));
+}
+
+/** Prompts for a repository (launched in T3 Code through `/code`). */
+export function codePrompts<P extends Pick<Prompt, 'onRepository'>>(prompts: readonly P[]): P[] {
+  return prompts.filter((p) => p.onRepository);
+}
+
+/** Everyday prompts that aren't for a repository (used through `/prompt`). */
+export function chatPrompts<P extends Pick<Prompt, 'onRepository'>>(prompts: readonly P[]): P[] {
+  return prompts.filter((p) => !p.onRepository);
+}
+
+/** Prompts shown in Settings: repository prompts stay hidden while T3 Code isn't connected at Manage. */
+export function settingsPrompts<P extends Pick<Prompt, 'onRepository'>>(
+  prompts: readonly P[],
+  t3Connected: boolean | null | undefined,
+): P[] {
+  return t3Connected === false ? chatPrompts(prompts) : [...prompts];
 }
 
 /** A title as `/` matches it: lower case, words joined by dashes (“Find what’s broken” → `find-whats-broken`). */

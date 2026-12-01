@@ -1,49 +1,42 @@
-import { promptProjectRows, promptRanWord } from '@whombat/client';
-import type { Prompt, PromptProject } from '@whombat/core';
+import { chatPrompts, promptPreview, promptsFor } from '@whombat/client';
+import type { Prompt } from '@whombat/core';
 import { ArrowLeft } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { PROMPT_WORDS } from '../../i18n/clientWords';
 import c from '../messaging/Composer.module.css';
 import styles from './PromptPicker.module.css';
 import { PROMPT_WEB_WORDS } from './promptsModel';
-import type { PromptProjectsState } from './usePrompts';
 
 export interface PromptPickerProps {
-  prompt: Prompt;
-  projects: PromptProjectsState;
-  /** Escape or Back: the `/` list again. */
+  /** All prompts on this Whombat; only everyday (non-repository) prompts are offered here. */
+  prompts: readonly Prompt[];
+  /** Escape or Back: the `/` commands list again. */
   onBack: () => void;
-  /** T3 Code can't list its projects: the prompt's words go in the draft instead. */
-  onInstead: () => void;
-  /** A repository chosen; resolves true once the prompt is used there. */
-  onChoose: (project: PromptProject) => Promise<boolean>;
-  now?: Date;
+  /** Choosing a saved prompt puts its words in the composer draft. */
+  onPick: (prompt: Prompt) => void;
 }
 
 /**
- * The `/` list after a prompt for a repository was chosen (docs/app/decisions/prompts-web.md): “Which repository?”, a
- * search field that keeps the keyboard (↑/↓ move, Enter chooses, Escape goes back), and T3 Code's projects, the ones the
- * prompt ran on first with when. Without T3 Code it says why and offers to put the words in the message.
+ * The `/` popover after choosing `/prompt`: lists your saved everyday prompts (non-repository), with search and
+ * keyboard navigation (↑/↓ move, Enter inserts its words, Escape goes back).
  */
-export function PromptPicker({ prompt, projects, onBack, onInstead, onChoose, now }: PromptPickerProps) {
+export function PromptPicker({ prompts, onBack, onPick }: PromptPickerProps) {
   const ids = useId();
-  const listId = `${ids}-projects`;
+  const listId = `${ids}-prompts`;
   const searchRef = useRef<HTMLInputElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
   const [search, setSearch] = useState('');
   const [active, setActive] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const rows = useMemo(
-    () => promptProjectRows(prompt, projects.projects ?? [], search),
-    [prompt, projects.projects, search],
-  );
-  const ready = projects.t3 === 'ready' && projects.projects !== null;
-  const unavailable = projects.t3 === 'not_connected' || projects.t3 === 'unreachable' ? projects.t3 : null;
+  const everyday = useMemo(() => chatPrompts(prompts), [prompts]);
+  const rows = useMemo(() => promptsFor(everyday, search), [everyday, search]);
   const activeIndex = rows.length ? Math.min(active, rows.length - 1) : -1;
 
-  useEffect(() => searchRef.current?.focus(), []);
+  useEffect(() => {
+    if (everyday.length > 0) searchRef.current?.focus();
+    else backRef.current?.focus();
+  }, [everyday.length]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: back to the top for every search
   useEffect(() => setActive(0), [search]);
   useEffect(() => {
@@ -51,17 +44,7 @@ export function PromptPicker({ prompt, projects, onBack, onInstead, onChoose, no
       document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeIndex, listId]);
 
-  const choose = async (row: PromptProject | undefined) => {
-    if (!row || busy) return;
-    setBusy(true);
-    try {
-      await onChoose(row);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -77,39 +60,37 @@ export function PromptPicker({ prompt, projects, onBack, onInstead, onChoose, no
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      void choose(rows[activeIndex]);
+      const chosen = rows[activeIndex];
+      if (chosen) onPick(chosen);
     }
   };
 
   const optionId = (i: number) => `${listId}-${i}`;
+  const w = PROMPT_WORDS.savedPicker;
   return (
-    <div className={styles.picker} aria-busy={busy || undefined}>
+    <div className={styles.picker}>
       <div className={styles.head}>
         <button
+          ref={backRef}
           type="button"
           className={styles.back}
           aria-label={PROMPT_WEB_WORDS.back}
           title={PROMPT_WEB_WORDS.back}
           onClick={onBack}
+          onKeyDown={everyday.length === 0 ? onKeyDown : undefined}
         >
           <Icon icon={ArrowLeft} size={15} />
         </button>
         <span className={styles.titles}>
           <span className={styles.title} id={`${ids}-title`}>
-            {PROMPT_WORDS.pickTitle}
+            {w.title}
           </span>
-          <span className={styles.prompt}>{prompt.title}</span>
         </span>
       </div>
-      {unavailable ? (
-        <div className={styles.note} data-prompt-t3={unavailable}>
-          <p className={c.empty} role="status">
-            {PROMPT_WORDS.t3[unavailable]}
-          </p>
-          <Button variant="secondary" size="sm" onClick={onInstead} className={styles.instead}>
-            {PROMPT_WORDS.pickInstead}
-          </Button>
-        </div>
+      {everyday.length === 0 ? (
+        <p className={c.empty} role="status">
+          {w.empty}
+        </p>
       ) : (
         <>
           <input
@@ -117,8 +98,8 @@ export function PromptPicker({ prompt, projects, onBack, onInstead, onChoose, no
             className={styles.search}
             type="text"
             value={search}
-            placeholder={PROMPT_WORDS.pickSearch}
-            aria-label={PROMPT_WORDS.pickSearch}
+            placeholder={w.search}
+            aria-label={w.search}
             role="combobox"
             aria-expanded={rows.length > 0}
             aria-controls={listId}
@@ -127,13 +108,9 @@ export function PromptPicker({ prompt, projects, onBack, onInstead, onChoose, no
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={onKeyDown}
           />
-          {!ready ? (
+          {rows.length === 0 ? (
             <p className={c.empty} role="status">
-              {PROMPT_WORDS.pickLoading}
-            </p>
-          ) : rows.length === 0 ? (
-            <p className={c.empty} role="status">
-              {(projects.projects ?? []).length === 0 ? PROMPT_WORDS.pickEmpty : PROMPT_WORDS.pickNone}
+              {w.none}
             </p>
           ) : (
             <div className={c.options} role="listbox" id={listId} aria-labelledby={`${ids}-title`}>
@@ -144,19 +121,19 @@ export function PromptPicker({ prompt, projects, onBack, onInstead, onChoose, no
                   role="option"
                   tabIndex={-1}
                   aria-selected={i === activeIndex}
-                  aria-disabled={busy || undefined}
-                  className={cx(c.option, i === activeIndex && c.optionActive, styles.row)}
-                  data-project={row.id}
+                  className={cx(c.option, i === activeIndex && c.optionActive, c.skillOption)}
+                  data-saved-prompt={row.id}
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setActive(i)}
-                  onClick={() => void choose(row)}
+                  onClick={() => onPick(row)}
                   onKeyDown={() => {}}
                 >
-                  <span className={styles.rowMain}>
-                    <span className={styles.rowTitle}>{row.title || row.id}</span>
-                    {row.folder && <span className={styles.folder}>{row.folder}</span>}
+                  <span className={c.skillHead}>
+                    <span className={c.promptTitle}>{row.title}</span>
                   </span>
-                  {row.ranAt && <span className={styles.ran}>{promptRanWord(row.ranAt, now)}</span>}
+                  <span className={c.skillDescription} title={row.text}>
+                    {promptPreview(row.text)}
+                  </span>
                 </div>
               ))}
             </div>

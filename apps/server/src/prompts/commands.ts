@@ -7,6 +7,8 @@ import {
   ConversationId,
   MessageId,
   newId,
+  PROMPT_TEXT_MAX,
+  PROMPT_TITLE_MAX,
   PROMPTS_MAX,
   type Prompt,
   PromptAi,
@@ -14,6 +16,7 @@ import {
   promptLastRun,
   promptLine,
   promptTask,
+  promptTitleFrom,
   SavePromptBody,
   STARTER_PROMPTS,
   type StarterPrompt,
@@ -23,7 +26,7 @@ import { and, eq, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { chatRoomOf } from '../chats/rooms';
 import { sendMessage } from '../commands/messages';
-import { defineCommand } from '../commit/types';
+import { type ApplyContext, defineCommand } from '../commit/types';
 import { councilConnection } from '../council/run';
 import type { Db, Tx } from '../db/client';
 import { type PromptRow, prompts } from '../db/schema/index';
@@ -31,7 +34,7 @@ import { briefAgent } from '../domain/agent-brief';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
-import { promptBrief } from './brief';
+import { type PromptLaunchAi, promptBrief } from './brief';
 import { ownView, promptList, starterView, withRun } from './view';
 
 /** Settings, Chat and the assistant change prompts as the person; nobody else does. */
@@ -231,6 +234,54 @@ const LaunchAi = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('unavailable'), ai: PromptAi }),
 ]);
 
+/** Posts the person's Chat line and briefs the agent to start a new T3 Code thread with `task` unchanged. */
+async function dispatchCodePrompt(
+  tx: Tx,
+  ctx: ApplyContext,
+  input: {
+    conversationId: string;
+    rootId?: string | undefined;
+    project: { id: string; title: string };
+    title: string;
+    task: string;
+    ai: PromptLaunchAi;
+    merge: boolean;
+  },
+): Promise<{ messageId: string; rootId: string }> {
+  const conversation = await loadConversationRow(tx, input.conversationId);
+  if (
+    !conversation ||
+    conversation.burrowId !== ctx.burrow.id ||
+    chatRoomOf(conversation) !== 'chat' ||
+    conversation.dmPersonId !== ctx.actor.id ||
+    !conversation.dmAgentId
+  )
+    throw notFound('Chat');
+  const connection = await councilConnection(tx, ctx.burrow.id);
+  if (!connection) throw conflict(T3_NOT_CONNECTED);
+  // The person's own message, as if they had typed it: the thread, unread state and the agent's turn as for any other.
+  const posted = await sendMessage.apply(tx, ctx, {
+    conversationId: conversation.id,
+    text: promptLine(input.title, input.project.title),
+    ...(input.rootId ? { threadRootId: input.rootId } : {}),
+  });
+  await briefAgent(ctx, {
+    messageId: posted.id,
+    agentId: conversation.dmAgentId,
+    brief: promptBrief({
+      person: ctx.actor.shortName,
+      title: input.title,
+      project: input.project,
+      handle: connection.handle,
+      task: input.task,
+      ai: input.ai,
+      merge: input.merge,
+    }),
+  });
+  const message = await loadMessageRow(tx, posted.id);
+  return { messageId: posted.id, rootId: message?.threadRootId ?? posted.id };
+}
+
 export const usePrompt = defineCommand({
   name: 'prompts.use',
   schema: z.object({
@@ -239,6 +290,8 @@ export const usePrompt = defineCommand({
     rootId: MessageId.optional(),
     project: z.object({ id: z.string().min(1).max(200), title: z.string().trim().min(1).max(200) }),
     ai: LaunchAi.default({ kind: 'default' }),
+    ownIt: z.boolean().optional(),
+    merge: z.boolean().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
@@ -246,37 +299,18 @@ export const usePrompt = defineCommand({
     const { prompt } = found;
     if (!prompt.onRepository)
       throw conflict('This prompt isn’t for a repository: its words go into your message instead.');
-    const conversation = await loadConversationRow(tx, input.conversationId);
-    if (
-      !conversation ||
-      conversation.burrowId !== ctx.burrow.id ||
-      chatRoomOf(conversation) !== 'chat' ||
-      conversation.dmPersonId !== ctx.actor.id ||
-      !conversation.dmAgentId
-    )
-      throw notFound('Chat');
-    const connection = await councilConnection(tx, ctx.burrow.id);
-    if (!connection) throw conflict(T3_NOT_CONNECTED);
+    const ownIt = input.ownIt ?? prompt.ownIt;
+    const merge = input.merge ?? prompt.merge;
     // When it last ran here, read before this run is recorded: the thread can start from what changed since.
-    const task = promptTask(prompt, promptLastRun(prompt, input.project.id));
-    // The person's own message, as if they had typed it: the thread, unread state and the agent's turn as for any other.
-    const posted = await sendMessage.apply(tx, ctx, {
-      conversationId: conversation.id,
-      text: promptLine(prompt.title, input.project.title),
-      ...(input.rootId ? { threadRootId: input.rootId } : {}),
-    });
-    await briefAgent(ctx, {
-      messageId: posted.id,
-      agentId: conversation.dmAgentId,
-      brief: promptBrief({
-        person: ctx.actor.shortName,
-        title: prompt.title,
-        project: input.project,
-        handle: connection.handle,
-        task,
-        ai: input.ai,
-        merge: prompt.merge,
-      }),
+    const task = promptTask({ text: prompt.text, ownIt, merge }, promptLastRun(prompt, input.project.id));
+    const used = await dispatchCodePrompt(tx, ctx, {
+      conversationId: input.conversationId,
+      rootId: input.rootId,
+      project: input.project,
+      title: prompt.title,
+      task,
+      ai: input.ai,
+      merge,
     });
     const run = { projectId: input.project.id, title: input.project.title, at: ctx.at };
     const row =
@@ -287,9 +321,43 @@ export const usePrompt = defineCommand({
       .update(prompts)
       .set({ runs: withRun(row.runs, run) })
       .where(eq(prompts.id, row.id));
-    const message = await loadMessageRow(tx, posted.id);
-    return { messageId: posted.id, rootId: message?.threadRootId ?? posted.id };
+    return used;
   },
 });
 
-export const PROMPT_COMMANDS = [createPrompt, savePrompt, removePrompt, restorePrompts, usePrompt];
+export const runCodePrompt = defineCommand({
+  name: 'prompts.run',
+  schema: z.object({
+    conversationId: ConversationId,
+    rootId: MessageId.optional(),
+    project: z.object({ id: z.string().min(1).max(200), title: z.string().trim().min(1).max(200) }),
+    title: z.string().trim().min(1).max(PROMPT_TITLE_MAX).optional(),
+    text: z.string().trim().min(1).max(PROMPT_TEXT_MAX),
+    ownIt: z.boolean().default(false),
+    merge: z.boolean().default(false),
+    ai: LaunchAi.default({ kind: 'default' }),
+  }),
+  async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
+    personOnly(ctx.actor.kind);
+    const title = input.title?.trim() || promptTitleFrom(input.text);
+    const task = promptTask({ text: input.text, ownIt: input.ownIt, merge: input.merge }, null);
+    return dispatchCodePrompt(tx, ctx, {
+      conversationId: input.conversationId,
+      rootId: input.rootId,
+      project: input.project,
+      title,
+      task,
+      ai: input.ai,
+      merge: input.merge,
+    });
+  },
+});
+
+export const PROMPT_COMMANDS = [
+  createPrompt,
+  savePrompt,
+  removePrompt,
+  restorePrompts,
+  usePrompt,
+  runCodePrompt,
+];

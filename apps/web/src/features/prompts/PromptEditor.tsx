@@ -19,7 +19,7 @@ import {
   promptDraftOf,
   promptSaveBody,
 } from './promptsModel';
-import { usePromptWrites } from './usePrompts';
+import { usePrompts, usePromptWrites } from './usePrompts';
 
 /** What T3 Code runs, for the AI's name on the button (the menu asks again when it opens). */
 const useModels = queryHook(api.delegations.models);
@@ -68,9 +68,14 @@ function PromptForm({
   onMenu,
 }: PromptEditorProps & { onMenu: (open: boolean) => void }) {
   const ids = useId();
+  const list = usePrompts(burrow);
+  const t3Enabled = list.t3Connected !== false;
   const writes = usePromptWrites(burrow);
-  const models = useModels({ params: { burrow } }, { retry: false, staleTime: 60_000 });
-  const [draft, setDraft] = useState<PromptDraft>(() => promptDraftOf(prompt, fromText));
+  const models = useModels(
+    { params: { burrow } },
+    { enabled: t3Enabled || !!prompt?.onRepository, retry: false, staleTime: 60_000 },
+  );
+  const [draft, setDraft] = useState<PromptDraft>(() => promptDraftOf(prompt, fromText, t3Enabled));
   const [problem, setProblem] = useState<'title' | 'text' | 'failed' | null>(null);
   const [asking, setAsking] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
@@ -159,80 +164,82 @@ function PromptForm({
         />
       </div>
 
-      <div className={styles.switches}>
-        <div className={styles.switchRow}>
-          <span className={styles.switchText}>
-            <label htmlFor={`${ids}-repo`} className={styles.switchTitle}>
-              {PROMPT_WORDS.onRepository}
-            </label>
-            <span id={`${ids}-repo-hint`} className={styles.hint}>
-              {PROMPT_WORDS.onRepositoryHint}
+      {(t3Enabled || draft.onRepository) && (
+        <div className={styles.switches}>
+          <div className={styles.switchRow}>
+            <span className={styles.switchText}>
+              <label htmlFor={`${ids}-repo`} className={styles.switchTitle}>
+                {PROMPT_WORDS.onRepository}
+              </label>
+              <span id={`${ids}-repo-hint`} className={styles.hint}>
+                {PROMPT_WORDS.onRepositoryHint}
+              </span>
             </span>
-          </span>
-          <Toggle
-            id={`${ids}-repo`}
-            checked={draft.onRepository}
-            aria-describedby={`${ids}-repo-hint`}
-            onCheckedChange={(on) => set({ onRepository: on })}
-          />
+            <Toggle
+              id={`${ids}-repo`}
+              checked={draft.onRepository}
+              aria-describedby={`${ids}-repo-hint`}
+              onCheckedChange={(on) => set({ onRepository: on })}
+            />
+          </div>
+          {draft.onRepository && (
+            <>
+              <div className={styles.switchRow}>
+                <span className={styles.switchText}>
+                  <label htmlFor={`${ids}-own`} className={styles.switchTitle}>
+                    {PROMPT_WORDS.ownIt}
+                  </label>
+                  <span id={`${ids}-own-hint`} className={styles.hint}>
+                    {PROMPT_WORDS.ownItHint}
+                  </span>
+                </span>
+                <Toggle
+                  id={`${ids}-own`}
+                  checked={draft.ownIt}
+                  aria-describedby={`${ids}-own-hint`}
+                  onCheckedChange={(on) => set({ ownIt: on })}
+                />
+              </div>
+              <div className={styles.switchRow}>
+                <span className={styles.switchText}>
+                  <label htmlFor={`${ids}-merge`} className={styles.switchTitle}>
+                    {PROMPT_WORDS.merge}
+                  </label>
+                  <span id={`${ids}-merge-hint`} className={styles.hint}>
+                    {PROMPT_WORDS.mergeHint}
+                  </span>
+                </span>
+                <Toggle
+                  id={`${ids}-merge`}
+                  checked={draft.merge}
+                  aria-describedby={`${ids}-merge-hint`}
+                  onCheckedChange={(on) => set({ merge: on })}
+                />
+              </div>
+              <div className={styles.switchRow}>
+                <span className={styles.switchText}>
+                  <span className={styles.switchTitle} id={`${ids}-ai`}>
+                    {PROMPT_WORDS.ai}
+                  </span>
+                </span>
+                <button
+                  ref={aiButton}
+                  type="button"
+                  className={styles.aiButton}
+                  aria-haspopup="dialog"
+                  aria-expanded={!!menuAnchor}
+                  aria-label={`${PROMPT_WORDS.ai}: ${aiLine}`}
+                  onClick={(e) => openMenu(menuAnchor ? null : e.currentTarget)}
+                  data-prompt-ai=""
+                >
+                  <span>{aiLine}</span>
+                  <Icon icon={ChevronDown} size={14} />
+                </button>
+              </div>
+            </>
+          )}
         </div>
-        {draft.onRepository && (
-          <>
-            <div className={styles.switchRow}>
-              <span className={styles.switchText}>
-                <label htmlFor={`${ids}-own`} className={styles.switchTitle}>
-                  {PROMPT_WORDS.ownIt}
-                </label>
-                <span id={`${ids}-own-hint`} className={styles.hint}>
-                  {PROMPT_WORDS.ownItHint}
-                </span>
-              </span>
-              <Toggle
-                id={`${ids}-own`}
-                checked={draft.ownIt}
-                aria-describedby={`${ids}-own-hint`}
-                onCheckedChange={(on) => set({ ownIt: on })}
-              />
-            </div>
-            <div className={styles.switchRow}>
-              <span className={styles.switchText}>
-                <label htmlFor={`${ids}-merge`} className={styles.switchTitle}>
-                  {PROMPT_WORDS.merge}
-                </label>
-                <span id={`${ids}-merge-hint`} className={styles.hint}>
-                  {PROMPT_WORDS.mergeHint}
-                </span>
-              </span>
-              <Toggle
-                id={`${ids}-merge`}
-                checked={draft.merge}
-                aria-describedby={`${ids}-merge-hint`}
-                onCheckedChange={(on) => set({ merge: on })}
-              />
-            </div>
-            <div className={styles.switchRow}>
-              <span className={styles.switchText}>
-                <span className={styles.switchTitle} id={`${ids}-ai`}>
-                  {PROMPT_WORDS.ai}
-                </span>
-              </span>
-              <button
-                ref={aiButton}
-                type="button"
-                className={styles.aiButton}
-                aria-haspopup="dialog"
-                aria-expanded={!!menuAnchor}
-                aria-label={`${PROMPT_WORDS.ai}: ${aiLine}`}
-                onClick={(e) => openMenu(menuAnchor ? null : e.currentTarget)}
-                data-prompt-ai=""
-              >
-                <span>{aiLine}</span>
-                <Icon icon={ChevronDown} size={14} />
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+      )}
 
       {error && (
         <p className={styles.error} role="alert">

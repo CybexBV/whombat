@@ -100,7 +100,7 @@ export function createPromptFixtures(options: PromptFixtureOptions): PromptFixtu
   const t3 = options.t3 ?? 'ready';
   let prompts: Prompt[] = [...starters(now()), own(now())];
   let next = 1;
-  const list = () => json({ prompts } satisfies PromptsResponse);
+  const list = () => json({ prompts, t3Connected: t3 !== 'not_connected' } satisfies PromptsResponse);
   const body = (init?: RequestInit) => JSON.parse(String(init?.body ?? '{}')) as SavePromptBody;
   return {
     handle(id, params, init) {

@@ -4,7 +4,7 @@
  * with the prompt's words for a new T3 Code thread and records the run. Needs Postgres: every write goes through the
  * commit pipeline, and using one stores the message, its turn and the brief event the turn reads.
  */
-import { api, buildPath, newId, PROMPT_MERGE_MARK, STARTER_PROMPTS } from '@whombat/core';
+import { api, buildPath, newId, PROMPT_MERGE_MARK, PROMPT_OWN_IT_LINE, STARTER_PROMPTS } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { catalogConnections, dispatches, messages, prompts, t3Watches } from '../db/schema/index';
@@ -51,6 +51,7 @@ describe('the person’s prompts', () => {
     const { status, body } = await call('list');
     expect(status).toBe(200);
     expect(body.prompts.map((p: Json) => p.id)).toEqual(STARTER_PROMPTS.map((s) => `starter-${s.key}`));
+    expect(body.t3Connected).toBe(false);
     expect(await db().select().from(prompts)).toHaveLength(0);
   });
 
@@ -146,7 +147,8 @@ describe('the person’s prompts', () => {
         });
     });
 
-    it('says when T3 Code can’t be asked for its projects', async () => {
+    it('says when T3 Code can’t be asked for its projects, and marks t3Connected on list', async () => {
+      expect((await call('list')).body.t3Connected).toBe(true);
       expect((await call('projects')).body).toEqual({ projects: null, t3: 'unreachable' });
     });
 
@@ -256,6 +258,56 @@ describe('the person’s prompts', () => {
         { title: audit?.title, text: audit?.text, onRepository: true, ownIt: false, merge: false, ai: null },
       );
       expect(await launch(false, 'mcp:prompt-plain')).toBeNull();
+    });
+
+    it('overrides ownIt, merge and AI for one run without changing the saved prompt', async () => {
+      const used = await call(
+        'use',
+        { promptId: 'starter-audit' },
+        {
+          conversationId: IDS.dmDusty,
+          project: PROJECT,
+          ownIt: true,
+          merge: true,
+          ai: { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', fast: null },
+        },
+      );
+      expect(used.status, JSON.stringify(used.body)).toBe(201);
+      const brief = (await agentBriefOf(db(), t.burrowId, used.body.messageId, IDS.dusty)) ?? '';
+      expect(brief).toContain(PROMPT_OWN_IT_LINE);
+      expect(brief).toContain(PROMPT_MERGE_MARK);
+      expect(brief).toContain('gpt-6.1-sol');
+      await db().update(dispatches).set({ state: 'done' });
+      const listed = (await call('list')).body.prompts.find((p: Json) => p.id === 'starter-audit');
+      expect(listed).toMatchObject({ ownIt: false, merge: false, ai: null });
+    });
+
+    it('runs a custom /code prompt on a project with its own options', async () => {
+      const ran = await call(
+        'run',
+        {},
+        {
+          conversationId: IDS.dmDusty,
+          project: PROJECT,
+          text: 'Tighten the error handling.\nCover timeouts too.',
+          ownIt: true,
+          merge: true,
+          ai: { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh', fast: true },
+        },
+      );
+      expect(ran.status, JSON.stringify(ran.body)).toBe(201);
+      const [m] = await db().select().from(messages).where(eq(messages.id, ran.body.messageId));
+      expect(m).toMatchObject({
+        authorId: IDS.mara,
+        conversationId: IDS.dmDusty,
+        text: 'Tighten the error handling · Fusebox',
+      });
+      const brief = (await agentBriefOf(db(), t.burrowId, ran.body.messageId, IDS.dusty)) ?? '';
+      expect(brief).toContain('Tighten the error handling.\nCover timeouts too.');
+      expect(brief).toContain(PROMPT_OWN_IT_LINE);
+      expect(brief).toContain(PROMPT_MERGE_MARK);
+      expect(brief).toContain('claude-opus-5-5');
+      await db().update(dispatches).set({ state: 'done' });
     });
 
     it('refuses a prompt that isn’t for a repository, and another person’s room', async () => {

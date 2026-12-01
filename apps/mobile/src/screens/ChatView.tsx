@@ -49,7 +49,6 @@ import {
   guideFailureText,
   guideRefusalOf,
   isAutomationPrincipal,
-  promptWords,
   thingMark,
   threadHandoffs,
   threadWorkLine,
@@ -111,7 +110,7 @@ import { NativeMenuView } from '../../modules/whombat-menu';
 import type { ReplyPlace } from '../avatars/ReplyFace';
 import { fromDocumentAsset, type PickedFile } from '../data/attachments';
 import { useBurrow, useNowLabel, useNowStore } from '../data/BurrowProvider';
-import { PROMPTS_ADD, promptsHint, threadReadable, threadReadUpTo } from '../data/chatInbox';
+import { threadReadable, threadReadUpTo } from '../data/chatInbox';
 import { roomStage, roomWork } from '../data/chatRoom';
 import {
   ANCHOR_FLASH_MS,
@@ -166,7 +165,6 @@ import { copyToClipboard } from '../ui/clipboard';
 import type { GuideActOutcome } from '../ui/guide';
 import { ThreadHandoffBar } from '../ui/handoff';
 import { haptic } from '../ui/haptics';
-import { SquareSlash } from '../ui/icons';
 import { CHAT_GUTTER, CHAT_ROW_GAP } from '../ui/insets';
 import { InViewStoreContext } from '../ui/inView';
 import { NewMessagesPill } from '../ui/jumpPill';
@@ -316,7 +314,6 @@ export function ChatView({
   channel = false,
 }: ChatViewProps) {
   const { rawLocale } = useI18n();
-  const promptWordsHere = promptWords(rawLocale);
 
   const { t: tMobile } = useMobileT();
   const { slug, people, mode, bootstrap, clock, viewer: decider, timeZone } = useBurrow();
@@ -642,8 +639,8 @@ export function ChatView({
   const voiceSource = useVoiceSource();
   // Files are on the server (or the managed Whombat): the demo world (fixtures) has no uploads, so no paperclip there.
   const canAttach = mode !== 'fixtures' && !!conversationId;
-  // The box's “+”: what the paperclip offered, then the saved prompts.
-  const hasPrompts = !!promptsHere;
+  // The box's “+”: what the paperclip offered, then `/code` (when connected) and saved prompts.
+  const promptAdds = promptsHere?.adds;
   const adds = useMemo<AddChoice[]>(
     () => [
       ...(canAttach
@@ -655,19 +652,9 @@ export function ChatView({
             symbol: c.symbol,
           }))
         : []),
-      ...(hasPrompts
-        ? [
-            {
-              id: PROMPTS_ADD,
-              label: promptWordsHere.title,
-              hint: promptsHint(rawLocale),
-              Icon: SquareSlash,
-              symbol: 'slash.circle',
-            },
-          ]
-        : []),
+      ...(promptAdds ?? []),
     ],
-    [canAttach, hasPrompts, promptWordsHere.title, rawLocale],
+    [canAttach, promptAdds, rawLocale],
   );
   // Files are authorized per request: nothing is requested before the session token is known. A managed
   // Whombat streams them through its session into scoped cache files (AP-27).
@@ -1604,7 +1591,7 @@ export function ChatView({
           tool={runtimeChoice ? <ChatRuntimeControl choice={runtimeChoice} /> : null}
           adds={adds}
           onAdd={(id) => {
-            if (id === PROMPTS_ADD) return promptsHere?.open();
+            if (promptsHere?.onAdd(id)) return;
             const choice = attachChoices(rawLocale).find((c) => c.kind === id);
             if (choice) attach(choice.kind);
           }}

@@ -11,7 +11,11 @@ import { BurrowParam, endpoint } from './endpoint.js';
 
 const B = z.object({ burrow: BurrowParam });
 
-export const PromptsResponse = z.object({ prompts: z.array(Prompt) });
+export const PromptsResponse = z.object({
+  prompts: z.array(Prompt),
+  /** Whether T3 Code is connected at Manage on this Whombat (absent on an older box). */
+  t3Connected: z.boolean().optional(),
+});
 export type PromptsResponse = z.infer<typeof PromptsResponse>;
 
 /** A prompt's words as the person keeps them. */
@@ -50,14 +54,34 @@ export type PromptProjectsResponse = z.infer<typeof PromptProjectsResponse>;
 
 /**
  * Use a prompt on a project: in `conversationId` (the person's Chat), as a new thread or, with `rootId`, as a reply in
- * that thread.
+ * that thread. Optional `ai`, `ownIt` and `merge` override the saved prompt's own settings for this run only (`ai: null`
+ * uses T3 Code's default).
  */
 export const UsePromptBody = z.strictObject({
   conversationId: ConversationId,
   rootId: MessageId.optional(),
   project: z.strictObject({ id: z.string().min(1).max(200), title: z.string().trim().min(1).max(200) }),
+  ai: PromptAi.nullable().optional(),
+  ownIt: z.boolean().optional(),
+  merge: z.boolean().optional(),
 });
 export type UsePromptBody = z.infer<typeof UsePromptBody>;
+
+/**
+ * Run custom words on a project of T3 Code from `/code`: in `conversationId` (the person's Chat), as a new thread or,
+ * with `rootId`, as a reply in that thread.
+ */
+export const RunCodePromptBody = z.strictObject({
+  conversationId: ConversationId,
+  rootId: MessageId.optional(),
+  project: z.strictObject({ id: z.string().min(1).max(200), title: z.string().trim().min(1).max(200) }),
+  title: z.string().trim().min(1).max(PROMPT_TITLE_MAX).optional(),
+  text: z.string().trim().min(1).max(PROMPT_TEXT_MAX),
+  ownIt: z.boolean().optional(),
+  merge: z.boolean().optional(),
+  ai: PromptAi.nullable().optional(),
+});
+export type RunCodePromptBody = z.infer<typeof RunCodePromptBody>;
 
 /** The message posted for the person, and the thread it is in (itself when it started one). */
 export const UsePromptResponse = z.object({ messageId: MessageId, rootId: MessageId });
@@ -128,6 +152,17 @@ export const promptEndpoints = {
       'Use a prompt on a project of T3 Code: posts the caller’s message in their Chat (“<title> · <project>”) and has the agent start a T3 Code thread in the project with the prompt’s words as they are.',
     params: B.extend({ promptId: PromptId }),
     body: UsePromptBody,
+    response: UsePromptResponse,
+    status: 201,
+  }),
+  run: endpoint({
+    id: 'prompts.run',
+    method: 'POST',
+    path: '/burrows/:burrow/prompts/run',
+    summary:
+      'Run custom words on a project of T3 Code from `/code`: posts the caller’s message in their Chat and has the agent start a T3 Code thread in the project with those words as they are.',
+    params: B,
+    body: RunCodePromptBody,
     response: UsePromptResponse,
     status: 201,
   }),

@@ -996,6 +996,8 @@ export function useConnectionWrite<E extends ConnectionWrite>(
           for (const read of [api.connections.tools, api.connections.onePassword])
             qc.removeQueries({ queryKey: queryKeys.scope(read, { connectionId: params.connectionId }) });
           void qc.invalidateQueries({ queryKey: queryKeys.scope(api.connections.list) });
+          for (const id of ['prompts.list', 'prompts.projects', 'delegations.models'] as const)
+            void qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
           // Removing the Vault's sync (1Password) takes its tag off the entries it kept in step, or the entries too
           // (`vaultEntries`); the Vault reads again only where it is on screen.
           if ((v as { query?: { vaultEntries?: unknown } }).query?.vaultEntries !== undefined)
@@ -1008,6 +1010,8 @@ export function useConnectionWrite<E extends ConnectionWrite>(
         const written = writtenConnection(result.data);
         if (written) {
           void qc.invalidateQueries({ queryKey: queryKeys.scope(api.connections.list) });
+          for (const id of ['prompts.list', 'prompts.projects', 'delegations.models'] as const)
+            void qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
           if (ep.id !== api.connections.setTool.id)
             void qc.invalidateQueries({
               queryKey: queryKeys.scope(api.connections.tools, { connectionId: written.id }),

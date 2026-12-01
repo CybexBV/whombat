@@ -9,6 +9,9 @@ them once they have been tried on Beta.
   right letters no longer come back as wrong.
 - On your phone, Set up this device now takes the link behind Show QR code and the Phone app code from Sign-in and
   security, and its tips name the pages and buttons that are there now.
+- Typing `/` in Chat now offers everyday commands (`/prompt`, `/automate`, `/remind`, `/remember`) for everyone, and
+  adds `/code` and `/council` when T3 Code is connected; `/code` opens a window to choose a saved or custom prompt, a
+  project, and the model and effort from T3 Code.
 - A question from your assistant with answer buttons now has Ignore as well, for when you don't want to answer:
   the buttons go and nothing waits on you any more.
 - Freshdesk and Freshservice connect in Settings → Connections, each with its own page, and automations can start
