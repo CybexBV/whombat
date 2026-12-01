@@ -108,6 +108,8 @@ describe('a payroll run as a booking', () => {
       ['1990', -1000],
       ['4000', 1000],
     ]);
+    // What went to suspense waits for the owner to choose its account before the run can be booked.
+    expect(proposal?.lines.map((l) => !!l.placeholder)).toEqual([true, false]);
     expect(
       payrollProposal(
         run,

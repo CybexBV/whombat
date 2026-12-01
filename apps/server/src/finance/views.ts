@@ -146,10 +146,24 @@ export async function loadEntries(db: Db | Tx, ids: readonly string[]): Promise<
     .where(inArray(financeLines.entryId, [...ids]))
     .orderBy(asc(financeLines.entryId), asc(financeLines.lineNo));
   const reversals = await db
-    .select({ id: financeEntries.id, reverses: financeEntries.reversesEntryId })
+    .select({
+      id: financeEntries.id,
+      number: financeEntries.number,
+      reverses: financeEntries.reversesEntryId,
+    })
     .from(financeEntries)
     .where(inArray(financeEntries.reversesEntryId, [...ids]));
-  const reversedBy = new Map(reversals.map((r) => [r.reverses as string, r.id]));
+  const reversedBy = new Map(reversals.map((r) => [r.reverses as string, r]));
+  // The entries these undo can be in another month than the list shows, so their numbers come along.
+  const undoneIds = [...new Set(entries.flatMap(({ entry }) => entry.reversesEntryId ?? []))];
+  const undone =
+    undoneIds.length === 0
+      ? []
+      : await db
+          .select({ id: financeEntries.id, number: financeEntries.number })
+          .from(financeEntries)
+          .where(inArray(financeEntries.id, undoneIds));
+  const numberOf = new Map(undone.map((e) => [e.id, e.number]));
   const byEntry = new Map<string, FinanceLine[]>();
   for (const { line, code, name } of lines) {
     const list = byEntry.get(line.entryId) ?? [];
@@ -187,7 +201,9 @@ export async function loadEntries(db: Db | Tx, ids: readonly string[]): Promise<
         kind: entry.kind as FinanceEntry['kind'],
         description: entry.description,
         reversesEntryId: entry.reversesEntryId,
-        reversedByEntryId: reversedBy.get(entry.id) ?? null,
+        reversedByEntryId: reversedBy.get(entry.id)?.id ?? null,
+        reversesNumber: entry.reversesEntryId ? (numberOf.get(entry.reversesEntryId) ?? null) : null,
+        reversedByNumber: reversedBy.get(entry.id)?.number ?? null,
         reason: entry.reason,
         proposalId: proposalId ?? null,
         importId: entry.importId,

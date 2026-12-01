@@ -366,13 +366,21 @@ describe('drafts from ready dossiers', () => {
     expect(draft.lines.find((l) => l.accountCode === '1990')).toMatchObject({
       credit: 20000,
       vatCode: 'review',
+      placeholder: true,
     });
+    // Whombat's guess of the account holds the draft back, even once its VAT is chosen.
     const refused = await approve(draft.id);
     expect(refused.statusCode).toBe(409);
     expect(refused.json().error.details).toMatchObject({
       code: 'proposal_problems',
-      problems: ['vat_review'],
+      problems: ['choose_account', 'vat_review'],
     });
+    const vatOnly = draft.lines.map((l) =>
+      l.vatCode === 'review' ? { ...l, vatCode: 'nl_high' as const } : l,
+    );
+    const halfway = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 1, lines: vatOnly });
+    expect(halfway.json().proposal).toMatchObject({ version: 2, problems: ['choose_account'] });
+    expect((await approve(draft.id, 2)).json().error.details.problems).toEqual(['choose_account']);
 
     // The owner chooses the turnover account: the draft can be posted, and the customer remembers the choice.
     const lines = draft.lines.map((l) =>
@@ -381,12 +389,12 @@ describe('drafts from ready dossiers', () => {
     const stale = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 9, lines });
     expect(stale.json().error.details).toMatchObject({
       code: 'stale',
-      current: { id: draft.id, version: 1 },
+      current: { id: draft.id, version: 2 },
     });
-    const changed = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 1, lines });
+    const changed = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: 2, lines });
     expect(changed.statusCode, changed.body).toBe(200);
-    expect(changed.json().proposal).toMatchObject({ version: 2, problems: [] });
-    expect((await approve(draft.id, 2)).statusCode).toBe(200);
+    expect(changed.json().proposal).toMatchObject({ version: 3, problems: [] });
+    expect((await approve(draft.id, 3)).statusCode).toBe(200);
     const [party] = await db()
       .select()
       .from(financeCounterparties)
@@ -613,6 +621,9 @@ describe('drafts from bank lines', () => {
       ['1100', 3000, 0],
       ['1990', 0, 3000],
     ]);
+    // Asked for, it is still Whombat's guess of where the money goes: not to be booked unseen.
+    const asked = await call('GET', `/proposals/${proposed.json().proposal.id}`);
+    expect(asked.json().proposal.problems).toEqual(['choose_account']);
     const ignored = await act('ignore');
     expect(ignored.json()).toMatchObject({ line: { status: 'ignored', proposalId: null }, proposal: null });
     const draft = await call('GET', `/proposals/${proposed.json().proposal.id}`);
@@ -815,6 +826,17 @@ describe('a payment against what is open now', () => {
     expect(
       open.json().items.find((i: { invoiceNumber: string }) => i.invoiceNumber === '2027-070'),
     ).toBeUndefined();
+  });
+});
+
+describe('the list of proposals', () => {
+  it('refuses a page cursor it never gave', async () => {
+    for (const cursor of ['nonsense', 'not-a-date|fpr_x', '2027-01-01T00:00:00.000Z|'])
+      expect((await call('GET', `/proposals?cursor=${encodeURIComponent(cursor)}`)).statusCode).toBe(400);
+    const first = await call('GET', '/proposals?limit=1');
+    expect(first.statusCode, first.body).toBe(200);
+    const next = first.json().nextCursor as string;
+    expect((await call('GET', `/proposals?limit=1&cursor=${encodeURIComponent(next)}`)).statusCode).toBe(200);
   });
 });
 

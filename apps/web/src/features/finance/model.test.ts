@@ -1,4 +1,5 @@
 import type {
+  FinanceAccount,
   FinanceCounts,
   FinanceDossierSummary,
   FinancePeriod,
@@ -10,21 +11,28 @@ import type {
 import { describe, expect, it } from 'vitest';
 import {
   amountOf,
+  amountText,
   bookingTotals,
   checkLines,
   chooseVat,
+  chooseVatLines,
+  type DraftRow,
   daysLate,
   documentCounts,
   dossierChip,
+  draftRows,
   filterDocuments,
   groupQuestions,
   importSummaryParts,
   isToDo,
   lastClosed,
+  newDraftRow,
   nextToClose,
   rateFor,
   reasonsByDossier,
   refusalKey,
+  rowsToLines,
+  rowsWithVat,
   sourceMark,
   VAT_CHOICES,
   vatCoverage,
@@ -309,6 +317,118 @@ describe('a dossier', () => {
     expect(VAT_CHOICES).not.toContain('review');
     expect(rateFor('eu_services', '21')).toBe('21');
     expect(rateFor('nl_low', null)).toBe('9');
+  });
+});
+
+describe('a draft the owner changes', () => {
+  const account = (code: string, type: FinanceAccount['type'], role: FinanceAccount['role'] = null) =>
+    ({ code, type, role }) as FinanceAccount;
+  const CHART = [
+    account('1100', 'asset', 'bank'),
+    account('1520', 'asset', 'vat_receivable'),
+    account('1530', 'liability', 'vat_reverse_charge'),
+    account('1600', 'liability', 'payables'),
+    account('1990', 'asset', 'suspense'),
+    account('4500', 'expense'),
+  ];
+  const full = (accountCode: string, debit: number, credit: number, over: Partial<ProposalLine> = {}) =>
+    ({
+      accountCode,
+      debit,
+      credit,
+      description: 'Acme Supplies B.V. · 2027-001',
+      vatCode: null,
+      vatRate: null,
+      vatBase: null,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+      fxSource: null,
+      counterpartyId: 'fcp_acme',
+      itemRef: null,
+      documentId: 'fdc_invoice',
+      bankLineId: null,
+      ...over,
+    }) as ProposalLine;
+  // An EU service at 0%: Whombat didn't know the account or the VAT.
+  const draft = [
+    full('1990', 10000, 0, { vatCode: 'review', vatRate: '0', vatBase: 10000, placeholder: true }),
+    full('1600', 0, 10000, { itemRef: 'fcp_acme:2027001' }),
+  ];
+  const brief = (lines: readonly ProposalLine[] | null) =>
+    lines?.map((l) => [l.accountCode, l.debit, l.credit, l.vatCode, !!l.placeholder]);
+
+  it('starts a placeholder without an account, and keeps it a placeholder until one is chosen', () => {
+    const rows = draftRows(draft, '1990', 'en-GB');
+    expect(rows.map((r) => [r.account, r.debit, r.credit])).toEqual([
+      ['', '100.00', ''],
+      ['1600', '', '100.00'],
+    ]);
+    expect(amountText(123456, 'nl-NL')).toBe('1234,56');
+    expect(brief(rowsToLines(rows, 'x'))).toEqual(brief(draft));
+    // Suspense on purpose is the owner's choice: no longer a placeholder.
+    const kept = rows.map((r) => (r.key === 1 ? { ...r, account: '1990' } : r));
+    expect(rowsToLines(kept, 'x')?.[0]?.placeholder).toBeUndefined();
+    const moved = rowsToLines(
+      rows.map((r) => (r.key === 1 ? { ...r, account: '4500' } : r)),
+      'x',
+    );
+    // Its document and item stay with each line.
+    expect(moved?.[0]).toMatchObject({ accountCode: '4500', documentId: 'fdc_invoice', vatBase: 10000 });
+    expect(moved?.[1]?.itemRef).toBe('fcp_acme:2027001');
+  });
+
+  it('adds and removes lines, and refuses what it can’t read', () => {
+    const rows = draftRows(draft, '1990', 'en-GB');
+    const added: DraftRow = { ...newDraftRow(rows), account: '4500', debit: '12,50' };
+    const lines = rowsToLines([...rows, added], 'Correction');
+    expect(lines?.[2]).toMatchObject({
+      accountCode: '4500',
+      debit: 1250,
+      credit: 0,
+      description: 'Correction',
+    });
+    // A new line without an account, or an amount that isn't one, can't be saved.
+    expect(rowsToLines([...rows, newDraftRow(rows)], 'x')).toBeNull();
+    expect(rowsToLines([{ ...(rows[0] as DraftRow), debit: 'ten' }], 'x')).toBeNull();
+    // A line taken to zero is left out.
+    expect(rowsToLines([...rows, { ...added, debit: '' }], 'x')).toHaveLength(2);
+    // A changed amount lets go of the foreign amount it came from.
+    const foreign = [full('4500', 9000, 0, { sourceCurrency: 'USD', sourceAmount: 10000, fxRate: '0.9' })];
+    const changed = rowsToLines(
+      draftRows(foreign, null, 'en-GB').map((r) => ({ ...r, debit: '95.00' })),
+      'x',
+    );
+    expect(changed?.[0]).toMatchObject({
+      debit: 9500,
+      sourceCurrency: null,
+      sourceAmount: null,
+      fxRate: null,
+    });
+  });
+
+  it('adds the VAT under reverse charge beside the line, chosen in the editor or as the VAT', () => {
+    const rows = draftRows(draft, '1990', 'en-GB').map((r) => (r.key === 1 ? { ...r, account: '4500' } : r));
+    const withVat = rowsWithVat(rows, 1, 'eu_services', CHART, 'en-GB');
+    expect(brief(rowsToLines(withVat, 'x'))).toEqual([
+      ['4500', 10000, 0, 'eu_services', false],
+      ['1520', 2100, 0, 'eu_services', false],
+      ['1530', 0, 2100, 'eu_services', false],
+      ['1600', 0, 10000, null, false],
+    ]);
+    expect(rowsToLines(withVat, 'x')?.[0]?.vatRate).toBe('21');
+    // Another code adds nothing.
+    expect(rowsWithVat(rows, 1, 'nl_exempt', CHART, 'en-GB')).toHaveLength(2);
+
+    const chosen = chooseVatLines(draft, 0, 'non_eu_services', CHART, '9');
+    if (!chosen.ok) throw new Error('not chosen');
+    expect(brief(chosen.lines)).toEqual([
+      ['1990', 10000, 0, 'non_eu_services', true],
+      ['1520', 900, 0, 'non_eu_services', false],
+      ['1530', 0, 900, 'non_eu_services', false],
+      ['1600', 0, 10000, null, false],
+    ]);
+    expect(chooseVatLines(draft, 0, 'eu_services', CHART, null)).toEqual({ ok: false, missing: ['rate'] });
   });
 });
 

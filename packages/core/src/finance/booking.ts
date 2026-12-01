@@ -272,7 +272,10 @@ export function buildInvoiceProposal(input: InvoiceBookingInput): BookingResult 
   const dueAccount = accountFor(accounts, 'vat_reverse_charge') ?? accountFor(accounts, 'vat_payable');
   if (reverse && !dueAccount) missing.push('role:vat_reverse_charge');
   if (missing.length > 0 || !itemAccount || !mainCode) return { ok: false, missing: [...new Set(missing)] };
-  if (!input.counterparty?.defaultAccountCode && !input.fallbackAccountCode) notes.add('fallback_account');
+  // On the suspense account only because nothing better was known: a placeholder the owner replaces before approving.
+  const guessed = !input.counterparty?.defaultAccountCode && !input.fallbackAccountCode;
+  if (guessed) notes.add('fallback_account');
+  const onMain = guessed ? { placeholder: true } : {};
 
   const counterpartyId = input.counterparty?.id ?? null;
   const partyName = input.counterparty?.name ?? (side === 'sale' ? fields.buyer.name : fields.supplier.name);
@@ -304,7 +307,7 @@ export function buildInvoiceProposal(input: InvoiceBookingInput): BookingResult 
     lines.push({
       code: mainCode,
       amount: direction * g.base,
-      extra: { ...vatFields, description: describe(description, g.rate ? `${g.rate}%` : null) },
+      extra: { ...vatFields, ...onMain, description: describe(description, g.rate ? `${g.rate}%` : null) },
     });
     if (g.vat !== 0 && !isReverseCharge(code)) {
       lines.push({
@@ -342,9 +345,14 @@ export function buildInvoiceProposal(input: InvoiceBookingInput): BookingResult 
     const small = Math.abs(difference) <= groups.length;
     if (!small) notes.add('totals_differ');
     const target = small ? accountFor(accounts, 'rounding') : suspense;
-    if (target) lines.push({ code: target.code, amount: direction * difference, extra: { description } });
+    if (target)
+      lines.push({
+        code: target.code,
+        amount: direction * difference,
+        extra: { description, ...(small ? {} : { placeholder: true }) },
+      });
     else if (!small) return { ok: false, missing: ['role:suspense'] };
-    else lines.push({ code: mainCode, amount: direction * difference, extra: { description } });
+    else lines.push({ code: mainCode, amount: direction * difference, extra: { description, ...onMain } });
   }
 
   const built = toBaseCurrency(lines, {
@@ -533,7 +541,11 @@ export function buildPaymentProposal(
   }
   if (suspenseBase !== 0) {
     lines.push(
-      proposalLine((suspense as BookingAccount).code, suspenseBase, { ...bank, ...whole(suspenseBase) }),
+      proposalLine((suspense as BookingAccount).code, suspenseBase, {
+        ...bank,
+        ...whole(suspenseBase),
+        placeholder: true,
+      }),
     );
   }
   return {
@@ -730,6 +742,89 @@ export function buildMemorialLines(lines: readonly MemorialLineInput[], descript
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// VAT the owner chose
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Why the VAT under reverse charge couldn't be added: no rate above 0%, or an account the chart lacks. */
+export type ReverseChargeMissing = 'rate' | 'role:vat_receivable' | 'role:vat_reverse_charge';
+
+const VAT_ROLES: readonly (AccountRole | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
+/** Accounts whose lines are never the purchase itself, even on the asset side. */
+const NOT_A_PURCHASE: readonly (AccountRole | null)[] = [...VAT_ROLES, 'bank', 'receivables', 'payables'];
+
+/**
+ * A draft's lines once the owner gave line `index` a VAT code. Under reverse charge on a purchase the buyer owes the
+ * VAT, booked as VAT due and as input VAT at once, as `buildInvoiceProposal` books it: without those two lines the
+ * return would show the purchase and no VAT. So when no VAT line with the same base is beside it yet, they are added at
+ * the line's own rate, or `rate` when the line has none above 0% (an invoice under reverse charge shows 0%). Any other
+ * code, or a sale, leaves the lines as they are.
+ *
+ * A purchase is a line on an expense account, or on an asset or the suspense account in a booking with a payable, or,
+ * without a receivable or payable, money that goes out to it (a debit). A sale parked on suspense has its receivable.
+ */
+export function withReverseChargeVat(
+  lines: readonly ProposalLine[],
+  index: number,
+  options: { accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[]; rate?: string | null },
+): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
+  const target = lines[index];
+  const account = options.accounts.find((a) => a.code === target?.accountCode);
+  const role = new Map(options.accounts.map((a) => [a.code, a.role]));
+  const has = (r: AccountRole) => lines.some((l) => role.get(l.accountCode) === r);
+  const signed = target ? signedAmount(target) : 0;
+  const purchase =
+    !!account &&
+    !NOT_A_PURCHASE.includes(account.role) &&
+    (account.type === 'expense' ||
+      ((account.type === 'asset' || account.role === 'suspense') &&
+        (has('payables') || (!has('receivables') && signed > 0))));
+  if (!target || !isReverseCharge(target.vatCode) || !purchase) return { ok: true, lines: [...lines] };
+  const base = target.vatBase ?? signed;
+  const beside = lines.some(
+    (l, i) =>
+      i !== index &&
+      VAT_ROLES.includes(role.get(l.accountCode) ?? null) &&
+      l.vatBase !== null &&
+      Math.abs(l.vatBase) === Math.abs(base),
+  );
+  if (beside || signed === 0) return { ok: true, lines: [...lines] };
+  const rate = positiveRate(target.vatRate)
+    ? target.vatRate
+    : positiveRate(options.rate)
+      ? options.rate
+      : null;
+  const input = options.accounts.find((a) => a.role === 'vat_receivable');
+  const due =
+    options.accounts.find((a) => a.role === 'vat_reverse_charge') ??
+    options.accounts.find((a) => a.role === 'vat_payable');
+  const missing: ReverseChargeMissing[] = [];
+  if (!rate) missing.push('rate');
+  if (!input) missing.push('role:vat_receivable');
+  if (!due) missing.push('role:vat_reverse_charge');
+  if (!rate || !input || !due) return { ok: false, missing };
+  // A credit note's line is a credit, and so its VAT goes the other way round.
+  const sign = signed > 0 ? 1 : -1;
+  const vat = percentOf(Math.abs(base), rate);
+  const shared = {
+    description: target.description,
+    vatCode: target.vatCode,
+    vatRate: rate,
+    vatBase: base,
+    counterpartyId: target.counterpartyId,
+    documentId: target.documentId,
+  };
+  const out = lines.map((l, i) => (i === index ? { ...l, vatRate: rate, vatBase: base } : l));
+  if (vat === 0) return { ok: true, lines: out };
+  out.splice(
+    index + 1,
+    0,
+    proposalLine(input.code, sign * vat, shared),
+    proposalLine(due.code, -sign * vat, shared),
+  );
+  return { ok: true, lines: out };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Problems
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -748,6 +843,7 @@ const PROBLEM_ORDER: readonly ProposalProblem[] = [
   'too_few_lines',
   'unknown_account',
   'inactive_account',
+  'choose_account',
   'closed_period',
   'before_start',
   'vat_review',
@@ -786,6 +882,7 @@ export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
     ) {
       found.add('inactive_account');
     }
+    if (line.placeholder && account?.role === 'suspense') found.add('choose_account');
   }
   if (debit !== credit) found.add('unbalanced');
   if (input.startDate && entryDate < input.startDate) found.add('before_start');

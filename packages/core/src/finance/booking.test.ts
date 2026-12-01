@@ -17,8 +17,10 @@ import {
   scoreBankMatch,
   settlesPastOpen,
   signedAmount,
+  withReverseChargeVat,
 } from './booking.js';
 import { emptyInvoiceFields } from './fields.js';
+import { vatItemFromLedgerLine, vatReturn } from './vat-nl.js';
 
 const account = (
   code: string,
@@ -264,6 +266,26 @@ describe('a purchase invoice', () => {
     expect(ok(book({ counterparty: null })).notes).toEqual(['fallback_account', 'no_item_ref']);
   });
 
+  it('marks what it put on suspense as a placeholder that keeps the draft from approval', () => {
+    const result = ok(book({ counterparty: { ...SUPPLIER, defaultAccountCode: null } }));
+    const guessed = result.lines.filter((l) => l.placeholder);
+    expect(guessed.map((l) => l.accountCode)).toEqual(['2000', '2000']);
+    const check = (lines: ProposalLine[]) =>
+      proposalProblems({ lines, entryDate: result.entryDate, accounts: ACCOUNTS });
+    expect(check(result.lines)).toEqual(['choose_account']);
+    // Moved to an expense, or kept on suspense once a person chose it, it no longer waits.
+    const moved = result.lines.map((l) => (l.placeholder ? { ...l, accountCode: '4500' } : l));
+    expect(check(moved)).toEqual([]);
+    const chosen = result.lines.map(({ placeholder: _, ...l }) => l);
+    expect(check(chosen)).toEqual([]);
+    // A known account and a difference to look at: only the difference waits.
+    const differs = ok(book({ fields: fields({ totalGross: 18000 }) }));
+    expect(differs.lines.filter((l) => l.placeholder).map((l) => [l.accountCode, l.debit])).toEqual([
+      ['2000', 450],
+    ]);
+    expect(ok(book()).lines.some((l) => l.placeholder)).toBe(false);
+  });
+
   it('says what is missing', () => {
     expect(book({ fields: fields({ issueDate: null }) })).toEqual({ ok: false, missing: ['issue_date'] });
     expect(
@@ -475,6 +497,9 @@ describe('a payment', () => {
       ['2000', 4250, 0, null],
     ]);
     expect(result.notes).toEqual(['unmatched']);
+    // Whombat's guess, for the owner to replace.
+    expect(result.lines.map((l) => !!l.placeholder)).toEqual([false, true]);
+    expect(ok(pay(-20000)).lines.map((l) => !!l.placeholder)).toEqual([false, false, true]);
   });
 
   it('converts a payment in another currency without touching the bank amount', () => {
@@ -655,5 +680,100 @@ describe('memorial entries and problems', () => {
       { accountCode: '2000', credit: 50 },
     ]);
     expect(check(both)).toEqual(['both_sides']);
+  });
+});
+
+describe('VAT the owner chooses', () => {
+  const eu = fields({
+    supplier: { ...fields().supplier, vatId: 'DE000099998', address: null },
+    totalVat: 0,
+    totalGross: 10000,
+    totalNet: 10000,
+    vat: [{ vatCode: 'eu_services', rate: '0', base: 10000, vat: 0 }],
+  });
+  /** The return's VAT boxes in cents from booked lines, as the report counts them. */
+  const boxes = (lines: readonly ProposalLine[]) => {
+    const byCode = new Map(ACCOUNTS.map((a) => [a.code, a]));
+    const items = lines.flatMap((l, i) => {
+      const a = byCode.get(l.accountCode);
+      const item = a ? vatItemFromLedgerLine({ ref: `l${i}`, ...l }, a) : null;
+      return item ? [item] : [];
+    });
+    const out = vatReturn(items);
+    const row = (r: string) => out.rubrics.find((x) => x.rubric === r);
+    return {
+      '4b': [row('4b')?.base, row('4b')?.vat],
+      '5b': row('5b')?.vat,
+      toReview: out.toReview.length,
+    };
+  };
+  const choose = (lines: ProposalLine[], index: number, code: ProposalLine['vatCode']) =>
+    lines.map((l, i) => (i === index ? { ...l, vatCode: code } : l));
+
+  it('adds the VAT due and input VAT under reverse charge, so the return shows both', () => {
+    // An EU service at 0% with no rate known: Whombat leaves its VAT for review.
+    const draft = ok(book({ fields: eu })).lines;
+    expect(brief(draft)).toEqual([
+      ['4500', 10000, 0, 'review'],
+      ['1600', 0, 10000, null],
+    ]);
+    // Only the code changed, the return would show the purchase and no VAT.
+    expect(boxes(choose(draft, 0, 'eu_services'))).toMatchObject({ '4b': [10000, 0], '5b': 0 });
+    const out = withReverseChargeVat(choose(draft, 0, 'eu_services'), 0, { accounts: ACCOUNTS, rate: '21' });
+    if (!out.ok) throw new Error('not added');
+    expect(brief(out.lines)).toEqual([
+      ['4500', 10000, 0, 'eu_services'],
+      ['1520', 2100, 0, 'eu_services'],
+      ['1530', 0, 2100, 'eu_services'],
+      ['1600', 0, 10000, null],
+    ]);
+    expect(out.lines[0]?.vatRate).toBe('21');
+    expect(balanced(out.lines)).toBe(true);
+    expect(boxes(out.lines)).toEqual({ '4b': [10000, 2100], '5b': 2100, toReview: 0 });
+    // The same as Whombat books it when it knows the rate itself.
+    expect(brief(ok(book({ fields: eu, reverseChargeRate: '21' })).lines)).toEqual(brief(out.lines));
+  });
+
+  it('adds them once, the other way round on a credit note, and not on a sale', () => {
+    const draft = ok(book({ fields: eu, reverseChargeRate: '21' })).lines;
+    expect(withReverseChargeVat(draft, 0, { accounts: ACCOUNTS })).toEqual({ ok: true, lines: draft });
+    const credit = ok(book({ kind: 'purchase_credit_note', fields: eu })).lines;
+    const out = withReverseChargeVat(choose(credit, 0, 'nl_reverse_charge'), 0, {
+      accounts: ACCOUNTS,
+      rate: '9',
+    });
+    if (!out.ok) throw new Error('not added');
+    expect(brief(out.lines)).toEqual([
+      ['4500', 0, 10000, 'nl_reverse_charge'],
+      ['1520', 0, 900, 'nl_reverse_charge'],
+      ['1530', 900, 0, 'nl_reverse_charge'],
+      ['1600', 10000, 0, null],
+    ]);
+    const sale = [proposalLine('1300', 10000), proposalLine('8000', -10000, { vatCode: 'eu_services' })];
+    expect(withReverseChargeVat(sale, 1, { accounts: ACCOUNTS, rate: '21' })).toEqual({
+      ok: true,
+      lines: sale,
+    });
+    // A sale Whombat parked on suspense is still a sale: its receivable says so.
+    const parked = [proposalLine('1300', 10000), proposalLine('2000', -10000, { vatCode: 'eu_services' })];
+    expect(withReverseChargeVat(parked, 1, { accounts: ACCOUNTS, rate: '21' })).toEqual({
+      ok: true,
+      lines: parked,
+    });
+    // Money out of the bank to suspense pays for something: a purchase.
+    const paid = [proposalLine('1100', -10000), proposalLine('2000', 10000, { vatCode: 'non_eu_services' })];
+    const bought = withReverseChargeVat(paid, 1, { accounts: ACCOUNTS, rate: '21' });
+    expect(bought.ok && bought.lines.length).toBe(4);
+  });
+
+  it('says what it needs when it can’t add them', () => {
+    const draft = choose(ok(book({ fields: eu })).lines, 0, 'non_eu_services');
+    expect(withReverseChargeVat(draft, 0, { accounts: ACCOUNTS })).toEqual({ ok: false, missing: ['rate'] });
+    expect(
+      withReverseChargeVat(draft, 0, {
+        accounts: ACCOUNTS.filter((a) => a.role !== 'vat_reverse_charge' && a.role !== 'vat_payable'),
+        rate: '21',
+      }),
+    ).toEqual({ ok: false, missing: ['role:vat_reverse_charge'] });
   });
 });

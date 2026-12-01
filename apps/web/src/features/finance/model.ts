@@ -1,14 +1,16 @@
 /**
  * What Finance's screens show, worked out from what the box answers (Whombat finance.md), apart from the screens so it
  * is tested on its own: a business's rows of what waits, a document's status chip and the Documents filter, questions
- * grouped by business and reason, a dossier's fields with where each came from and its checks, a booking's totals, the
- * VAT return's rows, the months to close and a refusal's words. Pure: words are catalog keys with their values.
+ * grouped by business and reason, a dossier's fields with where each came from and its checks, a booking's totals, a
+ * draft's lines as the owner edits them, the VAT return's rows, the months to close and a refusal's words. Pure: words
+ * are catalog keys with their values.
  */
 import type { FinanceRefusal, FinanceTab } from '@whombat/client/finance';
 import type {
   ComparisonRow,
   DossierStatus,
   FieldEvidence,
+  FinanceAccount,
   FinanceCounts,
   FinanceDossier,
   FinanceDossierSummary,
@@ -23,6 +25,14 @@ import type {
 } from '@whombat/core';
 import { QuestionReason as Reasons, VatRubric as Rubrics, VatCode as VatCodes } from '@whombat/core';
 import { FINANCE_ERROR_CODES, type FinanceErrorCode } from '@whombat/core/contracts';
+import {
+  isReverseCharge,
+  minorToDecimal,
+  parseAmount,
+  proposalLine,
+  type ReverseChargeMissing,
+  withReverseChargeVat,
+} from '@whombat/core/finance';
 import type { DocumentFilter } from './search';
 
 /* What waits ------------------------------------------------------------------------------------------------------ */
@@ -419,6 +429,150 @@ export function chooseVat(lines: readonly ProposalLine[], index: number, code: V
       ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) }
       : l,
   );
+}
+
+/**
+ * `chooseVat`, and under reverse charge on a purchase the VAT due and input VAT beside the line (at `rate` when the
+ * line shows none above 0%): without them the return would show the purchase and no VAT.
+ */
+export function chooseVatLines(
+  lines: readonly ProposalLine[],
+  index: number,
+  code: VatCode,
+  accounts: readonly FinanceAccount[],
+  rate: string | null,
+): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
+  return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+}
+
+/* A draft's lines, changed by the owner --------------------------------------------------------------------------- */
+
+/** One line of a draft as the owner edits it: its amounts as typed, its account (empty while none is chosen). */
+export interface DraftRow {
+  key: number;
+  /** The line as saved (its item, document and bank line stay with it); null for a line the owner added. */
+  line: ProposalLine | null;
+  account: string;
+  debit: string;
+  credit: string;
+  vatCode: VatCode | '';
+}
+
+/** Whether a saved line is Whombat's own guess, still on the suspense account (any suspense line while unknown). */
+export function isPlaceholder(line: ProposalLine, suspense: string | null): boolean {
+  return line.placeholder === true && (suspense === null || line.accountCode === suspense);
+}
+
+/** Cents as an amount to type over: `1150.00`, `1150,00` in Dutch; empty for none. */
+export function amountText(cents: number, locale: string): string {
+  if (cents === 0) return '';
+  const text = minorToDecimal(cents);
+  return locale.toLowerCase().startsWith('nl') ? text.replace('.', ',') : text;
+}
+
+/** A draft's lines as rows to edit. A placeholder starts without an account, so the owner chooses one. */
+export function draftRows(
+  lines: readonly ProposalLine[],
+  suspense: string | null,
+  locale: string,
+): DraftRow[] {
+  return lines.map((line, i) => ({
+    key: i + 1,
+    line,
+    account: isPlaceholder(line, suspense) ? '' : line.accountCode,
+    debit: amountText(line.debit, locale),
+    credit: amountText(line.credit, locale),
+    vatCode: line.vatCode ?? '',
+  }));
+}
+
+/** A new, empty row after the others. */
+export function newDraftRow(rows: readonly DraftRow[]): DraftRow {
+  return {
+    key: Math.max(0, ...rows.map((r) => r.key)) + 1,
+    line: null,
+    account: '',
+    debit: '',
+    credit: '',
+    vatCode: '',
+  };
+}
+
+const cents = (text: string): number | null => {
+  if (!text.trim()) return 0;
+  const n = parseAmount(text);
+  return n === null || n < 0 ? null : n;
+};
+
+/**
+ * One row as the line to save, or null while an amount can't be read or a new line has no account. A placeholder the
+ * owner left without an account stays where Whombat put it, still a placeholder; one given an account (suspense too)
+ * is the owner's. A changed amount no longer matches the foreign amount it came from, so that is let go.
+ */
+function rowLine(row: DraftRow, description: string): ProposalLine | null {
+  const debit = cents(row.debit);
+  const credit = cents(row.credit);
+  if (debit === null || credit === null || (!row.account && !row.line)) return null;
+  const { placeholder, ...base } = row.line ?? proposalLine('', 0, { description });
+  const code = row.vatCode || null;
+  const moved = debit !== base.debit || credit !== base.credit;
+  return {
+    ...base,
+    accountCode: row.account || base.accountCode,
+    debit,
+    credit,
+    vatCode: code,
+    vatRate: code === base.vatCode ? base.vatRate : code ? rateFor(code, base.vatRate) : null,
+    ...(moved ? { sourceCurrency: null, sourceAmount: null, fxRate: null, fxSource: null } : {}),
+    ...(placeholder && !row.account ? { placeholder: true } : {}),
+  };
+}
+
+/** The rows as the lines to save, without lines that have no amount; null while one can't be saved or none is left. */
+export function rowsToLines(rows: readonly DraftRow[], description: string): ProposalLine[] | null {
+  const lines = rows.map((r) => rowLine(r, description));
+  if (lines.some((l) => l === null)) return null;
+  const kept = (lines as ProposalLine[]).filter((l) => l.debit !== 0 || l.credit !== 0);
+  return kept.length > 0 ? kept : null;
+}
+
+/**
+ * The rows once the owner gave one a VAT code. Under reverse charge on a purchase, the VAT due and input VAT come in
+ * as rows right after it, at the line's rate or else the general 21%, for the owner to see and change.
+ */
+export function rowsWithVat(
+  rows: readonly DraftRow[],
+  key: number,
+  code: VatCode | '',
+  accounts: readonly FinanceAccount[],
+  locale: string,
+): DraftRow[] {
+  const next = rows.map((r) => (r.key === key ? { ...r, vatCode: code } : r));
+  const index = next.findIndex((r) => r.key === key);
+  if (!code || !isReverseCharge(code) || index < 0) return next;
+  const lines = next.map((r) => rowLine(r, ''));
+  if (lines.some((l) => l === null)) return next;
+  const out = withReverseChargeVat(lines as ProposalLine[], index, { accounts, rate: '21' });
+  if (!out.ok || out.lines.length === lines.length) return next;
+  const target = out.lines[index] as ProposalLine;
+  let last = Math.max(...next.map((r) => r.key));
+  const added = out.lines.slice(index + 1, index + 3).map(
+    (line): DraftRow => ({
+      key: ++last,
+      line,
+      account: line.accountCode,
+      debit: amountText(line.debit, locale),
+      credit: amountText(line.credit, locale),
+      vatCode: line.vatCode ?? '',
+    }),
+  );
+  // The rate the VAT was worked out at goes with the line, so it is saved with it.
+  const row = next[index] as DraftRow;
+  const updated = {
+    ...row,
+    line: { ...(row.line ?? target), vatRate: target.vatRate, vatBase: target.vatBase },
+  };
+  return [...next.slice(0, index), updated, ...added, ...next.slice(index + 1)];
 }
 
 /* Reports --------------------------------------------------------------------------------------------------------- */

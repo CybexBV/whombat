@@ -21,6 +21,7 @@ import {
 import { useTheAgent } from '@whombat/client/react';
 import type {
   DossierKind,
+  FinanceAccount,
   FinanceAdministration,
   FinanceDossier,
   FinanceProposal,
@@ -28,16 +29,17 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { monthOf, parseAmount } from '@whombat/core/finance';
+import { isReverseCharge, monthOf, parseAmount } from '@whombat/core/finance';
 import { Building2, Check, ChevronLeft, Copy, Ellipsis } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { EditDraft } from './EditDraft';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import {
   bookingTotals,
   checkLines,
-  chooseVat,
+  chooseVatLines,
   dossierChip,
   fieldRows,
   rateFor,
@@ -269,7 +271,13 @@ export function DossierScreen({
               ))}
             </ul>
           </section>
-          <Booking burrow={burrow} dossier={dossier} proposal={proposal} fmt={fmt} />
+          <Booking
+            burrow={burrow}
+            dossier={dossier}
+            proposal={proposal}
+            currency={admins.find((a) => a.id === dossier.administrationId)?.baseCurrency}
+            fmt={fmt}
+          />
         </div>
       </div>
       {editing ? <EditFields burrow={burrow} dossier={dossier} onClose={() => setEditing(false)} /> : null}
@@ -520,11 +528,14 @@ function Booking({
   burrow,
   dossier,
   proposal,
+  currency,
   fmt,
 }: {
   burrow: string;
   dossier: FinanceDossier;
   proposal: FinanceProposal | null;
+  /** The business's own currency, which the booking's amounts are in. */
+  currency: string | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -608,8 +619,8 @@ function Booking({
                   <small className={fin.mono}>{l.accountCode}</small>
                 </td>
                 <td>{l.description}</td>
-                <td className={fin.num}>{l.debit ? fmt.money(l.debit) : ''}</td>
-                <td className={fin.num}>{l.credit ? fmt.money(l.credit) : ''}</td>
+                <td className={fin.num}>{l.debit ? fmt.money(l.debit, currency) : ''}</td>
+                <td className={fin.num}>{l.credit ? fmt.money(l.credit, currency) : ''}</td>
                 <td className={fin.date}>
                   {l.vatCode === 'review' && proposal.status === 'draft' ? (
                     <button
@@ -637,8 +648,8 @@ function Booking({
                   {t(totals.balanced ? 'fin.balanced' : 'fin.unbalanced')}
                 </span>
               </td>
-              <td className={fin.num}>{fmt.money(totals.debit)}</td>
-              <td className={fin.num}>{fmt.money(totals.credit)}</td>
+              <td className={fin.num}>{fmt.money(totals.debit, currency)}</td>
+              <td className={fin.num}>{fmt.money(totals.credit, currency)}</td>
               <td />
             </tr>
           </tfoot>
@@ -657,42 +668,65 @@ function Booking({
         </p>
       ) : null}
       {changing ? (
-        <ChangeProposal burrow={burrow} proposal={proposal} onClose={() => setChanging(false)} />
+        <EditDraft
+          burrow={burrow}
+          proposal={proposal}
+          currency={currency}
+          onClose={() => setChanging(false)}
+        />
       ) : null}
       {vatLine !== null ? (
-        <ChooseVat burrow={burrow} proposal={proposal} index={vatLine} onClose={() => setVatLine(null)} />
+        <ChooseVat
+          burrow={burrow}
+          proposal={proposal}
+          index={vatLine}
+          accounts={accounts.data?.accounts ?? []}
+          onClose={() => setVatLine(null)}
+        />
       ) : null}
     </section>
   );
 }
 
-/** The VAT of a draft's line Whombat couldn't decide on, chosen by the owner and saved on the draft. */
+/**
+ * The VAT of a draft's line Whombat couldn't decide on, chosen by the owner and saved on the draft. Under reverse
+ * charge on a purchase the VAT the owner charges themselves comes in beside the line; when the invoice shows no rate
+ * above 0%, the owner says which (the general rate first).
+ */
 function ChooseVat({
   burrow,
   proposal,
   index,
+  accounts,
   onClose,
 }: {
   burrow: string;
   proposal: FinanceProposal;
   index: number;
+  accounts: readonly FinanceAccount[];
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
   const update = useFinanceChange(burrow, f.proposalsUpdate);
   const [code, setCode] = useState<VatCode | null>(null);
+  const [ownRate, setOwnRate] = useState('21');
   const rate = proposal.lines[index]?.vatRate ?? null;
+  const asked =
+    code && isReverseCharge(code) ? chooseVatLines(proposal.lines, index, code, accounts, null) : null;
+  const needsRate = !!asked && !asked.ok && asked.missing.includes('rate');
+  const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate) : null;
+  const noAccount = !!chosen && !chosen.ok && chosen.missing.some((m) => m.startsWith('role:'));
   return (
     <FinanceModal onClose={onClose} title={t('fin.q.unknown_vat')} width="lg">
       <form
         className={cx(fin.modalBody, fin.vatGrid)}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!code) return;
+          if (!chosen?.ok) return;
           update.mutate(
             {
               params: { proposalId: proposal.id },
-              body: { expectedVersion: proposal.version, lines: chooseVat(proposal.lines, index, code) },
+              body: { expectedVersion: proposal.version, lines: chosen.lines },
             },
             { onSuccess: onClose },
           );
@@ -710,73 +744,32 @@ function ChooseVat({
             </ChoiceOption>
           ))}
         </ChoiceList>
+        {needsRate ? <p className={cx(fin.txt, fin.small13)}>{t('fin.dos.reverseRate')}</p> : null}
+        {needsRate ? (
+          <ChoiceList label={t('fin.dos.reverseRate')} flush>
+            {(['21', '9'] as const).map((r) => (
+              <ChoiceOption
+                key={r}
+                name={`vat-rate-${proposal.id}-${index}`}
+                checked={ownRate === r}
+                onChoose={() => setOwnRate(r)}
+              >
+                {t(r === '21' ? 'fin.vat.nl_high' : 'fin.vat.nl_low', { rate: r })}
+              </ChoiceOption>
+            ))}
+          </ChoiceList>
+        ) : null}
+        {noAccount ? <p className={fin.formError}>{t('fin.dos.reverseNoAccount')}</p> : null}
         <Refusal error={update.error} />
         <div className={fin.modalActions}>
           <button type="button" className={fin.btn} onClick={onClose}>
             {t('fin.cancel')}
           </button>
-          <button type="submit" className={cx(fin.btn, fin.primary)} disabled={!code || update.isPending}>
-            {update.isPending ? t('fin.saving') : t('fin.save')}
-          </button>
-        </div>
-      </form>
-    </FinanceModal>
-  );
-}
-
-function ChangeProposal({
-  burrow,
-  proposal,
-  onClose,
-}: {
-  burrow: string;
-  proposal: FinanceProposal;
-  onClose: () => void;
-}) {
-  const { t } = useFinanceFormat();
-  const update = useFinanceChange(burrow, f.proposalsUpdate);
-  const [entryDate, setEntryDate] = useState(proposal.entryDate);
-  const [description, setDescription] = useState(proposal.description);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    update.mutate(
-      {
-        params: { proposalId: proposal.id },
-        body: { expectedVersion: proposal.version, entryDate, description },
-      },
-      { onSuccess: onClose },
-    );
-  };
-  return (
-    <FinanceModal onClose={onClose} title={t('fin.dos.booking')}>
-      <form className={fin.modalBody} onSubmit={submit}>
-        <div className={fin.fld}>
-          <label htmlFor="fin-proposal-date">{t('fin.jr.newDate')}</label>
-          <input
-            id="fin-proposal-date"
-            className={fin.inp}
-            type="date"
-            value={entryDate}
-            required
-            onChange={(e) => setEntryDate(e.target.value)}
-          />
-        </div>
-        <div className={fin.fld}>
-          <label htmlFor="fin-proposal-what">{t('fin.jr.newWhat')}</label>
-          <input
-            id="fin-proposal-what"
-            className={fin.inp}
-            value={description}
-            maxLength={200}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </div>
-        <Refusal error={update.error} />
-        <div className={fin.modalActions}>
-          <button type="button" className={fin.btn} onClick={onClose}>
-            {t('fin.cancel')}
-          </button>
-          <button type="submit" className={cx(fin.btn, fin.primary)} disabled={update.isPending}>
+          <button
+            type="submit"
+            className={cx(fin.btn, fin.primary)}
+            disabled={!chosen?.ok || update.isPending}
+          >
             {update.isPending ? t('fin.saving') : t('fin.save')}
           </button>
         </div>

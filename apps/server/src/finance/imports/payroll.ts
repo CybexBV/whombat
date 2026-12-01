@@ -126,9 +126,14 @@ export function payrollProposal(
   const lines = [...byAccount.values()]
     .filter((a) => a.amount !== 0)
     .sort((a, b) => compareBytes(a.account.code, b.account.code))
-    // The account's own name: the journal says what the money is, not who it was for.
+    // The account's own name: the journal says what the money is, not who it was for. What went to suspense is
+    // Whombat's guess, held back until the owner chooses where it belongs.
     .map((a) =>
-      proposalLine(a.account.code, a.amount, { description: a.account.name.slice(0, 200), documentId }),
+      proposalLine(a.account.code, a.amount, {
+        description: a.account.name.slice(0, 200),
+        documentId,
+        ...(a.account.role === 'suspense' ? { placeholder: true } : {}),
+      }),
     );
   return {
     entryDate,

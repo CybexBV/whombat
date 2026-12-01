@@ -483,6 +483,17 @@ describe('the journal', () => {
     expect(otherUndo.statusCode).toBe(409);
     // Numbers stay gapless: the earlier raw entries took 1 to 3, the posting 4, its reversal 5.
     expect([posted.entry.number, reversal.number]).toEqual([4, 5]);
+    // Each names the other's number, also in a list that leaves the other out (another month).
+    expect([reversal.reversesNumber, entry.reversedByNumber]).toEqual([4, 5]);
+    const dayOnly = await call(
+      'GET',
+      `/entries?administrationId=${adminRowId}&from=2027-05-03&to=2027-05-03`,
+    );
+    expect(
+      dayOnly
+        .json()
+        .entries.map((e: { number: number; reversesNumber: number }) => [e.number, e.reversesNumber]),
+    ).toEqual([[5, 4]]);
 
     // The invoice booked again, corrected: the item's original is the corrected amount, not both bookings.
     const corrected = newId('financeProposal');
