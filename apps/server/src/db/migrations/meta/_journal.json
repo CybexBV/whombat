@@ -428,6 +428,13 @@
       "when": 1796117986116,
       "tag": "0060_channel_notify",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796125879340,
+      "tag": "0061_helpdesk_triggers",
+      "breakpoints": true
     }
   ]
 }

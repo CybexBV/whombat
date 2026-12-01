@@ -34,6 +34,7 @@ export * from './followed-tasks';
 export * from './gateway';
 export * from './github';
 export * from './guides';
+export * from './helpdesk';
 export * from './hermes';
 export * from './home';
 export * from './incidents';

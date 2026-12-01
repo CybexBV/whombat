@@ -495,4 +495,30 @@ export const AUTOMATION_VIEWS = splitPairs({
   'findMyWhen.arrives': ['When {who} arrives at {place}', 'Als {who} aankomt bij {place}'],
   'findMyWhen.leaves': ['When {who} leaves {place}', 'Als {who} {place} verlaat'],
   'findMyWhen.detail': ['On {connection}', 'Via {connection}'],
+
+  // A help desk trigger (Freshdesk, Freshservice)
+  'helpdeskWhen.created': [
+    'When a new ticket comes in on {connection}',
+    'Als er een nieuw ticket binnenkomt in {connection}',
+  ],
+  'helpdeskWhen.createdAny': [
+    'When a new help desk ticket comes in',
+    'Als er een nieuw helpdeskticket binnenkomt',
+  ],
+  'helpdeskWhen.replied': [
+    'When a customer answers on {connection}',
+    'Als een klant antwoordt in {connection}',
+  ],
+  'helpdeskWhen.repliedAny': [
+    'When a customer answers on a help desk ticket',
+    'Als een klant antwoordt op een helpdeskticket',
+  ],
+  'helpdeskWhen.priority': ['Priority {priorities}', 'Prioriteit {priorities}'],
+  'helpdeskWhen.priority.urgent': ['urgent', 'urgent'],
+  'helpdeskWhen.priority.high': ['high', 'hoog'],
+  'helpdeskWhen.priority.medium': ['medium', 'gemiddeld'],
+  'helpdeskWhen.priority.low': ['low', 'laag'],
+  'helpdeskWhen.group': ['Group {group}', 'Groep {group}'],
+  'helpdeskWhen.incidents': ['Incidents only', 'Alleen incidenten'],
+  'helpdeskWhen.serviceRequests': ['Service requests only', 'Alleen serviceaanvragen'],
 });

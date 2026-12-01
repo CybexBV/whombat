@@ -99,6 +99,8 @@ const SOURCES: Record<AutomationTrigger['kind'], AutomationSource> = {
   // Home Assistant and UniFi Protect are things too: the tile's mark is a thing's.
   home_state: 'thing',
   protect: 'thing',
+  // A help desk is a ticket system: its tile is a tracker's, labelled with the connection.
+  helpdesk: 'tracker',
   schedule: 'schedule',
   message_posted: 'message',
   reaction_added: 'reaction',

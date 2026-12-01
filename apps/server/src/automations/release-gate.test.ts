@@ -9,6 +9,8 @@ import {
   DIRECT_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
   FIND_MY_SCHEMA,
+  HELPDESK_AUTOMATIONS_LATER,
+  HELPDESK_SCHEMA,
   laterWords,
   MAIL_AUTOMATIONS_LATER,
   NewerAutomationsGate,
@@ -19,6 +21,7 @@ import {
   schemaKnowsChannelAccess,
   schemaKnowsDirect,
   schemaKnowsFindMy,
+  schemaKnowsHelpdesk,
   schemaKnowsThings,
   THING_AUTOMATIONS_LATER,
   THING_SCHEMA,
@@ -363,5 +366,47 @@ describe('channels for only some people', () => {
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).channelAccessReady(),
     ).toBe(true);
+  });
+});
+
+describe('help desk automations', () => {
+  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
+  const desk = {
+    triggers: [{ kind: 'helpdesk', connectionId: 'con_desk01', event: 'requester_replied' }],
+    steps: [{ id: 'tell', kind: 'post_message', text: 'A customer answered.' }],
+  };
+  const update = facts({
+    current: NEXT,
+    lastUpdate: { release: NEXT, from: ME, at: '2026-12-01T06:00:00Z' },
+  });
+  const gate = (schema: string | null) => {
+    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
+    g.follow(() => update);
+    return g;
+  };
+
+  it('are newer definitions and runs, refused with their own words', () => {
+    expect(newerDefinition(desk)).toBe(true);
+    expect(newerRun({ trigger: { kind: 'helpdesk' }, definition: { triggers: [], steps: [] } })).toBe(true);
+    expect(laterWords(desk)).toBe(HELPDESK_AUTOMATIONS_LATER);
+  });
+
+  it('wait, and hold a run they started, until the release a box would go back to knows them', async () => {
+    const before = gate(CHANNEL_ACCESS_SCHEMA);
+    expect(await before.channelAccessReady()).toBe(true);
+    expect(await before.helpdeskReady()).toBe(false);
+    await expect(before.refuse(desk)).rejects.toThrow(HELPDESK_AUTOMATIONS_LATER);
+    expect(await before.holdsRun({ trigger: { kind: 'helpdesk' }, definition: desk })).toBe(true);
+    expect(await gate(null).helpdeskReady()).toBe(false);
+    for (const schema of [HELPDESK_SCHEMA, '0062_later']) {
+      const after = gate(schema);
+      expect(await after.helpdeskReady()).toBe(true);
+      expect(await after.holdsRun({ trigger: { kind: 'helpdesk' }, definition: desk })).toBe(false);
+      await expect(after.refuse(desk)).resolves.toBeUndefined();
+    }
+    expect(schemaKnowsHelpdesk('0060_earlier')).toBe(false);
+    expect(await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).helpdeskReady()).toBe(
+      true,
+    );
   });
 });

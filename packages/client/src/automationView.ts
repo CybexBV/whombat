@@ -251,6 +251,8 @@ const SOURCE_OF: Record<AutomationTrigger['kind'], AutomationSource> = {
   // Home Assistant and UniFi Protect show as the things they are.
   home_state: 'thing',
   protect: 'thing',
+  // A help desk is a ticket system: its tile is a tracker's, called by its connection.
+  helpdesk: 'tracker',
   schedule: 'schedule',
   message_posted: 'message',
   reaction_added: 'reaction',
@@ -283,7 +285,7 @@ function trackerName(a: Automation, names: Pick<PlanNames, 'connectionLabel'> | 
   const words = automationTrackerWords(a);
   if (!unknownTracker(words)) return words.product;
   const connectionId = (a.definition ?? a.draft)?.triggers.flatMap((t) =>
-    t.kind === 'tracker' ? [t.connectionId] : [],
+    t.kind === 'tracker' || t.kind === 'helpdesk' ? [t.connectionId] : [],
   )[0];
   return (connectionId && names?.connectionLabel?.(connectionId)?.trim()) || null;
 }
@@ -350,6 +352,8 @@ function triggerEvent(t: AutomationTrigger, locale?: string | null): string | nu
       return e[t.event];
     case 'tracker':
       return t.event === 'item_opened' ? e.newReport : e.customerReply;
+    case 'helpdesk':
+      return t.event === 'ticket_created' ? e.newTicket : e.customerReply;
     case 'mail':
       return e.mail;
     case 'message_posted':

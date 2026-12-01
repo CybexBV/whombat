@@ -42,8 +42,6 @@ import {
   type SessionApply,
   type SessionLoginFailureReason,
   SignInKind,
-  SOCKET_STREAM_SECONDS_DEFAULT,
-  SOCKET_STREAM_SECONDS_MAX,
   SOCKET_TOOL_NAME,
   type TokenAuth,
 } from './connections-catalog/shared.js';
@@ -146,6 +144,13 @@ export {
   SocketSpec,
   TokenAuth,
 } from './connections-catalog/shared.js';
+export {
+  socketReads,
+  socketRefused,
+  socketRefusedText,
+  socketStreams,
+  socketToolDef,
+} from './connections-catalog/socket.js';
 export { TASKS_TOOLS } from './connections-catalog/todoist.js';
 export {
   UPTIME_HUB_NAME,
@@ -170,6 +175,8 @@ import { entry as esphomeEntry } from './connections-catalog/esphome.js';
 import { entry as feedbackEntry } from './connections-catalog/feedback.js';
 import { entry as findmyEntry } from './connections-catalog/findmy.js';
 import { entry as forgejoEntry } from './connections-catalog/forgejo.js';
+import { entry as freshdeskEntry } from './connections-catalog/freshdesk.js';
+import { entry as freshserviceEntry } from './connections-catalog/freshservice.js';
 import { entry as frigateEntry } from './connections-catalog/frigate.js';
 import { entry as fuseboxEntry } from './connections-catalog/fusebox.js';
 import { entry as githubEntry } from './connections-catalog/github.js';
@@ -207,6 +214,7 @@ import { entry as qbittorrentEntry } from './connections-catalog/qbittorrent.js'
 import { entry as qnapEntry } from './connections-catalog/qnap.js';
 import { entry as radarrEntry } from './connections-catalog/radarr.js';
 import { entry as sabnzbdEntry } from './connections-catalog/sabnzbd.js';
+import { socketReads } from './connections-catalog/socket.js';
 import { entry as sonarrEntry } from './connections-catalog/sonarr.js';
 import { entry as synologyEntry } from './connections-catalog/synology.js';
 import { entry as t3codeEntry } from './connections-catalog/t3code.js';
@@ -280,6 +288,8 @@ const ENTRIES = [
   mollieEntry,
   hubspotEntry,
   pipedriveEntry,
+  freshdeskEntry,
+  freshserviceEntry,
   plausibleEntry,
   gitlabEntry,
   forgejoEntry,
@@ -365,6 +375,8 @@ export const CATALOG_IDS = [
   'mollie',
   'hubspot',
   'pipedrive',
+  'freshdesk',
+  'freshservice',
   'plausible',
   'gitlab',
   'forgejo',
@@ -853,8 +865,8 @@ export function connectionGuide(entry: CatalogEntry, fields: Readonly<Record<str
 
 /**
  * The headers and query a token adds to a request (CX-10), last, after the agent's: `bearer`, a header template over
- * `{secret}` and the fields, basic auth with the username field, or a query parameter. Null when a field it needs is
- * missing.
+ * `{secret}` and the fields, basic auth with the username field or with the key as the username, or a query parameter.
+ * Null when a field it needs is missing.
  */
 export function tokenCredential(
   entry: CatalogEntry,
@@ -877,6 +889,8 @@ export function tokenCredential(
         ? null
         : { headers: { Authorization: vaultBasicAuthorization(username, secret) }, query: {} };
     }
+    case 'basic_key':
+      return { headers: { Authorization: vaultBasicAuthorization(secret, auth.password) }, query: {} };
     case 'query':
       return { headers: {}, query: { [auth.name]: secret } };
     case 'session':
@@ -1510,79 +1524,6 @@ export function requestAllowed(
   return resolveRequestPrefixes(entry, fields).some((prefix) => p.startsWith(prefix) || `${p}/` === prefix);
 }
 
-/* Socket methods (0.97, CT-472; CM-14, CM-16) -------------------------------------------------- */
-
-function wholeName(patterns: readonly string[], method: string): boolean {
-  return patterns.some((p) => new RegExp(`^(?:${p})$`, 'i').test(method));
-}
-
-/** Whether a socket method only reads (CM-14): it matches one of the entry's `reads`; anything else is a write. */
-export function socketReads(entry: CatalogEntry, method: string): boolean {
-  return entry.socket !== null && !socketRefused(entry, method) && wholeName(entry.socket.reads, method);
-}
-
-/** Whether a socket method streams events until its result (ESPHome's `devices/logs`), read for `seconds`. */
-export function socketStreams(entry: CatalogEntry, method: string): boolean {
-  return entry.socket !== null && wholeName(entry.socket.streams, method);
-}
-
-/** Whether a socket method is never sent (CM-16): signing in again, subscriptions that never end, internals. */
-export function socketRefused(entry: CatalogEntry, method: string): boolean {
-  return entry.socket === null || wholeName(entry.socket.refused, method);
-}
-
-/** What an agent hears for a socket method Whombat never sends (CM-16). */
-export function socketRefusedText(method: string, connectionLabel: string): string {
-  return `${method} can’t be called through ${connectionLabel}: Whombat signs in itself, and calls that never end aren’t sent.`;
-}
-
-/**
- * The `call` tool's definition on a socket connection (CT-472; stored and hashed like any tool): one method of the
- * service's API at the connection's address, its reads and streams named so the agent knows what runs at once.
- */
-export function socketToolDef(
-  entry: CatalogEntry,
-  baseUrl: string,
-): { name: string; description: string; inputSchema: JsonObject; access: ConnectionToolAccess } {
-  const spec = entry.socket;
-  const what = spec?.dialect === 'esphome' ? 'command' : 'JSON-RPC method';
-  const params: JsonObject =
-    spec?.dialect === 'esphome'
-      ? { type: 'object', description: 'The command’s args, as an object' }
-      : {
-          description: 'The method’s params: an array (positional, the usual) or an object',
-          anyOf: [{ type: 'array' }, { type: 'object' }],
-        };
-  const description = [
-    `One ${what} of ${entry.name} at ${baseUrl}, over its WebSocket API; Whombat signs in.`,
-    // The reads are patterns; the guide names them in words, so the description doesn't spell out regular expressions.
-    'Reads, as the guide names them, run at once; other methods follow this tool’s setting.',
-    spec?.streams.length
-      ? `Streams (${spec.streams.map((r) => r.replace(/\\/g, '')).join(', ')}) are read for seconds (default ${SOCKET_STREAM_SECONDS_DEFAULT}, at most ${SOCKET_STREAM_SECONDS_MAX}).`
-      : '',
-    'JSON answers up to 64 KB.',
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .slice(0, 1000);
-  const inputSchema: JsonObject = {
-    type: 'object',
-    properties: {
-      method: { type: 'string', description: `The ${what}’s name` },
-      params,
-      seconds: {
-        type: 'integer',
-        minimum: 1,
-        maximum: SOCKET_STREAM_SECONDS_MAX,
-        description: `Only for a streaming method: how long to read its events (default ${SOCKET_STREAM_SECONDS_DEFAULT})`,
-      },
-    },
-    required: ['method'],
-    additionalProperties: false,
-  };
-  return { name: SOCKET_TOOL_NAME, description, inputSchema, access: 'write' };
-}
-
 /* An MCP server's tools as the entry corrects them (Whombat t3code.md T3-04) ----------------------------------------- */
 
 /** Whether a pattern of `mcpTools` names the whole tool name (case-insensitively). */
@@ -1670,7 +1611,7 @@ function strings(value: unknown, out: string[] = [], depth = 0): string[] {
   return out;
 }
 
-/** Whether a request body (a JSON value, or its JSON text) holds a value at a path (CT-475): `equals`, or any. */
+/** Whether a request body (JSON, or its text) holds a value at a path or an `also` one (CT-475): `equals`, or any. */
 function bodyHolds(body: unknown, want: NonNullable<SensitiveRule['body']>): boolean {
   let value = body;
   if (typeof value === 'string') {
@@ -1680,7 +1621,7 @@ function bodyHolds(body: unknown, want: NonNullable<SensitiveRule['body']>): boo
       return false;
     }
   }
-  const found = jsonPathValues(value, want.path);
+  const found = [want.path, ...(want.also ?? [])].flatMap((path) => jsonPathValues(value, path));
   if (want.equals === undefined) return found.length > 0;
   return found.some((v) =>
     typeof v === 'string' && typeof want.equals === 'string'
@@ -1915,21 +1856,18 @@ export const ConnectionView = z.object({
    */
   permissionAsked: z.array(z.string().max(200)).max(20).optional(),
   /**
-   * How the poller that reads it for automations is doing (0.69, CT-325; Whombat report-trackers.md TA-03, TA-05):
-   * its last check, its last success and, when the last check failed for another reason than a refused token (that
-   * shows as “Needs a new token”, `status`), what went wrong (“couldn't reach Acme Desk”). Set only for an entry only
-   * automations use (`isAgentConnection` false) while an automation listens to it; null otherwise and from older
-   * runtimes.
+   * How the poller that reads it for automations is doing (0.69, CT-325; report-trackers.md TA-03, TA-05):
+   * its last check, its last success and what is in the way (a tracker's refused token shows as “Needs a new token”,
+   * `status`, instead), with a help desk poller's `code` (`clock`, `access` …) so the app says it in its own words.
+   * Set for an entry only automations use, and for a help desk, while an automation listens; null otherwise.
    */
   poller: z
     .object({
       checkedAt: Timestamp.nullable(),
       succeededAt: Timestamp.nullable(),
       problem: z.string().max(500).nullable(),
-      /**
-       * Which installation it is and the version it runs, from its `/v1/health` (0.75, CT-331; Whombat
-       * report-trackers.md TA-32: “Development · Acme Desk 0.1.174”). Null before the first read.
-       */
+      code: z.string().max(40).nullable().optional(),
+      /** Which installation it is and its version, from `/v1/health` (CT-331, TA-32). Null before the first read. */
       environment: TrackerEnvironment.nullable().default(null),
       version: z.string().max(100).nullable().default(null),
     })

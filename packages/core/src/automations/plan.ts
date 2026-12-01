@@ -41,6 +41,7 @@ import {
   protectWhenText,
 } from './direct.js';
 import { findMyTriggerDetail, findMyWhenText } from './findmy.js';
+import { helpdeskTriggerDetail, helpdeskWhenText } from './helpdesk.js';
 import { mailTriggerDetail, mailWhenText } from './mail.js';
 import { recipeOf } from './recipes.js';
 import { describeSchedule } from './schedule.js';
@@ -232,6 +233,11 @@ function whenLine(t: AutomationTrigger, names: PlanNames, tr: CoreTranslator): A
       return line(
         protectWhenText(t, locale),
         protectTriggerDetail(names.connectionLabel?.(t.connectionId), locale),
+      );
+    case 'helpdesk':
+      return line(
+        helpdeskWhenText(t, names.connectionLabel?.(t.connectionId), locale),
+        helpdeskTriggerDetail(t, locale),
       );
     case 'webhook':
       return line(tr.t('plan.when.webhook'));

@@ -115,3 +115,14 @@ export function encodeUtf8(s: string): Uint8Array {
   }
   return out;
 }
+
+/**
+ * The first `n` UTF-16 units of a string, one fewer when the cut would split an emoji (a surrogate pair): a lone half
+ * is refused where the text is stored as JSON.
+ */
+export function headUnits(s: string, n: number): string {
+  if (n <= 0) return '';
+  if (n >= s.length) return s;
+  const last = s.charCodeAt(n - 1);
+  return s.slice(0, last >= 0xd800 && last <= 0xdbff ? n - 1 : n);
+}

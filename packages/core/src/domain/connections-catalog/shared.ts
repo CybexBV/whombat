@@ -296,7 +296,8 @@ export type SessionTwoStep = z.infer<typeof SessionTwoStep>;
 /**
  * How a token goes on a request (CX-10): `Authorization: Bearer …` (the default); a header whose value is a template
  * over `{secret}` and the entry's fields (`Authorization: Token {secret}`, `Authorization: PVEAPIToken={tokenId}={secret}`,
- * `x-api-key: {secret}`); basic auth with the username from a field; or a query parameter.
+ * `x-api-key: {secret}`); basic auth with the username from a field, or with the key as the username (`basic_key`); or a
+ * query parameter.
  */
 export const TokenAuth = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bearer') }),
@@ -306,6 +307,11 @@ export const TokenAuth = z.discriminatedUnion('type', [
     template: z.string().min(1).max(200).default('{secret}'),
   }),
   z.object({ type: z.literal('basic'), usernameField: FieldId }),
+  /**
+   * Basic auth with the key itself as the username and a fixed password (Freshdesk's and Freshservice's `key:X`): the
+   * key stays sealed as the secret instead of sitting in a username field.
+   */
+  z.object({ type: z.literal('basic_key'), password: z.string().min(1).max(40).default('X') }),
   z.object({ type: z.literal('query'), name: QueryName }),
   /**
    * A password Whombat signs in with for a session token (0.97, CT-470; CM-10, CM-11): Pi-hole's app password, Nginx
@@ -967,11 +973,13 @@ export const SensitiveRule = z.object({
   /**
    * A value in the `request` call's JSON body (0.97, CT-475): at this dotted path, equal to `equals` (a string compared
    * without case, a number, a boolean, null), or any value at all without `equals`. Pi-hole's `{"blocking": false}`,
-   * a config change that touches `config.webserver.api`.
+   * a config change that touches `config.webserver.api`. `also`: more paths, any one of which holding it will do
+   * (a ticket's requester given by id, email or phone).
    */
   body: z
     .object({
       path: JsonPathText,
+      also: z.array(JsonPathText).max(10).optional(),
       equals: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
     })
     .optional(),

@@ -75,7 +75,8 @@ export class RunAdvancer {
         (await gate.ready()) &&
         (await gate.findMyReady()) &&
         (await gate.thingsReady()) &&
-        (await gate.directReady())
+        (await gate.directReady()) &&
+        (await gate.helpdeskReady())
       ) &&
       (await gate.holdsRun(await loadRunRow(this.services.db, runId)))
     )

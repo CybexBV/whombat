@@ -8,6 +8,7 @@ import {
   type AgentAutomationSummary,
   type AgentChannel,
   type AgentFindMyPerson,
+  type AgentHelpdeskConnection,
   type AgentHomeConnection,
   type AgentMailConnection,
   type AgentTrackerConnection,
@@ -16,6 +17,7 @@ import {
   AUTOMATION_PLAN_NOT_HERE,
   type Automation,
   CONNECTOR_PROVIDER_LABELS,
+  HELPDESK_CATALOG_IDS,
   type JsonObject,
   type McpToolOutput,
   powerCutDefinition,
@@ -42,6 +44,7 @@ import {
   ACTION_AUTOMATIONS_LATER,
   DIRECT_AUTOMATIONS_LATER,
   FIND_MY_AUTOMATIONS_LATER,
+  HELPDESK_AUTOMATIONS_LATER,
   MAIL_AUTOMATIONS_LATER,
   THING_AUTOMATIONS_LATER,
 } from './release-gate';
@@ -154,6 +157,32 @@ async function homeConnectionsOf(db: Db, burrowId: string): Promise<AgentHomeCon
   }));
 }
 
+/** The person's Freshdesk and Freshservice connections, for `helpdesk` triggers. */
+async function helpdeskConnectionsOf(db: Db, burrowId: string): Promise<AgentHelpdeskConnection[]> {
+  const rows = await db
+    .select({
+      id: catalogConnections.id,
+      catalogId: catalogConnections.catalogId,
+      label: catalogConnections.label,
+      status: catalogConnections.status,
+    })
+    .from(catalogConnections)
+    .where(
+      and(
+        eq(catalogConnections.burrowId, burrowId),
+        inArray(catalogConnections.catalogId, [...HELPDESK_CATALOG_IDS]),
+      ),
+    )
+    .orderBy(asc(catalogConnections.createdAt))
+    .limit(50);
+  return rows.map((r) => ({
+    connectionId: r.id,
+    catalogId: r.catalogId as AgentHelpdeskConnection['catalogId'],
+    label: r.label,
+    working: r.status === 'active',
+  }));
+}
+
 const UPS_SERVERS_READ = 20;
 
 /**
@@ -197,7 +226,7 @@ async function upsServersOf(ctx: ToolContext): Promise<AgentUpsServer[]> {
  * The guide while automations the release before them can't run wait for the next update (release-gate.ts): what the
  * person is told when they ask for one, before the rest. draft_automation refuses them with the same line.
  */
-const LATER_GUIDE = `Not on this Whombat yet: ${MAIL_AUTOMATIONS_LATER} ${ACTION_AUTOMATIONS_LATER} ${THING_AUTOMATIONS_LATER} ${DIRECT_AUTOMATIONS_LATER} Draft none of these until then; when the person asks for one, tell them that line.
+const LATER_GUIDE = `Not on this Whombat yet: ${MAIL_AUTOMATIONS_LATER} ${ACTION_AUTOMATIONS_LATER} ${THING_AUTOMATIONS_LATER} ${DIRECT_AUTOMATIONS_LATER} ${HELPDESK_AUTOMATIONS_LATER} Draft none of these until then; when the person asks for one, tell them that line.
 
 ${AUTOMATION_AUTHORING_GUIDE}`;
 
@@ -249,6 +278,7 @@ export async function automationsForAgent(
     mailConnections: await mailConnectionsOf(db, ctx.burrowId),
     findMyPeople: await findMyPeopleOf(ctx),
     homeConnections: await homeConnectionsOf(db, ctx.burrowId),
+    helpdeskConnections: await helpdeskConnectionsOf(db, ctx.burrowId),
     upsServers: await upsServersOf(ctx),
     channels: await channelsOf(db, ctx.burrowId),
     guide: await guideNow(ctx),
@@ -263,6 +293,7 @@ async function guideNow(ctx: ToolContext): Promise<string> {
     ...((await gate.findMyReady()) ? [] : [FIND_MY_AUTOMATIONS_LATER]),
     ...((await gate.thingsReady()) ? [] : [THING_AUTOMATIONS_LATER]),
     ...((await gate.directReady()) ? [] : [DIRECT_AUTOMATIONS_LATER]),
+    ...((await gate.helpdeskReady()) ? [] : [HELPDESK_AUTOMATIONS_LATER]),
   ];
   return later.length ? laterGuide(later) : AUTOMATION_AUTHORING_GUIDE;
 }

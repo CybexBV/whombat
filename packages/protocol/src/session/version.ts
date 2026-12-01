@@ -117,9 +117,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `visibility` and `memberIds`, admins (`admin` on a membership and a channel's person, a member's and an invitation's
  * `role` and `channelIds`, `members.setRole`, `members.setChannels`, `ADMIN_SESSION_OPS`) (Whombat members-channels.md);
  * minor 27 is pushes for what the person isn't looking at: `viewing.set`, a channel's own `notify` and
- * `channels.setNotify`, and the notification kind `message` (Whombat notifications.md).
+ * `channels.setNotify`, and the notification kind `message` (Whombat notifications.md); minor 28 is automations started
+ * by a help desk: the `helpdesk` trigger and run trigger, which a box sends as they are only to a session at minor 28
+ * or later (Whombat freshworks.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 27 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 28 };
+
+/**
+ * Session protocol minor (major 5) that reads automations started by a help desk (Freshdesk, Freshservice): the
+ * `helpdesk` trigger and run trigger. An older app sees such an automation as one it can't read.
+ */
+export const HELPDESK_MINOR = 28;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

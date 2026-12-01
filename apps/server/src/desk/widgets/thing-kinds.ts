@@ -8,9 +8,10 @@
  * the alarm and who came in (Protect, Access, and every camera anywhere), the house's locks, doors and alarms and who is
  * home (Home Assistant's controls, by what they are), the devices on the network by name (Pi-hole, AdGuard, WireGuard
  * peers), photos and documents (Immich, Paperless), the person's tasks, reviews and coding work (Todoist, GitLab,
- * Forgejo, T3 Code's threads and questions) and money (Mollie, Moneybird, the CRMs, Hetzner's cost, Fusebox). Where a
- * widget fit for a passer-by carries one name, the name leaves the words instead (who asked on Plex's Recently added, a
- * Tailscale owner's address). The rest — queues, storage, figures, coming episodes — is fine for anyone passing by.
+ * Forgejo, T3 Code's threads and questions), the help desks' tickets (Freshdesk, Freshservice) and money (Mollie,
+ * Moneybird, the CRMs, Hetzner's cost, Fusebox). Where a widget fit for a passer-by carries one name, the name leaves
+ * the words instead (who asked on Plex's Recently added, a Tailscale owner's address). The rest — queues, storage,
+ * figures, coming episodes — is fine for anyone passing by.
  */
 import type { ThingControl, ThingGalleryItem, ThingPage, ThingPageCell, ThingPagePanel } from '@whombat/core';
 import { fuseboxProviderMark } from '../../gateway/fusebox';
@@ -754,6 +755,9 @@ const business = {
   moneybird: { private: true },
   hubspot: { private: true },
   pipedrive: { private: true },
+  // Tickets name the customers and colleagues who asked and what about.
+  freshdesk: { private: true },
+  freshservice: { private: true },
   // What waits for the person's review is their work queue.
   gitlab: forgeHints,
   forgejo: forgeHints,

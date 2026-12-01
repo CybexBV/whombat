@@ -525,3 +525,13 @@ describe('mail automation safety restrictions', () => {
     expect(fencedCapped).toContain('and 75 more (attachment limit reached)');
   });
 });
+
+describe('clipping outsiders’ text', () => {
+  it('never cuts an emoji in half', () => {
+    // Nine letters and an emoji (two UTF-16 halves): a cut at ten would split the emoji.
+    const fenced = fenceMailField('subject', `${'a'.repeat(9)}😀 and more`, 11);
+    expect(fenced).toContain('a'.repeat(9));
+    expect(fenced).not.toContain('\uD83D');
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(fenced)).toBe(false);
+  });
+});

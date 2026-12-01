@@ -1,7 +1,7 @@
 /**
  * Automations the release before them can't run (docs/decisions/automation-recipes.md): one started by incoming mail,
  * by Find My or by something going down or coming back, one that acts without AI or starts on Home Assistant or UniFi
- * Protect, and one with a step that proposes or makes changes in the person's connected services. That release would
+ * Protect, one started by a help desk, and one with a step that proposes or makes changes in the person's connected services. That release would
  * run them as the person, read past the outsiders' mark and send them unchanged to older phones, which then refuse the
  * whole Automations list. A box makes, turns on and runs them only when the release it would go back to after a
  * failed update knows them too: that is what this gate tells.
@@ -36,6 +36,8 @@ export const THING_AUTOMATIONS_LATER =
 /** The same about one that acts by itself without AI, or starts on Home Assistant or UniFi Protect. */
 export const DIRECT_AUTOMATIONS_LATER =
   'Automations that act by themselves or start on Home Assistant or UniFi Protect come with the next update.';
+/** The same about one that starts on a new ticket or a customer's answer in Freshdesk or Freshservice. */
+export const HELPDESK_AUTOMATIONS_LATER = 'Help desk automations come with the next update.';
 
 /**
  * The first schema of a release that runs findmy automations (`runtime_releases.schema`): a release the box would go
@@ -75,6 +77,13 @@ export const MEMBERS_SCHEMA = '0051_members_channels';
  */
 export const CHANNEL_ACCESS_SCHEMA = '0055_channel_access';
 
+/**
+ * The first schema of a release that runs automations started by a help desk (`helpdesk` triggers): the release before
+ * it can't read their definitions, yet would go on with a run one of them started, as the person's own turn rather than
+ * an outsiders' one.
+ */
+export const HELPDESK_SCHEMA = '0061_helpdesk_triggers';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -108,6 +117,11 @@ export function startedByThing(definition: Json): boolean {
   return listOf(definition, 'triggers').some((t) => kindOf(t) === 'thing') || kindOf(when) === 'thing';
 }
 
+/** A definition (or a saved draft, valid or not) started by a new ticket or a customer's answer in a help desk. */
+export function startedByHelpdesk(definition: Json): boolean {
+  return listOf(definition, 'triggers').some((t) => kindOf(t) === 'helpdesk');
+}
+
 /** Whether a definition (or a saved draft, valid or not) has anything the release before these automations lacks. */
 export function newerDefinition(definition: Json): boolean {
   if (!definition || typeof definition !== 'object') return false;
@@ -115,6 +129,7 @@ export function newerDefinition(definition: Json): boolean {
     startedByMail(definition) ||
     startedByFindMy(definition) ||
     startedByThing(definition) ||
+    startedByHelpdesk(definition) ||
     hasDirectParts(definition) ||
     listOf(definition, 'steps').some(
       (s) =>
@@ -133,6 +148,7 @@ export function newerRun(run: { trigger: { kind: string }; definition: Json }): 
     run.trigger.kind === 'mail' ||
     run.trigger.kind === 'findmy' ||
     run.trigger.kind === 'thing' ||
+    run.trigger.kind === 'helpdesk' ||
     startedByHomeKind(run.trigger.kind) ||
     newerDefinition(run.definition)
   );
@@ -142,6 +158,7 @@ export function newerRun(run: { trigger: { kind: string }; definition: Json }): 
 export function laterWords(definition: Json): string {
   if (startedByMail(definition)) return MAIL_AUTOMATIONS_LATER;
   if (startedByFindMy(definition)) return FIND_MY_AUTOMATIONS_LATER;
+  if (startedByHelpdesk(definition)) return HELPDESK_AUTOMATIONS_LATER;
   if (hasDirectParts(definition)) return DIRECT_AUTOMATIONS_LATER;
   return startedByThing(definition) ? THING_AUTOMATIONS_LATER : ACTION_AUTOMATIONS_LATER;
 }
@@ -229,6 +246,10 @@ export const schemaKnowsMembers = (schema: string | null): boolean =>
 export const schemaKnowsChannelAccess = (schema: string | null): boolean =>
   schema !== null && schema >= CHANNEL_ACCESS_SCHEMA;
 
+/** Whether a recorded schema is `HELPDESK_SCHEMA` or later. */
+export const schemaKnowsHelpdesk = (schema: string | null): boolean =>
+  schema !== null && schema >= HELPDESK_SCHEMA;
+
 /** Whether a recorded schema is `CARE_STEPS_SCHEMA` or later. */
 export const schemaKnowsCareSteps = (schema: string | null): boolean =>
   schema !== null && schema >= CARE_STEPS_SCHEMA;
@@ -247,6 +268,8 @@ export class NewerAutomationsGate {
   readonly #knowsThings = new Set<string>();
   /** Releases found there with a schema that runs automations that act without AI. */
   readonly #knowsDirect = new Set<string>();
+  /** Releases found there with a schema that runs help desk automations. */
+  readonly #knowsHelpdesk = new Set<string>();
   /** Releases found there with a schema that knows a care plan's app updates and restore tests. */
   readonly #knowsCareSteps = new Set<string>();
   /** Releases found there with a schema that knows members. */
@@ -304,6 +327,14 @@ export class NewerAutomationsGate {
   }
 
   /**
+   * Whether automations started by a help desk may be made, turned on and run, and the box reads help desks for them:
+   * as `directReady`, with `HELPDESK_SCHEMA`.
+   */
+  async helpdeskReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsHelpdesk, this.#knowsHelpdesk);
+  }
+
+  /**
    * Whether a care plan may offer (and so store) its weekly app updates and restore tests: as `directReady`, with
    * `CARE_STEPS_SCHEMA`. Until then the plan offers what the release before them knows.
    */
@@ -346,7 +377,8 @@ export class NewerAutomationsGate {
       !(await this.ready()) ||
       (startedByFindMy(definition) && !(await this.findMyReady())) ||
       (startedByThing(definition) && !(await this.thingsReady())) ||
-      (hasDirectParts(definition) && !(await this.directReady()))
+      (hasDirectParts(definition) && !(await this.directReady())) ||
+      (startedByHelpdesk(definition) && !(await this.helpdeskReady()))
     );
   }
 
@@ -357,6 +389,11 @@ export class NewerAutomationsGate {
     if ((run.trigger.kind === 'findmy' || startedByFindMy(run.definition)) && !(await this.findMyReady()))
       return true;
     if ((run.trigger.kind === 'thing' || startedByThing(run.definition)) && !(await this.thingsReady()))
+      return true;
+    if (
+      (run.trigger.kind === 'helpdesk' || startedByHelpdesk(run.definition)) &&
+      !(await this.helpdeskReady())
+    )
       return true;
     return (
       (startedByHomeKind(run.trigger.kind) || hasDirectParts(run.definition)) && !(await this.directReady())

@@ -8,8 +8,9 @@
 import {
   type AutomationStep,
   directActionRepeatable,
-  mailStepProblem,
   namesOrganization,
+  outsiderRunKind,
+  outsiderStepProblem,
   REPEATABLE_EXTERNAL_STEP_KINDS,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -42,8 +43,9 @@ export async function runExternal(
   step: AutomationStep,
   mine: boolean,
 ): Promise<boolean> {
-  if (lease.run.trigger.kind === 'mail' || lease.run.definition.triggers.some((t) => t.kind === 'mail')) {
-    const unsafe = mailStepProblem(step);
+  const outsiders = outsiderRunKind(lease.run);
+  if (outsiders) {
+    const unsafe = outsiderStepProblem(step, outsiders);
     if (unsafe) {
       await lease.commit({ op: 'settle', idx: row.idx, state: 'blocked', error: unsafe, from: ['running'] });
       return true;

@@ -131,7 +131,11 @@ async function credentialOf(
   const username = auth.type === 'basic' ? row.fields[auth.usernameField] : undefined;
   return {
     credential: { ...made, secret, version: String(row.credentialVersion) },
-    forms: [{ secret, username }],
+    // The key as the username: the whole `key:password` pair is a form an echo could carry too.
+    forms: [
+      { secret, username },
+      ...(auth.type === 'basic_key' ? [{ secret: `${secret}:${auth.password}` }] : []),
+    ],
   };
 }
 

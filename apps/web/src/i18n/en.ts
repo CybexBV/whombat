@@ -2736,6 +2736,22 @@ export const EN = {
   'connectionPage.pollerProblemLast': 'Couldn’t reach {name}: {why}. Last reached {ago}.',
   'connectionPage.pollerChecked': 'Checked for new reports {ago}.',
   'connectionPage.pollerNotYet': 'Hasn’t checked for new reports yet.',
+  'connectionPage.helpdeskChecked': 'Checked for new tickets and answers {ago}.',
+  'connectionPage.helpdeskNotYet': 'Hasn’t checked for new tickets yet.',
+  'connectionPage.helpdeskClock':
+    '{name} answers too slowly to tell the time there, so new tickets don’t start automations yet.',
+  'connectionPage.helpdeskIncomplete':
+    '{name} didn’t show every ticket in full lately, so some may not have started their automations.',
+  'connectionPage.helpdeskAccess':
+    '{name} refused Whombat some tickets: the API key may not be allowed to read them, so their automations may not start.',
+  'connectionPage.helpdeskGroup':
+    '{name} didn’t let Whombat read a group of tickets, so tickets in it may not have started their automations.',
+  'connectionPage.helpdeskForbidden':
+    '{name} doesn’t let this API key see the tickets Whombat needs, so automations don’t start.',
+  'connectionPage.helpdeskRefused': '{name} refused the API key. Connect it again in Settings → Connections.',
+  'connectionPage.helpdeskBusy': '{name} asked Whombat to slow down. It reads again in a moment.',
+  'connectionPage.helpdeskUnreachable': 'Couldn’t reach {name} just now. Whombat tries again shortly.',
+  'connectionPage.helpdeskRejected': '{name} didn’t take Whombat’s question. Whombat tries again shortly.',
   'connectionPage.development': 'Development',
   'connectionPage.production': 'Production',
   'connectionPage.version': 'version {version}',

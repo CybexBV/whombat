@@ -267,6 +267,7 @@ decision gets a row in the section it belongs to.
 | VLT-40…VLT-49 | One card in the thread asks for every kind of sign-in. (`vault-simplify.md`, `docs/app/decisions/vault-asks.md`) |
 | OPW-01…OPW-61, OPW-K01…OPW-K18, OPW-S01…OPW-S21 | A 1Password vault is kept in step with the Vault both ways; Whombat wins a clash. (`onepassword-sync.md`) |
 | VT-10…VT-13 | A Vault entry connects only to public hosts over https or to home networks the person listed. (`vault.md`) |
+| FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
 
 ## Automations and Feedback
 
@@ -282,6 +283,7 @@ decision gets a row in the section it belongs to.
 | AR-61…AR-63, AR-65, AR-67…AR-76, BP-C44 | Automations can start on incoming mail in a connected mailbox. (`automation-recipes.md`, `bp-automations.md`) |
 | TA-* | Customers' reports in a report tracker come in through automations and tracker plugins. (`report-trackers.md`) |
 | DAU-01…DAU-19 | Automations can act without AI through a `run_action` step from a short list. (`direct-automations.md`) |
+| FW-16…FW-21 | Automations can start on a new help desk ticket or a customer's answer; such a run may only propose a private note. (`freshworks.md`) |
 | FB-*, FD-* | Whombat Feedback: a widget for the person's websites whose reports become threads in Feedback. (`feedback.md`, `feedback-drop.md`) |
 
 ## Stack and clients

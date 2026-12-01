@@ -2,9 +2,9 @@
  * What an older app can't read of automations (docs/decisions/automation-recipes.md, findmy-connection.md): an app
  * below session protocol minor 3 parses automations with contracts that have no `mail` trigger or source, no
  * `connection_actions` step and no `proposeActions`, and one below minor 4 has no `findmy` trigger, source or run
- * trigger. It drops a run whose trigger it doesn't know from the run history and refuses the live update of one, and
- * refuses a whole automation whose definition has any of them (the definition's members are strict). So such an app
- * gets a form it reads — the run's trigger as a message, such a step as an earlier step, the automation without that
+ * trigger, and one below minor 28 no `helpdesk` trigger or run trigger. It drops a run whose trigger it doesn't know
+ * from the run history and refuses the live update of one, and refuses a whole automation whose definition has any of
+ * them (the definition's members are strict). So such an app gets a form it reads — the run's trigger as a message, such a step as an earlier step, the automation without that
  * definition (its summary and glance still say what it does) — and a newer app gets everything.
  */
 import type { Automation, AutomationExport, AutomationRun, Message, RealtimeEvent } from '@whombat/core';
@@ -12,6 +12,7 @@ import { hasDirectParts } from '@whombat/core';
 import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
   FIND_MY_MINOR,
+  HELPDESK_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
   T3_REVIEW_ROUNDS_MINOR,
   THING_AUTOMATIONS_MINOR,
@@ -56,6 +57,19 @@ export const readsMoreT3ReviewRounds = (minor: number | undefined) =>
 export const readsDirectAutomations = (minor: number | undefined) =>
   minor === undefined || minor >= AUTOMATIONS_WITHOUT_AI_MINOR;
 
+/** The protocol minor that reads automations started by a help desk (Freshdesk, Freshservice). */
+export const HELPDESK_AUTOMATIONS_MINOR = HELPDESK_MINOR;
+
+/** Whether a session at `minor` reads automations a help desk starts; outside a session, it does. */
+export const readsHelpdeskAutomations = (minor: number | undefined) =>
+  minor === undefined || minor >= HELPDESK_AUTOMATIONS_MINOR;
+
+/** Whether a definition (or draft) has a help desk trigger. */
+function hasHelpdeskTrigger(definition: unknown): boolean {
+  const triggers = (definition as { triggers?: { kind?: string }[] } | null)?.triggers;
+  return Array.isArray(triggers) && triggers.some((t) => t?.kind === 'helpdesk');
+}
+
 /** Whether an app at `minor` can't read this many review rounds: none before rounds came, at most three after. */
 function unreadableRounds(definition: unknown, minor: number | undefined): boolean {
   const recipe = (definition as { recipe?: { t3Review?: { maxRounds?: unknown } } } | null)?.recipe;
@@ -66,6 +80,7 @@ function unreadableRounds(definition: unknown, minor: number | undefined): boole
 
 /** Whether an app at `minor` can't read this definition (or draft). */
 function unreadable(definition: unknown, minor: number | undefined): boolean {
+  if (!readsHelpdeskAutomations(minor) && hasHelpdeskTrigger(definition)) return true;
   if (unreadableRounds(definition, minor)) return true;
   if (!readsDirectAutomations(minor) && hasDirectParts(definition)) return true;
   const triggers = (definition as { triggers?: { kind?: string }[] } | null)?.triggers;
@@ -79,7 +94,14 @@ function unreadable(definition: unknown, minor: number | undefined): boolean {
 
 /** An automation as an app at `minor` reads it. */
 export function automationFor(automation: Automation, minor: number | undefined): Automation {
-  if (readsDirectAutomations(minor)) return automation;
+  if (readsHelpdeskAutomations(minor)) return automation;
+  // Its glance's source is a tracker's, which every app reads: only the definition is new to it.
+  if (readsDirectAutomations(minor))
+    return {
+      ...automation,
+      ...(unreadable(automation.definition, minor) ? { definition: null } : {}),
+      ...(unreadable(automation.draft, minor) ? { draft: null } : {}),
+    };
   // An older app knows no `act` tag: the glance says the rest.
   const glance = automation.glance
     ? { ...automation.glance, does: automation.glance.does.filter((d) => d.id !== 'act') }
@@ -106,6 +128,9 @@ export function automationFor(automation: Automation, minor: number | undefined)
 
 /** A run as an app at `minor` reads it. */
 export function runFor(run: AutomationRun, minor: number | undefined): AutomationRun {
+  if (readsHelpdeskAutomations(minor)) return run;
+  // Started by a help desk: an older app reads the trigger as a message (its summary still names the ticket).
+  if (run.trigger.kind === 'helpdesk') run = { ...run, trigger: { ...run.trigger, kind: 'message_posted' } };
   if (readsDirectAutomations(minor)) return run;
   // Started by Home Assistant or UniFi Protect: an older app reads the trigger as a message; a direct step is an
   // earlier step to it (its run step kind falls back by itself).
@@ -192,7 +217,11 @@ for (const op of [
 
 /** An op's answer as an app at `minor` reads it (every other op's as it is). */
 export function answerFor(op: string, body: unknown, minor: number | undefined): unknown {
-  if (readsDirectAutomations(minor) || !body || typeof body !== 'object') return body;
+  if (readsHelpdeskAutomations(minor) || !body || typeof body !== 'object') return body;
+  if (readsDirectAutomations(minor)) {
+    const to = ANSWERS[op];
+    return to ? to(body as Answer, minor) : body;
+  }
   if (readsMoreT3ReviewRounds(minor)) {
     const to = ANSWERS[op];
     return to ? to(body as Answer, minor) : body;
@@ -207,7 +236,7 @@ export function answerFor(op: string, body: unknown, minor: number | undefined):
 
 /** A live update as an app at `minor` reads it. */
 export function eventFor(event: RealtimeEvent, minor: number | undefined): RealtimeEvent {
-  if (readsDirectAutomations(minor)) return event;
+  if (readsHelpdeskAutomations(minor)) return event;
   if (readsMoreT3ReviewRounds(minor)) {
     if (event.type === 'automation.updated')
       return { ...event, automation: automationFor(event.automation, minor) };
