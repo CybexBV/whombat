@@ -5,7 +5,8 @@
  *   when context nears the model's window, and `compactForOverflow` right away when the provider
  *   refused the previous request as too long. Never splits tool call/result pairs, retries a failed
  *   summary and falls back to one written without the model (so a failed summary doesn't leave the
- *   turn to overflow), cuts oversized tool output when the result still doesn't fit, re-injects any
+ *   turn to overflow; an outage during routine compaction instead leaves the messages for a later
+ *   call), cuts oversized tool output when the result still doesn't fit, re-injects any
  *   active `todo_list` into the compaction summary, commits the compaction checkpoint to
  *   `DiggerSession`, folds summary token usage into the turn's usage, and stops immediately on
  *   AbortSignal.
@@ -264,8 +265,9 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
         }
       } catch (err) {
         if (ctx.signal.aborted) return undefined;
-        // Usually a stop, or a rate limit, sign-in, billing or setup failure that no retry can help (other
-        // summary failures fall back to a summary written without the model); the turn's own call reports it.
+        // Usually a stop, or a rate limit, sign-in, billing or setup failure that no retry can help, or an outage
+        // during routine compaction, which can wait for a later call (other summary failures fall back to a summary
+        // written without the model); the turn's own call meets and reports the same problem.
         params.log(
           `turn ${params.dispatchId}: context compaction skipped after error (${err instanceof Error ? err.message : String(err)})`,
         );

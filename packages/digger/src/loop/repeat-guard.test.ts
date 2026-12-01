@@ -117,7 +117,7 @@ describe('calls that change something', () => {
     );
     expect(postOutcomes).toEqual(['ran', 'ran', 'ran', 'ran', 'blocked']);
 
-    const status = { id: 'g', name: 'Bash', input: { command: 'git status --short' } };
+    const status = { id: 'g', name: 'Bash', input: { command: 'ls -la build' } };
     const reading = createRepeatGuardState();
     const readOutcomes = Array.from({ length: 6 }, (_, i) =>
       step(reading, config, bash, status, `${i} files changed`, i * 1000),

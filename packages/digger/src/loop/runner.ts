@@ -43,10 +43,12 @@ import {
   CONTINUE_NOTE,
   EMPTY_AFTER_TOOLS_NOTE,
   EMPTY_REPLY_NOTE,
+  isSilentReply,
   joinAnswerTexts,
   loopText,
   MAX_ACT_NUDGES,
   MAX_CONTINUATIONS,
+  MAX_CUT_OFF_TOOL_REPLIES,
   MAX_CUT_OFF_TOOL_RETRIES,
   MAX_EMPTY_RETRIES,
   MAX_OVERFLOW_RECOVERIES,
@@ -332,7 +334,8 @@ function interruptedEditText(write: UncertainWrite): string {
  * Ensures any dangling `tool_use` calls left by a prior crash are closed with tool results,
  * and on a retry reconciles completed writes from the per-dispatch write record into session history
  * before calling the model so completed writes are known as done and never re-run. A file edit the crash cut off is
- * named in a note, so the model checks the file instead of the whole turn being refused.
+ * named in a note, so the model checks the file instead of the whole turn being refused. Returns whether this call saved
+ * the turn's prompt.
  */
 async function prepareSessionHistoryForTurn(
   session: DiggerSession,
@@ -341,7 +344,8 @@ async function prepareSessionHistoryForTurn(
   attempt: number,
   completedWrites: readonly CompletedWrite[],
   interruptedEdits: readonly UncertainWrite[] = [],
-): Promise<void> {
+): Promise<boolean> {
+  let promptSaved = false;
   if (attempt <= 1) {
     // Defensively close any dangling tool_use from a previous turn that crashed before closing.
     const dangling = findDanglingToolCalls(session.messages);
@@ -356,8 +360,7 @@ async function prepareSessionHistoryForTurn(
         { dispatchId },
       );
     }
-    await session.append({ role: 'user', content: prompt }, { dispatchId });
-    return;
+    return (await session.append({ role: 'user', content: prompt }, { dispatchId })) !== null;
   }
 
   // Retry (attempt > 1): keep the resumed session, ensure the dispatch's trigger user prompt is present,
@@ -379,7 +382,7 @@ async function prepareSessionHistoryForTurn(
         { dispatchId },
       );
     }
-    await session.append({ role: 'user', content: prompt }, { dispatchId });
+    promptSaved = (await session.append({ role: 'user', content: prompt }, { dispatchId })) !== null;
   }
 
   const completedById = new Map<string, CompletedWrite>();
@@ -441,14 +444,19 @@ async function prepareSessionHistoryForTurn(
 
   // A cut-off edit gets its note unless the history already says it: its call may be missing from the history, or
   // closed by a plain "Cancelled." when Stop or a lost runner cut it off. Once only: a later retry of the same dispatch
-  // finds it there.
+  // finds it there. The note names only the file, so a note about an earlier cut-off edit of the same file doesn't
+  // count: only one after this call, or saved for this dispatch when the call itself is no longer in the history.
   const alreadySaid = (write: UncertainWrite): boolean => {
     const text = interruptedEditText(write);
-    return session.messages.some(
-      (msg) =>
-        (msg.role === 'tool' && msg.toolCallId === write.callId && contentText(msg.content).includes(text)) ||
-        (msg.role === 'user' && contentText(msg.content).includes(text)),
+    const says = (msg: ModelMessage): boolean =>
+      (msg.role === 'tool' && msg.toolCallId === write.callId && contentText(msg.content).includes(text)) ||
+      (msg.role === 'user' && contentText(msg.content).includes(text));
+    const messages = session.messages;
+    const callAt = messages.findLastIndex(
+      (msg) => msg.role === 'assistant' && (msg.toolCalls ?? []).some((tc) => tc.id === write.callId),
     );
+    if (callAt >= 0) return messages.slice(callAt + 1).some(says);
+    return session.entries.some((entry) => entry.dispatchId === dispatchId && says(entry.message));
   };
   const notes = [
     ...new Set(
@@ -467,8 +475,10 @@ async function prepareSessionHistoryForTurn(
   // Anthropic rejects histories ending in an assistant message: guarantee a trailing user or tool message.
   const last = session.messages[session.messages.length - 1];
   if (!last || last.role === 'assistant') {
-    await session.append({ role: 'user', content: prompt }, { dispatchId });
+    promptSaved =
+      (await session.append({ role: 'user', content: prompt }, { dispatchId })) !== null || promptSaved;
   }
+  return promptSaved;
 }
 
 /** A recovery the next call makes because the last request no longer fitted the context window. */
@@ -519,11 +529,13 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
   const usageAcc = new TurnUsageAccumulator();
   let modelCalls = 0;
-  // Every request sent counts against the hard cap, retries included, so a capped helper can't go past it by retrying.
+  // Every request sent counts against the step limit and the hard cap, retries included: a turn whose provider keeps
+  // failing can't send more than its limit by retrying. Past the step limit only the one wrap-up request goes out.
   let requestsSent = 0;
   // Another ordinary model call fits in this turn: steers, follow-ups and asking the model again all need one.
-  const anotherCallFits = () => requestsSent < hardCap && modelCalls < stepLimit;
+  const anotherCallFits = () => requestsSent < hardCap && requestsSent < stepLimit;
   let lastFinalText = '';
+  let promptSaved = false;
   let activeSessionId: string | null = resumeSessionId ?? null;
   let lastCallUsage: { inputTokens: number; outputTokens: number; measuredMessageCount: number } | null =
     null;
@@ -536,6 +548,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       finalText: lastFinalText,
       modelCalls,
       usage: usageAcc.snapshotOrZero(),
+      promptSaved,
     };
   };
 
@@ -568,6 +581,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       finalText: lastFinalText,
       modelCalls,
       usage: usageAcc.snapshotOrZero(),
+      promptSaved,
       error: {
         message: error.message,
         code: error.code ?? 'error',
@@ -638,6 +652,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         finalText: '',
         modelCalls: 0,
         usage: usageAcc.snapshotOrZero(),
+        promptSaved,
         error: err,
         uncertainWrites: outside,
       };
@@ -652,7 +667,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   }
 
   // 3. Reconcile history & append this turn's prompt.
-  await prepareSessionHistoryForTurn(
+  promptSaved = await prepareSessionHistoryForTurn(
     session,
     options.prompt,
     dispatchId,
@@ -694,11 +709,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   let outputLimit = options.maxTokens;
 
   /**
-   * Builds the next request. `note` is a runtime note for this call only: it follows the history and is never saved.
-   * `overflow` asks `beforeModelCall` to compact now because the last request no longer fitted.
+   * Builds the next request. `notes` are runtime notes that follow the history in this request without being saved
+   * here. `overflow` asks `beforeModelCall` to compact now because the last request no longer fitted.
    */
   const prepareModelCall = async (
-    note: string | null,
+    notes: readonly (string | null)[],
     overflow: PendingOverflow | null,
   ): Promise<PreparedModelCall | null> => {
     const currentTools = resolveTools();
@@ -736,9 +751,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       if (patch?.tools) toolDefs = patch.tools;
     }
 
-    const requestMessages: readonly ModelMessage[] = note
-      ? [...messagesSnapshot, { role: 'user', content: note }]
-      : messagesSnapshot;
+    const noteMessages: ModelMessage[] = notes.flatMap((note) =>
+      note ? [{ role: 'user', content: note }] : [],
+    );
+    const requestMessages: readonly ModelMessage[] =
+      noteMessages.length > 0 ? [...messagesSnapshot, ...noteMessages] : messagesSnapshot;
     const plannedCache = planModelRequestCache({
       system: currentSystem,
       tools: toolDefs,
@@ -788,7 +805,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     requestsSent += 1;
     let result = await consumeModelStream(transport, request, signal, emit, now);
     const progress = { quick: 0, outageRounds: 0 };
-    while (result.kind === 'error' && !result.emittedText && !signal.aborted && requestsSent < hardCap) {
+    while (result.kind === 'error' && !result.emittedText && !signal.aborted && anotherCallFits()) {
       const next = nextRetryDelayMs(result.error, progress, retryPolicy, now());
       if (!next) break;
       if (next.kind === 'quick') progress.quick += 1;
@@ -819,9 +836,23 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   let emptyRetries = 0;
   let actNudges = 0;
   let cutOffToolRetries = 0;
+  // Replies in a row whose tool calls were cut off at the output limit and so not run.
+  let cutOffToolReplies = 0;
   let overflowRecoveries = 0;
+  // A note for the next call only, never saved (an empty reply, a retry of the same request).
   let pendingNote: string | null = null;
+  // A note asking the model to carry on (after a cut-off reply or an announced action). It goes out with the next
+  // request and is saved only together with the next reply that is kept, so when that reply is empty the turn ends on
+  // the model's last words instead of on the note, and the next question isn't read as part of it.
+  let carryOnNote: string | null = null;
   let pendingOverflow: PendingOverflow | null = null;
+
+  /** Saves a reply, after the carry-on note that asked for it: the same messages the request ended with. */
+  const saveReply = async (message: ModelAssistantMessage): Promise<void> => {
+    const asked = carryOnNote;
+    carryOnNote = null;
+    await session.appendMany(asked ? [{ role: 'user', content: asked }, message] : [message], { dispatchId });
+  };
 
   const startNewAnswer = () => {
     answerTexts = [];
@@ -829,6 +860,8 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     nudgedTexts = [];
     didToolWork = false;
     emptyRetries = 0;
+    cutOffToolReplies = 0;
+    carryOnNote = null;
   };
 
   /** Everything the answer being worked on has said so far, cut-off pieces included. */
@@ -839,8 +872,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     lastFinalText = textSoFar() || lastFinalText;
     return await finishError(
       {
-        message:
-          'I reached the step limit for one turn before finishing. Ask me to continue if you want me to keep going.',
+        message: loopText('turn.stepLimit', options.replyLanguage),
         code: MAX_MODEL_CALLS_ERROR_CODE,
         retryable: false,
       },
@@ -849,19 +881,24 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   };
 
   /**
-   * Ends a turn that ran out of steps or kept repeating a blocked call: one last call, told not to use tools, sums up
-   * what was done and what is left. The turn ends answered, so the person can ask to carry on.
+   * Ends a turn that ran out of steps or kept repeating a blocked call: one last request, told not to use tools, sums up
+   * what was done and what is left. The turn ends answered, so the person can ask to carry on. That request is not
+   * retried (a failure falls back to what the turn said), and a turn with no request left under its hard cap ends there.
    */
   const wrapUp = async (reason: WrapUpReason): Promise<DiggerLoopResult> => {
+    if (requestsSent >= hardCap) return await finishAtHardCap();
     const note = wrapUpNote(reason);
+    // The summary note replaces any request to carry on.
+    carryOnNote = null;
     // A conversation that just outgrew the context window is shortened for this call too.
     const overflow = pendingOverflow;
     pendingOverflow = null;
-    const prepared = await prepareModelCall(note, overflow);
+    const prepared = await prepareModelCall([note], overflow);
     if (!prepared) return finishCancelled();
     modelCalls += 1;
     await emitModelRequestTiming();
-    const result = await callModel(prepared.request);
+    requestsSent += 1;
+    const result = await consumeModelStream(transport, prepared.request, signal, emit, now);
     if (result.kind === 'cancelled') return finishCancelled();
     let summary = '';
     if (result.kind === 'complete') {
@@ -890,6 +927,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       finalText: lastFinalText,
       modelCalls,
       usage: usageAcc.snapshotOrZero(),
+      promptSaved,
     };
   };
 
@@ -914,7 +952,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       if (requestsSent >= hardCap) {
         return await finishAtHardCap();
       }
-      if (modelCalls >= stepLimit) {
+      if (requestsSent >= stepLimit) {
         return await wrapUp('step_limit');
       }
 
@@ -922,7 +960,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       const overflow: PendingOverflow | null = pendingOverflow;
       pendingNote = null;
       pendingOverflow = null;
-      const prepared = await prepareModelCall(note, overflow);
+      const prepared = await prepareModelCall([carryOnNote, note], overflow);
       if (!prepared) {
         return finishCancelled();
       }
@@ -998,6 +1036,8 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         emptyRetries = 0;
         didToolWork = true;
         nudgedTexts = [];
+        // Cut-off calls are refused, not run; a model that keeps resending one too large to fit gets no further.
+        cutOffToolReplies = stopReason === 'max_tokens' ? cutOffToolReplies + 1 : 0;
         // A reply cut off at the output limit that went on to tools is finished: its pieces are what the person read,
         // and the answer after the tools starts afresh instead of being glued onto them.
         const spoken = cutOffParts.join('') + text;
@@ -1005,7 +1045,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         if (spoken.trim()) answerTexts.push(spoken);
 
         // Persist the assistant message BEFORE executing any tool (crash durability invariant).
-        await session.append(streamResult.message, { dispatchId });
+        await saveReply(streamResult.message);
 
         // Never start tools when no model call remains to observe their results.
         if (requestsSent >= hardCap) {
@@ -1049,7 +1089,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           return finishCancelled();
         }
 
-        if (batch.repeatStuck) {
+        if (batch.repeatStuck || cutOffToolReplies >= MAX_CUT_OFF_TOOL_REPLIES) {
           return await wrapUp('stuck');
         }
 
@@ -1081,9 +1121,8 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         canAskAgain
       ) {
         cutOffParts.push(text);
-        await session.appendMany([streamResult.message, { role: 'user', content: CONTINUE_NOTE }], {
-          dispatchId,
-        });
+        await saveReply(streamResult.message);
+        carryOnNote = CONTINUE_NOTE;
         continue;
       }
 
@@ -1109,16 +1148,18 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         actNudges += 1;
         answerTexts.push(text);
         nudgedTexts.push(text);
-        await session.appendMany([streamResult.message, { role: 'user', content: ACT_NOW_NOTE }], {
-          dispatchId,
-        });
+        await saveReply(streamResult.message);
+        carryOnNote = ACT_NOW_NOTE;
         continue;
       }
 
-      // An empty reply is not kept: providers refuse an empty assistant message in the history.
-      if (text.trim()) await session.append(streamResult.message, { dispatchId });
+      // An empty reply is not kept: providers refuse an empty assistant message in the history. Nor is the note that
+      // asked for it, so the history ends on the model's last words.
+      if (text.trim()) await saveReply(streamResult.message);
       if (!answer.trim()) lastFinalText = joinAnswerTexts(answerTexts);
-      else if (nudgedTexts.length > 0) lastFinalText = joinAnswerTexts([...nudgedTexts, answer]);
+      // An answer of only the silent marker says there is nothing to post; joined to earlier words it would post them.
+      else if (nudgedTexts.length > 0 && !isSilentReply(answer))
+        lastFinalText = joinAnswerTexts([...nudgedTexts, answer]);
       else lastFinalText = answer;
       startNewAnswer();
       await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
@@ -1158,6 +1199,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       finalText: lastFinalText,
       modelCalls,
       usage: usageAcc.snapshotOrZero(),
+      promptSaved,
     };
   }
 }

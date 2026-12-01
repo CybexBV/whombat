@@ -32,25 +32,93 @@ export const COMPACTION_SUMMARY_PREFIX =
   'summary (or continue the in-flight tool exchange if tool calls or results follow it). ' +
   'Persistent memory in the system prompt stays authoritative, and your tools remain fully active.';
 
-/** Redacts common token/secret shapes before feeding text to the summarizer or storing its output. */
+const REDACTED = '[REDACTED]';
+
+/** Keys and tokens recognisable by their own prefix, wherever they appear. */
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\bsk-(?:ant|proj|live|test)-[A-Za-z0-9_-]{12,}\b/g,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g,
   /\bBSA[A-Za-z0-9_-]{16,}\b/g,
-  /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}\b/gi,
 ];
 
-export function redactSummarySecrets(text: string): string {
-  let out = redactUrlCredentials(text);
-  for (const pattern of SECRET_PATTERNS) {
-    out = out.replace(pattern, (_match, prefix?: string) =>
-      typeof prefix === 'string' && prefix.length > 0 ? `${prefix}[REDACTED]` : '[REDACTED]',
-    );
-  }
-  return out;
+/** An `Authorization` header and its credential, whatever the scheme (`Bearer`, `Basic`, `token`, none). */
+const AUTH_HEADER_RE =
+  /\b((?:proxy-)?authorization\\?["']?\s*[:=]\s*\\?["']?\s*(?:(?:bearer|basic|token|digest|bot|apikey|key)\s+)?)([^\s"'`,;\\]+)/gi;
+
+/** `Bearer <token>` or `Basic <credentials>` in running text, a log line or a command. */
+const AUTH_SCHEME_RE = /\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=:-]{6,})/gi;
+
+/** Words for a secret a person or a config file names before its value. */
+const SECRET_WORDS =
+  'password|passwd|passphrase|pwd|secret|token|api[ _-]?key|apikey|access[ _-]?key|wachtwoord';
+
+/**
+ * A secret stated with its value: `password: x`, `"token": "x"`, `API_KEY=x`, "the password for the NAS is x",
+ * "het wachtwoord is x". The value is quoted (`"…"`, `'…'`, `` `…` ``, `\"…\"`) or one word.
+ */
+const SECRET_STATEMENT_RE = new RegExp(
+  String.raw`(?<![A-Za-z0-9])(?:${SECRET_WORDS})(?:_[A-Za-z0-9]+)?(?![A-Za-z0-9])(?:\\?["'])?` +
+    String.raw`(?:\s+(?:for|of|on|van|voor|op)(?:\s+[^\s:=]{1,40}){1,3}?)?` +
+    String.raw`(?:\s*[:=]\s*|\s+(?:is|was)(?:\s+(?:now|still|nu|nog))?:?\s+)` +
+    String.raw`(?:"([^"\n]{1,200})"|'([^'\n]{1,200})'|` +
+    '`([^`\\n]{1,200})`' +
+    String.raw`|\\"([^"\\\n]{1,200})\\"|([^\s"'` +
+    '`' +
+    String.raw`,;&<>\\]{3,}))`,
+  'gi',
+);
+
+/** Words that follow "password is" or "token:" without being the secret ("the password is wrong"). */
+const NOT_A_SECRET_VALUE = new Set(
+  (
+    'a an the in on at of for from to by with and or not no none null nil undefined true false yes ' +
+    'empty blank missing required optional invalid valid wrong correct incorrect expired revoked set unset ' +
+    'changed updated stored saved kept used needed ready gone working accepted rejected same different ' +
+    'new old weak strong here there below above ok okay fine also still now unknown hidden masked redacted ' +
+    'bearer basic oauth jwt ' +
+    'het de een niet geen nog nu leeg fout goed verlopen ingesteld gewijzigd opgeslagen hier daar ook nieuw oud'
+  ).split(' '),
+);
+
+/** True for a value that only stands in for a secret: a variable, a template, a mask or a placeholder. */
+function isPlaceholderValue(value: string): boolean {
+  return (
+    value.startsWith('[REDACTED') ||
+    /^[$%{<(*•]/.test(value) ||
+    /\*{3,}|•{3,}|^x{3,}$/i.test(value) ||
+    NOT_A_SECRET_VALUE.has(value.toLowerCase().replace(/[.,:!?]+$/, ''))
+  );
 }
 
-const REDACTED = '[REDACTED]';
+/** True when the word after `Bearer` or `Basic` is a credential rather than prose ("Bearer tokens"). */
+function looksLikeCredential(value: string): boolean {
+  if (value.length >= 20 || /[\d=+/]/.test(value)) return true;
+  return /[a-z]/.test(value) && /[A-Z]/.test(value.slice(1));
+}
+
+/**
+ * Takes secrets out of text that a summary keeps or the summariser reads: credentials in links (see
+ * `redactUrlCredentials`), `Authorization` headers, `Bearer` and `Basic` credentials, keys known by their prefix,
+ * and secrets stated with their value ("the password is …", `token: …`). Running it again changes nothing.
+ */
+export function redactSummarySecrets(text: string): string {
+  let out = redactUrlCredentials(text);
+  out = out.replace(AUTH_HEADER_RE, (match, prefix: string, value: string) =>
+    value.startsWith('[REDACTED') ? match : `${prefix}${REDACTED}`,
+  );
+  out = out.replace(AUTH_SCHEME_RE, (match, scheme: string, space: string, value: string) =>
+    looksLikeCredential(value) ? `${scheme}${space}${REDACTED}` : match,
+  );
+  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
+  return out.replace(SECRET_STATEMENT_RE, (match, ...groups: unknown[]) => {
+    const quoted = groups.slice(0, 4).find((g): g is string => typeof g === 'string');
+    // A one-word value keeps the full stop or comma that ends the sentence.
+    const value = quoted ?? (typeof groups[4] === 'string' ? groups[4].replace(/[.,]$/, '') : '');
+    if (!value || isPlaceholderValue(value)) return match;
+    const at = match.lastIndexOf(value);
+    return `${match.slice(0, at)}${REDACTED}${match.slice(at + value.length)}`;
+  });
+}
 
 /** A link with a scheme (`https://`, `postgres://`, …) in running text, up to the next space or quote. */
 const URL_IN_TEXT_RE = /\b[a-z][a-z0-9+.-]{1,30}:\/\/[^\s<>"'`]+/gi;
@@ -68,6 +136,54 @@ const URL_PARAM_RE = /([?&#;])([^=&#;?\s]+)=([^&#;\s]*)/g;
 /** Sentence punctuation after a link, kept outside the redacted value. */
 const TRAILING_PUNCTUATION_RE = /[.,:!?)\]}>]+$/;
 
+/**
+ * Path parts after which a long random part is a credential: password reset, email check, invitation and one-time
+ * sign-in links (`/reset/<token>`, `/verify/<uid>/<token>`, `/invite/<token>`, `/magic/<token>`).
+ */
+const SECRET_PATH_KEY_RE =
+  /^(?:reset|reset[-_]?password|password[-_]?reset|forgot[-_]?password|set[-_]?password|recover|recovery|verify|verification|verify[-_]?email|confirm|confirmation|confirm[-_]?email|activate|activation|invite|invites|invitation|invitations|accept[-_]?invite|join|magic|magic[-_]?link|magic[-_]?login|login|signin|sign[-_]?in|unsubscribe|token|tokens|claim)$/i;
+
+/** A random-looking path part: long, letters and digits mixed, not a file name. */
+function isTokenSegment(segment: string): boolean {
+  return (
+    segment.length >= 16 &&
+    /^[A-Za-z0-9._~%=-]+$/.test(segment) &&
+    /\d/.test(segment) &&
+    /[A-Za-z]/.test(segment) &&
+    !/\.[A-Za-z]{2,5}$/.test(segment)
+  );
+}
+
+/** Takes the secret parts out of a link's path; `host` is the link's host, without credentials. */
+function redactUrlPath(host: string, path: string): string {
+  if (path.length <= 1) return path;
+  const segments = path.split('/');
+  const hostName = host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  let afterKey = false;
+  for (let i = 1; i < segments.length; i += 1) {
+    const segment = segments[i] as string;
+    if (afterKey && isTokenSegment(segment)) segments[i] = REDACTED;
+    else if (SECRET_PATH_KEY_RE.test(segment)) afterKey = true;
+  }
+  // Incoming webhooks: the link itself is the credential, its last part the secret.
+  if (/^hooks\.slack(?:-gov)?\.com$/.test(hostName)) {
+    const last = segments.length - 1;
+    if (last > 1 && /^(?!\d+$)[A-Za-z0-9]{8,}$/.test(segments[last] as string)) segments[last] = REDACTED;
+  }
+  if (/^(?:canary\.|ptb\.|www\.)?discord(?:app)?\.com$/.test(hostName)) {
+    const hooks = segments.indexOf('webhooks');
+    if (hooks > 0 && /^\d+$/.test(segments[hooks + 1] ?? '') && (segments[hooks + 2] ?? '').length >= 8) {
+      segments[hooks + 2] = REDACTED;
+    }
+  }
+  if (hostName === 'api.telegram.org') {
+    for (let i = 1; i < segments.length; i += 1) {
+      segments[i] = (segments[i] as string).replace(/^bot(\d+):(?!\[REDACTED)\S+$/, `bot$1:${REDACTED}`);
+    }
+  }
+  return segments.join('/');
+}
+
 function decodedParamName(name: string): string {
   try {
     return decodeURIComponent(name);
@@ -76,7 +192,17 @@ function decodedParamName(name: string): string {
   }
 }
 
-function redactUrl(url: string): string {
+/** Splits sentence punctuation off the end of a link, leaving a `[REDACTED]` it ends with whole. */
+function splitTrailingPunctuation(url: string): [string, string] {
+  let end = url.length;
+  while (end > 0 && !url.endsWith(REDACTED, end) && TRAILING_PUNCTUATION_RE.test(url.charAt(end - 1))) {
+    end -= 1;
+  }
+  return [url.slice(0, end), url.slice(end)];
+}
+
+function redactUrl(link: string): string {
+  const [url, trailingText] = splitTrailingPunctuation(link);
   const schemeEnd = url.indexOf('://') + 3;
   const rest = url.slice(schemeEnd);
   const authorityEnd = rest.search(/[/?#]/);
@@ -90,8 +216,8 @@ function redactUrl(url: string): string {
   const safeAuthority = at >= 0 && userinfo !== REDACTED ? `${REDACTED}@${host}` : authority;
 
   const queryStart = afterAuthority.search(/[?#]/);
+  const path = queryStart >= 0 ? afterAuthority.slice(0, queryStart) : afterAuthority;
   if (queryStart >= 0) {
-    const path = afterAuthority.slice(0, queryStart);
     const query = afterAuthority.slice(queryStart).replace(URL_PARAM_RE, (match, sep, name, value) => {
       if (!value || value.startsWith(REDACTED) || !SECRET_URL_PARAM_RE.test(decodedParamName(name))) {
         return match;
@@ -100,16 +226,19 @@ function redactUrl(url: string): string {
       if (trailing.length === value.length) return match;
       return `${sep}${name}=${REDACTED}${trailing}`;
     });
-    afterAuthority = `${path}${query}`;
+    afterAuthority = `${redactUrlPath(host, path)}${query}`;
+  } else {
+    afterAuthority = redactUrlPath(host, path);
   }
-  return `${url.slice(0, schemeEnd)}${safeAuthority}${afterAuthority}`;
+  return `${url.slice(0, schemeEnd)}${safeAuthority}${afterAuthority}${trailingText}`;
 }
 
 /**
  * Takes the credentials out of every link in `text` and keeps the rest of each link as written: the part before
- * the host (`user:password@`) and the values of query parameters that carry a token, signature, key, password or
- * sign-in code. A summary keeps links word for word for later turns, and a signed download link or a link with a
- * password in it must not travel on with them.
+ * the host (`user:password@`), the values of query parameters that carry a token, signature, key, password or
+ * sign-in code, and the secret part of a webhook, password reset, invitation or one-time sign-in link. A summary
+ * keeps links word for word for later turns, and a signed download link or a link with a password in it must not
+ * travel on with them. Links of any scheme and any length are read whole (`postgres://user:pass@…` too).
  */
 export function redactUrlCredentials(text: string): string {
   if (!text.includes('://')) return text;
@@ -157,7 +286,7 @@ function extractTextFromBlocks(content: string | readonly ModelContentBlock[] | 
           typeof block.content === 'string' ? block.content : extractTextFromBlocks(block.content);
         if (inner) {
           const tag = block.isError ? '[Tool error]' : '[Tool result]';
-          parts.push(`${tag}: ${truncateHead(inner, SUMMARY_TOOL_RESULT_MAX_CHARS)}`);
+          parts.push(`${tag}: ${truncateHead(redactSummarySecrets(inner), SUMMARY_TOOL_RESULT_MAX_CHARS)}`);
         }
         break;
       }
@@ -176,7 +305,8 @@ function formatToolArgs(input: Record<string, unknown>): string {
     .map(([key, value]) => {
       let encoded: string;
       try {
-        encoded = JSON.stringify(value);
+        // Secrets go before the value is cut short, which could leave part of one without what marks it.
+        encoded = redactSummarySecrets(JSON.stringify(value) ?? 'null');
       } catch {
         encoded = '"[unserializable]"';
       }
@@ -229,7 +359,7 @@ export function serializeMessagesForSummary(
       const text = extractTextFromBlocks(message.content).trim();
       if (text) {
         const label = message.isError ? '[Tool error]' : '[Tool result]';
-        parts.push(`${label}: ${truncateHead(text, maxToolResultChars)}`);
+        parts.push(`${label}: ${truncateHead(redactSummarySecrets(text), maxToolResultChars)}`);
       }
     }
   }

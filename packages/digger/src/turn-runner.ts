@@ -1136,8 +1136,8 @@ export class DiggerTurnRunner implements TurnRunner {
           else if (wire) ctx.emit(wire);
         },
       });
-      // A turn that ran has saved its prompt, and with it the skills note.
-      if (toldOnceSaved && loopResult.sessionId) toldOnceSaved.context.told = toldOnceSaved.key;
+      // The skills note travels in this turn's prompt: it counts as told only when the loop saved that prompt.
+      if (toldOnceSaved && loopResult.promptSaved) toldOnceSaved.context.told = toldOnceSaved.key;
 
       // 10. Post-answer review & between-turn background compression (owner profile only; never delays the answer).
       if (

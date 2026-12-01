@@ -17,6 +17,7 @@ import type {
   ResponseReasoningItem,
   Tool as ResponsesTool,
 } from 'openai/resources/responses/responses.js';
+import { answeredModelName } from '../../claude/catalog.js';
 import type {
   ModelAssistantMessage,
   ModelContentBlock,
@@ -342,6 +343,8 @@ export async function* processResponsesStreamEvents(
 ): AsyncGenerator<ModelEvent> {
   let sawTerminal = false;
   let responseId: string | null = null;
+  // The model the provider says answered (`response.model`), which can differ from the one asked for.
+  let answeredModel: string | null = null;
   let fullText = '';
   let fullThinking = '';
   let refusalText = '';
@@ -403,6 +406,7 @@ export async function* processResponsesStreamEvents(
     if (type === 'response.created') {
       const resp = isObj(event.response) ? event.response : null;
       if (typeof resp?.id === 'string') responseId = resp.id;
+      answeredModel = answeredModelName(resp?.model) ?? answeredModel;
       continue;
     }
 
@@ -584,6 +588,7 @@ export async function* processResponsesStreamEvents(
       sawTerminal = true;
       const resp = isObj(event.response) ? event.response : {};
       if (typeof resp.id === 'string') responseId = resp.id;
+      answeredModel = answeredModelName(resp.model) ?? answeredModel;
       finalStatus =
         typeof resp.status === 'string'
           ? resp.status
@@ -734,5 +739,6 @@ export async function* processResponsesStreamEvents(
     usage,
     ...(effectiveRefusal ? { refusal: effectiveRefusal } : {}),
     requestId: options.requestId ?? responseId,
+    ...(answeredModel ? { model: answeredModel } : {}),
   };
 }

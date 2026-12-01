@@ -272,6 +272,6 @@ describe('Digger crash recovery (child process SIGKILL)', () => {
     expect(completed.result.status).toBe('done');
     expect(completed.result.finalText).toBe('Checked it and carried on.');
     expect(completed.modelRequests).toHaveLength(1);
-    expect(sideEffects).toEqual(['effect:git status:attempt=1']);
+    expect(sideEffects).toEqual(['effect:ls -la:attempt=1']);
   });
 });

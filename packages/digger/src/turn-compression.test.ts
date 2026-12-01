@@ -105,12 +105,8 @@ describe('in-turn compaction hook', () => {
 
   it('carries on with a summary written without the model when the summariser keeps failing', async () => {
     const { session } = await sessionWith(conversation);
-    const failure = { message: 'Upstream timed out', code: 'timeout' as const, retryable: true };
-    const transport = new FakeModelTransport([
-      fakeErrorReply(failure),
-      fakeErrorReply(failure),
-      fakeErrorReply(failure),
-    ]);
+    const cutOff = () => fakeTextReply('## Goal\nCut off mid', { stopReason: 'max_tokens' });
+    const transport = new FakeModelTransport([cutOff(), cutOff(), cutOff()]);
     const logs: string[] = [];
     const tools: ModelToolDefinition[] = [
       { name: 'session_search', description: 'Search past sessions.', inputSchema: { type: 'object' } },
@@ -132,6 +128,63 @@ describe('in-turn compaction hook', () => {
     expect(String(summary?.content)).toContain(`session_id='${session.id}'`);
     expect(logs.some((l) => l.includes('without the model'))).toBe(true);
     expect(session.messages.some((m) => isCompactionSummaryMessage(m))).toBe(true);
+  });
+
+  it('leaves the messages as they are when the provider is down during routine compaction', async () => {
+    const failures = [
+      { message: 'Overloaded', code: 'overloaded' as const, retryable: true },
+      { message: 'Bad gateway', code: 'server_error' as const, retryable: true, statusCode: 502 },
+      { message: 'Upstream timed out', code: 'timeout' as const, retryable: true },
+      {
+        message: 'fetch failed: ECONNRESET',
+        code: 'upstream_incomplete' as const,
+        retryable: true,
+        credentialState: 'outage' as const,
+      },
+    ];
+    for (const failure of failures) {
+      const { store, session } = await sessionWith(conversation);
+      const transport = new FakeModelTransport([fakeErrorReply(failure), fakeErrorReply(failure)]);
+      const logs: string[] = [];
+      const hook = createCompactionBeforeModelCall({
+        transport,
+        dispatchId: 'd-outage',
+        todoStore: null,
+        options: { contextWindow: 1_500, reserveTokens: 300, keepRecentTokens: 200 },
+        now: () => 1_000,
+        log: (m) => logs.push(m),
+      });
+
+      expect(await hook(contextFor(session))).toBeUndefined();
+      // One try, no summary written without the model, and nothing saved: a later call compacts instead.
+      expect(transport.requests).toHaveLength(1);
+      expect(session.messages).toEqual(conversation);
+      store.evictWarm(session.id);
+      expect((await store.resume(session.id))?.messages).toEqual(conversation);
+      expect(logs.some((l) => l.includes('skipped after error'))).toBe(true);
+    }
+  });
+
+  it('still writes the summary without the model when the provider is down and the request no longer fits', async () => {
+    const { session } = await sessionWith(conversation);
+    const overloaded = { message: 'Overloaded', code: 'overloaded' as const, retryable: true };
+    const transport = new FakeModelTransport([
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+    ]);
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-outage-forced',
+      todoStore: null,
+      options: { keepRecentTokens: 200 },
+      now: () => 1_000,
+      log: () => {},
+    });
+    const patch = await hook(contextFor(session, { forceCompaction: true, overflowLimitTokens: 150_000 }));
+    expect(transport.requests).toHaveLength(3);
+    const summary = (patch?.messages ?? []).find((m) => isCompactionSummaryMessage(m));
+    expect(String(summary?.content)).toContain('put together without it');
   });
 
   it('cuts a huge new tool output when there is nothing older to summarise, without a todo note', async () => {

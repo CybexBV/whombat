@@ -129,6 +129,21 @@ export function isRecoverableSummaryFailure(err: unknown): boolean {
   return true;
 }
 
+/** Failures that mean the provider is down or struggling right now. */
+const OUTAGE_FAILURES: ReadonlySet<ModelErrorCode> = new Set<ModelErrorCode>([
+  'overloaded',
+  'server_error',
+  'timeout',
+  'upstream_incomplete',
+]);
+
+/** True when a failed summary call met an outage: overloaded, a server error, a dropped connection or a timeout. */
+export function isOutageFailure(err: unknown): boolean {
+  return (
+    err instanceof ModelTransportError && (OUTAGE_FAILURES.has(err.code) || err.credentialState === 'outage')
+  );
+}
+
 /**
  * The context window a request to `model` gets, or null when Digger doesn't know it (an alias it can't resolve, a
  * ChatGPT model, the plan's `default[1m]`). Callers that must stay cautious use this instead of the 200k guess.
@@ -337,6 +352,13 @@ export interface CompactionParams extends CompactionCheckParams {
   summaryAttempts?: number;
   /** When every attempt fails, write the summary without the model instead of throwing (default false). */
   fallbackSummary?: boolean;
+  /**
+   * When true, an outage (see `isOutageFailure`) stops the compaction at once with that error, without another
+   * attempt or a summary written without the model, so the messages stay as they are, as with a rate limit.
+   * `compactIfNeeded` sets it by default: routine compaction can wait for a later call, and losing detail to a
+   * summary written without the model is only worth it when the request no longer fits.
+   */
+  keepOnOutage?: boolean;
   /** The conversation's session id, named in the summary so lost detail can be found with `session_search`. */
   sessionId?: string;
   /** Clock override for deterministic duration stats in tests. */
@@ -620,6 +642,7 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
       if (err instanceof CompactionError) summaryUsage = addUsage(summaryUsage, err.usage);
       lastError = err;
       if (params.signal?.aborted || !isRecoverableSummaryFailure(err)) throw err;
+      if (params.keepOnOutage && isOutageFailure(err)) throw err;
     }
   }
 
@@ -642,7 +665,8 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
     fallbackUsed = true;
   }
 
-  const summaryBody = `${core}${extras}${formatFileOperations(fileOps)}`.trim();
+  // File paths come from tool arguments as given, and a link or a key passed as a path must not travel on either.
+  const summaryBody = `${core}${extras}${redactSummarySecrets(formatFileOperations(fileOps))}`.trim();
   const summaryMessage = formatCompactionSummaryMessage(summaryBody);
   const compactedMessages: ModelMessage[] = [...cut.protectedPrefix, summaryMessage, ...cut.keptMessages];
 
@@ -788,6 +812,7 @@ export async function compactForOverflow(params: OverflowCompactionParams): Prom
  * In-turn compaction entrypoint called before each model request.
  * Returns immediately with zero model calls when disabled or below the model's context threshold;
  * otherwise compacts older history with one model call and returns structured before/after stats.
+ * An outage during the summary throws and keeps the messages (`keepOnOutage`, on by default here).
  */
 export async function compactIfNeeded(params: CompactionParams): Promise<CompactionOutcome> {
   const clock = params.now ?? (() => performance.now());
@@ -818,5 +843,5 @@ export async function compactIfNeeded(params: CompactionParams): Promise<Compact
     });
   }
 
-  return compactHistory(params);
+  return compactHistory({ ...params, keepOnOutage: params.keepOnOutage ?? true });
 }

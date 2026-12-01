@@ -453,6 +453,19 @@ export function inTimeWindow(
 
 /* Default Digger JSONL session reader (`<profile>/digger/sessions/<id>.jsonl`) ------------------------------------ */
 
+function positiveInteger(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * A line's message number. The session store numbers each message line with `seq` and records a compaction by the
+ * highest `seq` it summarised, while meta and usage lines get no number; counting lines instead would leave the
+ * newest summarised messages looking live.
+ */
+function lineMessageId(raw: Record<string, unknown>, msgObj: Record<string, unknown>, idx: number): number {
+  return positiveInteger(raw.seq) ?? positiveInteger(raw.id) ?? positiveInteger(msgObj.id) ?? idx + 1;
+}
+
 function defaultParseJsonlLine(raw: Record<string, unknown>, idx: number): ParsedJsonlLine | null {
   const kind = typeof raw.type === 'string' ? raw.type.toLowerCase() : '';
   if (kind === 'session' || kind === 'meta' || kind === 'header' || kind === 'session_meta') {
@@ -461,10 +474,12 @@ function defaultParseJsonlLine(raw: Record<string, unknown>, idx: number): Parse
       title: typeof raw.title === 'string' ? raw.title : null,
       ...(typeof raw.source === 'string' ? { source: raw.source } : {}),
       model: typeof raw.model === 'string' ? raw.model : null,
-      ...(normalizeTimestamp(raw.startedAt ?? raw.started_at ?? raw.createdAt ?? raw.created_at) !== null
+      ...(normalizeTimestamp(
+        raw.startedAt ?? raw.started_at ?? raw.createdAt ?? raw.created_at ?? raw.createdAtMs,
+      ) !== null
         ? {
             startedAt: normalizeTimestamp(
-              raw.startedAt ?? raw.started_at ?? raw.createdAt ?? raw.created_at,
+              raw.startedAt ?? raw.started_at ?? raw.createdAt ?? raw.created_at ?? raw.createdAtMs,
             ) as number,
           }
         : {}),
@@ -490,13 +505,13 @@ function defaultParseJsonlLine(raw: Record<string, unknown>, idx: number): Parse
   if (kind === 'compaction' || kind === 'summary') {
     const content = flattenContent(raw.summary ?? raw.content);
     if (!content) return null;
-    const ts = normalizeTimestamp(raw.timestamp ?? raw.at ?? raw.createdAt);
+    const ts = normalizeTimestamp(raw.timestamp ?? raw.at ?? raw.atMs ?? raw.createdAt);
     return {
       kind: 'message',
       role: typeof raw.role === 'string' ? raw.role : 'assistant',
       content,
       ...(ts !== null ? { timestamp: ts } : {}),
-      id: typeof raw.id === 'number' ? raw.id : idx + 1,
+      id: lineMessageId(raw, raw, idx),
       active: true,
       compacted: false,
     };
@@ -513,8 +528,8 @@ function defaultParseJsonlLine(raw: Record<string, unknown>, idx: number): Parse
   }
 
   const content = flattenContent(msgObj.content);
-  const ts = normalizeTimestamp(raw.timestamp ?? msgObj.timestamp ?? raw.at ?? raw.createdAt);
-  const id = typeof raw.id === 'number' ? raw.id : typeof msgObj.id === 'number' ? msgObj.id : idx + 1;
+  const ts = normalizeTimestamp(raw.timestamp ?? msgObj.timestamp ?? raw.at ?? raw.atMs ?? raw.createdAt);
+  const id = lineMessageId(raw, msgObj, idx);
   const toolName =
     typeof msgObj.toolName === 'string'
       ? msgObj.toolName

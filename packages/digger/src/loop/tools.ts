@@ -22,6 +22,7 @@ import {
   observeToolResult,
   type RepeatGuardState,
   type ResolvedRepeatGuardConfig,
+  toolCallKey,
 } from './repeat-guard.js';
 import {
   type BeforeToolCallHook,
@@ -30,6 +31,7 @@ import {
   type LoopToolContext,
   type LoopToolOutcome,
   type LoopToolResult,
+  type LoopTurnEvent,
   type LoopTurnUsage,
   TOOL_OUTPUT_TAIL,
 } from './types.js';
@@ -312,8 +314,9 @@ function cancelledMessage(callId: string): ModelToolResultMessage {
 }
 
 /**
- * Checks tool calls in model order, runs read-only allowlisted segments in parallel and writes/asks/edits
- * sequentially, records writes before/after execution, and returns tool result messages in exact model order.
+ * Checks tool calls in model order, runs read-only allowlisted segments in parallel (identical calls there once,
+ * sharing the result) and writes/asks/edits sequentially, records writes before/after execution, and returns tool
+ * result messages in exact model order.
  */
 export async function executeToolBatch(options: ExecuteToolBatchOptions): Promise<ExecutedToolBatch> {
   const {
@@ -331,8 +334,23 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     sessionId,
     attempt,
     signal,
-    emit,
+    emit: emitEvent,
   } = options;
+
+  // Events of a call whose identical twins in the same reply share its run, kept so each twin is shown the same.
+  const sharedEvents = new Map<
+    string,
+    Extract<LoopTurnEvent, { type: 'tool_call' | 'tool_result' | 'permission' }>[]
+  >();
+  const emit: LoopEventSink = async (event) => {
+    if (
+      (event.type === 'tool_call' || event.type === 'tool_result' || event.type === 'permission') &&
+      event.id !== undefined
+    ) {
+      sharedEvents.get(event.id)?.push(event);
+    }
+    await emitEvent(event);
+  };
 
   const toolMap = new Map<string, LoopTool>();
   for (const tool of tools) toolMap.set(tool.name, tool);
@@ -873,11 +891,43 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     }
   };
 
+  // Gives a call the result of the identical call before it in the same reply: the same events under its own id and
+  // the same message in its own place. Nested usage is counted once, with the call that ran.
+  const shareResult = async (twin: IndexedToolCall, first: IndexedToolCall) => {
+    for (const event of sharedEvents.get(first.call.id) ?? []) {
+      await emitEvent(
+        event.type === 'tool_call'
+          ? { ...event, id: twin.call.id, input: twin.call.input }
+          : { ...event, id: twin.call.id },
+      );
+    }
+    const slot = slots[first.index];
+    if (!slot) return;
+    const { usage: _countedOnce, ...shared } = slot;
+    slots[twin.index] = { ...shared, message: { ...slot.message, toolCallId: twin.call.id } };
+  };
+
   for (const segment of segments) {
     if (segment.mode === 'parallel') {
+      // Identical calls in one reply run once and share that result: run side by side, they would all start before
+      // the repeat guard saw any of them. The guard counts them as one call.
+      const firstByKey = new Map<string, IndexedToolCall>();
+      const twins: { twin: IndexedToolCall; first: IndexedToolCall }[] = [];
+      for (const item of segment.items) {
+        const key = toolCallKey(item.call);
+        const first = firstByKey.get(key);
+        if (first) {
+          twins.push({ twin: item, first });
+          sharedEvents.set(first.call.id, []);
+        } else {
+          firstByKey.set(key, item);
+        }
+      }
+      const twinIndexes = new Set(twins.map(({ twin }) => twin.index));
       // Check every call in this parallel segment strictly in model order before launching concurrently.
       const pending: PreparedCall[] = [];
       for (const item of segment.items) {
+        if (twinIndexes.has(item.index)) continue;
         const checked = await checkOne(item);
         if (checked.kind === 'immediate') {
           slots[item.index] = checked.outcome;
@@ -894,6 +944,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         }
       }
       for (const item of segment.items) observe(item);
+      for (const { twin, first } of twins) await shareResult(twin, first);
     } else {
       for (const item of segment.items) {
         const checked = await checkOne(item);

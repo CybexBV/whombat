@@ -38,6 +38,8 @@ const SKILL_PRUNED_RE = /\[SKILL_PRUNED:[^\]]*?reload with skill_view\(name='([^
 const ANCHOR_SEPARATOR = ' · ';
 /** Text scanned per message for identifiers, so one huge tool output can't make the scan slow. */
 const ANCHOR_SCAN_MAX_CHARS = 50_000;
+/** Longest link shown in the identifier index; a longer one is shortened once its credentials are out. */
+const ANCHOR_LINK_MAX_CHARS = 200;
 
 const EXTRA_HEADINGS = [
   USER_MESSAGES_HEADING,
@@ -157,7 +159,8 @@ export function formatUserMessagesSection(newestFirst: readonly string[], budget
   const seen = new Set<string>();
   let used = 0;
   for (const raw of newestFirst) {
-    const text = raw.trim();
+    // Secrets go before the message is shortened, so a cut can't leave part of one without what marks it.
+    const text = redactSummarySecrets(raw).trim();
     if (!text || seen.has(text)) continue;
     const remaining = budgetChars - used;
     if (remaining < 80) break;
@@ -188,7 +191,13 @@ interface AnchorPattern {
 }
 
 const ANCHOR_PATTERNS: readonly AnchorPattern[] = [
-  { label: 'links', pattern: /https?:\/\/[^\s<>"'`)\]]{4,200}/g, cap: 30, consume: true },
+  // Any scheme, read whole, and `[REDACTED]` kept inside: the text is redacted before the scan.
+  {
+    label: 'links',
+    pattern: /\b[a-z][a-z0-9+.-]{1,30}:\/\/(?:\[REDACTED\]|[^\s<>"'`)\]]){4,}/gi,
+    cap: 30,
+    consume: true,
+  },
   {
     label: 'ids',
     pattern: /\b(?:digger:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
@@ -220,21 +229,28 @@ const ANCHOR_PATTERNS: readonly AnchorPattern[] = [
   { label: 'handles', pattern: /(?<![\w.@])@[A-Za-z0-9][A-Za-z0-9-]{2,29}\b/g, cap: 40 },
 ];
 
+/**
+ * A message's text as the identifier scan reads it, secrets taken out first: once a long link or a header is cut
+ * short or split into pieces, a password or token in it no longer looks like one and would be indexed as an id.
+ */
 function messageScanText(message: ModelMessage): string {
   const text = blocksText(message.content);
-  const parts: string[] = [
-    elideMiddle(message.role === 'user' ? stripTurnContext(text) : text, ANCHOR_SCAN_MAX_CHARS),
-  ];
+  const scanned = (raw: string) => elideMiddle(redactSummarySecrets(raw), ANCHOR_SCAN_MAX_CHARS);
+  const parts: string[] = [scanned(message.role === 'user' ? stripTurnContext(text) : text)];
   if (message.role === 'assistant') {
     for (const call of message.toolCalls ?? []) {
       try {
-        parts.push(elideMiddle(JSON.stringify(call.input), ANCHOR_SCAN_MAX_CHARS));
+        parts.push(scanned(JSON.stringify(call.input)));
       } catch {
         // Unserialisable arguments carry nothing worth indexing.
       }
     }
   }
   return parts.filter(Boolean).join('\n');
+}
+
+function displayLink(link: string): string {
+  return link.length > ANCHOR_LINK_MAX_CHARS ? `${link.slice(0, ANCHOR_LINK_MAX_CHARS - 1)}…` : link;
 }
 
 interface AnchorCount {
@@ -279,7 +295,7 @@ export function buildAnchorIndexSection(
     for (const match of text.matchAll(pattern)) {
       const raw = match[0].trim().replace(/[.,;:]+$/, '');
       // A link is kept without its credentials, so two signed links to one file count as one.
-      const value = label === 'links' ? redactUrlCredentials(raw) : raw;
+      const value = label === 'links' ? displayLink(redactUrlCredentials(raw)) : raw;
       if (!value) continue;
       const prior = counts.get(value);
       counts.set(value, { count: (prior?.count ?? 0) + 1, lastSeen: n });

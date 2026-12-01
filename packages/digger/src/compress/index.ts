@@ -32,6 +32,7 @@ export {
   DEFAULT_RESERVE_TOKENS,
   DEFAULT_UNPINNED_1M_WINDOW,
   fitOutcomeToolOutput,
+  isOutageFailure,
   isRecoverableSummaryFailure,
   knownContextWindow,
   OVERFLOW_TARGET_RATIO,

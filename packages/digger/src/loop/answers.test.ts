@@ -1,32 +1,58 @@
 import { describe, expect, it } from 'vitest';
-import { announcesActionWithoutDoingIt, boostedOutputLimit, joinAnswerTexts } from './answers.js';
+import {
+  announcesActionWithoutDoingIt,
+  boostedOutputLimit,
+  isSilentReply,
+  joinAnswerTexts,
+  SILENT_REPLY,
+} from './answers.js';
 import { nextRetryDelayMs, resolveRetryPolicy, retryKindOf } from './retry.js';
 
 describe('half-done answers', () => {
-  it('spots a short reply that only announces what it will do', () => {
+  it('spots a short reply that ends on an action it says it takes right now', () => {
     for (const text of [
-      'Let me check the logs.',
+      "Good. I'll now run the linter",
+      'Let me now check the logs.',
+      'Next, I run the tests.',
+      'Step one complete. Next: I run the tests',
       'I found the config. Now I’ll update the port.',
-      "OK, I'll run the tests now.",
+      'The tests pass. I will now push the branch.',
       'Ik ga nu de logs bekijken.',
-      'Laat me dat even controleren.',
+      'Prima. Nu ga ik de tests draaien.',
+      'Klaar met stap één. Vervolgens ga ik de logs bekijken.',
     ]) {
       expect(announcesActionWithoutDoingIt(text), text).toBe(true);
     }
   });
 
-  it('leaves real answers, questions and offers alone', () => {
+  it('leaves real answers, later plans, questions and offers alone', () => {
     for (const text of [
+      'Your backup finished fine. I’ll check again tomorrow.',
+      'All set. I’ll look at the logs again later tonight.',
+      "I'll send it tomorrow morning.",
+      'Klaar. Ik ga morgen de logs nog een keer bekijken.',
+      'Ik ga dat morgen regelen.',
       'The server is up and the backup ran at 03:00.',
+      'Let me check the logs.',
       'Shall I restart it?',
-      'I’ll update it if you want.',
+      'I’ll now update it if you want.',
       'Let me know if you need anything else.',
       'Done: the port is 8080 now.',
-      `${'The report lists every change in detail. '.repeat(12)}Let me check the logs.`,
+      'I feel ill now.',
+      'I will now explain the tradeoffs. First, caching: the prefix stays stable. Second, roles alternate.',
+      `${'The report lists every change in detail. '.repeat(12)}Let me now check the logs.`,
       '',
     ]) {
       expect(announcesActionWithoutDoingIt(text), text).toBe(false);
     }
+  });
+
+  it('knows an answer that is only the silent marker, with or without end lines', () => {
+    expect(SILENT_REPLY).toBe('NO_REPLY');
+    expect(isSilentReply('NO_REPLY')).toBe(true);
+    expect(isSilentReply(' NO_REPLY\n\nREPLIES: Yes | No')).toBe(true);
+    expect(isSilentReply('Done. NO_REPLY')).toBe(false);
+    expect(isSilentReply('')).toBe(false);
   });
 
   it('joins every text of an answer with blank lines, skipping empty ones', () => {

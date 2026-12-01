@@ -298,3 +298,47 @@ describe('OpenAiResponsesModelTransport', () => {
     }
   });
 });
+
+describe('the model that answered on the Responses API', () => {
+  async function answeredModel(created: unknown, completed: unknown): Promise<string | null | undefined> {
+    const server = await startFakeHttpServer((_req, res) => {
+      writeSseResponse(res, [
+        { type: 'response.created', response: { id: 'resp_m', status: 'in_progress', model: created } },
+        { type: 'response.output_text.delta', output_index: 0, delta: 'Done.' },
+        {
+          type: 'response.completed',
+          response: {
+            id: 'resp_m',
+            status: 'completed',
+            model: completed,
+            output: [],
+            usage: { input_tokens: 10, output_tokens: 2 },
+          },
+        },
+      ]);
+    });
+    servers.push(server);
+    const transport = new OpenAiResponsesModelTransport({
+      apiKey: 'sk-openai-test',
+      baseUrl: `${server.baseUrl}/v1`,
+      now: () => NOW_MS,
+    });
+    const events: ModelEvent[] = [];
+    for await (const ev of transport.stream({
+      model: 'gpt-5.5',
+      messages: [{ role: 'user', content: 'hi' }],
+    })) {
+      events.push(ev);
+    }
+    const complete = events.find((ev) => ev.type === 'message_complete');
+    expect(complete).toBeDefined();
+    return complete?.type === 'message_complete' ? complete.model : undefined;
+  }
+
+  it('reports the model the response names, the finished response’s name first', async () => {
+    expect(await answeredModel('gpt-5.5', 'gpt-5.5-2026-10-01')).toBe('gpt-5.5-2026-10-01');
+    expect(await answeredModel('gpt-5.5', undefined)).toBe('gpt-5.5');
+    expect(await answeredModel(undefined, 'two words')).toBeUndefined();
+    expect(await answeredModel(undefined, undefined)).toBeUndefined();
+  });
+});

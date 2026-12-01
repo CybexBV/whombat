@@ -219,7 +219,7 @@ describe('half-done answers', () => {
   it('nudges a reply that only announces an action, at most twice per turn', async () => {
     const { tool, runs } = countingTool('read_logs', () => 'no errors');
     const transport = new FakeModelTransport([
-      fakeTextReply('Let me check the logs.'),
+      fakeTextReply('Let me now check the logs.'),
       fakeToolCallReply([{ id: 'r1', name: 'read_logs', input: {} }]),
       fakeTextReply('The logs are clean.'),
     ]);
@@ -232,20 +232,20 @@ describe('half-done answers', () => {
     expect(saved?.messages.some((m) => m.role === 'user' && m.content === ACT_NOW_NOTE)).toBe(true);
 
     const stubborn = new FakeModelTransport([
-      fakeTextReply('Let me check.'),
-      fakeTextReply('Let me check now.'),
-      fakeTextReply('Let me look again.'),
+      fakeTextReply('Let me now check.'),
+      fakeTextReply('I’ll now check again.'),
+      fakeTextReply('Let me now look again.'),
     ]);
     const second = await run(stubborn, { tools: [tool] });
     // Every nudged reply streamed to the person, so the answer keeps them all.
     expect(second.result.finalText).toBe(
-      joinAnswerTexts(['Let me check.', 'Let me check now.', 'Let me look again.']),
+      joinAnswerTexts(['Let me now check.', 'I’ll now check again.', 'Let me now look again.']),
     );
     expect(stubborn.requests).toHaveLength(3);
 
     // Without tools there is nothing to do, so the reply stands.
-    const toolless = new FakeModelTransport([fakeTextReply('Let me check the logs.')]);
-    expect((await run(toolless)).result.finalText).toBe('Let me check the logs.');
+    const toolless = new FakeModelTransport([fakeTextReply('Let me now check the logs.')]);
+    expect((await run(toolless)).result.finalText).toBe('Let me now check the logs.');
   });
 
   it('asks again after an empty reply, with a note that is never saved', async () => {

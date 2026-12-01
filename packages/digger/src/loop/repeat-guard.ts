@@ -80,8 +80,13 @@ export function resetRepeatGuardState(state: RepeatGuardState): void {
   state.blockedInARow = 0;
 }
 
+/** What makes two calls the same call: the tool's name and its arguments, whatever order their keys come in. */
+export function toolCallKey(call: ModelToolCall): string {
+  return `${call.name}\0${canonicalJson(call.input ?? {})}`;
+}
+
 function callKey(call: ModelToolCall, tool: LoopTool | undefined): string {
-  return tool ? `${call.name}\0${canonicalJson(call.input ?? {})}` : `${call.name}\0unknown`;
+  return tool ? toolCallKey(call) : `${call.name}\0unknown`;
 }
 
 /**

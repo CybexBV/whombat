@@ -7,7 +7,9 @@ import {
   runtimeNote,
   wrapUpNote,
 } from '../loop/answers.js';
+import { FakeModelTransport, fakeTextReply } from '../model/fake.js';
 import type { ModelMessage } from '../model/types.js';
+import { compactHistory } from './compact.js';
 import {
   ANCHOR_INDEX_HEADING,
   buildSummaryExtras,
@@ -24,6 +26,7 @@ import { buildFallbackSummary } from './fallback.js';
 import {
   formatCompactionSummaryMessage,
   HISTORICAL_TASK_HEADING,
+  redactSummarySecrets,
   redactUrlCredentials,
   serializeMessagesForSummary,
 } from './prompt.js';
@@ -337,6 +340,166 @@ describe('credentials in links kept by a summary', () => {
     // The link itself is still there to use.
     expect(extras).toContain('https://dl.example.com/f.iso?token=[REDACTED]');
     expect(extras).toContain('git.example.com/org/repo.git');
+  });
+});
+
+describe('secrets through the whole compaction', () => {
+  // Made-up values only. Each one must be gone from everything a summary keeps or the summariser reads.
+  const S = {
+    longLogin: Array.from({ length: 40 }, (_, i) => `lg${i}q`).join(''),
+    loginPassword: 'Pw7madeUpLoginPass',
+    amzCredential: 'AKIAMADEUPEXAMPLE7',
+    amzSignature: '5e1fa2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f',
+    dbUuid: '6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b',
+    redisPassword: 'RedisMadeUp99',
+    bearerUuid: '7d1c2b3a-9f8e-4d7c-8b6a-5f4e3d2c1b0a',
+    bearerHex: 'e4c3b2a1d0f9',
+    basicCredentials: 'bWFkZTp1cDEyMw==',
+    githubHeader: 'madeUpHeaderToken42',
+    slackSecret: 'MadeUpSlackSecret123',
+    discordToken: 'MadeUp-Discord_Token-0a1b2c3d4e5f',
+    resetToken: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
+    verifyToken: '5f3-0a1b2c3d4e5f6a7b8c9d',
+    inviteToken: '9a8b7c6d5e4f3a2b1c0d',
+    magicToken: 'Mg5aB4cD3eF2gH1iJ0kL',
+    nasPassword: 'NasMadeUp42',
+    quotedPassword: 'correct horse made up',
+    jsonApiKey: 'k-made-up-key-123',
+    envToken: 'made_up_env_token_value',
+    dutchPassword: 'WachtMadeUp77',
+    secretWord: 'SecretMadeUp55',
+  };
+  const longPath = Array.from({ length: 30 }, (_, i) => `folder${i}`).join('/');
+  const presigned = `https://bucket.example.com/${longPath}/disk.iso?X-Amz-Credential=${S.amzCredential}&X-Amz-Date=20261130T000000Z&X-Amz-Signature=${S.amzSignature}`;
+  const longLoginUrl = `https://${S.longLogin}:${S.loginPassword}@git.example.com/org/repo.git`;
+
+  function messages(): ModelMessage[] {
+    return [
+      { role: 'user', content: `Clone ${longLoginUrl} and fetch ${presigned} please.` },
+      {
+        role: 'assistant',
+        content: 'Checking the database and the API.',
+        toolCalls: [
+          {
+            id: 'c1',
+            name: 'terminal',
+            input: {
+              command: `psql postgres://app:${S.dbUuid}@db.example.com:5432/app -c 'select 1' && redis-cli -u redis://:${S.redisPassword}@cache.example.com:6379/0 ping`,
+            },
+          },
+          { id: 'c2', name: 'web_fetch', input: { url: longLoginUrl, note: 'x'.repeat(500) } },
+          {
+            id: 'c3',
+            name: 'terminal',
+            input: {
+              command: `curl -H "Authorization: Bearer ${S.bearerUuid}" https://api.example.com/v1/me`,
+            },
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        toolCallId: 'c1',
+        content:
+          `Error: connection to postgres://app:${S.dbUuid}@db.example.com:5432/app failed\n` +
+          `request: Authorization: Bearer ${S.bearerHex}\nproxy said Authorization: Basic ${S.basicCredentials}\n` +
+          `github: Authorization: token ${S.githubHeader}`,
+      },
+      {
+        role: 'tool',
+        toolCallId: 'c2',
+        content:
+          `Hooks: https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/${S.slackSecret} and ` +
+          `https://discord.com/api/webhooks/123456789012345678/${S.discordToken}\n` +
+          `Links: https://app.example.com/reset/${S.resetToken}. https://app.example.com/accounts/verify/MQ/${S.verifyToken}/ ` +
+          `https://app.example.com/invite/${S.inviteToken} https://app.example.com/magic-link/${S.magicToken}\n` +
+          `config: password: "${S.quotedPassword}"\n{"api_key": "${S.jsonApiKey}"}\nexport GITHUB_TOKEN=${S.envToken}`,
+      },
+      { role: 'tool', toolCallId: 'c3', content: `401 for Bearer ${S.bearerUuid}` },
+      {
+        role: 'user',
+        content: `The password for the NAS is ${S.nasPassword}. Het wachtwoord van de router is ${S.dutchPassword}. The secret is ${S.secretWord}.`,
+      },
+      { role: 'assistant', content: `Noted. ${'filler '.repeat(300)}` },
+      { role: 'user', content: 'Thanks, carry on.' },
+    ];
+  }
+
+  /** True when `text` still holds the secret, or a stretch of 10 characters of it. */
+  function leaks(text: string, secret: string): boolean {
+    if (secret.length <= 10) return text.includes(secret);
+    for (let i = 0; i + 10 <= secret.length; i += 1) {
+      if (text.includes(secret.slice(i, i + 10))) return true;
+    }
+    return false;
+  }
+
+  function expectNoSecrets(where: string, text: string | undefined): void {
+    expect(text, where).toBeTruthy();
+    const found = Object.entries(S)
+      .filter(([, secret]) => leaks(text as string, secret))
+      .map(([name]) => name);
+    expect(found, where).toEqual([]);
+  }
+
+  it('leaves none in the index, the quotes, the summariser’s input, the summary or the one written without the model', async () => {
+    const extras = buildSummaryExtras({ summarized: messages() });
+    expectNoSecrets('extras', extras);
+    // What is not a secret stays usable.
+    expect(extras).toContain('git.example.com/org/repo.git');
+    expect(extras).toContain('X-Amz-Signature=[REDACTED]');
+    expect(extras).toContain('https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/[REDACTED]');
+    expect(extras).toContain('db.example.com:5432/app');
+
+    expectNoSecrets('transcript', serializeMessagesForSummary(messages()));
+    expectNoSecrets('fallback', buildFallbackSummary({ messages: messages() }));
+
+    // The model's own summary repeats a few, as a careless summary might.
+    const transport = new FakeModelTransport([
+      fakeTextReply(
+        `## Goal\nClone the repo.\n## Critical Context\nBearer ${S.bearerUuid}, NAS password is ${S.nasPassword}, ${presigned}`,
+      ),
+    ]);
+    const params = { model: 'sonnet', keepRecentTokens: 20, protectedPrefixCount: 0, messages: messages() };
+    const outcome = await compactHistory({ ...params, transport });
+    const request = transport.requests[0]?.request;
+    expectNoSecrets('summariser input', `${request?.system}\n${String(request?.messages[0]?.content)}`);
+    expectNoSecrets('summary', outcome.summary);
+    expect(outcome.messages.at(-1)).toEqual({ role: 'user', content: 'Thanks, carry on.' });
+
+    const failing = new FakeModelTransport([fakeTextReply('')]);
+    const fallback = await compactHistory({ ...params, transport: failing, fallbackSummary: true });
+    expect(fallback.stats.fallbackUsed).toBe(true);
+    expectNoSecrets('summary written without the model', fallback.summary);
+
+    // A later compaction reads the earlier summary back and still adds nothing.
+    const later = await compactHistory({
+      ...params,
+      messages: [...(outcome.messages.slice(0, -1) as ModelMessage[]), ...messages()],
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nStill cloning.')]),
+    });
+    expectNoSecrets('updated summary', later.summary);
+  });
+
+  it('keeps ordinary words and placeholders, and changes nothing on a second pass', () => {
+    const kept = [
+      'Bearer tokens are fine. Basic authentication works.',
+      'The password is wrong and the token is expired.',
+      'password: $DB_PASSWORD, token: ********, secret: <deploy key>',
+      'max_tokens: 4096 and the token count is 2048.',
+      'See https://app.example.com/docs/verify/report-2026-11-30.pdf for details.',
+      'https://example.com/docs/errors/42?lang=en#setup',
+    ];
+    for (const text of kept) expect(redactSummarySecrets(text)).toBe(text);
+
+    const once = redactSummarySecrets(serializeMessagesForSummary(messages()));
+    expect(redactSummarySecrets(once)).toBe(once);
+    expect(redactSummarySecrets(`Reset at https://app.example.com/reset/${S.resetToken}.`)).toBe(
+      'Reset at https://app.example.com/reset/[REDACTED].',
+    );
+    expect(redactSummarySecrets(`The password for the NAS is ${S.nasPassword}.`)).toBe(
+      'The password for the NAS is [REDACTED].',
+    );
   });
 });
 

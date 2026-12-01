@@ -417,3 +417,53 @@ describe('AnthropicApiModelTransport', () => {
     );
   });
 });
+
+describe('the model that answered on the Anthropic API', () => {
+  async function answeredModel(named: unknown): Promise<string | null | undefined> {
+    const server = await startFakeHttpServer((_req, res) => {
+      writeSseResponse(res, [
+        {
+          type: 'message_start',
+          message: {
+            id: 'msg_model',
+            type: 'message',
+            role: 'assistant',
+            model: named,
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 12, output_tokens: 0 },
+          },
+        },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Done.' } },
+        { type: 'content_block_stop', index: 0 },
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn', stop_sequence: null },
+          usage: { output_tokens: 2 },
+        },
+        { type: 'message_stop' },
+      ]);
+    });
+    servers.push(server);
+    const transport = new AnthropicApiModelTransport({ apiKey: 'sk-ant-test', baseUrl: server.baseUrl });
+    const events: ModelEvent[] = [];
+    for await (const ev of transport.stream({
+      model: 'sonnet',
+      messages: [{ role: 'user', content: 'hi' }],
+    })) {
+      events.push(ev);
+    }
+    const complete = events.find((ev) => ev.type === 'message_complete');
+    expect(complete).toBeDefined();
+    return complete?.type === 'message_complete' ? complete.model : undefined;
+  }
+
+  it('reports the model named in the stream’s first event, and nothing when it names no real model', async () => {
+    expect(await answeredModel('claude-sonnet-5-5')).toBe('claude-sonnet-5-5');
+    expect(await answeredModel('not a model')).toBeUndefined();
+    expect(await answeredModel('')).toBeUndefined();
+    expect(await answeredModel(42)).toBeUndefined();
+  });
+});

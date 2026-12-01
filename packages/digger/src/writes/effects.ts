@@ -15,54 +15,56 @@ export type WriteEffect = 'none' | 'local_file' | 'outside';
 /** Built-in tools that edit one file in the person's workspace. */
 const LOCAL_FILE_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit']);
 
-/** Commands that only read, whatever their arguments (those with a writing option are checked below). */
+/**
+ * Commands that only read, whatever their arguments: none of their options runs a program or writes a file.
+ *
+ * `git` is not here on purpose: a repository's own config can make `git diff`, `git log -p`, `git status` and the
+ * other reading commands run a program (a text converter, an external diff, a file monitor), and no check of the
+ * command line can see that.
+ */
 const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'basename',
   'cat',
   'cd',
   'cut',
-  'date',
   'df',
   'dirname',
   'du',
   'echo',
-  'find',
-  'git',
+  'free',
   'grep',
   'head',
+  'id',
   'ls',
   'ps',
   'pwd',
   'realpath',
-  'rg',
-  'sort',
+  'sleep',
   'stat',
   'tail',
   'tr',
   'true',
   'uname',
+  'uptime',
   'wc',
   'which',
   'whoami',
 ]);
 
-/** `git` subcommands that only read. */
-const GIT_READ_ONLY: ReadonlySet<string> = new Set(['status', 'log', 'diff', 'show']);
+/**
+ * A word of the command line as the shell will see it once quotes are removed. `expands` is set when the shell may
+ * still change it: a `$` outside single quotes, or `*`, `?` or `[` outside any quotes.
+ */
+interface ShellWord {
+  kind: 'word';
+  text: string;
+  expands: boolean;
+}
 
-/** `find` actions that run commands or write files. */
-const FIND_WRITING: ReadonlySet<string> = new Set([
-  '-exec',
-  '-execdir',
-  '-ok',
-  '-okdir',
-  '-delete',
-  '-fprint',
-  '-fprint0',
-  '-fprintf',
-  '-fls',
-]);
+type ShellToken = ShellWord | { kind: 'op'; text: string };
 
-type ShellToken = { kind: 'word'; text: string } | { kind: 'op'; text: string };
+/** Characters a backslash escapes inside double quotes; before any other character the backslash stays. */
+const DOUBLE_QUOTE_ESCAPES = new Set(['$', '`', '"', '\\']);
 
 /** Output redirections that change nothing: to `/dev/null` or onto another output stream. */
 function harmlessRedirect(op: string, target: string): boolean {
@@ -79,10 +81,12 @@ function tokenizeShell(command: string): ShellToken[] | null {
   const tokens: ShellToken[] = [];
   let word = '';
   let inWord = false;
+  let expands = false;
   const endWord = () => {
-    if (inWord) tokens.push({ kind: 'word', text: word });
+    if (inWord) tokens.push({ kind: 'word', text: word, expands });
     word = '';
     inWord = false;
+    expands = false;
   };
 
   let i = 0;
@@ -103,10 +107,18 @@ function tokenizeShell(command: string): ShellToken[] | null {
       while (j < command.length && command[j] !== '"') {
         const d = command[j] as string;
         if (d === '`' || (d === '$' && command[j + 1] === '(')) return null;
+        if (d === '$') expands = true;
         if (d === '\\' && j + 1 < command.length) {
-          text += command[j + 1];
-          j += 2;
-          continue;
+          const escaped = command[j + 1] as string;
+          if (escaped === '\n') {
+            j += 2;
+            continue;
+          }
+          if (DOUBLE_QUOTE_ESCAPES.has(escaped)) {
+            text += escaped;
+            j += 2;
+            continue;
+          }
         }
         text += d;
         j += 1;
@@ -181,6 +193,7 @@ function tokenizeShell(command: string): ShellToken[] | null {
       continue;
     }
     if (c === '&') return null;
+    if (c === '$' || c === '*' || c === '?' || c === '[') expands = true;
     word += c;
     inWord = true;
     i += 1;
@@ -190,9 +203,9 @@ function tokenizeShell(command: string): ShellToken[] | null {
 }
 
 /**
- * The name of a long option (`--name` or `--name=value`), or undefined for anything else, `--` included. GNU tools and
- * git accept any unambiguous start of a long option name, so a writing option has to be caught by its abbreviations
- * too: `sort --out=x` is `sort --output=x`.
+ * The name of a long option (`--name` or `--name=value`), or undefined for anything else, `--` included. GNU tools
+ * accept any unambiguous start of a long option name, so a writing option has to be caught by its abbreviations too:
+ * `sort --out=x` is `sort --output=x`.
  */
 function longOptionName(arg: string): string | undefined {
   if (!arg.startsWith('--') || arg.length === 2) return undefined;
@@ -209,34 +222,12 @@ function isShortCluster(arg: string): boolean {
   return arg.length > 1 && arg.startsWith('-') && !arg.startsWith('--');
 }
 
-function gitOnlyReads(args: readonly string[]): boolean {
-  let i = 0;
-  while (i < args.length) {
-    const arg = args[i] as string;
-    if (arg === '--no-pager') {
-      i += 1;
-      continue;
-    }
-    if (arg === '-C') {
-      i += 2;
-      continue;
-    }
-    break;
-  }
-  const sub = args[i];
-  if (!sub || !GIT_READ_ONLY.has(sub)) return false;
-  // `--output` writes the diff to a file; an external diff tool, a text converter or a `-c` setting can run a program.
-  return !args.slice(i + 1).some((arg) => {
-    if (arg === '-c') return true;
-    const name = longOptionName(arg);
-    return (
-      name !== undefined &&
-      (name.startsWith('output') ||
-        abbreviates(name, 'output', 1) ||
-        abbreviates(name, 'ext-diff', 3) ||
-        abbreviates(name, 'textconv', 3))
-    );
-  });
+/**
+ * `find` runs a program with `-exec`, `-execdir`, `-ok` and `-okdir`, deletes with `-delete` and writes a file with
+ * `-fprint`, `-fprint0`, `-fprintf` and `-fls`; anything starting like one of them counts.
+ */
+function findOnlyReads(args: readonly string[]): boolean {
+  return !args.some((arg) => /^--?(exec|ok|delete|fprint|fls)/.test(arg));
 }
 
 /** `sort` writes with `-o FILE` (also inside a cluster such as `-mo`) and runs a program with `--compress-program`. */
@@ -295,32 +286,161 @@ function dateOnlyReads(args: readonly string[]): boolean {
   return true;
 }
 
-/** `rg --pre COMMAND` runs a program on every file it searches. */
+/** `rg --pre COMMAND` runs a program on every file it searches, and `rg --hostname-bin COMMAND` runs one too. */
 function rgOnlyReads(args: readonly string[]): boolean {
   return !args.some((arg) => {
     const name = longOptionName(arg);
-    return name !== undefined && (abbreviates(name, 'pre', 1) || name.startsWith('pre-'));
+    return (
+      name !== undefined &&
+      (abbreviates(name, 'pre', 1) || name.startsWith('pre-') || abbreviates(name, 'hostname-bin', 1))
+    );
   });
 }
 
-/** Whether one simple command (its name and arguments) only reads. */
-function commandOnlyReads(words: readonly string[]): boolean {
-  const [name, ...args] = words;
-  if (!name || !READ_ONLY_COMMANDS.has(name)) return false;
-  switch (name) {
-    case 'git':
-      return gitOnlyReads(args);
-    case 'find':
-      return !args.some((arg) => FIND_WRITING.has(arg));
-    case 'date':
-      return dateOnlyReads(args);
-    case 'sort':
-      return sortOnlyReads(args);
-    case 'rg':
-      return rgOnlyReads(args);
-    default:
-      return true;
+/** `systemctl` subcommands that only read. */
+const SYSTEMCTL_READING: ReadonlySet<string> = new Set([
+  'status',
+  'show',
+  'is-active',
+  'is-enabled',
+  'is-failed',
+  'list-units',
+  'list-timers',
+  'list-unit-files',
+  'cat',
+]);
+
+/** `systemctl` options known to take no value, spelled in full. */
+const SYSTEMCTL_FLAGS: ReadonlySet<string> = new Set([
+  '--all',
+  '--full',
+  '--quiet',
+  '--recursive',
+  '--no-pager',
+  '--no-legend',
+  '--plain',
+  '--user',
+  '--system',
+  '--failed',
+  '--reverse',
+  '--value',
+  '--show-types',
+]);
+
+/**
+ * `systemctl` reads only with a reading subcommand, or with none at all (it then lists units). An option before the
+ * subcommand could take the next word as its value (`systemctl -H status stop x` stops `x` on the host `status`), so
+ * only options known to take no value, or with their value attached by `=`, may stand before it.
+ */
+function systemctlOnlyReads(args: readonly string[]): boolean {
+  for (const arg of args) {
+    if (!arg.startsWith('-')) return SYSTEMCTL_READING.has(arg);
+    if (arg.startsWith('--') && arg.includes('=')) continue;
+    if (SYSTEMCTL_FLAGS.has(arg) || /^-[alqr]+$/.test(arg)) continue;
+    return false;
   }
+  return true;
+}
+
+/**
+ * Long options of `journalctl` that change the journal or write a file (none of them has a short form). Any start of
+ * one of these names counts, since `journalctl` accepts abbreviations.
+ */
+const JOURNALCTL_WRITING: readonly string[] = [
+  'vacuum-size',
+  'vacuum-time',
+  'vacuum-files',
+  'rotate',
+  'flush',
+  'sync',
+  'relinquish-var',
+  'smart-relinquish-var',
+  'setup-keys',
+  'update-catalog',
+  'cursor-file',
+];
+
+/** Reading options whose whole name is also the start of a writing one: spelled exactly, they mean themselves. */
+const JOURNALCTL_EXACT_READING: ReadonlySet<string> = new Set(['cursor']);
+
+function journalctlOnlyReads(args: readonly string[]): boolean {
+  return !args.some((arg) => {
+    const name = longOptionName(arg);
+    if (name === undefined || JOURNALCTL_EXACT_READING.has(name)) return false;
+    return JOURNALCTL_WRITING.some((full) => full.startsWith(name));
+  });
+}
+
+/** `docker` subcommands that only read. */
+const DOCKER_READING: ReadonlySet<string> = new Set(['ps', 'logs', 'inspect', 'images', 'version', 'info']);
+/** Options before a `docker` subcommand that take no value. */
+const DOCKER_GLOBAL_FLAGS: ReadonlySet<string> = new Set(['-D', '--debug', '--tls', '--tlsverify']);
+/** Options before a `docker` subcommand that take a value. Another host or context still only reads. */
+const DOCKER_GLOBAL_WITH_VALUE: ReadonlySet<string> = new Set([
+  '-H',
+  '--host',
+  '-c',
+  '--context',
+  '-l',
+  '--log-level',
+  '--tlscacert',
+  '--tlscert',
+  '--tlskey',
+]);
+
+/**
+ * `docker` reads only with a reading subcommand, found past the options before it that are known. `--config` names
+ * another settings folder, whose plugin hooks can run a program, so it counts as a write wherever it stands.
+ */
+function dockerOnlyReads(args: readonly string[]): boolean {
+  if (args.some((arg) => arg === '--config' || arg.startsWith('--config='))) return false;
+  let i = 0;
+  while (i < args.length) {
+    const arg = args[i] as string;
+    if (!arg.startsWith('-')) return DOCKER_READING.has(arg);
+    const name = arg.split('=', 1)[0] as string;
+    if (
+      DOCKER_GLOBAL_FLAGS.has(arg) ||
+      (arg.startsWith('--') && arg.includes('=') && DOCKER_GLOBAL_FLAGS.has(name))
+    ) {
+      i += 1;
+    } else if (DOCKER_GLOBAL_WITH_VALUE.has(arg)) {
+      i += 2;
+    } else if (
+      (arg.startsWith('--') && arg.includes('=') && DOCKER_GLOBAL_WITH_VALUE.has(name)) ||
+      /^-[Hcl]./.test(arg)
+    ) {
+      // The value is attached (`--host=…`, `-Hunix://…`), so the next word is not it.
+      i += 1;
+    } else {
+      return false;
+    }
+  }
+  return false;
+}
+
+/** Commands that read in some forms only: each check passes just the forms it fully understands. */
+const CHECKED_COMMANDS: ReadonlyMap<string, (args: readonly string[]) => boolean> = new Map([
+  ['date', dateOnlyReads],
+  ['docker', dockerOnlyReads],
+  ['find', findOnlyReads],
+  ['journalctl', journalctlOnlyReads],
+  ['rg', rgOnlyReads],
+  ['sort', sortOnlyReads],
+  ['systemctl', systemctlOnlyReads],
+]);
+
+/** Whether one simple command (its name and arguments) only reads. */
+function commandOnlyReads(words: readonly ShellWord[]): boolean {
+  const [name, ...args] = words;
+  if (!name || name.expands) return false;
+  if (READ_ONLY_COMMANDS.has(name.text)) return true;
+  const check = CHECKED_COMMANDS.get(name.text);
+  if (!check) return false;
+  // The shell fills in `$…` and file-name patterns after this check, so such a word could become a writing option
+  // the check never saw: `$_` holding `-delete`, or a file named `--pre=./x` matching `*`.
+  if (args.some((word) => word.expands)) return false;
+  return check(args.map((word) => word.text));
 }
 
 /** True only when every command in a shell line is known to read without changing anything. */
@@ -328,7 +448,7 @@ export function isReadOnlyShellCommand(command: string): boolean {
   if (typeof command !== 'string' || !command.trim()) return false;
   const tokens = tokenizeShell(command);
   if (!tokens) return false;
-  let words: string[] = [];
+  let words: ShellWord[] = [];
   let sawCommand = false;
   const flush = (): boolean => {
     if (words.length === 0) return true;
@@ -339,7 +459,7 @@ export function isReadOnlyShellCommand(command: string): boolean {
   };
   for (const token of tokens) {
     if (token.kind === 'word') {
-      words.push(token.text);
+      words.push(token);
       continue;
     }
     if (!flush()) return false;

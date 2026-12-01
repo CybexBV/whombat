@@ -812,6 +812,48 @@ describe('Hermes lean-mode compaction', () => {
     expect(stopped.requests.length).toBeLessThanOrEqual(1);
   });
 
+  it('keeps the messages when the provider is down during routine compaction, and falls back only on overflow', async () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: `Please rotate the keys on the NAS. ${longText('pad', 1_500)}` },
+      { role: 'assistant', content: longText('working', 1_500) },
+      { role: 'user', content: longText('latest', 300) },
+    ];
+    const params = {
+      model: 'sonnet',
+      contextWindow: 900,
+      reserveTokens: 200,
+      keepRecentTokens: 50,
+      protectedPrefixCount: 0,
+      summaryAttempts: 3,
+      fallbackSummary: true,
+      messages,
+    };
+    const overloaded = { message: 'Overloaded', code: 'overloaded' as const, retryable: true };
+    const routine = new FakeModelTransport([fakeErrorReply(overloaded), fakeErrorReply(overloaded)]);
+    await expect(compactIfNeeded({ ...params, transport: routine })).rejects.toMatchObject({
+      code: 'overloaded',
+    });
+    expect(routine.requests).toHaveLength(1);
+
+    // A summary that is merely unusable still falls back on the routine path.
+    const cutOff = () => fakeTextReply('## Goal\nCut off', { stopReason: 'max_tokens' });
+    const unusable = await compactIfNeeded({
+      ...params,
+      transport: new FakeModelTransport([cutOff(), cutOff(), cutOff()]),
+    });
+    expect(unusable.stats.fallbackUsed).toBe(true);
+
+    const overflow = new FakeModelTransport([
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+    ]);
+    const forced = await compactForOverflow({ ...params, transport: overflow, overflowLimitTokens: 900 });
+    expect(overflow.requests).toHaveLength(3);
+    expect(forced.compacted).toBe(true);
+    expect(forced.stats.fallbackUsed).toBe(true);
+  });
+
   it('compacts on overflow whatever the threshold and cuts a huge new tool output so the retry fits', async () => {
     const transport = new FakeModelTransport([fakeTextReply('## Goal\nRead the big file.')]);
     const messages: ModelMessage[] = [

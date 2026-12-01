@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     toolName === 'Edit'
       ? { file_path: 'notes.txt', old_string: 'draft', new_string: 'final' }
       : toolName === 'Bash'
-        ? { command: 'git status' }
+        ? { command: 'ls -la' }
         : { value: 'v1' };
 
   const writeTool: LoopTool = {

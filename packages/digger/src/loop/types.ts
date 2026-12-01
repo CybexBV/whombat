@@ -35,9 +35,9 @@ export const LOOP_TIMING_PHASES = {
 export type LoopTimingPhase = (typeof LOOP_TIMING_PHASES)[keyof typeof LOOP_TIMING_PHASES];
 
 /**
- * Model calls one turn may make before it wraps up with a summary. Long jobs (a large change, a CI wait) take 100–150
- * calls in Claude Code and Hermes, which has no cap at all; 250 leaves room for the longest real ones while a loop the
- * repeat guard misses still ends within the hour, with an answer.
+ * Model requests (retries included) one turn may send before it wraps up with a summary. Long jobs (a large change, a CI
+ * wait) take 100–150 calls in Claude Code and Hermes, which has no cap at all; 250 leaves room for the longest real ones
+ * while a loop the repeat guard misses still ends within the hour, with an answer.
  */
 export const DEFAULT_STEP_LIMIT = 250;
 
@@ -332,13 +332,13 @@ export interface RunDiggerLoopOptions {
   cache?: LoopCacheOptions;
   timeoutMs?: number;
   /**
-   * Model calls this turn may make before one last call without tools sums up what was done and what is left, and the
-   * turn ends answered (default `DEFAULT_STEP_LIMIT`).
+   * Model requests this turn may send, retries included, before one last request without tools (never retried) sums up
+   * what was done and what is left, and the turn ends answered (default `DEFAULT_STEP_LIMIT`).
    */
   stepLimit?: number;
   /**
-   * Hard cap on model calls with no summary: the turn ends as `max_model_calls`. Unset by default; delegated children
-   * set their own so the parent hears that the helper ran out of steps.
+   * Hard cap on model requests, retries and the wrap-up included, with no summary: the turn ends as `max_model_calls`.
+   * Unset by default; delegated children set their own so the parent hears that the helper ran out of steps.
    */
   maxModelCalls?: number;
   repeatGuard?: RepeatGuardConfig;
@@ -370,6 +370,11 @@ export interface DiggerLoopResult {
   finalText: string;
   modelCalls: number;
   usage: LoopTurnUsage;
+  /**
+   * True only when this run saved `prompt` to the session. False when it stopped before that (a session not found, a
+   * refused retry, Stop first) and on a retry that found the dispatch's prompt already saved.
+   */
+  promptSaved: boolean;
   error?: ModelErrorInfo | { message: string; code: string; retryable: boolean };
   uncertainWrites?: readonly UncertainWrite[];
 }

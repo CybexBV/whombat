@@ -3,6 +3,7 @@
  * reply that only announces what it will do, an empty reply and a reply cut off at the output limit each get the
  * model going again with a runtime note. The notes go to the model only, never into the posted reply.
  */
+import { splitEndLines } from '@whombat/core';
 import { coreTranslator } from '@whombat/core/i18n';
 import type { LoopTextKey } from './types.js';
 
@@ -19,6 +20,11 @@ export const MAX_EMPTY_RETRIES = 3;
 export const MAX_CONTINUATIONS = 4;
 /** Tries with a larger output limit after a tool call was cut off at it. */
 export const MAX_CUT_OFF_TOOL_RETRIES = 4;
+/**
+ * Replies in a row whose tool calls were cut off at the output limit and refused, after which the turn wraps up: a model
+ * that keeps resending one huge call would otherwise spend the whole step limit on it.
+ */
+export const MAX_CUT_OFF_TOOL_REPLIES = 3;
 /** Recoveries per turn from a conversation that no longer fits the model's context window. */
 export const MAX_OVERFLOW_RECOVERIES = 2;
 
@@ -64,33 +70,39 @@ export function wrapUpFallbackText(reason: WrapUpReason, language?: string | nul
 
 /** Short replies only: a long answer that mentions a next step is still an answer. */
 const ANNOUNCE_MAX_CHARS = 400;
+/** Only the end of a reply can leave an action hanging. */
+const ANNOUNCE_TAIL_CHARS = 160;
 
 /**
- * The last sentence starts with a first-person plan to act now ("Let me check…", "I'll update…", "Now I'll run…") and
- * names an action. "Let me know…" and "I'll be here…" are not actions, and a question is never a stall.
+ * The reply ends on an action it says it takes right now ("Let me now check…", "I'll now run…", "Now I'll…", "Next, I…"),
+ * with only a short clause after it. A plain "I'll check again tomorrow" is a fair answer, so only these immediate forms
+ * count, as in Hermes's check on visible replies.
  */
-const ANNOUNCED_ACTION_RE =
-  /(?:^|[.!:\n…—–]\s*)(?:(?:ok(?:ay)?|alright|sure|great|got it|right)[,!.]?\s+)?(?:let me|let['’]s|i['’]ll|i will|i['’]m going to|i am going to|(?:now|next|first|then)[,:]?\s+i['’]ll|(?:now|next|first|then)[,:]?\s+i will|(?:now|next|first|then)[,:]?\s+let me)\s+(?:now\s+|first\s+|quickly\s+|also\s+|then\s+|go\s+(?:and\s+)?|start\s+(?:by\s+)?)?(?:check|look|take a look|search|find|read|open|run|re-?run|try|retry|fix|update|edit|change|write|create|add|remove|delete|install|start|restart|stop|test|verify|inspect|investigate|dig|fetch|pull|grab|review|examine|explore|set up|configure|build|deploy|draft|compile|figure|see|do|make|implement|apply|patch|rewrite|move|rename|send|post|call|query|list|scan|debug|trace|compare|confirm|clone|commit|push|merge|go through|work on)\b[^.!?\n]{0,160}[.:…]*\s*$/i;
+const ANNOUNCED_NOW_RE =
+  /(?:\blet me now\b|\bi['’]ll now\b|\bi will now\b|\bnow i(?:['’]ll| will)\b|\bnext[,:] i\b)[^.!?\n]{0,100}[.:…]?\s*$/i;
 
-/** The same in Dutch, where the action comes last: "Ik ga nu de logs bekijken.", "Laat me dat even controleren." */
-const ANNOUNCED_ACTION_NL_RE =
-  /(?:^|[.!:\n…—–]\s*)(?:(?:oké|ok|goed|prima|top)[,!.]?\s+)?(?:laat me|ik ga|ik zal|(?:nu|eerst|dan)\s+(?:ga|zal)\s+ik)\s+[^.!?\n]{0,160}\b(?:bekijken|controleren|checken|zoeken|opzoeken|nakijken|aanpassen|bijwerken|fixen|oplossen|draaien|uitvoeren|proberen|testen|lezen|openen|toevoegen|verwijderen|installeren|herstarten|starten|schrijven|uitzoeken|nagaan|ophalen|maken|regelen)\b[^.!?\n]{0,40}[.:…]*\s*$/i;
+/** The same in Dutch, where "nu" says it happens now: "Ik ga nu de logs bekijken.", "Nu ga ik…", "Laat me nu…". */
+const ANNOUNCED_NOW_NL_RE =
+  /(?:\bik ga nu\b|\bnu ga ik\b|\blaat me nu\b|\bik zal nu\b|\bnu zal ik\b|\bvervolgens (?:ga|zal) ik\b)[^.!?\n]{0,100}[.:…]?\s*$/i;
 
-/** A plan that waits on the person ("I'll update it if you want") is a fair answer, not a stall. */
-const CONDITIONAL_RE = /\b(?:if|once|when|after|unless|whenever|als|zodra|wanneer|nadat|tenzij)\b/i;
+/** A plan that waits on the person ("I'll now update it if you want") is a fair answer, not a stall. */
+const CONDITIONAL_RE = /\b(?:if|unless|once you|when you|als|tenzij|zodra je|wanneer je)\b/i;
 
 /** True when a short reply ends by announcing an action it did not take (Hermes's stall guard). */
 export function announcesActionWithoutDoingIt(text: string): boolean {
   const trimmed = text.trim();
-  if (!trimmed || trimmed.length > ANNOUNCE_MAX_CHARS || trimmed.includes('?')) return false;
-  const tail = trimmed.slice(-240);
-  const lastSentence =
-    tail
-      .split(/[.!:\n…—–]\s+/)
-      .filter((part) => part.trim())
-      .at(-1) ?? tail;
-  if (CONDITIONAL_RE.test(lastSentence)) return false;
-  return ANNOUNCED_ACTION_RE.test(tail) || ANNOUNCED_ACTION_NL_RE.test(tail);
+  if (!trimmed || trimmed.length > ANNOUNCE_MAX_CHARS) return false;
+  const tail = trimmed.slice(-ANNOUNCE_TAIL_CHARS);
+  const announced = ANNOUNCED_NOW_RE.exec(tail) ?? ANNOUNCED_NOW_NL_RE.exec(tail);
+  return announced !== null && !CONDITIONAL_RE.test(announced[0]);
+}
+
+/** The answer that posts nothing: the runner reads a final text that is only this as "nothing to say". */
+export const SILENT_REPLY = 'NO_REPLY';
+
+/** True when an answer is only the silent marker, with or without end lines (`MORE:`, `REPLIES:`) after it. */
+export function isSilentReply(text: string): boolean {
+  return splitEndLines(text).text === SILENT_REPLY;
 }
 
 /** All of an answer's texts, as Whombat shows Hermes's reply when its last message is empty. */

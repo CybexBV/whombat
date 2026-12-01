@@ -1,7 +1,8 @@
 /**
- * How a turn ends at its edges: a failed model call frees its stream, retries count against the hard cap, a turn at its
- * limit keeps what it already said, a wrap-up that reaches for a tool doesn't become the answer, a cut-off edit keeps
- * its "check the file" note, and the loop's own words follow the chat's language.
+ * How a turn ends at its edges: a failed model call frees its stream, retries count against the step limit and the hard
+ * cap, a turn at its limit keeps what it already said, a wrap-up that reaches for a tool doesn't become the answer, a
+ * cut-off edit keeps its "check the file" note, a turn never ends on the loop's own note, a silent answer stays silent,
+ * and the loop's own words follow the chat's language.
  */
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,12 +25,16 @@ import {
   ACT_NOW_NOTE,
   announcesActionWithoutDoingIt,
   type BeforeModelCallContext,
+  CONTINUE_NOTE,
   joinAnswerTexts,
   type LoopTool,
   type LoopTurnEvent,
+  MAX_CUT_OFF_TOOL_REPLIES,
   type RunDiggerLoopOptions,
   runDiggerLoop,
+  SILENT_REPLY,
   wrapUpFallbackText,
+  wrapUpNote,
 } from './index.js';
 
 async function makeStores() {
@@ -146,6 +151,102 @@ describe('a failed model call', () => {
     expect(second.result.finalText).toBe('Back.');
     expect(roomForOne.requests).toHaveLength(2);
   });
+
+  it('counts its retries against the step limit, so a turn sends at most one request past it', async () => {
+    const { tool, runs } = countingTool('step');
+    const retried = new FakeModelTransport([
+      fakeToolCallReply([{ id: 's1', name: 'step', input: { n: 1 } }]),
+      fakeErrorReply(overloaded),
+      fakeToolCallReply([{ id: 's2', name: 'step', input: { n: 2 } }]),
+      fakeTextReply('Summed up.'),
+    ]);
+    const first = await run(retried, { tools: [tool], stepLimit: 3, retry: noWait });
+    expect(first.result).toMatchObject({ status: 'done', finalText: 'Summed up.' });
+    expect(runs).toHaveLength(2);
+    expect(retried.requests).toHaveLength(4);
+    expect(lastMessage(retried, 3)).toMatchObject({ role: 'user', content: wrapUpNote('step_limit') });
+
+    // At the limit a failed request is not tried again.
+    const failing = new FakeModelTransport([
+      fakeToolCallReply([{ id: 's1', name: 'step', input: {} }]),
+      ...Array.from({ length: 8 }, () => fakeErrorReply(overloaded)),
+    ]);
+    const second = await run(failing, { tools: [countingTool('step').tool], stepLimit: 2, retry: noWait });
+    expect(second.result.status).toBe('error');
+    expect(failing.requests).toHaveLength(2);
+  });
+});
+
+describe('the wrap-up request', () => {
+  it('is sent once, and a failure falls back to plain words', async () => {
+    const { tool } = countingTool('step');
+    const transport = new FakeModelTransport([
+      fakeToolCallReply([{ id: 's1', name: 'step', input: {} }]),
+      fakeErrorReply(overloaded),
+      fakeTextReply('Summed up.'),
+    ]);
+    const { result } = await run(transport, { tools: [tool], stepLimit: 1, retry: noWait });
+    expect(result.status).toBe('done');
+    expect(result.finalText).toBe(wrapUpFallbackText('step_limit'));
+    expect(transport.requests).toHaveLength(2);
+  });
+
+  it('never goes past the hard cap when the turn gets stuck', async () => {
+    const same = (id: string) => fakeToolCallReply([{ id, name: 'lookup', input: { q: 'x' } }]);
+    const script = () => [same('l1'), same('l2'), same('l3'), same('l4'), fakeTextReply('Found nothing.')];
+    const repeatGuard = { warnAt: 2, stopAt: 3, wrapUpAfter: 2 };
+
+    const room = new FakeModelTransport(script());
+    const first = await run(room, { tools: [countingTool('lookup').tool], repeatGuard, maxModelCalls: 5 });
+    expect(first.result).toMatchObject({ status: 'done', finalText: 'Found nothing.' });
+    expect(room.requests).toHaveLength(5);
+
+    const capped = new FakeModelTransport(script());
+    const second = await run(capped, { tools: [countingTool('lookup').tool], repeatGuard, maxModelCalls: 4 });
+    expect(second.result.status).toBe('max_model_calls');
+    expect(capped.requests).toHaveLength(4);
+  });
+});
+
+describe('a tool call cut off at the output limit again and again', () => {
+  it('wraps the turn up instead of spending the step limit on it', async () => {
+    const write = countingTool('Write');
+    const cutOff = (id: string) =>
+      fakeToolCallReply([{ id, name: 'Write', input: { file_path: 'big.txt' } }], {
+        stopReason: 'max_tokens',
+      });
+    const transport = new FakeModelTransport([
+      ...Array.from({ length: MAX_CUT_OFF_TOOL_REPLIES }, (_, i) => cutOff(`w${i}`)),
+      fakeTextReply('The file was too large to write in one go.'),
+    ]);
+    const { result } = await run(transport, { tools: [write.tool] });
+    expect(result.status).toBe('done');
+    expect(write.runs).toHaveLength(0);
+    expect(transport.requests).toHaveLength(MAX_CUT_OFF_TOOL_REPLIES + 1);
+    expect(lastMessage(transport, MAX_CUT_OFF_TOOL_REPLIES)).toMatchObject({
+      role: 'user',
+      content: wrapUpNote('stuck'),
+    });
+  });
+
+  it('counts only replies in a row', async () => {
+    const write = countingTool('Write');
+    const cutOff = (id: string) =>
+      fakeToolCallReply([{ id, name: 'Write', input: { file_path: 'big.txt' } }], {
+        stopReason: 'max_tokens',
+      });
+    const transport = new FakeModelTransport([
+      cutOff('w1'),
+      cutOff('w2'),
+      fakeToolCallReply([{ id: 'p1', name: 'Write', input: { file_path: 'part1.txt' } }]),
+      cutOff('w3'),
+      cutOff('w4'),
+      fakeTextReply('Wrote the first part.'),
+    ]);
+    const { result } = await run(transport, { tools: [write.tool] });
+    expect(result.finalText).toBe('Wrote the first part.');
+    expect(write.runs).toHaveLength(1);
+  });
 });
 
 describe('a turn at its limit keeps what it said', () => {
@@ -168,10 +269,10 @@ describe('a turn at its limit keeps what it said', () => {
 
   it('lets an announced action stand when no call is left to nudge it', async () => {
     const { tool, runs } = countingTool('read_logs');
-    const transport = new FakeModelTransport([fakeTextReply('Let me check the logs.')]);
+    const transport = new FakeModelTransport([fakeTextReply('Let me now check the logs.')]);
     const { result } = await run(transport, { tools: [tool], maxModelCalls: 1 });
     expect(result.status).toBe('done');
-    expect(result.finalText).toBe('Let me check the logs.');
+    expect(result.finalText).toBe('Let me now check the logs.');
     expect(runs).toHaveLength(0);
   });
 
@@ -263,7 +364,7 @@ describe('the wrap-up call', () => {
 describe('an act-now nudge', () => {
   it('keeps the nudged reply when the model then answers without doing anything', async () => {
     const { tool, runs } = countingTool('deploy_status');
-    const nudged = 'The deploy is running. Let me check on it again.';
+    const nudged = 'The deploy is running. Let me now check on it again.';
     expect(announcesActionWithoutDoingIt(nudged)).toBe(true);
     const transport = new FakeModelTransport([
       fakeTextReply(nudged),
@@ -273,6 +374,68 @@ describe('an act-now nudge', () => {
     expect(lastMessage(transport, 1)).toMatchObject({ role: 'user', content: ACT_NOW_NOTE });
     expect(result.finalText).toBe(joinAnswerTexts([nudged, 'Nothing more to check right now.']));
     expect(runs).toHaveLength(0);
+  });
+
+  it('lets an answer of only the silent marker stay silent', async () => {
+    const { tool } = countingTool('read_logs');
+    const transport = new FakeModelTransport([
+      fakeTextReply('Let me now check the logs.'),
+      fakeTextReply(SILENT_REPLY),
+    ]);
+    const { result } = await run(transport, { tools: [tool] });
+    expect(lastMessage(transport, 1)).toMatchObject({ role: 'user', content: ACT_NOW_NOTE });
+    expect(result.finalText).toBe(SILENT_REPLY);
+  });
+});
+
+describe('a note asking the model to carry on', () => {
+  async function savedMessages(sessionStore: SessionStore, sessionId: string | null) {
+    const saved = await sessionStore.resume(sessionId ?? '');
+    return saved?.messages ?? [];
+  }
+
+  it('is never the last thing a turn saves when the reply after it is empty', async () => {
+    const cut = new FakeModelTransport([
+      fakeTextReply('Part one', { stopReason: 'max_tokens' }),
+      fakeTextReply(''),
+    ]);
+    const first = await run(cut);
+    expect(first.result.finalText).toBe('Part one');
+    expect(lastMessage(cut, 1)).toMatchObject({ role: 'user', content: CONTINUE_NOTE });
+    const firstSaved = await savedMessages(first.sessionStore, first.result.sessionId);
+    expect(firstSaved.at(-1)).toMatchObject({ role: 'assistant', content: 'Part one' });
+    expect(firstSaved.some((m) => m.content === CONTINUE_NOTE)).toBe(false);
+
+    const { tool } = countingTool('read_logs');
+    const nudged = new FakeModelTransport([
+      fakeTextReply('Let me now check the logs.'),
+      ...Array.from({ length: 4 }, () => fakeTextReply('')),
+    ]);
+    const second = await run(nudged, { tools: [tool] });
+    expect(second.result.finalText).toBe('Let me now check the logs.');
+    const secondSaved = await savedMessages(second.sessionStore, second.result.sessionId);
+    expect(secondSaved.map((m) => m.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('is saved right before the reply it asked for, as the request sent it', async () => {
+    const { tool } = countingTool('lookup');
+    const transport = new FakeModelTransport([
+      fakeTextReply('Part one, ', { stopReason: 'max_tokens' }),
+      fakeToolCallReply([{ id: 'l1', name: 'lookup', input: {} }]),
+      fakeTextReply('Done.'),
+    ]);
+    const { result, sessionStore } = await run(transport, { tools: [tool] });
+    expect(result.finalText).toBe('Done.');
+    const saved = await savedMessages(sessionStore, result.sessionId);
+    expect(saved.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant', 'tool', 'assistant']);
+    expect(saved[2]).toMatchObject({ role: 'user', content: CONTINUE_NOTE });
+    // The request that asked to carry on ended where the saved history now continues.
+    expect(transport.requests[1]?.request.messages).toHaveLength(3);
+    expect(transport.requests[2]?.request.messages.slice(0, 3).map((m) => m.role)).toEqual([
+      'user',
+      'assistant',
+      'user',
+    ]);
   });
 });
 
@@ -312,6 +475,11 @@ describe('the loop’s own words', () => {
       message: nl.t('turn.tooLong'),
     });
     expect(second.events.find((e) => e.type === 'error')).toMatchObject({ message: nl.t('turn.tooLong') });
+
+    const capped = new FakeModelTransport([fakeToolCallReply([{ id: 's1', name: 'step', input: {} }])]);
+    const third = await run(capped, { tools: [tool], maxModelCalls: 1, replyLanguage: 'nl' });
+    expect(third.result.status).toBe('max_model_calls');
+    expect(third.result.error?.message).toBe(nl.t('turn.stepLimit'));
   });
 
   it('stay English when the language is unknown or missing', async () => {
@@ -361,5 +529,94 @@ describe('an edit cut off on an earlier attempt', () => {
     expect(await retry(2)).toHaveLength(1);
     // A later retry finds the note already there.
     expect(await retry(3)).toHaveLength(1);
+  });
+
+  it('gets its own note when an earlier job’s cut-off edit of the same file already has one', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const session = await sessionStore.create();
+    const input = { file_path: 'notes.txt', old_string: 'a', new_string: 'b' };
+
+    const cutOffThenRetry = async (dispatchId: string, callId: string) => {
+      await session.append({ role: 'user', content: 'Fix the notes' }, { dispatchId });
+      await session.append(
+        { role: 'assistant', content: null, toolCalls: [{ id: callId, name: 'Edit', input }] },
+        { dispatchId },
+      );
+      await session.append(
+        { role: 'tool', toolCallId: callId, content: 'Cancelled.', isError: true },
+        { dispatchId },
+      );
+      await writeStore.recordStart(dispatchId, { callId, tool: 'Edit', input, attempt: 1 });
+      const result = await runDiggerLoop({
+        transport: new FakeModelTransport([fakeTextReply('Checked it.')]),
+        sessionStore,
+        writeStore,
+        dispatchId,
+        attempt: 2,
+        resumeSessionId: session.id,
+        model: 'claude-sonnet-5-5',
+        prompt: 'Fix the notes',
+        emit: () => {},
+      });
+      expect(result.status).toBe('done');
+      const saved = await sessionStore.resume(session.id);
+      return (saved?.messages ?? []).filter(
+        (m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes('notes.txt'),
+      );
+    };
+
+    expect(await cutOffThenRetry('dsp_first_edit', 'e_1')).toHaveLength(1);
+    expect(await cutOffThenRetry('dsp_second_edit', 'e_2')).toHaveLength(2);
+  });
+});
+
+describe('whether the turn saved its prompt', () => {
+  it('is true only when this run saved it', async () => {
+    const fresh = await run(new FakeModelTransport([fakeTextReply('Hi.')]));
+    expect(fresh.result.promptSaved).toBe(true);
+
+    const gone = await run(new FakeModelTransport([fakeTextReply('Hi.')]), {
+      resumeSessionId: 'digger:missing',
+    });
+    expect(gone.result).toMatchObject({ status: 'error', promptSaved: false });
+
+    const stopped = new AbortController();
+    stopped.abort();
+    const cancelled = await run(new FakeModelTransport([fakeTextReply('Hi.')]), { signal: stopped.signal });
+    expect(cancelled.result).toMatchObject({ status: 'cancelled', promptSaved: false });
+  });
+
+  it('is false on a retry that found the prompt saved, or that was refused', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const session = await sessionStore.create();
+    const retry = async (dispatchId: string) =>
+      await runDiggerLoop({
+        transport: new FakeModelTransport([fakeTextReply('Done.')]),
+        sessionStore,
+        writeStore,
+        dispatchId,
+        attempt: 2,
+        resumeSessionId: session.id,
+        model: 'claude-sonnet-5-5',
+        prompt: 'Do the job',
+        emit: () => {},
+      });
+
+    // The first attempt saved the prompt and then the runner was lost.
+    await session.append({ role: 'user', content: 'Do the job' }, { dispatchId: 'dsp_saved' });
+    expect((await retry('dsp_saved')).promptSaved).toBe(false);
+
+    // The first attempt was lost before it saved anything.
+    expect((await retry('dsp_unsaved')).promptSaved).toBe(true);
+
+    // A change outside the workspace may or may not have happened: the retry is refused before the prompt is saved.
+    await writeStore.recordStart('dsp_refused', {
+      callId: 'x_1',
+      tool: 'deploy',
+      input: { target: 'web' },
+      attempt: 1,
+    });
+    const refused = await retry('dsp_refused');
+    expect(refused).toMatchObject({ status: 'uncertain_write', promptSaved: false });
   });
 });
