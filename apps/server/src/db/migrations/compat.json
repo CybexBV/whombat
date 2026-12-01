@@ -411,6 +411,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): messages.finance, a boolean with default false marking the assistant's messages written with Finance's answers in view, so search, reads from elsewhere and notifications keep them to the owner's Chat. The release before it never reads it and its inserts take the default; after a rollback such a message is treated like any other. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0067_finance_turns": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): dispatches.finance, a boolean with default false marking a turn that had Finance's answers in view, so the engine session it ran in carries the mark and every later turn on it runs on Finance's short list of tools. The release before it never reads it and its inserts take the default; after a rollback such a session is resumed like any other. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

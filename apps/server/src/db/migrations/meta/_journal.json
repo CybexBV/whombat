@@ -470,6 +470,13 @@
       "when": 1796152764096,
       "tag": "0066_finance_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796159102254,
+      "tag": "0067_finance_turns",
+      "breakpoints": true
     }
   ]
 }
