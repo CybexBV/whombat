@@ -80,9 +80,18 @@ describe('what to do with a line', () => {
     expect(decided).toMatchObject({ kind: 'item', match: { strength: 'strong' } });
   });
 
-  it('finds the bank’s costs before another administration’s items', () => {
+  it('takes a fee’s words over another administration’s item the line doesn’t name', () => {
     const decided = decideBankLine(line({ description: 'Kosten pakket' }), [], [item({ open: 1500 })]);
     expect(decided.kind).toBe('bank_costs');
+  });
+
+  it('asks the owner when a fee’s words come with another administration’s invoice the line names', () => {
+    const both = line({ description: 'Kosten factuur 2027-001' });
+    expect(looksLikeBankCosts(both)).toBe(true);
+    expect(decideBankLine(both, [], [item({ open: 1500 })])).toMatchObject({
+      kind: 'other_administration',
+      item: { itemRef: 'fcp_acme:2027-001' },
+    });
   });
 
   it('points at another administration only on a sure match', () => {
