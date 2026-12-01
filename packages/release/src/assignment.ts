@@ -67,7 +67,8 @@ export function verifyAssignment(
   const parsed = SignedAssignment.safeParse(raw);
   if (!parsed.success) return { ok: false, error: 'bad_schema' };
   const doc = parsed.data;
-  const key = ctx.keys[doc.keyId];
+  // Own keys only: an id like `constructor` must not find something inherited, so TS answers as Go does.
+  const key = Object.hasOwn(ctx.keys, doc.keyId) ? ctx.keys[doc.keyId] : undefined;
   if (!key) return { ok: false, error: 'unknown_key' };
   if (!verifyDocumentSignature(doc, key)) return { ok: false, error: 'bad_signature' };
   const p = doc.payload;
@@ -161,7 +162,8 @@ export function assignmentKeyMap(doc: unknown, env: string, now: number): Record
       throw new AssignmentKeysError('retired_with_not_before');
   }
   if (!d.keys.some((k) => k.state === 'active')) throw new AssignmentKeysError('no_active_key');
-  const out: Record<string, string> = {};
+  // No prototype, so a key id `__proto__` is kept like any other.
+  const out: Record<string, string> = Object.create(null);
   for (const k of d.keys) {
     const accepted =
       k.state === 'active' ||

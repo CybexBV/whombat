@@ -42,8 +42,8 @@ type manageRoute struct {
 	query        []string // query parameters
 }
 
-// manageRoutes is docs/MANAGE.md 3.1; web/src/api/manage.ts calls exactly
-// these. manage_incus.go adds the Incus routes and fields at start.
+// manageRoutes is docs/MANAGE.md 3.1. manage_incus.go adds the Incus
+// routes and fields at start.
 var manageRoutes = []manageRoute{
 	{method: "GET", path: "/guests/{guestId}/config", op: proto.OpConfigGet},
 	{method: "PUT", path: "/guests/{guestId}/config", op: proto.OpConfigSet, body: []string{"digest", "set", "delete", "revert", "confirm"}},
@@ -99,9 +99,9 @@ type manageBody struct {
 	MaxRelocate *int   `json:"max_relocate"`
 }
 
-// manageHandler serves one manage route. The router only needs a session:
-// role, switches and re-authentication are checked here, and refusals are
-// audited like those of consoles and actions.
+// manageHandler serves one manage route. The router only needs the service
+// token: role and switches are checked here, and refusals are audited like
+// those of consoles and actions.
 func (h *Hub) manageHandler(rt manageRoute) handlerFunc {
 	if unraidOps[rt.op] {
 		return h.unraidManageHandler(rt) // manage_unraid.go

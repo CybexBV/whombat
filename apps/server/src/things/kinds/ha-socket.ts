@@ -330,15 +330,17 @@ async function openSocket(
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', (err) => reject(err));
-        ws.once('unexpected-response', (_req, res) =>
+        ws.once('unexpected-response', (_req, res) => {
+          // With this listener the socket is ours to end: otherwise the refused connection stays open.
+          ws.terminate();
           reject(
             new ReadProblem(
               res.statusCode === 404
                 ? 'Home Assistant’s live connection isn’t switched on.'
                 : 'Home Assistant refused the live connection.',
             ),
-          ),
-        );
+          );
+        });
       });
       return { ...buffer, clockAheadMs };
     },

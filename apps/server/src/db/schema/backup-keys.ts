@@ -1,5 +1,5 @@
 /**
- * The passkey as the key to this Whombat's backups (docs/decisions/backup-passkey.md), migration 0039.
+ * The passkey as the key to this Whombat's backups (docs/decisions/backup-passkey.md).
  *
  * - `backup_passkey_keys`: one row per (Whombat, passkey): the backup key a passkey touch gave this Whombat
  *   (`kitKeyFromPrf` of the passkey's PRF output for `salt`, bound to the Whombat's PeerId), sealed with key custody

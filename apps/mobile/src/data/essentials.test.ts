@@ -36,7 +36,7 @@ const failedCard = (over: Partial<TurnFailedCard> = {}): TurnFailedCard => ({
   agentId: dusty.id,
   code: 'signin',
   reason:
-    'I couldn’t start because Claude isn’t set up or signed in for this. Sign in under Settings → AI sign-in, then press Try again.',
+    'I couldn’t start because Claude isn’t set up or signed in for this. Sign in under Settings → AI and model, then press Try again.',
   retriedAt: null,
   retryDispatchId: null,
   ...over,

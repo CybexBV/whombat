@@ -109,7 +109,7 @@ export class MaintenanceGate {
 
   /**
    * New writes wait here while a `writes` barrier is held. A drain of scope `all` doesn't hold them: it stops the work
-   * that starts most of them instead (turns, automation steps, session commands).
+   * that starts most of them instead (turns, automation steps, session commands; docs/decisions/tidy-writes.md).
    */
   async writeBarrier(): Promise<void> {
     while (this.writesHeld) await new Promise<void>((resolve) => this.#barrierWaiters.push(resolve));
@@ -135,6 +135,8 @@ export class MaintenanceGate {
       since: this.#hold?.since ?? now,
       leaseUntil: new Date(now.getTime() + leaseMs),
     };
+    // Writes that waited at a barrier this hold no longer has go on now, not only at the resume.
+    if (!this.writesHeld) for (const w of this.#barrierWaiters.splice(0)) w();
     if (this.#leaseTimer) clearTimeout(this.#leaseTimer);
     this.#leaseTimer = setTimeout(() => this.resume(), leaseMs);
     this.#leaseTimer.unref?.();

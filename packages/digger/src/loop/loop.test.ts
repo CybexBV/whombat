@@ -9,6 +9,7 @@ import {
   fakeTextReply,
   fakeToolCallReply,
   type ModelToolResultMessage,
+  type ModelTransport,
 } from '../model/index.js';
 import { SessionStore } from '../session/index.js';
 import { UNCERTAIN_WRITE_ERROR_CODE, WriteRecordStore } from '../writes/index.js';
@@ -759,6 +760,38 @@ describe('Digger agent loop', () => {
     expect(result.status).toBe('cancelled');
     expect(transport.requests[0]?.aborted).toBe(true);
     expect(events.some((e) => e.type === 'final' || e.type === 'answered' || e.type === 'error')).toBe(false);
+  });
+
+  it('closes a model stream that ended in an error, so its slot is given back', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    let released = 0;
+    const transport: ModelTransport = {
+      name: 'slot-holding',
+      async *stream() {
+        try {
+          // Like the Claude client: the slot is given back only in the stream's own finally.
+          yield {
+            type: 'error',
+            error: { message: 'Upstream overloaded', code: 'overloaded', retryable: false },
+          };
+        } finally {
+          released += 1;
+        }
+      },
+    };
+
+    const result = await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_failed_call',
+      model: 'claude-sonnet-5-5',
+      prompt: 'Hello',
+      emit: () => {},
+    });
+
+    expect(result.status).toBe('error');
+    expect(released).toBe(1);
   });
 
   it('aborts immediately on Stop during running tools and keeps the session resumable', async () => {

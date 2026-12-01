@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { UNCERTAIN_EXECUTION } from '../approvals/engine';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
-import { approvals, automations, dispatches, events, pullRequests } from '../db/schema/index';
+import { approvals, automationRuns, automations, dispatches, events, pullRequests } from '../db/schema/index';
 import { OutboundError, type OutboundInit, type OutboundResponse } from '../lib/outbound';
 import { IDS, useAutomationWorld } from '../test/automations';
 import {
@@ -284,6 +284,15 @@ describe('webhook triggers (nothing can call one on a box)', () => {
   });
 });
 
+async function leaseOf(runId: string) {
+  const [row] = await w.services.db
+    .select({ leaseOwner: automationRuns.leaseOwner, leaseExpiresAt: automationRuns.leaseExpiresAt })
+    .from(automationRuns)
+    .where(eq(automationRuns.id, runId));
+  if (!row) throw new Error('no run');
+  return row;
+}
+
 describe('cancellation', () => {
   it('cancelling mid-dispatch cancels the agent’s turn', async () => {
     const id = await w.publish(def([{ id: 'ask', kind: 'dispatch_agent', prompt: 'Take a look.' }]), {
@@ -297,7 +306,10 @@ describe('cancellation', () => {
       .update(dispatches)
       .set({ state: 'running', runnerId: 'rnr_test' })
       .where(eq(dispatches.id, dispatchId));
+    expect((await leaseOf(runId)).leaseOwner).not.toBeNull();
     await w.ok(IDS.mara, controlAutomationRun, { number: run.number, action: 'cancel' });
+    // The engine's lease goes with it.
+    expect(await leaseOf(runId)).toEqual({ leaseOwner: null, leaseExpiresAt: null });
     const [d] = await w.services.db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
     expect(d?.state).toBe('cancelled');
     expect(await w.services.runtime.progress(dispatchId, { state: 'running', thinking: false })).toEqual({
@@ -305,6 +317,36 @@ describe('cancellation', () => {
       reason: 'cancelled',
     });
     expect((await w.run(runId)).status).toBe('cancelled');
+  });
+});
+
+describe('pause and resume', () => {
+  it('a run paused while it waited in line goes back in line, and its time limit counts from its start', async () => {
+    w.setNow('2026-10-02T09:00:00.000Z');
+    const id = await w.publish(def([{ id: 'ask', kind: 'dispatch_agent', prompt: 'Have a look.' }]), {
+      name: 'Pause in line',
+    });
+    const first = await start(id);
+    const second = await start(id);
+    expect((await w.run(second)).status).toBe('queued');
+    const { number } = await w.run(second);
+    await w.ok(IDS.mara, controlAutomationRun, { number, action: 'pause' });
+    w.advance(60 * 60_000);
+    await w.ok(IDS.mara, controlAutomationRun, { number, action: 'resume' });
+    await w.settle();
+    // Still one run at a time: it waits for the first.
+    const waiting = await w.run(second);
+    expect(waiting.status).toBe('queued');
+    expect(waiting.startedAt).toBeNull();
+    w.advance(60 * 60_000);
+    await w.fakeAgentReply((await w.run(first)).steps[0]?.dispatchId as string, 'Looked.');
+    await w.settle();
+    const [row] = await w.services.db.select().from(automationRuns).where(eq(automationRuns.id, second));
+    if (!row) throw new Error('no run');
+    expect(row.status).toBe('waiting');
+    expect(row.startedAt?.toISOString()).toBe(w.now().toISOString());
+    const limit = row.definition.limits.runTimeoutMinutes * 60_000;
+    expect(row.deadlineAt.getTime()).toBe(w.now().getTime() + limit);
   });
 });
 
@@ -339,6 +381,18 @@ describe('schedules', () => {
     expect((await w.runs(queue)).map((r) => r.status)).toEqual(['waiting', 'queued']);
     const cancelled = await w.runs(cancel);
     expect(cancelled.map((r) => r.status)).toEqual(['cancelled', 'waiting']);
+    // Stopped as Cancel stops a run: signed, its thread told why, its unfinished step cancelled, no lease left.
+    const replaced = cancelled[0]?.id as string;
+    const signed = await w.services.db
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, 'automation.run.cancelled'), sql`${events.payload}->>'runId' = ${replaced}`),
+      );
+    expect(signed).toHaveLength(1);
+    expect((await w.runThread(replaced)).some((m) => m.text.includes('replaced it'))).toBe(true);
+    expect(cancelled[0]?.steps[0]?.state).toBe('cancelled');
+    expect(await leaseOf(replaced)).toEqual({ leaseOwner: null, leaseExpiresAt: null });
     const [old] = await w.services.db
       .select()
       .from(dispatches)
@@ -716,6 +770,52 @@ describe('calls to a URL', () => {
 });
 
 describe('limits and visibility', () => {
+  const shortLimit = { runTimeoutMinutes: 5, maxConcurrentRuns: 1, maxRunsPerDay: 10 };
+
+  it('a run out of time settles the step it waited on: no yes is asked any more', async () => {
+    w.setNow('2026-10-04T09:00:00.000Z');
+    const id = await w.publish(
+      def(
+        [
+          { id: 'approve', kind: 'request_approval', title: 'Go ahead?', details: 'It posts a note.' },
+          { id: 'note', kind: 'post_message', text: 'Approved, going on.' },
+        ],
+        { limits: shortLimit },
+      ),
+      { name: 'Out of time while asking' },
+    );
+    const runId = await start(id);
+    expect((await w.run(runId)).steps[0]?.state).toBe('waiting');
+    w.advance(10 * 60_000);
+    await w.settle();
+    const run = await w.run(runId);
+    expect(run.status).toBe('failed');
+    expect(run.steps.map((s) => s.state)).toEqual(['cancelled', 'pending']);
+  });
+
+  it('a run out of time with a step a stopped process left running needs a person to say what happened', async () => {
+    w.setNow('2026-10-04T10:00:00.000Z');
+    const id = await w.publish(
+      def([{ id: 'call', kind: 'http_callback', url: 'https://hooks.example.com/whombat', body: '{}' }], {
+        limits: shortLimit,
+      }),
+      { name: 'Out of time mid-call', grants: [{ keyId: 'messages.external', tier: 'can' }] },
+    );
+    const { runId } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+    // Another process marked the call running, then stopped before the answer was recorded.
+    await w.services.db.execute(
+      sql`update automation_runs set status = 'running', started_at = ${w.now().toISOString()} where id = ${runId as string}`,
+    );
+    await w.services.db.execute(
+      sql`update automation_run_steps set state = 'running', attempt = 0, started_at = ${w.now().toISOString()}, idempotency_key = ${`${runId}:call`} where run_id = ${runId as string}`,
+    );
+    w.advance(10 * 60_000);
+    await w.settle();
+    const run = await w.run(runId as string);
+    expect(run.status).toBe('needs_review');
+    expect(run.steps[0]?.state).toBe('uncertain');
+  });
+
   it('a run over its token budget stops before asking an agent again', async () => {
     const id = await w.publish(
       def(

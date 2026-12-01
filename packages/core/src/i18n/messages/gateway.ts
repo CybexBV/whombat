@@ -3,7 +3,7 @@ import { splitPairs } from './pairs.js';
 /** The AI gateway's words (`text/gateway.ts`). */
 export const GATEWAY = splitPairs({
   'gateway.connections': ['Settings → Connections', 'Instellingen → Koppelingen'],
-  'gateway.aiSignIn': ['Settings → AI sign-in', 'Instellingen → AI-aanmelding'],
+  'gateway.aiSignIn': ['Settings → AI and model', 'Instellingen → AI en model'],
   'gateway.and': ['{a} and {b}', '{a} en {b}'],
   'gateway.today': ['today {clock}', 'vandaag {clock}'],
   'gateway.tomorrow': ['tomorrow {clock}', 'morgen {clock}'],

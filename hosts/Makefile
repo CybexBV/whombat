@@ -32,8 +32,8 @@ agents:
 	done
 	$(GO) run ./cmd/rackoon-sign manifest --version '$(VERSION)' --dir $(DIST)/agent $(AGENT_FILES)
 
-## agents-unsigned: the agent builds without an update key (self-update off),
-## as the appliance's DEV image packages them
+## agents-unsigned: the agent builds without an update key (self-update off), for development and CI;
+## the appliance builds its own with the key (../appliance/nix/packages/hosts)
 agents-unsigned:
 	mkdir -p $(DIST)/agent
 	for t in $(AGENT_TARGETS); do \

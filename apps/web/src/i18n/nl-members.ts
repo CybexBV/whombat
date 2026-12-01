@@ -95,5 +95,4 @@ export const NL_MEMBERS = {
   'mc.join.joining': 'Bezig…',
   'mc.join.checking': 'De uitnodiging wordt gecontroleerd…',
   'mc.join.until': 'Deze uitnodiging werkt tot {date}.',
-  'mc.member.on': 'Op de Whombat van {owner}',
 } as const satisfies Record<keyof typeof EN_MEMBERS, MessageEntry>;

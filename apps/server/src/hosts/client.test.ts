@@ -129,6 +129,23 @@ describe('hosts client against the fake service', () => {
     expect(states).toEqual([true, false, true]);
     stream.close();
   });
+
+  it('opens the event stream again when it goes quiet', async () => {
+    const states: boolean[] = [];
+    const stream = new HostsEventStream(client, {
+      onEvent: () => undefined,
+      onState: (up) => states.push(up),
+      minDelayMs: 20,
+      maxDelayMs: 50,
+      idleMs: 100,
+    });
+    const before = fake.calls('GET', '/api/v1/events').length;
+    stream.start();
+    // The stand-in sends no keepalive: the quiet stream is ended and opened again by itself.
+    await waitFor(() => fake.calls('GET', '/api/v1/events').length >= before + 2);
+    expect(states.slice(0, 2)).toEqual([true, false]);
+    stream.close();
+  });
 });
 
 async function waitFor(check: () => boolean, ms = 3000): Promise<void> {

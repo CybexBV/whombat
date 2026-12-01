@@ -8,7 +8,6 @@ export * from './changes';
 export * from './chats';
 export * from './dustyCards';
 export * from './exposure';
-export * from './fakeArrange';
 export * from './greeting';
 export * from './handoff';
 export * from './lookPlan';

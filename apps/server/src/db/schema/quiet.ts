@@ -1,7 +1,7 @@
 /**
- * Quiet notices (docs/decisions/quiet-notices.md QN-10…QN-17, QN-S01…), migration 0136: the lines of Worth a look a
+ * Quiet notices (docs/decisions/quiet-notices.md QN-10…QN-17, QN-S01…): the lines of Worth a look a
  * person ignored or snoozed (`notice_quiets`), the checks Whombat stopped watching for a thing or one of its items
- * (`watch_offs`), the checks that start off and someone turned on for a thing (`watch_ons`, migration 0020;
+ * (`watch_offs`), the checks that start off and someone turned on for a thing (`watch_ons`;
  * docs/decisions/watch-defaults.md), and what the health pass saw of each line from one pass to the next
  * (`notice_states`).
  *

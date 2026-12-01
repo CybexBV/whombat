@@ -192,7 +192,7 @@ export async function hideAdditions(page: Page): Promise<void> {
 export interface MaskOptions {
   /** Lucide icons in the mock's placeholder-glyph slots (docs/decisions/tokens-primitives.md TP-14). */
   icons?: boolean;
-  /** Agent avatars (docs/decisions/avatars.md AV-02; compared on their own in avatars.spec.ts). */
+  /** Agent avatars (compared on their own in avatars.spec.ts). */
   avatars?: boolean;
   /** The Whombat logo in the mock's ellipse slots (docs/decisions/brand.md BR-01). */
   logos?: boolean;

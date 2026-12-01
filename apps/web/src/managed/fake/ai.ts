@@ -68,7 +68,7 @@ export interface FakeAiAnswer {
 
 export const FAKE_LATEST: Record<ClientProvider, string> = { claude: '2.1.278' };
 /** The runtime's refusal of `clients.install` for ChatGPT (Whombat hermes-native.md HN-C08; AP-5619). */
-export const FAKE_NO_CLIENT = 'ChatGPT needs nothing installed. Sign in to it in Settings → AI sign-in.';
+export const FAKE_NO_CLIENT = 'ChatGPT needs nothing installed. Sign in to it in Settings → AI and model.';
 /** The GitHub account the fake's GitHub sign-ins belong to. */
 export const FAKE_GITHUB_LOGIN = 'maraokafor';
 const PUBLISHED = '2026-09-24T08:00:00Z';

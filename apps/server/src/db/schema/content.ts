@@ -226,14 +226,14 @@ export const dispatches = pgTable(
     /** The Fusebox account that last answered the turn (`x-fusebox-account`, AIG-09). */
     gatewayAccount: text('gateway_account'),
     /**
-     * The model runtime the turn was resolved to (docs/decisions/chat-runtime.md CR-02; chat-runtime-server.md CR-S03,
-     * migration 0118): its Chat thread's choice — provider, model, effort, fast — when it was queued, kept up to date
+     * The model runtime the turn was resolved to (docs/decisions/chat-runtime.md CR-02; chat-runtime-server.md CR-S03):
+     * its Chat thread's choice — provider, model, effort, fast — when it was queued, kept up to date
      * while it waits. The turn runs on its agent's runtime with these four taken from it; every reader of a turn's
      * provider reads it first (`turnProviderSql`). Null: the agent's own.
      */
     runtime: jsonb('runtime').$type<ChatRuntime>(),
     /**
-     * An automation step's turn that ended while its T3 Code thread worked on (migration 0065): the thread the
+     * An automation step's turn that ended while its T3 Code thread worked on: the thread the
      * engine waits for in its place before the step's next turn. Null for every other turn.
      */
     waitsOn: jsonb('waits_on').$type<DispatchWaitsOn>(),
@@ -360,7 +360,7 @@ export const searchDocuments = pgTable(
     /** The pill a PLAN, DECISION or AUTOMATION result shows (“2 OF 4 DONE”, “DECLINED”); null for others (WS-21). */
     status: jsonb('status').$type<{ text: string; tone: Tone }>(),
     /**
-     * English stems and the words as written (resourceful-agents.md RA-26, migration 0066): a Dutch word finds Dutch,
+     * English stems and the words as written (resourceful-agents.md RA-26): a Dutch word finds Dutch,
      * and an English query still finds what it found (`read/search.ts` asks both).
      */
     tsv: tsvector('tsv')

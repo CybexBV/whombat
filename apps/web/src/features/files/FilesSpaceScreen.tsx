@@ -343,7 +343,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
             type="file"
             multiple
             hidden
-            aria-label={`Upload files to ${folder || where}`}
+            aria-label={liveT('files.uploadTo', { where: folder || where })}
             onChange={(e) => {
               pick([...(e.target.files ?? [])]);
               e.target.value = '';
@@ -482,8 +482,8 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
                   <button
                     type="button"
                     className={cx(styles.more, menu.openKey === key && styles.moreOpen)}
-                    aria-label={`More for ${name}`}
-                    title="More"
+                    aria-label={liveT('files.moreFor', { name })}
+                    title={liveT('common.more')}
                     aria-haspopup="menu"
                     aria-expanded={menu.openKey === key}
                     onClick={(e) => menu.openFrom(e.currentTarget, key, name, items(entry), 'end')}
@@ -650,8 +650,10 @@ function UploadChips({
               <button
                 type="button"
                 className={composer.removeAttachment}
-                aria-label={`${a.state === 'uploading' ? 'Cancel' : 'Dismiss'} ${a.name}`}
-                title={a.state === 'uploading' ? 'Cancel' : 'Dismiss'}
+                aria-label={liveT(a.state === 'uploading' ? 'files.cancelName' : 'files.dismissName', {
+                  name: a.name,
+                })}
+                title={a.state === 'uploading' ? liveT('common.cancel') : liveT('common.dismiss')}
                 onClick={() => onDismiss(a.localId)}
               >
                 ×

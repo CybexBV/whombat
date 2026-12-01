@@ -79,23 +79,10 @@ func (s *Store) GetServer(ctx context.Context, id string) (Server, error) {
 	return scanServer(s.r.QueryRowContext(ctx, `SELECT `+serverCols+` FROM servers WHERE id = ?`, id))
 }
 
-// ServerExists reports whether a server id is taken.
-func (s *Store) ServerExists(ctx context.Context, id string) (bool, error) {
-	var n int
-	err := s.r.QueryRowContext(ctx, `SELECT COUNT(*) FROM servers WHERE id = ?`, id).Scan(&n)
-	return n > 0, err
-}
-
 // ServerSettings are the editable settings of a server (nil = unchanged).
 type ServerSettings struct {
 	Group, Location, Parent                                *string
 	Console, Power, HostShell, HostPower, Manage, Diagnose *bool
-}
-
-// UpdateServerSettings changes group, location and the remote control
-// toggles (nil = unchanged) and returns the new row.
-func (s *Store) UpdateServerSettings(ctx context.Context, id string, group, location *string, console, power *bool) (Server, error) {
-	return s.UpdateServer(ctx, id, ServerSettings{Group: group, Location: location, Console: console, Power: power})
 }
 
 // UpdateServer changes a server's settings and returns the new row.

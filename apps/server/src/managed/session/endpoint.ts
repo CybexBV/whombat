@@ -28,7 +28,6 @@ import {
   type DirectOutcome,
 } from '../direct/listener';
 import type { DirectWeb } from '../direct/web';
-import { type DeviceTest, deviceTestRoutes } from '../own-address/device-test';
 import { OwnAddressDoor } from '../own-address/door';
 import { ownAddressDoor } from '../own-address/server';
 import type { ManagerPort, SecureMessageChannel, SecureResponder } from '../ports';
@@ -65,8 +64,6 @@ export type DirectEndpointOptions = Omit<
 export interface OwnAddressEndpointOptions {
   web: DirectWeb | null;
   acmeSocket?: string;
-  /** The DEV phone passkey device test, when switched on (`device-test.ts`). */
-  deviceTest?: DeviceTest | null;
   /** Tests: shorter timers. */
   helloTimeoutMs?: number;
   heartbeatMs?: number;
@@ -109,12 +106,7 @@ export class SessionEndpoint {
             admit: () => (runtime.sessions.doorFull ? 'full' : 'ok'),
             onStream: (stream, meta) => this.acceptDirect(stream, meta),
             web: ownAddress.web,
-            door: ownAddressDoor(
-              own,
-              ownAddress.deviceTest
-                ? deviceTestRoutes(ownAddress.deviceTest, () => own.host(), runtime.services.log)
-                : undefined,
-            ),
+            door: ownAddressDoor(own),
             guard: new DirectGuard(DOOR_LIMITS),
             ...(ownAddress.helloTimeoutMs ? { helloTimeoutMs: ownAddress.helloTimeoutMs } : {}),
             ...(ownAddress.heartbeatMs ? { heartbeatMs: ownAddress.heartbeatMs } : {}),

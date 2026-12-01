@@ -28,7 +28,7 @@ export interface FingerprintConfirmProps {
   onDecline: () => void;
   /** A third, quieter way out (Devices' “Use another code”). */
   more?: ReactNode;
-  /** A phone (the Mobile app page) or another device (Settings → Devices). */
+  /** A phone (the Mobile app page) or another device (Settings → Sign-in and security). */
   device?: 'phone' | 'other';
   /** Inside Settings' Devices card: smaller buttons and no fixed height. */
   compact?: boolean;
@@ -40,7 +40,7 @@ export interface FingerprintConfirmProps {
 
 /**
  * Letting a device in after comparing its fingerprint: the one design for this decision, on the Mobile app page and in
- * Settings → Devices. Focus moves to the question so a keyboard or screen reader lands on it; the heading isn't a
+ * Settings → Sign-in and security. Focus moves to the question so a keyboard or screen reader lands on it; the heading isn't a
  * control, so it shows no focus ring.
  */
 export function FingerprintConfirm({

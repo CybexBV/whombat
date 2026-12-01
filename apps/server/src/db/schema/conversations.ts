@@ -61,7 +61,7 @@ export const conversations = pgTable(
     /** Link previews here (EC-23, CT-330): null or true = on (as the burrow says), false = none fetched or shown. */
     linkPreviews: boolean('link_previews'),
     /**
-     * A task chat with the person's Whombat (one-whombat.md ONE-06, migration 0104): a `dm` row with a key of its own.
+     * A task chat with the person's Whombat (one-whombat.md ONE-06): a `dm` row with a key of its own.
      * Null: the person's default DM (where approval cards and Vault asks land) and every other conversation.
      */
     taskKey: text('task_key'),
@@ -75,7 +75,7 @@ export const conversations = pgTable(
     chatSubjectName: text('chat_subject_name'),
     chatArchivedAt: ts('chat_archived_at'),
     /**
-     * A person's Chat or Feedback room was cleared then (chat-clear.md CHC-01…CHC-03, migration 0133): its top-level
+     * A person's Chat or Feedback room was cleared then (chat-clear.md CHC-01…CHC-03): its top-level
      * messages up to this time no longer show in the room or in its assistant's window; its threads stay in Threads.
      */
     roomClearedAt: ts('room_cleared_at'),
@@ -166,7 +166,7 @@ export const messages = pgTable(
     /** Link previews under the message (EC-17…EC-22), fetched after posting; null = none (yet). */
     previews: jsonb('previews').$type<LinkPreview[]>(),
     /**
-     * What a thread in Chat is about (docs/decisions/chat-channel.md CHT-05, migration 0116): a server, a connection or a
+     * What a thread in Chat is about (docs/decisions/chat-channel.md CHT-05): a server, a connection or a
      * device (`ChatSubject`), on the thread's first message only. Null: nothing in particular.
      */
     subjectKind: text('subject_kind').$type<'server' | 'connection' | 'device'>(),
@@ -185,11 +185,11 @@ export const messages = pgTable(
     dispatchId: text('dispatch_id'),
     /**
      * What the person's assistant took from this message into the Vault (`Message.vaultSaved`, docs/decisions/
-     * vault-self-serve.md VS-07, VS-11; migration 0129): the secret blanked in the text, a line per entry. Null: none.
+     * vault-self-serve.md VS-07, VS-11): the secret blanked in the text, a line per entry. Null: none.
      */
     vaultSaved: jsonb('vault_saved').$type<MessageVaultSave[]>(),
     /**
-     * The thread this message starts is settled (docs/decisions/chat-settle.md, migration 0014): when its work ended
+     * The thread this message starts is settled (docs/decisions/chat-settle.md): when its work ended
      * and how (`person`, `quiet`, `merged`). Only on a top-level message of a person's Chat or Feedback room; a new
      * message in the thread clears both.
      */
@@ -199,12 +199,12 @@ export const messages = pgTable(
     keptOpenAt: ts('kept_open_at'),
     /**
      * The council's or checklist's card that was on this message and moved to the thread's end (`Message.movedCard`,
-     * docs/decisions/card-moves.md CM-07, migration 0059): the message keeps only the agent's words. Null otherwise.
+     * docs/decisions/card-moves.md CM-07): the message keeps only the agent's words. Null otherwise.
      */
     movedCard: jsonb('moved_card').$type<MovedCard>(),
     /**
      * The card as it was on this message when it moved on, kept because the person talked after it
-     * (`Message.earlierCard`, card-moves.md, migration 0060): the apps fold it here, read-only. Null otherwise.
+     * (`Message.earlierCard`, card-moves.md): the apps fold it here, read-only. Null otherwise.
      */
     earlierCard: jsonb('earlier_card').$type<StoredCard>(),
     /**
@@ -300,8 +300,8 @@ export const channelMembers = pgTable(
 );
 
 /**
- * A Chat thread's choice of what answers (docs/decisions/chat-runtime.md CR-02, CR-03; chat-runtime-server.md CR-S01;
- * migration 0118): the provider, model, effort and fast replies its person picked, keyed by the thread's first message
+ * A Chat thread's choice of what answers (docs/decisions/chat-runtime.md CR-02, CR-03; chat-runtime-server.md CR-S01):
+ * the provider, model, effort and fast replies its person picked, keyed by the thread's first message
  * (a top-level message of the person's Chat). No row: the thread follows the assistant's own runtime. Written only
  * through the commit pipeline (`chats.setThreadRuntime`, `chats.start` with `runtime`); removing the message removes it.
  */

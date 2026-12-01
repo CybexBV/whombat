@@ -13,6 +13,7 @@ import {
   type AutomationRecipe,
   AutomationRunId,
   AutomationStepId,
+  type AutomationStepState,
   buildRecipe,
   buildTemplate,
   clampTier,
@@ -85,7 +86,7 @@ import { postRunNotice } from './notice';
 import { republishPlanCards } from './plan-cards';
 import { createAutomationPrincipal } from './principal';
 import { proposeConnectionActions } from './proposed-actions';
-import { createRun } from './runs';
+import { createRun, timeLimitFrom } from './runs';
 import {
   ACTIVE_RUN_STATUSES,
   type AutomationRunRow,
@@ -1281,6 +1282,21 @@ export async function cancelRunDispatches(
 }
 
 /**
+ * A stopped run's steps in `states` are cancelled: nothing goes on waiting on them, and no card under them stays live.
+ */
+export async function cancelOpenSteps(
+  tx: Tx,
+  runId: string,
+  now: Date,
+  states: readonly AutomationStepState[],
+): Promise<void> {
+  await tx
+    .update(automationRunSteps)
+    .set({ state: 'cancelled', finishedAt: now, updatedAt: now })
+    .where(and(eq(automationRunSteps.runId, runId), inArray(automationRunSteps.state, [...states])));
+}
+
+/**
  * What cancelling a run does after its status: its agent turns stop, its unfinished steps are cancelled, and the thread
  * it started from hears it stopped (BP-C28), from the automation itself, in this commit.
  */
@@ -1289,15 +1305,7 @@ async function stopRunTail(ctx: ApplyContext, run: AutomationRunRow, reason: str
   await cancelRunDispatches(tx, run.id, ctx.now, ctx);
   // A feature request it waited on no longer waits (report-trackers.md TA-44).
   await stopRunRequests(ctx, run.id);
-  await tx
-    .update(automationRunSteps)
-    .set({ state: 'cancelled', finishedAt: ctx.now, updatedAt: ctx.now })
-    .where(
-      and(
-        eq(automationRunSteps.runId, run.id),
-        sql`${automationRunSteps.state} in ('pending', 'running', 'waiting', 'uncertain')`,
-      ),
-    );
+  await cancelOpenSteps(tx, run.id, ctx.now, ['pending', 'running', 'waiting', 'uncertain']);
   const [automation] = await tx.select().from(automations).where(eq(automations.id, run.automationId));
   const principal = automation ? await loadPrincipalRow(tx, automation.principalId) : undefined;
   if (automation && principal)
@@ -1424,26 +1432,24 @@ export const controlAutomationRun = defineCommand({
     if (finished) throw conflict('This run has finished.');
     if (input.action === 'pause' && run.status === 'paused') throw conflict('It is paused already.');
     if (input.action === 'resume' && run.status !== 'paused') throw conflict('It isn’t paused.');
-    const status = input.action === 'pause' ? 'paused' : input.action === 'resume' ? 'running' : 'cancelled';
-    await tx
-      .update(automationRuns)
-      .set({
-        status,
-        updatedAt: ctx.now,
-        ...(status === 'cancelled'
-          ? { finishedAt: ctx.now, error: `Cancelled by ${ctx.actor.shortName}.` }
-          : {}),
-      })
-      .where(eq(automationRuns.id, run.id));
-    if (status === 'cancelled') await stopRunTail(ctx, run, `Cancelled by ${ctx.actor.shortName}.`);
-    await ctx.emit({
-      type: `automation.run.${input.action === 'cancel' ? 'cancelled' : input.action === 'pause' ? 'paused' : 'resumed'}`,
-      kind: 'System',
-      text: `${input.action === 'cancel' ? 'Cancelled' : input.action === 'pause' ? 'Paused' : 'Resumed'} automation run #${run.number}`,
-      where: null,
-      payload: { automationId: run.automationId, runId: run.id, number: run.number },
-    });
-    await publishRun(ctx, run.id);
+    if (input.action === 'cancel') await cancelRunFor(ctx, run, `Cancelled by ${ctx.actor.shortName}.`);
+    else {
+      // A run paused before it ever started goes back in line: the engine's start then counts its time limit from
+      // then and keeps it to the automation's runs at once, as it would have without the pause.
+      const resumed = run.startedAt === null ? 'queued' : 'running';
+      await tx
+        .update(automationRuns)
+        .set({ status: input.action === 'pause' ? 'paused' : resumed, updatedAt: ctx.now })
+        .where(eq(automationRuns.id, run.id));
+      await ctx.emit({
+        type: `automation.run.${input.action === 'pause' ? 'paused' : 'resumed'}`,
+        kind: 'System',
+        text: `${input.action === 'pause' ? 'Paused' : 'Resumed'} automation run #${run.number}`,
+        where: null,
+        payload: { automationId: run.automationId, runId: run.id, number: run.number },
+      });
+      await publishRun(ctx, run.id);
+    }
     await publishAutomation(ctx, ctx.burrow.id, run.automationId);
     const services = ctx.services;
     ctx.after(async () => services.automations.nudge());
@@ -1624,7 +1630,6 @@ export const continueAutomationRun = defineCommand({
         updatedAt: ctx.now,
       })
       .where(and(eq(automationRunSteps.runId, run.id), eq(automationRunSteps.idx, fixRow.idx)));
-    const deadlineAt = new Date(ctx.now.getTime() + run.definition.limits.runTimeoutMinutes * 60_000);
     await tx
       .update(automationRuns)
       .set({
@@ -1633,7 +1638,7 @@ export const continueAutomationRun = defineCommand({
         error: null,
         leaseOwner: null,
         leaseExpiresAt: null,
-        deadlineAt,
+        ...timeLimitFrom(run, ctx.now),
         updatedAt: ctx.now,
       })
       .where(eq(automationRuns.id, run.id));

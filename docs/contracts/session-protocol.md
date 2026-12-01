@@ -1,7 +1,8 @@
 # Session protocol (inside Noise)
 
-The exact schemas are in `@whombat/protocol/session` (MA-08, MA-09); this page describes how the pieces fit. Since
-contracts 1.0 the session protocol is major 2 (CT-1260).
+The exact schemas are in `@whombat/protocol/session` (MA-08, MA-09); this page describes how the pieces fit. The
+session protocol is major 5, minor 26 (`SESSION_PROTOCOL`); a client and a box speak the same major or don't talk
+(CT-1260), and a newer minor only adds. The sections below follow the releases that shaped it, the newest last.
 
 ## Getting there (CT-1250, HE-50)
 
@@ -1138,3 +1139,30 @@ speak these, and everything here is TypeScript only (Whombat onepassword-sync.md
   “Remove them here too” and “Keep them here”. An older app leaves the button out; the item's `href` leads to the
   connection page.
 - None of these is a setting of the assistant.
+
+## Session minors 9 to 26 of major 5
+
+Each minor only adds; a box sends what a minor brings only to a session at that minor or later, and an app asks for it
+only of such a box. The full list with every operation and member is `SESSION_PROTOCOL`'s comment in
+`packages/protocol/src/session/version.ts`; the reasons are in the decision file named.
+
+| Minor | What it adds | Decisions |
+|---|---|---|
+| 9 | Monitoring: incidents, a thing's history and week, keeping things quiet, server alert limits | `monitoring.md` |
+| 10 | Looks ahead: `looksAhead.get`, `looksAhead.update` | `looks-ahead.md` |
+| 11 | Reports to the Whombat Team: `teamReports.*` | `team-reports.md` |
+| 12 | Looks ahead's `checkNow`, incoming mail checks, standing rules, recent checks | `looks-ahead.md` |
+| 13 | The owner's “Check for updates”: `appliance.update.check` | `check-for-updates.md` |
+| 14 | Looks ahead's “Keeping an eye on”: `matters`, `removeMatter` | `looks-ahead.md` |
+| 15 | Screens: pages by time of day, moments, the doorbell, `spotlight`, a screen's `timeZone` | `desk-display.md` |
+| 16 | The weather and local news: `place.*`, `news.*`, the `weather` and `news` widgets | `weather-news.md` |
+| 17 | Looks ahead's findings in the Inbox: `ahead`, `looksAhead.promote`, `looksAhead.feedback` | `looks-ahead.md` |
+| 18 | `t3Review.maxRounds` 1–3 on an automation recipe | `report-trackers.md` |
+| 19 | More news: 30 sources, `news.browse`, `news.importSites`, a source's `kind` | `weather-news.md` |
+| 20 | `t3Review.maxRounds` up to 10 | `report-trackers.md` |
+| 21 | Languages: `Preferences.locale`, `locale` on claim requests | `i18n.md` |
+| 22 | Open to the internet, app updates, what changed on a thing, automations without AI, Windows PCs, the off-site copy, What's protected and restore tests | `internet-exposure.md`, `app-updates.md`, `outside-changes.md`, `direct-automations.md`, `windows-servers.md`, `offsite-copy.md`, `backup-trust.md` |
+| 23 | The owner's “When to update”: `appliance.update.window` (`UPDATE_WINDOW_MINOR`) | `update-window.md` |
+| 24 | Members and channels: `channels.*`, `members.*`, invitations (`MEMBERS_MINOR`) | `members-channels.md` |
+| 25 | Your passkey: `personalPasskey.*`, `personalRpId` (`PERSONAL_PASSKEY_MINOR`) | `one-passkey.md` |
+| 26 | Who sees which channel, and admins (`CHANNEL_ACCESS_MINOR`) | `members-channels.md` |

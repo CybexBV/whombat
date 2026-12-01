@@ -162,7 +162,7 @@
   color: var(--mut);
 }
 
-/* PROFILE (docs/decisions/production.md): the invite form's inputs, onboarding's mono field labels. */
+/* PROFILE: the invite form's inputs, onboarding's mono field labels. */
 .profileRow {
   align-items: flex-end;
 }

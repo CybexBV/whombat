@@ -347,6 +347,9 @@ describe('signed assignments', () => {
       error: 'expired',
     });
     expect(verifyAssignment({ ...doc, keyId: 'asg-2' }, ctx)).toEqual({ ok: false, error: 'unknown_key' });
+    // An id that names something every object inherits is still unknown, as in Go.
+    for (const keyId of ['constructor', 'toString', '__proto__'])
+      expect(verifyAssignment({ ...doc, keyId }, ctx)).toEqual({ ok: false, error: 'unknown_key' });
     expect(verifyAssignment({ ...doc, payload: { ...payload, sequence: 8 } }, ctx)).toEqual({
       ok: false,
       error: 'bad_signature',

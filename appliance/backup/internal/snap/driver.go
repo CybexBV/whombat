@@ -24,7 +24,7 @@ import (
 type Driver interface {
 	Name() string
 	// Method is recorded in the manifest: "snapshot" (atomic per source, writes paused for moments) or
-	// "quiesced-copy" (writes paused for the whole copy).
+	// "quiesced-copy" (new turns and work paused for the whole copy; the runtime's background writes go on).
 	Method() string
 	Create(ctx context.Context, src, dst string) error
 	Release(ctx context.Context, dst string) error

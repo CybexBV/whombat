@@ -80,14 +80,14 @@ export const changes = pgTable(
     link: jsonb('link').$type<ChangeLink>(),
     /** The chat it was made in, if any. */
     conversationId: text('conversation_id'),
-    /** The thread of that chat it was made in (chat-channel.md CHT-08, migration 0116); null: the top level. */
+    /** The thread of that chat it was made in (chat-channel.md CHT-08); null: the top level. */
     threadRootId: text('thread_root_id'),
     undoneAt: ts('undone_at'),
     undoneById: text('undone_by_id'),
     /** The change that undid it (the inverse, recorded as a change of its own). */
     undoChangeId: text('undo_change_id'),
     /**
-     * Settings saved in a row (home-redesign.md HR-06, migration 0111): what a later save of the same thing by the same
+     * Settings saved in a row (home-redesign.md HR-06): what a later save of the same thing by the same
      * actor merges on (`hosts.server_settings:<server>:`), and the fields changed so far (for the title). Null: never
      * merges.
      */
@@ -106,7 +106,7 @@ export const changes = pgTable(
 );
 
 /**
- * A task the agent finished (docs/decisions/done-today.md DN-02, migration 0011): its own few words of what it did
+ * A task the agent finished (docs/decisions/done-today.md DN-02): its own few words of what it did
  * (`report_done`), one row per thread, a later report replacing the words and the time. The desk's *Done today* and
  * *Welcome back* read these. Rows older than 30 days go when the next one is reported.
  */
@@ -167,7 +167,7 @@ export const widgets = pgTable(
     refreshedAt: ts('refreshed_at'),
     createdAt: ts('created_at').notNull(),
     /**
-     * Kept on a thing's page instead of Home (connection-pages.md CP-14, migration 0110): `connection:con_…`,
+     * Kept on a thing's page instead of Home (connection-pages.md CP-14): `connection:con_…`,
      * `device:…`, `server:<id>`. Null: on Home.
      */
     thingId: text('thing_id'),
@@ -214,7 +214,7 @@ export const needsYouSnoozes = pgTable(
 );
 
 /**
- * What the assistant found out about a look (docs/decisions/look-research.md LR-01…LR-09; migration 0012): one row per
+ * What the assistant found out about a look (docs/decisions/look-research.md LR-01…LR-09): one row per
  * look the assistant looked into by itself, kept while the look stays (`gone_at` null) and as history after. A look that
  * comes back, gets worse or whose line changes is a new row. Every change is signed through the pipeline
  * (`looks/research.ts`); the signed events carry ids, never the words.

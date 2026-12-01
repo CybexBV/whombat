@@ -176,7 +176,10 @@ export const DESK_MESSAGES = splitPairs({
   'desk.cancel': ['Cancel', 'Annuleren'],
   'desk.delete': ['Delete', 'Verwijderen'],
   'desk.pairThisScreen': ['Pair this screen', 'Koppel dit scherm'],
-  'desk.pairHint': ['Type these letters in Settings → Screen.', 'Typ deze letters in Instellingen → Scherm.'],
+  'desk.pairHint': [
+    'Type these letters in Settings → Screens.',
+    'Typ deze letters in Instellingen → Schermen.',
+  ],
   'desk.typeToAsk': ['Type to ask {assistant}', 'Typ om {assistant} iets te vragen'],
   'desk.tapToTalk': ['Tap to talk', 'Tik om te praten'],
   'desk.wordsFirst': [
@@ -416,8 +419,8 @@ export const DESK_MESSAGES = splitPairs({
   'desk.settings.choosePinButton': ['Choose a PIN', 'Kies een pincode'],
   'desk.settings.pairToMe': ['Pair to me instead', 'Koppel het aan mij'],
   'desk.settings.selfPaired': [
-    'I’m on this Whombat’s screen now. To unlock it by touch, choose a PIN in Settings → Screen. You can turn the screen off there too.',
-    'Ik sta nu op het scherm van deze Whombat. Kies een pincode in Instellingen → Scherm om het met aanraken te ontgrendelen. Daar kun je het scherm ook uitzetten.',
+    'I’m on this Whombat’s screen now. To unlock it by touch, choose a PIN in Settings → Screens. You can turn the screen off there too.',
+    'Ik sta nu op het scherm van deze Whombat. Kies een pincode in Instellingen → Schermen om het met aanraken te ontgrendelen. Daar kun je het scherm ook uitzetten.',
   ],
   'desk.settings.pairedItself': [
     'The screen paired itself with {name}.',

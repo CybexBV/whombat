@@ -196,7 +196,7 @@ in
         # only agents built with its public half and signed by it (the package's manifest check), never unsigned ones
         # or another key's.
         assertion = config.whombat.environment != "prod" || signedHub;
-        message = "whombat.hosts in prod needs the hosts package whose agents are signed with the Whombat agent-signing key (nix/packages/hosts/agent-update-key.pub; dev/sign-agents, NX-157, NX-523)";
+        message = "whombat.hosts in prod needs the hosts package whose agents are signed with the Whombat agent-signing key (nix/packages/hosts/agent-update-key.pub; signed by the maintainers' sign-agents when a candidate is made, NX-157, NX-523)";
       }
       {
         # No CAP_NET_BIND_SERVICE; and never one of the ports the agent's services publish (NX-138, NX-461).

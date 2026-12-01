@@ -264,7 +264,7 @@ export function useMessageActions({
       )}
       <DeleteMessageDialog
         message={deleting?.message ?? null}
-        authorName={author?.name ?? 'Someone'}
+        authorName={author?.name ?? liveT('chat.message.someone')}
         viewerId={me?.id}
         where={where}
         pending={false}

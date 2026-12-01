@@ -430,6 +430,25 @@ describe('a late yes, a no, and who decides (AC-41, AC-42)', () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('notes a waiting runner’s poll at most every ten seconds', async () => {
+    const d = await liveDispatch(t, { threadRootId: root });
+    const asked = await authorize(d.id, 'netlify deploy --prod', 'deploy');
+    const id = String(asked.body.approvalId);
+    await wait(d.id, id);
+    const first = (await passOf(id))?.polledAt?.getTime() ?? 0;
+    expect(first).toBeGreaterThan(0);
+    await wait(d.id, id);
+    expect((await passOf(id))?.polledAt?.getTime()).toBe(first);
+    const clock = t.services.clock;
+    t.services.clock = () => new Date(clock().getTime() + 11_000);
+    try {
+      await wait(d.id, id);
+    } finally {
+      t.services.clock = clock;
+    }
+    expect((await passOf(id))?.polledAt?.getTime()).toBeGreaterThan(first);
+  });
+
   it('a no reaches the waiting command: declined, with no message and no wake while the turn goes on', async () => {
     const d = await liveDispatch(t, { threadRootId: root });
     const asked = await authorize(d.id, 'helm upgrade invoices ./chart', 'deploy');

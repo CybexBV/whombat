@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -127,6 +126,3 @@ func CustomRange(from, to, now time.Time) (RangeSpec, error) {
 	points := int((int64(span/time.Second) + step - 1) / step)
 	return RangeSpec{Name: "custom", Dur: time.Duration(step*int64(points)) * time.Second, Step: step, Points: points, Tier: tier}, nil
 }
-
-// IsGuestOwner reports whether an owner is a guest history owner.
-func IsGuestOwner(owner string) bool { return strings.HasPrefix(owner, "guest:") }

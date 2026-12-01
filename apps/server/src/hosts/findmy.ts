@@ -33,6 +33,7 @@ import {
   type HostUiElement,
 } from '@whombat/core';
 import { ApiError } from '../lib/errors';
+import type { Housekeeping } from '../lib/housekeeping';
 import { type HostsActor, HostsError, HostsUnavailable } from './client';
 import { hostsErrorText } from './errors';
 import { screenStep } from './screen';
@@ -777,6 +778,7 @@ const instances = new WeakMap<object, FindMyStore>();
 export function findMyFor(services: {
   clock: () => Date;
   log: { warn: (facts: object, msg: string) => void };
+  housekeeping: Pick<Housekeeping, 'add'>;
 }): FindMyStore {
   let store = instances.get(services);
   if (!store) {
@@ -784,7 +786,8 @@ export function findMyFor(services: {
       now: () => services.clock().getTime(),
       warn: (facts, msg) => services.log.warn(facts, msg),
     });
-    setInterval(() => made.sweep(), made.timing.sweepMs).unref();
+    // With the server's other periodic jobs, so it stops when the server closes rather than holding a timer of its own.
+    services.housekeeping.add('find my forget', made.timing.sweepMs, async () => made.sweep());
     instances.set(services, made);
     store = made;
   }

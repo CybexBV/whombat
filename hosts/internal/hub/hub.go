@@ -326,7 +326,7 @@ func (h *Hub) AgentTLSConfig() *tls.Config {
 // Store exposes the database (tests, CLI).
 func (h *Hub) Store() *store.Store { return h.store }
 
-// Run serves the UI and agent listeners until ctx is cancelled.
+// Run serves the API and agent listeners until ctx is cancelled.
 func (h *Hub) Run(ctx context.Context) error {
 	// Requests and jobs get their own context: it is cancelled only after
 	// the console sessions were closed cleanly, not when ctx is.
@@ -414,7 +414,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	return runErr
 }
 
-// listenAPI opens the UI / API listener: TCP, or a Unix socket with
+// listenAPI opens the API listener: TCP, or a Unix socket with
 // --socket-mode (a socket file left by an earlier run is replaced).
 func (h *Hub) listenAPI() (net.Listener, error) {
 	path, ok := unixSocket(h.cfg.Listen)

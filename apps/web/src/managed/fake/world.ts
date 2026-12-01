@@ -216,7 +216,7 @@ const DEVICES = {
 type ControlBox = Exclude<keyof typeof DEVICES, 'community' | 'own'>;
 
 /** The A3 box's address, and the claim link's secret its screen shows. */
-export const FAKE_OWN_HOST = 'maple-otter-river.dev.whombat.app';
+export const FAKE_OWN_HOST = 'maple-otter-river.whombat.app';
 /** The owner's box passkey under the first address, once the A3 box changed it (`ownRenamed`). */
 const FAKE_MOVED_PASSKEY = 'moved-passkey-under-the-old-address';
 /** The code a box shows while Whombat Link starts (4.4). */

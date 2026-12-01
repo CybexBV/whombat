@@ -598,7 +598,7 @@ export function ThreadView({
               const author = lookup(m.authorId);
               // A job's result is T3 Code's report: its face and name, its parts laid out (`JobResultBody`).
               const result = !!burrow && isJobResult(m);
-              const name = result ? JOB_RESULT_WORDS.author : (author?.name ?? 'Someone');
+              const name = result ? JOB_RESULT_WORDS.author : (author?.name ?? liveT('chat.message.someone'));
               // The viewer's own message: their face and the time, no name (docs/decisions/chat-threads-cards.md).
               const self = plainOwn && !!viewerId && m.authorId === viewerId;
               const clock = formatClock(m.createdAt, timeZone);

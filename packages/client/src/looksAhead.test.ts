@@ -13,7 +13,7 @@ import {
   removeMatterLabel,
   withLooksAheadChange,
 } from './looksAhead';
-import { agentGroupParts, settingsGroupText, settingsHomeRows } from './settingsGroups';
+import { settingsGroupText } from './settingsGroups';
 
 const view: LooksAheadView = {
   on: true,
@@ -57,12 +57,7 @@ describe('Looks ahead in Settings', () => {
     expect(hasLooksAheadV2({ major: 5, minor: 11 })).toBe(false);
     expect(hasLooksAheadMatters({ major: 5, minor: 14 })).toBe(true);
     expect(hasLooksAheadMatters({ major: 5, minor: 13 })).toBe(false);
-    expect(agentGroupParts({ looksAhead: true })).toContain('ahead');
-    expect(agentGroupParts({ looksAhead: false })).not.toContain('ahead');
     expect(settingsGroupText().agent('dusty').ahead).toBe('Looks ahead');
-    const old = settingsHomeRows('dusty', ['profile'], agentGroupParts({ looksAhead: false }));
-    expect(old[1]?.line).not.toContain('Looks ahead');
-    expect(settingsHomeRows('dusty', ['profile'])[1]?.line).toContain('Looks ahead');
   });
 
   it('makes one change to the view while it saves', () => {

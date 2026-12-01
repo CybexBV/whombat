@@ -81,11 +81,12 @@ export const OWN_ADDRESS_WORDS = treeCatalogs(
       noBackups:
         'Your passkey is made and opens this Whombat. Backups aren’t set up here yet, so there’s nothing for it to unlock.',
       notArmed:
-        'Your passkey is made and opens this Whombat. It doesn’t unlock your backups yet: touch it again in Settings → Devices.',
+        'Your passkey is made and opens this Whombat. It doesn’t unlock your backups yet: touch it again in Settings → Sign-in and security.',
       next: 'Continue',
-      failed: 'The passkey wasn’t made. Try again, or choose Later and make it in Settings → Devices.',
+      failed:
+        'The passkey wasn’t made. Try again, or choose Later and make it in Settings → Sign-in and security.',
       unsupported:
-        'This browser can’t make the passkey. Choose Later and make it in Settings → Devices in another browser.',
+        'This browser can’t make the passkey. Choose Later and make it in Settings → Sign-in and security in another browser.',
       moved:
         'Your Whombat’s address changed. Choose Later, then open it at its new address to make the passkey.',
     },
@@ -233,12 +234,12 @@ export const OWN_ADDRESS_WORDS = treeCatalogs(
       noBackups:
         'Je passkey is gemaakt en opent deze Whombat. Back-ups zijn hier nog niet ingesteld, dus er is niets om te ontgrendelen.',
       notArmed:
-        'Je passkey is gemaakt en opent deze Whombat. Hij ontgrendelt je back-ups nog niet: raak hem nog eens aan in Instellingen → Apparaten.',
+        'Je passkey is gemaakt en opent deze Whombat. Hij ontgrendelt je back-ups nog niet: raak hem nog eens aan in Instellingen → Inloggen en beveiliging.',
       next: 'Doorgaan',
       failed:
-        'De passkey is niet gemaakt. Probeer het opnieuw, of kies Later en maak hem in Instellingen → Apparaten.',
+        'De passkey is niet gemaakt. Probeer het opnieuw, of kies Later en maak hem in Instellingen → Inloggen en beveiliging.',
       unsupported:
-        'Deze browser kan de passkey niet maken. Kies Later en maak hem in Instellingen → Apparaten in een andere browser.',
+        'Deze browser kan de passkey niet maken. Kies Later en maak hem in Instellingen → Inloggen en beveiliging in een andere browser.',
       moved:
         'Het adres van je Whombat is veranderd. Kies Later en open hem dan op zijn nieuwe adres om de passkey te maken.',
     },

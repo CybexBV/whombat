@@ -5,6 +5,7 @@ import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { useCurrentConversation } from '../plans';
 import { messageExcerpt } from './messageActions';
@@ -103,7 +104,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
                       </span>
                       <span className={styles.content}>
                         <span className={styles.meta}>
-                          <span className={styles.name}>{author?.name ?? 'Someone'}</span>
+                          <span className={styles.name}>{author?.name ?? liveT('chat.message.someone')}</span>
                           <span className={styles.time}>
                             {formatRecent(m.createdAt, now, timeZone, uiLocale)}
                           </span>

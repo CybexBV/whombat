@@ -1138,13 +1138,21 @@ export class GitHubPoller {
       reviewKeys.map((k) => old[k] ?? ''),
     );
     if (reviews.modified) {
-      const seenRows = await db
-        .select({ key: githubSeen.key })
-        .from(githubSeen)
-        .where(and(eq(githubSeen.burrowId, t.burrowId), eq(githubSeen.repo, t.repo)));
-      const seen = new Set(
-        seenRows.filter((r) => r.key.startsWith('review:')).map((r) => Number(r.key.slice(7))),
-      );
+      // Only this pull request's reviews: the repository's seen rows grow with every review it ever had.
+      const keys = [...new Set(reviews.data.map((r) => `review:${r.id}`))];
+      const seenRows = keys.length
+        ? await db
+            .select({ key: githubSeen.key })
+            .from(githubSeen)
+            .where(
+              and(
+                eq(githubSeen.burrowId, t.burrowId),
+                eq(githubSeen.repo, t.repo),
+                inArray(githubSeen.key, keys),
+              ),
+            )
+        : [];
+      const seen = new Set(seenRows.map((r) => Number(r.key.slice(7))));
       const historyBefore = knownPrs.has(pr.number) ? cursor.baselineAt.getTime() : null;
       const plan = reviewsToMirror(reviews.data, seen, historyBefore);
       if (plan.history.length) {

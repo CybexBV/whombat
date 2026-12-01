@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { copyText } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { liveT } from '../../i18n/live';
 import styles from './CodeBlock.module.css';
 import type { Token, TokenKind } from './highlight';
 
@@ -100,7 +101,7 @@ export function CodeBlock({
           onClick={() => void copyText(text).then((ok) => ok && setCopied(true))}
         >
           <Icon icon={copied ? Check : Copy} size={14} />
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? liveT('common.copied') : liveT('common.copy')}
         </button>
       </div>
       <pre className={styles.pre}>

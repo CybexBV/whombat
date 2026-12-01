@@ -1,5 +1,5 @@
 /**
- * A connection's recent events (docs/decisions/service-slots.md, migration 0135): what a service sent over its event
+ * A connection's recent events (docs/decisions/service-slots.md): what a service sent over its event
  * stream that it keeps no history of itself — UniFi Protect's detections — for its page's today and the last two
  * weeks. One row per the service's own event id (later updates of an event replace it). Operational state like
  * `gateway_usage`: written by the server's subscriber (`things/kinds/home/protect-events.ts`), never signed; older than

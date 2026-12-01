@@ -430,7 +430,7 @@ describe('telling a duplicate (TA-60)', () => {
           .from(trackerItems)
           .where(and(eq(trackerItems.connectionId, connectionId), eq(trackerItems.externalId, reportId)))
       )[0]?.id;
-    // As a report mirrored before migration 0064 has it: no organization id. Another's set id is never overwritten.
+    // As a report mirrored before then has it: no organization id. Another's set id is never overwritten.
     await w.services.db
       .update(trackerItems)
       .set({ organizationId: null })

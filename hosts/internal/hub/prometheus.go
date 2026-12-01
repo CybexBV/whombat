@@ -2,11 +2,11 @@ package hub
 
 // GET /metrics: the fleet's latest values in the Prometheus text format
 // (exposition format 0.0.4, every metric a gauge), for Prometheus,
-// VictoriaMetrics or Grafana Agent. It is authenticated with an API token
-// only ("Authorization: Bearer rk_…", any role); a session cookie is not
-// accepted. Values come from each host's latest report and are left out
-// while the host is offline (rackoon_server_up is 0 then), so a scrape
-// never presents stale numbers as current.
+// VictoriaMetrics or Grafana Agent. It is authenticated with the service
+// token ("Authorization: Bearer wbh_…"). Values come from each host's
+// latest report and are left out while the host is offline
+// (rackoon_server_up is 0 then), so a scrape never presents stale numbers
+// as current.
 
 import (
 	"bytes"

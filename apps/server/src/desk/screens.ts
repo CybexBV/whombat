@@ -1,5 +1,5 @@
 /**
- * The screens of widgets in the database (`screens`, migration 0013; docs/decisions/desk-display.md DK-126…DK-149,
+ * The screens of widgets in the database (`screens`; docs/decisions/desk-display.md DK-126…DK-149,
  * desk-display-server.md “Screens of widgets”): the box's own display, each monitor plugged into the box and each tablet
  * or computer that became a screen, each with its name, pop-ups, layout and choices. Read here; written only through
  * the commit pipeline by the commands below.

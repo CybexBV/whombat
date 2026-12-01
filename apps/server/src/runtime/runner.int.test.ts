@@ -6,7 +6,7 @@
  */
 import { DispatchContext, runnerApi, turnFailureText } from '@whombat/core';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { verifyAgentToken } from '../auth/agent-tokens';
 import { askSearch } from '../commands/content';
 import { sendMessage } from '../commands/messages';
@@ -19,7 +19,7 @@ import { connectGitHubAs, signInsEnv } from '../test/github';
 import { useTestServer } from '../test/harness';
 import { chatWith } from '../test/rooms';
 import { waitFor } from '../test/runner';
-import { RUNNER_SHUTDOWN } from './service';
+import { RUNNER_SHUTDOWN, RunnerRuntime } from './service';
 
 const t = useTestServer({ seed: true, app: true, poolSize: BUSY_POOL_SIZE, env: signInsEnv() });
 const AUTH = { authorization: 'Bearer dev-runner-token' };
@@ -414,6 +414,45 @@ describe('failures, retries and leases', () => {
     if (again) await complete(again.dispatch.id, { outcome: 'done' });
   });
 
+  it('a runner that hangs up while its claim is answered gives the turn back without counting it', async () => {
+    const runtime = t.services.runtime;
+    const claimBody = { runnerId: RUNNER, providers: ['claude' as const], waitMs: 0 };
+    // Hung up right after the lease was taken, and again while the turn's context was built.
+    for (const when of ['leased', 'context'] as const) {
+      await drain();
+      await say(IDS.mara, IDS.incidents, `@Dusty are you still there (${when})?`);
+      const hangUp = new AbortController();
+      const spy =
+        when === 'leased'
+          ? vi.spyOn(runtime, 'claimOne').mockImplementationOnce(async (...args) => {
+              const row = await RunnerRuntime.prototype.claimOne.apply(runtime, args);
+              hangUp.abort();
+              return row;
+            })
+          : // The status settles just before the context is built.
+            vi
+              .spyOn(runtime as unknown as { settleStatus: () => Promise<void> }, 'settleStatus')
+              .mockImplementationOnce(async () => {
+                hangUp.abort();
+              });
+      try {
+        expect(await runtime.claim(claimBody, hangUp.signal)).toBeNull();
+      } finally {
+        spy.mockRestore();
+      }
+      const [given] = await t.services.db
+        .select()
+        .from(dispatches)
+        .where(eq(dispatches.state, 'queued'))
+        .orderBy(desc(dispatches.createdAt))
+        .limit(1);
+      expect(given).toMatchObject({ runnerId: null, attempts: 0, notBefore: null, leaseExpiresAt: null });
+      const again = await claim();
+      expect(again?.dispatch).toMatchObject({ id: given?.id, attempts: 1 });
+      if (again) await complete(again.dispatch.id, { outcome: 'done' });
+    }
+  });
+
   it('requeues a dispatch whose lease expired (runner gone) and fails it after the retry', async () => {
     await drain();
     Object.assign(t.services.runtime.options, { leaseMs: 30 });
@@ -519,6 +558,33 @@ describe('failures, retries and leases', () => {
     });
     expect(other.json()).toEqual({ cancel: [ctx.dispatch.id] });
     await complete(ctx.dispatch.id, { outcome: 'done' });
+  });
+
+  it('a heartbeat never renews a lease another runner took after it read the turn', async () => {
+    await drain();
+    await say(IDS.mara, IDS.billing, '@Dusty is the plan updated?');
+    const ctx = await claim();
+    if (!ctx) throw new Error('no claim');
+    const runtime = t.services.runtime as unknown as { stopReason: (...args: unknown[]) => Promise<unknown> };
+    const theirs = new Date(Date.now() + 5_000);
+    // Between the heartbeat's read and its renewal, the turn is requeued and claimed by another runner.
+    const spy = vi.spyOn(runtime, 'stopReason').mockImplementationOnce(async () => {
+      await t.services.db
+        .update(dispatches)
+        .set({ runnerId: 'rnr_other', attempts: (ctx.dispatch.attempts ?? 0) + 1, leaseExpiresAt: theirs })
+        .where(eq(dispatches.id, ctx.dispatch.id));
+      return null;
+    });
+    try {
+      await post('/internal/runner/heartbeat', { runnerId: RUNNER, active: [ctx.dispatch.id] });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await dispatchRow(ctx.dispatch.id)).toMatchObject({
+      runnerId: 'rnr_other',
+      leaseExpiresAt: theirs,
+    });
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, ctx.dispatch.id));
   });
 
   it('an answer-mode turn that ends without an answer leaves the search screen with none', async () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { LicenceView } from '../session/managed-ops';
 import { passkeySetupText, passkeySetupView } from './passkey-setup';
 import { MANAGED_TEXT } from './status-copy';
-import { thisWhombatText, type WhombatOverviewInput, whombatOverview, whombatPart } from './this-whombat';
+import { thisWhombatText, type WhombatOverviewInput, whombatOverview } from './this-whombat';
 
 const licence: LicenceView = {
   state: 'licensed',
@@ -46,10 +46,7 @@ const input = (over: Partial<WhombatOverviewInput> = {}): WhombatOverviewInput =
 });
 
 describe('the parts (AP-1221, AP-1222)', () => {
-  it('`section=` is a part, else the Overview', () => {
-    expect(whombatPart('devices')).toBe('devices');
-    expect(whombatPart('nope')).toBe('overview');
-    expect(whombatPart(undefined)).toBe('overview');
+  it('names the parts', () => {
     expect(thisWhombatText('en').parts.devices).toBe('Devices');
   });
 });

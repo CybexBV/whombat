@@ -397,7 +397,7 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
           'You haven’t signed in to {provider} yet, so your agent can’t work for you. Sign in with your subscription or an API key.',
         noRequester: 'This work needs your {provider} sign-in. Sign in with your subscription or an API key.',
         notSignedIn: 'You haven’t signed in to {provider} yet. Sign in with your subscription or an API key.',
-        notInstalled: '{provider} isn’t installed on this Whombat. Install it in Settings → AI.',
+        notInstalled: '{provider} isn’t installed on this Whombat. Install it in Settings → AI and model.',
       },
       source: {
         title: 'Your own {provider} sign-in',
@@ -802,7 +802,7 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
           'Dit werk heeft je login bij {provider} nodig. Log in met je abonnement of een API-sleutel.',
         notSignedIn: 'Je bent nog niet ingelogd bij {provider}. Log in met je abonnement of een API-sleutel.',
         notInstalled:
-          '{provider} is niet geïnstalleerd op deze Whombat. Installeer het in Instellingen → AI.',
+          '{provider} is niet geïnstalleerd op deze Whombat. Installeer het in Instellingen → AI en model.',
       },
       source: {
         title: 'Je eigen login bij {provider}',

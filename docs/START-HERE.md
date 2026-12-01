@@ -1,7 +1,7 @@
 # Start here
 
-Whombat is one person's box at home with one AI agent, Dusty by default. The person talks to it in Chat from the web
-and phone apps, and it looks after their servers, services and accounts. Every write is checked against the agent's
+Whombat is one owner's box at home with one AI agent, Dusty by default, shared with the members the owner invites.
+They talk to it in Chat and in channels from the web and phone apps, and it looks after their servers, services and accounts. Every write is checked against the agent's
 keys and signed into an audit log.
 
 ## Read these first

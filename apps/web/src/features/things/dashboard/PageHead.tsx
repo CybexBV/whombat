@@ -26,7 +26,7 @@ const ICON_TONES = {
 } as const;
 
 /**
- * The way back above a page's head: to Overview, or in a place (servers-connections-places.md) none beside the
+ * The way back above a page's head: the page's own, or in a place (servers-connections-places.md) none beside the
  * list and the list's own (“‹ Servers”) when the page is alone.
  */
 export function Crumb({ href, label }: { href: string; label: string }) {

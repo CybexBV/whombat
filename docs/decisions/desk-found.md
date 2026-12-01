@@ -21,6 +21,7 @@ Whombat migration 0127. Server decisions taken while building are DF-S01…, app
   the claim, the moment the screen pairs itself, DK-17), at every runtime start, and once a day — as long as the burrow
   hasn't put the view away (DF-04). Same scan, same rules, same one-at-a-time; the website's Found on your network then
   shows a result at once instead of starting one. It runs on boxes without a screen too (DF-05 and the website need it).
+  A scan that fails is tried again ten minutes later instead of the next day.
 - **DF-03 What counts as new.** A found service shows when it isn't connected as CS-52 decides for the person the screen
   is paired with (else the burrow's first owner) and isn't hidden (CS-53). Connecting one on the website takes its card
   away at the next glance; hiding one does the same. Things found are listed in catalog order, then by address, so Home

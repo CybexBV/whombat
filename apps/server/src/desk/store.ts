@@ -1,5 +1,5 @@
 /**
- * The paired screen in the database (`desk_screens` and `desk_display`, migrations 0122…0126 and 0010;
+ * The paired screen in the database (`desk_screens` and `desk_display`;
  * docs/decisions/desk-display-server.md DK-S02, DK-S28, DK-S34, DK-S50, DK-S73, DK-S120, DK-S121): read here, written
  * only through the commit pipeline by the commands below. Pairing, pairing itself, the switch and a new PIN are signed events in the
  * burrow's log; a setting changed is signed without words; a wrong or right PIN only moves the counters, and an unlock

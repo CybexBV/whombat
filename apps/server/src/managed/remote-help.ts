@@ -11,7 +11,7 @@
  *   visits; a visit's command line, cleaned (`remote-help-transcript.ts`).
  * - **The follower** long-polls the service's events (`GET /v1/events`) and keeps the state it shows the person and the
  *   desk fresh. Each event is recorded once: its signed appliance event (`remote_help.on`, `.off`, `.visit`) and the
- *   cursor move in one transaction (`appliance_state.remote_help_seq`, migration 0134, RH-S05). Then, at most once and
+ *   cursor move in one transaction (`appliance_state.remote_help_seq`, RH-S05). Then, at most once and
  *   only for recent events, the person hears (one-person.md OP-S78): of a grant they didn't make themselves and of five
  *   wrong help codes (a message from the agent), and of a visit's start (a `security` push, once per visitor per 12
  *   hours; the visit itself is the Inbox's heads-up while it lasts, `remote-help-inbox.ts`).
@@ -369,7 +369,7 @@ export interface RemoteHelpCursorStore {
 
 const STATE_ID = 1;
 
-/** The cursor in `appliance_state` (migration 0134), moved in the transaction that signs the event (RH-S05). */
+/** The cursor in `appliance_state`, moved in the transaction that signs the event (RH-S05). */
 export class DbRemoteHelpCursorStore implements RemoteHelpCursorStore {
   constructor(private readonly services: Services) {}
 

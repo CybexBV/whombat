@@ -115,7 +115,7 @@ pnpm dev:web                    # the web app :5180 (WEB_PORT) and the widget, a
   it in `globalSetup` and wraps itself in `withModuleCache` (`scripts/vitest-project.ts`): local runs keep transformed
   modules in `node_modules/.vitest-cache` (`vitest --clearCache` empties it), CI (`CI=true`) never does.
 - The repository holds the runtime (`apps/server`, `runner`, `agent-net`, `cli`, `packages/agent-runtime`, …), the
-  apps (`apps/web`, `mobile`, `widget`, `admin`, `packages/client`, `tokens`, `avatars`, `brand`, `tools/visual`) and
+  apps (`apps/web`, `mobile`, `widget`, `packages/client`, `tokens`, `avatars`, `brand`, `tools/visual`) and
   the contracts (`packages/core`, `protocol`, `fixtures`, `canvas-schema`, `secure-channel`, `control-contracts`,
   `release`; `contracts/` holds their Go module, schema, vectors and release scripts). Developing the apps:
   `docs/app/README.md`; Android and iOS: `apps/mobile/README.md`.

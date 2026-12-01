@@ -234,7 +234,7 @@ function tableNode(block: TableBlock, i: number, ctx: Ctx): ReactNode {
   return (
     // A focusable scroll area, so the keyboard can scroll a wide table too.
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard
-    <section key={i} className={styles.tableWrap} tabIndex={0} aria-label="Table">
+    <section key={i} className={styles.tableWrap} tabIndex={0} aria-label={liveT('messages.table')}>
       <table className={styles.table}>
         <thead>
           <tr>

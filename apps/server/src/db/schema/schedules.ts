@@ -1,5 +1,5 @@
 /**
- * Turns agents schedule for themselves (docs/decisions/resourceful-agents.md RA-30, migration 0067): made with the MCP
+ * Turns agents schedule for themselves (docs/decisions/resourceful-agents.md RA-30): made with the MCP
  * `schedule` tool in a turn, they run in that turn's conversation and thread, for the person, as
  * dispatches with trigger `schedule` (`dispatches.schedule_id`, `DispatchContext.schedule`). The schedules service
  * (`schedules/`) is the only writer, through the commit pipeline: the tool, the person's Pause / Resume / Remove, its

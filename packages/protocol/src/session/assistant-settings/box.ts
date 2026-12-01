@@ -1,6 +1,6 @@
 /**
  * The box's own settings (docs/decisions/assistant-settings.md): This Whombat's health, network, backups, screens,
- * voice typing, licence, remote help, diagnostics, and the services and widgets on the Overview.
+ * voice typing, licence, remote help, diagnostics, the services, and the widgets pinned on a page.
  */
 import type { OperationName } from '../operations.js';
 import type { AssistantSetting } from './types.js';
@@ -248,10 +248,12 @@ export const BOX_SETTINGS = {
   ),
   'voice.update': change('appliance.hardware', 'Change the voice typing settings'),
 
-  'overview.arrange': change('overview', 'Arrange the Overview: what each tile shows, its size and place'),
-  'overview.figures': read('overview', 'Read what the Overview’s tiles can show'),
+  // The Overview these arranged is gone (its servers and connections have pages of their own); the endpoints stay for
+  // apps from before it went, but they are nothing the assistant offers.
+  'overview.arrange': NONE,
+  'overview.figures': NONE,
   'overview.views': NONE,
-  'widgets.list': read('overview', 'Read the widgets on the Overview'),
-  'widgets.move': change('overview', 'Move a widget on the Overview'),
-  'widgets.remove': ask('overview', 'Remove a widget from the Overview'),
+  'widgets.list': read('overview', 'Read the widgets pinned on a page'),
+  'widgets.move': change('overview', 'Move a widget pinned on a page'),
+  'widgets.remove': ask('overview', 'Remove a widget pinned on a page'),
 } as const satisfies Partial<Record<OperationName, AssistantSetting>>;
