@@ -1,1 +1,0 @@
-ALTER TABLE "t3_watches" ADD COLUMN "repo" text;
