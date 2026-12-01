@@ -196,7 +196,7 @@ export const burrowEndpoints = {
     method: 'PUT',
     path: '/burrows/:burrow/digger-new-chats',
     summary:
-      'Turn “new private chats start on Digger” on or off (key burrow.manage): new private chats of the owner start on Digger while on; turning it off stops new Digger claims while existing Digger chats stay readable and deletable. Signs `burrow.digger_new_chats_changed` (System).',
+      'Turn “new private chats start on Whombat Engine” on or off (key burrow.manage): new private chats of the owner start on Whombat Engine while on; turning it off stops new Whombat Engine claims while existing Whombat Engine chats stay readable and deletable. Signs `burrow.digger_new_chats_changed` (System).',
     params: B,
     body: SetDiggerNewChatsBody,
     response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
@@ -206,7 +206,7 @@ export const burrowEndpoints = {
     method: 'PUT',
     path: '/burrows/:burrow/digger-all-turns',
     summary:
-      'Turn “every turn Digger can run starts on Digger” on or off (key burrow.manage): new threads in every room, runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search answers and every provider and route run on Digger while on (existing Hermes threads stay on Hermes); turning it off falls back to Hermes. Signs `burrow.digger_all_turns_changed` (System).',
+      'Turn “every turn Whombat Engine can run starts on it” on or off (key burrow.manage): new threads in every room, runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search answers and every provider and route run on Whombat Engine while on (existing Hermes threads stay on Hermes); turning it off falls back to Hermes. Signs `burrow.digger_all_turns_changed` (System).',
     params: B,
     body: SetDiggerAllTurnsBody,
     response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),

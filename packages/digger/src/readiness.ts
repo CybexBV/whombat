@@ -292,7 +292,7 @@ export async function checkDiggerReadiness(options: DiggerReadinessOptions): Pro
   if (missing.length > 0) {
     return fail(
       'missing_files',
-      `Digger is missing required file${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}.`,
+      `Whombat Engine is missing required file${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}.`,
     );
   }
 
@@ -320,7 +320,7 @@ export async function checkDiggerReadiness(options: DiggerReadinessOptions): Pro
   if (parsedNode.major < minNodeMajor) {
     return fail(
       'node_version',
-      `Digger requires Node ${minNodeMajor} or newer; found Node ${parsedNode.version}.`,
+      `Whombat Engine requires Node ${minNodeMajor} or newer; found Node ${parsedNode.version}.`,
       { nodeVersion: parsedNode.version },
     );
   }

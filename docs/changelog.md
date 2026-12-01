@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- Digger, Whombat’s own engine on Beta, is now called Whombat Engine. Nothing else changes: your setting
+  and your chats stay as they are.
 - Voice typing in a chat now works on Android: pressing the mic no longer stops at once with “The recording
   stopped”.
 - A new message or reply now reaches your phone or browser with its text when you aren't looking at that

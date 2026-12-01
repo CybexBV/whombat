@@ -127,7 +127,7 @@ export function searchCatalog({ things, agent, here, news = false }: CatalogInpu
         line: `${settings} · ${w.title}`,
         href: `/settings?tab=${page}&part=${detail}`,
         icon: { kind: 'setting', page },
-        terms: `${settings} ${w.title} ${detailWords[detail].line}${detail === 'machine' ? ' digger' : ''}`,
+        terms: `${settings} ${w.title} ${detailWords[detail].line}${detail === 'machine' ? ' whombat engine digger' : ''}`,
       });
   }
   const words = appPlaceWords(agent);
