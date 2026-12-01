@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { bootIdOf, readBootId } from './boot-id';
 import { NO_DISPLAY } from './hardware';
-import { bootIdOf, lockAgainChoices, readBootId, screenOn } from './service';
+import { lockAgainChoices, screenOn } from './service';
 
 describe('Show Whombat on this screen (DK-20)', () => {
   const real = { connected: true, real: true, builtIn: false, name: 'DELL U2720Q' };
