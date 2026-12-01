@@ -39,6 +39,7 @@ import { safeLocaleOrNull } from '@whombat/core/i18n';
 import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { accounts, activities, principals } from '../db/schema/index';
+import { memberTaskStep } from '../delegate/card';
 import { tServer } from '../i18n/catalog';
 import { activityCopy } from '../runtime/activity-copy';
 import { memberStepWords } from '../t3code/handoff';
@@ -163,9 +164,45 @@ export function approvalForMember(approval: Approval): Approval {
   };
 }
 
+/**
+ * A card as a member reads it: an approval's state without what it would run, and work in T3 Code without its page
+ * there (the owner's), the names of files it changes or its thread's latest words (which may quote a command waiting
+ * for the owner's yes).
+ */
 function cardForMember<C extends MessageCard | null | undefined>(card: C): C {
-  return card?.kind === 'approval' ? ({ ...card, approval: approvalForMember(card.approval) } as C) : card;
+  switch (card?.kind) {
+    case 'approval':
+      return { ...card, approval: approvalForMember(card.approval) } as C;
+    case 'delegation':
+      return {
+        ...card,
+        tasks: card.tasks.map((task) => ({
+          ...task,
+          step: task.step === null ? null : memberTaskStep(task.step),
+          url: null,
+          ...(task.said !== undefined ? { said: null } : {}),
+        })),
+      } as C;
+    case 'council':
+      return {
+        ...card,
+        members: card.members.map((m) => ({
+          ...m,
+          step: m.step === null ? null : memberStepWords(m.step),
+          url: null,
+        })),
+      } as C;
+    default:
+      return card;
+  }
 }
+
+const MEMBER_CARDS = new Set<string>(['approval', 'delegation', 'council']);
+
+/** Whether a member's copy of the message differs from the owner's (`messageForMember`). */
+export const differsForMember = (message: Message): boolean =>
+  !!message.jobResult ||
+  [message.card?.kind, message.earlierCard?.kind].some((k) => !!k && MEMBER_CARDS.has(k));
 
 /**
  * What a member reads in place of the words an approval card was posted with (“I need your yes before I run …” names
@@ -176,21 +213,26 @@ export function memberCardText(approval: Approval, locale?: string | null): stri
   return tServer(locale, 'chat.memberApproval', { title });
 }
 
-/** A message as a member reads it: a card it carries, and the words it was posted with, as the member's card says. */
+/**
+ * A message as a member reads it: a card it carries, and the words an approval card was posted with, as the member's
+ * card says; a T3 Code job's result without its page in T3 Code.
+ */
 export function messageForMember(message: Message, locale?: string | null): Message {
+  if (!differsForMember(message)) return message;
   const approval =
     message.card?.kind === 'approval'
       ? message.card.approval
       : message.earlierCard?.kind === 'approval'
         ? message.earlierCard.approval
         : null;
-  if (!approval) return message;
   return {
     ...message,
-    text: message.deletedAt ? message.text : memberCardText(approval, locale),
-    more: null,
+    ...(approval
+      ? { text: message.deletedAt ? message.text : memberCardText(approval, locale), more: null }
+      : {}),
     card: cardForMember(message.card),
     ...(message.earlierCard !== undefined ? { earlierCard: cardForMember(message.earlierCard) } : {}),
+    ...(message.jobResult ? { jobResult: { ...message.jobResult, url: null } } : {}),
   };
 }
 

@@ -366,8 +366,13 @@ export function servesNoMore(before: readonly string[] | null, served: readonly 
   return served.every((name) => had.has(name));
 }
 
-/** The last turn a session ran before this one (another dispatch), or null when the session is this dispatch's own. */
-async function lastTurnOf(db: Queryable, row: DispatchRow, claimedOnly = true) {
+/**
+ * The last turn a session ran before this one (another dispatch), or null when the session is this dispatch's own.
+ * By default only a turn that ran and ended as a session turn does (done or stopped): one that failed may never have
+ * reached the session (a refusal at the gateway, a runner that never started it), so it says nothing about what the
+ * session read. `ranOnly` false counts any turn that named it.
+ */
+async function lastTurnOf(db: Queryable, row: DispatchRow, ranOnly = true) {
   if (!row.providerSessionId) return null;
   const [last] = await db
     .select({
@@ -387,7 +392,8 @@ async function lastTurnOf(db: Queryable, row: DispatchRow, claimedOnly = true) {
         ne(dispatches.id, row.id),
         isNotNull(dispatches.finishedAt),
         // One queued again after an attempt and ended before its next claim doesn't say when that attempt ran.
-        claimedOnly ? isNotNull(dispatches.claimedAt) : undefined,
+        ranOnly ? isNotNull(dispatches.claimedAt) : undefined,
+        ranOnly ? inArray(dispatches.state, ['done', 'cancelled']) : undefined,
       ),
     )
     .orderBy(desc(dispatches.finishedAt))

@@ -170,4 +170,18 @@ describe('a message edited while its older words were being indexed', () => {
     const docs = await real.select().from(searchDocuments).where(eq(searchDocuments.id, id));
     expect(docs).toEqual([]);
   });
+  it('loses its entry when an edit left it no words (an attachment kept)', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The locker code is fernhollow.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    const [before] = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(before?.text).toContain('fernhollow');
+    await t.services.db.update(messages).set({ text: '' }).where(eq(messages.id, id));
+    await indexMessage(t.services.db, id);
+    const docs = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(docs).toEqual([]);
+  });
 });

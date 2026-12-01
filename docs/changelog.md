@@ -7,8 +7,10 @@ them once they have been tried on Beta.
 
 - When someone you invited asks your assistant in a channel, it starts fresh from that thread instead of carrying on
   your own conversation there, and it never repeats to them a command you said yes to.
-- People you invite no longer see the commands, searches or web addresses your assistant works on in a channel: only
-  what kind of work it does and how it went.
+- People you invite no longer see the commands, files, searches or web addresses your assistant works on in a
+  channel: only what kind of work it does and how it went.
+- When an answer from your assistant fails, its next answer no longer misses what you wrote before it.
+- Search no longer finds a message by words you edited out or deleted.
 - A restored backup no longer shows what a request for your OK would have run: its message says such a request was
   there. Restoring a backup again also fixes messages an earlier restore brought back with those words.
 

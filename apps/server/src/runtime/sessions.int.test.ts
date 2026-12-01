@@ -227,6 +227,25 @@ describe('a Chat thread’s Hermes session', () => {
     await complete(next, { outcome: 'done', providerSessionId: 'hermes:local-garage' });
   });
 
+  it('a turn that failed for good in a session doesn’t hide from the next one what came before it', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Look at the shed.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
+    await say(IDS.mara, IDS.dmDusty, 'Paint the shed.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:local-shed');
+    // Failed for good after its claim, as a refusal at the gateway leaves it: the session never read the message.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'failed', finishedAt: new Date(), error: 'refused' })
+      .where(eq(dispatches.id, second.dispatch.id));
+    await say(IDS.mara, IDS.dmDusty, 'And the fence.', root);
+    const third = await claim();
+    expect(third.dispatch.providerSessionId).toBe('hermes:local-shed');
+    expect(shown(third)).toEqual(expect.arrayContaining(['Paint the shed.', 'And the fence.']));
+    await complete(third, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
+  });
+
   it('a thread with outsiders’ messages starts each turn afresh and keeps the sessions its turns ran in', async () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'Answer the plumber’s mail with me.');
     const first = await claim();

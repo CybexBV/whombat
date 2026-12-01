@@ -187,7 +187,11 @@ async function indexMessageAsRead(db: Db, messageId: string): Promise<IndexedPar
   const isThread = row.threadRootId === null && row.replyCount > 0;
   // Plain words, not Markdown: snippets read “Worth a look”, not “**Worth a look**” (RM-03).
   const text = [plainMessageText(row.text), cardText(row.card)].filter(Boolean).join(' ').trim();
-  if (!text) return row;
+  if (!text) {
+    // Nothing left to find it by (an edit took all its words): the entry with its earlier words goes.
+    await dbWrite(db, (w) => w.delete(searchDocuments).where(eq(searchDocuments.id, row.id)));
+    return row;
+  }
   await upsertSearchDoc(db, {
     id: row.id,
     burrowId: row.burrowId,

@@ -395,6 +395,68 @@ describe('what a member’s devices are sent of an approval card', () => {
     });
   });
 
+  it('shows a member delegated tasks, a council and a job’s result without T3 Code pages, files or its words', () => {
+    const task = (step: string, said?: string) => ({
+      id: 'dlt_1',
+      n: 1,
+      title: 'Fix the tests',
+      state: 'working',
+      step,
+      url: 'http://t3.example.com/secret-task',
+      ...(said ? { said } : {}),
+    });
+    const delegation = {
+      id: 'msg_1',
+      text: 'Handing these over.',
+      card: {
+        kind: 'delegation',
+        title: 'Fix the tests',
+        tasks: [
+          task('Changing secret-deploy.sh', 'Ran psql -h secret.example.com'),
+          task('Waiting for checks'),
+        ],
+      },
+      earlierCard: { kind: 'delegation', title: 'Fix the tests', tasks: [task('Changing secret.ts')] },
+    } as unknown as Message;
+    const council = {
+      id: 'msg_2',
+      text: 'The council looks at it.',
+      card: {
+        kind: 'council',
+        title: 'Improve the tests',
+        members: [
+          {
+            id: 'cnm_1',
+            role: 'builder',
+            step: 'Changing secret.ts',
+            url: 'http://t3.example.com/secret-build',
+          },
+          { id: 'cnm_2', role: 'member', step: null, url: 'http://t3.example.com/secret-review' },
+        ],
+      },
+    } as unknown as Message;
+    const result = {
+      id: 'msg_3',
+      text: 'All tests pass now.',
+      card: null,
+      jobResult: { handoffId: 't3-thread-1', url: 'http://t3.example.com/secret-thread', tests: 'passed' },
+    } as unknown as Message;
+    const shown = [delegation, council, result].map((m) => messageForMember(m));
+    expect(JSON.stringify(shown)).not.toContain('secret');
+    const [d, c, r] = shown;
+    if (d?.card?.kind !== 'delegation' || c?.card?.kind !== 'council') throw new Error('cards changed kind');
+    expect(d.card.tasks.map((t) => t.step)).toEqual(['Changing a file', 'Waiting for checks']);
+    expect(d.card.tasks.map((t) => t.url)).toEqual([null, null]);
+    expect(d).toMatchObject({ text: 'Handing these over.', card: { title: 'Fix the tests' } });
+    expect(c.card.members.map((m) => [m.step, m.url])).toEqual([
+      ['Changing a file', null],
+      [null, null],
+    ]);
+    expect(r).toMatchObject({ text: 'All tests pass now.', jobResult: { url: null, tests: 'passed' } });
+    const plain = { id: 'msg_4', text: 'Hello', card: null } as unknown as Message;
+    expect(messageForMember(plain)).toBe(plain);
+  });
+
   it('keeps a blocked row blocked, with the key it needed, and an approval’s number', () => {
     const blocked = storedActivity({
       kind: 'command',

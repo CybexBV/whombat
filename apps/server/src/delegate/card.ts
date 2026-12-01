@@ -21,6 +21,7 @@ import {
 import { delegationAiOf } from '../council/members';
 import type { DelegationRow, DelegationShotRow, DelegationTaskRow } from '../db/schema/delegations';
 import type { T3WatchRow } from '../db/schema/t3code';
+import { memberStepWords } from '../t3code/handoff';
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
@@ -28,6 +29,21 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
 /** What the card reads of a task's thread: what it waits for, its steps, its AI program. */
 export type TaskWatch = Pick<T3WatchRow, 'threadId' | 'pending' | 'steps' | 'program' | 'state'> &
   Partial<Pick<T3WatchRow, 'status' | 'progress'>>;
+
+/** What a task does now when its thread's steps say nothing: Whombat's own words, which name no file. */
+const OWN_STEPS = {
+  verification: 'Waiting for GitHub verification',
+  checks: 'Waiting for checks',
+  preparing: 'Preparing the work',
+  merging: 'Merging the checked work',
+  together: 'Checking everything together',
+  working: 'Working on the change',
+} as const;
+const OWN_STEP_WORDS = new Set<string>(Object.values(OWN_STEPS));
+
+/** A task's step as a member the owner invited reads it: the kind of work, never a file it changes. */
+export const memberTaskStep = (step: string): string =>
+  OWN_STEP_WORDS.has(step) ? step : memberStepWords(step);
 
 /** The tasks in their order on the card; the check of everything together (DLG-41) always last. */
 export function inOrder<T extends Pick<DelegationTaskRow, 'position' | 'createdAt'> & { kind?: string }>(
@@ -150,20 +166,20 @@ function taskOnCard(
           typeof watch.progress === 'object' &&
           'verificationRetry' in watch.progress &&
           watch.progress.verificationRetry
-          ? 'Waiting for GitHub verification'
-          : 'Waiting for checks'
+          ? OWN_STEPS.verification
+          : OWN_STEPS.checks
         : watch
           ? stepNow(watch.steps)
           : null) ??
       (!t.threadId
-        ? 'Preparing the work'
+        ? OWN_STEPS.preparing
         : t.mergeState === 'merging'
-          ? 'Merging the checked work'
+          ? OWN_STEPS.merging
           : t.checks === 'running'
-            ? 'Waiting for checks'
+            ? OWN_STEPS.checks
             : t.kind === 'final'
-              ? 'Checking everything together'
-              : 'Working on the change'))
+              ? OWN_STEPS.together
+              : OWN_STEPS.working))
     : null;
   return {
     id: t.id as DelegationCardTask['id'],
