@@ -26,6 +26,7 @@ import {
   WarmSessionStore,
 } from './runner';
 import { SkeletonTurnRunner } from './skeleton';
+import { fitTurnEvent } from './wire-bounds';
 
 export const DIGGER_VERSION = '0.0.0';
 /** Pilot default per-engine turn concurrency (one turn at a time until raised). */
@@ -407,7 +408,11 @@ export class DiggerServer {
         } else if (isTurnSessionForgotten()) {
           return;
         }
-        this.#send(turn.conn, { type: 'turn.event', dispatchId, event });
+        const fitted = fitTurnEvent(event);
+        if (fitted.trimmed)
+          this.#log(`turn ${dispatchId}: trimmed a ${event.type} event to fit the runner's limits`);
+        for (const piece of fitted.events)
+          this.#send(turn.conn, { type: 'turn.event', dispatchId, event: piece });
       },
       steered: (id) => {
         if (turn.state !== 'running' || turn.conn.closed || isTurnSessionForgotten()) return;

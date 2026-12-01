@@ -77,7 +77,12 @@ import {
   type WebSearchToolOptions,
 } from './tools/index.js';
 import type { DiggerTool, PermissionEvent } from './tools/types.js';
-import { chooseModelTransport, defaultModelForRoute, type TransportChooser } from './transport.js';
+import {
+  chooseModelTransport,
+  defaultModelForRoute,
+  MODEL_NOT_NAMED_ERROR_CODE,
+  type TransportChooser,
+} from './transport.js';
 import {
   createCompactionBeforeModelCall,
   scheduleSessionBackgroundCompression,
@@ -598,8 +603,17 @@ export class DiggerTurnRunner implements TurnRunner {
       ...baseTurnEnv,
       HERMES_HOME: turnProfileDir,
     };
-    // No model named: the account's own default on Claude Code, as Hermes sends it; routes that must name one keep theirs.
+    // No model named: the account's own default on Claude Code, as Hermes sends it, or the local route's own model.
     const model = start.model?.trim() || defaultModelForRoute(start.route);
+    if (!model) {
+      // A provider without a default of its own would refuse any name Digger made up, and a retry can't fix that:
+      // end the turn before any call rather than send a guess.
+      if (useOwnerSpare) await this.#claudeSparePool.discard('route_error');
+      const message =
+        'No model was chosen for this turn, and this AI route needs one. Choose a model in Settings → AI and try again.';
+      ctx.emit({ type: 'error', message, retryable: false, code: MODEL_NOT_NAMED_ERROR_CODE });
+      return { stopReason: 'error', error: message };
+    }
 
     // 1. Choose the model transport for this turn's route (all parity routes, custom seam, or dev scripted fake).
     let transport: ModelTransport;

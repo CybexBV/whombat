@@ -5,13 +5,9 @@
  * `originator` (`whombat`) rather than pretending to be another CLI.
  */
 import type { ModelEvent, ModelRequest, ModelTransport } from '../../model/types.js';
+import { createReplyTimeout } from '../openai/reply-timeout.js';
 import { buildResponsesRequestBody, processResponsesStreamEvents } from '../openai/responses-shared.js';
-import {
-  classifyRouteException,
-  classifyRouteHttpError,
-  createRequestAbort,
-  extractRequestId,
-} from '../shared/errors.js';
+import { classifyRouteException, classifyRouteHttpError, extractRequestId } from '../shared/errors.js';
 import { parseCodexRateLimitHeaders } from '../shared/rate-limits.js';
 import { parseSseJsonEvents } from '../shared/sse.js';
 import { trimTrailingSlashes } from '../shared/transforms.js';
@@ -125,7 +121,7 @@ export class ChatGptCodexModelTransport implements ModelTransport {
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
     const nowMs = this.#options.now ? this.#options.now() : Date.now();
     const timeoutMs = request.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_CHATGPT_TIMEOUT_MS;
-    const abort = createRequestAbort(request.signal, timeoutMs);
+    const abort = createReplyTimeout(request.signal, timeoutMs);
 
     try {
       if (abort.signal.aborted) {
@@ -209,15 +205,18 @@ export class ChatGptCodexModelTransport implements ModelTransport {
         return;
       }
 
-      yield* processResponsesStreamEvents(parseSseJsonEvents(response, abort.signal), {
-        providerLabel: 'ChatGPT',
-        routeKind: 'chatgpt-subscription',
-        headers: response.headers,
-        requestId,
-        signal: abort.signal,
-        emitCodexRateLimits: true,
-        now: this.#options.now,
-      });
+      yield* processResponsesStreamEvents(
+        abort.watch(parseSseJsonEvents(response, abort.signal, { onBytes: abort.touch })),
+        {
+          providerLabel: 'ChatGPT',
+          routeKind: 'chatgpt-subscription',
+          headers: response.headers,
+          requestId,
+          signal: abort.signal,
+          emitCodexRateLimits: true,
+          now: this.#options.now,
+        },
+      );
     } catch (err) {
       yield {
         type: 'error',

@@ -5,6 +5,12 @@
  */
 import type { ModelContentBlock } from '../model/types.js';
 
+/**
+ * How a delegated child's writes start their call id: they are recorded under the parent's dispatch, so a retry
+ * still refuses a child's write whose outcome is unknown, but the parent's history never held those calls.
+ */
+export const DELEGATED_WRITE_CALL_ID_PREFIX = 'delegate:';
+
 /** Non-retryable error code emitted when a retry encounters a write whose outcome is unknown. */
 export const UNCERTAIN_WRITE_ERROR_CODE = 'provider.uncertain_write';
 

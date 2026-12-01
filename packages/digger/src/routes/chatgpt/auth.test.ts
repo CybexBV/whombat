@@ -365,4 +365,63 @@ describe('ChatGptAuthStore and shared Hermes auth.lock', () => {
       expect((err as ModelTransportError).credentialState).toBe('auth_revoked');
     }
   });
+
+  it('keeps the rotated pair when Stop comes after the refresh was sent', async () => {
+    const oldAccess = makeJwt({ exp: NOW_SEC - 10 });
+    const newAccess = makeJwt({ exp: NOW_SEC + 7200 });
+    const profileDir = await makeProfile({
+      version: 1,
+      providers: {
+        'openai-codex': { auth_mode: 'chatgpt', tokens: { access_token: oldAccess, refresh_token: 'rt_1' } },
+      },
+    });
+    const stop = new AbortController();
+    let posts = 0;
+    // OpenAI takes the request (and with it the single-use refresh token); Stop arrives before its answer does.
+    const fetchImpl: typeof globalThis.fetch = async (_url, init) => {
+      posts += 1;
+      stop.abort();
+      await Promise.resolve();
+      if (init?.signal?.aborted) throw init.signal.reason ?? new Error('aborted');
+      return new Response(JSON.stringify({ access_token: newAccess, refresh_token: 'rt_2' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const store = new ChatGptAuthStore({ profileDir, fetch: fetchImpl, now: () => NOW_MS });
+
+    const resolved = await store.resolve({ signal: stop.signal });
+    expect(posts).toBe(1);
+    expect(resolved).toMatchObject({ accessToken: newAccess, refreshed: true });
+    const persisted = JSON.parse(await readFile(join(profileDir, AUTH_STORE_FILE), 'utf8')) as {
+      providers: { 'openai-codex': { tokens: { access_token: string; refresh_token: string } } };
+    };
+    expect(persisted.providers['openai-codex'].tokens).toEqual({
+      access_token: newAccess,
+      refresh_token: 'rt_2',
+    });
+  });
+
+  it('lets Stop end the wait for auth.lock without sending a refresh', async () => {
+    const oldAccess = makeJwt({ exp: NOW_SEC - 10 });
+    const profileDir = await makeProfile({
+      version: 1,
+      providers: {
+        'openai-codex': { auth_mode: 'chatgpt', tokens: { access_token: oldAccess, refresh_token: 'rt_1' } },
+      },
+    });
+    const hermes = await holdHermesAuthLock(profileDir);
+    let posts = 0;
+    const fetchImpl: typeof globalThis.fetch = async () => {
+      posts += 1;
+      return new Response('{}', { status: 500 });
+    };
+    const store = new ChatGptAuthStore({ profileDir, fetch: fetchImpl, now: () => NOW_MS });
+    const stop = new AbortController();
+    const pending = store.resolve({ signal: stop.signal });
+    stop.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'cancelled', retryable: false });
+    expect(posts).toBe(0);
+    await hermes.release();
+  });
 });

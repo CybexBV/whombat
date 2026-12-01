@@ -236,19 +236,19 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   const env = options.hermes?.env ?? process.env;
   const bin = options.hermes?.bin ?? hermesBin(env);
   const notes: string[] = [];
+  // A ChatGPT turn naming no model runs on the default of the runner's list, on either engine; the scripted Hermes
+  // takes any name.
+  const defaultModelOf = (kind: AgentProviderKind) => (): string | null =>
+    kind !== 'codex'
+      ? null
+      : (modelLists.get('codex')?.models?.find((m) => m.isDefault)?.id ?? (scripted() ? 'codex' : null));
   const providers = new Map<AgentProviderKind, HermesProvider>(
     (['claude', 'codex', 'local'] as const).map((kind) => [
       kind,
       new HermesProvider({
         ...options.hermes,
         kind,
-        // A ChatGPT turn naming no model tells Hermes the default of Hermes's own list; the scripted Hermes
-        // takes any name.
-        defaultModel: () =>
-          kind !== 'codex'
-            ? null
-            : (modelLists.get('codex')?.models?.find((m) => m.isDefault)?.id ??
-              (scripted() ? 'codex' : null)),
+        defaultModel: defaultModelOf(kind),
       }),
     ]),
   );
@@ -263,6 +263,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
             ...(options.hermes?.chatgptSteps !== undefined
               ? { chatgptSteps: options.hermes.chatgptSteps }
               : {}),
+            defaultModel: defaultModelOf(kind),
             ...diggerOptions,
             kind,
             env,

@@ -298,6 +298,15 @@ export function parseRateLimitEvent(
     const said: UsageStatus | null =
       status === 'rejected' ? 'limited' : status === 'allowed_warning' ? 'warning' : null;
     const known = byKind.get(window);
+    // An account-wide window's own figure counts for the extra-usage guard as well as the unified ones: a window shown
+    // as full must also stop paid usage.
+    if (
+      (window === 'five_hour' || window === 'seven_day') &&
+      typeof info.utilization === 'number' &&
+      Number.isFinite(info.utilization)
+    ) {
+      utilizations.push(info.utilization);
+    }
     const pct =
       (typeof info.utilization === 'number' ? usagePct(info.utilization, 'fraction') : null) ??
       known?.usedPct ??
@@ -341,6 +350,16 @@ export function parseRateLimitEvent(
 
 /** Classifies a `ClaudeExtraUsageError` into a `ModelErrorInfo` compatible with Whombat's `failures.ts`. */
 export function classifyExtraUsageError(error: ClaudeExtraUsageError): ModelErrorInfo {
+  if (error.reason === 'signed_out') {
+    return {
+      message: error.message,
+      code: 'logged_out',
+      statusCode: null,
+      retryable: false,
+      credentialState: 'auth_expired',
+      credentialUntil: null,
+    };
+  }
   if (error.reason === 'unknown') {
     return {
       message: error.message,

@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isClaudeSpareEnabled } from './claude/spare.js';
+import { installLastResort } from './last-resort.js';
 import {
   DEFAULT_MAX_CONCURRENT_TURNS,
   DIGGER_VERSION,
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
     void server.close().finally(() => process.exit(code));
   };
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => shutdown(0));
+  installLastResort(process, { log, shutdown, exit: (code) => process.exit(code) });
   process.stdout.on('error', () => {});
 
   try {

@@ -649,6 +649,306 @@ describe('the loop’s own words', () => {
 });
 
 describe('an edit cut off on an earlier attempt', () => {
+  it('is shown as cut off, not as an earlier finished edit that had the same call id', async () => {
+    // Some model servers number calls per reply, so a later call can reuse an earlier one's id.
+    const { sessionStore, writeStore } = await makeStores();
+    const dispatchId = 'dsp_reused_id';
+    const session = await sessionStore.create();
+    const first = { file_path: 'a.txt', old_string: 'a', new_string: 'b' };
+    const second = { file_path: 'notes.txt', old_string: 'c', new_string: 'd' };
+    await session.append({ role: 'user', content: 'Fix both files' }, { dispatchId });
+    await session.append(
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call_0', name: 'Edit', input: first }] },
+      { dispatchId },
+    );
+    await session.append({ role: 'tool', toolCallId: 'call_0', content: 'Edited a.txt.' }, { dispatchId });
+    await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Edit', input: first, attempt: 1 });
+    await writeStore.recordResult(dispatchId, {
+      callId: 'call_0',
+      tool: 'Edit',
+      attempt: 1,
+      ok: true,
+      content: 'Edited a.txt.',
+    });
+    // The engine stopped while the second edit ran: its call has no result anywhere.
+    await session.append(
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call_0', name: 'Edit', input: second }] },
+      { dispatchId },
+    );
+    await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Edit', input: second, attempt: 1 });
+
+    const transport = new FakeModelTransport([fakeTextReply('Checked it.')]);
+    const result = await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Fix both files',
+      emit: () => {},
+    });
+    expect(result.status).toBe('done');
+    const sent = transport.requests[0]?.request.messages ?? [];
+    // The second call is closed as possibly not made, never with the first edit's "Edited a.txt.".
+    const closing = sent.filter((m) => m.role === 'tool').at(-1);
+    expect(closing).toMatchObject({ role: 'tool', toolCallId: 'call_0', isError: true });
+    expect(JSON.stringify(closing)).not.toContain('Edited a.txt.');
+  });
+
+  it('leaves a delegated child’s finished writes out of the parent’s history on a retry', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const dispatchId = 'dsp_child_writes';
+    const session = await sessionStore.create();
+    await session.append({ role: 'user', content: 'Tidy the notes' }, { dispatchId });
+    await session.append(
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'd_1', name: 'delegate_task', input: { goal: 'x' } }],
+      },
+      { dispatchId },
+    );
+    await session.append(
+      { role: 'tool', toolCallId: 'd_1', content: 'The helper tidied both notes.' },
+      { dispatchId },
+    );
+    // The child's writes are recorded under the parent's dispatch; its model server reused one call id.
+    const childId = 'delegate:d_1:0:sa-0-abcd:call_0';
+    for (const file of ['a.txt', 'b.txt']) {
+      const input = { file_path: file, content: 'tidy' };
+      await writeStore.recordStart(dispatchId, { callId: childId, tool: 'Write', input, attempt: 1 });
+      await writeStore.recordResult(dispatchId, {
+        callId: childId,
+        tool: 'Write',
+        attempt: 1,
+        ok: true,
+        content: `Wrote ${file}.`,
+      });
+    }
+
+    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
+    const result = await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Tidy the notes',
+      emit: () => {},
+    });
+    expect(result.status).toBe('done');
+    const sent = transport.requests[0]?.request.messages ?? [];
+    const callIds = sent.flatMap((m) =>
+      m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
+    );
+    expect(callIds).toEqual(['d_1']);
+  });
+
+  it('tells a retry what a cut-off helper had already done, under the delegate call', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const dispatchId = 'dsp_child_cut_off';
+    const session = await sessionStore.create();
+    await session.append({ role: 'user', content: 'Tidy the notes' }, { dispatchId });
+    // The crash came while the helper was still working: the delegate call has no result.
+    await session.append(
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'd_1', name: 'delegate_task', input: { goal: 'x' } }],
+      },
+      { dispatchId },
+    );
+    const finished = [
+      {
+        callId: 'delegate:d_1:0:sa-0-abcd:call_0',
+        tool: 'Write',
+        input: { file_path: 'a.txt', content: 'x' },
+      },
+      { callId: 'delegate:d_1:0:sa-0-abcd:call_1', tool: 'Bash', input: { command: 'git commit -m tidy' } },
+      {
+        callId: 'delegate:d_9:0:sa-0-ffff:call_0',
+        tool: 'Write',
+        input: { file_path: 'other.txt', content: 'x' },
+      },
+    ];
+    for (const w of finished) {
+      await writeStore.recordStart(dispatchId, { ...w, attempt: 1 });
+      await writeStore.recordResult(dispatchId, {
+        callId: w.callId,
+        tool: w.tool,
+        attempt: 1,
+        ok: true,
+        content: 'done',
+      });
+    }
+
+    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
+    await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Tidy the notes',
+      emit: () => {},
+    });
+    const sent = transport.requests[0]?.request.messages ?? [];
+    const results = sent.filter((m) => m.role === 'tool');
+    expect(results.map((m) => m.toolCallId)).toEqual(['d_1']);
+    const text = String(results[0]?.content);
+    expect(text).toContain('a.txt');
+    expect(text).toContain('git commit -m tidy');
+    expect(text).not.toContain('other.txt');
+  });
+
+  it('gives finished writes missing from the history ids of their own when the server reused one', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const dispatchId = 'dsp_reused_missing';
+    const session = await sessionStore.create();
+    await session.append({ role: 'user', content: 'Write both notes' }, { dispatchId });
+    // Two writes under one id, after a write whose own id is what a renamed copy might be called.
+    for (const [callId, file] of [
+      ['call_0_2', 'a.txt'],
+      ['call_0', 'b.txt'],
+      ['call_0', 'c.txt'],
+    ] as const) {
+      const input = { file_path: file, content: 'note' };
+      await writeStore.recordStart(dispatchId, { callId, tool: 'Write', input, attempt: 1 });
+      await writeStore.recordResult(dispatchId, {
+        callId,
+        tool: 'Write',
+        attempt: 1,
+        ok: true,
+        content: `Wrote ${file}.`,
+      });
+    }
+
+    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
+    await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Write both notes',
+      emit: () => {},
+    });
+    const sent = transport.requests[0]?.request.messages ?? [];
+    const callIds = sent.flatMap((m) =>
+      m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
+    );
+    expect(callIds).toHaveLength(3);
+    expect(new Set(callIds).size).toBe(3);
+    const resultIds = sent.flatMap((m) => (m.role === 'tool' ? [m.toolCallId] : []));
+    expect(resultIds).toEqual(callIds);
+  });
+
+  it('shows a second finished write under a reused id even when the first is in the history', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const dispatchId = 'dsp_reused_recorded';
+    const session = await sessionStore.create();
+    await session.append({ role: 'user', content: 'Write both notes' }, { dispatchId });
+    const first = { file_path: 'a.txt', content: 'note' };
+    await session.append(
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call_0', name: 'Write', input: first }] },
+      { dispatchId },
+    );
+    await session.append({ role: 'tool', toolCallId: 'call_0', content: 'Wrote a.txt.' }, { dispatchId });
+    // The server reused the id for the next call, which finished before the crash but never reached the history.
+    for (const file of ['a.txt', 'b.txt']) {
+      const input = { file_path: file, content: 'note' };
+      await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Write', input, attempt: 1 });
+      await writeStore.recordResult(dispatchId, {
+        callId: 'call_0',
+        tool: 'Write',
+        attempt: 1,
+        ok: true,
+        content: `Wrote ${file}.`,
+      });
+    }
+
+    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
+    await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Write both notes',
+      emit: () => {},
+    });
+    const sent = transport.requests[0]?.request.messages ?? [];
+    const results = sent.flatMap((m) => (m.role === 'tool' ? [String(m.content)] : []));
+    expect(results.filter((text) => text.includes('b.txt'))).toHaveLength(1);
+    expect(results.filter((text) => text.includes('a.txt'))).toHaveLength(1);
+    const callIds = sent.flatMap((m) =>
+      m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
+    );
+    expect(new Set(callIds).size).toBe(callIds.length);
+  });
+
+  it('shows a finished write whose id an earlier turn also used', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const session = await sessionStore.create();
+    // A server that numbers its calls from zero every turn: the last turn's call had this id too.
+    await session.append({ role: 'user', content: 'Read the notes' }, { dispatchId: 'dsp_earlier' });
+    await session.append(
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'call_0', name: 'Read', input: { file_path: 'a.txt' } }],
+      },
+      { dispatchId: 'dsp_earlier' },
+    );
+    await session.append(
+      { role: 'tool', toolCallId: 'call_0', content: 'note' },
+      { dispatchId: 'dsp_earlier' },
+    );
+    await session.append({ role: 'assistant', content: 'Read it.' }, { dispatchId: 'dsp_earlier' });
+
+    const dispatchId = 'dsp_now';
+    await session.append({ role: 'user', content: 'Write the summary' }, { dispatchId });
+    const input = { file_path: 'summary.txt', content: 'done' };
+    await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Write', input, attempt: 1 });
+    await writeStore.recordResult(dispatchId, {
+      callId: 'call_0',
+      tool: 'Write',
+      attempt: 1,
+      ok: true,
+      content: 'Wrote summary.txt.',
+    });
+
+    const transport = new FakeModelTransport([fakeTextReply('Done.')]);
+    await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Write the summary',
+      emit: () => {},
+    });
+    const sent = transport.requests[0]?.request.messages ?? [];
+    const results = sent.flatMap((m) => (m.role === 'tool' ? [String(m.content)] : []));
+    expect(results.some((text) => text.includes('summary.txt'))).toBe(true);
+    const callIds = sent.flatMap((m) =>
+      m.role === 'assistant' ? (m.toolCalls ?? []).map((tc) => tc.id) : [],
+    );
+    expect(new Set(callIds).size).toBe(callIds.length);
+  });
+
   it('keeps its “check the file” note when the edit was closed as cancelled', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const dispatchId = 'dsp_cancelled_edit';

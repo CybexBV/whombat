@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { closeSync, constants, openSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +25,8 @@ let root = '';
 let work = '';
 let hermesHome = '';
 let outsideDir = '';
+/** A named pipe a test made: opened for writing afterwards so a read stuck on it can't outlive the test. */
+let pipeToRelease: string | null = null;
 
 function makeRgbaPng(
   width: number,
@@ -79,6 +83,14 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  if (pipeToRelease) {
+    try {
+      closeSync(openSync(pipeToRelease, constants.O_WRONLY | constants.O_NONBLOCK));
+    } catch {
+      // Nobody was waiting on it.
+    }
+    pipeToRelease = null;
+  }
   await rm(root, { recursive: true, force: true });
 });
 
@@ -342,6 +354,15 @@ describe('vision_analyze path confinement, format validation and SSRF guards', (
     const res = await tool.run({ image_url: svgPath, question: 'Show' }, makeCtx());
     expect(res.ok).toBe(false);
     expect(res.output).toContain('SVG');
+  });
+
+  it('refuses a named pipe instead of waiting for someone to write to it', async () => {
+    const pipe = join(work, 'camera.png');
+    execFileSync('mkfifo', [pipe]);
+    pipeToRelease = pipe;
+
+    const res = await createVisionTool().run({ image_url: pipe, question: 'What is shown?' }, makeCtx());
+    expect(res.ok).toBe(false);
   });
 
   it('blocks remote URLs when network is off and blocks SSRF/private targets when network is on', async () => {

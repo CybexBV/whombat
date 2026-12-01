@@ -415,7 +415,18 @@ export class ChatGptAuthStore {
             });
           }
 
-          const refreshed = await this.#postRefresh(disk.refreshToken, options.signal);
+          // Stop may still end the turn here: nothing has been sent, so the sign-in is as it was.
+          if (options.signal?.aborted) {
+            throw new ModelTransportError({
+              message: 'ChatGPT token refresh cancelled',
+              code: 'cancelled',
+              retryable: false,
+            });
+          }
+          // From here Stop doesn't cut the refresh short: OpenAI may rotate the single-use refresh token as soon as it
+          // gets the request, so the new pair has to be written before the lock is let go, or the person is signed
+          // out. Only the refresh's own timeout ends it.
+          const refreshed = await this.#postRefresh(disk.refreshToken);
           const nowIso = new Date(this.#nowMs()).toISOString().replace(/\.\d{3}Z$/, 'Z');
           const providers = isObj(freshStore.providers) ? { ...freshStore.providers } : {};
           const prevState = isObj(providers[CODEX_PROVIDER_ID]) ? { ...providers[CODEX_PROVIDER_ID] } : {};
@@ -481,11 +492,8 @@ export class ChatGptAuthStore {
     }
   }
 
-  async #postRefresh(
-    refreshToken: string,
-    callerSignal?: AbortSignal,
-  ): Promise<{ accessToken: string; refreshToken: string }> {
-    const abort = createRequestAbort(callerSignal, this.#refreshTimeoutMs);
+  async #postRefresh(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+    const abort = createRequestAbort(undefined, this.#refreshTimeoutMs);
     try {
       const fetchImpl = this.#options.fetch ?? globalThis.fetch;
       const body = new URLSearchParams({
@@ -582,13 +590,6 @@ export class ChatGptAuthStore {
           message: 'ChatGPT token refresh timed out',
           code: 'timeout',
           retryable: true,
-        });
-      }
-      if (callerSignal?.aborted) {
-        throw new ModelTransportError({
-          message: 'ChatGPT token refresh cancelled',
-          code: 'cancelled',
-          retryable: false,
         });
       }
       throw new ModelTransportError({

@@ -129,6 +129,18 @@ export function planToolSegments(
   return segments;
 }
 
+const EARLIER_ATTEMPT_NOTE =
+  'Not run again: this exact call already succeeded in an earlier attempt of this turn, and this is its result from ' +
+  'then. Call it again only if it really has to happen again.';
+
+/** An earlier attempt's result, led by a note saying it wasn't run again. */
+function withEarlierAttemptNote(
+  content: string | readonly ModelContentBlock[],
+): string | readonly ModelContentBlock[] {
+  if (typeof content === 'string') return `${EARLIER_ATTEMPT_NOTE}\n\n${content}`;
+  return [{ type: 'text', text: EARLIER_ATTEMPT_NOTE }, ...content];
+}
+
 function contentToOutputTail(content: string | readonly ModelContentBlock[]): string | undefined {
   let text: string;
   if (typeof content === 'string') {
@@ -259,8 +271,11 @@ export interface ExecuteToolBatchOptions {
   /** Epoch-ms clock, so the repeat guard can tell a quick repeat from a check made again later. */
   now?: () => number;
   writeStore: WriteRecordStore;
-  /** Succeeded writes from earlier attempts of this dispatch, keyed by `${tool}\0${inputDigest}`. */
-  priorSucceededWrites: ReadonlyMap<string, CompletedWrite>;
+  /**
+   * Succeeded writes from earlier attempts of this dispatch, keyed by `${tool}\0${inputDigest}`. Each answers one
+   * identical call and is then taken out, so the next identical call runs.
+   */
+  priorSucceededWrites: Map<string, CompletedWrite>;
   dispatchId: string;
   sessionId: string;
   attempt: number;
@@ -740,11 +755,14 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     let inputDigest: string | undefined;
     if (isWrite) {
       inputDigest = digestToolInput(input);
-      // On retry, never re-run a write that already succeeded in an earlier attempt of this dispatch.
+      // On a retry, the first call identical to a write that succeeded in an earlier attempt gets that result, plainly
+      // marked as not run again: a model repeating its steps after a crash doesn't send an email twice. The earlier
+      // result is used once, so a model that means to do it again (a restart after a config change) can.
       const dedupeKey = `${tool.name}\0${inputDigest}`;
       const prior = priorSucceededWrites.get(dedupeKey);
       if (prior) {
-        const content = prior.content;
+        priorSucceededWrites.delete(dedupeKey);
+        const content = withEarlierAttemptNote(prior.content);
         const output = contentToOutputTail(content);
         await emit({
           type: 'tool_result',

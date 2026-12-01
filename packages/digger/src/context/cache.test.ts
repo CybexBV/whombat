@@ -7,6 +7,7 @@ import {
   isOneShotRequest,
   MAX_CACHE_BREAKPOINTS,
   planAnthropicCache,
+  planModelRequestCache,
   stripCacheControl,
 } from './index.ts';
 
@@ -290,5 +291,37 @@ describe('planAnthropicCache', () => {
     });
     expect(second).toEqual(first);
     expect(countCacheBreakpoints(second)).toBeLessThanOrEqual(MAX_CACHE_BREAKPOINTS);
+  });
+});
+
+describe('planModelRequestCache', () => {
+  const tools = [{ name: 'read_file', description: 'Read', inputSchema: { type: 'object' } }];
+  const messages = [
+    { role: 'user' as const, content: 'm0' },
+    { role: 'assistant' as const, content: 'm1' },
+    { role: 'user' as const, content: 'm2' },
+  ];
+
+  it('marks the session part of a split system prompt even when there are tools', () => {
+    // How the engine sends its instructions: the part every session shares, then this session's own part.
+    const { cache } = planModelRequestCache({
+      system: [
+        { type: 'text', text: 'Shared guidance' },
+        { type: 'text', text: 'Skills, memory and persona' },
+      ],
+      tools,
+      messages,
+    });
+    expect(cache.positions).toHaveLength(MAX_CACHE_BREAKPOINTS);
+    expect(cache.positions?.slice(0, 2)).toMatchObject([
+      { target: 'system', index: 0 },
+      { target: 'system', index: 1 },
+    ]);
+    expect(cache.positions?.some((p) => p.target === 'tools')).toBe(false);
+  });
+
+  it('still marks the tools when the system prompt is one piece', () => {
+    const { cache } = planModelRequestCache({ system: 'One prompt', tools, messages });
+    expect(cache.positions?.map((p) => p.target)).toEqual(['system', 'tools', 'message', 'message']);
   });
 });

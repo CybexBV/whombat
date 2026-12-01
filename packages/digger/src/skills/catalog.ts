@@ -718,7 +718,8 @@ export class SkillCatalog {
     options: SkillViewOptions,
   ): Promise<SkillViewResult> {
     const qualified = `${WHOMBAT_SKILLS_NAMESPACE}:${bare}`;
-    if (!(bare in WHOMBAT_OWN_SKILLS)) {
+    // Own keys only: `in` would take inherited names such as `constructor` for one of Whombat's skills.
+    if (!Object.hasOwn(WHOMBAT_OWN_SKILLS, bare)) {
       const available = WHOMBAT_OWN_SKILL_NAMES.filter(
         (n) => !disabled.has(`${WHOMBAT_SKILLS_NAMESPACE}:${n}`) && !disabled.has(n),
       ).map((n) => `${WHOMBAT_SKILLS_NAMESPACE}:${n}`);

@@ -231,7 +231,9 @@ export class TurnUsageAccumulator {
 
   snapshot(): DiggerTurnUsage | null {
     let total = foldTurnUsage(this.#calls);
-    for (const sub of this.#subRuns) total = addTurnUsage(total, sub);
+    // A nested run's tokens are paid for, but its context isn't this chat's: the largest call stays this turn's own,
+    // which is what the chat's context and cache figures are judged on.
+    for (const { largestCallInputTokens: _nested, ...sub } of this.#subRuns) total = addTurnUsage(total, sub);
     return total;
   }
 

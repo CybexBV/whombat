@@ -10,9 +10,10 @@ import { createServer as createNetServer, type Server as NetServer, type Socket 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CdpClient } from './cdp-client.js';
 import { BrowserSession } from './session.js';
 import { createBrowserTools } from './tools.js';
-import type { BrowserTool, BrowserToolContext } from './types.js';
+import type { BrowserTool, BrowserToolContext, BrowserToolResult } from './types.js';
 
 function findChromium(): string | null {
   const names = ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
@@ -52,6 +53,47 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
   const loginsRequests: Record<string, unknown>[] = [];
   const openLoginsSockets = new Set<Socket>();
   let onSlowRequest: (() => void) | null = null;
+  // An address the turn refuses (a key in it), served by the test server so any request that slips through counts.
+  const refusedPath = '/away?key=AIzaSyA-made-up-key-for-a-test-0123456789';
+  let awayRequests = 0;
+  const beacons = new Map<string, () => void>();
+  /** Resolves when the page sends the named beacon: the page went on, or the frame finished, whichever way. */
+  function beacon(name: string): Promise<void> {
+    return new Promise<void>((resolve) => beacons.set(`/${name}`, resolve));
+  }
+  // An address a new window must not reach: `localhost` is served by the test server, but the turn's address check
+  // (`refusingResolver`) says it is a cloud metadata address, so any request that gets here slipped past the check.
+  const elsewherePath = '/elsewhere';
+  const elsewhereUrl = (): string => `${baseUrl.replace('127.0.0.1', 'localhost')}${elsewherePath}`;
+  let elsewhereRequests = 0;
+  const elsewhereWaiters: (() => void)[] = [];
+  /** Resolves when the browser sent a request to the refused address. */
+  function sentElsewhere(): Promise<'sent'> {
+    return new Promise((resolve) => elsewhereWaiters.push(() => resolve('sent')));
+  }
+  let refusalChecks = 0;
+  const checkWaiters: (() => void)[] = [];
+  /** Resolves when the turn's check looks the refused address up, the step that refuses it. */
+  function checkedElsewhere(): Promise<'checked'> {
+    return new Promise((resolve) => checkWaiters.push(() => resolve('checked')));
+  }
+  const refusingResolver = async (host: string): Promise<readonly string[]> => {
+    if (host !== 'localhost') throw Object.assign(new Error(`ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+    refusalChecks += 1;
+    for (const waiter of checkWaiters.splice(0)) waiter();
+    return ['169.254.169.254'];
+  };
+  /** Closes the tabs a test opened, so the next test finds the browser as it was. */
+  async function closeTabsOpenedSince(before: ReadonlySet<string>): Promise<void> {
+    const list = (await (await fetch(`${cdpUrl}/json/list`)).json()) as { id: string; type: string }[];
+    for (const tab of list) {
+      if (tab.type === 'page' && !before.has(tab.id)) await fetch(`${cdpUrl}/json/close/${tab.id}`);
+    }
+  }
+  async function openTabs(): Promise<Set<string>> {
+    const list = (await (await fetch(`${cdpUrl}/json/list`)).json()) as { id: string }[];
+    return new Set(list.map((t) => t.id));
+  }
 
   beforeAll(async () => {
     workDir = await mkdtemp(join(tmpdir(), 'digger-chromium-e2e-'));
@@ -77,6 +119,92 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
         res.end(
           '<!doctype html><html><head><title>Second Page</title></head><body><h1>Second</h1></body></html>',
         );
+        return;
+      }
+      if (req.url === '/contact') {
+        // A page with an embedded map, as many contact pages have: the map's own address carries the site's key.
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Contact the burrow</title></head>
+          <body>
+            <h1>Find us</h1>
+            <iframe title="Map" src="/maps/embed?key=AIzaSyA-made-up-key-for-a-test-0123456789"></iframe>
+          </body></html>`);
+        return;
+      }
+      if (req.url?.startsWith('/maps/embed')) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><body>Map</body></html>');
+        return;
+      }
+      if (req.url === '/leave') {
+        // A page that leaves for the refused address by a link, a form sent with Enter, and a frame added later.
+        // It sends a beacon as it goes, so the test knows the browser got that far.
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Leaving</title></head>
+          <body>
+            <script>window.addEventListener('pagehide', () => navigator.sendBeacon('/left'));</script>
+            <a href="${refusedPath}">Leave</a>
+            <form action="/away" method="get">
+              <input type="hidden" name="key" value="AIzaSyA-made-up-key-for-a-test-0123456789" />
+              <input name="q" aria-label="Search" />
+            </form>
+            <button id="embed" onclick="const f = document.createElement('iframe'); f.title = 'Map'; f.onload = () => navigator.sendBeacon('/framed'); f.src = '${refusedPath}'; document.body.appendChild(f);">Embed</button>
+          </body></html>`);
+        return;
+      }
+      if (req.url === '/windows') {
+        // A page that opens new windows: a link to a new tab, its script opening a window, a window that goes on
+        // somewhere by itself, and a login window.
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Windows</title></head>
+          <body>
+            <a href="${elsewhereUrl()}?tab" target="_blank">New tab</a>
+            <button id="open-window" onclick="window.open('${elsewhereUrl()}?window')">Open window</button>
+            <button id="open-hop" onclick="window.open('/hop')">Open hop</button>
+            <button onclick="window.open('/login-window')">Sign in window</button>
+          </body></html>`);
+        return;
+      }
+      if (req.url === '/hop') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html><html><head><title>Hop</title></head>
+          <body><script>location.replace('${elsewhereUrl()}?hop');</script></body></html>`);
+        return;
+      }
+      if (req.url === '/login-window') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Sign in</title></head>
+          <body onload="navigator.sendBeacon('/login-window-ready')">
+            <form>
+              <input name="email" type="email" autocomplete="username" aria-label="Email" />
+              <input name="password" type="password" autocomplete="current-password" aria-label="Password" />
+            </form>
+          </body></html>`);
+        return;
+      }
+      if (req.url?.startsWith(elsewherePath)) {
+        elsewhereRequests += 1;
+        for (const waiter of elsewhereWaiters.splice(0)) waiter();
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><head><title>Elsewhere</title></head><body>Elsewhere</body></html>');
+        return;
+      }
+      if (req.url?.startsWith('/away')) {
+        awayRequests += 1;
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><head><title>Away</title></head><body>Away</body></html>');
+        return;
+      }
+      const sent = req.url ? beacons.get(req.url) : undefined;
+      if (sent) {
+        beacons.delete(req.url as string);
+        sent();
+        res.writeHead(204);
+        res.end();
         return;
       }
       if (req.url === '/redirect-imds') {
@@ -280,6 +408,17 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(back.success).toBe(true);
       expect(back.url).toBe(`${baseUrl}/page1`);
 
+      // A frame inside the page is not where the page went: the page opens, whatever its frames' addresses.
+      const contact = await toolByName(tools, 'browser_navigate').run(
+        { url: `${baseUrl}/contact` },
+        makeCtx(),
+      );
+      expect(contact.isError).toBeFalsy();
+      const contactPage = JSON.parse(contact.text) as { success: boolean; url: string; title: string };
+      expect(contactPage.success).toBe(true);
+      expect(contactPage.url).toBe(`${baseUrl}/contact`);
+      expect(contactPage.title).toBe('Contact the burrow');
+
       // Real HTTP 302 redirect to cloud metadata is intercepted and blocked.
       const redir = await toolByName(tools, 'browser_navigate').run(
         { url: `${baseUrl}/redirect-imds` },
@@ -289,6 +428,322 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(JSON.parse(redir.text).error).toMatch(/metadata|isn’t allowed/i);
     } finally {
       await session.close();
+    }
+  }, 30_000);
+
+  it('stops a click, a key press and a frame the page adds from reaching an address that isn’t allowed', async () => {
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+    });
+    const tools = createBrowserTools(session);
+    const refOf = (snapshot: string, role: string, name: string): string => {
+      const line = snapshot.split('\n').find((l) => l.includes(role) && l.includes(name));
+      const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+      if (!ref) throw new Error(`No ${role} "${name}" in the snapshot`);
+      return `@${ref}`;
+    };
+    const open = async () => {
+      const opened = JSON.parse(
+        (await toolByName(tools, 'browser_navigate').run({ url: `${baseUrl}/leave` }, makeCtx())).text,
+      ) as { success: boolean; snapshot: string };
+      expect(opened.success).toBe(true);
+      return opened.snapshot;
+    };
+    try {
+      // A link the model clicks.
+      let snapshot = await open();
+      let left = beacon('left');
+      const clicked = await toolByName(tools, 'browser_click').run(
+        { ref: refOf(snapshot, 'link', 'Leave') },
+        makeCtx(),
+      );
+      expect(JSON.parse(clicked.text).success).toBe(true);
+      await left;
+      expect(awayRequests).toBe(0);
+      // The next look at the page says what happened.
+      const afterClick = JSON.parse(
+        (await toolByName(tools, 'browser_snapshot').run({}, makeCtx())).text,
+      ) as {
+        blocked_page?: string;
+      };
+      expect(afterClick.blocked_page).toMatch(/isn’t allowed/);
+
+      // A form sent with Enter.
+      snapshot = await open();
+      await toolByName(tools, 'browser_type').run(
+        { ref: refOf(snapshot, 'textbox', 'Search'), text: 'burrow' },
+        makeCtx(),
+      );
+      left = beacon('left');
+      const pressed = await toolByName(tools, 'browser_press').run({ key: 'Enter' }, makeCtx());
+      expect(pressed.isError).toBeFalsy();
+      await left;
+      expect(awayRequests).toBe(0);
+      const afterPress = JSON.parse(
+        (await toolByName(tools, 'browser_get_text').run({}, makeCtx())).text,
+      ) as {
+        blocked_page?: string;
+      };
+      expect(afterPress.blocked_page).toMatch(/isn’t allowed/);
+
+      // A frame the page adds stays empty, and the page stays where it was.
+      snapshot = await open();
+      const framed = beacon('framed');
+      await toolByName(tools, 'browser_click').run({ ref: refOf(snapshot, 'button', 'Embed') }, makeCtx());
+      await framed;
+      expect(awayRequests).toBe(0);
+      const still = JSON.parse(
+        (await toolByName(tools, 'browser_console').run({ expression: 'location.pathname' }, makeCtx())).text,
+      ) as { result: string; blocked_page?: string };
+      expect(still.result).toBe('/leave');
+      expect(still.blocked_page).toBeUndefined();
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  it('checks every new tab and window the page opens before its first request, and leaves other tabs alone', async () => {
+    const tabsBefore = await openTabs();
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+      resolveHost: refusingResolver,
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    try {
+      const opened = JSON.parse(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).text,
+      ) as {
+        success: boolean;
+        snapshot: string;
+      };
+      expect(opened.success).toBe(true);
+      const refOf = (role: string, name: string): string => {
+        const line = opened.snapshot.split('\n').find((l) => l.includes(role) && l.includes(name));
+        const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+        if (!ref) throw new Error(`No ${role} "${name}" in the snapshot`);
+        return `@${ref}`;
+      };
+      // Waits for the window to be checked, or to load anyway; then the tool that started it, or the next look at the
+      // page if the check finished after that tool, says what happened.
+      const stoppedAfter = async (act: () => Promise<BrowserToolResult>, query: string) => {
+        const outcome = Promise.race([checkedElsewhere(), sentElsewhere()]);
+        const acted = JSON.parse((await act()).text) as { success: boolean; blocked_page?: string };
+        expect(acted.success).toBe(true);
+        expect(await outcome).toBe('checked');
+        expect(elsewhereRequests).toBe(0);
+        const after = JSON.parse((await tool('browser_snapshot').run({}, makeCtx())).text) as {
+          blocked_page?: string;
+        };
+        const note = acted.blocked_page ?? after.blocked_page;
+        expect(note).toContain(new URL(elsewhereUrl()).origin);
+        expect(note).not.toContain(`?${query}`);
+        expect(note).toMatch(/window/);
+        expect(acted.blocked_page && after.blocked_page).toBeFalsy();
+      };
+
+      // A key press on a button. (Chromium hides a page once it opened a tab, and then holds the next mouse move sent
+      // to it for 5 s; keys aren't held.)
+      const pressOn = (id: string) => async () => {
+        await tool('browser_console').run(
+          { expression: `document.getElementById('${id}').focus()` },
+          makeCtx(),
+        );
+        return tool('browser_press').run({ key: 'Enter' }, makeCtx());
+      };
+
+      // A link to a new tab, which Chromium opens without a way back to the page.
+      await stoppedAfter(
+        () => tool('browser_click').run({ ref: refOf('link', 'New tab') }, makeCtx()),
+        'tab',
+      );
+      // The page's own script opening a window.
+      await stoppedAfter(pressOn('open-window'), 'window');
+      // A window that opens on an allowed page and goes on by itself: checked for as long as it lives.
+      await stoppedAfter(pressOn('open-hop'), 'hop');
+
+      // The page the tools drive stays where it was.
+      const still = JSON.parse(
+        (await tool('browser_console').run({ expression: 'location.pathname' }, makeCtx())).text,
+      ) as { result: string };
+      expect(still.result).toBe('/windows');
+
+      // A tab someone else opens is none of this turn's business: it loads, unchecked.
+      const checksBefore = refusalChecks;
+      const loaded = Promise.race([sentElsewhere(), checkedElsewhere()]);
+      await fetch(`${cdpUrl}/json/new?${elsewhereUrl()}?outside`, { method: 'PUT' });
+      expect(await loaded).toBe('sent');
+      expect(refusalChecks).toBe(checksBefore);
+    } finally {
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
+    }
+  }, 30_000);
+
+  it('goes back after a window the page opened was refused, and says the window was stopped', async () => {
+    const tabsBefore = await openTabs();
+    // The window's check waits until the key press that opened it has returned, so its refusal waits for the
+    // next tool: going back.
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+      resolveHost: async (host) => {
+        if (host === 'localhost') await gate;
+        return refusingResolver(host);
+      },
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    try {
+      await tool('browser_navigate').run({ url: `${baseUrl}/page2` }, makeCtx());
+      await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx());
+      await tool('browser_console').run(
+        { expression: "document.getElementById('open-window').focus()" },
+        makeCtx(),
+      );
+      const sentBefore = elsewhereRequests;
+      const checked = checkedElsewhere();
+      expect((await tool('browser_press').run({ key: 'Enter' }, makeCtx())).isError).toBeFalsy();
+      release();
+      await checked;
+      // The refusal is recorded once the check's answer has gone round; nothing else is waiting.
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const back = await tool('browser_back').run({}, makeCtx());
+      expect(back.isError).toBeFalsy();
+      expect((JSON.parse(back.text) as { blocked_page?: string }).blocked_page).toMatch(/window/);
+      const where = JSON.parse(
+        (await tool('browser_console').run({ expression: 'location.pathname' }, makeCtx())).text,
+      ) as { result: string };
+      expect(where.result).toBe('/page2');
+      expect(elsewhereRequests).toBe(sentBefore);
+    } finally {
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
+    }
+  }, 30_000);
+
+  it('closes a window of the turn’s it can no longer check after the browser connection was lost', async () => {
+    const tabsBefore = await openTabs();
+    const realOpen = CdpClient.open;
+    const realSend = CdpClient.prototype.send;
+    const clients: CdpClient[] = [];
+    CdpClient.open = async (...args: Parameters<typeof CdpClient.open>) => {
+      const client = await realOpen.apply(CdpClient, args);
+      clients.push(client);
+      return client;
+    };
+    // After the reconnect, the check can be put on the page the tools drive and on nothing else.
+    let checksLeft = Number.POSITIVE_INFINITY;
+    CdpClient.prototype.send = function (this: CdpClient, method, params, sessionId, options) {
+      if (method === 'Fetch.enable' && sessionId) {
+        if (checksLeft <= 0) return Promise.reject(new Error('Fetch.enable made to fail'));
+        checksLeft -= 1;
+      }
+      return realSend.call(this, method, params, sessionId, options) as never;
+    } as typeof realSend;
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+      resolveHost: refusingResolver,
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    const windowsOpen = async () =>
+      ((await (await fetch(`${cdpUrl}/json/list`)).json()) as { url: string }[]).filter((t) =>
+        t.url.endsWith('/login-window'),
+      ).length;
+    try {
+      const opened = JSON.parse(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).text,
+      ) as { snapshot: string };
+      const line = opened.snapshot
+        .split('\n')
+        .find((l) => l.includes('button') && l.includes('Sign in window'));
+      const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+      const ready = beacon('login-window-ready');
+      await tool('browser_click').run({ ref: `@${ref}` }, makeCtx());
+      await ready;
+      expect(await windowsOpen()).toBe(1);
+
+      checksLeft = 1;
+      clients.at(-1)?.close();
+      const after = await tool('browser_console').run({ expression: '1 + 1' }, makeCtx());
+      expect(after.isError).toBeFalsy();
+      expect(clients).toHaveLength(2);
+      expect(await windowsOpen()).toBe(0);
+    } finally {
+      CdpClient.open = realOpen;
+      CdpClient.prototype.send = realSend;
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
+    }
+  }, 30_000);
+
+  it('fills a Vault login in a sign-in window the page opened', async () => {
+    const tabsBefore = await openTabs();
+    const session = new BrowserSession({
+      access: {
+        cdpUrl,
+        sites: null,
+        allowPrivateUrls: true,
+        loginsSocket,
+        logins: [
+          {
+            entryId: 'vlt_burrow',
+            name: 'Burrow',
+            origin: baseUrl,
+            username: 'mara@example.com',
+            otp: false,
+          },
+        ],
+      },
+      attemptRef: boundAttemptRef,
+      resolveHost: refusingResolver,
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    try {
+      const opened = JSON.parse(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).text,
+      ) as {
+        snapshot: string;
+      };
+      const line = opened.snapshot
+        .split('\n')
+        .find((l) => l.includes('button') && l.includes('Sign in window'));
+      const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+      expect(ref).toBeTruthy();
+      const ready = beacon('login-window-ready');
+      await tool('browser_click').run({ ref: `@${ref}` }, makeCtx());
+      await ready;
+
+      const filled = await tool('browser_vault').run(
+        { action: 'fill', handle: 'wb:vlt_burrow' },
+        makeCtx({ attemptRef: boundAttemptRef }),
+      );
+      expect(filled.isError).toBeFalsy();
+      expect(filled.text).not.toContain(realPassword);
+      expect(JSON.parse(filled.text)).toMatchObject({ success: true, origin: baseUrl });
+
+      // The tools now drive the sign-in window, and the password is in its field.
+      const inWindow = JSON.parse(
+        (
+          await tool('browser_console').run(
+            {
+              expression:
+                "JSON.stringify({ path: location.pathname, length: document.querySelector('[name=password]').value.length })",
+            },
+            makeCtx(),
+          )
+        ).text,
+      ) as { result: { path: string; length: number } };
+      expect(inWindow.result).toEqual({ path: '/login-window', length: realPassword.length });
+    } finally {
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
     }
   }, 30_000);
 

@@ -2,6 +2,7 @@
  * Chat Completions `ModelTransport` directly over `fetch` for local models (Ollama, LM Studio,
  * vLLM, llama.cpp) and other OpenAI-compatible endpoints.
  */
+import { randomUUID } from 'node:crypto';
 import { answeredModelName } from '../../claude/catalog.js';
 import type {
   ModelAssistantMessage,
@@ -12,10 +13,10 @@ import type {
   ModelTransport,
   ModelUsage,
 } from '../../model/types.js';
+import { createReplyTimeout } from '../openai/reply-timeout.js';
 import {
   classifyRouteException,
   classifyRouteHttpError,
-  createRequestAbort,
   extractRequestId,
   inferStreamErrorStatus,
 } from '../shared/errors.js';
@@ -52,9 +53,20 @@ export interface ChatCompletionsTransportOptions {
 interface StreamingToolSlot {
   slotIndex: number;
   id: string;
+  /** True while the id is one Digger made up because the server sent none yet. */
+  madeUpId: boolean;
   name: string;
   rawArgs: string;
   started: boolean;
+}
+
+/**
+ * An id for a tool call the server sent without one. It must differ from every other call of the turn: the write
+ * records and the pairing of calls with their results go by it, and a server that never sends ids would otherwise
+ * repeat the same few in every reply.
+ */
+function madeUpToolCallId(): string {
+  return `call_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
 }
 
 function isObj(value: unknown): value is Record<string, unknown> {
@@ -129,7 +141,7 @@ export class ChatCompletionsModelTransport implements ModelTransport {
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
     const nowMs = this.#options.now ? this.#options.now() : Date.now();
     const timeoutMs = request.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_CHAT_COMPLETIONS_TIMEOUT_MS;
-    const abort = createRequestAbort(request.signal, timeoutMs);
+    const abort = createReplyTimeout(request.signal, timeoutMs);
 
     try {
       if (abort.signal.aborted) {
@@ -222,7 +234,9 @@ export class ChatCompletionsModelTransport implements ModelTransport {
       const toolSlotsByStreamIndex = new Map<number, StreamingToolSlot>();
       const toolSlotsInOrder: StreamingToolSlot[] = [];
 
-      for await (const chunk of parseSseJsonEvents(response, abort.signal)) {
+      for await (const chunk of abort.watch(
+        parseSseJsonEvents(response, abort.signal, { onBytes: abort.touch }),
+      )) {
         if (abort.signal.aborted) {
           throw new Error('Request cancelled');
         }
@@ -305,7 +319,8 @@ export class ChatCompletionsModelTransport implements ModelTransport {
             if (!slot) {
               slot = {
                 slotIndex: toolSlotsInOrder.length,
-                id: idChunk || `call_${streamIdx}`,
+                id: idChunk || madeUpToolCallId(),
+                madeUpId: !idChunk,
                 name: nameChunk,
                 rawArgs: '',
                 started: false,
@@ -313,7 +328,10 @@ export class ChatCompletionsModelTransport implements ModelTransport {
               toolSlotsByStreamIndex.set(streamIdx, slot);
               toolSlotsInOrder.push(slot);
             } else {
-              if (idChunk && slot.id.startsWith('call_')) slot.id = idChunk;
+              if (idChunk && slot.madeUpId) {
+                slot.id = idChunk;
+                slot.madeUpId = false;
+              }
               if (nameChunk && !slot.name) slot.name = nameChunk;
             }
 
@@ -457,7 +475,7 @@ export class ChatCompletionsModelTransport implements ModelTransport {
       for (const rawTc of msg.tool_calls) {
         if (!isObj(rawTc)) continue;
         const fn = isObj(rawTc.function) ? rawTc.function : {};
-        const id = typeof rawTc.id === 'string' ? rawTc.id : `call_${slotIdx}`;
+        const id = typeof rawTc.id === 'string' && rawTc.id ? rawTc.id : madeUpToolCallId();
         const name = typeof fn.name === 'string' ? fn.name : '';
         const rawArgs = typeof fn.arguments === 'string' ? fn.arguments : '';
         const parsed = parseToolArguments(rawArgs);

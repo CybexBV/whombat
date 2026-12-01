@@ -107,6 +107,43 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
     expect(pool.held).toBe(0);
   });
 
+  it('a call closed while it waits for a slot leaves no waiter behind to block later calls', async () => {
+    const dir = makeTemp('digger-slot-close-');
+    // Beat quickly so the call yields its first liveness tick at once instead of after a second.
+    class QuickBeatPool extends SlotPool {
+      override acquire(options: Parameters<SlotPool['acquire']>[0]) {
+        return super.acquire({ ...options, beatMs: 1 });
+      }
+    }
+    const pool = new QuickBeatPool();
+    const busy = await pool.acquire({ limit: 1, timeoutMs: 1000 }).next();
+    if (!busy.done) expect.unreachable();
+
+    const client = new ClaudeModelTransport({
+      mode: 'gateway',
+      gatewayBaseUrl: 'http://127.0.0.1:47104/ai-gateway/claude',
+      gatewayToken: 'whombat-pod',
+      command: [process.execPath, FAKE_CLAUDE],
+      env: { PATH: process.env.PATH, HOME: dir },
+      tmpRoot: dir,
+      slotPool: pool,
+      maxConcurrent: 1,
+      spare: false,
+    });
+    const iterator = client
+      .stream({ model: 'sonnet', messages: [{ role: 'user', content: 'wait' }] })
+      [Symbol.asyncIterator]();
+    const first = await iterator.next();
+    expect(first.value).toEqual({ type: 'progress' });
+    // The loop closes the stream this way when Stop arrives while it handles a liveness tick.
+    await iterator.return?.();
+    expect(pool.waitingCount).toBe(0);
+
+    busy.value.release();
+    const next = await pool.acquire({ limit: 1, timeoutMs: 200 }).next();
+    expect(next.done).toBe(true);
+  });
+
   it('repairs dropped mcp__digger__ / mcp__ prefixes on offered tools and streams {} for no-arg calls', () => {
     const reverse = new Map<string, string>([
       ['short_alias', 'very_long_original_tool_name'],
@@ -313,6 +350,27 @@ describe('DirectSDK lifecycle, concurrency, and stream edge cases', () => {
           messages: [{ role: 'user', content: 'stall' }],
           timeoutMs: 120,
         }),
+      ),
+    ).rejects.toMatchObject({ code: 'timeout', retryable: true });
+  });
+
+  it('reports a child that stops reading its input as timed out, not as a Stop', async () => {
+    const dir = makeTemp('digger-stdin-stall-');
+    const cfg = writeFakeConfig(dir, 'deaf.json', { hangBeforeRead: true });
+    const client = new ClaudeModelTransport({
+      mode: 'gateway',
+      gatewayBaseUrl: 'http://127.0.0.1:47104/ai-gateway/claude',
+      gatewayToken: 'whombat-pod',
+      command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+      env: { PATH: process.env.PATH, HOME: dir },
+      tmpRoot: dir,
+      spare: false,
+    });
+    // Larger than a pipe's buffer, so the write waits for a reader that never comes.
+    const big = 'x'.repeat(1024 * 1024);
+    await expect(
+      collectCompletion(
+        client.stream({ model: 'sonnet', messages: [{ role: 'user', content: big }], timeoutMs: 150 }),
       ),
     ).rejects.toMatchObject({ code: 'timeout', retryable: true });
   });

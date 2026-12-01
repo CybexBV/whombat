@@ -2,8 +2,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { collectCompletion, type ModelEvent, ModelTransportError } from '../../model/types.js';
+import { pacedSse } from '../openai/testing/paced-sse.js';
 import {
   type FakeHttpServer,
   startFakeHttpServer,
@@ -306,5 +307,194 @@ describe('the model that answered on a Chat Completions endpoint', () => {
         }),
       ),
     ).toBe('llama3.3:70b');
+  });
+});
+
+describe('tool calls a server streams without an id', () => {
+  const toolChunk = (index: number, name: string, args: string, finish: string | null = null) => ({
+    id: 'chatcmpl_noid',
+    choices: [
+      {
+        index: 0,
+        delta: { tool_calls: [{ index, type: 'function', function: { name, arguments: args } }] },
+        finish_reason: finish,
+      },
+    ],
+  });
+  const moreArgs = (index: number, args: string) => ({
+    id: 'chatcmpl_noid',
+    choices: [
+      { index: 0, delta: { tool_calls: [{ index, function: { arguments: args } }] }, finish_reason: null },
+    ],
+  });
+
+  it('gets an id of its own in every reply of a turn, and one id for all of one call’s pieces', async () => {
+    const server = await startFakeHttpServer((_req, res) => {
+      writeSseResponse(res, [
+        toolChunk(0, 'Read', '{"path":'),
+        moreArgs(0, '"a"}'),
+        toolChunk(1, 'Read', '{"path":"b"}', 'tool_calls'),
+        '[DONE]',
+      ]);
+    });
+    servers.push(server);
+    const transport = new ChatCompletionsModelTransport({
+      baseUrl: `${server.baseUrl}/v1`,
+      now: () => NOW_MS,
+    });
+    const request = {
+      model: 'qwen3-coder:32b',
+      messages: [{ role: 'user' as const, content: 'Read a and b' }],
+    };
+
+    const ids: string[] = [];
+    for (let reply = 0; reply < 2; reply++) {
+      const events: ModelEvent[] = [];
+      for await (const ev of transport.stream(request)) events.push(ev);
+      const calls = events.flatMap((e) => (e.type === 'tool_call' ? [e.call] : []));
+      expect(calls.map((c) => c.input)).toEqual([{ path: 'a' }, { path: 'b' }]);
+      const startIds = events.flatMap((e) => (e.type === 'tool_call_start' ? [e.id] : []));
+      expect(startIds).toEqual(calls.map((c) => c.id));
+      ids.push(...calls.map((c) => c.id));
+    }
+    expect(new Set(ids).size).toBe(4);
+  });
+
+  it('gets an id of its own when the server answers with one JSON reply', async () => {
+    const server = await startFakeHttpServer((_req, res) => {
+      writeJsonResponse(res, 200, {
+        id: 'chatcmpl_json',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ type: 'function', function: { name: 'Read', arguments: '{"path":"a"}' } }],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+      });
+    });
+    servers.push(server);
+    const transport = new ChatCompletionsModelTransport({
+      baseUrl: `${server.baseUrl}/v1`,
+      now: () => NOW_MS,
+    });
+    const request = { model: 'llama3.3:70b', messages: [{ role: 'user' as const, content: 'Read a' }] };
+
+    const ids: string[] = [];
+    for (let reply = 0; reply < 2; reply++) {
+      const done = await collectCompletion(transport.stream(request));
+      ids.push(...(done.message.toolCalls ?? []).map((c) => c.id));
+    }
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it('keeps an id the server gives, also when it arrives after the first piece', async () => {
+    const server = await startFakeHttpServer((_req, res) => {
+      writeSseResponse(res, [
+        toolChunk(0, 'Read', '{"path":'),
+        {
+          id: 'chatcmpl_noid',
+          choices: [
+            {
+              index: 0,
+              delta: { tool_calls: [{ index: 0, id: 'call_from_server', function: { arguments: '"a"}' } }] },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        },
+        '[DONE]',
+      ]);
+    });
+    servers.push(server);
+    const transport = new ChatCompletionsModelTransport({
+      baseUrl: `${server.baseUrl}/v1`,
+      now: () => NOW_MS,
+    });
+    const done = await collectCompletion(
+      transport.stream({ model: 'qwen3-coder:32b', messages: [{ role: 'user', content: 'Read a' }] }),
+    );
+    expect(done.message.toolCalls?.map((c) => c.id)).toEqual(['call_from_server']);
+  });
+});
+
+async function collectEvents(events: AsyncIterable<ModelEvent>): Promise<ModelEvent[]> {
+  const out: ModelEvent[] = [];
+  for await (const event of events) out.push(event);
+  return out;
+}
+
+describe('a reply that streams for longer than the timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const start = (sse: ReturnType<typeof pacedSse>) =>
+    collectEvents(
+      new ChatCompletionsModelTransport({
+        baseUrl: 'http://127.0.0.1:9/v1',
+        fetch: sse.fetch,
+        timeoutMs: 1000,
+        now: () => NOW_MS,
+      }).stream({ model: 'qwen3-coder:32b', messages: [{ role: 'user', content: 'Write a long file' }] }),
+    );
+  const piece = (content: string, finish: string | null = null) => ({
+    id: 'chatcmpl_long',
+    choices: [{ index: 0, delta: { content }, finish_reason: finish }],
+  });
+
+  it('is not cut off while pieces keep arriving', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    for (const text of ['One ', 'two ', 'three ', 'four.']) {
+      sse.send(piece(text));
+      await vi.advanceTimersByTimeAsync(600);
+    }
+    sse.send(piece('', 'stop'));
+    sse.end();
+
+    const events = await collected;
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    const complete = events.find((e) => e.type === 'message_complete');
+    expect(complete?.type === 'message_complete' && complete.message.content).toBe('One two three four.');
+  });
+
+  it('is not cut off while only keep-alive comment lines arrive', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send(piece('Thinking it over. '));
+    for (let i = 0; i < 4; i += 1) {
+      await vi.advanceTimersByTimeAsync(600);
+      sse.comment();
+    }
+    await vi.advanceTimersByTimeAsync(600);
+    sse.send(piece('Done.', 'stop'));
+    sse.end();
+
+    const events = await collected;
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    const complete = events.find((e) => e.type === 'message_complete');
+    expect(complete?.type === 'message_complete' && complete.message.content).toBe('Thinking it over. Done.');
+  });
+
+  it('times out after a silence as long as the timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send(piece('Hello'));
+    await vi.advanceTimersByTimeAsync(1001);
+
+    const events = await collected;
+    const error = events.find((e) => e.type === 'error');
+    expect(error?.type === 'error' && error.error.code).toBe('timeout');
   });
 });

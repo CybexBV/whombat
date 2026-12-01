@@ -26,7 +26,13 @@ describe('classifyProviderFailure', () => {
     ['unexpected status 401 Unauthorized: {"error":{"code":"token_expired"}}', 'auth_expired'],
     ['Claude AI usage limit reached|1790000000', 'quota_exhausted'],
     ["You've hit your usage limit. Upgrade to Pro or try again in 3 hours.", 'quota_exhausted'],
-    ['API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}', 'quota_exhausted'],
+    // A rate limit is a short wait, not a used-up plan: an ordinary failure, tried again.
+    ['API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}', null],
+    [
+      'Rate limit reached for gpt-6 in organization org-example on tokens per min (TPM): Limit 30000, Used 29800, Requested 900.',
+      null,
+    ],
+    ['exceeded retry limit, last status: 429 Too Many Requests', null],
     ['Your credit balance is too low to access the Anthropic API.', 'quota_exhausted'],
     ['exceeded retry limit, last status: 429 Too Many Requests, insufficient_quota', 'quota_exhausted'],
     [

@@ -83,6 +83,10 @@ describe('SkillCatalog with Whombat own skills', () => {
     const missing = await catalog.view('whombat:nonexistent');
     expect(missing.success).toBe(false);
     expect(missing.available_skills).toContain('whombat:settings');
+    // A name every object has is still an unknown skill, not a missing file.
+    const inherited = await catalog.view('whombat:constructor');
+    expect(inherited.success).toBe(false);
+    expect(inherited.available_skills).toContain('whombat:settings');
 
     const traversal = await catalog.view('../etc/passwd');
     expect(traversal.success).toBe(false);

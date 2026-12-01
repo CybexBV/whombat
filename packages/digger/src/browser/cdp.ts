@@ -8,16 +8,18 @@
  * pinned CDP WebSocket connection and cancels immediately on Stop (`AbortSignal`).
  */
 import { type CdpAxNode, formatAxTree, parseKeyChord } from './ax-tree.js';
-import { CDP_CONNECT_TIMEOUT_MS, CdpCancelledError, CdpClient } from './cdp-client.js';
+import { CDP_CONNECT_TIMEOUT_MS, CdpCancelledError, CdpClient, type CdpEvent } from './cdp-client.js';
 import type {
   BrowserDriver,
   ConsoleMessage,
   ConsoleResult,
+  DocumentCheck,
   DriverCallOptions,
   EvalResult,
   JsError,
   NavigateOptions,
   NavigateResult,
+  RefusedPage,
   ScreenshotResult,
   SnapshotResult,
 } from './types.js';
@@ -31,6 +33,43 @@ export { CdpCancelledError, CdpClient } from './cdp-client.js';
 const MAX_CONSOLE_MESSAGES = 200;
 const MAX_JS_ERRORS = 100;
 const CONNECT_TIMEOUT_MS = CDP_CONNECT_TIMEOUT_MS;
+/** Every document a frame loads, held before Chromium sends the request (redirect hops included). */
+const DOCUMENT_REQUESTS = { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] };
+/** How long a new window may wait at its start while its requests are put under the check. */
+const NEW_WINDOW_HOLD_MS = 10_000;
+
+/** A page target Chromium attached this connection to, as `Target.attachedToTarget` reports it. */
+interface AttachedPage {
+  readonly sessionId: string;
+  readonly targetId: string;
+  readonly type: string;
+  readonly openerId: string | null;
+  /** True for a target that just started and waits for this connection before it loads anything. */
+  readonly waiting: boolean;
+}
+
+function attachedPage(params: Record<string, unknown>): AttachedPage | null {
+  const info =
+    params.targetInfo && typeof params.targetInfo === 'object'
+      ? (params.targetInfo as Record<string, unknown>)
+      : {};
+  if (typeof params.sessionId !== 'string' || typeof info.targetId !== 'string') return null;
+  return {
+    sessionId: params.sessionId,
+    targetId: info.targetId,
+    type: typeof info.type === 'string' ? info.type : '',
+    openerId: typeof info.openerId === 'string' && info.openerId ? info.openerId : null,
+    waiting: params.waitingForDebugger === true,
+  };
+}
+
+/** What `browser_navigate` is waiting on: the check it brought and what the page's own frame did meanwhile. */
+interface NavigationWatch {
+  readonly sessionId: string;
+  readonly check: DocumentCheck | null;
+  paused(url: string): void;
+  refused(page: RefusedPage): void;
+}
 
 /* CdpBrowserDriver ------------------------------------------------------------------------------------------------ */
 
@@ -64,6 +103,26 @@ export class CdpBrowserDriver implements BrowserDriver {
   readonly #consoleMessages: ConsoleMessage[] = [];
   readonly #jsErrors: JsError[] = [];
   #detachEvents: (() => void) | null = null;
+  /** The address check for every document the attached page loads, whoever starts it. */
+  #documentCheck: DocumentCheck | null = null;
+  /** Sessions whose document requests are held for the check. */
+  readonly #guardedSessions = new Set<string>();
+  /** Each attached session's own (top) frame. */
+  readonly #mainFrames = new Map<string, string>();
+  #navigation: NavigationWatch | null = null;
+  /** A document the page's own frame was refused outside `navigate`, not yet reported. */
+  #refusedPage: RefusedPage | null = null;
+  /**
+   * The turn's pages: the one the tools drive and every window one of them opened. A window opened from one of these
+   * is checked like the page itself; any other window is none of this turn's business.
+   */
+  readonly #ownTargets = new Set<string>();
+  /** Sessions held on the turn's other windows (a popup, a page left for a login window), by target. */
+  readonly #otherPages = new Map<string, string>();
+  /** The connection whose new windows are watched, so the watch starts once per connection. */
+  #watchingPagesOf: CdpClient | null = null;
+  /** Pages already open when the watch started, collected while it starts. */
+  #sweep: AttachedPage[] | null = null;
 
   constructor(cdpUrl: string) {
     this.#cdpUrl = cdpUrl;
@@ -76,10 +135,37 @@ export class CdpBrowserDriver implements BrowserDriver {
     return `${this.#targetId}:${this.#sessionId}`;
   }
 
+  /**
+   * Checks every document the page loads from now on, for the rest of the session: a link, a key press, a form or
+   * the page's own script can't take the page to an address `browser_navigate` would refuse. The check runs before
+   * Chromium sends the request; a refused frame inside the page stays empty, and only the page's own frame counts as
+   * where the page went (`takeRefusedPage`). A new tab or window the page opens is held at its start and checked the
+   * same way before its first request, for as long as it lives; a refused one stays empty.
+   */
+  guardDocuments(check: DocumentCheck): void {
+    this.#documentCheck = check;
+  }
+
+  takeRefusedPage(): RefusedPage | null {
+    const refused = this.#refusedPage;
+    this.#refusedPage = null;
+    return refused;
+  }
+
+  #forgetPageRefusal(): void {
+    if (!this.#refusedPage?.otherWindow) this.#refusedPage = null;
+  }
+
   async #ensureConnected(options: DriverCallOptions): Promise<{ client: CdpClient; sessionId: string }> {
     if (this.#closed) throw new Error('The browser session is closed.');
     if (options.signal.aborted) throw new CdpCancelledError();
-    if (this.#client && !this.#client.closed && this.#sessionId) {
+    if (this.#client && !this.#client.closed && this.#sessionId && this.#targetId) {
+      if (
+        this.#documentCheck &&
+        (!this.#guardedSessions.has(this.#sessionId) || this.#watchingPagesOf !== this.#client)
+      ) {
+        await this.#guardPage(this.#client, this.#sessionId, this.#targetId, options);
+      }
       return { client: this.#client, sessionId: this.#sessionId };
     }
     if (!this.#connecting) {
@@ -95,6 +181,9 @@ export class CdpBrowserDriver implements BrowserDriver {
   }
 
   async #connect(options: DriverCallOptions): Promise<void> {
+    // A connection that lost its page goes first: left open, it would keep holding new windows nobody lets go of, and
+    // the turn's other windows it holds would wait for checks nobody answers.
+    this.#dropConnection();
     const client = await CdpClient.open(
       this.#cdpUrl,
       options.signal,
@@ -146,10 +235,37 @@ export class CdpBrowserDriver implements BrowserDriver {
   #attachEventListeners(client: CdpClient): void {
     this.#detachEvents?.();
     this.#detachEvents = client.on((event) => {
-      if (event.method === 'Target.detachedFromTarget' && event.params.sessionId === this.#sessionId) {
-        this.#sessionId = null;
-        this.#targetId = null;
-        this.#refs.clear();
+      if (event.method === 'Target.attachedToTarget') {
+        // Only the browser-wide watch matters here; this connection watches nothing inside a page.
+        if (!event.sessionId) this.#onPageAttached(client, event.params);
+        return;
+      }
+      if (event.method === 'Target.detachedFromTarget') {
+        const detached = typeof event.params.sessionId === 'string' ? event.params.sessionId : '';
+        this.#guardedSessions.delete(detached);
+        this.#mainFrames.delete(detached);
+        for (const [targetId, sessionId] of this.#otherPages) {
+          if (sessionId === detached) this.#otherPages.delete(targetId);
+        }
+        if (detached && detached === this.#sessionId) {
+          this.#sessionId = null;
+          this.#targetId = null;
+          this.#refs.clear();
+        }
+        return;
+      }
+      if (event.method === 'Fetch.requestPaused') {
+        this.#onDocumentPaused(client, event);
+        return;
+      }
+      if (
+        event.method === 'Page.javascriptDialogOpening' &&
+        event.sessionId &&
+        event.sessionId !== this.#sessionId &&
+        this.#guardedSessions.has(event.sessionId)
+      ) {
+        // A page the tools left for a login window still reports its dialogs here; one left open would freeze it.
+        void client.send('Page.handleJavaScriptDialog', { accept: false }, event.sessionId).catch(() => {});
         return;
       }
       if (event.sessionId !== this.#sessionId) return;
@@ -189,16 +305,32 @@ export class CdpBrowserDriver implements BrowserDriver {
   }
 
   async #attachToTarget(client: CdpClient, targetId: string, options: DriverCallOptions): Promise<void> {
-    if (this.#sessionId && this.#targetId !== targetId) {
-      await client.send('Target.detachFromTarget', { sessionId: this.#sessionId }).catch(() => {});
+    const previous =
+      this.#sessionId && this.#targetId && this.#targetId !== targetId
+        ? { sessionId: this.#sessionId, targetId: this.#targetId }
+        : null;
+    // A window of the turn's is already held for the check; the tools take over that session.
+    let sessionId = this.#otherPages.get(targetId);
+    if (sessionId) {
+      this.#otherPages.delete(targetId);
+    } else {
+      const attached = await client.send<{ sessionId?: string }>(
+        'Target.attachToTarget',
+        { targetId, flatten: true },
+        undefined,
+        options,
+      );
+      sessionId = attached.sessionId;
     }
-    const { sessionId } = await client.send<{ sessionId?: string }>(
-      'Target.attachToTarget',
-      { targetId, flatten: true },
-      undefined,
-      options,
-    );
     if (!sessionId) throw new Error('Could not attach to browser tab.');
+    if (previous) {
+      if (this.#guardedSessions.has(previous.sessionId)) {
+        // The page left behind is still the turn's: where it goes next is checked too.
+        this.#otherPages.set(previous.targetId, previous.sessionId);
+      } else {
+        await client.send('Target.detachFromTarget', { sessionId: previous.sessionId }).catch(() => {});
+      }
+    }
     this.#targetId = targetId;
     this.#sessionId = sessionId;
     this.#refs.clear();
@@ -208,60 +340,200 @@ export class CdpBrowserDriver implements BrowserDriver {
       client.send('DOM.enable', {}, sessionId, options),
       client.send('Accessibility.enable', {}, sessionId, options),
     ]);
+    if (this.#documentCheck) await this.#guardPage(client, sessionId, targetId, options);
+  }
+
+  /**
+   * Holds every document request of the page the tools drive for the address check, from now until its session ends,
+   * and watches for new windows so the ones it opens are checked too.
+   */
+  async #guardPage(
+    client: CdpClient,
+    sessionId: string,
+    targetId: string,
+    options: DriverCallOptions,
+  ): Promise<void> {
+    this.#ownTargets.add(targetId);
+    if (!this.#guardedSessions.has(sessionId)) {
+      await this.#rememberMainFrame(client, sessionId, options);
+      await client.send('Fetch.enable', DOCUMENT_REQUESTS, sessionId, options);
+      this.#guardedSessions.add(sessionId);
+    }
+    await this.#watchNewPages(client, options);
+  }
+
+  /**
+   * Holds every new tab or window at its start until this connection lets it go, so one the turn's pages opened (a
+   * link to a new tab, the page's script opening a window) is checked like the page before its first request. Only a
+   * browser-wide watch sees new windows: a page's own watch sees its frames and workers, not the windows it opens.
+   */
+  async #watchNewPages(client: CdpClient, options: DriverCallOptions): Promise<void> {
+    if (this.#watchingPagesOf === client) return;
+    // Starting the watch also attaches to every page already open; Chromium reports those before it answers.
+    const alreadyOpen: AttachedPage[] = [];
+    this.#sweep = alreadyOpen;
+    try {
+      await client.send(
+        'Target.setAutoAttach',
+        { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'page' }] },
+        undefined,
+        options,
+      );
+    } finally {
+      this.#sweep = null;
+    }
+    this.#watchingPagesOf = client;
+    for (const page of alreadyOpen) {
+      // The turn's other windows (after a reconnect) are checked again from now on; everything else is let go.
+      const ours =
+        page.targetId !== this.#targetId &&
+        (this.#ownTargets.has(page.targetId) ||
+          (page.openerId !== null && this.#ownTargets.has(page.openerId)));
+      if (!ours) {
+        await client.send('Target.detachFromTarget', { sessionId: page.sessionId }).catch(() => {});
+        continue;
+      }
+      const held = await this.#holdWindow(client, page).then(
+        () => true,
+        () => false,
+      );
+      // One of the turn's windows that can't be checked any more must not stay open unchecked.
+      if (!held) await client.send('Target.closeTarget', { targetId: page.targetId }).catch(() => {});
+    }
+  }
+
+  #onPageAttached(client: CdpClient, params: Record<string, unknown>): void {
+    const page = attachedPage(params);
+    if (!page) return;
+    // Pages already open (and ones this driver attaches to itself) don't wait; the watch's start sorts out the first.
+    if (!page.waiting) {
+      this.#sweep?.push(page);
+      return;
+    }
+    void this.#admitNewPage(client, page);
+  }
+
+  /** A new tab or window, held at its start: the turn's own is checked from its first request on, any other let go. */
+  async #admitNewPage(client: CdpClient, page: AttachedPage): Promise<void> {
+    const ours =
+      this.#documentCheck !== null &&
+      page.type === 'page' &&
+      page.openerId !== null &&
+      this.#ownTargets.has(page.openerId);
+    if (!ours) {
+      await client.send('Runtime.runIfWaitingForDebugger', {}, page.sessionId).catch(() => {});
+      await client.send('Target.detachFromTarget', { sessionId: page.sessionId }).catch(() => {});
+      return;
+    }
+    try {
+      await this.#holdWindow(client, page);
+    } catch {
+      // Its requests can't be held for the check, so it must not load at all.
+      await client.send('Target.closeTarget', { targetId: page.targetId }).catch(() => {});
+      return;
+    }
+    await client.send('Runtime.runIfWaitingForDebugger', {}, page.sessionId).catch(() => {});
+  }
+
+  /** Holds every document request of one of the turn's other windows for the check, until its session ends. */
+  async #holdWindow(client: CdpClient, page: AttachedPage): Promise<void> {
+    this.#ownTargets.add(page.targetId);
+    // A page's own frame has the page's id. Asking the page instead would wait on a window still held at its start.
+    this.#mainFrames.set(page.sessionId, page.targetId);
+    await client.send('Fetch.enable', DOCUMENT_REQUESTS, page.sessionId, { timeoutMs: NEW_WINDOW_HOLD_MS });
+    this.#guardedSessions.add(page.sessionId);
+    this.#otherPages.set(page.targetId, page.sessionId);
+  }
+
+  async #rememberMainFrame(client: CdpClient, sessionId: string, options: DriverCallOptions): Promise<void> {
+    const id = await client
+      .send<{ frameTree?: { frame?: { id?: unknown } } }>('Page.getFrameTree', {}, sessionId, options)
+      .then((tree) => (typeof tree.frameTree?.frame?.id === 'string' ? tree.frameTree.frame.id : null))
+      .catch(() => null);
+    if (id) this.#mainFrames.set(sessionId, id);
+  }
+
+  /**
+   * One document request held before Chromium sends it: continued when its address passes the check, failed
+   * otherwise. Frames inside the page load documents too; only the page's own frame says where the page went, so a
+   * refused frame just stays empty.
+   */
+  #onDocumentPaused(client: CdpClient, event: CdpEvent): void {
+    const sessionId = event.sessionId;
+    const requestId = typeof event.params.requestId === 'string' ? event.params.requestId : '';
+    if (!sessionId || !requestId) return;
+    const reqObj =
+      event.params.request && typeof event.params.request === 'object'
+        ? (event.params.request as Record<string, unknown>)
+        : {};
+    const reqUrl = typeof reqObj.url === 'string' ? reqObj.url : '';
+    const frameId = typeof event.params.frameId === 'string' ? event.params.frameId : null;
+    const mainFrameId = this.#mainFrames.get(sessionId) ?? null;
+    // Unknown either way counts as the page itself, so a check is never skipped.
+    const isPage = !mainFrameId || !frameId || frameId === mainFrameId;
+    const watch = this.#navigation?.sessionId === sessionId ? this.#navigation : null;
+    if (isPage && reqUrl) watch?.paused(reqUrl);
+    const check = watch?.check ?? this.#documentCheck;
+
+    const proceed = () => client.send('Fetch.continueRequest', { requestId }, sessionId).catch(() => {});
+    const refuse = (reason: string) => {
+      if (isPage) {
+        const page: RefusedPage =
+          sessionId === this.#sessionId
+            ? { url: reqUrl, reason }
+            : { url: reqUrl, reason, otherWindow: true };
+        // A navigation still waiting reports it itself; anything else waits for the next browser tool.
+        if (watch && this.#navigation === watch) watch.refused(page);
+        else this.#refusedPage = page;
+      }
+      return client
+        .send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sessionId)
+        .catch(() => {});
+    };
+    if (!check) {
+      void proceed();
+      return;
+    }
+    void check(reqUrl).then(
+      (refusal) => (refusal ? refuse(refusal) : proceed()),
+      () => refuse('Could not verify the address.'),
+    );
   }
 
   async navigate(url: string, options: NavigateOptions): Promise<NavigateResult> {
     const { client, sessionId } = await this.#ensureConnected(options);
     const redirectChain: string[] = [];
-    let blockedRedirectUrl: string | null = null;
-    let blockedReason: string | null = null;
-    let fetchEnabled = false;
-    let unsubFetch: (() => void) | null = null;
+    let blocked: RefusedPage | null = null;
+    // Read through a call: the check settles the refusal while `Page.navigate` and the load are awaited.
+    const blockedResult = (): NavigateResult | null =>
+      blocked ? { url: blocked.url, title: '', redirectChain, blockedReason: blocked.reason } : null;
+    let watch: NavigationWatch | null = null;
+    let fetchEnabledHere = false;
     let unsubNav: (() => void) | null = null;
+    // Whatever the page was refused before this navigation belongs to the page being left; another window's stays.
+    this.#forgetPageRefusal();
 
     try {
-      // Intercept HTTP redirects at the Document fetch layer so blocked targets are refused before
-      // Chromium sends a request to them.
-      if (options.checkRedirectUrl && url !== 'about:blank') {
-        const check = options.checkRedirectUrl;
-        unsubFetch = client.on((event) => {
-          if (event.sessionId !== sessionId || event.method !== 'Fetch.requestPaused') return;
-          const requestId = typeof event.params.requestId === 'string' ? event.params.requestId : '';
-          const reqObj =
-            event.params.request && typeof event.params.request === 'object'
-              ? (event.params.request as Record<string, unknown>)
-              : {};
-          const reqUrl = typeof reqObj.url === 'string' ? reqObj.url : '';
-          if (!requestId) return;
-          if (reqUrl && reqUrl !== url) redirectChain.push(reqUrl);
-          void check(reqUrl)
-            .then((refusal) => {
-              if (refusal) {
-                blockedRedirectUrl = reqUrl;
-                blockedReason = refusal;
-                return client.send(
-                  'Fetch.failRequest',
-                  { requestId, errorReason: 'BlockedByClient' },
-                  sessionId,
-                );
-              }
-              return client.send('Fetch.continueRequest', { requestId }, sessionId);
-            })
-            .catch(() => {
-              blockedRedirectUrl = reqUrl;
-              blockedReason = 'Could not verify the redirect address.';
-              void client
-                .send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sessionId)
-                .catch(() => {});
-            });
-        });
-        await client.send(
-          'Fetch.enable',
-          { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] },
+      // Hold the document requests (the address itself and every redirect) so a refused one is never sent. A session
+      // guarded for its whole life already holds them; otherwise only this navigation does.
+      const guarded = this.#guardedSessions.has(sessionId);
+      if ((options.checkRedirectUrl || guarded) && url !== 'about:blank') {
+        await this.#rememberMainFrame(client, sessionId, options);
+        watch = {
           sessionId,
-          options,
-        );
-        fetchEnabled = true;
+          check: options.checkRedirectUrl ?? null,
+          paused: (reqUrl) => {
+            if (reqUrl !== url) redirectChain.push(reqUrl);
+          },
+          refused: (page) => {
+            blocked = page;
+          },
+        };
+        this.#navigation = watch;
+        if (!guarded) {
+          await client.send('Fetch.enable', DOCUMENT_REQUESTS, sessionId, options);
+          fetchEnabledHere = true;
+        }
       }
 
       let loadResolve: (() => void) | null = null;
@@ -295,14 +567,10 @@ export class CdpBrowserDriver implements BrowserDriver {
       );
       navFrameId = nav.frameId ?? null;
 
-      if (blockedRedirectUrl) {
+      const blockedEarly = blockedResult();
+      if (blockedEarly) {
         this.#refs.clear();
-        return {
-          url: blockedRedirectUrl,
-          title: '',
-          redirectChain,
-          ...(blockedReason ? { blockedReason } : {}),
-        };
+        return blockedEarly;
       }
       if (nav.errorText && nav.errorText !== 'net::ERR_ABORTED') {
         throw new Error(`Navigation failed: ${nav.errorText}`);
@@ -313,14 +581,8 @@ export class CdpBrowserDriver implements BrowserDriver {
       }
 
       this.#refs.clear();
-      if (blockedRedirectUrl) {
-        return {
-          url: blockedRedirectUrl,
-          title: '',
-          redirectChain,
-          ...(blockedReason ? { blockedReason } : {}),
-        };
-      }
+      const blockedLate = blockedResult();
+      if (blockedLate) return blockedLate;
 
       const info = await this.evaluate('JSON.stringify({ url: location.href, title: document.title })', {
         signal: options.signal,
@@ -340,8 +602,8 @@ export class CdpBrowserDriver implements BrowserDriver {
       return { url: finalUrl, title, ...(redirectChain.length ? { redirectChain } : {}) };
     } finally {
       unsubNav?.();
-      unsubFetch?.();
-      if (fetchEnabled && !client.closed) {
+      if (watch && this.#navigation === watch) this.#navigation = null;
+      if (fetchEnabledHere && !client.closed) {
         await client.send('Fetch.disable', {}, sessionId).catch(() => {});
       }
     }
@@ -588,6 +850,7 @@ export class CdpBrowserDriver implements BrowserDriver {
         return { url: prev.url, blockedReason: refusal };
       }
     }
+    this.#forgetPageRefusal();
 
     let loaded = false;
     let loadResolve: (() => void) | null = null;
@@ -614,6 +877,10 @@ export class CdpBrowserDriver implements BrowserDriver {
       unsub();
     }
     this.#refs.clear();
+    // The page loaded again from the network may have gone on somewhere the guard refused. Another window's refusal
+    // isn't going back's: it stays for the tool's note.
+    const refused = this.#refusedPage?.otherWindow ? null : this.takeRefusedPage();
+    if (refused) return { url: refused.url, blockedReason: refused.reason };
     const url = await this.currentUrl(options).catch(() => prev.url ?? '');
     return { url };
   }
@@ -763,22 +1030,38 @@ export class CdpBrowserDriver implements BrowserDriver {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#detachEvents?.();
-    this.#detachEvents = null;
-    this.#refs.clear();
     this.#consoleMessages.length = 0;
     this.#jsErrors.length = 0;
+    this.#documentCheck = null;
+    this.#navigation = null;
+    this.#refusedPage = null;
+    this.#ownTargets.clear();
     const client = this.#client;
     const sessionId = this.#sessionId;
+    if (client && !client.closed && sessionId) {
+      void client.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+    this.#dropConnection();
+  }
+
+  /**
+   * Lets go of the connection and everything held on it: closing it ends the watch on new windows and every session,
+   * so Chromium lets the pages go. The turn's pages stay known by their targets, for the next connection's watch.
+   */
+  #dropConnection(): void {
+    const client = this.#client;
     this.#client = null;
+    this.#detachEvents?.();
+    this.#detachEvents = null;
     this.#sessionId = null;
     this.#targetId = null;
-    if (client && !client.closed) {
-      if (sessionId) {
-        void client.send('Target.detachFromTarget', { sessionId }).catch(() => {});
-      }
-      client.close();
-    }
+    this.#refs.clear();
+    this.#guardedSessions.clear();
+    this.#mainFrames.clear();
+    this.#otherPages.clear();
+    this.#watchingPagesOf = null;
+    this.#sweep = null;
+    if (client && !client.closed) client.close();
   }
 }
 
