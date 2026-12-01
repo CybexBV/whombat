@@ -1424,7 +1424,10 @@ export const controlAutomationRun = defineCommand({
     if (finished) throw conflict('This run has finished.');
     if (input.action === 'pause' && run.status === 'paused') throw conflict('It is paused already.');
     if (input.action === 'resume' && run.status !== 'paused') throw conflict('It isn’t paused.');
-    const status = input.action === 'pause' ? 'paused' : input.action === 'resume' ? 'running' : 'cancelled';
+    // A run paused before it ever started goes back in line: the engine's start then counts its time limit from then
+    // and keeps it to the automation's runs at once, as it would have without the pause.
+    const resumed = run.startedAt === null ? 'queued' : 'running';
+    const status = input.action === 'pause' ? 'paused' : input.action === 'resume' ? resumed : 'cancelled';
     await tx
       .update(automationRuns)
       .set({

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { UNCERTAIN_EXECUTION } from '../approvals/engine';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
-import { approvals, automations, dispatches, events, pullRequests } from '../db/schema/index';
+import { approvals, automationRuns, automations, dispatches, events, pullRequests } from '../db/schema/index';
 import { OutboundError, type OutboundInit, type OutboundResponse } from '../lib/outbound';
 import { IDS, useAutomationWorld } from '../test/automations';
 import {
@@ -305,6 +305,36 @@ describe('cancellation', () => {
       reason: 'cancelled',
     });
     expect((await w.run(runId)).status).toBe('cancelled');
+  });
+});
+
+describe('pause and resume', () => {
+  it('a run paused while it waited in line goes back in line, and its time limit counts from its start', async () => {
+    w.setNow('2026-10-02T09:00:00.000Z');
+    const id = await w.publish(def([{ id: 'ask', kind: 'dispatch_agent', prompt: 'Have a look.' }]), {
+      name: 'Pause in line',
+    });
+    const first = await start(id);
+    const second = await start(id);
+    expect((await w.run(second)).status).toBe('queued');
+    const { number } = await w.run(second);
+    await w.ok(IDS.mara, controlAutomationRun, { number, action: 'pause' });
+    w.advance(60 * 60_000);
+    await w.ok(IDS.mara, controlAutomationRun, { number, action: 'resume' });
+    await w.settle();
+    // Still one run at a time: it waits for the first.
+    const waiting = await w.run(second);
+    expect(waiting.status).toBe('queued');
+    expect(waiting.startedAt).toBeNull();
+    w.advance(60 * 60_000);
+    await w.fakeAgentReply((await w.run(first)).steps[0]?.dispatchId as string, 'Looked.');
+    await w.settle();
+    const [row] = await w.services.db.select().from(automationRuns).where(eq(automationRuns.id, second));
+    if (!row) throw new Error('no run');
+    expect(row.status).toBe('waiting');
+    expect(row.startedAt?.toISOString()).toBe(w.now().toISOString());
+    const limit = row.definition.limits.runTimeoutMinutes * 60_000;
+    expect(row.deadlineAt.getTime()).toBe(w.now().getTime() + limit);
   });
 });
 
