@@ -362,6 +362,9 @@ function counts(preview: ImportPreview, kind: ImportKind, fmt: FinanceFormat) {
   return tiles;
 }
 
+/** How many of a preview's problems its card lists before “Show more”. */
+const PROBLEMS_FIRST = 8;
+
 function PreviewCard({
   imp,
   business,
@@ -386,6 +389,10 @@ function PreviewCard({
   // A run that stopped on the file (another business's, say) says why, rather than what the preview said before.
   const problems =
     imp.status === 'failed' && imp.error?.problems?.length ? imp.error.problems : (p?.problems ?? []);
+  // The first few, and every one on request: running the import leaves as it was each changed pay run the list names,
+  // so none of them may stay out of reach. The box lists the blocking ones first, then the changed runs.
+  const [allFor, setAllFor] = useState<string | null>(null);
+  const shown = allFor === imp.id ? problems : problems.slice(0, PROBLEMS_FIRST);
   const addsUp = p ? p.totals.debit === p.totals.credit : false;
   const toImport = p ? p.counts.bankLinesNew || p.counts.lines || p.counts.entries : 0;
   const errorCode = imp.error?.code ?? null;
@@ -446,13 +453,23 @@ function PreviewCard({
           </span>
           <div className={fin.tx}>
             <b>{fmt.tp('fin.imp.problems', problems.length)}</b>
-            {problems.slice(0, 8).map((x, i) => (
+            {shown.map((x, i) => (
               <small key={`${x.code}:${x.at ?? i}`} className={x.blocking ? fin.warnText : undefined}>
                 {t(`fin.imp.problem.${x.code}`)}
                 {x.at ? ` · ${x.at}` : ''}
                 {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
               </small>
             ))}
+            {shown.length < problems.length ? (
+              <button
+                type="button"
+                className={fin.linkish}
+                data-import-problems-more=""
+                onClick={() => setAllFor(imp.id)}
+              >
+                {t('fin.showMore')}
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
