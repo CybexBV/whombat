@@ -689,6 +689,10 @@ export const EN_FINANCE = {
   'fin.acc.applyTemplate': 'Add the missing accounts of {template}',
   'fin.acc.bankMapped':
     'A bank account is booked on this account, so it stays an Asset with the role Bank or None.',
+  'fin.acc.bankVat':
+    'Something with VAT is booked on this account, so it can’t become the bank: the VAT return counts those bookings. Choose another account for the bank.',
+  'fin.acc.bankVatStays':
+    'This account is the bank, and the VAT return would start counting what is booked on it. Keep its role, or make a new account.',
   'fin.acc.type.asset': 'Asset',
   'fin.acc.type.liability': 'Liability',
   'fin.acc.type.equity': 'Equity',

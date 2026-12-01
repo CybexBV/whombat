@@ -702,6 +702,10 @@ export const NL_FINANCE = {
   'fin.acc.applyTemplate': 'De ontbrekende rekeningen van {template} toevoegen',
   'fin.acc.bankMapped':
     'Een bankrekening boekt op deze rekening, dus die blijft Bezit met de rol Bank of Geen.',
+  'fin.acc.bankVat':
+    'Op deze rekening is iets met btw geboekt, dus die kan niet de bank worden: de btw-aangifte telt die boekingen. Kies een andere rekening voor de bank.',
+  'fin.acc.bankVatStays':
+    'Deze rekening is de bank, en de btw-aangifte zou gaan tellen wat erop geboekt is. Houd de rol, of maak een nieuwe rekening.',
   'fin.acc.type.asset': 'Bezit',
   'fin.acc.type.liability': 'Schuld',
   'fin.acc.type.equity': 'Eigen vermogen',

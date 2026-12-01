@@ -63,6 +63,33 @@ function bankMapped(error: unknown): boolean {
   );
 }
 
+/**
+ * A change refused because it would make an account the bank while VAT is booked on it: the generic “something is
+ * booked already” wouldn't say that the bank role or a bank account is what can't come to it.
+ */
+function bankVat(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.details as { vatBooked?: unknown } | null | undefined)?.vatBooked === true
+  );
+}
+
+/** The words of a refusal about the bank: why an account can't stop being the bank or become it. */
+function BankRefusal({ error }: { error: unknown }) {
+  const { t } = useFinanceFormat();
+  const toBank = (error as ApiError).details as { bank?: unknown } | null | undefined;
+  const key = !bankVat(error)
+    ? 'fin.acc.bankMapped'
+    : toBank?.bank === false
+      ? 'fin.acc.bankVatStays'
+      : 'fin.acc.bankVat';
+  return (
+    <div role="alert" data-refusal="in_use">
+      <p className={fin.formError}>{t(key)}</p>
+    </div>
+  );
+}
+
 export function AccountsModal({
   burrow,
   admin,
@@ -228,10 +255,8 @@ export function AccountsModal({
               />
             </div>
           </div>
-          {bankMapped(upsert.error) ? (
-            <div role="alert" data-refusal="in_use">
-              <p className={fin.formError}>{t('fin.acc.bankMapped')}</p>
-            </div>
+          {bankMapped(upsert.error) || bankVat(upsert.error) ? (
+            <BankRefusal error={upsert.error} />
           ) : (
             <Refusal error={upsert.error ?? template.error} />
           )}
@@ -412,7 +437,7 @@ export function BankAccountModal({
           </select>
         </div>
         <ChartCut chart={accounts.data} />
-        <Refusal error={upsert.error} />
+        {bankVat(upsert.error) ? <BankRefusal error={upsert.error} /> : <Refusal error={upsert.error} />}
         <Actions pending={upsert.isPending} onCancel={onClose} />
       </form>
     </FinanceModal>
