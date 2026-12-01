@@ -47,4 +47,17 @@ describe('turn events fitted to what the runner accepts', () => {
     expect(accepted(fitted)).toBe(true);
     expect(fitted[2]?.type === 'tool_call' && fitted[2].paths?.[0]).toBe('f0.ts');
   });
+
+  it('keeps the answer of a final event whose figures don’t fit, and drops a reading the runner can’t take', () => {
+    const final = fitTurnEvent({
+      type: 'final',
+      text: 'All done.',
+      usage: { inputTokens: -5, outputTokens: 10 },
+      model: 'm'.repeat(5_000),
+    } as DiggerTurnEvent);
+    expect(final.events).toEqual([{ type: 'final', text: 'All done.' }]);
+
+    const reading = fitTurnEvent({ type: 'timing', phase: 'ready', atMs: -1 } as DiggerTurnEvent);
+    expect(reading).toEqual({ events: [], trimmed: true });
+  });
 });

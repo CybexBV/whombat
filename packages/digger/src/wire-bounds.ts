@@ -197,11 +197,55 @@ function trim(event: DiggerTurnEvent): DiggerTurnEvent[] {
   }
 }
 
+const accepted = (event: DiggerTurnEvent): boolean => DiggerTurnEvent.safeParse(event).success;
+
+/**
+ * What still says what matters when a trimmed event doesn't fit for another reason (a figure out of range, say): the
+ * answer, the call or its outcome, the error. A reading or a timing is left out rather than end the turn.
+ */
+function essentials(event: DiggerTurnEvent): DiggerTurnEvent | null {
+  switch (event.type) {
+    case 'final':
+      return { type: 'final', text: cutString(event.text, DIGGER_PROMPT_MAX) };
+    case 'tool_call':
+      return {
+        ...fitIds({ id: event.id, parentId: event.parentId }),
+        type: 'tool_call',
+        name: fitName(event.name),
+        input: {},
+      };
+    case 'tool_result':
+      return {
+        ...fitIds({ id: event.id, parentId: event.parentId }),
+        type: 'tool_result',
+        name: fitName(event.name),
+        ok: event.ok,
+      };
+    case 'error':
+      return {
+        type: 'error',
+        message: cutString(event.message, DIGGER_MESSAGE_MAX) || 'error',
+        retryable: event.retryable === true,
+      };
+    default:
+      return null;
+  }
+}
+
 /**
  * The event as the runner will accept it: unchanged when it already fits, otherwise trimmed (or, for a long piece
- * of reply text, split). `trimmed` says whether anything changed, for the engine's log.
+ * of reply text, split), and checked again. `trimmed` says whether anything changed, for the engine's log.
  */
 export function fitTurnEvent(event: DiggerTurnEvent): { events: DiggerTurnEvent[]; trimmed: boolean } {
-  if (DiggerTurnEvent.safeParse(event).success) return { events: [event], trimmed: false };
-  return { events: trim(event), trimmed: true };
+  if (accepted(event)) return { events: [event], trimmed: false };
+  const events: DiggerTurnEvent[] = [];
+  for (const piece of trim(event)) {
+    if (accepted(piece)) {
+      events.push(piece);
+      continue;
+    }
+    const kept = essentials(piece);
+    if (kept && accepted(kept)) events.push(kept);
+  }
+  return { events, trimmed: true };
 }
