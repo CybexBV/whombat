@@ -47,7 +47,7 @@ export function exactCents(value: unknown): number {
 }
 
 /** Arithmetic on sums that refuses, rather than rounds, past the exact range. */
-function exact<T>(work: () => T): T {
+export function exact<T>(work: () => T): T {
   try {
     return work();
   } catch (err) {
