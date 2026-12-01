@@ -15318,6 +15318,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "notice_until": {
+          "name": "notice_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",

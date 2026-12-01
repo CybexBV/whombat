@@ -18,6 +18,7 @@ CREATE TABLE "helpdesk_cursors" (
 	"succeeded_at" timestamp with time zone,
 	"problem_code" text,
 	"problem" text,
+	"notice_until" timestamp with time zone,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

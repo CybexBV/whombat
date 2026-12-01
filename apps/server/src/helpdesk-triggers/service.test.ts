@@ -1148,6 +1148,166 @@ describe('the help desk poller', () => {
     expect(s.keys()).toEqual(['created:97']);
   });
 
+  it('reads a ticket on its own when the read with embeds lists others of the same time in its place', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    s.advance(5 * 60_000);
+    // 101 new tickets made in the same second; the reads with embeds list them the other way round, so their first page
+    // never shows the first ticket of the bare read's.
+    for (let i = 0; i < 101; i++) s.desk.open(4001 + i, s.at(-4 * 60_000));
+    s.desk.beforeAnswer = (u) => {
+      if (u.pathname === '/api/v2/tickets')
+        s.desk.tieOrder = u.searchParams.has('include') ? (a, b) => b.id - a.id : (a, b) => a.id - b.id;
+    };
+    await s.passes(15);
+    expect(new Set(s.keys()).size).toBe(101);
+    expect(s.desk.calls('/api/v2/tickets/4001')).toHaveLength(1);
+    expect(s.cursor()).toMatchObject({ position: 0, nextSince: null });
+  });
+
+  it('reads the list once more when a pass that checks tickets of one time goes on without proof', async () => {
+    const s = setup('freshservice', [created]);
+    await s.pass();
+    s.advance(5 * 60_000);
+    // Three hundred new tickets made in the same second. Until the list was read to its end twice, its first page lists
+    // them one way and every later page the other; from then on every page the same way.
+    for (let i = 0; i < 300; i++) s.desk.open(3001 + i, s.at(-4 * 60_000));
+    let ends = 0;
+    s.desk.beforeAnswer = (u) => {
+      if (
+        u.pathname !== '/api/v2/tickets' ||
+        u.searchParams.has('include') ||
+        !u.searchParams.has('updated_since')
+      )
+        return;
+      const page = Number(u.searchParams.get('page'));
+      s.desk.tieOrder = page === 1 && ends < 2 ? (a, b) => a.id - b.id : (a, b) => b.id - a.id;
+      if (page * Number(u.searchParams.get('per_page')) >= 300) ends++;
+    };
+    await s.passes(40);
+    expect(new Set(s.keys()).size).toBe(300);
+    expect(s.cursor()).toMatchObject({ position: 0, nextSince: null });
+  });
+
+  it('tells the help desk’s clock by its smallest read when the list is slow, and counts no cycle that can’t sign as worked', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    s.advance(60_000);
+    await s.pass();
+    const worked = s.cursor()?.succeededAt?.getTime();
+    // After a restart every read takes eight seconds to reach the help desk: nothing can be signed.
+    s.restart();
+    let slow = (_: URL) => true;
+    s.desk.beforeAnswer = (u) => {
+      if (u.pathname === '/api/v2/tickets' && slow(u)) s.advance(8_000);
+    };
+    await s.passes(3);
+    expect(s.cursor()?.problemCode).toBe('clock');
+    expect(s.cursor()?.succeededAt?.getTime()).toBe(worked);
+    // Then only the reads of the list are slow: the smallest read tells the clock, and the new ticket is timed right.
+    slow = (u) => u.searchParams.has('updated_since');
+    const made = s.at(50_000).getTime();
+    s.desk.open(95, new Date(made));
+    await s.passes(1);
+    expect(s.keys()).toEqual(['created:95']);
+    const at = Date.parse(s.memory.signed[0]?.happenedAt ?? '');
+    expect(at).toBeLessThanOrEqual(made);
+    expect(at).toBeGreaterThanOrEqual(made - 2_000);
+    expect(s.cursor()).toMatchObject({ problemCode: null });
+    expect(s.cursor()?.succeededAt?.getTime()).toBeGreaterThan(worked ?? 0);
+  });
+
+  it('keeps saying for a day that tickets may have been passed by, unless a newer problem replaces it', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    s.advance(60_000);
+    // At the end of the 30,000 tickets Freshdesk shows of a run that all changed in one second.
+    const runEnd = () => {
+      const cursor = s.cursor();
+      if (!cursor) throw new Error('no cursor');
+      const run = new Date(Math.floor(s.at(-90_000).getTime() / 1000) * 1000);
+      Object.assign(cursor, { nextSince: s.at(-60_000), listSince: run, position: 30_000, anchors: {} });
+    };
+    runEnd();
+    await s.pass();
+    const said = s.cursor()?.problem;
+    expect(s.cursor()?.problemCode).toBe('incomplete');
+    for (const ms of [60_000, 12 * 60 * 60_000]) {
+      s.advance(ms);
+      await s.pass();
+      expect(s.cursor()).toMatchObject({ problemCode: 'incomplete', problem: said });
+    }
+    s.advance(12 * 60 * 60_000);
+    await s.pass();
+    expect(s.cursor()).toMatchObject({ problemCode: null, problem: null });
+    // Said again, then a failed read replaces it, and the next read that works says nothing.
+    s.advance(60_000);
+    runEnd();
+    await s.pass();
+    expect(s.cursor()?.problemCode).toBe('incomplete');
+    s.desk.failures.push({ status: 500 });
+    await s.passes(1);
+    expect(s.cursor()?.problemCode).toBe('unreachable');
+    await s.passes(2);
+    expect(s.cursor()).toMatchObject({ problemCode: null, problem: null });
+  });
+
+  it('takes a refused key as the connection’s problem, also when it was refused one ticket’s answers', async () => {
+    const s = setup('freshdesk', [created, replied]);
+    s.desk.open(98, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    s.desk.answer(98, s.at(-5_000), REQUESTER, 'Can you see this?');
+    s.desk.refuse = (u) => (u.pathname === '/api/v2/tickets/98/conversations' ? 401 : undefined);
+    await s.pass();
+    expect(s.cursor()).toMatchObject({ problemCode: 'refused', retries: [] });
+    expect(s.cursor()?.waitUntil?.getTime()).toBeGreaterThan(s.at(0).getTime());
+    // Once the key works again, the answer fires.
+    s.desk.refuse = null;
+    await s.passes(3);
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Can you see this?']);
+  });
+
+  it('says the key may not be allowed to read tickets when the help desk refuses it several', async () => {
+    const s = setup('freshdesk', [replied]);
+    for (const id of [81, 82, 83]) s.desk.open(id, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    for (const id of [81, 82, 83]) s.desk.answer(id, s.at(-5_000), REQUESTER, `Question ${id}`);
+    s.desk.refuse = (u) => (/^\/api\/v2\/tickets\/8[123]\/conversations$/.test(u.pathname) ? 403 : undefined);
+    await s.pass();
+    expect(s.cursor()).toMatchObject({ problemCode: 'access', waitUntil: null });
+    expect(s.cursor()?.problem).toMatch(/\b3\b/);
+    expect(s.cursor()?.retries).toHaveLength(3);
+  });
+
+  it('leaves the list room in a cycle when a ticket kept apart has many answers waiting', async () => {
+    const s = setup('freshdesk', [created, replied]);
+    s.desk.open(90, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    // Sixty of the customer's answers on the thread's second page, which the help desk refuses for a while.
+    for (let i = 0; i < 100; i++) s.desk.answer(90, s.at(-50_000 + i * 100), AGENT, `Update ${i}`);
+    for (let i = 0; i < 60; i++) s.desk.answer(90, s.at(-30_000 + i * 100), REQUESTER, `Answer ${i}`);
+    let refusing = true;
+    s.desk.refuse = (u) =>
+      refusing && u.pathname === '/api/v2/tickets/90/conversations' && u.searchParams.get('page') === '2'
+        ? 400
+        : undefined;
+    await s.pass();
+    expect(s.cursor()?.retries).toHaveLength(1);
+    refusing = false;
+    // When the thread is tried again, a new ticket fires in the same cycle as its first answers.
+    s.advance(5 * 60_000);
+    s.desk.open(91, s.at(-5_000));
+    await s.pass();
+    expect(s.keys()).toContain('created:91');
+    expect(s.keys().some((k) => k.startsWith('reply:'))).toBe(true);
+    await s.passes(10);
+    expect(new Set(s.keys().filter((k) => k.startsWith('reply:'))).size).toBe(60);
+    expect(s.cursor()?.retries).toEqual([]);
+  });
+
   it('keeps no half characters from the help desk, also where a long subject is cut', async () => {
     const s = setup('freshdesk', [created]);
     await s.pass();

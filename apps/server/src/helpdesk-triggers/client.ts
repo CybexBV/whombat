@@ -30,6 +30,8 @@ export class DeskProblem extends Error {
     message: string,
     /** For `rate_limited`: how long the help desk asked to wait (its `Retry-After`). */
     readonly retryAfterMs: number | null = null,
+    /** For `refused`: the help desk's status, 401 (the key itself) or 403 (what the key's agent may not see). */
+    readonly status: number | null = null,
   ) {
     super(message);
   }
@@ -239,6 +241,8 @@ export function listCredits(product: HelpdeskProduct, include: DeskListIncludes)
 
 /** One ticket with its requester embedded: one credit, and one more for the embed. */
 export const TICKET_CREDITS = 2;
+/** One ticket with its requester, and its stats when asked: one credit, and one more for each embed. */
+export const ticketCredits = (stats: boolean) => TICKET_CREDITS + (stats ? 1 : 0);
 /** A page of conversations or groups, or the clock: one credit. */
 export const PAGE_CREDITS = 1;
 
@@ -263,8 +267,8 @@ export interface Desk {
    * keeps its place while it changes.
    */
   tickets(since: Date, page: number, include: DeskListIncludes, perPage?: number): Promise<DeskPage>;
-  /** One ticket, with its description and its requester. */
-  ticket(id: string): Promise<DeskTicket>;
+  /** One ticket, with its description and its requester, and its stats when asked. */
+  ticket(id: string, stats?: boolean): Promise<DeskTicket>;
   /** A page of a ticket's conversations, oldest first. */
   conversations(id: string, page: number): Promise<{ conversations: DeskConversation[]; more: boolean }>;
   /** A page of the help desk's groups, by id: Freshservice's of one workspace (its main one when none is named). */
@@ -309,6 +313,8 @@ export function deskOf(
       throw new DeskProblem(
         'refused',
         `${name} refused the API key: connect it again in Settings → Connections.`,
+        null,
+        a.status,
       );
     if (a.status === 404) throw new DeskProblem('not_found', `${name} doesn’t have that any more.`);
     if (a.status === 400) throw new DeskProblem('rejected', `${name} didn’t take Whombat’s question.`);
@@ -350,8 +356,12 @@ export function deskOf(
       const tickets = raw.map(parseTicket).filter((t): t is DeskTicket => t !== null);
       return { tickets, count: raw.length, more: hasNext(a), at: answerDate(a) };
     },
-    async ticket(id) {
-      const { json } = await get(`/api/v2/tickets/${id}`, { include: 'requester' }, TICKET_CREDITS);
+    async ticket(id, stats = false) {
+      const { json } = await get(
+        `/api/v2/tickets/${id}`,
+        { include: stats ? 'requester,stats' : 'requester' },
+        ticketCredits(stats),
+      );
       const ticket = parseTicket(isObj(json) && isObj(json.ticket) ? json.ticket : json);
       if (!ticket)
         throw new DeskProblem('unreachable', `${name} answered with something Whombat can’t read.`);

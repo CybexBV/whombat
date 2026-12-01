@@ -1,19 +1,23 @@
 /**
  * Tickets the help desk wouldn't show in full (docs/decisions/freshworks.md): when a later page of a ticket's
- * conversations keeps being refused, or the key is refused that one ticket, the ticket is kept apart and tried again
- * later, backing off, so the list of tickets goes on meanwhile. After a few tries it is given up, and the poller says
- * so. A refused list stays a problem of the whole connection.
+ * conversations keeps being refused, or the key's agent is refused that one ticket (a 403), the ticket is kept apart
+ * and tried again later, backing off, so the list of tickets goes on meanwhile. After a few tries it is given up, and
+ * the poller says so. A refused list, and a refused key (a 401), stay a problem of the whole connection.
  */
 import { DeskProblem, PAGE_CREDITS, TICKET_CREDITS } from './client';
-import { CutShort, type Thread, type TicketContext, ticketItems } from './tickets';
+import { CutShort, ownRead, type Thread, type TicketContext, ticketItems } from './tickets';
 
-/** A ticket cut short: the page of its thread to go on from, the tries so far, the next one, and its list's start. */
+/**
+ * A ticket cut short: the page of its thread to go on from, the tries so far, the next one, its list's start, and
+ * whether the help desk refused the key's agent it (a 403) the last time.
+ */
 export interface ThreadRetry {
   ticketId: string;
   page: number;
   tries: number;
   nextAt: string;
   windowStart: string;
+  forbidden?: boolean;
 }
 
 /** The wait after the first refusal, doubling after each; the tries before giving up; the most kept at once. */
@@ -43,22 +47,24 @@ export function retriesOf(v: unknown): ThreadRetry[] {
 export function keepApart(
   retries: ThreadRetry[],
   ticketId: string,
-  page: number,
+  cut: CutShort,
   windowStart: Date,
   now: number,
 ): string | null {
   const kept = retries.find((r) => r.ticketId === ticketId);
   if (kept) {
-    kept.page = Math.min(kept.page, page);
+    kept.page = Math.min(kept.page, cut.page);
+    kept.forbidden = cut.forbidden;
     if (windowStart.getTime() < Date.parse(kept.windowStart)) kept.windowStart = windowStart.toISOString();
     return null;
   }
   retries.push({
     ticketId,
-    page,
+    page: cut.page,
     tries: 1,
     nextAt: new Date(now + RETRY_FIRST_MS).toISOString(),
     windowStart: windowStart.toISOString(),
+    forbidden: cut.forbidden,
   });
   return retries.length > RETRIES_MAX ? (retries.shift()?.ticketId ?? null) : null;
 }
@@ -103,9 +109,7 @@ export async function retryApart(
     out.tried++;
     const state: { thread: Thread | null } = { thread: { ticketId: r.ticketId, page: r.page } };
     try {
-      const ticket = await ctx.desk.ticket(r.ticketId).catch((err: unknown) => {
-        throw err instanceof DeskProblem && err.code === 'refused' ? new CutShort(r.page) : err;
-      });
+      const ticket = await ownRead(ctx.desk, r.ticketId, state);
       if (await ticketItems(ctx, { windowStart: new Date(r.windowStart), baseline }, ticket, lend, state))
         continue;
       out.retries.push({ ...r, page: state.thread?.page ?? r.page });
@@ -120,6 +124,7 @@ export async function retryApart(
             page: err.page,
             tries,
             nextAt: new Date(now + RETRY_FIRST_MS * 2 ** (tries - 1)).toISOString(),
+            forbidden: err.forbidden,
           });
         continue;
       }

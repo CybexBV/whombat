@@ -56,18 +56,44 @@ export function threadOf(v: unknown): Thread | null {
 }
 
 /**
- * The help desk won't show one ticket in full now: it refused the key that ticket (moved where the key can't see it) or
- * a later page of its conversations (a limit of its own). The ticket is kept apart and tried again from `page`.
+ * The help desk won't show one ticket in full now: the key's agent may not see that ticket or its conversations (a
+ * 403: moved where it can't see, `forbidden`), or a later page of its conversations (a limit of its own). The ticket is
+ * kept apart and tried again from `page`.
  */
 export class CutShort extends Error {
   override name = 'CutShort';
-  constructor(readonly page: number) {
+  constructor(
+    readonly page: number,
+    readonly forbidden = false,
+  ) {
     super('The help desk didn’t show this ticket in full.');
   }
 }
 
-/** A read of the key's that the help desk refused (401, 403) for this one ticket. */
-const refused = (err: unknown) => err instanceof DeskProblem && err.code === 'refused';
+/**
+ * The help desk refused the key's agent this one ticket (a 403). A 401 is the key itself, refused whatever it reads: a
+ * problem of the whole connection.
+ */
+const forbidden = (err: unknown) =>
+  err instanceof DeskProblem && err.code === 'refused' && err.status === 403;
+
+/**
+ * A ticket's own read, with its stats when asked. A 403 cuts the ticket short, to go on later from where its thread
+ * was read to.
+ */
+export function ownRead(
+  desk: Desk,
+  ticketId: string,
+  state: { thread: Thread | null },
+  stats = false,
+): Promise<DeskTicket> {
+  return desk.ticket(ticketId, stats).catch((err: unknown) => {
+    if (!forbidden(err)) throw err;
+    const page = state.thread?.ticketId === ticketId ? state.thread.page : 1;
+    if (state.thread?.ticketId === ticketId) state.thread = null;
+    throw new CutShort(page, true);
+  });
+}
 
 /** A ticket made within what the list covers, and not before the baseline. */
 export const isNew = (t: DeskTicket, w: Window) => t.createdAt >= w.baseline && t.createdAt >= w.windowStart;
@@ -103,8 +129,7 @@ export function listens(
 /**
  * A ticket's new items, into the collector: its creation, and its requester's answers. Whether everything about it
  * was read and every new item fit; `state.thread` keeps where reading a long thread stopped, to go on from there.
- * Throws `CutShort` when the help desk refuses the key this ticket, or a later page of its thread. Called only after a
- * read of the list worked this cycle, so a refusal here is about the ticket, not the key.
+ * Throws `CutShort` when the help desk refuses the key's agent this ticket (a 403), or a later page of its thread.
  */
 export async function ticketItems(
   ctx: TicketContext,
@@ -138,12 +163,7 @@ export async function ticketItems(
     (ticket.partial && filters)
   ) {
     if (!budget.allows(TICKET_CREDITS, borrow)) return false;
-    const full = await desk.ticket(ticket.id).catch((err: unknown) => {
-      if (!refused(err)) throw err;
-      const page = state.thread?.ticketId === ticket.id ? state.thread.page : 1;
-      if (state.thread?.ticketId === ticket.id) state.thread = null;
-      throw new CutShort(page);
-    });
+    const full = await ownRead(desk, ticket.id, state);
     ticket = {
       ...ticket,
       description: full.description ?? ticket.description,
@@ -204,13 +224,13 @@ export async function ticketItems(
     for (; ; page++) {
       if (!budget.allows(PAGE_CREDITS, borrow)) return false;
       const { conversations, more } = await desk.conversations(ticket.id, page).catch((err: unknown) => {
-        // A later page the help desk won't show, or any the key may no longer see: the caller keeps the ticket apart
-        // to try again later. (A first page not found means a ticket gone, as its own read would.)
+        // A later page the help desk won't show, or any the key's agent may no longer see: the caller keeps the
+        // ticket apart to try again later. (A first page not found means a ticket gone, as its own read would.)
         const later =
           page > 1 && err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected');
-        if (later || refused(err)) {
+        if (later || forbidden(err)) {
           over = true;
-          throw new CutShort(page);
+          throw new CutShort(page, forbidden(err));
         }
         throw err;
       });

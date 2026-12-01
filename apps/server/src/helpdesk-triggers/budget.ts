@@ -33,13 +33,15 @@ export class Budget {
 /** The new items a cycle signs: at most `EVENTS_PER_CYCLE`, and none signed before. */
 export class Collector {
   readonly items: HelpdeskNewItem[] = [];
+  /** The most it takes now: lowered for a while so one part of the cycle leaves the rest room. */
+  cap = EVENTS_PER_CYCLE;
   readonly #keys = new Set<string>();
   readonly #known: (keys: string[]) => Promise<Set<string>>;
   constructor(known: (keys: string[]) => Promise<Set<string>>) {
     this.#known = known;
   }
   get full(): boolean {
-    return this.items.length >= EVENTS_PER_CYCLE;
+    return this.items.length >= Math.min(this.cap, EVENTS_PER_CYCLE);
   }
   /** Takes the new ones of `candidates`, in their order, while there is room: whether every new one fit. */
   async add(candidates: readonly HelpdeskNewItem[]): Promise<boolean> {

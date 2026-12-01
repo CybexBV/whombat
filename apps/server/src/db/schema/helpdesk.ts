@@ -71,7 +71,16 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
    * goes on meanwhile; given up after a few tries.
    */
   retries: jsonb('retries')
-    .$type<{ ticketId: string; page: number; tries: number; nextAt: string; windowStart: string }[]>()
+    .$type<
+      {
+        ticketId: string;
+        page: number;
+        tries: number;
+        nextAt: string;
+        windowStart: string;
+        forbidden?: boolean;
+      }[]
+    >()
     .notNull()
     .default([]),
   /** No read before this: how long a 429 asked to wait, or the back-off after a failure, also across a restart. */
@@ -80,6 +89,11 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   succeededAt: timestamp('succeeded_at', { withTimezone: true }),
   problemCode: text('problem_code'),
   problem: text('problem'),
+  /**
+   * Until when `problem` stays though later cycles go well: what a cycle couldn't do as it should (tickets it may have
+   * passed by, tickets the key's agent may not see) is said for a day, unless a newer problem replaces it.
+   */
+  noticeUntil: timestamp('notice_until', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
