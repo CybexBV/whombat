@@ -687,6 +687,8 @@ export const ImportProblem = z.object({
     'missing_field',
     'balance_mismatch',
     'too_large',
+    // An opening balance dated on another day than the books' first day.
+    'opening_date',
   ]),
   at: Text(80).nullable(),
   blocking: z.boolean(),
@@ -713,6 +715,30 @@ export const ImportPreview = z.object({
 });
 export type ImportPreview = z.infer<typeof ImportPreview>;
 
+/** What an import did once it is done: counts, and the entries it posted. */
+export const ImportSummary = z.object({
+  /** Journal entries posted: an opening balance, or only its difference with what earlier imports posted. */
+  entries: z.number().int().min(0),
+  entryIds: z.array(FinanceEntryId).max(200),
+  /** Earlier imports of the same opening balance whose figures this one changed (by its difference entry). */
+  corrects: z.array(FinanceImportId).max(50),
+  /** Accounts the file's chart added to the administration's. */
+  accountsAdded: z.number().int().min(0),
+  openItems: z.number().int().min(0),
+  statements: z.number().int().min(0),
+  /** Statements and lines that were there already (the same statement or line from an earlier file). */
+  statementsSkipped: z.number().int().min(0),
+  bankLines: z.number().int().min(0),
+  bankLinesSkipped: z.number().int().min(0),
+  payrollRuns: z.number().int().min(0),
+  payrollRunsSkipped: z.number().int().min(0),
+  /** Draft booking proposals made (one per payroll run). */
+  proposals: z.number().int().min(0),
+  /** The accountant's figures stored: month-end balances or VAT rubrics. */
+  referenceRows: z.number().int().min(0),
+});
+export type ImportSummary = z.infer<typeof ImportSummary>;
+
 export const FinanceImport = z.object({
   id: FinanceImportId,
   administrationId: FinanceAdministrationId,
@@ -724,6 +750,8 @@ export const FinanceImport = z.object({
   preview: ImportPreview.nullable(),
   progress: z.object({ done: z.number().int().min(0), total: z.number().int().min(0) }),
   error: z.object({ code: Text(60) }).nullable(),
+  /** Once done. */
+  summary: ImportSummary.nullable(),
   createdAt: z.string(),
   finishedAt: z.string().nullable(),
 });

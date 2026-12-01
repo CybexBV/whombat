@@ -139,6 +139,8 @@ export const FINANCE_ERROR_CODES = [
   'upload_mismatch',
   // A part of Finance that isn't built yet on this box.
   'not_built',
+  // An import whose preview found a problem that keeps it from running (`details.problems`: `ImportProblem[]`).
+  'import_problems',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -551,6 +553,8 @@ export const FinanceImportPreviewBody = z.strictObject({
   kind: ImportKind,
   documentId: FinanceDocumentId,
   target: z.enum(['books', 'reference']).default('books'),
+  /** The VAT period the accountant's return covers (`reference_vat_csv`, whose file doesn't say). */
+  period: PeriodKey.optional(),
 });
 export type FinanceImportPreviewBody = z.infer<typeof FinanceImportPreviewBody>;
 
