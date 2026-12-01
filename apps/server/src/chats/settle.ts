@@ -26,7 +26,7 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { channelViewer, seesChannel } from '../channels/access';
+import { channelAudience, channelViewer, seesChannel } from '../channels/access';
 import { settleAgentStatus } from '../commands/agent-status';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -446,6 +446,22 @@ export const settleFinishedThreads = defineCommand({
   },
 });
 
+/**
+ * The threads with something new for someone who reads them: the person in their own room; in a channel everyone who
+ * sees it, each with their own read marker, as settling puts a thread away for all of them.
+ */
+async function unreadByAnyone(
+  tx: Tx,
+  conv: ConversationRow,
+  room: SettleRoom,
+  personId: string,
+): Promise<Set<string>> {
+  if (room !== 'channel') return unreadRootIds(tx, personId, conv.id);
+  const audience = await channelAudience(tx, conv);
+  const sets = await Promise.all(audience.map((p) => unreadRootIds(tx, p.id, conv.id)));
+  return new Set(sets.flatMap((set) => [...set]));
+}
+
 /** The person's Chat preferences, by the account behind their principal. */
 async function chatPreferencesOfPerson(db: Db, personId: string) {
   const [row] = await db
@@ -503,7 +519,7 @@ export const settleThreadsByThemselves = defineCommand({
       workingThreads(tx, where, null, { handedOver: true }),
       waitingThreads(tx, where, null, ctx.now),
       pinnedThreads(tx, where, null),
-      unreadRootIds(tx, where.personId, conv.id),
+      unreadByAnyone(tx, conv, room, where.personId),
       dueFindingThreads(tx, where, ctx.now),
     ]);
     const settles = rows.flatMap((r) => {

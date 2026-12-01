@@ -8,6 +8,8 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { automations, automationVersions } from '../db/schema/index';
 import { IDS, useAutomationWorld } from '../test/automations';
+import { DEFAULT_ENGINE_OPTIONS } from './engine/options';
+import { Schedules } from './engine/schedules';
 
 const w = useAutomationWorld();
 
@@ -171,6 +173,11 @@ describe('robustness', () => {
     await w.settle();
     expect(await w.runs(broken)).toHaveLength(0);
     expect(await fired(fine)).toEqual(['2026-11-02T10:06:00.000Z']);
+    // The broken one stays due, but the next pass waits for the next real fire instead of coming back at once (it
+    // came back every 50 ms, for as long as the zone stayed unknown).
+    const schedules = new Schedules(w.services, DEFAULT_ENGINE_OPTIONS);
+    expect(await schedules.scan()).toBe(0);
+    expect(schedules.nextFire).toBeGreaterThan(Date.parse('2026-11-02T10:06:30.000Z'));
   });
 
   it('periodic approval recovery keeps running after the wall clock steps back', async () => {

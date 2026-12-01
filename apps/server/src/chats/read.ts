@@ -476,20 +476,19 @@ export async function listThreadsIn(
     options.subject ? eq(messages.subjectKind, options.subject.kind) : undefined,
     options.subject?.id ? eq(messages.subjectId, options.subject.id) : undefined,
   );
+  const listed = and(
+    threadsHere,
+    options.state === 'open' ? isNull(messages.settledAt) : undefined,
+    settledShelf ? isNotNull(messages.settledAt) : undefined,
+    before && !Number.isNaN(before.getTime())
+      ? sql`${pageBy} < ${before.toISOString()}::timestamptz`
+      : undefined,
+  );
   const [rows, counted] = await Promise.all([
     db
       .select(threadColumns)
       .from(messages)
-      .where(
-        and(
-          threadsHere,
-          options.state === 'open' ? isNull(messages.settledAt) : undefined,
-          settledShelf ? isNotNull(messages.settledAt) : undefined,
-          before && !Number.isNaN(before.getTime())
-            ? sql`${pageBy} < ${before.toISOString()}::timestamptz`
-            : undefined,
-        ),
-      )
+      .where(listed)
       .orderBy(desc(pageBy), desc(messages.id))
       .limit(limit + 1),
     // “Settled · 14” comes with a first page only.
@@ -500,13 +499,42 @@ export async function listThreadsIn(
           .from(messages)
           .where(and(threadsHere, isNotNull(messages.settledAt))),
   ]);
-  const page = rows.slice(0, limit);
+  let page = rows.slice(0, limit);
+  let more = rows.length > limit;
+  // The next page starts before the last row's time (a time alone, to the millisecond): threads that share that
+  // millisecond with it (posted together) would fall between the pages, so they all come on this one.
+  const at = (r: ThreadRow) => (settledShelf ? r.settledAt : r.lastReplyAt) ?? r.createdAt;
+  const edge = page.at(-1);
+  const after = rows[limit];
+  if (edge && after && at(after).getTime() === at(edge).getTime()) {
+    const from = new Date(at(edge).getTime());
+    const to = new Date(from.getTime() + 1);
+    const [same, older] = await Promise.all([
+      db
+        .select(threadColumns)
+        .from(messages)
+        .where(
+          and(
+            listed,
+            sql`${pageBy} >= ${from.toISOString()}::timestamptz and ${pageBy} < ${to.toISOString()}::timestamptz`,
+          ),
+        )
+        .orderBy(desc(pageBy), desc(messages.id)),
+      db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(listed, sql`${pageBy} < ${from.toISOString()}::timestamptz`))
+        .limit(1),
+    ]);
+    page = [...page.filter((r) => at(r).getTime() !== from.getTime()), ...same];
+    more = older.length > 0;
+  }
   const threads = await threadsOf(db, place, page, options.iconsDue);
   const last = threads.at(-1);
   const cursor = settledShelf ? last?.settled?.at : last?.lastAt;
   return {
     threads,
-    next: rows.length > limit && cursor ? cursor : null,
+    next: more && cursor ? cursor : null,
     ...(counted ? { settledCount: counted[0]?.n ?? 0 } : {}),
   };
 }

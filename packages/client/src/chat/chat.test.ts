@@ -328,4 +328,42 @@ describe('a new message in a Threads list (AP-2408)', () => {
     } as never);
     expect(roots()).toEqual(['msg_new']);
   });
+
+  it('reads the lists again when a message may change what a thread waits for', () => {
+    const setup = (row: ChatThread) => {
+      const qc = new QueryClient();
+      const key = infiniteEndpointKey(api.chats.threads, {
+        params: { burrow: 'burrow-hq' },
+        query: { room: 'chat' },
+      });
+      qc.setQueryData<InfiniteData<ChatThreadsResponse>>(key, {
+        pages: [{ threads: [row], next: null }],
+        pageParams: [undefined],
+      });
+      const stale = () => qc.getQueryState(key)?.isInvalidated === true;
+      const reply = (id: string, o: Record<string, unknown> = {}) =>
+        applyRealtimeEvent(qc, {
+          type: 'message.created',
+          message: message(id, {
+            conversationId: 'cnv_chat' as never,
+            threadRootId: 'msg_a' as never,
+            createdAt: t(9),
+            ...o,
+          }),
+        } as never);
+      return { stale, reply };
+    };
+    // The person answers in a thread that waits for them: it may wait no more.
+    const answered = setup(thread('msg_a', { waiting: true, questionOnly: true }));
+    answered.reply('msg_answer');
+    expect(answered.stale()).toBe(true);
+    // The agent asks in a thread that waited for nothing: it waits now.
+    const asked = setup(thread('msg_a'));
+    asked.reply('msg_question', { authorId: 'prn_dusty', asks: true });
+    expect(asked.stale()).toBe(true);
+    // A plain reply in a thread that waits for nothing changes nothing there.
+    const plain = setup(thread('msg_a'));
+    plain.reply('msg_plain');
+    expect(plain.stale()).toBe(false);
+  });
 });

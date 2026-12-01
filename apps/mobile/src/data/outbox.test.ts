@@ -1,6 +1,6 @@
 /** Messages written offline (AP-717): kept sealed, sent in order on reconnect, Retry and Delete when refused. */
 import { defaultCrypto } from '@libp2p/noise/crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createOutbox,
   MAX_ATTEMPTS,
@@ -154,5 +154,89 @@ describe('the outbox (AP-717)', () => {
     ]);
     for (let i = 1; i < MAX_ATTEMPTS; i++) await outbox.flush();
     expect(outbox.items()[0]).toMatchObject({ state: 'failed', error: 'Couldn’t reach your Whombat.' });
+    outbox.dispose();
+  });
+
+  describe('trying again by itself while connected', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const notDelivered = () => Object.assign(new Error('gone'), { name: 'NotDeliveredError' });
+
+    it('sends a message again after a pause when a send got no answer', async () => {
+      vi.useFakeTimers();
+      const ids: string[] = [];
+      const sent: string[] = [];
+      let calls = 0;
+      const outbox = createOutbox({
+        box: box(),
+        scope: 's',
+        canSend: () => true,
+        send: async (item) => {
+          ids.push(item.id);
+          if (++calls === 1) throw notDelivered();
+          return { kind: 'sent' };
+        },
+        onSent: (item) => sent.push(item.id),
+      });
+      const a = outbox.add({ burrow: 'b', conversationId: 'cv_1', threadRootId: null, text: 'a' });
+      await outbox.flush();
+      expect(outbox.items().map((i) => [i.state, i.attempts])).toEqual([['waiting', 1]]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(outbox.items()).toEqual([]);
+      expect(sent).toEqual([a.id]);
+      // The same client id both times: the server keeps one copy.
+      expect(ids).toEqual([a.id, a.id]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('says it couldn’t reach the Whombat after the last try, without anyone flushing again', async () => {
+      vi.useFakeTimers();
+      let calls = 0;
+      const outbox = createOutbox({
+        box: box(),
+        scope: 's',
+        canSend: () => true,
+        send: async () => {
+          calls++;
+          throw notDelivered();
+        },
+      });
+      outbox.add({ burrow: 'b', conversationId: 'cv_1', threadRootId: null, text: 'a' });
+      await outbox.flush();
+      for (let i = 0; i < MAX_ATTEMPTS; i++) await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls).toBe(MAX_ATTEMPTS);
+      expect(outbox.items()[0]).toMatchObject({
+        state: 'failed',
+        attempts: MAX_ATTEMPTS,
+        error: 'Couldn’t reach your Whombat.',
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('keeps one try-again at a time, and none once paused or left', async () => {
+      vi.useFakeTimers();
+      let calls = 0;
+      const outbox = createOutbox({
+        box: box(),
+        scope: 's',
+        canSend: () => true,
+        send: async () => {
+          calls++;
+          throw notDelivered();
+        },
+      });
+      outbox.add({ burrow: 'b', conversationId: 'cv_1', threadRootId: null, text: 'a' });
+      await outbox.flush();
+      await outbox.flush();
+      expect(vi.getTimerCount()).toBe(1);
+      outbox.pause();
+      expect(vi.getTimerCount()).toBe(0);
+      await outbox.flush();
+      outbox.dispose();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls).toBe(3);
+      expect(outbox.items()[0]).toMatchObject({ state: 'waiting', attempts: 3 });
+    });
   });
 });

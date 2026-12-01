@@ -5,6 +5,7 @@ import { LookReportInput } from '../contracts/mcp.js';
 import {
   backupStorageOf,
   backupTime,
+  backupWeekday,
   type CareFacts,
   type CareGuest,
   CHANGE_WINDOW_DEFAULT,
@@ -64,6 +65,8 @@ describe('the quiet hours for changes', () => {
   it('put backups an hour before them, and write cron lines from a time', () => {
     expect(backupTime(W)).toBe('02:00');
     expect(backupTime({ start: '00:30', end: '02:00' })).toBe('23:30');
+    expect(backupWeekday(W)).toBe(0);
+    expect(backupWeekday({ start: '00:30', end: '02:00' })).toBe(6);
     expect(cronAt('03:00', 0)).toBe('0 3 * * 0');
     expect(cronAt('02:30')).toBe('30 2 * * *');
   });
@@ -385,6 +388,15 @@ describe('the automations a care plan turns on', () => {
     expect(a.definition.triggers[0]).toMatchObject({ schedule: { expr: '0 2 * * 0' } });
     const step = a.definition.steps[0];
     expect(step?.kind === 'dispatch_agent' ? step.prompt : '').toContain('libvirt:win11');
+  });
+
+  it('backs them up on Saturday evening when the quiet hours start just after midnight, still before the updates', () => {
+    const window = { start: '00:30', end: '02:00' };
+    const backup = careAutomation('vm_backup', { ...base, window, guests: ['libvirt:win11'] });
+    const updates = careAutomation('updates', { ...base, window });
+    expect(backup.definition.triggers[0]).toMatchObject({ schedule: { expr: '30 23 * * 6' } });
+    expect(updates.definition.triggers[0]).toMatchObject({ schedule: { expr: '30 0 * * 0' } });
+    expect(backup.description).toContain('Saturday');
   });
 });
 

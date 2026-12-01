@@ -6,10 +6,12 @@
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { OutcomeRedactedError, OutcomeUnknownError } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PVE_THREAD } from '../../app/chatChannelFixtures';
 import { ASSISTANT_NAME, WHOMBAT_ID } from '../../app/oneFixtures';
+import { liveT } from '../../i18n/live';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
@@ -67,6 +69,74 @@ describe('drafts (WX-05)', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(input.value).toBe(''));
     expect(localStorage.getItem('whombat:draft:burrow-hq:cnv_pr482')).toBeNull();
+  });
+});
+
+/**
+ * A send that may have arrived, or waits for approval, isn't given back to the box (the phone's rule, MX-02): its bubble
+ * says the rest, and a second copy with a new client id must not follow it. Only a send that was lost comes back.
+ */
+describe('the box after a send that didn’t answer', () => {
+  /** What `messages.send` answers (or throws). */
+  type Answer = () => Promise<unknown>;
+
+  /** Sends `words` from the room's box with `messages.send` answered by `answer`; resolves once the send settled. */
+  async function sendWith(answer: Answer, words = 'Restart the NAS tonight') {
+    const user = userEvent.setup();
+    const services = fixtureServices();
+    const session = services.client.session;
+    const call = session.call.bind(session);
+    let sends = 0;
+    vi.spyOn(session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id !== 'messages.send') return call(ep, input, options);
+      sends += 1;
+      return answer() as ReturnType<typeof call>;
+    });
+    renderApp(ROOM, services);
+    const box = (await screen.findByRole('textbox', { name: 'Comment on PR #482' })) as HTMLTextAreaElement;
+    await user.type(box, words);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(sends).toBe(1));
+    await waitFor(() => expect(services.queryClient.isMutating()).toBe(0));
+    // Lets the composer's own step after the send run (where a lost draft comes back).
+    await act(async () => {});
+    return { box, words };
+  }
+
+  const failed = () => screen.queryByText(liveT('actionText.sendFailed'));
+
+  it('stays empty when the answer was lost (it may have arrived), without saying it failed', async () => {
+    const { box } = await sendWith(async () => {
+      throw new OutcomeUnknownError('messages.send', 'req_send_0123456789');
+    });
+    expect(box.value).toBe('');
+    expect(failed()).toBeNull();
+  });
+
+  it('stays empty when it went through without its answer, without saying it failed', async () => {
+    const { box } = await sendWith(async () => {
+      throw new OutcomeRedactedError('messages.send', 'req_send_0123456789', 'completed');
+    });
+    expect(box.value).toBe('');
+    expect(failed()).toBeNull();
+  });
+
+  it('stays empty when the message waits for approval, and says it was asked', async () => {
+    const { box } = await sendWith(async () => ({
+      status: 202,
+      requestId: 'req_send_0123456789',
+      body: { approvalRequired: true, approvalId: 'apr_send', approvalNumber: 7, eventId: 'evt_send' },
+    }));
+    expect(await screen.findByText(liveT('messages.needsApprovalAsked'))).toBeTruthy();
+    expect(box.value).toBe('');
+  });
+
+  it('gets the words back when the send failed outright, and says so', async () => {
+    const { box, words } = await sendWith(async () => {
+      throw new Error('offline');
+    });
+    await waitFor(() => expect(box.value).toBe(words));
+    expect(failed()).toBeTruthy();
   });
 });
 

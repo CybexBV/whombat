@@ -292,6 +292,28 @@ describe('threads in a channel', () => {
     expect(shelf.threads.map((x) => x.rootId)).toEqual([root]);
   });
 
+  it('stops waiting on the assistant’s question once anyone in the channel answers it', async () => {
+    const id = await newChannel('questions');
+    const root = await post(talk, id, '@Dusty can you book the room?');
+    const asked = await t.commit(IDS.dusty, sendMessage, {
+      conversationId: id,
+      text: 'For how many people?',
+      threadRootId: root,
+      asks: true,
+    });
+    expect(asked.status).toBe('ok');
+    const row = async () =>
+      (
+        await ok<{ threads: { rootId: string; waiting?: boolean }[] }>(
+          call(IDS.mara, 'GET', `/channels/${id}/threads?state=open`),
+        )
+      ).threads.find((th) => th.rootId === root);
+    expect((await row())?.waiting).toBe(true);
+    // A member answers, not the owner: the question is answered for everyone.
+    await post(ask, id, 'Six.', root);
+    expect((await row())?.waiting).toBe(false);
+  });
+
   it('never names another room’s thread through a channel', async () => {
     const id = await newChannel('walls');
     const elsewhere = await post(IDS.mara, IDS.dmDusty, 'Private');

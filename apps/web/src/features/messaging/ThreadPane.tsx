@@ -359,8 +359,8 @@ export function ThreadPane({
     const files = uploads.readyIds;
     if (!text && !files.length) return;
     setDraft('');
-    const ok = await sender.submit(text, files);
-    if (ok) uploads.clearSent(files);
+    const outcome = await sender.submit(text, files);
+    if (outcome !== 'lost') uploads.clearSent(files);
     else if (!readDraft(key)) setDraft(text);
   };
 

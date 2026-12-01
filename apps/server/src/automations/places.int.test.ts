@@ -83,4 +83,34 @@ describe('an automation’s places (AR-56)', () => {
     expect(run.status).toBe('waiting');
     expect(run.steps.map((s) => s.state)).toEqual(['succeeded', 'waiting', 'pending']);
   });
+
+  it('a run that waited in line longer than its limit still gets its whole limit once it starts', async () => {
+    const id = await w.publish(
+      {
+        version: 1,
+        conversationId: IDS.billing,
+        triggers: [{ kind: 'manual' }],
+        steps: [
+          { id: 'work', kind: 'wait', minutes: 35 },
+          { id: 'note', kind: 'post_message', text: 'Done.' },
+        ],
+        limits: { runTimeoutMinutes: 60, maxConcurrentRuns: 1, maxRunsPerDay: 20 },
+      },
+      { name: 'In line' },
+    );
+    const runs = [await start(id), await start(id), await start(id)];
+    // Each works 35 minutes in turn: the third waits 72 minutes, more than its whole limit, before it starts.
+    for (let i = 0; i < 2; i++) {
+      w.advance(36 * 60_000);
+      await w.settle();
+    }
+    // They start in the order they were made.
+    expect((await w.run(runs[1] as string)).status).toBe('succeeded');
+    const third = await w.run(runs[2] as string);
+    expect(third.status).toBe('waiting');
+    expect(third.steps.map((s) => s.state)).toEqual(['waiting', 'pending']);
+    w.advance(36 * 60_000);
+    await w.settle();
+    expect((await w.run(runs[2] as string)).status).toBe('succeeded');
+  });
 });

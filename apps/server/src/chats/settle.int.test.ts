@@ -234,6 +234,25 @@ describe('settling a thread by hand', () => {
     expect(more.settledCount).toBeUndefined();
   });
 
+  it('pages open threads that share a time without losing one between the pages', async () => {
+    const ids = [await send(IDS.mara, 'Uno'), await send(IDS.mara, 'Dos'), await send(IDS.mara, 'Tres')];
+    await finishTurns();
+    // The first two posted together, in the same millisecond.
+    const together = new Date(Date.now() - 60_000);
+    await t.services.db
+      .update(messages)
+      .set({ createdAt: together, lastReplyAt: null })
+      .where(inArray(messages.id, ids.slice(0, 2)));
+    const seen: string[] = [];
+    let next: string | null = '';
+    for (let i = 0; i < 4 && next !== null; i++) {
+      const page = await threads(`?state=open&limit=2${next ? `&before=${encodeURIComponent(next)}` : ''}`);
+      seen.push(...page.threads.map((th) => th.rootId));
+      next = page.next;
+    }
+    expect(seen.sort()).toEqual([...ids].sort());
+  });
+
   it('opens it again by hand and keeps it open from the round until its next message', async () => {
     const first = await send(IDS.mara, 'Back up the NAS?');
     await finishTurns();

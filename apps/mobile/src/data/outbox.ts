@@ -7,6 +7,7 @@
  *
  * Pure apart from the injected `send` and box (`OutboxProvider` wires the client and the phone's box).
  */
+import { backoffDelay } from '@whombat/client';
 import { newClientId } from '@whombat/client/query';
 import type { ChatRuntime } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
@@ -36,7 +37,10 @@ export interface OutboxMessage {
 
 export type SendOutcome =
   | { kind: 'sent' }
-  /** Not now: offline, the session went, no answer. It is tried again on the next connection. */
+  /**
+   * Not now: offline, the session went, no answer. Still connected, it is tried again by itself after a growing pause;
+   * otherwise on the next connection.
+   */
   | { kind: 'later' }
   | { kind: 'failed'; error: string };
 
@@ -127,8 +131,15 @@ export interface Outbox {
   add(input: Omit<OutboxMessage, 'id' | 'createdAt' | 'state' | 'attempts'> & { id?: string }): OutboxMessage;
   retry(id: string): void;
   remove(id: string): void;
-  /** Sends what is waiting, in order, while `canSend()` holds; stops at the first one that has to wait. */
+  /**
+   * Sends what is waiting, in order, while `canSend()` holds; stops at the first one that has to wait, and — still
+   * connected — tries again by itself after a pause.
+   */
   flush(): Promise<void>;
+  /** Drops the pending try-again (the connection went: coming back flushes anyway). */
+  pause(): void;
+  /** The outbox is left: no try-again from now on (until something calls `flush` again). */
+  dispose(): void;
 }
 
 export function createOutbox(input: {
@@ -147,6 +158,10 @@ export function createOutbox(input: {
   const now = input.now ?? Date.now;
   let items: OutboxMessage[] = [];
   let flushing: Promise<void> | null = null;
+  // The one pending try-again after a send without an answer (a box restarting for an update): without it nothing
+  // would send the message again until the connection changed, and it would wait for ever.
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
   const listeners = new Set<() => void>();
 
   const set = (next: OutboxMessage[]) => {
@@ -159,8 +174,23 @@ export function createOutbox(input: {
   const update = (id: string, patch: Partial<OutboxMessage>) =>
     set(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
+  const clearRetry = () => {
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+  };
+  const retryLater = (attempts: number) => {
+    clearRetry();
+    if (disposed || !input.canSend() || !nextToSend(items)) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void flush();
+    }, backoffDelay(attempts));
+  };
+
   const run = async () => {
+    clearRetry();
     for (;;) {
+      if (disposed) return;
       if (!input.canSend()) return;
       const next = nextToSend(items);
       if (!next) return;
@@ -187,9 +217,18 @@ export function createOutbox(input: {
             error: mobileTranslator(input.locale?.()).t('data.outbox.unreachable'),
           });
         else update(next.id, { state: 'waiting', attempts });
+        // The same client id goes again, so a send that did arrive isn't stored twice.
+        retryLater(attempts);
         return;
       }
     }
+  };
+
+  const flush = () => {
+    flushing ??= run().finally(() => {
+      flushing = null;
+    });
+    return flushing;
   };
 
   return {
@@ -227,12 +266,17 @@ export function createOutbox(input: {
     },
     remove(id) {
       set(items.filter((i) => i.id !== id));
+      if (!nextToSend(items)) clearRetry();
     },
     flush() {
-      flushing ??= run().finally(() => {
-        flushing = null;
-      });
-      return flushing;
+      // Used again (a remount): it may try again by itself as before.
+      disposed = false;
+      return flush();
+    },
+    pause: clearRetry,
+    dispose() {
+      disposed = true;
+      clearRetry();
     },
   };
 }

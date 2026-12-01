@@ -454,9 +454,10 @@ export function ConversationRoom({
     setDraft('');
     atBottom.current = true;
     setUnseen(null);
-    const ok = await sender.submit(text, files, route);
-    // Sent files leave the composer; after a refusal the draft and the files stay for another try.
-    if (ok) uploads.clearSent(files);
+    const outcome = await sender.submit(text, files, route);
+    // Sent files leave the composer (also with a message that waits for approval or may have arrived: no second copy);
+    // after a refusal or a failure the draft and the files stay for another try.
+    if (outcome !== 'lost') uploads.clearSent(files);
     else if (!readDraft(key)) setDraft(previous);
   };
 

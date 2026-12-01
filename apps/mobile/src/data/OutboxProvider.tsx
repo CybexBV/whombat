@@ -95,10 +95,12 @@ export function OutboxProvider({
   );
   useEffect(() => {
     void outbox.load().then(() => outbox.flush());
+    return () => outbox.dispose();
   }, [outbox]);
-  // Back online (or the session back): what waited goes, in order.
+  // Back online (or the session back): what waited goes, in order. Offline, no try-again waits on a timer.
   useEffect(() => {
     if (online) void outbox.flush();
+    else outbox.pause();
   }, [online, outbox]);
   // Drafts (MX-02): read at start, written when the app goes to the background, dropped (not written) once this Whombat
   // is left — its box may already be wiped.

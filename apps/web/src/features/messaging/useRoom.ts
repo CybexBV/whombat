@@ -11,6 +11,7 @@ import {
   composerMentionTargets,
   composerText,
   isAutomationPrincipal,
+  sendWasLost,
   sidebarSummaries,
   workingFaceState,
   workingLabel,
@@ -235,9 +236,16 @@ export interface SendRoute {
   runtime?: ChatRuntime;
 }
 
+/**
+ * How a send ended for the box. `sent`: it went. `pending`: it waits for a person's approval, or may have arrived
+ * (its bubble says “Not confirmed yet”): the box stays empty so no second copy follows. `lost`: it didn't go, and the
+ * words go back into the box.
+ */
+export type SubmitOutcome = 'sent' | 'pending' | 'lost';
+
 export interface SendState {
-  /** Sends a message, or runs a `/command`. Resolves true when the draft can be cleared. */
-  submit: (text: string, attachmentIds?: string[], route?: SendRoute) => Promise<boolean>;
+  /** Sends a message, or runs a `/command`. Only a `lost` send gives the draft back. */
+  submit: (text: string, attachmentIds?: string[], route?: SendRoute) => Promise<SubmitOutcome>;
   notice: string | null;
   clearNotice: () => void;
   sending: boolean;
@@ -269,8 +277,8 @@ export function useSend({
   );
 
   const submit = useCallback(
-    async (typed: string, attachmentIds?: string[], route?: SendRoute): Promise<boolean> => {
-      if (!conversationId) return false;
+    async (typed: string, attachmentIds?: string[], route?: SendRoute): Promise<SubmitOutcome> => {
+      if (!conversationId) return 'lost';
       setNotice(null);
       // The composer's targets (nobody who left, EP-03), as its auto-correct uses them.
       const targets = composerMentionTargets(principals, meId);
@@ -282,7 +290,7 @@ export function useSend({
       const unaddressed = skills?.length ? skillAddressNotice(text, skills, addressed) : null;
       if (unaddressed) {
         setNotice(unaddressed);
-        return false;
+        return 'lost';
       }
       const body = text.startsWith('//') ? text.slice(1) : text;
       try {
@@ -294,7 +302,7 @@ export function useSend({
         });
         if (result.status !== 'ok') {
           setNotice(outcomeNotice(result));
-          return false;
+          return sendWasLost({ result }) ? 'lost' : 'pending';
         }
         onSent?.(result.data.message);
         if (!realtime) {
@@ -310,10 +318,12 @@ export function useSend({
           );
           if (threadRootId) void qc.invalidateQueries({ queryKey: queryKeys.scope('messages.list') });
         }
-        return true;
+        return 'sent';
       } catch (err) {
+        // A send that may have arrived isn't a failure: its bubble offers Check again, with the same client id.
+        if (!sendWasLost({ error: err })) return 'pending';
         setNotice(errorNotice(err, liveT('actionText.sendFailed')));
-        return false;
+        return 'lost';
       }
     },
     [agentId, conversationId, meId, onSent, principals, qc, realtime, send, skills, threadRootId],

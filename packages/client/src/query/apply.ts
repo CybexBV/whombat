@@ -122,6 +122,7 @@ import {
   withoutSearchResult,
 } from './reducers';
 import { applyActivity, applyPlan, invalidateWork } from './supervision';
+import { changesWaiting, invalidateWaiting } from './waiting';
 
 export interface EventMeta {
   /** Server time of the change (`at` of the frame). Versions entities; defaults to now. */
@@ -296,6 +297,8 @@ const handlers: Handlers = {
     applyApproval(ctx.qc, approval);
     invalidateWork(ctx.qc);
     refreshNeedsYouCount(ctx.qc);
+    // A decided card no longer keeps its thread waiting.
+    invalidateWaiting(ctx.qc, ctx.state.calm);
     return true;
   },
 
@@ -942,6 +945,7 @@ function applyMessage(ctx: Ctx, m: Message, created: boolean): boolean {
   // A council's or checklist's card moved on: its thread's row says how far it is.
   if (m.card?.kind === 'council' || m.card?.kind === 'delegation')
     void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') });
+  else if (changesWaiting(qc, m)) invalidateWaiting(qc, ctx.state.calm);
   return true;
 }
 

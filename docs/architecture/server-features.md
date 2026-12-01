@@ -64,7 +64,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   agent; a member's `channels.threads` leaves out a repository's picture. Everyone reads, marks unread and settles
   threads with their own markers (`chats/read-thread.ts` `readsThreads`; a read sends the badge to the reader alone
   and reads their notifications of that thread on all their devices); a settle sends `channel.settled` on the
-  channel's topic, and the settle round covers channels by the owner's preferences. A message in a channel notifies
+  channel's topic, and the settle round covers channels by the owner's preferences, leaving a thread open while anyone
+  who sees the channel has something new in it. Anyone's reply answers the assistant's question in a channel's thread. A message in a channel notifies
   the people it mentions and those who wrote in its thread, among those who see the channel, each with their own badge
   (`personUnreadCounts`); an archived channel notifies and counts for the owner and admins alone. A turn a member asked
   for leaves the channels that member doesn't see out of what the assistant reads and finds (`mcp/tools.ts`

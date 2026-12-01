@@ -59,6 +59,7 @@ export * from './pullRequests';
 export * from './realtime/realtime';
 export * from './runs';
 export * from './schedules';
+export * from './sendEnd';
 export {
   OutcomeRedactedError,
   OutcomeUnknownError,
