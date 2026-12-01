@@ -99,7 +99,7 @@ WB_MGD_PINS=$pins harness/demo
 `release/ship validate <id>` does this for a release that is built, with the pins of the build's own commit. Control
 and the relay are private: their commits come from the maintainers' release records, or from `--cloud <commit>`. A
 release from before the one repository is validated with the candidate manifest its own commit holds
-(`WB_MGD_PINS=manifest/candidates/<version>.json` while those files are here).
+(`manifest/candidates/<version>.json` at that commit, read from the archived appliance repository).
 
 ## `harness/demo` — scripted acceptance demonstration
 

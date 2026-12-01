@@ -2125,11 +2125,12 @@
                   { cat hub.log answer.json; echo "the hub answered $code, not “no signed agent build”"; exit 1; }
                 touch $out
               '';
-          # The hosts service (Whombat ONE-11…ONE-15; NX-152…NX-154): on in the DEV image only, refused in prod; the hub's
-          # unit (its fixed user, the flags, the socket's directory, the sandbox, outside the runtime target and the boot
-          # assessment); the server's environment and group; /persist/hosts; agents on 8443 from private networks only and
-          # nothing on this host; the hub's egress (the local network, on this host only the resolver); pings without
-          # CAP_NET_RAW; the agents for both architectures in the package.
+          # The hosts service (Whombat ONE-11…ONE-15; NX-152…NX-154), on in every box's image (checked on
+          # self-installed-prod, which `dev` below names by its old name): the hub's unit (its fixed user, the flags, the
+          # socket's directory, the sandbox, outside the runtime target and the boot assessment); the server's
+          # environment and group; /persist/hosts; agents on 8443 from private networks only and nothing on this host;
+          # the hub's egress (the local network, on this host only the resolver); pings without CAP_NET_RAW; the agents
+          # for both architectures in the package.
           hosts-config =
             let
               # The Whombat image (NX-523): every box has the hub.
