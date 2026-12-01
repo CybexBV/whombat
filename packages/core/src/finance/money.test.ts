@@ -12,6 +12,7 @@ import {
   parseAmount,
   parseDecimalText,
   percentOf,
+  sameFxRate,
   splitEvenly,
   splitMinor,
   sumMinor,
@@ -156,6 +157,14 @@ describe('exchange rates', () => {
     expect(impliedFxRate(1000, 610, { from: 0, to: 2 })).toBe('0.0061');
     expect(impliedFxRate(100, 0)).toBeNull();
     expect(impliedFxRate(100, -50)).toBeNull();
+  });
+
+  it('tells the same rate however it is written', () => {
+    expect(sameFxRate('0.9', '0.90')).toBe(true);
+    expect(sameFxRate('1', '1.0000')).toBe(true);
+    expect(sameFxRate('0.9', '0.91')).toBe(false);
+    expect(sameFxRate('0', '0.0')).toBe(false);
+    expect(sameFxRate(null, '0.9')).toBe(false);
   });
 });
 

@@ -308,12 +308,13 @@ const VAT_ACCOUNT_ROLES: ReadonlySet<AccountRole> = new Set([
 
 /**
  * Whether the return counts a line with a VAT code on this account as a purchase's base: an expense or asset account
- * that isn't a VAT account, debit or credit alike (money back lowers the base). Posting holds a line under reverse
- * charge to this same rule (`reverseChargeMisfits`), so whatever moves 2a, 4a or 4b carries its own VAT.
+ * that isn't a VAT account or the bank, debit or credit alike (money back lowers the base). Posting holds a line under
+ * reverse charge to this same rule (`reverseChargeMisfits`), so whatever moves 2a, 4a or 4b carries its own VAT.
  */
 export function isPurchaseBaseAccount(account: VatAccountFacts): boolean {
   return (
     (account.type === 'expense' || account.type === 'asset') &&
+    account.role !== 'bank' &&
     !(account.role && VAT_ACCOUNT_ROLES.has(account.role))
   );
 }
@@ -321,15 +322,17 @@ export function isPurchaseBaseAccount(account: VatAccountFacts): boolean {
 /**
  * A booked line as the item the return counts, by the account it is on: input VAT on the VAT receivable account,
  * VAT due on the VAT payable and reverse-charge accounts, the base on a revenue (sale) or expense or asset (purchase)
- * line with a VAT code. Other lines (receivables, payables, bank) count nowhere: null. A line on a VAT account marked
- * `none` moves VAT a return already counted (paying or settling a quarter, a transfer between the VAT accounts), so it
- * counts nowhere either: the next return would otherwise count that VAT a second time.
+ * line with a VAT code. Other lines (receivables, payables, bank) count nowhere: null. Money in the bank is never
+ * turnover or a purchase, whatever type the chart gives its account. A line on a VAT account marked `none` moves VAT a
+ * return already counted (paying or settling a quarter, a transfer between the VAT accounts), so it counts nowhere
+ * either: the next return would otherwise count that VAT a second time.
  */
 export function vatItemFromLedgerLine<Ref>(
   line: { ref: Ref; vatCode: VatCode | null; debit: number; credit: number },
   account: VatAccountFacts,
 ): VatReturnItem<Ref> | null {
   const { ref, vatCode } = line;
+  if (account.role === 'bank') return null;
   if (vatCode === 'none' && account.role && VAT_ACCOUNT_ROLES.has(account.role)) return null;
   if (account.role === 'vat_receivable') {
     return { ref, vatCode, side: 'purchase', part: 'input_vat', amount: line.debit - line.credit };
@@ -355,8 +358,9 @@ export function vatItemFromLedgerLine<Ref>(
  *
  * - A VAT code (other than `none` or `review`) belongs on a VAT account, on revenue (a sale's base) or on an expense or
  *   an asset of its own (a purchase's base), the suspense account too when the owner keeps a purchase there on purpose.
- *   On the bank, a receivable or payable, the current account, a liability or equity, it would put a payment or a debt
- *   into the return as a purchase.
+ *   On the bank (whatever its type), a receivable or payable, the current account, a liability or equity, it would put
+ *   a payment or a debt into the return as a purchase. The bank is every account a bank account books on: the caller
+ *   gives those the `bank` role.
  * - VAT due on a sale at a Dutch rate (21%, 9%, another) needs the turnover it is due on in the same entry: a revenue
  *   line with that code. Without it the return would show VAT due on no turnover. Private use (1d) is a correction
  *   booked without turnover, and reverse charge is checked by its own pairs (`reverseChargeMisfits`).
@@ -377,6 +381,8 @@ export function vatLineMisfits<Line extends { vatCode: VatCode | null; debit: nu
       const saleDue = due?.side === 'sale' && line.vatCode !== 'nl_private_use';
       return saleDue && line.debit !== line.credit && !turnover.has(line.vatCode) ? [index] : [];
     }
+    // The bank is never a sale or a purchase, whatever type the chart gives it.
+    if (account.role === 'bank') return [index];
     // Suspense is whatever type the chart gives it; a code there is a choice the owner may make on purpose.
     if (account.type === 'revenue' || account.type === 'expense' || account.role === 'suspense') return [];
     return account.type === 'asset' && account.role === null ? [] : [index];

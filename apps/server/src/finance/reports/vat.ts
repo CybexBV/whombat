@@ -2,11 +2,12 @@
  * The VAT return as Whombat's books give it (docs/architecture/finance.md): every journal line of the period counted
  * by core's Dutch rules (`vat-nl.ts`): input VAT on the VAT receivable account, VAT due on the VAT payable and
  * reverse-charge accounts, turnover on revenue lines and the base of a purchase on expense and asset lines with a VAT
- * code. Cents are added up, then shown in whole euros the way the return takes them (what is owed rounded down, what
- * is claimed back rounded up). Each rubric says how much of it the books cover; a line Whombat can't place is listed
- * to review and counts nowhere, so the return isn't complete while any stay. Opening balances an import brought
- * forward and settlements (lines on the VAT accounts marked `none`) carry VAT an earlier return counted, so they stay
- * out; what makes an entry an opening balance is the import that posted it, never the label alone.
+ * code. An account a bank account books on is the bank, which counts nowhere. Cents are added up, then shown in whole
+ * euros the way the return takes them (what is owed rounded down, what is claimed back rounded up). Each rubric says
+ * how much of it the books cover; a line Whombat can't place is listed to review and counts nowhere, so the return
+ * isn't complete while any stay. Opening balances an import brought forward and settlements (lines on the VAT accounts
+ * marked `none`) carry VAT an earlier return counted, so they stay out; what makes an entry an opening balance is the
+ * import that posted it, never the label alone.
  */
 import type { AccountRole, PeriodKey, VatReport } from '@whombat/core';
 import {
@@ -22,6 +23,7 @@ import {
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
+import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
@@ -80,6 +82,7 @@ async function readVatReport(
       vatCode: financeLines.vatCode,
       debit: financeLines.debit,
       credit: financeLines.credit,
+      accountId: financeAccounts.id,
       type: financeAccounts.type,
       role: financeAccounts.role,
     })
@@ -98,12 +101,14 @@ async function readVatReport(
             and brought.import_id is not null)))`,
       ),
     );
+  // A bank account's ledger account is the bank, whatever role the chart gives it: its lines are never a purchase.
+  const bank = await bankLedgerAccountIds(db, [administration.id]);
   const entryOf = new Map(lines.map((l) => [l.lineId, l.entryId]));
   const byEntry = new Map<string, typeof lines>();
   for (const l of lines) byEntry.set(l.entryId, [...(byEntry.get(l.entryId) ?? []), l]);
   const accountOf = (l: (typeof lines)[number]): VatAccountFacts => ({
     type: l.type,
-    role: l.role as AccountRole | null,
+    role: checkedRole({ id: l.accountId, role: l.role as AccountRole | null }, bank),
   });
   // A line whose code doesn't fit where it stands (as posting tells it) is listed for review and counted nowhere.
   const items = [...byEntry.values()].flatMap((entry) => {

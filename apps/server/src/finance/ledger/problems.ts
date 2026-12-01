@@ -14,6 +14,7 @@ import { fxMisfits, reverseChargeMisfits, vatLineMisfits } from '@whombat/core/f
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeAccounts, financePeriods } from '../../db/schema/index';
+import { bankLedgerAccountIds, checkedRole } from './bank-accounts';
 
 export interface ProblemAccount {
   id: string;
@@ -90,7 +91,13 @@ export function proposalProblems(
   // A purchase under reverse charge whose VAT pair no longer fits its amount and rate would reach the return wrong, and
   // so would a VAT code where the return can't count it (the return lists these same lines for review). That is judged
   // once the accounts are a person's: Whombat's guess still on suspense says "choose an account" already.
-  if (reverseChargeMisfits(lines.map(fullLine), [...facts.accounts.values()].map(chartAccount)).length > 0)
+  if (
+    reverseChargeMisfits(
+      lines.map(fullLine),
+      [...facts.accounts.values()].map(chartAccount),
+      facts.baseCurrency,
+    ).length > 0
+  )
     found.add('vat_review');
   if (
     !found.has('choose_account') &&
@@ -163,7 +170,10 @@ export async function inClosedPeriod(tx: Tx, adminId: string, day: string): Prom
   return Boolean(row);
 }
 
-/** The facts `proposalProblems` needs for a booking of an administration on a day. */
+/**
+ * The facts `proposalProblems` needs for a booking of an administration on a day. An account a bank account books on
+ * is the bank here, whatever role the chart gives it.
+ */
 export async function problemFacts(
   tx: Tx,
   administration: { id: string; startDate: string; baseCurrency: string },
@@ -185,10 +195,11 @@ export async function problemFacts(
           })
           .from(financeAccounts)
           .where(and(eq(financeAccounts.adminId, administration.id), inArray(financeAccounts.code, unique)));
+  const bank = await bankLedgerAccountIds(tx, [administration.id]);
   return {
     entryDate,
     startDate: administration.startDate,
-    accounts: new Map(rows.map((r) => [r.code, r])),
+    accounts: new Map(rows.map((r) => [r.code, { ...r, role: checkedRole(r, bank) }])),
     closed: await inClosedPeriod(tx, administration.id, entryDate),
     baseCurrency: administration.baseCurrency,
   };
