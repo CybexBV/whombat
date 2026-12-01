@@ -119,9 +119,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 27 is pushes for what the person isn't looking at: `viewing.set`, a channel's own `notify` and
  * `channels.setNotify`, and the notification kind `message` (Whombat notifications.md); minor 28 is automations started
  * by a help desk: the `helpdesk` trigger and run trigger, which a box sends as they are only to a session at minor 28
- * or later (Whombat freshworks.md).
+ * or later (Whombat freshworks.md); minor 29 is ignoring an agent's question (`messages.ignore`), which an app offers
+ * only on a box at minor 29 or later (Whombat dusty-replies.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 28 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 29 };
+
+/**
+ * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
+ * quick replies only there.
+ */
+export const IGNORE_QUESTION_MINOR = 29;
 
 /**
  * Session protocol minor (major 5) that reads automations started by a help desk (Freshdesk, Freshservice): the

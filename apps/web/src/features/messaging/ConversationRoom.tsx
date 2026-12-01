@@ -1,6 +1,6 @@
 import { composerMentionTargets, type ThreadWork, type WorkLine } from '@whombat/client';
 import { isOptimisticMessage } from '@whombat/client/query';
-import { useMyRole, useTheAgent } from '@whombat/client/react';
+import { useIgnoreQuestionOffered, useMyRole, useTheAgent } from '@whombat/client/react';
 import {
   type ChatRuntime,
   type ConversationDetail,
@@ -465,6 +465,7 @@ export function ConversationRoom({
   const drop = useFileDrop(uploads.pick);
   /* Quick replies (RM-05): under the agent's newest message; a tap sends without touching the draft. */
   const quick = replySuggestions(messages, me?.id, (id) => lookup(id)?.kind === 'agent');
+  const ignoreOffered = useIgnoreQuestionOffered();
   const pick = useStableCallback((text: string) => {
     if (!quick) return;
     const author = lookup(quick.authorId);
@@ -473,7 +474,7 @@ export function ConversationRoom({
   });
   const quickId = quick?.messageId;
   const quickSuggestions = quick?.suggestions;
-  const quickAsks = !!quick?.asks;
+  const quickAsks = !!quick?.asks && ignoreOffered;
   // Null for a row with nothing under it, so the memoized row isn't rendered again (WX-01).
   const renderAfter = useCallback(
     (m: Message) => {
