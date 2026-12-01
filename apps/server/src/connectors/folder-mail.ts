@@ -1,6 +1,6 @@
 /**
  * Which mailboxes can be read one folder or label at a time (`FolderMailReader`), for Finance's own mail intake. Gmail
- * (real and fake) can; Outlook and Email (IMAP) can't yet, so their connections answer null.
+ * (real and fake) and Email (IMAP) can; Outlook can't yet, so its connections answer null.
  */
 import type { ConnectorProvider } from '@whombat/core';
 import type { Services } from '../services';
@@ -20,7 +20,7 @@ function isFolderMailReader(value: unknown): value is FolderMailReader {
 
 /** The reader of one folder or label for a provider, or null when that kind of mailbox can't be read that way yet. */
 export function folderMailReader(services: Services, provider: ConnectorProvider): FolderMailReader | null {
-  if (provider !== 'google') return null;
+  if (provider === 'microsoft') return null;
   const workspace = providerWorkspace(services, provider);
   return isFolderMailReader(workspace) ? workspace : null;
 }
