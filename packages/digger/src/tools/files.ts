@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative } from 'node:path';
 import { makeToolResult, TOOL_MODEL_OUTPUT_MAX } from './output';
 import { checkToolPath, compileGlob, expandHome, type PathGuardConfig, PathGuardError } from './paths';
@@ -83,8 +83,19 @@ async function writeFileAtomic(targetPath: string, content: string): Promise<voi
   const dir = dirname(targetPath);
   await mkdir(dir, { recursive: true });
   const tempPath = join(dir, `.digger-tmp-${randomBytes(8).toString('hex')}`);
+  // The new file replaces the old one, so it takes over the old one's permissions: an edited script stays runnable
+  // and a private file stays private.
+  const existingMode = await stat(targetPath).then(
+    (st) => (st.isFile() ? st.mode & 0o7777 : undefined),
+    () => undefined,
+  );
   try {
-    await writeFile(tempPath, content, 'utf8');
+    // Created no more open than the old file (the umask can only narrow it), then given its exact permissions.
+    await writeFile(tempPath, content, {
+      encoding: 'utf8',
+      ...(existingMode !== undefined ? { mode: existingMode & 0o777 } : {}),
+    });
+    if (existingMode !== undefined) await chmod(tempPath, existingMode);
     await rename(tempPath, targetPath);
   } catch (err) {
     await rm(tempPath, { force: true }).catch(() => {});
@@ -239,6 +250,15 @@ export function createReadTool(options: FileToolsOptions = {}): DiggerTool {
         return makeToolResult({
           ok: false,
           output: `'${rawPath}' is a directory. Use Glob to list files in it.`,
+          error: 'error',
+          paths: [resolved],
+        });
+      }
+      // Opening a named pipe waits for a writer that may never come, holding one of Node's few file threads with it.
+      if (!st.isFile()) {
+        return makeToolResult({
+          ok: false,
+          output: `'${rawPath}' is not a regular file and cannot be read as text.`,
           error: 'error',
           paths: [resolved],
         });
@@ -479,6 +499,14 @@ export function createEditTool(): DiggerTool {
           paths: [resolved],
         });
       }
+      if (!st.isFile()) {
+        return makeToolResult({
+          ok: false,
+          output: `Cannot edit '${rawPath}': it is not a regular file.`,
+          error: 'error',
+          paths: [resolved],
+        });
+      }
       if (await isBinaryFile(resolved)) {
         return makeToolResult({
           ok: false,
@@ -489,7 +517,22 @@ export function createEditTool(): DiggerTool {
       }
 
       const content = await readFile(resolved, 'utf8');
-      const parts = content.split(args.old_string);
+      let parts = content.split(args.old_string);
+      let newString = args.new_string;
+      // Read shows a Windows-style file's lines without their `\r`, so text copied from it across lines only matches
+      // with the file's own line endings; the replacement then keeps them too.
+      if (
+        parts.length === 1 &&
+        content.includes('\r\n') &&
+        args.old_string.includes('\n') &&
+        !args.old_string.includes('\r')
+      ) {
+        const crlfParts = content.split(args.old_string.replace(/\n/g, '\r\n'));
+        if (crlfParts.length > 1) {
+          parts = crlfParts;
+          newString = newString.replace(/\r?\n/g, '\r\n');
+        }
+      }
       const matches = parts.length - 1;
       if (matches === 0) {
         return makeToolResult({
@@ -509,7 +552,7 @@ export function createEditTool(): DiggerTool {
       }
 
       // Using split/join preserves `$&`, `$1`, etc. in `new_string` verbatim without regex replacement side effects.
-      const updated = parts.join(args.new_string);
+      const updated = parts.join(newString);
       try {
         await writeFileAtomic(resolved, updated);
       } catch (err) {

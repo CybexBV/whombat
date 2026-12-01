@@ -510,7 +510,8 @@ async function resolveVisionLocalPath(
 async function readLocalImageBounded(resolvedPath: string, maxBytes: number): Promise<Buffer> {
   let handle: Awaited<ReturnType<typeof open>> | null = null;
   try {
-    handle = await open(resolvedPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // Non-blocking, so a named pipe is opened at once and refused below instead of waiting for a writer forever.
+    handle = await open(resolvedPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const st = await handle.stat();
     if (!st.isFile()) {
       throw new PathGuardError('invalid', `Image path is not a regular file: '${resolvedPath}'.`);

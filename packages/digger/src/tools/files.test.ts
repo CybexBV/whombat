@@ -1,4 +1,6 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { closeSync, constants, openSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -12,6 +14,8 @@ let root = '';
 let work = '';
 let outside = '';
 let hermesHome = '';
+/** A named pipe a test made: opened for writing afterwards so a read stuck on it can't outlive the test. */
+let pipeToRelease: string | null = null;
 
 function makeCtx(overrides: Partial<ToolContext> = {}): ToolContext {
   const controller = new AbortController();
@@ -51,6 +55,14 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  if (pipeToRelease) {
+    try {
+      closeSync(openSync(pipeToRelease, constants.O_WRONLY | constants.O_NONBLOCK));
+    } catch {
+      // Nobody was waiting on it.
+    }
+    pipeToRelease = null;
+  }
   await rm(root, { recursive: true, force: true });
 });
 
@@ -123,6 +135,23 @@ describe('Read tool', () => {
     expect(past.ok).toBe(false);
     expect(past.outcome.error).toBe('error');
   });
+
+  it('refuses a named pipe instead of waiting for someone to write to it', async () => {
+    const pipe = join(work, 'events.pipe');
+    execFileSync('mkfifo', [pipe]);
+    pipeToRelease = pipe;
+
+    const read = await createReadTool().run({ file_path: 'events.pipe' }, makeCtx());
+    expect(read.ok).toBe(false);
+    expect(read.outcome.error).toBe('error');
+
+    const edit = await createEditTool().run(
+      { file_path: 'events.pipe', old_string: 'a', new_string: 'b' },
+      makeCtx(),
+    );
+    expect(edit.ok).toBe(false);
+    expect(edit.outcome.error).toBe('error');
+  });
 });
 
 describe('Write tool', () => {
@@ -163,6 +192,27 @@ describe('Write tool', () => {
 });
 
 describe('Edit tool', () => {
+  it('keeps the permissions of the file it replaces', async () => {
+    const script = join(work, 'deploy.sh');
+    await writeFile(script, '#!/bin/sh\necho old\n');
+    await chmod(script, 0o755);
+    const edited = await createEditTool().run(
+      { file_path: 'deploy.sh', old_string: 'old', new_string: 'new' },
+      makeCtx(),
+    );
+    expect(edited.ok).toBe(true);
+    expect(await readFile(script, 'utf8')).toContain('echo new');
+    expect((await stat(script)).mode & 0o777).toBe(0o755);
+
+    const secret = join(work, 'private.txt');
+    await writeFile(secret, 'old');
+    await chmod(secret, 0o600);
+    const written = await createWriteTool().run({ file_path: 'private.txt', content: 'new' }, makeCtx());
+    expect(written.ok).toBe(true);
+    expect(await readFile(secret, 'utf8')).toBe('new');
+    expect((await stat(secret)).mode & 0o777).toBe(0o600);
+  });
+
   it('replaces exact unique strings, supports replace_all, and preserves $ replacement tokens', async () => {
     const edit = createEditTool();
     await writeFile(join(work, 'code.ts'), 'const a = "foo";\nconst b = "bar";\n');
@@ -181,6 +231,21 @@ describe('Edit tool', () => {
     );
     expect(all.ok).toBe(true);
     expect(await readFile(join(work, 'dup.txt'), 'utf8')).toBe('x = 2\nx = 2\n');
+  });
+
+  it('edits lines copied from Read in a Windows-style file and keeps its line endings', async () => {
+    const file = join(work, 'run.bat');
+    await writeFile(file, '@echo off\r\nset A=1\r\nset B=2\r\n');
+
+    const read = await createReadTool().run({ file_path: 'run.bat' }, makeCtx());
+    expect(read.output).toContain('2|set A=1\n3|set B=2');
+
+    const edited = await createEditTool().run(
+      { file_path: 'run.bat', old_string: 'set A=1\nset B=2', new_string: 'set A=3\nset B=4' },
+      makeCtx(),
+    );
+    expect(edited.ok, edited.output).toBe(true);
+    expect(await readFile(file, 'utf8')).toBe('@echo off\r\nset A=3\r\nset B=4\r\n');
   });
 
   it('fails cleanly on edit misses, ambiguous matches and read-only sandboxes without touching disk', async () => {
