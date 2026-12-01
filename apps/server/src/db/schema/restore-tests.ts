@@ -1,5 +1,5 @@
 /**
- * Restore tests of Proxmox machines (docs/decisions/backup-trust.md), migration 0044: the person's switch per server
+ * Restore tests of Proxmox machines (docs/decisions/backup-trust.md): the person's switch per server
  * (`restore_test_servers`) and one row per test (`restore_tests`), which the restore test job moves step by step so a
  * test survives a restart of the runtime. Written only through the commit pipeline (`backup-trust/commands.ts`).
  */

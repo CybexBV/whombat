@@ -12,7 +12,7 @@
  * Display strings — device names, vendors, models, interface names, the kernel's lines — may be any script on one line
  * (`HOST_TEXT_RES`, the desk's form, CT-529): producers clean them (`hostText`) rather than fail.
  */
-import { displayTextRe as textRe } from '@whombat/core/domain';
+import { deskText, displayTextRe as textRe } from '@whombat/core/domain';
 import { z } from 'zod';
 import { Rfc3339 } from './backup.js';
 
@@ -55,20 +55,9 @@ const text = hostTextSchema;
  * Any string as display text of at most `max` code points (CT-560; Go `local.HostText`): runs of separators and
  * white space become one space, control, format and surrogate code points go, the ends are trimmed, and a longer
  * string is cut to `max − 1` code points and `…`. The result may be empty: a producer leaves out an optional member
- * whose text came out empty.
+ * whose text came out empty. The same rule as the screen's text, so it is core's `deskText`.
  */
-export function hostText(input: string, max: number): string {
-  const clean = input
-    .replace(/[\p{Z}\s]+/gu, ' ')
-    .replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, '')
-    .trim();
-  const points = [...clean];
-  if (points.length <= max) return clean;
-  return `${points
-    .slice(0, Math.max(0, max - 1))
-    .join('')
-    .trimEnd()}…`;
-}
+export const hostText: (input: string, max: number) => string = deskText;
 
 /** A network interface's name as the kernel has it (`wlp1s0`, `enx00e04c680001`): at most 15 code points. */
 export const InterfaceName = text(15);

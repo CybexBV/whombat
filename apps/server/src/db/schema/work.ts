@@ -208,12 +208,12 @@ export const approvals = pgTable(
     /** How long a yes to a `run_command` lasts (agent-computer.md AC-42): `once`, `task`, `agent`; null otherwise. */
     scope: text('scope').$type<CommandScope>(),
     /**
-     * Approve later (one-whombat.md ONE-10, migration 0104): the approved request runs at this time, not when the person
+     * Approve later (one-whombat.md ONE-10): the approved request runs at this time, not when the person
      * said yes. Null: it runs on the yes.
      */
     executeAt: ts('execute_at'),
     /**
-     * What an approved call returned (home-redesign.md HR-04, migration 0111), sealed (AAD `approval:<id>:result`): the
+     * What an approved call returned (home-redesign.md HR-04), sealed (AAD `approval:<id>:result`): the
      * agent woken after the yes reads it (`DispatchContext.grantedResult`) and answers in its own words. Null otherwise.
      */
     resultEnc: text('result_enc'),

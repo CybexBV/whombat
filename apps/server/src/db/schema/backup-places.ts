@@ -1,5 +1,5 @@
 /**
- * Backup places (docs/decisions/backup-places.md), migration 0031: one row per NAS or server Whombat set up to keep this
+ * Backup places (docs/decisions/backup-places.md): one row per NAS or server Whombat set up to keep this
  * Whombat's backups (`server:<id>`, `connection:<id>`). The box's own backups belong to the box, not to a burrow. The
  * row says where the backup app answers (address, port) and under which client name, which repository the box made
  * there (the one in use is the one whose `repository_id` the backup service reports), whether its cleanup was handed
@@ -12,7 +12,7 @@ import { boolean, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 
 /**
- * What the place's cleanup was last handed (migration 0038; backup-options.md): the keep windows and limit, and whether
+ * What the place's cleanup was last handed (backup-options.md): the keep windows and limit, and whether
  * they went as windows or, for a helper that doesn't report windows, as the longest one in days.
  */
 export interface HandedCleanup {
@@ -42,7 +42,7 @@ export const backupPlaces = pgTable('backup_places', {
   /** Set up by hand (BPL-09): Whombat can't change it, and it has no cleanup until the NAS is connected with Manage. */
   byHand: boolean('by_hand').notNull().default(false),
   /**
-   * Where on the place the backups are (an Unraid share, a TrueNAS pool, a shared folder; BPL-13), migration 0034; null
+   * Where on the place the backups are (an Unraid share, a TrueNAS pool, a shared folder; BPL-13); null
    * for a place with no choice or one set up before there was one.
    */
   location: text('location'),
@@ -50,7 +50,7 @@ export const backupPlaces = pgTable('backup_places', {
   repositoryId: text('repository_id'),
   /** When the cleanup was given the repository password; null: no cleanup yet. */
   cleanupAt: ts('cleanup_at'),
-  /** What it was handed then, migration 0038; null: nothing handed since (the keep-the-place-right job hands it). */
+  /** What it was handed then; null: nothing handed since (the keep-the-place-right job hands it). */
   cleanupKeep: jsonb('cleanup_keep').$type<HandedCleanup>(),
   /** By hand: the REST password the pasted app was made with, sealed, until `pendingUntil`. */
   pendingPasswordEnc: text('pending_password_enc'),

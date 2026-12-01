@@ -3,7 +3,7 @@
  *
  * Every realtime frame the bus publishes after commit (outbox frames, unread badges, notifications) is appended
  * to `session_events` by one serialized writer, so ids grow in delivery order and a reader resuming `after` a
- * cursor never skips a row that commits later. Only `typing` and `presence` stay ephemeral (live, no cursor).
+ * cursor never skips a row that commits later. Only `typing` stays ephemeral (live, no cursor).
  *
  * Cursors are opaque: `c1.<epoch>.<generation>.<id>`. The epoch is random per server start: a frame can be lost
  * between a commit and its log append when the process dies, so after a restart every old cursor gets
@@ -33,7 +33,7 @@ import { fillFrame } from '../realtime/fill';
 import { aboutChannel, authorizeTopic, memberMayReceive, personalize } from '../realtime/hub';
 import type { Services } from '../services';
 
-export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing', 'presence']);
+export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing']);
 const REPLAY_PAGE = 500;
 
 /** `@whombat/protocol` `SnapshotReason`. */
@@ -80,7 +80,7 @@ export function resumeDecision(
   return { resume: c.id };
 }
 
-/** One delivered event. Ephemeral events (typing, presence) are live only and carry no cursor (CT-17). */
+/** One delivered event. Ephemeral events (typing) are live only and carry no cursor (CT-17). */
 export interface LogEvent {
   subscription: string;
   cursor: string | null;
@@ -402,7 +402,9 @@ export class SessionEventLog {
     const db = this.services.db;
     let burrowId: string | null = null;
     switch (parsed.kind) {
+      // The servers' topic is named by its burrow, like the burrow's own.
       case 'burrow':
+      case 'hosts':
         burrowId = parsed.id;
         break;
       case 'me': {

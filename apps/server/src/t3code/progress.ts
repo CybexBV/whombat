@@ -27,7 +27,7 @@ import type { GhCheckRun, GhCommitStatus, GhFile, GhPullRequest } from '../githu
 import type { T3Request } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
 
-/** What the watch keeps of a job's progress (`t3_watches.progress`, migration 0055). */
+/** What the watch keeps of a job's progress (`t3_watches.progress`). */
 export interface T3Progress {
   /** The furthest stage reached (the track only moves forward); null before anything happened. */
   stage: HandoffTrackStage | null;

@@ -5,7 +5,7 @@
  * events, never the person.
  *
  * The person is the claimer's principal (`appliance_state.claimed_by_account_id`); a box or test world without a claim
- * takes its first person with an account by position (migration 0006_one_person left only the person one).
+ * takes its first person with an account by position (an earlier migration left only the person one).
  */
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';

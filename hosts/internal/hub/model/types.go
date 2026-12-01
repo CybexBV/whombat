@@ -208,7 +208,7 @@ type Hypervisor struct {
 	Containers             int      `json:"containers"`
 }
 
-// Alert is the alert object (API.md 6).
+// Alert is the alert object (docs/CONTRACT.md "Alert object").
 type Alert struct {
 	ID       string `json:"id"`
 	Server   string `json:"server"`

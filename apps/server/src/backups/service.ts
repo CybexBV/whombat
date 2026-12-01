@@ -868,7 +868,7 @@ export class BackupService {
   }
 }
 
-/** The index that keeps one backup-file restore running per burrow (migration 0038). */
+/** The index that keeps one backup-file restore running per burrow. */
 const RESTORE_ONE_RUNNING = 'backup_restores_one_running';
 
 /** Whether `err` (or the database error it wraps) is a unique violation of `constraint`. */

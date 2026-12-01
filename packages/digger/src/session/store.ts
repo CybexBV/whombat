@@ -284,6 +284,7 @@ export class SessionStore {
   readonly #forgotten = new Set<string>();
   readonly #dirReady = new Set<string>();
   readonly #writeQueues = new Map<string, Promise<void>>();
+  readonly #evictedListeners = new Set<(sessionId: string) => void>();
 
   constructor(profileDir: string, options: SessionStoreOptions = {}) {
     this.profileDir = profileDir;
@@ -293,6 +294,17 @@ export class SessionStore {
 
   pathFor(sessionId: string): string {
     return sessionFilePath(this.profileDir, sessionId);
+  }
+
+  /**
+   * Calls `listener` with every session the warm cache lets go of to stay within its size, so what others keep per
+   * session can go with it. Returns how to stop.
+   */
+  onEvicted(listener: (sessionId: string) => void): () => void {
+    this.#evictedListeners.add(listener);
+    return () => {
+      this.#evictedListeners.delete(listener);
+    };
   }
 
   hasWarm(sessionId: string): boolean {
@@ -633,6 +645,13 @@ export class SessionStore {
       const oldest = this.#warm.keys().next().value;
       if (oldest === undefined) break;
       this.#warm.delete(oldest);
+      for (const listener of this.#evictedListeners) {
+        try {
+          listener(oldest);
+        } catch {
+          // A listener's failure never stops the cache from staying within its size.
+        }
+      }
     }
   }
 

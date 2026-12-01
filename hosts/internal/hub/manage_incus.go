@@ -17,8 +17,8 @@ import (
 // shared routes take the Incus fields: create in a project with a pool, a
 // network and cloud-init user data, clone into a project, backups with a
 // name and an expiry, restore as a new instance, choices of a project,
-// devices and profiles in a configuration change. Roles, re-authentication,
-// confirmations and the audit work as for Proxmox VE.
+// devices and profiles in a configuration change. Roles, confirmations and
+// the audit work as for Proxmox VE.
 
 // incusRoutes are the Incus-only routes.
 var incusRoutes = []manageRoute{

@@ -1,45 +1,14 @@
 /**
- * The final Settings home, Usage, Vault rows and Files home words (docs/decisions/final-settings-vault-files-usage.md):
+ * Usage, Vault rows and Files home words (docs/decisions/final-settings-vault-files-usage.md):
  * the facts each line must carry, not its sentences.
  */
 import type { SpendOverview } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { filesSpaceLine } from './files';
-import { SETTINGS_HOME_GROUPS, settingsHomeRows } from './settingsGroups';
 import { usageCost, usageView, usageWindowText } from './usageView';
 import { vaultRowLine } from './vaultRow';
 
 const TZ = 'Europe/Amsterdam';
-
-describe('the Settings home', () => {
-  it('has five groups in one order, the assistant by its name, and no brief', () => {
-    expect(SETTINGS_HOME_GROUPS).toEqual([
-      'you',
-      'agent',
-      'connections',
-      'appliance',
-      'news',
-      'screens',
-      'advanced',
-    ]);
-    const rows = settingsHomeRows('dusty', ['profile', 'notifications', 'devices']);
-    expect(rows.map((r) => r.title)).toEqual([
-      'You',
-      'Dusty',
-      'Connections',
-      'This Whombat',
-      'News and weather',
-      'Screens',
-      'Advanced',
-    ]);
-    expect(rows[0]?.line).toContain('Devices');
-    expect(rows[1]?.line).toContain('What Dusty may do');
-    // Every part of the assistant's page and of This Whombat's, none it doesn't have.
-    expect(rows[1]?.line).toContain('Council');
-    expect(rows[3]?.line).not.toContain('Screen');
-    expect(JSON.stringify(rows)).not.toMatch(/brief/i);
-  });
-});
 
 describe('Usage', () => {
   const totals = (turns: number, costTurns: number, costUsd: number | null, unreportedTurns = 0) => ({

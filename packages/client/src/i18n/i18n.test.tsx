@@ -32,7 +32,7 @@ import { licenceDay } from '../managed/licence';
 import { pushText } from '../managed/push';
 import { updateStateWords, updateText, whatsNewText } from '../managed/updates';
 import { daysText, dndSetText, quietHoursText } from '../notifications';
-import { settingsGroupText, settingsHomeRows, themeWords } from '../settingsGroups';
+import { settingsGroupText, themeWords } from '../settingsGroups';
 import { teamReportWords } from '../teamReports';
 import { usageCost, usageView } from '../usageView';
 import { countryName, newsSuggestedTitle, placeRowText } from '../weatherNews';
@@ -123,9 +123,7 @@ describe('@whombat/client i18n', () => {
       advanced: 'Geavanceerd',
     });
     expect(themeWords('nl-NL').choices).toEqual({ light: 'Licht', dark: 'Donker', system: 'Systeem' });
-    const rows = settingsHomeRows('Dusty', ['profile', 'notifications'], ['profile', 'may'], 'nl-NL');
-    expect(rows[0]?.title).toBe('Jij');
-    expect(rows[1]?.line).toBe('Naam en manier van praten · Wat Dusty mag doen');
+    expect(settingsGroupText('nl-NL').agent('Dusty').may).toBe('Wat Dusty mag doen');
 
     const perm = serverPermission({ id: 'srv_1', name: 'pve-01', asksFirst: 'risky' }, 'Dusty', 'nl-NL');
     expect(perm.line).toContain('vraagt het je');

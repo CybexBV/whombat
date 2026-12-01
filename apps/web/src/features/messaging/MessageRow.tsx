@@ -300,7 +300,8 @@ export function MessageRow({
   // A task chat is between one person and their assistant: the person goes by their first name (mock 3, “John”); a
   // threaded room says the whole name, as a channel does.
   const name =
-    (chat && !threaded && author?.kind === 'person' ? shortNameOf(author) : author?.name) ?? 'Someone';
+    (chat && !threaded && author?.kind === 'person' ? shortNameOf(author) : author?.name) ??
+    liveT('chat.message.someone');
   const openThread = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!onOpenThread || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
@@ -372,7 +373,11 @@ export function MessageRow({
         openFromRow && styles.opensThread,
       )}
       aria-label={
-        deleted ? `Deleted message, ${clock}` : self ? `Your message, ${clock}` : `${name}, ${clock}`
+        deleted
+          ? liveT('messages.deletedAt', { clock })
+          : self
+            ? liveT('messages.yoursAt', { clock })
+            : `${name}, ${clock}`
       }
       data-message-row=""
       data-self={self || undefined}

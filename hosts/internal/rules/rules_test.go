@@ -75,43 +75,12 @@ func TestWear(t *testing.T) {
 	}
 }
 
-func TestMemAssignedLevel(t *testing.T) {
-	cases := map[float64]Level{79: Good, 80: Warning, 89: Warning, 90: Serious}
-	for in, want := range cases {
-		if got := MemAssignedLevel(in); got != want {
-			t.Errorf("MemAssignedLevel(%v) = %v, want %v", in, got, want)
-		}
-	}
-}
-
 func TestOvercommit(t *testing.T) {
 	if OvercommitLevel(1.50) != Good {
 		t.Error("1.50 should be good")
 	}
 	if OvercommitLevel(1.51) != Warning {
 		t.Error("1.51 should be warning")
-	}
-	widths := map[float64]float64{0: 0, 0.46: 23, 1: 50, 1.5: 75, 2: 100, 3.2: 100}
-	for r, w := range widths {
-		if got := OvercommitMeterWidth(r); got < w-1e-9 || got > w+1e-9 {
-			t.Errorf("OvercommitMeterWidth(%v) = %v, want %v", r, got, w)
-		}
-	}
-	if OvercommitTickPct != 50 {
-		t.Error("tick must sit at 50%")
-	}
-}
-
-func TestHeatmapBin(t *testing.T) {
-	cases := map[float64]int{7.9: 0, 8: 1, 19.9: 1, 20: 2, 34.9: 2, 35: 3, 49.9: 3, 50: 4, 64.9: 4, 65: 5, 79.9: 5, 80: 6, 100: 6, 0: 0}
-	for in, want := range cases {
-		v := in
-		if got := HeatmapBin(&v); got != want {
-			t.Errorf("HeatmapBin(%v) = %d, want %d", in, got, want)
-		}
-	}
-	if HeatmapBin(nil) != -1 {
-		t.Error("nil must be a blank cell (-1)")
 	}
 }
 
@@ -135,22 +104,13 @@ func TestServerStatus(t *testing.T) {
 
 func TestFormats(t *testing.T) {
 	cases := []struct{ got, want string }{
-		{FormatStorageTB(62.2), "62.2 TB"},
-		{FormatStorageTB(100), "100 TB"},
 		{FormatStorageGB(440), "440 GB"},
 		{FormatStorageGB(1420), "1.42 TB"},
 		{FormatStorageGB(10240), "10.2 TB"},
-		{FormatStorageTB(22.34), "22.3 TB"},
-		{FormatStorageTB(1), "1 TB"},
-		{FormatStorageTB(35), "35 TB"},
 		{FormatMemoryGB(0.125), "128 MB"},
 		{FormatMemoryGB(9.8), "9.8 GB"},
 		{FormatMemoryGB(256), "256 GB"},
-		{FormatDiskRate(42), "42 MB/s"},
-		{FormatNetRate(412), "412 Mb/s"},
-		{FormatNetRate(1200), "1.2 Gb/s"},
 		{FormatTemp(64), "64 °C"},
-		{FormatTempDense(64), "64°"},
 		{FormatRelative(8 * time.Second), "8 s ago"},
 		{FormatRelative(14 * time.Minute), "14 min ago"},
 		{FormatRelative(2*24*time.Hour + 3*time.Hour), "2 d ago"},
@@ -165,36 +125,6 @@ func TestFormats(t *testing.T) {
 	for i, c := range cases {
 		if c.got != c.want {
 			t.Errorf("case %d: got %q, want %q", i, c.got, c.want)
-		}
-	}
-}
-
-func TestAxisTicks(t *testing.T) {
-	// 2026-10-10 is a Saturday.
-	at := time.Date(2026, 10, 10, 20, 11, 0, 0, time.UTC)
-	if got := AxisTick(Range1h, time.Date(2026, 10, 11, 13, 15, 0, 0, time.UTC), time.UTC); got != "13:15" {
-		t.Errorf("1h: %q", got)
-	}
-	if got := AxisTick(Range6h, time.Date(2026, 10, 11, 13, 15, 0, 0, time.UTC), time.UTC); got != "13:15" {
-		t.Errorf("6h: %q", got)
-	}
-	if got := AxisTick(Range24h, at, time.UTC); got != "Sat 20:11" {
-		t.Errorf("24h: %q", got)
-	}
-	oct6 := time.Date(2026, 10, 6, 14, 0, 0, 0, time.UTC)
-	for _, r := range []string{Range7d, Range30d} {
-		if got := AxisTick(r, oct6, time.UTC); got != "Oct 6" {
-			t.Errorf("%s: %q", r, got)
-		}
-		if got := TooltipTime(r, oct6, time.UTC); got != "Oct 6, 14:00" {
-			t.Errorf("%s tooltip: %q", r, got)
-		}
-	}
-	// Viewer's zone shifts the label.
-	ams, err := time.LoadLocation("Europe/Amsterdam")
-	if err == nil {
-		if got := AxisTick(Range1h, time.Date(2026, 10, 11, 13, 15, 0, 0, time.UTC), ams); got != "15:15" {
-			t.Errorf("1h in Amsterdam: %q", got)
 		}
 	}
 }

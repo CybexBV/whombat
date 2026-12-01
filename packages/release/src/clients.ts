@@ -143,7 +143,8 @@ export function verifyClientChannel(
   const parsed = SignedClientChannel.safeParse(raw);
   if (!parsed.success) return { ok: false, error: 'bad_schema' };
   const doc = parsed.data;
-  const key = ctx.keys[doc.keyId];
+  // Own keys only: an id like `constructor` must not find something inherited, so TS answers as Go does.
+  const key = Object.hasOwn(ctx.keys, doc.keyId) ? ctx.keys[doc.keyId] : undefined;
   if (!key) return { ok: false, error: 'unknown_key' };
   if (!verifyDocumentSignature(doc, key)) return { ok: false, error: 'bad_signature' };
   const p = doc.payload;

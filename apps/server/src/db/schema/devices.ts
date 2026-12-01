@@ -1,6 +1,6 @@
 /**
- * Devices Whombat doesn't support yet (docs/decisions/one-whombat.md ONE-16…ONE-19; one-whombat-devices.md ONE-DD…),
- * migration 0106: a device profile Whombat proposed after testing it read-only, and the `device` connection it became.
+ * Devices Whombat doesn't support yet (docs/decisions/one-whombat.md ONE-16…ONE-19; one-whombat-devices.md ONE-DD…):
+ * a device profile Whombat proposed after testing it read-only, and the `device` connection it became.
  */
 import { index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 import type { ArgLimit } from '../../connections/limits';

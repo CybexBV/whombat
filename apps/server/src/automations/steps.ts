@@ -31,7 +31,7 @@ import { assessmentOutput, assessmentReported } from './assessment';
 import { keyDecision, publisherCheck } from './authority';
 import { MERGE_RERUN_MAX_CHECKS, MERGE_WORDS, mergeOutputOf } from './merge';
 import { type CardNames, CardNamesInput } from './proposed-card';
-import { outsidersRun, PREVIOUS_RELEASE_STOPS_AT } from './runs';
+import { outsidersRun, timeLimitFrom } from './runs';
 import { CONTINUE_STEP } from './steps/approval';
 import { stepRoomsCheck } from './steps/checks';
 import { executeConnectionActions } from './steps/connection-actions';
@@ -219,16 +219,12 @@ export const automationStep = defineCommand({
         // A run queued again after its yes (AR-56) keeps when it first started, and its time limit. At its first start
         // the limit counts from now: time it waited in line for a place did nothing, and counting it made a run that
         // waited longer than its limit fail before its first step. The previous release's stop mark stays.
-        const firstStart =
-          run.startedAt === null && run.deadlineAt.getTime() !== PREVIOUS_RELEASE_STOPS_AT.getTime();
         await tx
           .update(automationRuns)
           .set({
             status: 'running',
             startedAt: run.startedAt ?? ctx.now,
-            ...(firstStart
-              ? { deadlineAt: new Date(ctx.now.getTime() + def.limits.runTimeoutMinutes * 60_000) }
-              : {}),
+            ...(run.startedAt === null ? timeLimitFrom(run, ctx.now) : {}),
             updatedAt: ctx.now,
           })
           .where(eq(automationRuns.id, run.id));

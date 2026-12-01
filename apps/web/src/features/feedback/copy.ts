@@ -51,7 +51,7 @@ export const FEEDBACK_TEXT_EN = {
   assessReports: 'Assess new reports',
   assessReportsHint:
     'Paused keeps the form open: new reports are posted and wait until you resume, then they are assessed in turn.',
-  assessNoAgent: 'Your agent can’t assess these reports yet. Check its AI in Settings → Agent.',
+  assessNoAgent: 'Your agent can’t assess these reports yet. Check its AI in Settings → AI and model.',
   install: 'INSTALL',
   installMethod: 'INSTALLATION METHOD',
   floatingMethod: 'Feedback button (default)',

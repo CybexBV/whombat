@@ -17,13 +17,15 @@ the rest of the workspace; this folder holds what isn't TypeScript, and what rel
 
 | Package | Subpaths | What |
 |---|---|---|
-| `@whombat/core` | `.`, `./domain`, `./contracts`, `./keys`, `./skills`, `./approvals`, `./audit`, `./automations`, `./feedback`, `./feedback/sanitize`, `./feedback/drop`, `./feedback/reporters`, `./text`, `./text/utf8`, `./vault`, `./commands`, `./backup`, `./share`, `./ids` | Domain, REST contracts (`api`), keys engine, skills, audit/signing, strict UTF-8 without `TextDecoder` (`./text/utf8`), the Vault's rules, the agent's commands (the command guard), backup files (container, tar, records), shared links' sealed snapshots (`./share`) |
+| `@whombat/core` | `.`, `./domain`, `./contracts`, `./keys`, `./skills`, `./approvals`, `./audit`, `./automations`, `./feedback`, `./feedback/sanitize`, `./feedback/drop`, `./feedback/reporters`, `./text`, `./text/utf8`, `./vault`, `./commands`, `./backup`, `./share`, `./ids`, `./own-address`, `./i18n`, `./i18n/locale`, `./i18n/engine`, `./i18n/schema` | Domain, REST contracts (`api`), keys engine, skills, audit/signing, strict UTF-8 without `TextDecoder` (`./text/utf8`), the Vault's rules, the agent's commands (the command guard), backup files (container, tar, records), shared links' sealed snapshots (`./share`), the own address's names (`./own-address`), the English and Dutch catalogs and their engine (`./i18n`) |
 | `@whombat/canvas-schema` | `.`, `./tiptap` | Canvas document schema |
 | `@whombat/fixtures` | `.`, `./fetch` | Mock world |
-| `@whombat/protocol` | `.`, `./relay`, `./direct`, `./admission`, `./licence`, `./claim`, `./frame`, `./session`, `./collab`, `./console` | Relay protocol v1, the direct connection to the box (no relay), admission tickets, the appliance licence, the claim ceremony (claim code, CPace), session protocol v1, console stream payloads (a server's shell or a VM's screen over the session) |
+| `@whombat/protocol` | `.`, `./relay`, `./direct`, `./admission`, `./licence`, `./claim`, `./frame`, `./session`, `./collab`, `./console`, `./own-address` | Relay protocol v1, the direct connection to the box (no relay), admission tickets, the appliance licence, the claim ceremony (claim code, CPace), the session protocol, console stream payloads (a server's shell or a VM's screen over the session), the own address (`./own-address`) |
 | `@whombat/control-contracts` | `.`, `./device`, `./local` | Control API; device-signed API; appliance-local IPC |
 | `@whombat/release` | `.` | Release tuples, integration manifest, update journal, assignments, client bundles and the client channel, compatibility |
 | `@whombat/secure-channel` | `.`, `./node` | Noise XX session over an injected byte stream |
+| `@whombat/tokens` | `.`, `./tokens.css` | Design tokens: colours, type, radii, shadows, as TS and CSS variables |
+| `@whombat/brand` | `.`, `./react`, `./files` | The marks of Whombat and of the services it connects to |
 
 The packages import nothing from the runtime or the apps.
 

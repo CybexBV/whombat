@@ -5,6 +5,7 @@ import { auditFields, auditLinkLabel, auditMeta, auditPill, auditTag, formatCloc
 import { vaultAuditDetailText } from '@whombat/core/vault';
 import { Button } from '../../components/Button';
 import { Tag, type TagTone } from '../../components/Tag';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import styles from './AuditRow.module.css';
@@ -28,8 +29,9 @@ export interface AuditRowProps {
 export function AuditRow({ event, actor, ctx, open, onToggle, onNavigate }: AuditRowProps) {
   const { tag: uiLocale } = useWebI18n();
   const info = ctx.principal(event.actorId);
-  const name = info?.name ?? 'Someone';
-  const tag = auditTag(info ?? { kind: 'person', name: 'Someone', shortName: 'Someone' }, uiLocale);
+  const someone = liveT('chat.message.someone');
+  const name = info?.name ?? someone;
+  const tag = auditTag(info ?? { kind: 'person', name: someone, shortName: someone }, uiLocale);
   const pill = auditPill(event, ctx);
   const link = event.ref;
   const linkLabel = link ? auditLinkLabel(link, { approvalPending: pill?.tone === 'warn' }) : null;

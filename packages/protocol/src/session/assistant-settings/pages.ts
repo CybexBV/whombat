@@ -3,7 +3,7 @@
  * (`@whombat/client` `settingsPages`, docs/decisions/settings-pages.md). `path` is the web address after the Whombat's
  * own `/<slug>/`, and stays the older one: apps from before map these addresses and the web sends each to the page that
  * holds it now. `where` names the place as people read it today, `{assistant}` standing for the assistant's name.
- * The ids stay too, so a few of them name the place they had before (`advanced.*`, `appliance.overview`).
+ * The ids stay too, so a few of them name the place they had before (`advanced.*`, `appliance.overview`, `overview`).
  */
 import { resolveLanguage } from '@whombat/core/i18n';
 
@@ -81,7 +81,7 @@ export const SETTINGS_PAGES = {
     about: 'your accounts (Google, Microsoft, mail), apps and services, and what needs you there',
   },
   overview: {
-    where: 'Overview',
+    where: 'Servers and Connections',
     path: 'connections',
     about: 'every server and service with its own page: how it is doing, what Whombat watches, its settings',
   },
@@ -269,7 +269,7 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
     about: 'je accounts (Google, Microsoft, e-mail), apps en diensten, en wat daar actie nodig heeft',
   },
   overview: {
-    where: 'Overzicht',
+    where: 'Servers en Koppelingen',
     about:
       'elke server en dienst met een eigen pagina: hoe het gaat, wat Whombat in de gaten houdt en instellingen',
   },

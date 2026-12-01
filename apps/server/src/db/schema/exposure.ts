@@ -1,5 +1,5 @@
 /**
- * Open to the internet (docs/decisions/internet-exposure.md), migration 0044: the openings Whombat has seen per
+ * Open to the internet (docs/decisions/internet-exposure.md): the openings Whombat has seen per
  * connection whose settings open them, so it can tell what is new. Only a fingerprint and when it was seen are kept,
  * never the names or addresses (the source's settings hold those). The row `*` says the first list of that connection
  * is kept: openings in it were there before Whombat looked (`baseline`) and raise nothing. Operational state, like the

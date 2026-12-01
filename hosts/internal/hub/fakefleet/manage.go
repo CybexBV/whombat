@@ -12,8 +12,8 @@ import (
 // on shale, and the methods cmd/rackoon-sim changes guests with. Like
 // addHealth they are left out of the exact fixture.
 
-// seedShaleManage fills in shale's management extras, matching the
-// configurations of web/dev/fixtures/manage.ts.
+// seedShaleManage fills in shale's management extras, the ones the
+// simulator's manage answers (cmd/rackoon-sim/manage.go) start from.
 func seedShaleManage(h *Host) {
 	tags := map[int]string{100: "k3s;prod", 101: "build;windows", 102: "k3s;prod", 103: "db;prod", 104: "ci", 105: "network",
 		106: "home", 107: "lab", 200: "monitoring", 201: "edge;web", 202: "secrets"}

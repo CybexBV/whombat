@@ -7,7 +7,7 @@
  */
 import { coreTranslator } from '@whombat/core/i18n';
 import { z } from 'zod';
-import { CLAIM_CODE_ALPHABET } from './claim/alphabet.js';
+import { CLAIM_CODE_ALPHABET, foldTypedCode } from './claim/alphabet.js';
 
 /**
  * Where a box stands with Link. Control is the authority (billing); the manager learns it from every ticket answer.
@@ -69,10 +69,11 @@ export const LINK_PAGE_PATH = '/link';
 
 /**
  * A code as a person typed it, in the form `LinkCode` wants (upper case, `XXXX-XXXX`), or null when it can't be one:
- * spaces and hyphens anywhere are dropped, then exactly eight letters of the claim alphabet must remain.
+ * spaces and hyphens anywhere are dropped and only a–z is upper-cased, as for a claim code (so `ﬀ` never becomes `FF`),
+ * then exactly eight letters of the claim alphabet must remain.
  */
 export function normalizeLinkCode(input: string): string | null {
-  const letters = input.replace(/[\s-]+/g, '').toUpperCase();
+  const letters = foldTypedCode(input);
   if (letters.length !== 8) return null;
   for (const c of letters) if (!CLAIM_CODE_ALPHABET.includes(c)) return null;
   return `${letters.slice(0, 4)}-${letters.slice(4)}`;

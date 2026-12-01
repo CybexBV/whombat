@@ -1,5 +1,5 @@
 // Package agentpkg exposes the agent's packaged files to the hub, so that
-// install.sh writes the same systemd unit as the .deb.
+// install.sh writes the same systemd unit as the packaged file.
 package agentpkg
 
 import (

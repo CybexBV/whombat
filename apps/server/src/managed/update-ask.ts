@@ -19,41 +19,44 @@ import type {
   UpdateApprovedAuditPayload,
   UpdateAskAuditPayload,
 } from '@whombat/protocol/session';
+import { type ServerMessageKey, tServer } from '../i18n/catalog';
+import { accountLocale } from '../i18n/locale';
 import { ApiError } from '../lib/errors';
 import { appendApplianceEvent } from './audit';
 import type { SessionOpContext } from './dispatcher';
 import { ManagerCallError, type ManagerPort } from './ports';
 import { SessionOpError } from './session-error';
 
-export const UPDATE_ASK_WORDS = {
-  unavailable: 'This Whombat can’t hold updates for you yet. It needs an update first.',
-  noAnswer: 'Your Whombat didn’t answer. Try again in a moment.',
-  notWaiting: 'That update isn’t waiting for you any more.',
-} as const;
+/** A refusal in the owner's language. */
+async function words(c: SessionOpContext, accountId: string, key: ServerMessageKey): Promise<string> {
+  return tServer(await accountLocale(c.services, accountId).catch(() => null), key);
+}
 
 type UpdateManager = Required<Pick<ManagerPort, 'updateAsk' | 'updateApprove'>>;
 
-function managerOf(c: SessionOpContext): { manager: UpdateManager; accountId: string } {
+async function managerOf(c: SessionOpContext): Promise<{ manager: UpdateManager; accountId: string }> {
   const account = c.principal.account;
   if (!account) throw new ApiError('unauthorized', 'Enroll this device first.');
   const manager = c.manager;
   // Only a manager that says it keeps the setting can hold updates; offering the switch elsewhere would be a promise
   // nothing keeps.
   if (!manager?.updateAsk || !manager.updateApprove || c.facts.update?.askFirst === undefined)
-    throw new SessionOpError('not_implemented', UPDATE_ASK_WORDS.unavailable);
+    throw new SessionOpError('not_implemented', await words(c, account.id, 'managed.updateAsk.unavailable'));
   return { manager: manager as UpdateManager, accountId: account.id };
 }
 
 /** The manager's refusal as the op's. */
-async function managerCall<T>(run: () => Promise<T>): Promise<T> {
+async function managerCall<T>(c: SessionOpContext, accountId: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
     if (err instanceof ManagerCallError && err.status === 409 && err.code === 'not_waiting')
-      throw new SessionOpError('conflict', UPDATE_ASK_WORDS.notWaiting, { code: 'update.not_waiting' });
+      throw new SessionOpError('conflict', await words(c, accountId, 'managed.updateAsk.notWaiting'), {
+        code: 'update.not_waiting',
+      });
     if (err instanceof ManagerCallError && err.status === 404)
-      throw new SessionOpError('not_implemented', UPDATE_ASK_WORDS.unavailable);
-    throw new SessionOpError('unavailable', UPDATE_ASK_WORDS.noAnswer);
+      throw new SessionOpError('not_implemented', await words(c, accountId, 'managed.updateAsk.unavailable'));
+    throw new SessionOpError('unavailable', await words(c, accountId, 'managed.updateAsk.noAnswer'));
   }
 }
 
@@ -88,8 +91,8 @@ export const UPDATE_ASK_SESSION_HANDLERS = {
     c: SessionOpContext,
     input: ApplianceUpdateAskInput,
   ): Promise<ApplianceUpdateAskOutput> => {
-    const { manager, accountId } = managerOf(c);
-    const { askFirst } = await managerCall(() =>
+    const { manager, accountId } = await managerOf(c);
+    const { askFirst } = await managerCall(c, accountId, () =>
       manager.updateAsk({ v: LOCAL_API_VERSION, askFirst: input.askFirst }),
     );
     await signed(c, accountId, { type: 'update.ask_set', payload: { byAccountId: accountId, askFirst } });
@@ -100,8 +103,8 @@ export const UPDATE_ASK_SESSION_HANDLERS = {
     c: SessionOpContext,
     input: ApplianceUpdateInstallInput,
   ): Promise<ApplianceUpdateInstallOutput> => {
-    const { manager, accountId } = managerOf(c);
-    const { release } = await managerCall(() =>
+    const { manager, accountId } = await managerOf(c);
+    const { release } = await managerCall(c, accountId, () =>
       manager.updateApprove({ v: LOCAL_API_VERSION, release: input.release }),
     );
     await signed(c, accountId, { type: 'update.approved', payload: { byAccountId: accountId, release } });

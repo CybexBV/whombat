@@ -4,14 +4,14 @@
  * after five wrong PINs must survive a restart, the screen decides real approvals through the pipeline, the power,
  * wrong-PIN and paired-itself messages are posted in the person's chat with their assistant, with what the person last
  * heard kept in `burrows.host_power_alert`, the PIN's length
- * and the camera's switch are migration 0124's columns, written by those commands, the voice is 0125's, which the
+ * and the camera's switch are its columns, written by those commands, and so is the voice, which the
  * screen's talk reads to answer in it, and *Lock again*, the camera for the clock and the boot an unlock that stays was
  * made on are 0126's, the boot written and forgotten by commands and read by a runtime that starts again. Found on your
  * network (desk-found.md DF-02…DF-07) keeps the burrow's first scan, the assistant's telling and Not now in 0127's
  * `connection_found_state`, and the assistant's message is posted in the person's chat. A server's screen
  * (desk-display.md DK-83…DK-86) is shown by what the paired person chose in `desk_screens`. What the screen shows and
- * the Whombat's name (DK-102, DK-119) are migration 0010's `desk_screens.show` and `desk_display.whombat_name`, written
- * by commands, the name kept past an unpairing. The screens of widgets (DK-126…DK-149) are migration 0013's `screens`:
+ * the Whombat's name (DK-102, DK-119) are `desk_screens.show` and `desk_display.whombat_name`, written
+ * by commands, the name kept past an unpairing. The screens of widgets (DK-126…DK-149) are `screens`:
  * a layout saved and read back, a monitor's row made when the page reports it and kept after it's unplugged.
  */
 import { createServer, type Server } from 'node:http';

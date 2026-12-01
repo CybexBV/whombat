@@ -308,10 +308,7 @@ async function callModelOnce(
     iterator = transport.stream(request)[Symbol.asyncIterator]();
     while (true) {
       const step = await nextWithAbort(iterator, signal);
-      if (step.aborted || signal.aborted) {
-        void iterator.return?.().catch(() => {});
-        return { kind: 'cancelled' };
-      }
+      if (step.aborted || signal.aborted) return { kind: 'cancelled' };
       if (step.result.done) break;
       const ev = step.result.value;
       if (ev.type === 'text_delta') {
@@ -321,19 +318,21 @@ async function callModelOnce(
       } else if (ev.type === 'message_complete') {
         completion = ev;
       } else if (ev.type === 'error') {
-        // Close the stream: a Claude Code call gives its slot back only when its stream is closed.
-        void iterator.return?.().catch(() => {});
         if (signal.aborted || ev.error.code === 'cancelled') return { kind: 'cancelled' };
         return { kind: 'error', message: ev.error.message };
       }
     }
   } catch (err) {
-    void iterator?.return?.().catch(() => {});
     if (signal.aborted) return { kind: 'cancelled' };
     if (err instanceof ModelTransportError) {
       return err.code === 'cancelled' ? { kind: 'cancelled' } : { kind: 'error', message: err.message };
     }
     return { kind: 'error', message: err instanceof Error ? err.message : String(err) };
+  } finally {
+    // Every way out closes the stream, so the transport's own cleanup (its model slot, process and temp folder) runs
+    // even after an error event left it waiting. Not awaited: a stream still waiting on its model closes by itself
+    // once its pending read settles.
+    void iterator?.return?.().catch(() => {});
   }
 
   if (signal.aborted) return { kind: 'cancelled' };

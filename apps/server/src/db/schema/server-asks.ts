@@ -1,5 +1,5 @@
 /**
- * Whether Whombat asks before its risky calls on a server (docs/decisions/server-asks.md SA-01, SA-04), migration 0107.
+ * Whether Whombat asks before its risky calls on a server (docs/decisions/server-asks.md SA-01, SA-04).
  * Kept by Whombat, not by the hosts service; a server without a row acts without asking (`never`). Changed only
  * through the commit pipeline (`servers.setAsks`, or a yes with “Don’t ask again on {server}”); removing a server
  * removes its row.

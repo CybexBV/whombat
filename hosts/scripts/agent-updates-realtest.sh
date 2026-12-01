@@ -4,8 +4,8 @@
 # (agents on 127.0.0.1:8443), a signed build made with a throwaway key in the
 # lease's workspace, and three phases:
 #   1. an older agent with the key: the automatic round updates it;
-#   2. an agent built at 5394c53 without a key: Update now does the last
-#      install through exec, and it comes back on the build with the key;
+#   2. an older agent built without a key: Update now does the last install
+#      through exec, and it comes back on the build with the key;
 #   3. a signed build that can't connect (protocol 99): the agent rolls back
 #      after 5 minutes, the hub marks it failed and halts the round.
 # On a test host, through agent-resource (it removes the VM when the script ends):
@@ -18,19 +18,19 @@ lease=$AGENT_RESOURCE_LEASE; ws=$AGENT_RESOURCE_WORKSPACE
 export TMPDIR=${TMPDIR:-$HOME/.cache/wb-tmp} CGO_ENABLED=0 RACKOON_SIGNING_KEY=$ws/signing.key
 mkdir -p "$TMPDIR"
 echo "lease $lease"
-V0=0.0.0-20261018094703.5394c53 V1=0.0.0-20261019120000.1111111 V2=0.0.0-20261020120000.2222222 V3=0.0.0-20261020130000.3333333
-mkdir -p "$ws"/{v0,v1,dist,dist3,src0,src3}
+V0=0.0.0-20261018094703.0000000 V1=0.0.0-20261019120000.1111111 V2=0.0.0-20261020120000.2222222 V3=0.0.0-20261020130000.3333333
+mkdir -p "$ws"/{v0,v1,dist,dist3,src3}
 PUB=$(go run ./cmd/rackoon-sign pubkey) || { echo "FAIL signing key"; exit 1; }
 agent() { (cd "$1" && go build -trimpath -ldflags "-s -w -X main.version=$2 ${3:+-X rackoon/internal/agent.UpdatePublicKey=$3}" -o "$4" ./cmd/whombat-agent); }
 agent . $V1 "$PUB" "$ws/v1/whombat-agent-linux-amd64" &&
   agent . $V2 "$PUB" "$ws/dist/whombat-agent-linux-amd64" &&
-  git archive 5394c53 | tar -x -C "$ws/src0" && agent "$ws/src0" $V0 "" "$ws/v0/whombat-agent-linux-amd64" &&
-  git archive HEAD | tar -x -C "$ws/src3" && sed -i 's/^const Version = 1$/const Version = 99/' "$ws/src3/internal/proto/proto.go" &&
+  agent . $V0 "" "$ws/v0/whombat-agent-linux-amd64" &&
+  git archive HEAD:hosts | tar -x -C "$ws/src3" && sed -i 's/^const Version = 1$/const Version = 99/' "$ws/src3/internal/proto/proto.go" &&
   agent "$ws/src3" $V3 "$PUB" "$ws/dist3/whombat-agent-linux-amd64" &&
   go run ./cmd/rackoon-sign manifest --version $V2 --dir "$ws/dist" whombat-agent-linux-amd64 &&
   go run ./cmd/rackoon-sign manifest --version $V3 --dir "$ws/dist3" whombat-agent-linux-amd64 &&
   go build -trimpath -ldflags "-s -w -X main.version=$V2" -o "$ws/whombat-hosts" ./cmd/whombat-hosts || { echo "FAIL build"; exit 1; }
-rm -rf "$ws/src0" "$ws/src3" "$RACKOON_SIGNING_KEY"
+rm -rf "$ws/src3" "$RACKOON_SIGNING_KEY"
 
 vm=$(agent-resource vm-launch --lease "$lease" images:debian/12) || { echo "FAIL vm-launch"; exit 1; }
 echo "vm $vm"
@@ -45,7 +45,7 @@ done
 
 cat > "$ws/vm.sh" <<'VM'
 set -u
-V0=0.0.0-20261018094703.5394c53 V1=0.0.0-20261019120000.1111111 V2=0.0.0-20261020120000.2222222 V3=0.0.0-20261020130000.3333333
+V0=0.0.0-20261018094703.0000000 V1=0.0.0-20261019120000.1111111 V2=0.0.0-20261020120000.2222222 V3=0.0.0-20261020130000.3333333
 D=/opt/rt
 log() { echo "[$(date +%T)] $*"; }
 ok() { echo "PASS $1"; }
@@ -78,7 +78,7 @@ check "rt-a runs $V2" '[ "$(version)" = $V2 ]'
 check "audited by auto" 'api "http://hub/api/v1/audit?event=agent.updated" | grep -q "\"by\":\"auto\""'
 check "updated_at" 'update_of | grep -q "\"updated_at\":"'
 
-log "phase 2: the agent of 5394c53 without a key"
+log "phase 2: an older agent without a key"
 curl -fsSL --insecure https://127.0.0.1:8443/install.sh | sh -s -- --uninstall --purge >/dev/null
 api -X DELETE http://hub/api/v1/servers/rt-a
 install_agent rt-b $D/v0

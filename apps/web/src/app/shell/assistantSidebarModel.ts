@@ -105,7 +105,7 @@ export interface AssistantSidebarModel {
 }
 
 export interface AssistantServersSection {
-  /** Add a server (the `+`, on Overview); null without the hosts service. */
+  /** Add a server (the `+`); null without the hosts service. */
   addHref: string | null;
   rows: ThingRow[];
 }
@@ -257,7 +257,7 @@ export interface NavMenuEntry {
 /**
  * A place's right-click menu (John, 2026-10-21; chat-clear.md AP-4500, AP-4501): Chat makes a new channel for the
  * owner of a Whombat that has channels, then opens its Settled, clears and settles its finished threads
- * (chat-settle.md AP-6155); Feedback opens from Chat's head, not from here; Overview adds a server or a connection, Servers a server, Connections a
+ * (chat-settle.md AP-6155); Feedback opens from Chat's head, not from here; Servers adds a server, Connections a
  * connection (servers-connections-places.md), Automations starts
  * a new one, the Vault adds to it. The other places have nothing a menu would add, so they have none and keep the
  * browser's own.

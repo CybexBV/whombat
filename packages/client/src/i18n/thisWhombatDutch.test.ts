@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { passkeySetupText, passkeySetupView } from '../managed/passkey-setup';
 import { backupSection, KIT_BACKUP_TEXT, kitBackupText } from '../managed/recovery';
-import { hermesWords, thisWhombatText, whombatOverview, whombatPartLabel } from '../managed/this-whombat';
+import { hermesWords, thisWhombatText, whombatOverview } from '../managed/this-whombat';
 
 describe('This Whombat in Dutch', () => {
   it('names the parts and the agent’s part', () => {
     const T = thisWhombatText('nl');
     expect(T.parts.backups).toBe('Back-ups');
     expect(T.parts.devices).toBe('Apparaten');
-    expect(whombatPartLabel('access', 'dusty', 'nl')).toContain('Dusty');
-    expect(whombatPartLabel('access', 'dusty', 'nl')).toContain('Toegang');
+    expect(T.accessFor('dusty')).toContain('Dusty');
+    expect(T.accessFor('dusty')).toContain('Toegang');
     expect(T.actions.saveKit).toBe('Pakket maken');
     expect(T.actions.setUpPasskey).toBe(passkeySetupText('nl').finish);
   });

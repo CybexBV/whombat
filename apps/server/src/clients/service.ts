@@ -42,7 +42,7 @@ export function isClientProvider(provider: string): provider is ClientProviderNa
 export function noClientNeeded(): ApiError {
   return new ApiError(
     'validation_failed',
-    'ChatGPT needs nothing installed on this Whombat. Sign in to it in Settings → AI sign-in.',
+    'ChatGPT needs nothing installed on this Whombat. Sign in to it in Settings → AI and model.',
     { details: { code: 'client.not_needed' } },
   );
 }

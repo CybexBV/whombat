@@ -117,13 +117,19 @@ export const TimedOpening = Opening.extend({
 export type TimedOpening = z.infer<typeof TimedOpening>;
 
 /**
+ * The most production addresses a policy carries. A turn names up to 200 production servers of up to 16 addresses each
+ * (3,200), and their names may resolve to more here; the runner keeps the ones named most recently when it has more.
+ */
+export const PRODUCTION_ADDRESSES_MAX = 4096;
+
+/**
  * What the runner sets (over `control.sock`): the person's home networks (IPv4 CIDRs), the local network switch, the
  * production servers' addresses (closed), and the openings of the commands running now.
  */
 export const NetPolicy = z.object({
   homeNetworks: z.array(z.string().max(60)).max(64),
   lan: z.boolean(),
-  production: z.array(z.string().max(60)).max(512),
+  production: z.array(z.string().max(60)).max(PRODUCTION_ADDRESSES_MAX),
   open: z.array(TimedOpening).max(256),
 });
 export type NetPolicy = z.infer<typeof NetPolicy>;

@@ -1,10 +1,11 @@
 # Whombat architecture
 
-Whombat is one person's device: a box (the appliance) that holds one workplace, a "burrow", with one AI agent. The
-person talks to the agent in their Chat (one threaded room) and works with it through plans, runs, approvals,
-canvases, search, automations and connections to their servers and services. Every write is checked against the
-agent's permission keys and signed into an audit log. Nobody else signs in; outsiders (website feedback reporters,
-a report tracker's customers, whoever mails the person) only send things in, and what they send runs apart from the person's
+Whombat is one owner's device: a box (the appliance) that holds one workplace, a "burrow", with one AI agent. The
+owner talks to the agent in their Chat and works with it through plans, runs, approvals, canvases, search,
+automations and connections to their servers and services. Every write is checked against the agent's permission keys
+and signed into an audit log. Members the owner invited (some of them admins) sign in too and share channels with the
+owner; the assistant works for them by what the owner allows. Outsiders (website feedback reporters, a report
+tracker's customers, whoever mails the person) only send things in, and what they send runs apart from the owner's
 things.
 
 This page is the overview: the processes on the box, then one page per area under `docs/architecture/`. Each page
@@ -15,7 +16,7 @@ describes how its part is built today. The reasons are in `DECISIONS.md` and the
 ## Processes and how they talk
 
 ```
- the person's devices (web app, Android) ── Noise XX session ── through the relay, or directly
+ the person's devices (web app, Android, iPhone) ── Noise XX session ── through the relay, or directly
                                                                   (local network, Tailscale)
                                                                             │
  the box ───────────────────────────────────────────────────────────────────▼──────────────────────

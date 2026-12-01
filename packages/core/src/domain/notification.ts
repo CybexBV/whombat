@@ -36,11 +36,16 @@ export type DevicePlatform = z.infer<typeof DevicePlatform>;
 export const PushProvider = z.enum(['fcm', 'apns', 'webpush']);
 export type PushProvider = z.infer<typeof PushProvider>;
 
+/**
+ * @deprecated Unused here; the subscription control accepts is `WebPushSubscription` in `@whombat/control-contracts`
+ * (stricter). This looser copy goes in the next contracts major.
+ */
 export const WebPushSubscription = z.object({
   endpoint: z.url(),
   expirationTime: z.number().nullable().optional(),
   keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
 });
+/** @deprecated See the schema above. */
 export type WebPushSubscription = z.infer<typeof WebPushSubscription>;
 
 /** A push target. Devices belong to the account, so one phone gets notifications from every burrow. */

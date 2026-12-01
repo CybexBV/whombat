@@ -2,7 +2,7 @@
  * Screens that have no mock, as screenshot baselines (`__screenshots__/baselines.spec.ts/`), light and dark:
  * - Servers and Connections as places: Servers' list alone below the split, Connections' list beside the page it opens
  *   (servers-connections-places.md), and Settings → Connections;
- * - `/settings`, one per tab (docs/decisions/burrow-settings.md, settings-simplify.md SS-01): Profile (PROFILE: name,
+ * - `/settings`, one per tab (settings-simplify.md SS-01): Profile (PROFILE: name,
  *   title, signing key fingerprint); Connections → GitHub (was Repositories) connected as @whombat through gh (the default working directory
  *   ~/Code, its four repos with nothing to pick, Whombat agent-repos.md AGR-12) and the same tab before GitHub is
  *   connected, with gh logged out on the host ("Connect GitHub" and the command that fixes it);

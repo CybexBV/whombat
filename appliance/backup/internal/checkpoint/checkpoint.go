@@ -272,7 +272,7 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 	}
 	q := manifest.Quiesce{Method: method, Scope: scope, RequestID: id}
 	if method == "quiesced-copy" {
-		q.Note = "no snapshot-capable filesystem: writes and new turns stayed paused for the whole file copy"
+		q.Note = "no snapshot-capable filesystem: new turns and work stayed paused for the whole file copy; background writes went on"
 	}
 	var pgSnap *pgtool.Snapshot
 	var taken []snap.Taken

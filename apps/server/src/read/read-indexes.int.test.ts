@@ -1,5 +1,5 @@
 /**
- * Read paths that scanned (docs/decisions/server-efficiency.md SV-01, SV-09, SV-12): migration 0084's indexes, and the
+ * Read paths that scanned (docs/decisions/server-efficiency.md SV-01, SV-09, SV-12): their indexes, and the
  * rewritten unread and open-question queries count exactly what the queries they replace counted.
  */
 import { newId } from '@whombat/core';

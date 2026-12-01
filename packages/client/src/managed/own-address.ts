@@ -380,7 +380,7 @@ export function ownAddressWords(locale?: string | null) {
 
 /**
  * What the setup's passkey step says when the passkey wasn't made; null for a dismissed prompt. Each says the way on,
- * because the setup goes on without it (Later) and the passkey can be made in Settings → Devices.
+ * because the setup goes on without it (Later) and the passkey can be made in Settings → Sign-in and security.
  */
 export function boxPasskeySetupProblem(error: unknown, locale?: string | null): string | null {
   const t = ownAddressWords(locale).passkey;

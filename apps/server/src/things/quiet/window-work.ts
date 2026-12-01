@@ -282,8 +282,8 @@ const lastSweep = new WeakMap<Services, Date>();
  * removed.
  */
 export async function sweepQuietWindows(services: Services, now = services.clock()): Promise<number> {
+  // Moved on only once the work is done: a sweep that fails leaves the windows that ran out to the next one.
   const since = lastSweep.get(services) ?? new Date(now.getTime() - RAN_OUT_LOOKBACK_MS);
-  lastSweep.set(services, now);
   const [over, left, ranOut, old] = await Promise.all([
     services.db
       .select()
@@ -319,26 +319,35 @@ export async function sweepQuietWindows(services: Services, now = services.clock
     for (const m of left) if (await removeMaintenance(services, m.maintenanceId)) back.push(m);
   }
   const owners = new Set([...given, ...back, ...ranOut, ...old].map((w) => w.ownerId));
+  // Each owner on its own: one that fails doesn't keep the others from hearing of theirs.
   for (const owner of owners)
-    await services.pipeline.transact(owner, async (session) => {
-      const mineGiven = given.filter((w) => w.ownerId === owner).map((w) => w.id);
-      const mineBack = back.filter((m) => m.ownerId === owner).map((m) => m.maintenanceId);
-      const mineOld = old.filter((w) => w.ownerId === owner).map((w) => w.id);
-      if (mineGiven.length)
-        await session.tx
-          .update(quietWindows)
-          .set({ maintenanceId: null })
-          .where(inArray(quietWindows.id, mineGiven));
-      if (mineBack.length)
-        await session.tx
-          .delete(quietMaintenanceLeft)
-          .where(inArray(quietMaintenanceLeft.maintenanceId, mineBack));
-      if (mineOld.length)
-        await session.tx
-          .delete(quietWindows)
-          .where(and(inArray(quietWindows.id, mineOld), isNull(quietWindows.maintenanceId)));
-      if (mineGiven.length || ranOut.some((w) => w.ownerId === owner))
-        publishHomeChanged(session, await homeAudience(session, owner), ['things', 'watch', 'needsYou']);
-    });
+    await services.pipeline
+      .transact(owner, async (session) => {
+        const mineGiven = given.filter((w) => w.ownerId === owner).map((w) => w.id);
+        const mineBack = back.filter((m) => m.ownerId === owner).map((m) => m.maintenanceId);
+        const mineOld = old.filter((w) => w.ownerId === owner).map((w) => w.id);
+        if (mineGiven.length)
+          await session.tx
+            .update(quietWindows)
+            .set({ maintenanceId: null })
+            .where(inArray(quietWindows.id, mineGiven));
+        if (mineBack.length)
+          await session.tx
+            .delete(quietMaintenanceLeft)
+            .where(inArray(quietMaintenanceLeft.maintenanceId, mineBack));
+        if (mineOld.length)
+          await session.tx
+            .delete(quietWindows)
+            .where(and(inArray(quietWindows.id, mineOld), isNull(quietWindows.maintenanceId)));
+        if (mineGiven.length || ranOut.some((w) => w.ownerId === owner))
+          publishHomeChanged(session, await homeAudience(session, owner), ['things', 'watch', 'needsYou']);
+      })
+      .catch((err: unknown) =>
+        services.log.warn(
+          { err: err instanceof Error ? err.name : 'error', ownerId: owner },
+          'quiet window: sweep not written',
+        ),
+      );
+  lastSweep.set(services, now);
   return given.length + back.length;
 }

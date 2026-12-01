@@ -70,7 +70,7 @@ export interface AssistantSidebarProps {
 
 /**
  * The sidebar (final-shell-web.md; mock 1; one-whombat.md ONE-04): the burrow alone, with room under it (with other
- * Whombats it opens them, whombat-switcher.md), the places in one order — Chat, Inbox, Overview, Servers,
+ * Whombats it opens them, whombat-switcher.md), the places in one order — Chat, Inbox, Servers,
  * Connections, Automations, Files, Vault (Search is ⌘K / Ctrl K; Settings is in the account menu and ⌘, / Ctrl ,;
  * Servers and Connections carry the worst mark of what they hold, servers-connections-places.md) — then the
  * person, whose row opens the account menu. Rows are links; the selected one has the

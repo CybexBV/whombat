@@ -39,7 +39,7 @@ verified. The decisions taken one by one are in `docs/decisions/hosts.md`; the A
   and the [OpenRC service manual](https://github.com/OpenRC/openrc/blob/master/man/openrc-run.8).
 - **CPU usage excludes I/O wait** (100 − idle − iowait); I/O wait is a value of its own.
 - **Container `restart` needs `confirm: true`**, like the other disruptive actions.
-- **Proxmox**: each node's agent creates its own read-only token `rackoon@pve!agent-<node>` (PVEAuditor); tokens are
+- **Proxmox**: each node's agent creates its own read-only token `whombat@pve!agent-<node>` (PVEAuditor); tokens are
   cluster-wide, so a shared name would let nodes revoke each other's. Per-guest "last backup" comes from vzdump task
   logs (backup volumes are hidden from PVEAuditor). VMs without a guest agent report the OS type ("Linux") as image.
 - **Platform differences in actions**: Reboot power-cycles QEMU on Incus and Proxmox and is a guest reboot on libvirt.
@@ -81,7 +81,7 @@ Design and contract: `docs/MANAGE.md`; routes: `docs/REST-API.md` "Manage".
   guest needs its name; deleting an unused disk, converting to a template and restoring over a guest need
   `confirm: true`.
 - **Proxmox VE writes** go through a second API token the agent creates when Manage is on
-  (`rackoon-manage@pve!agent-<node>`, role `RackoonManage` = PVEVMAdmin's privileges without VM.Console, VM.Monitor
+  (`whombat-manage@pve!agent-<node>`, role `WhombatManage` = PVEVMAdmin's privileges without VM.Console, VM.Monitor
   and the guest-agent file and exec privileges, plus datastore space and templates, SDN use, audit;
   `Sys.AccessNetwork` on the node for downloads where PVE has it) and removes when it goes off. PVE itself then refuses
   root-only settings (raw args, hookscripts, unmapped passthrough, host paths, bind mounts, raw LXC keys); the agent's

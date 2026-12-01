@@ -44,6 +44,7 @@ import type { ReviewUsageReport } from './review/index.js';
 import type { DiggerAskReply, DiggerAskRequest, TurnContext } from './runner.js';
 import { WarmSessionStore } from './runner.js';
 import { DiggerServer } from './server.js';
+import { SessionStore } from './session/index.js';
 import { makeToolResult } from './tools/output.js';
 import { TODO_INJECTION_HEADER } from './tools/todo.js';
 import type { DiggerTool } from './tools/types.js';
@@ -508,6 +509,50 @@ describe('DiggerTurnRunner integration', () => {
       });
       // The first try and two retries after shortening; the shortening itself may ask the model too.
       expect(calls).toBeGreaterThanOrEqual(3);
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('lets a session’s frozen memory go with its warm copy, so a later resume reads memory afresh', async () => {
+    await writeFile(join(profileDir, 'memories', 'MEMORY.md'), 'First durable note', 'utf8');
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      const fake = new FakeModelTransport([
+        fakeTextReply('One.'),
+        fakeTextReply('Two.'),
+        fakeTextReply('Three.'),
+        fakeTextReply('Four.'),
+      ]);
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => fake,
+        sessionStore: new SessionStore(profileDir, { maxWarmSessions: 1 }),
+      });
+      const systemOf = (i: number) => {
+        const system = fake.requests[i]?.request.system;
+        return Array.isArray(system) ? system.map((b) => b.text).join('\n\n') : (system ?? '');
+      };
+      const turn = async (dispatchId: string, resumeSessionId: string | null) => {
+        const t = makeTurnContext();
+        await runner.run(makeStart(workspaceDir, mcp.url, { dispatchId, resumeSessionId }), t.ctx);
+        const ev = t.events.find((e) => e.type === 'session');
+        return ev?.type === 'session' ? ev.sessionId : '';
+      };
+
+      const first = await turn('dsp_mem_1', null);
+      await writeFile(join(profileDir, 'memories', 'MEMORY.md'), 'Second durable note', 'utf8');
+      // Still warm: the session keeps the memory it started with.
+      await turn('dsp_mem_2', first);
+      expect(systemOf(1)).toContain('First durable note');
+      // Another session takes the only warm place: the first one's memory goes with it.
+      await turn('dsp_mem_3', null);
+      await writeProfileSkill(profileDir, 'delta-sweep', 'Sweeps the delta logs.');
+      await turn('dsp_mem_4', first);
+      expect(systemOf(3)).toContain('Second durable note');
+      // The frozen skills index went with the memory: the resumed session lists today's skills.
+      expect(systemOf(3)).toContain('delta-sweep');
+      await runner.close();
     } finally {
       await mcp.close();
     }

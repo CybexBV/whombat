@@ -281,6 +281,50 @@ describe('PodManager', () => {
     await vi.waitFor(() => expect(pods.pods()).toEqual([]));
   });
 
+  it('lets a Stop end a turn’s wait for a pod that is starting or stopping', async () => {
+    let opened!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    const sandbox = unwalledSandbox();
+    const pods = manager({
+      reviewWaitMs: 60_000,
+      sandboxes: {
+        ...sandbox,
+        async open(task: SandboxTask): Promise<SandboxSession> {
+          await gate;
+          return sandbox.open(task);
+        },
+      },
+    });
+    // Starting: the turn waits for the pod, and its Stop ends the wait and frees its slot.
+    const starting = new AbortController();
+    const first = pods.admit(shape(root), routes('d1'), starting.signal);
+    await vi.waitFor(() => expect(pods.pods()[0]).toMatchObject({ state: 'starting', turns: 1 }));
+    starting.abort(new Error('stopped'));
+    await expect(first).rejects.toThrow('stopped');
+    expect(pods.pods()[0]?.turns).toBe(0);
+    opened();
+    const turn = await pods.admit(shape(root), routes('d2'));
+    await turn.release();
+
+    // Stopping: a review keeps the pod stopping; the turn that waits for it gives up on its Stop.
+    const marker = join(shape(root).profile, 'whombat-review', '1-1');
+    mkdirSync(join(marker, '..'), { recursive: true });
+    writeFileSync(marker, '');
+    const step = new AbortController();
+    const quiesced = pods.quiesce(step.signal);
+    await vi.waitFor(() => expect(pods.pods()[0]?.state).toBe('stopping'));
+    step.abort(new Error('busy'));
+    await expect(quiesced).rejects.toThrow('busy');
+    const stopping = new AbortController();
+    const waiting = pods.admit(shape(root), routes('d3'), stopping.signal);
+    stopping.abort(new Error('stopped'));
+    await expect(waiting).rejects.toThrow('stopped');
+    rmSync(marker);
+    await vi.waitFor(() => expect(pods.pods()).toEqual([]));
+  });
+
   it('stops an idle pod, and starts a new one after pod-init died', async () => {
     const stopped = vi.fn();
     const pods = manager({

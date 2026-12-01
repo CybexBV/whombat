@@ -888,8 +888,8 @@ errors as above.
   the hub answers with `rackoon.console.v1`. Send the service token and
   the actor that created the console (`docs/WHOMBAT.md` §5).
 - Refusals before the upgrade are problem+json: 403 `insecure_transport`,
-  403 `bad_origin`, 400 `subprotocol`, 403 `invalid_token` (wrong token,
-  other user or session), 403 `token_used`, 403 `token_expired`, and the
+  400 `subprotocol`, 403 `invalid_token` (wrong token, other user or
+  session), 403 `token_used`, 403 `token_expired`, and the
   permission checks (repeated at upgrade).
 - Every message is binary: `kind (1 byte) | channel (uint16, big endian) |
   payload`, at most 1 MiB of payload. Kind 0 is data for the channel
@@ -1684,13 +1684,17 @@ minutes per user, server and code (Whombat polls tasks).
 |---|---|---|
 | `GET /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | 200 |
 | `POST /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | 200 |
+| `GET /servers/{id}/disk-usage` | viewer | 200 |
+| `POST /servers/{id}/disk-usage` | viewer, operator and the diagnose switches inside | 200 |
 | `POST /servers/{id}/exec` | viewer, admin and the host shell switches inside | 200 |
 | `POST /servers/{id}/screen` | viewer; operator (`status`) or admin (every other step) and the host shell switches inside | 200 |
 
-The agent's read-only checks, one root command and a Mac's screen, for
-Whombat's tools. Bodies, answers,
+The agent's read-only checks, a disk usage breakdown of one mount (`GET`:
+the recent stored breakdowns; `POST {mount?, max_depth?, timeout_s?}`:
+measure now, the fullest writable local mount when none is given), one root
+command and a Mac's screen, for Whombat's tools. Bodies, answers,
 the screen's limits and errors: `docs/WHOMBAT.md` "Inspect, diagnose, exec".
-Audited as `diagnose.ran`, `exec.requested` / `exec.finished`, and
+Audited as `diagnose.ran`, `disk_usage.ran`, `exec.requested` / `exec.finished`, and
 `screen.<op>` for every screen step but `status` (`look`, `ui.apps` and
 `ui.list` with the op and the app only, never what they saw).
 

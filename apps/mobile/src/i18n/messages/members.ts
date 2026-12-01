@@ -45,7 +45,6 @@ export const MEMBERS_EN = {
   'approval.waitingFor': 'Waiting for {owner}',
 
   'people.title': 'People',
-  'people.line': 'Invite people to chat in channels',
   'people.note': 'People you invite chat with you in channels. Only you see Private.',
   'people.noteAdmin': 'People you invite chat in the channels you give them.',
   'people.role': 'Role',
@@ -141,7 +140,6 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
   'approval.waitingFor': 'Wacht op {owner}',
 
   'people.title': 'Mensen',
-  'people.line': 'Nodig mensen uit om in kanalen te chatten',
   'people.note': 'Wie je uitnodigt, chat met je in kanalen. Alleen jij ziet Privé.',
   'people.noteAdmin': 'Wie je uitnodigt, chat in de kanalen die je diegene geeft.',
   'people.role': 'Rol',

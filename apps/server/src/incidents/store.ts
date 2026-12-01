@@ -494,7 +494,7 @@ export const incidentsPush = defineCommand({
       principalId: person.id,
       kind: 'needs_you' as const,
       actorId: ctx.actor.id,
-      where: rows.length === 1 ? (rows[0] as IncidentRow).name.slice(0, 120) : 'Overview',
+      where: rows.length === 1 ? (rows[0] as IncidentRow).name.slice(0, 120) : 'Inbox',
       text: incidentPushText(rows.map(asNow)),
       link,
       createdAt: ctx.now,

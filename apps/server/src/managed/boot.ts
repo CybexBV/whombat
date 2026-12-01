@@ -7,7 +7,6 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { defaultWhombatHome } from '@whombat/agent-runtime/host';
 import { z } from 'zod';
 import { recordRuntimeRelease } from '../automations/release-gate';
 import { startKeepPlaceRight } from '../backup-places/keep-right';
@@ -50,7 +49,6 @@ import { followLinkWithRelay } from './link/relay-follow';
 import { consoleReach } from './link/service';
 import { ManagerSocketClient } from './manager-client';
 import { registerBoxNetworkSource } from './network-watch';
-import { readDeviceTest } from './own-address/device-test';
 import type { ManagerPort, SecureResponder } from './ports';
 import { providerLogins } from './providers/service';
 import { listenSignInSocket } from './providers/signin-socket';
@@ -249,12 +247,6 @@ export async function startManaged(
           ownAddress: {
             web: web ?? directWeb(webDistDir(config)),
             ...(config.WHOMBAT_MANAGER_ACME_SOCKET ? { acmeSocket: config.WHOMBAT_MANAGER_ACME_SOCKET } : {}),
-            // The phone passkey device test, DEV only and off unless its file is there (device-test.ts).
-            deviceTest: readDeviceTest({
-              home: defaultWhombatHome({ WHOMBAT_HOME: config.WHOMBAT_HOME }),
-              env: process.env,
-              log: services.log,
-            }),
           },
         }
       : {}),

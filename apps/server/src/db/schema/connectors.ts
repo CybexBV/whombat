@@ -40,7 +40,7 @@ export const connectorApps = pgTable('connector_apps', {
 });
 
 /**
- * An Email (IMAP) account's servers (connections-more.md CM-19, CM-20; migration 0119): where its mail is read and sent,
+ * An Email (IMAP) account's servers (connections-more.md CM-19, CM-20): where its mail is read and sent,
  * and whether its provider keeps its own copy of sent mail (CM-26, from the provider hints when it was connected).
  */
 export type StoredMailSettings = ImapServerSettings & { savesSent: boolean };

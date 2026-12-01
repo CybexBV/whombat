@@ -1,5 +1,5 @@
 /**
- * UniFi Protect's detections (service-slots.md, migration 0135 `connection_events`): Protect's API keeps no history,
+ * UniFi Protect's detections (service-slots.md, `connection_events`): Protect's API keeps no history,
  * so the server follows each active Protect connection's event stream (`/v1/subscribe/events`, a WebSocket under the
  * connection's policy, its API key on the handshake) while it runs, and keeps the detections of the last 14 days for
  * its page's Today and This week (a bar per day, and the change on the week before) and its card's Detections today.
@@ -43,6 +43,8 @@ export const PRUNE_EVERY_MS = 3600_000;
 export const BACKOFF_FIRST_MS = 5_000;
 export const BACKOFF_MAX_MS = 5 * 60_000;
 const STEADY_MS = 60_000;
+/** How often an open stream is pinged: one that didn't answer the last ping by the next is dead and is reopened. */
+export const PING_EVERY_MS = 60_000;
 const NAMES_EVERY_MS = 10 * 60_000;
 const MESSAGE_MAX = 1024 * 1024;
 
@@ -210,6 +212,41 @@ export function nextBackoff(previous: number | null): number {
   return previous === null ? BACKOFF_FIRST_MS : Math.min(BACKOFF_MAX_MS, previous * 2);
 }
 
+/**
+ * Pings an open socket every `everyMs`. A connection that died without a close (a router that dropped it, a console
+ * that went away) never says so: one that left the last ping unanswered is ended, so its close reconnects it.
+ * Returns the stop.
+ */
+export function keepAlive(
+  ws: Pick<WebSocket, 'ping' | 'terminate' | 'on' | 'off'>,
+  everyMs = PING_EVERY_MS,
+): () => void {
+  let answered = true;
+  const pong = () => {
+    answered = true;
+  };
+  const stop = () => {
+    clearInterval(timer);
+    ws.off('pong', pong);
+  };
+  ws.on('pong', pong);
+  const timer = setInterval(() => {
+    if (!answered) {
+      stop();
+      ws.terminate();
+      return;
+    }
+    answered = false;
+    try {
+      ws.ping();
+    } catch {
+      // Closing already: its close reconnects.
+    }
+  }, everyMs);
+  timer.unref?.();
+  return stop;
+}
+
 /** How a follower is doing, for the page (“Whombat can’t follow Protect’s detections”). */
 export interface FollowState {
   connected: boolean;
@@ -221,6 +258,7 @@ export interface FollowState {
 class Follower {
   #ws: WebSocket | null = null;
   #timer: NodeJS.Timeout | null = null;
+  #stopPings: (() => void) | null = null;
   #backoff: number | null = null;
   #openedAt = 0;
   #closed = false;
@@ -243,6 +281,8 @@ class Follower {
     this.#closed = true;
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
+    this.#stopPings?.();
+    this.#stopPings = null;
     this.#ws?.terminate();
     this.#ws = null;
   }
@@ -287,6 +327,8 @@ class Follower {
       ws.on('open', () => {
         this.#openedAt = Date.now();
         this.state = { connected: true, failingSince: null };
+        this.#stopPings?.();
+        this.#stopPings = keepAlive(ws);
       });
       ws.on('message', (data) => void this.#message(String(data)));
       ws.on('unexpected-response', () => ws.terminate());
@@ -322,6 +364,8 @@ class Follower {
 
   #again(): void {
     this.#ws = null;
+    this.#stopPings?.();
+    this.#stopPings = null;
     if (this.#closed || this.#timer) return;
     const steady = this.#openedAt && Date.now() - this.#openedAt >= STEADY_MS;
     this.#backoff = steady ? BACKOFF_FIRST_MS : nextBackoff(this.#backoff);
@@ -363,7 +407,11 @@ export class ProtectEventStreams {
         if (event.type === 'tiers') return;
         this.#followers.get(event.connectionId)?.close();
         this.#followers.delete(event.connectionId);
-        if (event.type === 'credential') void this.tick();
+        // Not awaited, so nobody waits on it here: its failure is logged rather than left to end the process.
+        if (event.type === 'credential')
+          void this.tick().catch((err: unknown) =>
+            this.services.log.warn({ err: String(err) }, 'protect events: the check failed'),
+          );
       }),
     );
   }

@@ -212,9 +212,28 @@ export function runDeadline(
   },
 ): Date {
   const limit = run.definition.limits.runTimeoutMinutes * 60_000;
-  if (newerRun(run)) return new Date((run.startedAt ?? run.createdAt).getTime() + limit);
-  if (run.deadlineAt.getTime() !== PREVIOUS_RELEASE_STOPS_AT.getTime()) return run.deadlineAt;
-  return new Date(run.createdAt.getTime() + limit);
+  const own = run.deadlineAt.getTime() !== PREVIOUS_RELEASE_STOPS_AT.getTime() ? run.deadlineAt : null;
+  if (newerRun(run)) {
+    const fromStart = new Date((run.startedAt ?? run.createdAt).getTime() + limit);
+    // Its own deadline counts when it is later: the limit started again when the run went again or was continued.
+    return own && own > fromStart ? own : fromStart;
+  }
+  return own ?? new Date(run.createdAt.getTime() + limit);
+}
+
+/**
+ * The run's time limit started again at `now` (its first start, going again, being continued): what to store. A run
+ * stored for the previous release keeps its stop mark, which that release still needs to stop it; its limit keeps
+ * counting from when it first started (`runDeadline`).
+ */
+export function timeLimitFrom(
+  run: Pick<AutomationRunRow, 'deadlineAt'> & {
+    definition: { limits: Pick<AutomationDefinition['limits'], 'runTimeoutMinutes'> };
+  },
+  now: Date,
+): { deadlineAt?: Date } {
+  if (run.deadlineAt.getTime() === PREVIOUS_RELEASE_STOPS_AT.getTime()) return {};
+  return { deadlineAt: new Date(now.getTime() + run.definition.limits.runTimeoutMinutes * 60_000) };
 }
 
 /**

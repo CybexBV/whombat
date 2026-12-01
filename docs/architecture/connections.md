@@ -114,7 +114,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   in one message, records them on the message and watches the thread again. While it works the
   Whombat thread shows it (`conversations.handoffs`, the `conversation.handoffs` frame, `t3code/handoff.ts`): each read
   keeps T3 Code's state, its latest steps in plain words, its program and its page on the watch, and when what the person
-  sees changed the conversation's list goes to whoever has it open. The reply row says “T3 Code is working on it · 6m”
+  sees changed the conversation's list goes to whoever has it open. A job whose result message is posted is listed without
+  its answer, plan, changes, checks, pull request and receipt (the message says them), so the list fits one session
+  message. The reply row says “T3 Code is working on it · 6m”
   with T3 Code's mark and the thread's end has a line with what it does now, until the agent answered after its end;
   such a thread doesn't settle. Each hand-over also carries the job's progress (`t3code/progress.ts`, the watch's
   `progress`): its stage on a forward-only track (reading, plan, editing, tests, review, pull request, checks, merged)

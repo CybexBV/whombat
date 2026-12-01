@@ -9,6 +9,7 @@ import { cx } from '../../components/cx';
 import { EmptyNote, ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Tag } from '../../components/Tag';
+import { liveT } from '../../i18n/live';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import styles from './Deploys.module.css';
@@ -251,7 +252,7 @@ function History({
           disabled={loadingMore}
           onClick={() => void loadMore()}
         >
-          {loadingMore ? 'Loading…' : DEPLOYS_TEXT.loadMore}
+          {loadingMore ? liveT('common.loading') : DEPLOYS_TEXT.loadMore}
         </Button>
       )}
     </section>

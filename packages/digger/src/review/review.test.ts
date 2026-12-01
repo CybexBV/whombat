@@ -1,12 +1,12 @@
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runDiggerLoop } from '../loop/runner.js';
 import type { LoopTurnEvent } from '../loop/types.js';
 import { MemoryStore } from '../memory/store.ts';
 import { FakeModelTransport } from '../model/fake.js';
-import type { ModelEvent, ModelMessage, ModelTransport } from '../model/types.js';
+import type { ModelMessage, ModelTransport } from '../model/types.js';
 import { SessionStore } from '../session/store.js';
 import { SkillCatalog, SkillManager } from '../skills/index.ts';
 import { parseToolPolicy } from '../tools/policy.ts';
@@ -527,6 +527,42 @@ describe('runPostTurnReview tool isolation, prompts, read-before-write, and budg
       expect(String(denied.content)).toContain('denied non-whitelisted tool');
     }
   });
+
+  it('closes a model stream that ended in an error, so its slot is given back', async () => {
+    const memoryStore = new MemoryStore({ profileDir: await makeTempProfile() });
+    await memoryStore.loadFromDisk();
+    let released = 0;
+    const transport: ModelTransport = {
+      name: 'slot-holding',
+      async *stream() {
+        try {
+          // Like the Claude client: the slot is given back only in the stream's own finally.
+          yield {
+            type: 'error',
+            error: { message: 'Upstream overloaded', code: 'overloaded', retryable: false },
+          };
+        } finally {
+          released += 1;
+        }
+      },
+    };
+
+    const outcome = await runPostTurnReview({
+      sessionId: 'digger:failed-call',
+      transport,
+      model: 'claude-sonnet-4-5',
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: 'ok' },
+      ],
+      reviewMemory: true,
+      reviewSkills: false,
+      memoryStore,
+    });
+
+    expect(outcome.status).toBe('error');
+    await vi.waitFor(() => expect(released).toBe(1));
+  });
 });
 
 describe('review keeps the prompt cache and sizes its budget from the model', () => {
@@ -705,37 +741,6 @@ describe('review tools read like the chat’s', () => {
     );
     expect(String(viewed?.content)).toContain('notes/digger:chat-42.md');
     expect(String(viewed?.content)).not.toContain('HERMES_SESSION_ID');
-  });
-
-  it('closes a model stream that failed, so the call’s slot is given back', async () => {
-    let closed = false;
-    const transport: ModelTransport = {
-      name: 'held-slot',
-      async *stream(): AsyncGenerator<ModelEvent> {
-        try {
-          yield {
-            type: 'error',
-            error: { message: 'Upstream overloaded', code: 'overloaded', retryable: true },
-          };
-          // A transport holds its slot until the stream is closed.
-          yield { type: 'text_delta', text: 'never read' };
-        } finally {
-          closed = true;
-        }
-      },
-    };
-    const outcome = await runPostTurnReview({
-      sessionId: 'digger:failed-call',
-      transport,
-      model: 'sonnet',
-      messages: [{ role: 'user', content: 'Hi.' }],
-      reviewMemory: false,
-      reviewSkills: true,
-      skillManager: new SkillManager({ profileSkillsDir: join(await makeTempProfile(), 'skills') }),
-    });
-    expect(outcome.status).toBe('error');
-    await Promise.resolve();
-    expect(closed).toBe(true);
   });
 });
 

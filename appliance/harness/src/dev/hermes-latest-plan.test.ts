@@ -142,6 +142,17 @@ describe('shipping it', () => {
   });
 });
 
+describe('a stale fixed hash on the tested commit', () => {
+  it('refreshes the entries fixed-hashes.sh names, in the file it writes', () => {
+    expect(plan.staleHashes('runtimePnpm\nhostsGo\n')).toEqual(['runtimePnpm', 'hostsGo']);
+    expect(plan.staleHashes('')).toEqual([]);
+    const hashes = JSON.parse(readFileSync(join(REPO_DIR, '..', plan.FIXED_HASHES), 'utf8'));
+    expect(Object.keys(hashes)).toContain('runtimePnpm');
+    const script = readFileSync(join(REPO_DIR, 'scripts', 'ci', 'fixed_hashes.py'), 'utf8');
+    expect(script).toContain(`HASHES = '${plan.FIXED_HASHES}'`);
+  });
+});
+
 describe('the review of a new version (NX-492)', () => {
   it('asks once, waits two days, then tests it as it is', () => {
     const now = Date.parse('2026-11-03T05:00:00Z');

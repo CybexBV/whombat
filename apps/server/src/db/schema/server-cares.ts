@@ -1,5 +1,5 @@
 /**
- * Which servers have had their care plan offered (docs/decisions/care-plan.md), migration 0021: one row per server a
+ * Which servers have had their care plan offered (docs/decisions/care-plan.md): one row per server a
  * Whombat knows, so a server gets its plan once, when it first reports. `known`: there before care plans were made, or
  * one that needs none (a temporary machine, a second copy of the server this Whombat runs on); `offered`: the plan was
  * proposed in its thread. `automations` are the care automations Go ahead turned on for it (step id → automation id),

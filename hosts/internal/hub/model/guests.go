@@ -14,7 +14,7 @@ import (
 	"rackoon/internal/rules"
 )
 
-// Guest is the guest object (API.md 2.3). The key set depends on the
+// Guest is the guest object (docs/CONTRACT.md). The key set depends on the
 // platform: Docker has last_exit and no vcpu / I/O / snapshots; Proxmox adds
 // vmid, node and last_backup.
 type Guest struct {

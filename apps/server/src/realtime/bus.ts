@@ -1,6 +1,6 @@
 /**
  * In-process realtime bus (ARCHITECTURE "outbox → in-process realtime bus"). The commit pipeline publishes
- * outbox frames after commit; ephemeral frames (typing, presence, viewer badges) are published directly.
+ * outbox frames after commit; ephemeral frames (typing, viewer badges) are published directly.
  * The session event log (`managed/events.ts`) is the main listener: it hands frames to the encrypted sessions.
  */
 import type { RealtimeEvent } from '@whombat/core';

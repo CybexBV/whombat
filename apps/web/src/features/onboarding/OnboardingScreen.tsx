@@ -162,7 +162,7 @@ export function OnboardingScreen({
   const shownName = (agentName ?? savedName).trim() || savedName;
 
   const nameTrimmed = burrowName.trim();
-  // Burrows are path-based on the one public origin (docs/decisions/production.md): the page's own origin,
+  // Burrows are path-based on the one public origin: the page's own origin,
   // which is PUBLIC_URL in production. Fixture mode (Storybook, visual tests) shows the live address.
   const origin = fixtures || typeof window === 'undefined' ? DEFAULT_PUBLIC_URL : window.location.origin;
   const localHost = burrowAddress(slugify(nameTrimmed || 'burrow'), origin);

@@ -237,6 +237,7 @@ decision gets a row in the section it belongs to.
 | T3-67 | The agent is told what the person wrote in T3 Code itself. (`t3code.md`) |
 | T3-68 | A T3 Code thread is settled only when the job it was started for is finished. (`t3code.md`) |
 | T3-69, T3-70 | T3 Code's question is answered in one place, never by a message the thread would hold. (`t3code.md`) | `docs/decisions/t3code.md` |
+| T3-71 | A finished job with a result message is listed without what that message says. (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | DLR-01…DLR-07 | Delegations recover from GitHub outages without repeating reviews that passed. (`delegation-recovery.md`) |
 | CNL-01…CNL-92, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code. (`council.md`) |

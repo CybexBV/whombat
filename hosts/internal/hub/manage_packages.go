@@ -38,8 +38,8 @@ func init() {
 var packageNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:@~-]{0,127}$`)
 
 // packagesManageHandler serves the two routes: the checks of manageHandler
-// (role, re-authentication for installing, the manage switches, refusals
-// audited), then the change through manageChange. An agent that doesn't
+// (role, the manage switches, refusals audited), then the change through
+// manageChange. An agent that doesn't
 // know the operations answers unsupported, "unknown operation"; the hub
 // passes that on as it is.
 func (h *Hub) packagesManageHandler(rt manageRoute) handlerFunc {

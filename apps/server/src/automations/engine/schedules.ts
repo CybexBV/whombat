@@ -4,13 +4,17 @@
  * tells the engine when to pass next (server-efficiency SV-03).
  */
 import { firesBetween, type ScheduleContext, type ScheduleSpec } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
-import { automationRunSteps, automationRuns, automations, automationVersions } from '../../db/schema/index';
+import { and, asc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
+import { applyContext, loadBurrowRow } from '../../commit/pipeline';
+import type { ApplyContext, TxSession } from '../../commit/types';
+import { automationRuns, automations, automationVersions } from '../../db/schema/index';
 import { dbWrite } from '../../db/writes';
+import { iso } from '../../lib/time';
+import { loadPrincipalRow, toActor } from '../../read/principals';
 import type { Services } from '../../services';
-import { cancelRunDispatches } from '../commands';
+import { cancelRunFor } from '../commands';
 import { createRun, runsToday } from '../runs';
-import { ACTIVE_RUN_STATUSES, publishRun, scheduleNext } from '../store';
+import { ACTIVE_RUN_STATUSES, scheduleNext } from '../store';
 import type { EngineOptions } from './options';
 
 /**
@@ -203,41 +207,23 @@ export class Schedules {
           .limit(1);
         if (done) continue;
         const active = await tx
-          .select({ id: automationRuns.id, status: automationRuns.status })
+          .select()
           .from(automationRuns)
           .where(
             and(
               eq(automationRuns.automationId, a.id),
               inArray(automationRuns.status, [...ACTIVE_RUN_STATUSES]),
             ),
-          );
+          )
+          .for('update');
         let skippedBecause: string | undefined;
         if (active.length) {
           if (trigger.overlap === 'skip') skippedBecause = 'The previous run was still going.';
           else if (trigger.overlap === 'cancel_previous') {
-            for (const r of active) {
-              await tx
-                .update(automationRuns)
-                .set({
-                  status: 'cancelled',
-                  finishedAt: now,
-                  error: 'A newer scheduled run replaced it.',
-                  updatedAt: now,
-                })
-                .where(eq(automationRuns.id, r.id));
-              await tx
-                .update(automationRunSteps)
-                .set({ state: 'cancelled', finishedAt: now, updatedAt: now })
-                .where(
-                  and(
-                    eq(automationRunSteps.runId, r.id),
-                    sql`${automationRunSteps.state} in ('pending','running','waiting','uncertain')`,
-                  ),
-                );
-              await cancelRunDispatches(tx, r.id, now, session);
-              // Its room, its search document and plan steps that follow it see it stop (WS-05).
-              await publishRun(session, r.id);
-            }
+            // Stopped as Cancel stops a run, signed by the automation: its turns stop, its thread hears why, and the
+            // engine's lease on it goes.
+            const ctx = await automationContext(session, a.principalId, now);
+            for (const r of active) await cancelRunFor(ctx, r, 'A newer scheduled run replaced it.');
           } else if (active.filter((r) => r.status === 'queued').length >= 1) {
             skippedBecause = 'A run was already waiting for its turn.';
           }
@@ -278,4 +264,23 @@ export class Schedules {
     });
     return result;
   }
+}
+
+/** The schedule's own commit as its automation, which signs what it does to the automation's runs. */
+async function automationContext(session: TxSession, principalId: string, now: Date): Promise<ApplyContext> {
+  const [burrow, principal] = await Promise.all([
+    loadBurrowRow(session.tx, session.burrowId),
+    loadPrincipalRow(session.tx, principalId),
+  ]);
+  if (!burrow || !principal) throw new Error(`automation principal ${principalId} is gone`);
+  return applyContext(session, {
+    burrow,
+    actor: toActor(principal),
+    now,
+    at: iso(now),
+    decision: null,
+    requirement: null,
+    approvalId: null,
+    onBehalfOf: {},
+  });
 }

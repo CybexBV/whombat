@@ -16,6 +16,7 @@ import { automationRuns } from '../db/schema/index';
 import type { Services } from '../services';
 import { FIX_TRIES_MAX } from './engine/options';
 import { type MergeCause, mergeOutputOf } from './merge';
+import { timeLimitFrom } from './runs';
 import { runScope } from './steps/scope';
 import { updateStep } from './steps/state';
 import { postInRunThread } from './steps/thread';
@@ -415,7 +416,7 @@ export async function goAgain(
     .set({
       status: 'running',
       error: null,
-      deadlineAt: new Date(ctx.now.getTime() + run.definition.limits.runTimeoutMinutes * 60_000),
+      ...timeLimitFrom(run, ctx.now),
       updatedAt: ctx.now,
     })
     .where(eq(automationRuns.id, run.id));

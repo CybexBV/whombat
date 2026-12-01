@@ -316,6 +316,7 @@ export class DiggerTurnRunner implements TurnRunner {
   readonly #now: () => number;
   readonly #log: (message: string) => void;
   #closing: Promise<void> | null = null;
+  readonly #stopFollowingEvictions: () => void;
 
   constructor(options: DiggerTurnRunnerOptions) {
     this.#profileDir = options.profileDir;
@@ -330,6 +331,14 @@ export class DiggerTurnRunner implements TurnRunner {
     });
     this.#sessionStore = options.sessionStore ?? new SessionStore(options.profileDir);
     this.#writeStore = options.writeStore ?? new WriteRecordStore(options.profileDir);
+    // A session's memory and todo snapshots go when the session store lets go of its warm copy: kept for every session
+    // ever run, they would grow without end. A later resume loads them again, as it does the session itself.
+    this.#stopFollowingEvictions = this.#sessionStore.onEvicted((sessionId) => {
+      this.#sessionMemories.delete(sessionId);
+      this.#sessionTodos.delete(sessionId);
+      // The skills index frozen with that memory goes too: a later resume builds both again, together.
+      this.#sessionContexts.delete(sessionId);
+    });
     if (options.resolveTransport) this.#resolveTransport = options.resolveTransport;
     if (options.routeFetch) this.#routeFetch = options.routeFetch;
     if (options.extraTools) this.#extraTools = options.extraTools;
@@ -419,6 +428,7 @@ export class DiggerTurnRunner implements TurnRunner {
       if (!this.#engineAbort.signal.aborted) {
         this.#engineAbort.abort('engine_stopped');
       }
+      this.#stopFollowingEvictions();
       await Promise.allSettled([
         this.#reviewer.stop(),
         this.#backgroundCompressor.close(),

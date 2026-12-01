@@ -14,6 +14,7 @@
     "scripts/digger",
     "scripts/vitest-retried",
     "scripts/file-size",
+    "scripts/i18n",
     "scripts/weather-news",
     "contracts/scripts",
     "vitest.config.ts",

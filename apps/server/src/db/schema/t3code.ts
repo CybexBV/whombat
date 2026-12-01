@@ -1,5 +1,5 @@
 /**
- * T3 Code threads the agent handed work to and Whombat watches for it (docs/decisions/t3code.md), migration 0023: one
+ * T3 Code threads the agent handed work to and Whombat watches for it (docs/decisions/t3code.md): one
  * row per connection and thread, with where the work was handed over (the conversation, its thread, the agent and the
  * person) and what the agent already knows of the thread, so it is woken once for each thing that happens there, and the thread is settled in T3 Code once its work completed. Written by the agent's own calls (`t3code.follow_thread`) and the watcher's wakes
  * (`t3code.thread_moved`); the watcher's bookkeeping (when it last read a thread, its length) is a plain update.
@@ -49,7 +49,7 @@ export const t3Watches = pgTable(
       .references(() => principals.id, { onDelete: 'cascade' }),
     personId: text('person_id').references(() => principals.id, { onDelete: 'set null' }),
     /**
-     * The Chat thread of the customer's report whose own turn started this thread (migration 0042): its conversation
+     * The Chat thread of the customer's report whose own turn started this thread: its conversation
      * and thread root (null: the top of a flat conversation). It stays when someone hands the thread more work from
      * that Chat thread, so the report's turns keep reading the thread they started (`connections/report-turn.ts`);
      * a hand-over from anywhere else clears it. Null conversation: no report's turn started it, or it is a person's
@@ -106,7 +106,7 @@ export const t3Watches = pgTable(
     runEndedAt: ts('run_ended_at'),
     /**
      * The job's progress (t3code.md T3-30…T3-41, `t3code/progress.ts`): its stage track, plan, pull request with its
-     * changes and checks, the question it waits on, its receipt and its answer, as the watcher last read them (migration 0055).
+     * changes and checks, the question it waits on, its receipt and its answer, as the watcher last read them.
      * Bookkeeping like the parts above; a new hand-over keeps it, so the track goes on.
      */
     progress: jsonb('progress'),
@@ -123,7 +123,7 @@ export const t3Watches = pgTable(
       onDelete: 'set null',
     }),
     /**
-     * The message in the Whombat thread that is this job's result (`Message.jobResult`, migration 0003): the next end
+     * The message in the Whombat thread that is this job's result (`Message.jobResult`): the next end
      * updates it in place while it is still the thread's latest word or the person's answers on it started the run.
      */
     resultMessageId: text('result_message_id'),

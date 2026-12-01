@@ -1,5 +1,5 @@
 /**
- * Councils the agent leads (docs/decisions/council.md), migration 0043: the council itself (where it is told, what it
+ * Councils the agent leads (docs/decisions/council.md): the council itself (where it is told, what it
  * asks, where it is, the plan, its builder, its cards and its pictures' upload link), one row per member thread of each
  * round and the builder, and the screens with pictures of what changed. Written by the council's commands
  * (`council/commands.ts`), always as the agent, the person's Go ahead and Stop as the person.
@@ -206,7 +206,7 @@ export const councilShots = pgTable(
 export type CouncilShotRow = typeof councilShots.$inferSelect;
 
 /**
- * The councils the person set up and named (council.md CNL-50…CNL-53), migration 0045: who sits on each (a provider
+ * The councils the person set up and named (council.md CNL-50…CNL-53): who sits on each (a provider
  * T3 Code runs, its model and effort), the seat that builds, its rounds and score, and the one used unless another is
  * named. Changed in Settings (or by the assistant on the person's word, as the person), one commit each.
  */

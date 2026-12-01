@@ -37,24 +37,8 @@ export const AGENT_GROUP_PARTS: readonly AgentGroupPart[] = [
   'council',
 ];
 
-/** The assistant's parts this Whombat has: Looks ahead only where it answers `looksAhead.*` (`hasLooksAhead`). */
-export function agentGroupParts(here: Pick<SettingsHere, 'looksAhead'>): AgentGroupPart[] {
-  return AGENT_GROUP_PARTS.filter((p) => p !== 'ahead' || here.looksAhead !== false);
-}
-
 /** Advanced's pages; without one, the list. */
 export type AdvancedPart = 'model' | 'ai' | 'spend' | 'running' | 'skills' | 'audit' | 'diagnostics';
-
-/** Advanced's list in its folds: what the assistant runs on, its work, this Whombat. */
-export type AdvancedSection = 'ai' | 'work' | 'whombat';
-
-export interface AdvancedRow {
-  key: AdvancedPart;
-  section: AdvancedSection;
-  title: string;
-  /** One line under the title, in plain words. */
-  line: string;
-}
 
 /** Advanced's pages in order. */
 export const ADVANCED_PARTS: readonly AdvancedPart[] = [
@@ -117,114 +101,12 @@ export function settingsGroupText(locale?: string | null) {
   };
 }
 
-/**
- * The Settings home (the final design, docs/decisions/final-settings-vault-files-usage.md; settings-phone-link.md):
- * **Often used** first — Notifications, Phone app and Theme — then the groups in this order everywhere: You, the
- * assistant by its name, Connections (what this Whombat is signed in to, central to it, not an expert page), This
- * Whombat, News and weather, Screens and Advanced.
- */
-export type SettingsHomeGroup =
-  | 'you'
-  | 'agent'
-  | 'connections'
-  | 'appliance'
-  | 'news'
-  | 'screens'
-  | 'advanced';
-export const SETTINGS_HOME_GROUPS: readonly SettingsHomeGroup[] = [
-  'you',
-  'agent',
-  'connections',
-  'appliance',
-  'news',
-  'screens',
-  'advanced',
-];
-
+/** The Settings page's title. */
 export function settingsHomeText(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
     title: tr.t('settings.title'),
   };
-}
-
-/** A group's row on the home: its name and what it holds, in one line. */
-export interface SettingsHomeRow {
-  key: SettingsHomeGroup;
-  title: string;
-  line: string;
-}
-
-/**
- * The home's groups with what each holds (You's parts as they show here: Devices on a box; the assistant's as this
- * Whombat has them).
- */
-export function settingsHomeRows(
-  agent: string,
-  you: readonly YouPart[],
-  agentParts: readonly AgentGroupPart[] = AGENT_GROUP_PARTS,
-  locale?: string | null,
-): SettingsHomeRow[] {
-  const tr = clientTranslator(locale);
-  const text = settingsGroupText(locale);
-  const N = agentWords(agent, locale).Name;
-  const rows: Record<SettingsHomeGroup, Omit<SettingsHomeRow, 'key'>> = {
-    you: { title: tr.t('settings.group.you'), line: you.map((p) => text.you[p]).join(' · ') },
-    agent: { title: N, line: agentParts.map((p) => text.agent(agent)[p]).join(' · ') },
-    connections: {
-      title: tr.t('settings.group.connections'),
-      line: tr.t('settings.homeLine.connections'),
-    },
-    appliance: { title: tr.t('settings.group.appliance'), line: tr.t('settings.homeLine.appliance') },
-    news: { title: tr.t('settings.group.news'), line: tr.t('settings.homeLine.news') },
-    screens: { title: tr.t('settings.group.screens'), line: tr.t('settings.homeLine.screens') },
-    advanced: { title: tr.t('settings.group.advanced'), line: tr.t('settings.homeLine.advanced') },
-  };
-  return SETTINGS_HOME_GROUPS.map((key) => ({ key, ...rows[key] }));
-}
-
-/** Advanced's rows, in order, with the assistant by its name. */
-export function advancedRows(agent: string, locale?: string | null): AdvancedRow[] {
-  const tr = clientTranslator(locale);
-  const N = agentWords(agent, locale).Name;
-  const rows: Record<AdvancedPart, Omit<AdvancedRow, 'key'>> = {
-    model: {
-      section: 'ai',
-      title: tr.t('settings.advanced.model.title'),
-      line: tr.t('settings.advanced.model.line', { Name: N }),
-    },
-    ai: {
-      section: 'ai',
-      title: tr.t('settings.advanced.ai.title'),
-      line: tr.t('settings.advanced.ai.line'),
-    },
-    spend: {
-      section: 'ai',
-      title: tr.t('settings.advanced.spend.title'),
-      line: tr.t('settings.advanced.spend.line', { Name: N }),
-    },
-    running: {
-      section: 'work',
-      title: tr.t('settings.advanced.running.title'),
-      line: tr.t('settings.advanced.running.line', { Name: N }),
-    },
-    skills: {
-      section: 'work',
-      title: tr.t('settings.advanced.skills.title'),
-      line: tr.t('settings.advanced.skills.line', { Name: N }),
-    },
-    audit: {
-      section: 'whombat',
-      title: tr.t('settings.advanced.audit.title'),
-      line: tr.t('settings.advanced.audit.line'),
-    },
-    diagnostics: {
-      section: 'whombat',
-      title: tr.t('settings.advanced.diagnostics.title'),
-      line: tr.t('settings.advanced.diagnostics.line'),
-    },
-  };
-  return ADVANCED_PARTS.map((key) => ({ key, ...rows[key] }));
 }
 
 /** What a Whombat has, for the parts that show only where they apply. */
