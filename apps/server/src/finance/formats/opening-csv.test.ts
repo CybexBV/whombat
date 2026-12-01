@@ -7,7 +7,7 @@ const codes = (problems: { code: string; at: string | null }[]) => problems.map(
 
 describe('an opening balance as CSV', () => {
   it('reads a Dutch file with debit and credit columns, leaving out rows of zero', () => {
-    const csv = parseOpeningBalanceCsv(fixture('opening-balance-nl.csv'));
+    const csv = parseOpeningBalanceCsv(fixture('opening-balance-nl.csv'), 'EUR');
     expect(csv.rows.map((r) => [r.accountCode, r.name, r.debit, r.credit])).toEqual([
       ['0100', 'Inventaris', 500000, 0],
       ['1100', 'Bank', 200000, 0],
@@ -19,7 +19,7 @@ describe('an opening balance as CSV', () => {
   });
 
   it('reads an English file with one signed balance column, amounts in both notations', () => {
-    const csv = parseOpeningBalanceCsv(fixture('opening-balance-en.csv'));
+    const csv = parseOpeningBalanceCsv(fixture('opening-balance-en.csv'), 'EUR');
     expect(csv.rows.map((r) => [r.accountCode, r.debit, r.credit])).toEqual([
       ['0100', 500000, 0],
       ['1100', 200000, 0],
@@ -30,12 +30,12 @@ describe('an opening balance as CSV', () => {
   });
 
   it('reads a file without a header in the documented order', () => {
-    const csv = parseOpeningBalanceCsv('0100;Inventaris;100,00;\n0500;Eigen vermogen;;100,00\n');
+    const csv = parseOpeningBalanceCsv('0100;Inventaris;100,00;\n0500;Eigen vermogen;;100,00\n', 'EUR');
     expect(csv.totals).toEqual({ debit: 10000, credit: 10000 });
   });
 
   it('moves a negative amount to the other side', () => {
-    const csv = parseOpeningBalanceCsv('code;debet;credit\n1100;-50,00;\n0500;;-50,00\n');
+    const csv = parseOpeningBalanceCsv('code;debet;credit\n1100;-50,00;\n0500;;-50,00\n', 'EUR');
     expect(csv.rows.map((r) => [r.debit, r.credit])).toEqual([
       [0, 5000],
       [5000, 0],
@@ -45,6 +45,7 @@ describe('an opening balance as CSV', () => {
   it('says when it doesn’t balance, an account comes twice or an amount can’t be read', () => {
     const csv = parseOpeningBalanceCsv(
       'rekening;debet;credit\n1100;10,00;\n1100;5,00;\n0500;;12,00\n0600;tien;\n',
+      'EUR',
     );
     expect(codes(csv.problems)).toEqual([
       'duplicate @ account 1100',
@@ -55,14 +56,16 @@ describe('an opening balance as CSV', () => {
   });
 
   it('refuses a file it can’t make columns of', () => {
-    expect(codes(parseOpeningBalanceCsv('just one column\n').problems)).toEqual(['wrong_format @ null']);
-    expect(codes(parseOpeningBalanceCsv('"open quote;1\n').problems)).toEqual(['unreadable @ line 1']);
+    expect(codes(parseOpeningBalanceCsv('just one column\n', 'EUR').problems)).toEqual([
+      'wrong_format @ null',
+    ]);
+    expect(codes(parseOpeningBalanceCsv('"open quote;1\n', 'EUR').problems)).toEqual(['unreadable @ line 1']);
   });
 });
 
 describe('open items as CSV', () => {
   it('reads receivables and payables with their dates in any common shape', () => {
-    const csv = parseOpenItemsCsv(fixture('open-items.csv'));
+    const csv = parseOpenItemsCsv(fixture('open-items.csv'), 'EUR');
     expect(csv.rows).toEqual([
       {
         line: 2,
@@ -99,6 +102,7 @@ describe('open items as CSV', () => {
   it('reads English notation in a comma file', () => {
     const csv = parseOpenItemsCsv(
       'counterparty,invoice number,date,amount,side\nExample Trading B.V.,INV-1,2026-01-05,"1,210.00",receivable\n',
+      'EUR',
     );
     expect(csv.rows[0]).toMatchObject({ amount: 121000, side: 'receivable', date: '2026-01-05' });
   });
@@ -106,6 +110,7 @@ describe('open items as CSV', () => {
   it('calls the same invoice of the same counterparty twice a duplicate, however it is written', () => {
     const csv = parseOpenItemsCsv(
       'relatie;factuur;datum;bedrag;soort\nAcme;A-1;2026-01-01;10,00;crediteur\nACME;a 1;2026-01-01;10,00;inkoop\n',
+      'EUR',
     );
     expect(codes(csv.problems)).toEqual(['duplicate @ line 3']);
   });
@@ -113,6 +118,7 @@ describe('open items as CSV', () => {
   it('says which rows lack a field or can’t be read', () => {
     const csv = parseOpenItemsCsv(
       'relatie;factuur;datum;bedrag;soort\n;A-1;2026-01-01;10,00;crediteur\nAcme;A-2;31-02-2026;10,00;crediteur\nAcme;A-3;2026-01-01;10,00;anders\nAcme;A-4;2026-01-01;;crediteur\n',
+      'EUR',
     );
     expect(codes(csv.problems)).toEqual([
       'missing_field @ line 2',

@@ -154,7 +154,7 @@ async function previewXafReference(
 }
 
 async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Array): Promise<ImportPreview> {
-  const parsed = parsePayrollCsv(bytes);
+  const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
   const problems: ImportProblem[] = [...parsed.problems];
   if (parsed.runs.length === 0 && !problems.some((p) => p.blocking))
     problems.push({ code: 'missing_field', at: 'payroll runs', blocking: true });

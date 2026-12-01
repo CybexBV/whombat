@@ -65,7 +65,7 @@ export async function planImport(
     return { total: preview.counts.bankLines, chunks: fixed(camtChunks(file, sizes.bank)) };
   }
   if (imp.kind === 'payroll_csv') {
-    const parsed = parsePayrollCsv(bytes);
+    const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
     if (parsed.problems.some((p) => p.blocking)) refuse(parsed.problems);
     return {
       total: parsed.runs.length,

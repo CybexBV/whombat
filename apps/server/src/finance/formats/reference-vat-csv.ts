@@ -1,12 +1,13 @@
 /**
- * The VAT return as the accountant filed it, as CSV: rubric; base; VAT. Amounts may be whole euros as the return
- * writes them or with cents. Rubrics without a base column (5a–5g) or without a VAT column (1e, 3a–3c) keep only the
- * column they have.
+ * The VAT return as the accountant filed it, as CSV: rubric; base; VAT. A Dutch return is in euros, so the amounts are
+ * read as euros whatever the books keep, and a file naming another currency is refused. Amounts may be whole euros as
+ * the return writes them or with cents. Rubrics without a base column (5a–5g) or without a VAT column (1e, 3a–3c) keep
+ * only the column they have.
  */
 
 import { type ImportProblem, VatRubric } from '@whombat/core';
 import { rubricColumns } from '@whombat/core/finance';
-import { amountCell, cell, headerColumns, ProblemList, readCsv } from './csv-common';
+import { amountTexts, cell, csvAmounts, csvMoney, headerColumns, ProblemList, readCsv } from './csv-common';
 
 export interface ReferenceVatRow {
   line: number;
@@ -39,10 +40,11 @@ export function rubricOf(text: string): VatRubric | null {
 /** Read the accountant's return. A rubric twice is a duplicate. */
 export function parseReferenceVatCsv(input: string | Uint8Array): ReferenceVatCsv {
   const problems = new ProblemList();
+  const money = csvMoney('EUR');
   const csv = readCsv(input, problems);
   if (!csv) return { rows: [], problems: problems.list };
   const mapped =
-    headerColumns(csv.rows, COLUMNS, ['rubric']) ??
+    headerColumns(csv.rows, COLUMNS, ['rubric'], money, problems) ??
     ((csv.rows[0]?.cells.length ?? 0) >= 2 && rubricOf(csv.rows[0]?.cells[0] ?? '')
       ? { columns: { rubric: 0, base: 1, vat: 2 }, data: csv.rows }
       : null);
@@ -50,7 +52,10 @@ export function parseReferenceVatCsv(input: string | Uint8Array): ReferenceVatCs
     problems.add('wrong_format', null);
     return { rows: [], problems: problems.list };
   }
-  const { columns, data } = mapped;
+  const { data } = mapped;
+  const columns: Partial<Record<keyof typeof COLUMNS | 'currency', number>> = mapped.columns;
+  const amounts = csvAmounts(amountTexts(data, [columns.base, columns.vat]), money, problems);
+  if (!amounts) return { rows: [], problems: problems.list };
   const rows: ReferenceVatRow[] = [];
   const seen = new Set<VatRubric>();
   for (const { line, cells } of data) {
@@ -60,9 +65,17 @@ export function parseReferenceVatCsv(input: string | Uint8Array): ReferenceVatCs
       problems.add('wrong_format', at);
       continue;
     }
-    const base = amountCell(cell(cells, columns.base), csv.notation);
-    const vat = amountCell(cell(cells, columns.vat), csv.notation);
-    if (base === undefined || vat === undefined) {
+    const base = amounts.read(cell(cells, columns.base));
+    const vat = amounts.read(cell(cells, columns.vat));
+    if (
+      base === 'other_currency' ||
+      vat === 'other_currency' ||
+      !amounts.rowCurrencyFits(cell(cells, columns.currency))
+    ) {
+      problems.add('other_currency', at);
+      continue;
+    }
+    if (typeof base === 'string' || typeof vat === 'string') {
       problems.add('unreadable', at);
       continue;
     }

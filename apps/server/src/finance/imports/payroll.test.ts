@@ -27,7 +27,7 @@ describe('a payroll run as a booking', () => {
   });
 
   it('places the provider’s lines on the administration’s own accounts, one line per account', () => {
-    const [january, february] = parsePayrollCsv(fixture).runs;
+    const [january, february] = parsePayrollCsv(fixture, 'EUR').runs;
     if (!january || !february) throw new Error('fixture runs missing');
     const proposal = payrollProposal(january, template, 'doc');
     expect(proposal?.entryDate).toBe('2026-01-31');
@@ -51,7 +51,7 @@ describe('a payroll run as a booking', () => {
   });
 
   it('places by the account’s role first, then by the template’s code, then on suspense', () => {
-    const [january] = parsePayrollCsv(fixture).runs;
+    const [january] = parsePayrollCsv(fixture, 'EUR').runs;
     if (!january) throw new Error('fixture run missing');
     const account = (code: string, role: string | null): PayrollAccount => ({
       code,

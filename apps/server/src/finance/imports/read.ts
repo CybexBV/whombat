@@ -121,7 +121,7 @@ export async function readOpening(
     if (!read.file) return { problems: read.problems };
     problems.push(...(await xafCompanyProblems(db, admin, read.file)));
     file = openingFromXaf(read.file);
-  } else file = openingFromCsv(bytes);
+  } else file = openingFromCsv(bytes, admin.baseCurrency);
   problems.push(...file.problems);
   const date = admin.startDate;
   if (file.date && file.date !== date) problems.push({ code: 'opening_date', at: file.date, blocking: true });

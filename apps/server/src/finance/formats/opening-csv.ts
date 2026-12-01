@@ -4,12 +4,13 @@
  *
  * Opening balance: account code; name; debit; credit (or one signed balance column, debit positive), with a header
  * in Dutch or English, or without one in that order. Open items: counterparty; invoice number; date; amount; side
- * (receivable or payable), with an optional due date.
+ * (receivable or payable), with an optional due date. Both are read in the books' base currency (`currency`): the
+ * file doesn't say, and a currency it does name must be that one.
  */
 
 import type { FinanceDate, ImportProblem } from '@whombat/core';
 import { normalizeInvoiceNumber, parseDateText, sumMinor } from '@whombat/core/finance';
-import { amountCell, cell, headerColumns, ProblemList, readCsv } from './csv-common';
+import { amountTexts, cell, csvAmounts, csvMoney, headerColumns, ProblemList, readCsv } from './csv-common';
 
 export interface OpeningBalanceRow {
   line: number;
@@ -46,12 +47,14 @@ const OPENING_COLUMNS = {
 } as const;
 
 /** Read an opening balance. Rows of zero are left out; the debits and credits must agree. */
-export function parseOpeningBalanceCsv(input: string | Uint8Array): OpeningBalanceCsv {
+export function parseOpeningBalanceCsv(input: string | Uint8Array, currency: string): OpeningBalanceCsv {
   const problems = new ProblemList();
+  const money = csvMoney(currency);
   const csv = readCsv(input, problems);
   const empty = { rows: [], totals: { debit: 0, credit: 0 }, problems: problems.list };
   if (!csv) return empty;
-  let mapped = headerColumns(csv.rows, OPENING_COLUMNS, ['code']);
+  const header = new ProblemList();
+  let mapped = headerColumns(csv.rows, OPENING_COLUMNS, ['code'], money, header);
   if (mapped && mapped.columns.debit === undefined && mapped.columns.balance === undefined) mapped = null;
   if (!mapped) {
     // No header: code; name; debit; credit, or code; name; balance.
@@ -65,7 +68,16 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array): OpeningBalan
       data: csv.rows,
     };
   }
-  const { columns, data } = mapped;
+  const { data } = mapped;
+  const columns: Partial<Record<keyof typeof OPENING_COLUMNS | 'currency', number>> = mapped.columns;
+  // Only a header the file kept speaks for it: a header-less first row is data.
+  for (const p of data === csv.rows ? [] : header.list) problems.add(p.code, p.at, p.blocking);
+  const amounts = csvAmounts(
+    amountTexts(data, [columns.debit, columns.credit, columns.balance]),
+    money,
+    problems,
+  );
+  if (!amounts) return empty;
   const rows: OpeningBalanceRow[] = [];
   const seen = new Set<string>();
   for (const { line, cells } of data) {
@@ -75,13 +87,17 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array): OpeningBalan
       problems.add('missing_field', at);
       continue;
     }
+    if (!amounts.rowCurrencyFits(cell(cells, columns.currency))) {
+      problems.add('other_currency', at);
+      continue;
+    }
     let debit = 0;
     let credit = 0;
     if (columns.debit !== undefined || columns.credit !== undefined) {
-      const d = amountCell(cell(cells, columns.debit), csv.notation);
-      const c = amountCell(cell(cells, columns.credit), csv.notation);
-      if (d === undefined || c === undefined) {
-        problems.add('unreadable', at);
+      const d = amounts.read(cell(cells, columns.debit));
+      const c = amounts.read(cell(cells, columns.credit));
+      if (typeof d === 'string' || typeof c === 'string') {
+        problems.add(d === 'other_currency' || c === 'other_currency' ? 'other_currency' : 'unreadable', at);
         continue;
       }
       // A negative amount in one column belongs in the other.
@@ -89,9 +105,9 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array): OpeningBalan
       debit = Math.max(net, 0);
       credit = Math.max(-net, 0);
     } else {
-      const balance = amountCell(cell(cells, columns.balance), csv.notation);
-      if (balance === undefined) {
-        problems.add('unreadable', at);
+      const balance = amounts.read(cell(cells, columns.balance));
+      if (typeof balance === 'string') {
+        problems.add(balance, at);
         continue;
       }
       debit = Math.max(balance ?? 0, 0);
@@ -184,13 +200,20 @@ const PAYABLE = new Set([
 ]);
 
 /** Read open items. The same counterparty, side and invoice number twice is a duplicate. */
-export function parseOpenItemsCsv(input: string | Uint8Array): OpenItemsCsv {
+export function parseOpenItemsCsv(input: string | Uint8Array, currency: string): OpenItemsCsv {
   const problems = new ProblemList();
+  const money = csvMoney(currency);
   const csv = readCsv(input, problems);
   const empty = { rows: [], totals: { receivable: 0, payable: 0 }, problems: problems.list };
   if (!csv) return empty;
   const mapped =
-    headerColumns(csv.rows, ITEM_COLUMNS, ['counterparty', 'invoiceNumber', 'amount', 'side']) ??
+    headerColumns(
+      csv.rows,
+      ITEM_COLUMNS,
+      ['counterparty', 'invoiceNumber', 'amount', 'side'],
+      money,
+      problems,
+    ) ??
     ((csv.rows[0]?.cells.length ?? 0) >= 5
       ? {
           columns: { counterparty: 0, invoiceNumber: 1, date: 2, amount: 3, side: 4 } as const,
@@ -202,9 +225,11 @@ export function parseOpenItemsCsv(input: string | Uint8Array): OpenItemsCsv {
     return empty;
   }
   const { columns, data } = mapped as {
-    columns: Partial<Record<keyof typeof ITEM_COLUMNS, number>>;
+    columns: Partial<Record<keyof typeof ITEM_COLUMNS | 'currency', number>>;
     data: typeof csv.rows;
   };
+  const amounts = csvAmounts(amountTexts(data, [columns.amount]), money, problems);
+  if (!amounts) return empty;
   const rows: OpenItemRow[] = [];
   const seen = new Set<string>();
   for (const { line, cells } of data) {
@@ -220,8 +245,12 @@ export function parseOpenItemsCsv(input: string | Uint8Array): OpenItemsCsv {
     const date = parseDateText(cell(cells, columns.date));
     const dueText = cell(cells, columns.dueDate);
     const dueDate = dueText ? parseDateText(dueText) : null;
-    const amount = amountCell(cell(cells, columns.amount), csv.notation);
-    if (!date || (dueText && !dueDate) || amount === undefined || amount === null) {
+    const amount = amounts.read(cell(cells, columns.amount));
+    if (amount === 'other_currency' || !amounts.rowCurrencyFits(cell(cells, columns.currency))) {
+      problems.add('other_currency', at);
+      continue;
+    }
+    if (!date || (dueText && !dueDate) || typeof amount !== 'number') {
       problems.add('unreadable', at);
       continue;
     }

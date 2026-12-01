@@ -5,7 +5,12 @@ import { previewImport } from './preview';
 
 // Each amount fits in a cent count, but two of them add up past what one holds exactly.
 const HUGE = '60.000.000.000.000,00';
-const admin = { id: 'fad_test', burrowId: 'bur_test', startDate: '2027-01-01' } as AdministrationRow;
+const admin = {
+  id: 'fad_test',
+  burrowId: 'bur_test',
+  startDate: '2027-01-01',
+  baseCurrency: 'EUR',
+} as AdministrationRow;
 // The files are refused while they are read, before anything is looked up.
 const noDb = {} as Db;
 

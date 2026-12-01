@@ -21,7 +21,7 @@ const short = (lines: { accountCode: string; debit: number; credit: number; item
 
 describe('an opening balance file', () => {
   it('tells a balance file from an open-items file', () => {
-    const balances = openingFromCsv(fixture('opening-balance-nl.csv'));
+    const balances = openingFromCsv(fixture('opening-balance-nl.csv'), 'EUR');
     expect(balances.items).toBeNull();
     expect(balances.balances?.map((b) => [b.accountCode, b.amount])).toEqual([
       ['0100', 500000],
@@ -29,7 +29,7 @@ describe('an opening balance file', () => {
       ['1300', 121000],
       ['0500', -821000],
     ]);
-    const items = openingFromCsv(fixture('open-items.csv'));
+    const items = openingFromCsv(fixture('open-items.csv'), 'EUR');
     expect(items.balances).toBeNull();
     // A receivable is a debit, a payable a credit, and a supplier's credit note the other way round.
     expect(items.items?.map((i) => [i.side, i.amount])).toEqual([
@@ -38,7 +38,7 @@ describe('an opening balance file', () => {
       ['payable', 5000],
     ]);
     expect(items.items?.map((i) => i.invoiceNumber)).toEqual(
-      parseOpenItemsCsv(fixture('open-items.csv')).rows.map((r) => r.invoiceNumber),
+      parseOpenItemsCsv(fixture('open-items.csv'), 'EUR').rows.map((r) => r.invoiceNumber),
     );
   });
 
@@ -122,7 +122,7 @@ describe('open items as a difference from what is posted', () => {
     ['Acme Supplies B.V.', 'cp_acme'],
   ]);
   const { figures, problems, unresolved } = itemFigures(
-    openingFromCsv(fixture('open-items.csv')).items ?? [],
+    openingFromCsv(fixture('open-items.csv'), 'EUR').items ?? [],
     { receivables: '1300', payables: '1600' },
     (f) => ids.get(f.name) ?? null,
   );
@@ -168,7 +168,7 @@ describe('open items as a difference from what is posted', () => {
   });
 
   it('counts an item of an unknown counterparty, and refuses one it cannot place', () => {
-    const items = openingFromCsv(fixture('open-items.csv')).items ?? [];
+    const items = openingFromCsv(fixture('open-items.csv'), 'EUR').items ?? [];
     const unknown = itemFigures(items, { receivables: '1300', payables: '1600' }, () => null);
     expect(unknown.unresolved).toBe(3);
     const nowhere = itemFigures(items, { receivables: null, payables: '1600' }, () => 'cp_x');

@@ -73,9 +73,12 @@ export interface OpeningFile {
   problems: ImportProblem[];
 }
 
-/** A CSV holds either the balances or the open items: an items file is one the open-items reader takes. */
-export function openingFromCsv(input: string | Uint8Array): OpeningFile {
-  const items = parseOpenItemsCsv(input);
+/**
+ * A CSV holds either the balances or the open items: an items file is one the open-items reader takes. Its amounts
+ * are read in the books' base currency (`currency`).
+ */
+export function openingFromCsv(input: string | Uint8Array, currency: string): OpeningFile {
+  const items = parseOpenItemsCsv(input, currency);
   const isItems = items.rows.length > 0 && !items.problems.some((p) => p.code === 'wrong_format' && !p.at);
   if (isItems) {
     const facts = items.rows.map(
@@ -97,7 +100,7 @@ export function openingFromCsv(input: string | Uint8Array): OpeningFile {
       problems: items.problems,
     };
   }
-  const balances = parseOpeningBalanceCsv(input);
+  const balances = parseOpeningBalanceCsv(input, currency);
   return {
     balances: balances.rows.map((r) => ({
       accountCode: r.accountCode,

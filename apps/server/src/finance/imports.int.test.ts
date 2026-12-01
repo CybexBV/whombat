@@ -45,8 +45,8 @@ const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
 const fixture = (name: string) => readFileSync(new URL(`./formats/fixtures/${name}`, import.meta.url));
 /** The fixtures' own run references and invoice numbers, which must never reach an event. */
-const payrollRuns = parsePayrollCsv(fixture('payroll.csv')).runs;
-const openItems = parseOpenItemsCsv(fixture('open-items.csv')).rows;
+const payrollRuns = parsePayrollCsv(fixture('payroll.csv'), 'EUR').runs;
+const openItems = parseOpenItemsCsv(fixture('open-items.csv'), 'EUR').rows;
 let owner = '';
 let member = '';
 let adminCookie = '';
