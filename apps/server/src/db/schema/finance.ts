@@ -588,6 +588,12 @@ export const financeBankStatements = pgTable(
      */
     linesInFile: integer('lines_in_file'),
     linesTotal: amount('lines_total'),
+    /**
+     * What the statement says, whole: a hash of its days, currency, balances and every line as its file lists them.
+     * The same statement under its reference again is this one (its lines still missing go in); another under it is a
+     * corrected statement. Null for statements stored before it was kept: those are compared on their figures.
+     */
+    fingerprint: text('fingerprint'),
     createdAt: ts('created_at').notNull(),
   },
   (t) => [uniqueIndex('finance_bank_statements_ref_idx').on(t.bankAccountId, t.statementRef)],
@@ -748,9 +754,41 @@ export const financePayrollRuns = pgTable(
       .notNull()
       .references(() => financeImports.id),
     proposalId: text('proposal_id').references(() => financeProposals.id),
+    /**
+     * The run as it was stored (`payrollRunHash`: its period and lines): a later file with the same reference but
+     * another fingerprint is a corrected run, which is said rather than passed off as a repeat. Null for runs stored
+     * before it was kept on the run itself.
+     */
+    fingerprint: text('fingerprint'),
     createdAt: ts('created_at').notNull(),
   },
   (t) => [uniqueIndex('finance_payroll_runs_ref_idx').on(t.adminId, t.provider, t.runRef)],
+);
+
+/**
+ * A part of the opening balance (`balances` or `items`) that an import posted only partly: a range of it went in, the
+ * rest didn't. While one is here no month closes and the books' first day stays. It goes when an import of that part
+ * posts its last range (the whole part is then that file's), whichever import that is; a new preview of the file that
+ * left it doesn't take it away.
+ */
+export const financeOpeningGaps = pgTable(
+  'finance_opening_gaps',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    part: text('part').$type<'balances' | 'items'>().notNull(),
+    /** The import that left it partly posted, most recently. */
+    importId: text('import_id')
+      .notNull()
+      .references(() => financeImports.id),
+    since: ts('since').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_opening_gaps_pk', columns: [t.adminId, t.part] }),
+    check('finance_opening_gaps_part', sql`${t.part} in ('balances', 'items')`),
+  ],
 );
 
 // ---------------------------------------------------------------------------------------------------------------
