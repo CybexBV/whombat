@@ -565,6 +565,52 @@ describe('ActivityRecorder', () => {
     });
   });
 
+  it('a turn with the owner’s books open reports kind and state only, from its start or its first Finance call', () => {
+    const command = (r: ActivityRecorder, id: string) => {
+      r.observe({
+        type: 'tool_call',
+        name: 'Bash',
+        id,
+        category: 'command',
+        input: { command: 'grep Acme books.csv' },
+      });
+      r.observe({
+        type: 'tool_result',
+        name: 'Bash',
+        id,
+        ok: true,
+        outcome: { exitCode: 0, output: 'Acme Supplies B.V. 4321,00' },
+      });
+    };
+    const fromStart = recorder({ finance: true });
+    command(fromStart, 'a');
+    expect(fromStart.rows()[0]).toMatchObject({
+      kind: 'command',
+      object: null,
+      evidence: null,
+      exitCode: null,
+    });
+
+    const switched = recorder();
+    command(switched, 'b');
+    expect(switched.rows()[0]?.evidence).not.toBeNull();
+    switched.observe({ type: 'tool_call', name: 'mcp__whombat__finance_overview', id: 'f', input: {} });
+    command(switched, 'c');
+    expect(switched.rows()[1]).toMatchObject({
+      kind: 'command',
+      object: null,
+      evidence: null,
+      exitCode: null,
+    });
+    switched.observe({
+      type: 'permission',
+      tool: 'WebFetch',
+      allowed: false,
+      target: 'https://example.com/Acme',
+    });
+    expect(JSON.stringify(switched.rows().slice(1))).not.toMatch(/Acme|4321/);
+  });
+
   it('subagent calls are rows of their own; thinking, text and timing never are', () => {
     const r = recorder();
     expect(r.observe({ type: 'thinking' })).toBe(false);

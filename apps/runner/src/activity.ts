@@ -19,6 +19,8 @@
  *   HC-05) is a failed, `blocked` command row: the exec service says so (`notRun`) before the provider can report it,
  *   and the provider's row is the shell call whose output carries `REPEAT_REFUSED_LINE` — the one place output is read,
  *   and only to tell which row Whombat's own refusal was.
+ * - A turn with the owner's books open (`DispatchContext.financeTurn`, or from its first Finance call on) reports kind
+ *   and state only, as an assessment does: what its tools were given or gave back may be the books.
  * - Hermes's skill tools (`skill_view`, `skill_manage`) are `tool` rows whose object is the skill's name
  *   (hermes-engine.md HE-41), no evidence. A tool named like one of the browser's (browser.md BT-03) keeps its rules: its object is core's `browserActivityObject` (an opened
  *   URL without query and fragment, else nothing); typed text and selected values never reach evidence.
@@ -31,6 +33,7 @@ import {
   type ActivityReport,
   type ActivityStatus,
   browserActivityObject,
+  FINANCE_TOOL_NAMES,
   isBrowserActivityTool,
   isVaultActivityTool,
   MCP_TOOL_NAMES,
@@ -41,6 +44,8 @@ import {
 import { REPEAT_REFUSED_LINE } from './commands/repeats';
 
 export { redact };
+
+const FINANCE_TOOLS: ReadonlySet<string> = new Set(FINANCE_TOOL_NAMES);
 
 export const EVIDENCE_INPUT_MAX = 1000;
 export const EVIDENCE_OUTPUT_MAX = 4000;
@@ -338,6 +343,8 @@ export interface ActivityOptions extends PathContext {
   attempt: number;
   /** A Whombat Feedback assessment: kind and state only (WS-14). */
   bare?: boolean;
+  /** The turn has the owner's books open from its start (`DispatchContext.financeTurn`): kind and state only too. */
+  finance?: boolean;
   now?: () => Date;
 }
 
@@ -390,6 +397,8 @@ export class ActivityRecorder {
   #notRun = 0;
   /** Calls of Whombat's MCP tools (the server records their rows): by id, and how many without one, by name. */
   readonly #whombatIds = new Set<string>();
+  /** A Finance tool was called in this turn: from then on, kind and state only. */
+  #financeCalled = false;
   readonly #whombatOpen = new Map<string, number>();
 
   constructor(opts: ActivityOptions) {
@@ -462,9 +471,15 @@ export class ActivityRecorder {
     return one ? head(one, max).text : null;
   }
 
+  /** Kind and state only: an assessment, or a turn with the owner's books open. */
+  #bare(): boolean {
+    return this.#opts.bare === true || this.#opts.finance === true || this.#financeCalled;
+  }
+
   #call(event: Extract<TurnEvent, { type: 'tool_call' }>): boolean {
     // Whombat's own: the server's row, from the call it ran. Its result must not land on another row.
     if (isWhombatMcpCall(event)) {
+      if (FINANCE_TOOLS.has(whombatToolName(event.name) ?? event.name.trim())) this.#financeCalled = true;
       if (event.id) this.#whombatIds.add(event.id);
       else this.#whombatOpen.set(event.name, (this.#whombatOpen.get(event.name) ?? 0) + 1);
       return false;
@@ -473,7 +488,7 @@ export class ActivityRecorder {
     if (!classified) return false;
     const key = event.id ? boundKey(this.#opts.attempt, event.id) : `${this.#opts.attempt}:s${++this.#calls}`;
     const existing = this.#rows.get(key);
-    const bare = this.#opts.bare === true;
+    const bare = this.#bare();
     const shows = classified.evidence && !bare;
     const browser = browserToolOf(classified.tool) !== null;
     const object = bare ? null : this.#clean(callObject(classified, event.input, event.paths), OBJECT_MAX);
@@ -540,7 +555,7 @@ export class ActivityRecorder {
     const row = this.#rowFor(event.id, event.name);
     if (!row || row.sealed || row.status !== 'running') return false;
     const outcome = event.outcome ?? {};
-    const bare = this.#opts.bare === true;
+    const bare = this.#bare();
     if (this.#notRun > 0 && SHELL_TOOLS.has(row.name) && refusedOutput(outcome.output)) {
       // The exec service didn't run it: it kept failing the same way (HC-05). A command row naming it, whatever kind
       // the provider read the command as (Codex: a read or a search).
@@ -560,7 +575,7 @@ export class ActivityRecorder {
         outcome.error === 'denied' ? 'denied' : outcome.error === 'cancelled' ? 'cancelled' : 'error';
     }
     if (!bare && typeof outcome.exitCode === 'number') row.exitCode = outcome.exitCode;
-    if (row.shows) {
+    if (row.shows && !bare) {
       // Output only where it is the action's own result: a command's, or why an edit failed. Never file contents.
       const output =
         row.kind === 'command' || (row.kind === 'edit' && row.status === 'failed')
@@ -578,7 +593,7 @@ export class ActivityRecorder {
       ? boundKey(this.#opts.attempt, event.id)
       : `${this.#opts.attempt}:p${++this.#permissions}`;
     const existing = this.#rows.get(key);
-    const bare = this.#opts.bare === true;
+    const bare = this.#bare();
     const target = bare ? null : this.#clean(event.target ?? null, OBJECT_MAX);
     const detail = [existing?.input ?? null, event.reason ?? null].filter(Boolean).join('\n') || null;
     const row: Row = existing ?? {

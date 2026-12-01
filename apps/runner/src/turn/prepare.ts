@@ -174,8 +174,9 @@ export async function prepareTurn(
     attempt: turn.lease.attempt ?? Math.max(1, ctx.dispatch.attempts ?? 1),
     cwd: input.cwd,
     home: deps.host?.home ?? homedir(),
-    // A Feedback assessment reports kind and state only (WS-14).
+    // A Feedback assessment reports kind and state only (WS-14), and so does a turn with the owner's books open.
     bare: isAssessment(ctx),
+    finance: ctx.financeTurn === true,
   });
   // Same-person follow-ups into this turn, where the provider can take them (steering.md SX-03).
   const followUps = followUpsFor(ctx, provider.capabilities(), {
