@@ -15,11 +15,14 @@
  * to date (`trackDifferences`, in a command): a new difference is added as open, one whose amounts changed opens
  * again (the earlier explanation kept as it was), and an open one that went away is removed.
  *
- * An audit file of the accountant's balances replaces their year in chunks: its first chunk clears the year, the
- * rest bring it back month by month. Until that import is done, the period's figures are half the old export's and
- * half nothing, so the comparison waits (`waiting`): no rows, and the differences stay as they are. That lasts while
- * the import runs or after it stopped or failed with some of its rows written, until it runs to the end or another
- * export of that year replaces it whole.
+ * An audit file of the accountant's balances replaces the months it covers in chunks: its first chunk clears them, the
+ * rest bring them back month by month. Until that import is done, a month it covers is half the file's or nothing,
+ * so the comparison of a period ending in that month waits (`waiting`): no rows, and the differences stay as they
+ * are. That lasts while the import runs or after it stopped or failed with some of its rows written, until it runs to
+ * the end or another export that covers the month replaces it there.
+ *
+ * Whether it waits and the figures it compares are read in one snapshot, so an import's chunk that commits between
+ * the two can't make it compare half of the accountant's figures.
  */
 import {
   type ComparisonRow,
@@ -30,7 +33,8 @@ import {
 } from '@whombat/core';
 import { periodRange, rubricColumns } from '@whombat/core/finance';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { Db, Tx } from '../../db/client';
+import { PgTransaction } from 'drizzle-orm/pg-core';
+import type { Database, Db, Tx } from '../../db/client';
 import {
   financeDifferences,
   financeImports,
@@ -71,7 +75,9 @@ export interface ComparedFigures {
 
 /**
  * The audit-file import of the accountant's balances that holds `day` half replaced: one covering it that runs, or
- * stopped or failed, and still has rows of its own (another export that replaced the year since took them all).
+ * stopped or failed, with rows of its own, and that is still the last to have replaced that month. A row of another
+ * import on `day` came after its first chunk cleared the month (that chunk removed every row there was), so then the
+ * other export decides the month, and this one doesn't hold it.
  */
 export async function referenceImportUnderway(
   db: Reader,
@@ -79,6 +85,7 @@ export async function referenceImportUnderway(
   day: string,
 ): Promise<ComparisonWaiting | null> {
   const i = financeImports;
+  const b = financeReferenceBalances;
   const [found] = await db
     .select({ importId: i.id, status: i.status })
     .from(i)
@@ -89,7 +96,8 @@ export async function referenceImportUnderway(
         eq(i.target, 'reference'),
         inArray(i.status, ['running', 'failed']),
         sql`${i.preview} ->> 'from' <= ${day} and ${i.preview} ->> 'to' >= ${day}`,
-        sql`exists (select 1 from ${financeReferenceBalances} b where b.admin_id = ${adminId} and b.import_id = ${i.id})`,
+        sql`exists (select 1 from ${b} where ${b.adminId} = ${adminId} and ${b.importId} = ${i.id})`,
+        sql`not exists (select 1 from ${b} where ${b.adminId} = ${adminId} and ${b.periodEnd} = ${day} and ${b.importId} is distinct from ${i.id})`,
       ),
     )
     .orderBy(desc(i.updatedAt))
@@ -97,13 +105,28 @@ export async function referenceImportUnderway(
   return found ? { importId: found.importId, status: found.status as ComparisonWaiting['status'] } : null;
 }
 
-/** The figures of both sides for a period (see the header). Reads only. */
+/**
+ * The figures of both sides for a period (see the header). Reads only, in one snapshot: on the pool in a
+ * repeatable-read transaction of its own; inside a command the burrow's lock already keeps every write out.
+ */
 export async function compareFigures(
   db: Reader,
   administration: AdministrationRow,
   period: PeriodKey,
 ): Promise<ComparedFigures> {
   requireEuroBooks(administration);
+  if (db instanceof PgTransaction) return figuresOf(db, administration, period);
+  return (db as Database).transaction((tx) => figuresOf(tx, administration, period), {
+    isolationLevel: 'repeatable read',
+    accessMode: 'read only',
+  });
+}
+
+async function figuresOf(
+  db: Reader,
+  administration: AdministrationRow,
+  period: PeriodKey,
+): Promise<ComparedFigures> {
   const waiting = await referenceImportUnderway(db, administration.id, periodRange(period).to);
   if (waiting) {
     const [vat] = await db
