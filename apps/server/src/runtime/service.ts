@@ -97,7 +97,8 @@ import {
   resolveClaimRouteAndEngine,
   runnerEnginesOf,
 } from './engine-claim';
-import { failureReportOf, keptError, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
+import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
+import { keptError, logFailedTurn } from './kept-failure';
 import { holding, LIVE, lostLease, stillHeld } from './leases';
 import { noteModelFallback } from './model-fallback';
 import { outsidersWrote } from './outsiders-marks';
@@ -1006,7 +1007,6 @@ export class RunnerRuntime {
       const [row] = await tx.select().from(dispatches).where(eq(dispatches.id, id)).for('update');
       if (!row) return null;
       const ctx = { tx, services: this.services, background: session.background.bind(session), now };
-      // What the turn keeps of the runner's error: a Finance turn only its kind, since the words may quote the books.
       const error = keptError(row, body);
       const renewed =
         guard.expiredBy &&
@@ -1277,20 +1277,8 @@ export class RunnerRuntime {
     // A step's turn that handed its T3 Code wait to Whombat had already ended its part: what failed after it (mostly its
     // last line, which Whombat no longer takes from it) is no failure of the step, which goes on once its thread
     // finishes. A failure message would tell the person it stopped, and Try again would start the work twice.
-    if (row.waitsOn) {
-      this.services.log.info(
-        { dispatchId: row.id, error: keptError(row, { error, refusal, failure }) },
-        'a turn that handed its T3 Code wait over ended',
-      );
-      return;
-    }
-    // A Finance turn's error and refusal reach the log as their kind only.
-    const logged = row.finance
-      ? { error: keptError(row, { error, refusal, failure }), refusal: refusal ? 'refusal' : undefined }
-      : { error, refusal };
-    if (refusal) this.services.log.warn({ dispatchId: row.id, ...logged }, 'dispatch refused by the runner');
-    else
-      this.services.log.error({ dispatchId: row.id, error: logged.error }, 'dispatch failed after retrying');
+    logFailedTurn(this.services.log, row, { error, refusal, failure });
+    if (row.waitsOn) return;
     const opts = { burrowId: row.burrowId, actorId: row.agentId };
     // A refused run turn (its checkout couldn't be made, resourceful-agents.md RA-DS54) leaves its run failed in its own
     // words: the run card and page say what is missing and where it's fixed, beside Try again (RC-10).

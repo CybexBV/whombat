@@ -70,7 +70,6 @@ import { withToolActivity } from '../runtime/activity-mcp';
 import { askedByMember } from '../runtime/asker';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
-import { financeTurnNow } from '../runtime/finance-view';
 import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { teamReportsOffered } from '../team-reports/tool';
@@ -319,10 +318,11 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     // Nor a turn a member who may only ask started: the Vault is the owner's.
     return shape.outside || shape.ahead || shape.capped ? [] : tools;
   });
-  // Whether the turn has the owner's books in view now (a Finance turn): only Finance's short list runs in it.
+  // Whether the turn is a Finance turn: only Finance's short list runs in it. An agent sees the owner's books through
+  // its prompt, a Finance call or `read_conversation`, and each marks the turn first, so the mark on its row is enough.
   const financeTurn = once(async () => {
     const row = await dispatch();
-    return !!row && row.agentId === agentId && (await financeTurnNow(services, row));
+    return !!row && row.agentId === agentId && row.finance;
   });
   return {
     dispatch,

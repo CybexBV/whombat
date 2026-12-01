@@ -91,18 +91,6 @@ export function failureReportOf(body: {
 }
 
 /**
- * The runner's error as the turn keeps it (its row, the log): as said, or for a Finance turn only the kind of failure
- * (`failureReportOf`'s code), since the words may quote the owner's books and the row reaches the work list.
- */
-export function keptError(
-  row: { finance: boolean },
-  body: { error?: string | null; refusal?: string | null; failure?: TurnFailureReport | null },
-): string | undefined {
-  if (!body.error) return undefined;
-  return row.finance ? failureReportOf(body).code : body.error;
-}
-
-/**
  * A refusal the runner wrote for people, when it is safe for the room (EA-08): no host path (`/…`, `~/…`, `./…`), no
  * secret, no stack trace. Null otherwise (the public sentence stands in).
  */

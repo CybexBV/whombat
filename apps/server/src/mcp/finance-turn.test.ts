@@ -1,7 +1,7 @@
 import { FINANCE_TOOL_NAMES, FINANCE_TURN_REFUSED, MCP_TOOL_NAMES } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { failureCodeOf } from '../runtime/activity-mcp';
-import { keptError } from '../runtime/failure';
+import { keptError, logFailedTurn } from '../runtime/kept-failure';
 import { toolFailureLog } from './failure-log';
 import { financeTurnToolRefusal } from './finance-turn';
 
@@ -49,5 +49,24 @@ describe('a Finance turn’s short list', () => {
     expect(keptError({ finance: true }, said)).toBe('internal');
     expect(keptError({ finance: false }, said)).toBe(said.error);
     expect(keptError({ finance: true }, {})).toBeUndefined();
+  });
+
+  it('logs a failed Finance turn’s end without the runner’s words', () => {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const said = { error: 'Acme Supplies B.V. owes €121,00', refusal: 'cannot read /books/acme.pdf' };
+    logFailedTurn(log, { id: 'd1', finance: true, waitsOn: null }, said);
+    logFailedTurn(log, { id: 'd2', finance: true, waitsOn: null }, { error: said.error });
+    logFailedTurn(log, { id: 'd3', finance: true, waitsOn: { threadId: 't' } }, said);
+    const logged = JSON.stringify([log.info.mock.calls, log.warn.mock.calls, log.error.mock.calls]);
+    expect(logged).not.toContain('Acme');
+    expect(logged).not.toContain('/books');
+    expect(log.warn).toHaveBeenCalledWith(
+      { dispatchId: 'd1', error: keptError({ finance: true }, said), refusal: 'refusal' },
+      expect.any(String),
+    );
+    expect(log.error).toHaveBeenCalledWith({ dispatchId: 'd2', error: 'internal' }, expect.any(String));
+    expect(log.info).toHaveBeenCalledTimes(1);
+    logFailedTurn(log, { id: 'd4', finance: false, waitsOn: null }, said);
+    expect(log.warn).toHaveBeenLastCalledWith({ dispatchId: 'd4', ...said }, expect.any(String));
   });
 });

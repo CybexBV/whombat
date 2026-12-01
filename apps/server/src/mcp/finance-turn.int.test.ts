@@ -1,8 +1,9 @@
 /**
  * A turn with the owner's books open runs only Finance's short list (`mcp/finance-turn.ts`, `runtime/finance-view.ts`):
- * from its first Finance call on, or from its start when what it reads holds a Finance answer, the rest of Whombat's
- * tools are refused before they read their arguments, it posts only in its own conversation, its activity rows keep only
- * the tool, the state and an error code, and its failure keeps no detail. The mark stays with the turn and the engine
+ * from its first Finance call on, from its start when what it reads holds a Finance answer, or from the read that shows
+ * it one that came in later, the rest of Whombat's tools are refused before they read their arguments, it posts only in
+ * its own conversation, its activity rows keep only the tool, the state and an error code, and its failure keeps no
+ * detail. The mark stays with the turn and the engine
  * session it ran in, so a later turn on that session is a Finance turn however far the window moved, and a turn that
  * isn't served Finance never carries it on. A prompt shows a Finance answer outside the turn's own place as one line.
  * Needs Postgres: turns, their marks and sessions, messages, activity rows and failures are rows, and every call goes
@@ -178,6 +179,26 @@ describe('a turn with the owner’s books open', () => {
       text: FIGURE,
     });
     expect(here.isError, JSON.stringify(here.structuredContent)).not.toBe(true);
+  });
+
+  it('becomes one when it reads an answer that came into its thread after it started', async () => {
+    const late = await turn();
+    expect((await buildDispatchContext(t.services, await row(late))).financeTurn).toBeUndefined();
+    const other = await turn({ root: late.root });
+    await readBooks(other);
+    const answer = await call(other, 'reply_in_thread', { messageId: late.root, text: FIGURE });
+    expect(answer.isError, JSON.stringify(answer.structuredContent)).not.toBe(true);
+    // Not seen yet, so nothing is closed.
+    expect((await call(late, 'set_status', { doing: 'Reading the thread' })).isError).not.toBe(true);
+
+    const read = await call(late, 'read_conversation', {
+      conversationId: CHAT,
+      threadRootId: late.root,
+      limit: 10,
+    });
+    expect(JSON.stringify(read.structuredContent)).toContain(FIGURE);
+    expect((await row(late)).finance).toBe(true);
+    expect(refusal(await call(late, 'set_status', { doing: FIGURE }))?.message).toBe(FINANCE_TURN_REFUSED);
   });
 
   it('is one from its start when what it reads holds a Finance answer, and its session carries the mark for good', async () => {
