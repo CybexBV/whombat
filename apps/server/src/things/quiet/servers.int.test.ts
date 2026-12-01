@@ -9,7 +9,7 @@
  */
 import { api, thingId, topics } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   catalogConnections,
   connectionPoints,
@@ -500,6 +500,66 @@ describe('End now and Whombat’s own work', () => {
       await sweepQuietWindows(t.services, new Date(base.getTime() + 7 * 60_000));
       expect(heard.parts.length).toBe(told + 1);
     } finally {
+      heard.stop();
+    }
+  });
+
+  /** A connection's window of `owner` (no maintenance) that runs out by itself five minutes after `base`. */
+  const runsOut = (id: string, owner: string, base: Date) =>
+    t.services.db.insert(quietWindows).values({
+      id,
+      ownerId: owner,
+      thingId: thingId('connection', `con_${id}`),
+      guestId: null,
+      startsAt: new Date(base.getTime() - 3600_000),
+      endsAt: new Date(base.getTime() + 5 * 60_000),
+      note: null,
+      byId: IDS.mara,
+      work: null,
+      maintenanceId: null,
+      endedAt: null,
+      endedById: null,
+      createdAt: new Date(base.getTime() - 3600_000),
+    });
+
+  it('tells of a window that ran out during a sweep that failed at the next sweep', async () => {
+    const base = new Date(t.services.clock().getTime() + 48 * 3600_000);
+    await runsOut('qw_after_failure', t.burrowId, base);
+    await sweepQuietWindows(t.services, base);
+    const heard = homeChanged();
+    const select = vi.spyOn(t.services.db, 'select').mockImplementationOnce(() => {
+      throw new Error('database gone');
+    });
+    try {
+      await expect(sweepQuietWindows(t.services, new Date(base.getTime() + 6 * 60_000))).rejects.toThrow();
+      expect(heard.parts).toHaveLength(0);
+      await sweepQuietWindows(t.services, new Date(base.getTime() + 7 * 60_000));
+      expect(heard.parts).toHaveLength(1);
+    } finally {
+      select.mockRestore();
+      heard.stop();
+    }
+  });
+
+  it('tells each owner of its windows when another owner’s part fails', async () => {
+    const base = new Date(t.services.clock().getTime() + 72 * 3600_000);
+    await runsOut('qw_ours', t.burrowId, base);
+    await runsOut('qw_theirs', 'bur_failing', base);
+    await sweepQuietWindows(t.services, base);
+    const heard = homeChanged();
+    const pipeline = t.services.pipeline;
+    const transact = pipeline.transact.bind(pipeline);
+    const spy = vi
+      .spyOn(pipeline, 'transact')
+      .mockImplementation(((owner: string, work: never) =>
+        owner === 'bur_failing'
+          ? Promise.reject(new Error('owner gone'))
+          : transact(owner, work)) as typeof pipeline.transact);
+    try {
+      await sweepQuietWindows(t.services, new Date(base.getTime() + 6 * 60_000));
+      expect(heard.parts).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
       heard.stop();
     }
   });
