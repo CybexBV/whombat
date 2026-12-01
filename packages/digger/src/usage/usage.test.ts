@@ -394,6 +394,16 @@ describe('a conversation too long for the context window', () => {
     expect(unnamed.message).toMatch(/^Rate limit \(HTTP 429\)/);
   });
 
+  it('still reads Claude Code’s usage-limit 429 without a reset time as the plan’s limit', () => {
+    const mapped = mapModelErrorInfo({
+      message: 'API Error: 429 You have hit your usage limit.',
+      code: 'rate_limit',
+      retryable: true,
+    });
+    expect(mapped.retryable).toBe(false);
+    expect(mapped.message).not.toMatch(/^Rate limit \(HTTP 429\)/);
+  });
+
   it('tells the person in plain words that a fresh chat helps', () => {
     const mapped = mapModelErrorInfo({
       message: 'prompt is too long',

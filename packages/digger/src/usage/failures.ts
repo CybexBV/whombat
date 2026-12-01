@@ -123,8 +123,11 @@ const REFUSED_RE =
   /safety filter refused|content[_ ]polic(?:y|ies)|safeguards? flagged|flagged (?:this|your) (?:message|request|prompt)|refused (?:this|the|your) (?:request|prompt)|declined to (?:answer|respond)|won['’]t answer this/i;
 const SIGNIN_RE =
   /not logged in|please run \/login|log ?in again|sign in again|oauth token (?:has )?(?:expired|been revoked)|token[_ ]expired|invalid[_ ]grant|refresh token|could not be refreshed|token refresh failed|re-?authenticate|invalid (?:api|x-api-)key|authentication[_ ](?:error|failed)|\b401\b|unauthori[sz]ed|not signed in/i;
+// "Rate limit reached" is OpenAI's wording for a short limit, not the plan's: only other limits "reached" count.
 const QUOTA_RE =
-  /plan limit|usage[_ ]limit|hit your (?:usage )?limit|limit (?:has been )?reached|insufficient[_ ]quota|quota (?:exceeded|exhausted)|credit balance is too low|usageLimitExceeded/i;
+  /plan limit|usage[_ ]limit|hit your (?:usage )?limit|(?<!rate )limit (?:has been )?reached|insufficient[_ ]quota|quota (?:exceeded|exhausted)|credit balance is too low|usageLimitExceeded/i;
+/** The longest wait a rate limit may name and still be a short limit: as long as a retry waits, no longer. */
+export const SHORT_LIMIT_WAIT_MAX_MS = 60_000;
 const OUTAGE_RE =
   /overloaded|\b5\d\d\b|internal server error|bad gateway|service unavailable|gateway time-?out/i;
 const RATE_LIMIT_RE = /rate[_ ]limit|\b429\b|too many requests|flex capacity/i;
@@ -675,9 +678,16 @@ export function mapModelErrorInfo(
           now: options.now,
         });
       }
-      // The route that read the provider's answer already told a quota (final, not retried) from a passing limit;
-      // the words of a passing one (OpenAI's “Rate limit reached for …”) don't make it the plan's limit.
-      const isQuotaLimit = error.credentialState === 'quota_exhausted' || !error.retryable;
+      // A wait of a minute or less the provider named is a short limit whatever its words say. Without one, a usage
+      // limit in the words (Claude Code's 429 without a reset time) is still the plan's.
+      const namedShortWait =
+        typeof error.retryAfterMs === 'number' &&
+        error.retryAfterMs > 0 &&
+        error.retryAfterMs <= SHORT_LIMIT_WAIT_MAX_MS;
+      const isQuotaLimit =
+        error.credentialState === 'quota_exhausted' ||
+        !error.retryable ||
+        Boolean(detail && !namedShortWait && QUOTA_RE.test(detail));
       if (isQuotaLimit) {
         return mapModelFailure({
           kind: 'plan_limit',

@@ -9,7 +9,11 @@ import {
   type ModelErrorInfo,
   ModelTransportError,
 } from '../../model/types.js';
-import { isContextOverflowText, REQUEST_TOO_LARGE_STATUS } from '../../usage/failures.js';
+import {
+  isContextOverflowText,
+  REQUEST_TOO_LARGE_STATUS,
+  SHORT_LIMIT_WAIT_MAX_MS,
+} from '../../usage/failures.js';
 import { getHeader, type HeaderLookup, parseResetValue, toIsoUtc } from './rate-limits.js';
 
 export type RouteErrorKind =
@@ -22,7 +26,7 @@ export type RouteErrorKind =
 const THIRD_PARTY_EXTRA_USAGE = /\bthird[- ]party apps (?:now )?draw from (?:your )?extra usage\b/i;
 const GATEWAY_NO_ROOM = /all accounts for \S+ are rate limited(?:; next available in (\d+)s)?/i;
 const QUOTA_PATTERN =
-  /usage[_ ]limit|usage_not_included|hit your (usage )?limit|limit (has been )?reached|insufficient[_ ]quota|quota[_ ](exceeded|exhausted)|credit balance is too low|out of (credit|budget)|billing_hard_limit|usageLimitExceeded|FreeUsageLimitError|GoUsageLimitError/i;
+  /usage[_ ]limit|usage_not_included|hit your (usage )?limit|(?<!rate )limit (has been )?reached|insufficient[_ ]quota|quota[_ ](exceeded|exhausted)|credit balance is too low|out of (credit|budget)|billing_hard_limit|usageLimitExceeded|FreeUsageLimitError|GoUsageLimitError/i;
 const CONTENT_REFUSAL_PATTERN =
   /content[_ ]polic(?:y|ies)|content[_ ]filter|safety filter|safeguards? flagged|moderation|flagged (?:this|your) (?:message|request|prompt)|refused (?:this|the|your) (?:request|prompt)|declined to (?:answer|respond)/i;
 const AUTH_EXPIRED_PATTERN =
@@ -356,9 +360,11 @@ export function classifyRouteHttpError(options: {
       bodyText: `${upstreamDetail} ${rawText}`,
       nowMs,
     });
-    // A short limit the provider names as one (`rate_limit_exceeded`) or gives a short wait for ("Rate limit reached
-    // for … Please try again in 1.2s") isn't a quota, whatever its words say; a quota code still is.
-    const saysShortLimit = tags.some((tag) => /^rate_limit_exceeded$/i.test(tag)) || retryAfterMs !== null;
+    // A short limit the provider names as one (`rate_limit_exceeded`) or gives a wait of a minute or less for isn't a
+    // quota, whatever its words say; a quota code still is, and so is a usage limit that asks to wait for hours.
+    const saysShortLimit =
+      tags.some((tag) => /^rate_limit_exceeded$/i.test(tag)) ||
+      (retryAfterMs !== null && retryAfterMs <= SHORT_LIMIT_WAIT_MAX_MS);
     const isQuota =
       unifiedRejected ||
       codexLimitReached ||

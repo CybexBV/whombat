@@ -552,6 +552,20 @@ describe('shared route error classification and rate-limit parsing', () => {
     });
   });
 
+  it('reads a usage limit as the limit when the wait it names is hours long', () => {
+    const info = classifyRouteHttpError({
+      providerLabel: 'Anthropic',
+      routeKind: 'anthropic-api',
+      status: 429,
+      headers: { 'retry-after': '18000' },
+      bodyText: JSON.stringify({
+        error: { type: 'rate_limit_error', message: 'You have hit your usage limit' },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(info).toMatchObject({ retryable: false, credentialState: 'quota_exhausted' });
+  });
+
   it('still reads a quota code as the limit when a wait is named beside it', () => {
     const info = classifyRouteHttpError({
       providerLabel: 'OpenAI',
