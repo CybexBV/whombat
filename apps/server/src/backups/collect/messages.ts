@@ -32,7 +32,7 @@ const { finance: financeColumn, ...messageColumns } = getTableColumns(messages);
  * Whether the messages carry the Finance mark. A backup opened for reading keeps the schema it was made with, so one
  * from before Finance has no such column: its messages are read as unmarked.
  */
-async function hasFinanceMark(db: CollectScope['db']): Promise<boolean> {
+export async function hasFinanceMark(db: CollectScope['db']): Promise<boolean> {
   const [row] = await db.execute<{ here: boolean }>(
     sql`select exists (select 1 from pg_attribute where attrelid = to_regclass('messages') and attname = 'finance' and not attisdropped) as here`,
   );

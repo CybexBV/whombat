@@ -19,6 +19,9 @@
  * - a member the owner invited (docs/decisions/members-channels.md): only files on messages of channels they see
  *   (`channels/access.ts`), their own uploads for such a channel not sent yet, and people's photos. Never a file of the owner's rooms,
  *   their Files or a repository's icon.
+ * - a file on a Finance answer or card (docs/decisions/finance.md): it holds what the owner's books showed, so only the
+ *   owner reads it, and of the turns only one with Finance in view, on a message in its own place (its thread, or the
+ *   top of its room) that it is shown. It is in no agent's Files (`inFiles`).
  * Everything else is “not found”, so nobody can probe for ids.
  */
 import type { AttachmentRef } from '@whombat/core';
@@ -27,6 +30,8 @@ import { stepTurnFileIds } from '../automations/handed-files';
 import { memberSeesChannel } from '../channels/access';
 import type { Db } from '../db/client';
 import { attachments, events, feedbackReports, messages, principals, repoIcons } from '../db/schema/index';
+import { financeMessage } from '../runtime/finance-mark';
+import { postedWithFinance } from '../runtime/finance-view';
 import { outsidersTurn } from '../runtime/person';
 import { isBurrowAvatar } from './avatars';
 import type { AttachmentRow } from './service';
@@ -65,12 +70,20 @@ export async function readableAttachment(
     return (await viewerInBurrow(db, burrowId, viewerId)) ? row : null;
   if (!row.messageId) return row.uploadedById === viewerId ? row : null;
   const [message] = await db
-    .select({ conversationId: messages.conversationId, burrowId: messages.burrowId })
+    .select({
+      conversationId: messages.conversationId,
+      burrowId: messages.burrowId,
+      finance: onFinanceAnswer,
+    })
     .from(messages)
     .where(eq(messages.id, row.messageId));
   if (!message || message.burrowId !== burrowId) return null;
+  if (message.finance) return (await personInBurrow(db, burrowId, viewerId)) ? row : null;
   return (await viewerInBurrow(db, burrowId, viewerId)) ? row : null;
 }
+
+/** SQL: the message is a Finance answer or card. */
+const onFinanceAnswer = sql<boolean>`coalesce((${financeMessage}), false)`;
 
 /** Whether the viewer is a member the owner invited (removed ones included: they read nothing). */
 async function isMember(db: Db, viewerId: string): Promise<boolean> {
@@ -141,6 +154,15 @@ async function viewerInBurrow(db: Db, burrowId: string, viewerId: string): Promi
     .from(principals)
     .where(eq(principals.id, viewerId));
   return !!viewer && viewer.burrowId === burrowId;
+}
+
+/** The viewer is the person of the burrow (members read nothing of the owner's rooms, `memberReadable`). */
+async function personInBurrow(db: Db, burrowId: string, viewerId: string): Promise<boolean> {
+  const [viewer] = await db
+    .select({ burrowId: principals.burrowId, kind: principals.kind })
+    .from(principals)
+    .where(eq(principals.id, viewerId));
+  return !!viewer && viewer.burrowId === burrowId && viewer.kind === 'person';
 }
 
 /** Ids of the messages a dispatch shows its agent (see `buildDispatchContext`). */
@@ -252,8 +274,15 @@ export async function dispatchAttachmentRows(
   if (only?.size === 0) return [];
   const ids = await withoutOutsideFiles(db, row, await dispatchMessageIds(db, row, windowSize));
   if (!ids.length) return [];
-  const rows = await db
-    .select({ attachment: attachments, createdAt: messages.createdAt, ord: messages.ord })
+  const found = await db
+    .select({
+      attachment: attachments,
+      createdAt: messages.createdAt,
+      ord: messages.ord,
+      messageId: messages.id,
+      threadRootId: messages.threadRootId,
+      finance: onFinanceAnswer,
+    })
     .from(attachments)
     .innerJoin(messages, eq(messages.id, attachments.messageId))
     .where(
@@ -265,6 +294,11 @@ export async function dispatchAttachmentRows(
         ...(only ? [inArray(attachments.id, [...only])] : []),
       ),
     );
+  // A Finance answer's files go only to a turn with Finance in view, in the answer's own place.
+  const inPlace = (m: { messageId: string; threadRootId: string | null }) =>
+    row.threadRootId ? (m.threadRootId ?? m.messageId) === row.threadRootId : m.threadRootId === null;
+  const open = found.some((r) => r.finance && inPlace(r)) && (await postedWithFinance(db, row.id));
+  const rows = found.filter((r) => !r.finance || (open && inPlace(r)));
   rows.sort(
     (a, b) =>
       a.createdAt.getTime() - b.createdAt.getTime() ||

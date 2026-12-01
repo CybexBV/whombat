@@ -1,13 +1,16 @@
 /**
  * Files (`files.jsonl`, BF-05): what is in the Files of the conversations the maker may read (saved straight into Files,
  * or a message's file in Files), each with its bytes under `files/<sha256>` once however often it is used. The bytes
- * of the included messages' files come with this category too (registered by the messages collector).
+ * of the included messages' files come with this category too (registered by the messages collector). A file on a
+ * Finance answer or card goes only with its message, which keeps the Finance mark: as a Files entry of its own it
+ * would come back without it.
  */
 import type { BackupFilesLine } from '@whombat/core';
 import { and, asc, eq, gt, inArray } from 'drizzle-orm';
 import { attachments, messages } from '../../db/schema/index';
-import { addedAtSql, inFiles } from '../../files/space';
+import { addedAtSql, inFiles, notOnFinanceAnswer } from '../../files/space';
 import { iso } from '../../lib/time';
+import { hasFinanceMark } from './messages';
 import type { CategoryOut, CollectScope } from './scope';
 
 const rec = (v: BackupFilesLine) => v as BackupFilesLine & { type: string } & Record<string, unknown>;
@@ -16,6 +19,8 @@ export async function collectFiles(scope: CollectScope, out: CategoryOut): Promi
   const { db, burrow, source } = scope;
   const ids = [...scope.readable];
   if (ids.length === 0) return;
+  // A backup opened for reading from before Finance has no Finance answers (nor the column that marks them).
+  const marked = await hasFinanceMark(db);
   let after = '';
   for (;;) {
     const page = await db
@@ -27,6 +32,7 @@ export async function collectFiles(scope: CollectScope, out: CategoryOut): Promi
           eq(attachments.burrowId, burrow.id),
           inArray(attachments.conversationId, ids),
           inFiles(),
+          marked ? notOnFinanceAnswer : undefined,
           gt(attachments.id, after),
         ),
       )
