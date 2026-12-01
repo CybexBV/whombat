@@ -19,8 +19,9 @@ describe('help desk item text', () => {
     expect(clipText('short', 6)).toBe('short');
   });
 
-  it('drops half characters a help desk sent', () => {
+  it('drops half characters and NULs a help desk sent', () => {
     expect(wholeCharacters('a\uD83Db\uDE00c😀')).toBe('abc😀');
+    expect(wholeCharacters('Refund\u0000 please')).toBe('Refund please');
   });
 
   it('keeps the run’s headline whole with an emoji at its end', () => {

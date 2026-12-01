@@ -37,14 +37,15 @@ export const HELPDESK_SKEW_MS = 5_000;
 export const HELPDESK_SUBJECT_MAX = 500;
 export const HELPDESK_NAME_MAX = 200;
 
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: removing NUL is the point.
+const UNSTORABLE = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
- * A help desk's text without half characters: a lone surrogate (half of an emoji's pair) can't be stored in
- * PostgreSQL's JSON, and an event whose run can't be written would be read again forever.
+ * A help desk's text without what PostgreSQL can't store: a NUL, or a lone surrogate (half of an emoji's pair). An
+ * event whose run can't be written would be read again forever, holding up every other one.
  */
 export function wholeCharacters(text: string): string {
-  return text.replace(LONE_SURROGATE, '');
+  return text.replace(UNSTORABLE, '');
 }
 
 /** Text cut to `max` UTF-16 units with “…”, never between the two halves of an emoji. */

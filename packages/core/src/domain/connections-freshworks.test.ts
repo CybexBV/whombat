@@ -106,6 +106,10 @@ describe('what always asks in Freshservice', () => {
     ['PUT', '/api/v2/journeys/requests/1/cancel'],
     ['POST', '/api/v2/post-incident-reports/templates/100/export'],
     ['POST', '/api/v2/audit_log/export'],
+    ['PUT', '/api/v2/contracts/4?operation=approve'],
+    ['PUT', '/api/v2/contracts/4'],
+    ['PUT', '/api/v2/solutions/articles/8/send_for_approval'],
+    ['GET', '/api/v2/oncall/shift-events/export?user_id=47&export_type=webcal'],
   ])('%s %s', (method, path) => {
     expect(asks('freshservice', method, path)).toBe(true);
   });
@@ -137,6 +141,8 @@ describe('what always asks in Freshservice', () => {
     expect(asks('freshservice', 'PUT', '/api/v2/tickets/12', { status: 4 })).toBe(false);
     expect(asks('freshservice', 'PUT', '/api/v2/assets/7', { name: 'Laptop' })).toBe(false);
     expect(asks('freshservice', 'GET', '/api/v2/approvals')).toBe(false);
+    expect(asks('freshservice', 'GET', '/api/v2/contracts/4')).toBe(false);
+    expect(asks('freshservice', 'GET', '/api/v2/oncall/schedules')).toBe(false);
     expect(asks('freshservice', 'POST', '/api/v2/requester_groups', { name: 'HR' })).toBe(false);
   });
 });

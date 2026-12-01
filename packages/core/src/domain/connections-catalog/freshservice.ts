@@ -137,8 +137,16 @@ export const entry = {
       '^/api/v2/users/[^/]+/delegation/?$',
       'Hands someone’s approvals to another',
     ),
-    asks(['POST', 'PUT', 'PATCH'], '^/api/v2/purchase_orders(/.*)?$', 'Orders or changes a purchase order'),
+    // Contracts are approved, rejected or sent for approval by a PUT with `?operation=`.
+    asks(
+      ['POST', 'PUT', 'PATCH'],
+      '^/api/v2/(purchase_orders|contracts)(/.*)?$',
+      'Orders, changes or approves a purchase order or contract',
+    ),
+    asks(['PUT'], '^/api/v2/solutions/articles/[^/]+/send_for_approval/?$', 'Sends an article for approval'),
     asks(['POST', 'PUT', 'PATCH'], '^/api/v2/oncall/', 'Changes who is on call'),
+    // A read, but its answer is a calendar link with a token anyone holding it can follow.
+    asks(['GET'], '^/api/v2/oncall/shift-events/export/?$', 'Makes a calendar link to on-call shifts'),
     asks(
       ['POST'],
       '^/api/v2/(audit_log/export|post-incident-reports/templates/[^/]+/export)/?$',
