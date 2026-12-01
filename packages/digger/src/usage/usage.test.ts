@@ -23,6 +23,17 @@ import {
 } from './index.ts';
 
 describe('TurnUsage accounting', () => {
+  it('counts a delegated child’s or a summary’s tokens in the totals but not as this chat’s largest call', () => {
+    const acc = new TurnUsageAccumulator();
+    acc.recordCall({ inputTokens: 20_000, outputTokens: 300 });
+    acc.recordSubRun({ inputTokens: 180_000, outputTokens: 900, largestCallInputTokens: 150_000 });
+    expect(acc.snapshot()).toMatchObject({
+      inputTokens: 200_000,
+      outputTokens: 1_200,
+      largestCallInputTokens: 20_000,
+    });
+  });
+
   it('sums uncached, cache read, and cache write tokens per call and tracks largest single call', () => {
     const acc = new TurnUsageAccumulator();
     expect(acc.snapshot()).toBeNull();
