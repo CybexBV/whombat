@@ -35,6 +35,16 @@ describe('what always asks in Freshdesk', () => {
     ['POST', '/api/v2/tickets/12/reply'],
     ['POST', '/api/v2/tickets/12/forward'],
     ['POST', '/api/v2/tickets/outbound_email'],
+    ['POST', '/api/v2/collaboration/threads'],
+    ['POST', '/api/v2/collaboration/messages'],
+    ['PUT', '/api/v2/collaboration/messages/2'],
+    ['POST', '/api/v2/discussions/categories'],
+    ['POST', '/api/v2/discussions/categories/3/forums'],
+    ['PUT', '/api/v2/discussions/forums/5'],
+    ['POST', '/api/v2/discussions/forums/5/topics'],
+    ['PUT', '/api/v2/discussions/topics/1'],
+    ['POST', '/api/v2/discussions/topics/1/comments'],
+    ['PUT', '/api/v2/discussions/comments/4'],
     ['PUT', '/api/v2/conversations/88'],
     ['PUT', '/api/v2/tickets/merge'],
     ['POST', '/api/v2/tickets/bulk_update'],
@@ -128,6 +138,8 @@ describe('what always asks in Freshdesk', () => {
     expect(asks('freshdesk', 'GET', '/api/v2/agents/me')).toBe(false);
     expect(asks('freshdesk', 'POST', '/api/v2/tickets/569/watch', { user_id: 3 })).toBe(false);
     expect(asks('freshdesk', 'GET', '/api/v2/tickets/1/accesses')).toBe(false);
+    expect(asks('freshdesk', 'POST', '/api/v2/discussions/topics/1/follow')).toBe(false);
+    expect(asks('freshdesk', 'GET', '/api/v2/discussions/topics/1/comments')).toBe(false);
   });
 
   it('never lets an automation alone change where customer mail goes', () => {
@@ -150,6 +162,7 @@ describe('what always asks in Freshservice', () => {
     ['PUT', '/api/v2/agents/7'],
     ['PUT', '/api/v2/requesters/9/merge'],
     ['PUT', '/api/v2/requesters/9/convert_to_agent'],
+    ['PUT', '/api/v2/requesters/9/reactivate'],
     ['POST', '/api/v2/journeys/requests'],
     ['PUT', '/api/v2/journeys/requests/1'],
     ['PUT', '/api/v2/journeys/requests/1/cancel'],

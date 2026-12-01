@@ -23,6 +23,7 @@ import {
   ticketIn,
 } from './freshworks';
 import {
+  approvalsFor,
   approvalsIn,
   changesPanel,
   comingChanges,
@@ -194,6 +195,45 @@ describe('Freshservice’s page', () => {
     expect(inv.items[0]).toMatchObject({ tone: 'bad', detail: '1 major incident among them' });
     expect(serviceCounts(snapshot({ unresolved: capped() })).atLeast).toBe(true);
     expect(serviceInventory(input(snapshot({ unresolved: capped() }))).items[0]?.right).toBe('3+');
+  });
+
+  it('counts each ticket the filter read as the newest read of it says it is', () => {
+    const t = { id: 70, status: 2, priority: 2, responder_id: 5, created_at: '2026-12-01T07:00:00Z' };
+    const s = snapshot({
+      unresolved: [{ total: 1, tickets: [{ ...t, type: 'Incident', updated_at: '2026-12-01T08:00:00Z' }] }],
+      recent: [{ tickets: [{ ...t, type: 'Service Request', updated_at: '2026-12-01T08:30:00Z' }] }],
+    });
+    expect(serviceCounts(s)).toMatchObject({ incidents: 0, requests: 1, atLeast: false });
+    const resolved = snapshot({
+      unresolved: [{ total: 1, tickets: [{ ...t, type: 'Incident', updated_at: '2026-12-01T08:00:00Z' }] }],
+      recent: [{ tickets: [{ ...t, status: 4, type: 'Incident', updated_at: '2026-12-01T08:30:00Z' }] }],
+    });
+    expect(serviceCounts(resolved)).toMatchObject({ incidents: 0, requests: 0 });
+  });
+
+  it('shows the approvals someone handed the key’s agent, each once', () => {
+    const own = fixture('approvals-ticket.json') as { approvals: { id: number }[] };
+    const first = own.approvals[0] as object;
+    const handed = { approvals: [first, { ...first, id: 77, parent_id: 491 }], total: 2 };
+    const both = approvalsFor(own, handed);
+    expect(approvalsIn(both, 'ticket').map((a) => a.id)).toEqual(['31', '77']);
+    expect(both).toMatchObject({ total: 2 });
+    expect(both).not.toHaveProperty('incomplete');
+    expect(approvalsFor(null, null)).toBeNull();
+    expect(approvalsFor(own, null)).toMatchObject({ incomplete: true });
+    const s = snapshot({ ticketApprovals: both });
+    expect(s.approvals?.items.map((a) => a.id)).toContain('77');
+    expect(s.approvals?.capped).toBe(false);
+    // A part not read leaves the approvals not seen whole.
+    expect(serviceSkipped(snapshot({ ticketApprovals: approvalsFor(own, null) }))).toContain(
+      FRESHSERVICE_CHECKS.approval,
+    );
+  });
+
+  it('says it was busy when a part of the read got a 429', () => {
+    const view = serviceView(input({ ...snapshot(), busy: true }));
+    expect(view.problem).toMatch(/^Freshservice was busy/);
+    expect(serviceView(input(snapshot())).problem).toBeUndefined();
   });
 
   it('lists the changes starting in the next 7 days, soonest first, with a high risk marked', () => {
@@ -640,9 +680,13 @@ describe('What one read costs Freshservice', () => {
   it('stays within its credits on a busy desk, the major incidents included', async () => {
     const { budget, asked, reader } = reading(busyDesk);
     const a = await serviceAnswers(reader, now, TZ);
-    expect(budget.spent).toBe(16);
+    expect(budget.spent).toBe(18);
     expect(budget.spent).toBeLessThanOrEqual(READ_CREDITS);
-    expect(asked).toHaveLength(12);
+    expect(asked).toHaveLength(14);
+    expect(asked.filter((r) => r.query.delegatee_id === '9001').map((r) => r.query.parent)).toEqual([
+      'ticket',
+      'change',
+    ]);
     expect(asked.filter((r) => r.query.type === 'Major Incident')).toHaveLength(1);
     expect(majorsKnown(serviceSnapshot(a, BASE, now, TZ))).toBe(true);
   });
@@ -657,7 +701,7 @@ describe('What one read costs Freshservice', () => {
     const { budget, asked, reader } = reading(quiet);
     const a = await serviceAnswers(reader, now, TZ);
     expect(asked.some((r) => r.query.type)).toBe(false);
-    expect(budget.spent).toBe(9);
+    expect(budget.spent).toBe(11);
     expect(serviceSkipped(serviceSnapshot(a, BASE, now, TZ))).toEqual([]);
   });
 
@@ -668,7 +712,8 @@ describe('What one read costs Freshservice', () => {
     expect(majorsKnown(s)).toBe(true);
     expect(asked.some((r) => r.query.type === 'Major Incident')).toBe(true);
     expect(s.needs).toBeNull();
-    expect(serviceSkipped(s)).toEqual([FRESHSERVICE_CHECKS.overdue]);
+    // The approvals handed to the key's agent come after the major incidents, so they aren't read either.
+    expect(serviceSkipped(s)).toEqual([FRESHSERVICE_CHECKS.overdue, FRESHSERVICE_CHECKS.approval]);
   });
 });
 

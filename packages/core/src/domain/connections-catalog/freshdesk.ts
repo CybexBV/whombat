@@ -92,12 +92,12 @@ export const entry = {
   tools: [],
   request: { prefixes: ['/api/v2/'] },
   guide:
-    'Freshdesk API v2. Tickets: GET /api/v2/tickets?updated_since=<ISO>&order_by=updated_at&include=requester,stats (only the last 30 days without updated_since; filter=new_and_my_open|watching|spam|deleted); GET /api/v2/tickets/<id>?include=conversations,requester,company,stats. Search: GET /api/v2/search/tickets?query="status:2 AND priority:>3" (quoted and URL-encoded; status, priority, agent_id, group_id, tag, type, due_by, fr_due_by, created_at, updated_at, custom fields; 30 a page, pages 1–10). Status 2 open, 3 pending, 4 resolved, 5 closed, more in GET /api/v2/ticket_fields; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id> {status, priority, responder_id, group_id, tags}. POST /api/v2/tickets/<id>/reply {body} emails the customer; POST /api/v2/tickets/<id>/notes {body, private: true} is internal. Also contacts, companies, /search/contacts, agents (/agents/me), groups, canned_responses, solutions (categories, folders, articles), time_entries, surveys, sla_policies, business_hours, automations/<type>/rules, custom_objects. Lists: page and per_page (at most 100); a link header names the next page. One per-minute budget for the whole account (Growth 100); a 429 says Retry-After. Replies, forwards, outbound mail, public notes, giving a ticket to another requester or company, letting a contact see all their company’s tickets, merges, bulk changes, deletes, exports, mail settings and agent or group changes always ask a person.',
+    'Freshdesk API v2. Tickets: GET /api/v2/tickets?updated_since=<ISO>&order_by=updated_at&include=requester,stats (only the last 30 days without updated_since; filter=new_and_my_open|watching|spam|deleted); GET /api/v2/tickets/<id>?include=conversations,requester,company,stats. Search: GET /api/v2/search/tickets?query="status:2 AND priority:>3" (quoted and URL-encoded; status, priority, agent_id, group_id, tag, type, due_by, fr_due_by, created_at, updated_at, custom fields; 30 a page, pages 1–10). Status 2 open, 3 pending, 4 resolved, 5 closed, more in GET /api/v2/ticket_fields; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id> {status, priority, responder_id, group_id, tags}. POST /api/v2/tickets/<id>/reply {body} emails the customer; POST /api/v2/tickets/<id>/notes {body, private: true} is internal. Also contacts, companies, /search/contacts, agents (/agents/me), groups, canned_responses, solutions (categories, folders, articles), time_entries, surveys, sla_policies, business_hours, automations/<type>/rules, custom_objects. Lists: page and per_page (at most 100); a link header names the next page. One per-minute budget for the whole account (Growth 100); a 429 says Retry-After. Replies, forwards, outbound mail, thread messages, forum posts, public notes, giving a ticket to another requester or company, letting a contact see all their company’s tickets, merges, bulk changes, deletes, exports, mail settings and agent or group changes always ask a person.',
   sensitive: [
     DELETES_ASK,
     asks(
       ['POST'],
-      '^/api/v2/(tickets/(outbound_email|[^/]+/(reply|reply_to_forward|forward))|channels/outbound-messages)/?$',
+      '^/api/v2/(tickets/(outbound_email|[^/]+/(reply|reply_to_forward|forward))|channels/outbound-messages|collaboration/(threads|messages))/?$',
       'Writes to a customer',
     ),
     // A note is private unless it says otherwise; a public one shows in the customer's portal.
@@ -112,7 +112,17 @@ export const entry = {
       arg: 'headers',
       argValue: 'multipart|x-www-form-urlencoded',
     },
-    asks(['PUT'], '^/api/v2/conversations/[^/]+/?$', 'Changes a reply or a note someone may have seen'),
+    asks(
+      ['PUT'],
+      '^/api/v2/(conversations|collaboration/messages)/[^/]+/?$',
+      'Changes a reply or a note someone may have seen',
+    ),
+    // The community forums show in the customer portal; following one changes nothing anyone sees.
+    asks(
+      ['POST', 'PUT'],
+      '^/api/v2/discussions/([^/]+/[^/]+/)?(categories|forums|topics|comments)(/[^/]+)?/?$',
+      'Posts or changes something in the customer forums',
+    ),
     asks(['POST', 'PUT'], '^/api/v2/(tickets|contacts)/merge/?$', 'Merges records into one'),
     asks(
       ['POST', 'PUT'],

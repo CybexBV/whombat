@@ -35,6 +35,7 @@ import {
   takenOf,
   takeTarget,
   ticketIn,
+  watchBusy,
   withNextPage,
 } from './freshworks';
 import {
@@ -491,6 +492,24 @@ describe('Freshdesk’s errors in words', () => {
     );
     expect(freshProblem('Freshdesk', 403, '{"code":"account_suspended"}').message).toMatch(/suspended/);
     expect(freshProblem('Freshdesk', 403, '{"code":"access_denied"}').message).toMatch(/may not see tickets/);
+  });
+
+  it('says it was busy when a later part of a read got a 429, and keeps what it read', async () => {
+    const answers = new Map<string, () => unknown>([
+      ['/api/v2/agents/me', () => ({ id: 1 })],
+      ['/api/v2/groups', () => Promise.reject(freshProblem('Freshdesk', 404, ''))],
+      ['/api/v2/tickets', () => Promise.reject(freshProblem('Freshdesk', 429, ''))],
+    ]);
+    const { get, busy } = watchBusy(async (path) => (answers.get(path) as () => unknown)());
+    expect(await get('/api/v2/agents/me')).toEqual({ id: 1 });
+    await expect(get('/api/v2/groups')).rejects.toThrow();
+    expect(busy()).toBe(false);
+    await expect(get('/api/v2/tickets')).rejects.toThrow(/busy/);
+    expect(busy()).toBe(true);
+    const view = deskView(input({ ...snapshot(), busy: true }));
+    expect(view.problem).toMatch(/^Freshdesk was busy/);
+    expect(view.panels.length).toBeGreaterThan(0);
+    expect(deskView(input(snapshot())).problem).toBeUndefined();
   });
 });
 

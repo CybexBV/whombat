@@ -48,6 +48,7 @@ import {
 } from './common';
 import {
   agentOf,
+  busyProblem,
   type Counted,
   countedOf,
   FRESH_CACHE_MS,
@@ -184,6 +185,8 @@ export function customStatuses(json: unknown): { id: number; name: string }[] {
 
 export interface DeskSnapshot {
   readAt: Date;
+  /** Freshdesk answered a part with a 429: what is missing is missing because of it. */
+  busy?: boolean;
   /** The help desk's own address. */
   base: string;
   me: ReturnType<typeof agentOf>;
@@ -362,7 +365,8 @@ async function readFreshdesk(
   timeZone: string,
 ): Promise<DeskSnapshot> {
   const reader = freshReader(services, row, 'freshdesk', new ReadBudget());
-  return deskSnapshot(await deskAnswers(reader, now, timeZone), row.baseUrl, now, timeZone);
+  const snapshot = deskSnapshot(await deskAnswers(reader, now, timeZone), row.baseUrl, now, timeZone);
+  return reader.busy?.() ? { ...snapshot, busy: true } : snapshot;
 }
 
 const keyOf = (row: CatalogConnectionRow, timeZone: string) =>
@@ -699,6 +703,7 @@ export function deskView(input: DeskInput): KindView {
     readAt: s.readAt,
     suggestions: ['Tickets waiting longest', 'Customers with the most tickets', 'Tickets per group'],
     verdict: deskVerdict(input),
+    ...(s.busy ? { problem: busyProblem(NAME) } : {}),
   };
 }
 

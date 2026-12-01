@@ -49,6 +49,7 @@ import {
 } from './common';
 import {
   agentOf,
+  busyProblem,
   type Counted,
   countedOf,
   FRESH_CACHE_MS,
@@ -185,6 +186,8 @@ export interface FreshChange {
 
 export interface ServiceSnapshot {
   readAt: Date;
+  /** Freshservice answered a part with a 429: what is missing is missing because of it. */
+  busy?: boolean;
   base: string;
   me: FreshAgent | null;
   /** Unresolved tickets (open or pending) of every workspace. */
@@ -219,6 +222,7 @@ export interface ServiceAnswers {
   recent: unknown[] | null;
   /** Unresolved tickets the other reads left without a type, each read on its own, as far as the budget paid. */
   typed: unknown[];
+  /** The approvals waiting for the key's agent (`approvalsFor`). */
   ticketApprovals: unknown;
   changeApprovals: unknown;
   changes: unknown;
@@ -226,6 +230,27 @@ export interface ServiceAnswers {
 }
 
 const idOf = (v: unknown) => (typeof v === 'number' ? String(v) : (str(v)?.slice(0, 40) ?? null));
+
+/**
+ * The approvals waiting for the key's agent as one answer: their own and those someone handed them (`delegatee_id`),
+ * each once. Null when neither was read; `incomplete` when one of them wasn't.
+ */
+export function approvalsFor(own: unknown, handed: unknown): unknown {
+  if (own == null && handed == null) return null;
+  const rows = (json: unknown) => list(rec(json).approvals);
+  const totalOf = (json: unknown) => Math.max(num(rec(json).total) ?? 0, rows(json).length);
+  const byId = new Map(
+    rows(own)
+      .concat(rows(handed))
+      .map((a) => [idOf(rec(a).id), a]),
+  );
+  const twice = rows(own).length + rows(handed).length - byId.size;
+  return {
+    approvals: [...byId.values()],
+    total: totalOf(own) + totalOf(handed) - twice,
+    ...(own == null || handed == null ? { incomplete: true } : {}),
+  };
+}
 
 /** The approvals still waiting in an answer. */
 export function approvalsIn(json: unknown, parent: FreshApproval['parent']): FreshApproval[] {
@@ -278,8 +303,10 @@ export function serviceSnapshot(
     const total =
       totalOf(a.ticketApprovals, approvalsIn(a.ticketApprovals, 'ticket').length) +
       totalOf(a.changeApprovals, approvalsIn(a.changeApprovals, 'change').length);
-    // Either list not read is a part not seen.
-    const missing = a.ticketApprovals == null || a.changeApprovals == null;
+    // Either list, or a part of it, not read is a part not seen.
+    const missing = [a.ticketApprovals, a.changeApprovals].some(
+      (json) => json == null || rec(json).incomplete === true,
+    );
     return { items, total, capped: missing || total > items.length };
   })();
   const changes = a.changes == null ? null : changesIn(a.changes);
@@ -349,12 +376,13 @@ export async function serviceAnswers(
   // The one part the page can't do without asks first, so the budget always pays for it.
   const unresolvedPages = searchPages(filter(q.unresolved), 2);
   const me = r.rarely('me', '/api/v2/agents/me');
-  // The approvals wait for who the key is.
-  const approvals = (parent: 'ticket' | 'change') =>
+  // The approvals wait for who the key is: those asked of them, and (after the major incidents) those someone handed
+  // them.
+  const approvals = (parent: 'ticket' | 'change', who: 'approver_id' | 'delegatee_id') =>
     me.then((json) => {
       const agent = agentOf(json);
       return agent
-        ? optional(r.get('/api/v2/approvals', { parent, status: 'requested', approver_id: String(agent.id) }))
+        ? optional(r.get('/api/v2/approvals', { parent, status: 'requested', [who]: String(agent.id) }))
         : null;
     });
   const [unresolved, recent, ticketApprovals, changeApprovals, changes, problems] = await Promise.all([
@@ -366,8 +394,8 @@ export async function serviceAnswers(
         since,
       ),
     ),
-    approvals('ticket'),
-    approvals('change'),
+    approvals('ticket', 'approver_id'),
+    approvals('change', 'approver_id'),
     optional(
       r.get('/api/v2/changes', {
         query: quotedQuery(q.changes),
@@ -388,6 +416,10 @@ export async function serviceAnswers(
     const list = optional(r.get('/api/v2/tickets', majorsQuery(now)));
     [majors, needs] = await Promise.all([list, optional(searchPages(filter(q.needs), 1))]);
   }
+  const [ticketHanded, changeHanded] = await Promise.all([
+    approvals('ticket', 'delegatee_id'),
+    approvals('change', 'delegatee_id'),
+  ]);
   const read: ServiceAnswers = {
     me: await me,
     unresolved,
@@ -396,8 +428,8 @@ export async function serviceAnswers(
     majorsTrusted,
     stale,
     recent,
-    ticketApprovals,
-    changeApprovals,
+    ticketApprovals: approvalsFor(ticketApprovals, ticketHanded),
+    changeApprovals: approvalsFor(changeApprovals, changeHanded),
     changes,
     problems,
     typed: [],
@@ -435,7 +467,7 @@ async function readFreshservice(
     timeZone,
   );
   learnMajorsList(key, snapshot.majors?.shows ?? null);
-  return snapshot;
+  return reader.busy?.() ? { ...snapshot, busy: true } : snapshot;
 }
 
 const keyOf = (row: CatalogConnectionRow, timeZone: string) =>
@@ -492,7 +524,9 @@ export function serviceNeeding(input: Pick<ServiceInput, 'snapshot' | 'now' | 't
  * (a ticket read without its type is neither until its own read tells).
  */
 export function serviceCounts(s: ServiceSnapshot) {
-  const unresolved = mergeTickets(s.unresolved.tickets, s.needs?.tickets);
+  // Each ticket the filter read, as the newest read of it says it is (the recent list's may be newer).
+  const newest = new Map(allTickets(s).map((t) => [t.id, t]));
+  const unresolved = mergeTickets(s.unresolved.tickets, s.needs?.tickets).map((t) => newest.get(t.id) ?? t);
   const open = unresolved.filter(isOpen);
   const typed = open.filter((t) => t.type !== null);
   return {
@@ -914,6 +948,7 @@ export function serviceView(input: ServiceInput): KindView {
       'Who has the most open tickets',
     ],
     verdict: serviceVerdict(input),
+    ...(s.busy ? { problem: busyProblem(NAME) } : {}),
   };
 }
 

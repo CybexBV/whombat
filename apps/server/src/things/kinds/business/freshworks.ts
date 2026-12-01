@@ -188,7 +188,29 @@ export interface FreshReader {
   get: FreshGet;
   /** Null when it fails, and not kept then, so a refused or busy moment doesn't hide Take it for long. */
   rarely: (key: string, path: string, query?: Record<string, string>, keepMs?: number) => Promise<unknown>;
+  /** Whether the help desk answered a request with a 429: the parts it would have read are missing because of it. */
+  busy?: () => boolean;
 }
+
+/** `get`, noting whether an answer was a 429 (the account's minute used up), so a page read without it can say so. */
+export function watchBusy(get: FreshGet): { get: FreshGet; busy: () => boolean } {
+  let busy = false;
+  return {
+    get: async (path, query) => {
+      try {
+        return await get(path, query);
+      } catch (err) {
+        if (err instanceof ReadProblem && err.httpStatus === 429) busy = true;
+        throw err;
+      }
+    },
+    busy: () => busy,
+  };
+}
+
+/** What a page read the help desk was too busy to finish says, with what it did read. */
+export const busyProblem = (name: string) =>
+  `${name} was busy, so some parts weren’t read. Whombat reads them again in a few minutes.`;
 
 /** The reader of one page read as the connection, with its own budget. */
 export function freshReader(
@@ -198,14 +220,17 @@ export function freshReader(
   budget: ReadBudget,
 ): FreshReader {
   const name = FRESH_NAMES[product];
-  const get = budgetedGet(budget, async (path, query = {}) => {
-    const { json, headers } = await freshRead(services, row, name, path, query);
-    return withNextPage(json, headers);
-  });
+  const { get, busy } = watchBusy(
+    budgetedGet(budget, async (path, query = {}) => {
+      const { json, headers } = await freshRead(services, row, name, path, query);
+      return withNextPage(json, headers);
+    }),
+  );
   return {
     get,
     rarely: (key, path, query = {}, keepMs = RARE_MS) =>
       optional(cachedRead(services, `${product}-${key}:${row.id}`, row, () => get(path, query), keepMs)),
+    busy,
   };
 }
 

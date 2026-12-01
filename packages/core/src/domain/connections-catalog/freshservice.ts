@@ -152,7 +152,7 @@ export const entry = {
     // again.
     asks(
       ['POST', 'PUT', 'PATCH'],
-      '^/api/v2/(agents|groups|roles)(/.*)?$|^/api/v2/requesters/[^/]+(/(convert_to_agent|merge))?/?$',
+      '^/api/v2/(agents|groups|roles)(/.*)?$|^/api/v2/requesters/[^/]+(/(convert_to_agent|merge|reactivate))?/?$',
       'Changes agents, their groups or people’s accounts',
     ),
     // A requester who sees their department's or a workspace's tickets sees what colleagues wrote.
