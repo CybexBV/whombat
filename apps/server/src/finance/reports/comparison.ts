@@ -5,7 +5,8 @@
  *   (`finance_reference_vat`, set by hand or imported). Each column the rubric has is compared on its own, the base
  *   (turnover) and the VAT, in whole euros as the return has them (in cents when the accountant's figure has cents).
  *   A rubric's main column (its VAT where it has one, else its base) is keyed by the rubric itself; the base beside a
- *   VAT column is keyed `<rubric>.base`, so each difference is explained on its own;
+ *   VAT column is keyed `<rubric>.base`, so each difference is explained on its own. A column the accountant's figures
+ *   leave out (a return of the VAT only, a blank cell) isn't compared;
  * - per account, the balance at the period's last day (debit positive) against the accountant's balance on that day
  *   (`finance_reference_balances`, from an audit file or a CSV). An account the accountant's figures lack counts as
  *   zero there.
@@ -78,6 +79,9 @@ export async function compareFigures(
 
   const hasVat = refVat.length > 0;
   const theirVat = new Map(refVat.map((r) => [r.rubric, r]));
+  // A column the accountant's figures don't give (a return of the VAT only, a cell left blank) is not compared: what
+  // they left out is no difference.
+  const given = { base: refVat.some((r) => r.base !== null), vat: refVat.some((r) => r.vat !== null) };
   for (const row of vat.rubrics) {
     const columns = rubricColumns(row.rubric);
     const ref = theirVat.get(row.rubric);
@@ -88,7 +92,8 @@ export async function compareFigures(
       const whole = column === 'vat' ? row.vatWhole : row.baseWhole;
       // The return is in whole euros; an accountant's figure with cents is compared to the cent.
       const ours = theirsRaw !== null && theirsRaw % 100 !== 0 ? (cents ?? 0) : (whole ?? 0) * 100;
-      const theirs = hasVat ? (theirsRaw ?? 0) : null;
+      const blank = ref !== undefined && theirsRaw === null;
+      const theirs = hasVat && given[column] && !blank ? (theirsRaw ?? 0) : null;
       if (ours === 0 && !theirs) continue;
       // The rubric's own key stays with the column compared before the base was, so its explanations still apply.
       const key = column === 'base' && columns.vat ? `${row.rubric}.base` : row.rubric;
