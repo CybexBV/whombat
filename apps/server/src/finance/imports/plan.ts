@@ -4,18 +4,20 @@
  * that were committed and goes on with the next. An opening balance's chunks of balances and items are cut once its
  * accounts and counterparties are there (their own chunks come first), because an item's key names its counterparty.
  */
-import type { ImportProblem } from '@whombat/core';
+import type { ImportKind, ImportProblem } from '@whombat/core';
 import type { Db } from '../../db/client';
 import { camtChunks, previewCamt, readCamt } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
-import { xafMonthEndBalances } from '../formats/xaf';
+import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
+import { uploadProblems } from './document';
 import { ACCOUNT_CODE, itemFigures, itemKeyOf, sortedBalances } from './opening';
 import { cutRanges } from './ranges';
 import {
+  businessIdentity,
   distinctFacts,
   factsKey,
   knownCounterparties,
@@ -23,6 +25,7 @@ import {
   readXaf,
   xafCompanyProblems,
 } from './read';
+import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import type { ChunkSizes } from './sizes';
 import type { ImportRow } from './views';
 import type { Chunk } from './work';
@@ -57,6 +60,9 @@ export async function planImport(
   sizes: ChunkSizes,
   period: string | null,
 ): Promise<ImportPlan> {
+  // Checked again here, not only on the preview: the file must still be one uploaded for this business.
+  const upload = await uploadProblems(db, imp.kind as ImportKind, imp.documentId, admin.id);
+  if (upload.length > 0) refuse(upload);
   if (imp.kind === 'camt053') {
     const preview = await previewCamt(db, imp.burrowId, admin.id, bytes);
     if (preview.problems.some((p) => p.blocking)) refuse(preview.problems);
@@ -65,7 +71,7 @@ export async function planImport(
     return { total: preview.counts.bankLines, chunks: fixed(camtChunks(file, sizes.bank)) };
   }
   if (imp.kind === 'payroll_csv') {
-    const parsed = parsePayrollCsv(bytes);
+    const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
     if (parsed.problems.some((p) => p.blocking)) refuse(parsed.problems);
     return {
       total: parsed.runs.length,
@@ -76,7 +82,12 @@ export async function planImport(
             runs: runs.map((r) => ({
               runRef: r.runRef,
               period: r.period,
-              lines: r.lines.map((l) => ({ description: l.description, debit: l.debit, credit: l.credit })),
+              lines: r.lines.map((l) => ({
+                accountCode: l.accountCode,
+                description: l.description,
+                debit: l.debit,
+                credit: l.credit,
+              })),
             })),
           },
           rows: runs.length,
@@ -86,8 +97,12 @@ export async function planImport(
   }
   if (imp.kind === 'reference_vat_csv') {
     const parsed = parseReferenceVatCsv(bytes);
-    if (!period) refuse([{ code: 'missing_field', at: 'period', blocking: true }]);
+    // The business may have changed since the preview (its currency, start or VAT period): the period is checked again.
+    const wrong = referenceVatPeriodProblems(admin, period);
+    if (wrong.length > 0 || !period) refuse(wrong);
     if (parsed.problems.some((p) => p.blocking)) refuse(parsed.problems);
+    const said = referenceVatFileProblems(parsed, period, await businessIdentity(db, admin));
+    if (said.length > 0) refuse(said);
     return {
       total: parsed.rows.length,
       chunks: fixed([
@@ -118,6 +133,8 @@ async function planXafReference(
   const company = await xafCompanyProblems(db, admin, file);
   if (company.length > 0) refuse(company);
   if (file.problems.some((p) => p.blocking)) refuse(file.problems);
+  const undated = xafDateProblems(file);
+  if (undated.length > 0) refuse(undated);
   const { startDate, endDate } = file.header;
   if (!startDate || !endDate) refuse([{ code: 'missing_field', at: 'header dates', blocking: true }]);
   const accounts = new Map(file.accounts.map((a) => [a.code, a]));

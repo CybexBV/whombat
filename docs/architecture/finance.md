@@ -229,13 +229,18 @@ the pages' text and works out the dossier:
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
    `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
    day the business had the VAT id its first saved change started from).
-3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty`.
+3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
-   supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). The UBL file's fields win
+   supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
+   differ: the party, the currency, the kind, the number and the total. Only the same number makes them one invoice;
+   without it (a scan, an invoice without a number) they pair only when the mail holds no other document. The UBL file's fields win
    unless a person set them. When booking already drafted from the PDF's text and that draft is the only proposal,
    the draft is superseded and booking drafts again from the UBL file.
 5. A **credit note's invoice**: the live invoice of the same supplier with the number it names, linked through
-   `related_dossier_id` when exactly one fits. A credit note that came first is linked when its invoice arrives.
+   `related_dossier_id` when exactly one fits. A credit note that came first is linked when its invoice arrives. A
+   dossier that moves to another business keeps its link only while the invoice is in the same one, else takes the
+   invoice its number names there; credit notes in another business stop pointing to an invoice that moved
+   (`documents/save.ts`).
 
 Each save goes through `documents/save.ts`, which plans the dossier first (`documents/plan.ts`):
 
@@ -262,9 +267,15 @@ The owner answers through three commands (`documents/commands.ts`), each against
   dossier where it is and its routing question stays open for the owner's card. When they point a dossier that is in
   a business away from it, the dossier stays there and its routing asks (`decision: 'ask'`, reason `conflict`, with
   the business it is in and those the fields point to as candidates), which opens `choose_administration`. The
-  dossier's page then shows that question instead of the business.
+  dossier's page then shows that question instead of the business. Amounts are in the currency's decimals, so a save
+  that changes the currency to one with other decimals and leaves every amount as it was is refused: whoever corrects
+  the currency gives its amounts with it (the field form and the assistant's tool convert them). Fields are compared
+  leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
+  documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
 - `dossiersRoute` sets the administration (routing rule `person`).
 - `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
+  A duplicate is of a dossier in the same business (or in staging); a link goes from a credit note to an invoice of
+  its side (bought or sold) in its business. Who the invoice is from may differ: the owner's link stays theirs.
   *Ready* on a dossier that is already ready hands it to booking again: the page's *Propose a booking* after the
   owner rejected its draft. An invoice in another currency than the books' gets no draft from booking alone, which has
   no rate: *Ready* with the owner's `fxRate` (books' currency per unit of the invoice's) drafts it at once at that rate
@@ -323,12 +334,14 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
   logged with counts) are downloaded and staged outside any transaction. They are stored with the record in one
   commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
   folder, message, Message-ID and attachment, and carries the source's administrations (`adminIds`) for routing. The
-  record names the connection and folder the message was read from (`readFrom`); when the source reads another folder
-  by then, or is switched off, nothing is written and the run stops.
+  record names the connection and folder the message was read from (`readFrom`) and the source as the run saw it
+  (`basedOn`, its `updated_at`, which the run follows as it moves the source on); when the owner changed the source by
+  then (another folder, even moved away and back, other businesses, another start day, switched off), nothing is
+  written and the run stops.
 - **The place moves only after every message before it has its record.** A box that stops between storing a message
   and moving on reads the same messages again, and their records say they are done. A message that comes again under
-  another id (a renumbered folder) is matched by its Message-ID to the documents this folder already gave, so nothing
-  is stored twice.
+  another id (a renumbered folder) is matched by its Message-ID to the documents this folder already gave, each by its
+  bytes' hash, so nothing is stored twice and a changed attachment under the same Message-ID is stored.
 - **A failed read** is queued as `retry`, tried again after 5 minutes, doubling to at most a day. After three failures
   the source shows `read_failed`. A message that was deleted or left the folder becomes `gone`. `gone` and `skipped`
   messages are the gaps the owner sees in the source's counts (`counts.gone`: messages Finance couldn't read) until
@@ -412,7 +425,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 event and tell the owner's apps.
 
 `counterparties.ts` finds or makes a supplier or customer. It looks by VAT id, then registration id, then IBAN, then
-name as compared (`normalizeCounterpartyName`). It adds what a new sighting knows that the row didn't.
+name as compared (`normalizeCounterpartyName`). It adds what a new sighting knows that the row didn't. A row whose own
+VAT id or registration id differs from the sighting's is another business: the sighting adds nothing to it and is
+kept as a business of its own, without an IBAN another business already has.
 
 ## Imports
 
@@ -437,31 +452,45 @@ that statement's last day), exact or refused (`too_large`).
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
 running. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
-bank account, a statement that doesn't balance and a VAT return without its period. A file whose amounts add up past
+bank account, a statement that doesn't balance and a VAT return without its period. A CSV file names no business, so
+it goes only into the business it was uploaded for as an import (`other_administration`, `upload`). Its amounts are in
+the books' currency (euros for the VAT return), read in the notation the file shows (`formats/csv-common.ts`): a file
+whose separators could be either is `unreadable` (`amount notation`), and another currency in a column, a header or a
+cell is `other_currency`. A file whose amounts add up past
 what an exact cent count holds is `unreadable`, and an XML file of more than 2,000,000 elements `too_large`
 (`formats/xml.ts`). An audit file must be the business's own (`imports/company.ts`), on the preview and again when it
 runs:
 
-- its currency is the business's (`other_currency` otherwise). A file that names no currency is read as euros, so books
-  kept in another currency refuse it (`currency EUR`);
+- its currency is the business's (`other_currency` otherwise), and one Whombat doesn't know is refused. A file that
+  names no currency is read as euros, so books kept in another currency refuse it (`currency EUR`). Its amounts are
+  read exactly in the currency's decimals: one with more is `unreadable`, and a declared total that can't be read is a
+  mismatch;
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
-  id, which may be the business's current one, its VAT number or one it had before (the VAT-id changes routing reads).
-  A Dutch VAT number the file writes without its `NL` (`000099998B57`) is compared as a VAT id;
+  id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
+  file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`
+  (`000099998B57`) is compared as `NL…`. A VAT id another business has too decides nothing without a KVK number: the
+  name does then;
 - an identifier the file leaves out, or writes in a shape that isn't one (a fiscal number where the VAT id goes), isn't
   compared;
 - only when no identifier could be compared does the name decide: the legal name, the short name, a trade name or a
   former name;
-- a file with no identifier to compare and no company name is refused (`missing_field`, `company`).
+- a file with no identifier to compare and no company name is refused (`missing_field`, `company`);
+- an open item whose opening line can't be found is refused (`missing_field`), and as the accountant's figures a line
+  without a day, or one after the file's year, is refused (it would count in no month end).
 
 A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
 lines in and out, whether it opens where the statement stored before it closed, and whether each adds up. The command
-`finance_store_import_preview` keeps the answer as a `previewed` import. The same document, kind, administration,
+`finance_store_import_preview` keeps the answer as a `previewed` import, with the business's version it read
+(`basis`). The same document, kind, administration,
 target and period (only the accountant's VAT return has one, kept in the import's `progress`) again answers with the
-import made of it before, unless that one was only previewed; then it is read again. So a return previewed for one
-period runs for that period, and the same file previewed for another period is another import.
+import made of it before, unless that one was only previewed, or failed and its business changed since; then it is
+read again. So a return previewed for one period runs for that period, and the same file previewed for another period
+is another import.
 
-**Run.** `importsRun` marks the import `running`, notes who ran it and hands it to the runner (`imports/runner.ts`),
+**Run.** `importsRun` runs only an import whose business is as its preview read it (`stale` otherwise: the Import tab
+reads the preview again), and so does each chunk; a chunk that changes the chart (an audit file's accounts) moves the
+basis on with it. It marks the import `running`, notes who ran it and hands it to the runner (`imports/runner.ts`),
 which works after the commit, one import of a box at a time. The runner reads the file once and cuts it into chunks of
 a few hundred rows (`imports/plan.ts`, `imports/sizes.ts`). Each chunk is one command, `finance_import_chunk`,
 committed as the person who ran the import (`imports/apply.ts`). The import's `progress` says which chunk is next. The
@@ -470,7 +499,8 @@ every import still `running` after a restart at its next chunk. Turning Finance 
 imports, which the switch stops between two chunks, and *Run* on a `running` import hands it to the runner again. A
 chunk that comes late is skipped. When every chunk
 is in, `finance_finish_import` marks the import `done` with its summary. A refusal marks it `failed` with its code, and
-running it again goes on where it stopped; the accountant's figures start over instead, since they are replaced whole.
+running it again goes on where it stopped; the accountant's figures and an opening balance start over instead, since
+each is made equal to the file whole.
 Each chunk of the accountant's month-end balances after the first checks that the year its first chunk cleared is still
 its own (every row it wrote is there, and no other import's rows came into those months); otherwise another export of
 that year came in while it was stopped, and it is refused as `stale` rather than mix the two. Every chunk emits one `finance.import_chunk` event with ids and counts, and
@@ -486,13 +516,17 @@ An import makes what opening imports posted on that day equal to the file, so it
   a line without a reference on the same account that takes it back, so items split a balance without changing it.
   They go only to the account with the receivables or payables role: open items, payments and reminders read only
   those. An item an audit file keeps on another account is a blocking problem (`missing_field`, `account <code> role`)
-  until the owner gives that account the role.
+  until the owner gives that account the role. An item whose side the file says (an audit file's sales or purchase
+  item, or a customer's or supplier's) must sit on that side's account (`missing_field`, `<item> <side> account`).
 - What opening imports posted is read as exact sums, or refused (`too_large`).
 - The keys are cut into ranges (`imports/ranges.ts`), sorted as Postgres sorts under the "C" collation. A chunk covers
   its whole range, so an account or item the new file no longer names is taken back too.
 
 Each chunk that differs becomes one `opening` proposal made by `import`. It is approved and posted through the ledger
-port in the same command, as the person who ran the import, under the key `fim-<import>-<chunk>`. Its entry carries
+port in the same command, as the person who ran the import, under the key `fim-<import>-<chunk>` (with `-r<run>`
+after the first run, so a run that starts over never meets an earlier run's keys). Each run notes the journal's last
+entry when it starts: a chunk that finds another import's opening entry after it refuses as `stale`, so a run resumed
+after another opening of that day came in never mixes the two. Its entry carries
 the import's id. A definitive balance after a provisional one posts one difference entry, and its summary names the
 imports it corrected (`corrects`). The same figures post nothing. Before the balances, the import adds the accounts an
 audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties.
@@ -514,12 +548,19 @@ stored (a restart between the commit and the hook) is matched when the server st
 (`finance_payroll_runs`). It gets one draft `payroll` proposal on the period's last day. Its lines are placed by what
 they are, not by the provider's account codes: on the account with that part's role (`payroll_payable`,
 `wage_tax_payable`, `pension_payable`, `wages`, `employer_charges`, `pension_costs`), else on the template's code for it
-(1760, 1770, 4000, 4010, 4020), so a chart with other codes books payroll by its roles. Charges and pension costs fall
-back to the wider wage accounts. They are added up per account, and what can't be placed goes to the suspense account.
+(1760, 1770, 4000, 4010, 4020) while that account still has the template's name, so a chart with other codes books
+payroll by its roles. Charges and pension costs fall back to the wider wage accounts. They are added up per account. A
+line whose words say nothing, on either side, can't be placed: it goes to the suspense account, apart per account of
+the provider's and named by it. A run under a reference already stored is skipped; when its period or lines differ
+(compared by a fingerprint the import keeps in its `progress`), the preview says so (`duplicate`, `run <ref> changed`,
+not blocking).
 
 **The accountant's figures.** An audit file as reference replaces the month-end balances of its year. Until it is
 done, the comparison of a period in that year waits (see Reports). A VAT return needs its period in the preview and
-replaces the earlier import of that period, in one chunk.
+replaces the earlier import of that period, in one chunk. The period must be one of the business's own VAT periods (a
+month, quarter or year as it files) that ends on or after its books' first day, and the books must be in euros
+(`imports/reference-vat.ts`); figures typed in by hand are held to the same. A file that names its period or the VAT id
+it was filed under must name that period and one of the business's VAT ids in it.
 
 ## Booking
 
@@ -704,8 +745,9 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
 
-`finance_set_fields` never changes a field the owner set themselves, and a value may only come from the dossier's own
-documents. A comparison the assistant reads keeps the differences up to date as the route does.
+`finance_set_fields` never changes a field the owner set themselves, and each value names one of the dossier's own
+documents and the words there, which must be on its page. A new currency converts the amounts it doesn't give again to
+the same value in its decimals (refused when one can't be held or is the owner's). A comparison the assistant reads keeps the differences up to date as the route does.
 
 **The owner's card.** An act command names a card builder in its `assistant` option (`assistant/cards.ts`). Its
 `requiredKey` refuses outside the owner's turn or while Finance is off, then returns the key `billing.write` forced to
@@ -972,6 +1014,11 @@ imports and a mailbox, its dates following today.
   again;
 - members and admins refused, and events without figures, names or IBANs.
 
+`imports-binding.int.test.ts` checks what binds an import to its preview: a CSV uploaded for another business, a
+business changed before Run and between two chunks, two opening balances of one day (one failed, one stopped mid-run),
+the VAT return's periods, currency and the period and VAT id a file names, and a payroll run sent again changed.
+`counterparties.int.test.ts` checks that a sighting with another VAT id or registration id is another business.
+
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:
 
 - the switch;
@@ -993,9 +1040,11 @@ against figures worked out by hand, the balances and ledger, the comparison's di
 the CSV files, and the refusals for books kept in another currency.
 
 `documents/documents.int.test.ts` drives documents into dossiers: broken files and scans, a PDF and its UBL file as
-one dossier, the same number at two businesses and twice at one, a credit note's link, staging with its grouped Inbox
-item until the owner answers, stale changes, a business whose VAT id changed (changes saved out of their days' order,
-and a corrected invoice day routed again), the round after a restart, abandoned uploads, and owner only.
+one dossier (not in another currency, and without a number only alone in their mail), the same number at two
+businesses and twice at one, a credit note's link (only within its business and side, and taken again when it moves),
+staging with its grouped Inbox item until the owner answers, stale changes, a currency changed without its amounts, a
+business whose VAT id changed (changes saved out of their days' order, and a corrected invoice day routed again), the
+round after a restart, abandoned uploads, and owner only.
 
 `settings-history.int.test.ts` covers what settings keep once booked: an account's kind, a role that open items, a
 VAT return or an earlier year's result read, a role whose balance a closed month carries, the start date (also while
@@ -1011,7 +1060,8 @@ uploads twice and downloads. The pure parts have unit tests beside them, and `ro
 every endpoint has exactly one route.
 
 `assistant/tools.int.test.ts` drives the assistant's tools in the owner's turn: the overview and a document's text,
-fields with their source, a memorial draft, and a posting asked on a card, checked for its words, and approved by the
+fields with their source (refused without the words, with words the page doesn't have, or a page the document
+lacks), a currency corrected with its amounts, a memorial draft, and a posting asked on a card, checked for its words, and approved by the
 owner. It also checks the tools are missing and refused in a member's, a capped, a channel's, a branch room's, an
 automation's and a self-woken turn and while Finance is off, that a retry counts only when its first turn did, that the
 events carry no figures or names, that a card shows every line and its version and keeps its words out of the Inbox,
@@ -1060,7 +1110,8 @@ as the line with no step of its turn. `shares/shares.int.test.ts` checks a link'
 - a stop between storing and moving on, a forgotten history, a renumbered message;
 - retries and gone messages in the counts until marked dealt with, attachments too large, refused, empty or gone,
   backfill, Finance off;
-- a message with more than 50 documents, and a source moved to another folder;
+- a message with more than 50 documents, a source moved to another folder, a changed attachment under a reused
+  Message-ID, and a read that lands after the owner changed the source's start day or moved it away and back;
 - Looks ahead's exclusion;
 - members, admins and Outlook refused.
 

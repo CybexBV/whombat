@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseXaf, XafError, xafMonthEndBalances } from './xaf';
+import { exactMinor, parseXaf, XafError, xafDateProblems, xafMonthEndBalances } from './xaf';
 
 const fixture = readFileSync(new URL('./fixtures/xaf32-opening-two-journals.xaf', import.meta.url), 'utf8');
 
@@ -233,5 +233,66 @@ describe('older audit files', () => {
       'missing_field @ header currency',
     ]);
     expect(file.problems.map((p) => p.blocking)).toEqual([true, true, false]);
+  });
+});
+
+describe('an audit file’s amounts, currency and references, exactly', () => {
+  it('refuses an amount with more decimals than its currency, and takes zeros past them', () => {
+    expect(exactMinor('100.0000', 2)).toBe(10000);
+    expect(exactMinor('100.005', 2)).toBeNull();
+    expect(exactMinor('1500.5', 0)).toBeNull();
+    const file = parseXaf(
+      changed(
+        '<nr>2</nr><accID>1100</accID><amnt>2000.00</amnt>',
+        '<nr>2</nr><accID>1100</accID><amnt>2000.004</amnt>',
+      ),
+    );
+    expect(codes(file)).toContain('unreadable @ opening line 2');
+  });
+
+  it('counts a declared total it can’t read exactly as differing', () => {
+    const file = parseXaf(changed('<totalDebit>1936.00</totalDebit>', '<totalDebit>1936.001</totalDebit>'));
+    expect(codes(file)).toEqual(['balance_mismatch @ transactions totals']);
+  });
+
+  it('refuses a currency whose decimals it doesn’t know', () => {
+    const file = parseXaf(changed('<curCode>EUR</curCode>', '<curCode>CLF</curCode>'));
+    expect(file.problems).toContainEqual({
+      code: 'other_currency',
+      at: 'header currency CLF',
+      blocking: true,
+    });
+  });
+
+  it('refuses an open item that points to an opening line the file doesn’t have', () => {
+    const subledger = `<obSubledgers><obSubledger><sbType>CS</sbType>
+      <sbLine><nr>1</nr><obLineNr>9</obLineNr><amnt>1000.00</amnt><amntTp>D</amntTp><custSupID>D1001</custSupID>
+        <invRef>INV-2025-0099</invRef><invPurSalTp>S</invPurSalTp></sbLine>
+    </obSubledger></obSubledgers>
+    </openingBalance>`;
+    const file = parseXaf(changed('    </openingBalance>', subledger));
+    expect(file.problems).toEqual([
+      { code: 'missing_field', at: 'open item 1 opening line 9', blocking: true },
+    ]);
+    expect(file.opening?.items).toEqual([]);
+  });
+
+  it('says which transaction has a line without a day, or a day after the year', () => {
+    expect(xafDateProblems(parseXaf(fixture))).toEqual([]);
+    const undated = parseXaf(
+      changed('<trDt>2026-02-10</trDt>', '<trDt>2026-02-31</trDt>').replace(
+        '<effDate>2026-02-10</effDate>',
+        '',
+      ),
+    );
+    expect(xafDateProblems(undated).map((p) => [p.code, p.at])).toEqual([
+      ['missing_field', 'journal 10 transaction 2026011 date'],
+    ]);
+    const outside = parseXaf(fixture.replaceAll('2026-02-10', '2027-02-10'));
+    expect(xafDateProblems(outside).map((p) => [p.code, p.at])).toEqual([
+      ['balance_mismatch', 'journal 10 transaction 2026011 date'],
+    ]);
+    // A line before the year is in every month end's balance.
+    expect(xafDateProblems(parseXaf(fixture.replaceAll('2026-02-10', '2025-12-10')))).toEqual([]);
   });
 });

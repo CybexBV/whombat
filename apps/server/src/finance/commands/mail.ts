@@ -18,6 +18,7 @@ import type { Tx } from '../../db/client';
 import {
   financeAdministrations,
   financeDocumentSources,
+  financeDocuments,
   financeMailItems,
   financeMailSources,
 } from '../../db/schema/index';
@@ -254,9 +255,10 @@ const StagedMailDocument = z.object({
  * with its documents in the archive), a retry queued, gone, without documents, or skipped (its documents couldn't be
  * taken). A message already done keeps its
  * outcome and nothing is stored again. A message the same folder gave under another id before (a renumbered folder, a
- * forgotten feed) is matched by its Message-ID to the documents already stored for it. `readFrom` is the connection
- * and folder the message was read from: when the owner moved the source or switched it off meanwhile, nothing is
- * written (`no_source`), so a late read never lands among the new folder's records.
+ * forgotten feed) is matched by its Message-ID to the documents already stored for it, each by its bytes. `basedOn` is
+ * the source as the read saw it (its `updatedAt`, which the reader follows as it moves on) and `readFrom` the
+ * connection and folder it read: when the owner changed the source meanwhile (its businesses, its start day, another
+ * folder and back, switched off), nothing is written (`no_source`), so a late read never lands under other settings.
  */
 export const financeMailRecord = financeCommand({
   name: 'finance_mail_record',
@@ -269,12 +271,14 @@ export const financeMailRecord = financeCommand({
     nextAttemptAt: z.string().datetime().nullable(),
     documents: z.array(StagedMailDocument).max(MAIL_DOCUMENTS_MAX),
     readFrom: z.object({ connectionId: z.string().min(1).max(64), folderId: z.string().min(1).max(300) }),
+    basedOn: z.string().datetime(),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     await requireFinanceMailSigner(tx, ctx.actor.id);
     const source = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
     if (
       !source?.enabled ||
+      source.updatedAt.getTime() !== Date.parse(input.basedOn) ||
       source.connectionId !== input.readFrom.connectionId ||
       source.folderId !== input.readFrom.folderId
     )
@@ -286,35 +290,39 @@ export const financeMailRecord = financeCommand({
       .for('update');
     if (item && item.status !== 'retry')
       return { status: item.status, documentIds: item.documentIds, used: false };
-    let documentIds: string[] = [];
+    const documentIds: string[] = [];
     let used = false;
     if (input.status === 'stored') {
+      // The same message under another id gives back the documents stored for it before, but only for the same bytes:
+      // a message sent again under its Message-ID with a changed attachment stores the new one.
       const earlier = input.rfcMessageId
         ? await storedFor(tx, ctx.burrow.id, source, input.rfcMessageId)
         : [];
-      if (earlier.length > 0) documentIds = earlier;
-      else {
-        for (const doc of input.documents) {
-          const { document } = await storeDocument(
-            tx,
-            ctx,
-            { staged: doc.staged, mediaType: doc.mediaType, name: doc.name },
-            {
-              kind: 'mail',
-              ref: {
-                mailSourceId: source.id,
-                connectionId: source.connectionId,
-                provider: source.provider,
-                folderId: source.folderId,
-                messageId: input.messageId,
-                rfcMessageId: input.rfcMessageId,
-                attachmentId: doc.attachmentId,
-                adminIds: source.adminIds,
-              },
-            },
-          );
-          if (!documentIds.includes(document.id)) documentIds.push(document.id);
+      for (const doc of input.documents) {
+        const same = earlier.find((e) => e.sha256 === doc.staged.sha256);
+        if (same) {
+          if (!documentIds.includes(same.id)) documentIds.push(same.id);
+          continue;
         }
+        const { document } = await storeDocument(
+          tx,
+          ctx,
+          { staged: doc.staged, mediaType: doc.mediaType, name: doc.name },
+          {
+            kind: 'mail',
+            ref: {
+              mailSourceId: source.id,
+              connectionId: source.connectionId,
+              provider: source.provider,
+              folderId: source.folderId,
+              messageId: input.messageId,
+              rfcMessageId: input.rfcMessageId,
+              attachmentId: doc.attachmentId,
+              adminIds: source.adminIds,
+            },
+          },
+        );
+        if (!documentIds.includes(document.id)) documentIds.push(document.id);
         used = true;
       }
     }
@@ -352,16 +360,17 @@ export const financeMailRecord = financeCommand({
   },
 });
 
-/** The documents this folder already gave for a Message-ID (under another message id), oldest first. */
+/** The documents this folder already gave for a Message-ID (under another message id), with their bytes' hash. */
 async function storedFor(
   tx: Tx,
   burrowId: string,
   source: MailSourceRow,
   rfcMessageId: string,
-): Promise<string[]> {
-  const rows = await tx
-    .select({ documentId: financeDocumentSources.documentId })
+): Promise<{ id: string; sha256: string }[]> {
+  return tx
+    .selectDistinct({ id: financeDocuments.id, sha256: financeDocuments.sha256 })
     .from(financeDocumentSources)
+    .innerJoin(financeDocuments, eq(financeDocuments.id, financeDocumentSources.documentId))
     .where(
       and(
         eq(financeDocumentSources.burrowId, burrowId),
@@ -370,9 +379,7 @@ async function storedFor(
         sql`${financeDocumentSources.sourceRef}->>'folderId' = ${source.folderId}`,
         sql`${financeDocumentSources.sourceRef}->>'rfcMessageId' = ${rfcMessageId}`,
       ),
-    )
-    .orderBy(financeDocumentSources.seenAt);
-  return [...new Set(rows.map((r) => r.documentId))];
+    );
 }
 
 export const FINANCE_MAIL_COMMANDS = [

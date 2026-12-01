@@ -6,7 +6,7 @@
 
 import type { ImportProblem, PeriodKey } from '@whombat/core';
 import { parseMonthText, sumMinor } from '@whombat/core/finance';
-import { amountCell, cell, headerColumns, ProblemList, readCsv } from './csv-common';
+import { amountTexts, cell, csvAmounts, csvMoney, headerColumns, ProblemList, readCsv } from './csv-common';
 
 export interface PayrollLine {
   line: number;
@@ -58,13 +58,17 @@ const COLUMNS = {
   ],
 } as const;
 
-/** Read a payroll journal. A run that doesn't balance or spans two periods is a blocking problem. */
-export function parsePayrollCsv(input: string | Uint8Array): PayrollCsv {
+/**
+ * Read a payroll journal in the books' base currency (`currency`; a currency the file names must be that one). A run
+ * that doesn't balance or spans two periods is a blocking problem.
+ */
+export function parsePayrollCsv(input: string | Uint8Array, currency: string): PayrollCsv {
   const problems = new ProblemList();
+  const money = csvMoney(currency);
   const csv = readCsv(input, problems);
   if (!csv) return { runs: [], problems: problems.list };
   const mapped =
-    headerColumns(csv.rows, COLUMNS, ['run', 'period', 'account', 'debit', 'credit']) ??
+    headerColumns(csv.rows, COLUMNS, ['run', 'period', 'account', 'debit', 'credit'], money, problems) ??
     ((csv.rows[0]?.cells.length ?? 0) >= 6
       ? {
           columns: { run: 0, period: 1, account: 2, description: 3, debit: 4, credit: 5, employee: 6 },
@@ -76,9 +80,11 @@ export function parsePayrollCsv(input: string | Uint8Array): PayrollCsv {
     return { runs: [], problems: problems.list };
   }
   const { columns, data } = mapped as {
-    columns: Partial<Record<keyof typeof COLUMNS, number>>;
+    columns: Partial<Record<keyof typeof COLUMNS | 'currency', number>>;
     data: typeof csv.rows;
   };
+  const amounts = csvAmounts(amountTexts(data, [columns.debit, columns.credit]), money, problems);
+  if (!amounts) return { runs: [], problems: problems.list };
   const runs = new Map<string, PayrollRunCsv & { firstLine: number }>();
   for (const { line, cells } of data) {
     const at = `line ${line}`;
@@ -90,9 +96,17 @@ export function parsePayrollCsv(input: string | Uint8Array): PayrollCsv {
       continue;
     }
     const period = parseMonthText(periodText);
-    const debit = amountCell(cell(cells, columns.debit), csv.notation);
-    const credit = amountCell(cell(cells, columns.credit), csv.notation);
-    if (!period || debit === undefined || credit === undefined) {
+    const debit = amounts.read(cell(cells, columns.debit));
+    const credit = amounts.read(cell(cells, columns.credit));
+    if (
+      debit === 'other_currency' ||
+      credit === 'other_currency' ||
+      !amounts.rowCurrencyFits(cell(cells, columns.currency))
+    ) {
+      problems.add('other_currency', at);
+      continue;
+    }
+    if (!period || typeof debit === 'string' || typeof credit === 'string') {
       problems.add('unreadable', at);
       continue;
     }

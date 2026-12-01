@@ -34,11 +34,14 @@ import { draftAtOwnersRate } from '../booking/dossiers';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
+import { currencyAlone } from './currency';
+import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
 import { meantForDossier } from './intake';
 import {
   counterpartyFor,
   creditedInvoice,
   fieldsKey,
+  linkFits,
   linkWaitingCreditNotes,
   liveTwin,
   type PlanOptions,
@@ -141,7 +144,18 @@ export function fieldLeaves(fields: InvoiceFields): Map<string, string> {
         walk(inner, path ? `${path}.${key}` : key);
       return;
     }
-    out.set(path, JSON.stringify(value ?? null));
+    // An address is one value; stored fields come back with their keys in the database's order, so they are compared
+    // in one order.
+    out.set(
+      path,
+      JSON.stringify(value ?? null, (_, v: unknown) =>
+        v !== null && typeof v === 'object' && !Array.isArray(v)
+          ? Object.fromEntries(
+              Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
+            )
+          : v,
+      ),
+    );
   };
   walk(fields, '');
   return out;
@@ -159,22 +173,6 @@ export function changedPaths(
   return { changed, gone };
 }
 
-/** Where the assistant read a value it set: a page of one of the dossier's documents, and the words there. */
-const FieldSource = z.object({
-  documentId: z.string().min(1).max(64),
-  page: z.number().int().min(1).nullable().default(null),
-  text: z.string().trim().max(300).nullable().default(null),
-});
-
-/** The source given for a path or the nearest field it is inside. */
-function sourceOf<T>(sources: Record<string, T>, path: string): T | undefined {
-  for (let at = path; at; at = at.includes('.') ? at.slice(0, at.lastIndexOf('.')) : '') {
-    const found = sources[at];
-    if (found) return found;
-  }
-  return undefined;
-}
-
 export const financeUpdateDossierFields = financeCommand({
   name: 'finance_update_dossier_fields',
   schema: FinanceDossierFieldsBody.extend({
@@ -189,29 +187,29 @@ export const financeUpdateDossierFields = financeCommand({
     await expectVersion(tx, row, input.expectedVersion);
     refuseBooked(row);
     const sources = input.sources ?? {};
-    const sourceDocs = [...new Set(Object.values(sources).map((s) => s.documentId))];
-    if (sourceDocs.length > 0) {
-      const own = await tx
-        .select({ id: financeDossierDocuments.documentId })
-        .from(financeDossierDocuments)
-        .where(
-          and(
-            eq(financeDossierDocuments.dossierId, row.id),
-            inArray(financeDossierDocuments.documentId, sourceDocs),
-          ),
-        );
-      if (own.length !== sourceDocs.length)
-        throw badRequest('A value can only come from this dossier’s documents.');
-    }
     const kind = input.kind ?? (row.kind as DossierKind);
     const fields = input.fields;
     const { changed, gone } = changedPaths(row.fields, fields);
     const kindChanged = kind !== row.kind;
     if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)
       return toFinanceDossier(tx, row);
+    // Amounts are in the currency's decimals: another currency with other decimals and the same amounts would read
+    // each of them anew. Whoever corrects the currency gives its amounts with it.
+    if (currencyAlone(row.fields, fields))
+      throw badRequest(
+        'The amounts are in the old currency’s decimals: give them again with the new currency.',
+      );
+    const source = madeBy(ctx);
+    // Each value the assistant sets says where it read it, and the words must be there.
+    const leaves = fieldLeaves(fields);
+    await checkFieldSources(
+      tx,
+      row.id,
+      sources,
+      source === 'assistant' ? changed.filter((path) => leaves.get(path) !== 'null') : [],
+    );
     await letDraftGo(tx, ctx, row, ownerId);
 
-    const source = madeBy(ctx);
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };
     for (const path of gone) delete evidence[path];
     for (const path of changed)
@@ -415,10 +413,17 @@ export const financeActOnDossier = financeCommand({
         refuseBooking(row);
         if (input.of === row.id) throw financeError('not_ready', 'A dossier can’t be a duplicate of itself.');
         const [of] = await tx
-          .select({ id: financeDossiers.id, duplicateOf: financeDossiers.duplicateOf })
+          .select({
+            id: financeDossiers.id,
+            duplicateOf: financeDossiers.duplicateOf,
+            adminId: financeDossiers.adminId,
+          })
           .from(financeDossiers)
           .where(and(eq(financeDossiers.id, input.of), eq(financeDossiers.burrowId, ctx.burrow.id)));
         if (!of) throw notFound('Dossier');
+        // A copy of an invoice is in the business the invoice is in (or still waits to be placed).
+        if (row.adminId && of.adminId && row.adminId !== of.adminId)
+          throw financeError('not_ready', 'That invoice is in another business.');
         // A duplicate of a duplicate points to the original.
         const original = of.duplicateOf && of.duplicateOf !== row.id ? of.duplicateOf : of.id;
         await answer(['possible_duplicate'], { duplicate: true });
@@ -455,7 +460,7 @@ export const financeActOnDossier = financeCommand({
           if (input.relatedDossierId === row.id)
             throw financeError('not_ready', 'A dossier can’t be linked to itself.');
           const [other] = await tx
-            .select({ id: financeDossiers.id })
+            .select({ id: financeDossiers.id, kind: financeDossiers.kind, adminId: financeDossiers.adminId })
             .from(financeDossiers)
             .where(
               and(
@@ -464,6 +469,11 @@ export const financeActOnDossier = financeCommand({
               ),
             );
           if (!other) throw notFound('Dossier');
+          if (!linkFits(row, other))
+            throw financeError(
+              'not_ready',
+              'A credit note links to an invoice of its own kind (bought or sold) in its own business.',
+            );
           related = other.id;
         }
         const saved = await save({ ...bumped, relatedDossierId: related }, { promote: false }, null);

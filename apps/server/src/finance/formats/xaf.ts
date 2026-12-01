@@ -7,6 +7,9 @@
  *
  * Problems are codes with where (`journal 70 transaction 12`), never the file's text as a sentence: an unbalanced
  * transaction, totals that differ from what the file declares, a line on an account the chart doesn't have.
+ *
+ * Amounts are read at their currency's scale and never rounded: an amount with more decimals than its currency has
+ * can't be booked as written, so it is a problem, and a currency Whombat doesn't know the scale of isn't read at all.
  */
 
 import type { FinanceDate, ImportProblem, PostalAddress } from '@whombat/core';
@@ -14,6 +17,7 @@ import {
   currencyExponent,
   decimalToMinor,
   isCalendarDate,
+  isKnownCurrency,
   isValidIban,
   monthEnds,
   normalizeIban,
@@ -139,6 +143,18 @@ const date = (text: string | null): FinanceDate | null => {
   return isCalendarDate(day) ? day : null;
 };
 
+/**
+ * A decimal from the file in minor units of a currency with `exponent` decimals, exactly: zeros past the currency's
+ * decimals are taken (`100.0000`), any other digit there makes it unreadable (null), never rounded away.
+ */
+export function exactMinor(text: string | null, exponent: number): number | null {
+  if (text === null || !/^-?\d+(\.\d+)?$/.test(text)) return null;
+  const [whole = '', fraction = ''] = text.split('.');
+  const kept = fraction.length > exponent ? fraction.slice(0, exponent) : fraction;
+  if (fraction.slice(kept.length).replace(/0/g, '') !== '') return null;
+  return decimalToMinor(kept ? `${whole}.${kept}` : whole, exponent, false);
+}
+
 /** Read an audit file. Throws `XafError` for a file that isn't one. */
 export function parseXaf(input: string | Uint8Array): XafFile {
   let root: XmlElement;
@@ -171,6 +187,9 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   if (!header.currency || !/^[A-Z]{3}$/.test(header.currency)) {
     header.currency = header.currency && /^[A-Z]{3}$/.test(header.currency) ? header.currency : null;
     problem('missing_field', 'header currency', false);
+  } else if (!isKnownCurrency(header.currency)) {
+    // Its decimals are unknown, so no amount in the file can be read as meant.
+    problem('other_currency', `header currency ${header.currency}`, true);
   }
   const exponent = currencyExponent(header.currency ?? 'EUR');
 
@@ -254,7 +273,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     // 3.1 and 3.2: an amount and its side; older exports write the two sides apart.
     const text = textAt(holder, 'amnt');
     if (text !== null) {
-      const value = /^-?\d+(\.\d+)?$/.test(text) ? decimalToMinor(text, exponent, true) : null;
+      const value = exactMinor(text, exponent);
       if (value === null) {
         problem('unreadable', where, true);
         return null;
@@ -269,8 +288,8 @@ export function parseXaf(input: string | Uint8Array): XafFile {
       problem('missing_field', where, true);
       return null;
     }
-    const debit = debitText ? decimalToMinor(debitText, exponent, true) : 0;
-    const credit = creditText ? decimalToMinor(creditText, exponent, true) : 0;
+    const debit = debitText ? exactMinor(debitText, exponent) : 0;
+    const credit = creditText ? exactMinor(creditText, exponent) : 0;
     if (debit === null || credit === null) {
       problem('unreadable', where, true);
       return null;
@@ -310,6 +329,11 @@ export function parseXaf(input: string | Uint8Array): XafFile {
         const amount = amountOf(line, where);
         if (!amount) continue;
         const lineNr = textAt(line, 'obLineNr');
+        // A reference to an opening line the file doesn't have is broken, not absent: the item's account is unknown.
+        if (lineNr && !accountOfLine.has(lineNr)) {
+          problem('missing_field', `${where} opening line ${lineNr}`, true);
+          continue;
+        }
         const side = textAt(line, 'invPurSalTp')?.toUpperCase();
         items.push({
           accountCode: lineNr ? (accountOfLine.get(lineNr) ?? null) : null,
@@ -385,20 +409,17 @@ export function parseXaf(input: string | Uint8Array): XafFile {
             ? {
                 code: clip(textAt(vatElement, 'vatID'), 20),
                 rate: clip(textAt(vatElement, 'vatPerc'), 10),
-                amount:
-                  vatAmount && /^-?\d+(\.\d+)?$/.test(vatAmount)
-                    ? decimalToMinor(vatAmount, exponent, true)
-                    : null,
+                amount: exactMinor(vatAmount, exponent),
               }
             : null,
+          // The amount in another currency only when Whombat knows that currency's decimals.
           currency:
             foreign && /^[A-Z]{3}$/.test(foreign)
               ? {
                   code: foreign,
-                  amount:
-                    foreignAmount && /^-?\d+(\.\d+)?$/.test(foreignAmount)
-                      ? decimalToMinor(foreignAmount, currencyExponent(foreign), true)
-                      : null,
+                  amount: isKnownCurrency(foreign)
+                    ? exactMinor(foreignAmount, currencyExponent(foreign))
+                    : null,
                 }
               : null,
         });
@@ -445,14 +466,15 @@ function compareDeclared(
   exponent: number,
   problem: (code: ImportProblem['code'], at: string | null, blocking: boolean) => void,
 ) {
-  const declared = (name: string) => {
+  // A declared total that can't be read exactly can't confirm the lines: it counts as differing.
+  const declared = (name: string): number | 'absent' | null => {
     const text = textAt(element, name);
-    return text && /^-?\d+(\.\d+)?$/.test(text) ? decimalToMinor(text, exponent, true) : null;
+    return text === null ? 'absent' : exactMinor(text, exponent);
   };
   const debit = declared('totalDebit');
   const credit = declared('totalCredit');
   const lines = Number(textAt(element, 'linesCount'));
-  if ((debit !== null && debit !== read.debit) || (credit !== null && credit !== read.credit)) {
+  if ((debit !== 'absent' && debit !== read.debit) || (credit !== 'absent' && credit !== read.credit)) {
     problem('balance_mismatch', `${where} totals`, true);
   }
   if (textAt(element, 'linesCount') !== null && Number.isInteger(lines) && lines !== read.lines) {
@@ -461,8 +483,29 @@ function compareDeclared(
 }
 
 /**
+ * Why the file's journals can't give month-end balances: a line without a valid day, or one dated after the file's
+ * year, would count in its totals and in no month. (A line before the year counts in every month end, as the balance
+ * it is part of.) One problem per transaction, blocking.
+ */
+export function xafDateProblems(file: XafFile): ImportProblem[] {
+  const { endDate } = file.header;
+  const problems: ImportProblem[] = [];
+  for (const journal of file.journals)
+    for (const transaction of journal.transactions) {
+      const at = `journal ${journal.id} transaction ${transaction.nr} date`.slice(0, 80);
+      if (transaction.lines.some((l) => l.date === null))
+        problems.push({ code: 'missing_field', at, blocking: true });
+      else if (endDate && transaction.lines.some((l) => (l.date as string) > endDate))
+        problems.push({ code: 'balance_mismatch', at, blocking: true });
+      if (problems.length >= PROBLEMS_MAX) return problems;
+    }
+  return problems;
+}
+
+/**
  * Each account's balance (debit positive) at every month end of the file's year: the opening balance plus every
- * line dated on or before that day. Accounts without an opening balance or a line don't appear.
+ * line dated on or before that day. Accounts without an opening balance or a line don't appear. A file whose lines
+ * aren't all dated inside its year has `xafDateProblems`.
  */
 export function xafMonthEndBalances(
   file: XafFile,

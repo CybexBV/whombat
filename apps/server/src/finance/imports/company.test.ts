@@ -12,6 +12,7 @@ const business: BusinessIdentity = {
   vatTaxNumber: null,
   baseCurrency: 'EUR',
   earlierVatIds: [],
+  othersVatIds: [],
 };
 
 const file = (
@@ -61,7 +62,10 @@ describe('an audit file of the chosen business', () => {
 
   it('takes a VAT id the business had before, or its VAT number without the country', () => {
     expect(
-      companyProblems(file({ vatId: 'NL000099991B11' }), { ...business, earlierVatIds: ['NL000099991B11'] }),
+      companyProblems(file({ vatId: 'NL000099991B11' }), {
+        ...business,
+        earlierVatIds: [{ vatId: 'NL000099991B11', until: '2026-07-01' }],
+      }),
     ).toEqual([]);
     expect(
       companyProblems(file({ vatId: 'NL000099993B01' }), {
@@ -117,5 +121,45 @@ describe('an audit file of the chosen business', () => {
     expect(where(companyProblems(file({ name: 'Example Trading B.V.' }), plain))).toEqual([
       ['other_administration', 'company name'],
     ]);
+  });
+
+  it('counts an earlier VAT id only for a file of a year the business had it', () => {
+    const changed = { ...business, earlierVatIds: [{ vatId: 'NL000099991B11', until: '2025-07-01' }] };
+    // The file is of 2026; the business had that VAT id until mid-2025.
+    expect(where(companyProblems(file({ vatId: 'NL000099991B11' }), changed))).toEqual([
+      ['other_administration', 'company VAT id'],
+    ]);
+    // And it didn't have its current one before then.
+    const later = { ...business, earlierVatIds: [{ vatId: 'NL000099991B11', until: '2027-03-01' }] };
+    expect(where(companyProblems(file({ vatId: 'NL000099998B57' }), later))).toEqual([
+      ['other_administration', 'company VAT id'],
+    ]);
+    expect(companyProblems(file({ vatId: 'NL000099991B11' }), later)).toEqual([]);
+  });
+
+  it('compares VAT ids with their country', () => {
+    // A German VAT id and a Greek one with the same digits are two businesses.
+    const german = { ...business, registrationId: null, vatId: 'DE000099998' };
+    expect(where(companyProblems(file({ vatId: 'EL000099998' }), german))).toEqual([
+      ['other_administration', 'company VAT id'],
+    ]);
+    expect(companyProblems(file({ vatId: 'DE000099998' }), german)).toEqual([]);
+  });
+
+  it('lets the KVK number or the name tell apart businesses that share a VAT id', () => {
+    const unity = { ...business, registrationId: null, othersVatIds: ['NL000099998B57'] };
+    expect(where(companyProblems(file({ vatId: 'NL000099998B57' }), unity))).toEqual([
+      ['other_administration', 'company name'],
+    ]);
+    expect(
+      where(companyProblems(file({ name: 'Example Trading B.V.', vatId: 'NL000099998B57' }), unity)),
+    ).toEqual([['other_administration', 'company name']]);
+    expect(companyProblems(file({ name: 'Voorbeeld Holding B.V.', vatId: 'NL000099998B57' }), unity)).toEqual(
+      [],
+    );
+    const withKvk = { ...unity, registrationId: '00099998' };
+    expect(companyProblems(file({ registrationId: '00099998', vatId: 'NL000099998B57' }), withKvk)).toEqual(
+      [],
+    );
   });
 });

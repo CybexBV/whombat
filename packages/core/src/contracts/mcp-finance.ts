@@ -221,7 +221,13 @@ export type FinanceReportOutput = z.infer<typeof FinanceReportOutput>;
 export const FinanceFieldEvidenceInput = z.object({
   documentId: FinanceDocumentId,
   page: z.number().int().min(1).optional(),
-  text: z.string().trim().min(1).max(300).optional().describe('The words on the page it comes from'),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .optional()
+    .describe('The words on the page it comes from, as they are there: needed for every value you set'),
 });
 
 export const FinanceSetFieldsInput = z.object({
@@ -470,7 +476,7 @@ export const FINANCE_MCP_TOOLS = {
   finance_set_fields: write({
     name: 'finance_set_fields',
     title: 'Fill in a Finance document’s fields',
-    description: `Sets fields of a dossier that the owner hasn’t settled, as yours, with where you found each value (a page of one of its documents). Only values you read on the document or the owner told you. The checks run again and the document carries on by itself. No card: it books nothing. ${MONEY}`,
+    description: `Sets fields of a dossier that the owner hasn’t settled, as yours. Each value needs its evidence: one of the dossier’s documents, the page and the words there, quoted as they are (Whombat checks they are there). A value the owner tells you that no document shows, they fill in themselves. A new currency keeps the amounts you don’t give with it at the same value in its decimals. The checks run again and the document carries on by itself. No card: it books nothing. ${MONEY}`,
     input: FinanceSetFieldsInput,
     output: commitOutcome({ dossier: FinanceDossier }),
   }),

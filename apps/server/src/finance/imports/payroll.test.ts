@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { chartTemplate } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import { parsePayrollCsv } from '../formats/payroll-csv';
-import { type PayrollAccount, payrollPart, payrollProposal } from './payroll';
+import { type PayrollAccount, payrollPart, payrollProposal, payrollRunHash } from './payroll';
 
 const fixture = readFileSync(new URL('../formats/fixtures/payroll.csv', import.meta.url));
 const template: PayrollAccount[] = chartTemplate('nl_small_business').map((a) => ({
@@ -27,7 +27,7 @@ describe('a payroll run as a booking', () => {
   });
 
   it('places the provider’s lines on the administration’s own accounts, one line per account', () => {
-    const [january, february] = parsePayrollCsv(fixture).runs;
+    const [january, february] = parsePayrollCsv(fixture, 'EUR').runs;
     if (!january || !february) throw new Error('fixture runs missing');
     const proposal = payrollProposal(january, template, 'doc');
     expect(proposal?.entryDate).toBe('2026-01-31');
@@ -51,7 +51,7 @@ describe('a payroll run as a booking', () => {
   });
 
   it('places by the account’s role first, then by the template’s code, then on suspense', () => {
-    const [january] = parsePayrollCsv(fixture).runs;
+    const [january] = parsePayrollCsv(fixture, 'EUR').runs;
     if (!january) throw new Error('fixture run missing');
     const account = (code: string, role: string | null): PayrollAccount => ({
       code,
@@ -117,5 +117,68 @@ describe('a payroll run as a booking', () => {
         null,
       ),
     ).toBeNull();
+  });
+
+  it('places a cost it can’t name on suspense, not on wages, each of the provider’s accounts apart', () => {
+    expect(payrollPart('Mystery', true)).toBe('unknown');
+    const run = {
+      runRef: 'R2',
+      period: '2026-03',
+      lines: [
+        { description: 'Brutolonen', debit: 1000, credit: 0 },
+        { accountCode: '4321', description: 'Lease auto', debit: 300, credit: 0 },
+        { accountCode: '4322', description: 'Opleiding', debit: 200, credit: 0 },
+        { accountCode: '4322', description: 'Opleiding', debit: 100, credit: 0 },
+        { description: 'Netto lonen', debit: 0, credit: 1600 },
+      ],
+    };
+    const proposal = payrollProposal(run, template, null);
+    expect(proposal?.unplaced).toBe(3);
+    expect(proposal?.lines.map((l) => [l.accountCode, l.debit - l.credit, l.description])).toEqual([
+      ['1750', -1600, 'Te betalen nettolonen'],
+      ['1990', 300, '4321 · Vraagposten'],
+      ['1990', 300, '4322 · Vraagposten'],
+      ['4000', 1000, 'Lonen en salarissen'],
+    ]);
+  });
+
+  it('takes the template’s code for a part only while that account is still the template’s', () => {
+    // A chart made before the roles: only net wages to pay and suspense have one.
+    const noRoles = template.map((a) =>
+      a.role === 'suspense' || a.role === 'payroll_payable' ? a : { ...a, role: null },
+    );
+    const run = {
+      runRef: 'R3',
+      period: '2026-03',
+      lines: [
+        { description: 'Brutolonen', debit: 1000, credit: 0 },
+        { description: 'Netto lonen', debit: 0, credit: 1000 },
+      ],
+    };
+    expect(short(payrollProposal(run, noRoles, null)?.lines ?? [])).toEqual([
+      ['1750', -1000],
+      ['4000', 1000],
+    ]);
+    // The same code used for something else in this chart is not the wages account.
+    const renamed = noRoles.map((a) => (a.code === '4000' ? { ...a, name: 'Huur bedrijfspand' } : a));
+    const placed = payrollProposal(run, renamed, null);
+    expect(short(placed?.lines ?? [])).toEqual([
+      ['1750', -1000],
+      ['1990', 1000],
+    ]);
+    expect(placed?.unplaced).toBe(1);
+  });
+
+  it('knows a run sent again by what it says, in any order, and a corrected one apart', () => {
+    const [january] = parsePayrollCsv(fixture, 'EUR').runs;
+    if (!january) throw new Error('fixture run missing');
+    const same = { ...january, lines: [...january.lines].reverse() };
+    expect(payrollRunHash(same)).toBe(payrollRunHash(january));
+    const corrected = {
+      ...january,
+      lines: january.lines.map((l, i) => (i === 0 ? { ...l, debit: l.debit + 100 } : l)),
+    };
+    expect(payrollRunHash(corrected)).not.toBe(payrollRunHash(january));
+    expect(payrollRunHash({ ...january, period: '2026-02' })).not.toBe(payrollRunHash(january));
   });
 });

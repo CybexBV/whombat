@@ -84,7 +84,15 @@ export const PayrollRunIn = z.object({
   runRef: z.string().min(1).max(80),
   period: PeriodKey,
   lines: z
-    .array(z.object({ description: z.string().max(200), debit: MinorAmount, credit: MinorAmount }))
+    .array(
+      z.object({
+        /** The provider's own account for the line. */
+        accountCode: Code.nullable().optional(),
+        description: z.string().max(200),
+        debit: MinorAmount,
+        credit: MinorAmount,
+      }),
+    )
     .max(2000),
 });
 
@@ -201,6 +209,18 @@ export interface ImportNext {
   entryIds: string[];
   /** What the preview was asked besides the file (the VAT period). */
   options: { period?: string | null };
+  /**
+   * The business's version its preview was read against, moved on only by the import's own chart chunks. Running it,
+   * and each chunk, needs the business still at it: a change to its settings or chart in between asks for a new
+   * preview. Absent on imports previewed before this was kept.
+   */
+  basis?: number;
+  /** How many times it was started: part of the keys its opening entries are posted under. */
+  attempt: number;
+  /** The business's last entry number when this run started: another import's opening after it stops this one. */
+  floor?: number;
+  /** Each payroll run this import stored, by its reference: the run's fingerprint (`payrollRunHash`). */
+  runHashes?: Record<string, string>;
 }
 
 export function importNext(raw: unknown): ImportNext {
@@ -212,6 +232,10 @@ export function importNext(raw: unknown): ImportNext {
     counts: { ...NO_COUNTS, ...(n.counts ?? {}) },
     entryIds: n.entryIds ?? [],
     options: n.options ?? {},
+    ...(n.basis === undefined ? {} : { basis: n.basis }),
+    attempt: n.attempt ?? 0,
+    ...(n.floor === undefined ? {} : { floor: n.floor }),
+    ...(n.runHashes === undefined ? {} : { runHashes: n.runHashes }),
   };
 }
 

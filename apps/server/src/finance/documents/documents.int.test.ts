@@ -278,6 +278,8 @@ describe('documents Whombat can’t read', () => {
 });
 
 let invoiceId = '';
+let tradingInvoiceId = '';
+let noteId = '';
 
 describe('invoices', () => {
   it('makes one dossier of an invoice’s PDF and its UBL file, drafted for its business from the UBL file', async () => {
@@ -311,6 +313,7 @@ describe('invoices', () => {
       await upload('trading.pdf', invoicePdf({ number: 'INV-2026-0042', buyer: TO_TRADING })),
     );
     expect(other.id).not.toBe(invoiceId);
+    tradingInvoiceId = other.id;
     expect(other).toMatchObject({ administrationId: trading, duplicateOf: null });
     expect(other.status).not.toBe('duplicate');
   });
@@ -344,6 +347,45 @@ describe('invoices', () => {
       kind: 'purchase_credit_note',
       administrationId: holding,
       relatedDossierId: invoiceId,
+    });
+    noteId = note.id;
+  });
+
+  it('links a credit note, or marks a copy, only within one business and to an invoice of its side', async () => {
+    const act = async (id: string, body: Record<string, unknown>) => {
+      await t.services.background.settle();
+      const now = (await call('GET', `/dossiers/${id}`)).json().dossier;
+      return call('POST', `/dossiers/${id}/act`, { expectedVersion: now.version, ...body });
+    };
+    const elsewhere = await act(noteId, { action: 'link', relatedDossierId: tradingInvoiceId });
+    expect(elsewhere.statusCode).toBe(409);
+    expect(elsewhere.json().error.details.code).toBe('not_ready');
+    // A credit note isn't the invoice another credit note corrects.
+    expect((await act(noteId, { action: 'link', relatedDossierId: noteId })).statusCode).toBe(409);
+    const copy = await dossierOf(
+      await upload(
+        'kopie-0042.pdf',
+        invoicePdf({ number: 'INV-2026-0042', buyer: TO_HOLDING, title: 'Kopie' }),
+      ),
+    );
+    const across = await act(copy.id, { action: 'duplicate', of: tradingInvoiceId });
+    expect(across.statusCode).toBe(409);
+    expect((await act(noteId, { action: 'link', relatedDossierId: invoiceId })).statusCode).toBe(200);
+  });
+
+  it('links a credit note moved to another business to the invoice it names there, not the one it left', async () => {
+    await t.services.background.settle();
+    const linked = (await call('GET', `/dossiers/${noteId}`)).json().dossier;
+    expect(linked).toMatchObject({ administrationId: holding, relatedDossierId: invoiceId });
+    const now = linked;
+    const moved = await call('POST', `/dossiers/${noteId}/route`, {
+      expectedVersion: now.version,
+      administrationId: trading,
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(moved.json().dossier).toMatchObject({
+      administrationId: trading,
+      relatedDossierId: tradingInvoiceId,
     });
   });
 });
@@ -447,9 +489,13 @@ describe('a document Whombat can’t place', () => {
   it('stays where it is when the assistant fills in whom it is for: choosing the business is the owner’s', async () => {
     const now = (await call('GET', `/dossiers/${second.id}`)).json().dossier;
     const fields = { ...now.fields, buyer: { ...now.fields.buyer, vatId: 'NL000099998B57' } };
+    // The assistant says where it read it: words on the document's first page.
+    const sources = {
+      'buyer.vatId': { documentId: now.documents[0].document.id, page: 1, text: 'Factuur aan:' },
+    };
     const out = await t.services.pipeline.commit(
       financeUpdateDossierFields,
-      { dossierId: second.id, expectedVersion: now.version, fields },
+      { dossierId: second.id, expectedVersion: now.version, fields, sources },
       { burrowId: TEST_BURROW_ID, actorId: IDS.dusty, onBehalfOf: { principalId: IDS.mara } },
     );
     expect(out.status).toBe('ok');
@@ -482,9 +528,12 @@ describe('a placed document the assistant corrects', () => {
     await t.services.background.settle();
     const now = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
     const fields = { ...now.fields, buyer: { ...now.fields.buyer, vatId: 'NL000099998B57' } };
+    const sources = {
+      'buyer.vatId': { documentId: now.documents[0].document.id, page: 1, text: 'Factuur aan:' },
+    };
     const out = await t.services.pipeline.commit(
       financeUpdateDossierFields,
-      { dossierId: placed.id, expectedVersion: now.version, fields },
+      { dossierId: placed.id, expectedVersion: now.version, fields, sources },
       { burrowId: TEST_BURROW_ID, actorId: IDS.dusty, onBehalfOf: { principalId: IDS.mara } },
     );
     expect(out.status).toBe('ok');
@@ -577,6 +626,66 @@ describe('a business whose VAT id changed', () => {
     const corrected = await save({ issueDate: '2026-07-15' });
     expect(corrected).toMatchObject({ administrationId: null, routing: { decision: 'ask' } });
     expect(openReasons(corrected)).toContain('choose_administration');
+  });
+});
+
+describe('a mail’s PDF and UBL file', () => {
+  const ubl = async (number: string) =>
+    Buffer.from(
+      Buffer.from(await readBytes('ubl-invoice.xml'))
+        .toString('utf8')
+        .replaceAll('INV-2026-0042', number),
+    );
+
+  it('are one invoice only when nothing they say differs: not in another currency', async () => {
+    const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0101', adminIds: [holding] };
+    const lines = [
+      ['Acme Supplies B.V.', 'Voorbeeldstraat 1', '1234 AB Utrecht', 'Factuur aan:', ...TO_HOLDING],
+      ['Factuurnummer: INV-2026-0101', 'Factuurdatum: 01-12-2026', 'Totaal te betalen USD 1,428.00'],
+    ];
+    const pdf = await dossierOf(await mailed('INV-2026-0101.pdf', minimalPdfPages(lines), ref));
+    expect(pdf.fields).toMatchObject({ currency: 'USD', invoiceNumber: 'INV-2026-0101', totalGross: 142800 });
+    const xml = await dossierOf(await mailed('INV-2026-0101.xml', await ubl('INV-2026-0101'), ref));
+    expect(xml.fields).toMatchObject({ currency: 'EUR', totalGross: 142800 });
+    expect(xml.id).not.toBe(pdf.id);
+  });
+
+  it('are paired without a number to compare only when the mail holds nothing else', async () => {
+    const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0102', adminIds: [holding] };
+    const scan = await dossierOf(await mailed('scan-0102.pdf', minimalPdfPages([[], [], []]), ref));
+    const another = await dossierOf(
+      await mailed('INV-2026-0199.pdf', invoicePdf({ number: 'INV-2026-0199', buyer: TO_HOLDING }), ref),
+    );
+    const xml = await dossierOf(await mailed('INV-2026-0102.xml', await ubl('INV-2026-0102'), ref));
+    expect([scan.id, another.id]).not.toContain(xml.id);
+    // A scan and the UBL file alone in their mail are the one invoice.
+    const alone = { connectionId: 'con_mailtest0001', messageId: 'msg-0103', adminIds: [holding] };
+    const lone = await dossierOf(await mailed('scan-0103.pdf', minimalPdfPages([[], [], [], []]), alone));
+    const paired = await dossierOf(await mailed('INV-2026-0103.xml', await ubl('INV-2026-0103'), alone));
+    expect(paired.id).toBe(lone.id);
+  });
+});
+
+describe('an invoice whose currency is corrected', () => {
+  it('is refused when only the currency changes to one with other decimals, so no amount is read anew', async () => {
+    const placed = await dossierOf(
+      await upload('acme-yen.pdf', invoicePdf({ number: 'AC-5001', buyer: TO_HOLDING })),
+    );
+    await t.services.background.settle();
+    const now = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
+    expect(now.fields).toMatchObject({ currency: 'EUR', totalGross: 142800 });
+    const alone = await call('PATCH', `/dossiers/${placed.id}/fields`, {
+      expectedVersion: now.version,
+      fields: { ...now.fields, currency: 'JPY' },
+    });
+    expect(alone.statusCode, alone.body).toBe(400);
+    // Dollars have cents too: the amounts mean the same.
+    const dollars = await call('PATCH', `/dossiers/${placed.id}/fields`, {
+      expectedVersion: now.version,
+      fields: { ...now.fields, currency: 'USD' },
+    });
+    expect(dollars.statusCode, dollars.body).toBe(200);
+    expect(dollars.json().dossier.fields).toMatchObject({ currency: 'USD', totalGross: 142800 });
   });
 });
 

@@ -45,6 +45,7 @@ import {
 } from '../commands/settings';
 import { dayIn } from '../dates';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
+import { amountsInCurrency } from '../documents/currency';
 import { toFinanceDossier } from '../documents/views';
 import { financeEnabled, financeError, financeServedIn, staleError } from '../module';
 import {
@@ -362,9 +363,26 @@ async function setFields(
   const owners = Object.entries(row.evidence)
     .filter(([, e]) => e.source === 'person')
     .map(([path]) => path);
-  const taken = input.values.find((v) => owners.some((p) => within(p, v.field) || within(v.field, p)));
-  if (taken) throw conflict(`The owner set ${taken.field} themselves. Ask them before changing it.`);
-  const fields = structuredClone(row.fields) as unknown as Record<string, unknown>;
+  // Another currency is one change to the currency and its amounts: those not given with it keep their value in the
+  // new currency's decimals, as the amounts it read the invoice in.
+  const currency = input.values.find((v) => v.field === 'currency');
+  const restated = (path: string) => input.values.some((v) => within(path, v.field));
+  const moved = currency
+    ? amountsInCurrency(
+        row.fields,
+        row.fields.currency,
+        typeof currency.value === 'string' ? currency.value : null,
+        restated,
+      )
+    : { fields: row.fields, moved: [] };
+  if ('cannot' in moved)
+    throw badRequest(
+      `${moved.cannot} has decimals the new currency can’t hold: give it again in that currency with the currency.`,
+    );
+  const touched = [...input.values.map((v) => v.field), ...moved.moved];
+  const taken = touched.find((field) => owners.some((p) => within(p, field) || within(field, p)));
+  if (taken) throw conflict(`The owner set ${taken} themselves. Ask them before changing it.`);
+  const fields = structuredClone(moved.fields) as unknown as Record<string, unknown>;
   for (const v of input.values) setPath(fields, v.field, v.value);
   const parsed = InvoiceFields.safeParse(fields);
   if (!parsed.success)
@@ -382,6 +400,9 @@ async function setFields(
         page: v.evidence.page ?? null,
         text: v.evidence.text ?? null,
       };
+  // The amounts the currency moved were read where the currency was.
+  const fromCurrency = sources.currency;
+  if (fromCurrency) for (const path of moved.moved) sources[path] ??= fromCurrency;
   const res = await commit(ctx, financeUpdateDossierFields, {
     dossierId: row.id,
     expectedVersion: input.expectedVersion,

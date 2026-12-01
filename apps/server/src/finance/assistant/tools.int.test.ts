@@ -158,7 +158,12 @@ async function askToPost(lines: Record<string, unknown>[], description: string) 
 
 /** An invoice the documents part read, waiting for the owner's check, with its PDF's text. */
 async function seedDossier(): Promise<void> {
-  documentId = newId('financeDocument');
+  ({ dossierId, documentId } = await newDossier());
+}
+
+/** A purchase invoice in the holding waiting for review, with its one page of text. */
+async function newDossier(): Promise<{ dossierId: string; documentId: string }> {
+  const documentId = newId('financeDocument');
   const sha = randomBytes(32).toString('hex');
   await db()
     .insert(financeDocuments)
@@ -187,7 +192,7 @@ async function seedDossier(): Promise<void> {
       createdAt: now(),
     });
   const fields: InvoiceFields = { ...emptyInvoiceFields(), documentType: 'invoice', currency: 'EUR' };
-  dossierId = newId('financeDossier');
+  const dossierId = newId('financeDossier');
   await db().insert(financeDossiers).values({
     id: dossierId,
     burrowId: TEST_BURROW_ID,
@@ -201,6 +206,7 @@ async function seedDossier(): Promise<void> {
   await db()
     .insert(financeDossierDocuments)
     .values({ burrowId: TEST_BURROW_ID, dossierId, documentId, role: 'pdf', createdAt: now() });
+  return { dossierId, documentId };
 }
 
 beforeAll(async () => {
@@ -264,7 +270,7 @@ describe('in the owner’s own turn', () => {
           value: NUMBER,
           evidence: { documentId, page: 1, text: `Factuur ${NUMBER}` },
         },
-        { field: 'supplier.name', value: SUPPLIER, evidence: { documentId, page: 1 } },
+        { field: 'supplier.name', value: SUPPLIER, evidence: { documentId, page: 1, text: SUPPLIER } },
       ],
     });
     expect(set.isError, JSON.stringify(set.body)).toBe(false);
@@ -281,6 +287,76 @@ describe('in the owner’s own turn', () => {
       values: [{ field: 'dueDate', value: '2027-02-15', evidence: { documentId: 'fdoc_other' } }],
     });
     expect(elsewhere.isError).toBe(true);
+  });
+
+  it('sets a value only with the words it was read from, on the page it names', async () => {
+    const own = await newDossier();
+    const mine = await turn();
+    const version = async () =>
+      (await db().select().from(financeDossiers).where(eq(financeDossiers.id, own.dossierId)))[0]?.version;
+    const total = async (evidence?: Record<string, unknown>) =>
+      call(mine, 'finance_set_fields', {
+        dossierId: own.dossierId,
+        expectedVersion: await version(),
+        values: [{ field: 'totalGross', value: 12100, ...(evidence ? { evidence } : {}) }],
+      });
+    const start = await version();
+    for (const refused of [
+      await total(),
+      await total({ documentId: own.documentId, page: 1 }),
+      await total({ documentId: own.documentId, page: 1, text: 'Totaal € 999,00' }),
+      await total({ documentId: own.documentId, page: 2, text: 'Totaal € 121,00' }),
+    ])
+      expect(refused.isError, JSON.stringify(refused.body)).toBe(true);
+    expect(await version()).toBe(start);
+    // As they are on the page, whatever the spacing and case.
+    const set = await total({ documentId: own.documentId, text: 'totaal €121,00' });
+    expect(set.isError, JSON.stringify(set.body)).toBe(false);
+    const [after] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, own.dossierId));
+    expect(after?.fields.totalGross).toBe(12100);
+    expect(after?.evidence.totalGross).toMatchObject({ source: 'assistant', documentId: own.documentId });
+  });
+
+  it('takes another currency as one change with the amounts, read as the same amounts in its decimals', async () => {
+    const own = await newDossier();
+    const mine = await turn();
+    const read = async () =>
+      (await db().select().from(financeDossiers).where(eq(financeDossiers.id, own.dossierId)))[0];
+    const evidence = { documentId: own.documentId, page: 1, text: 'Totaal € 121,00' };
+    const set = async (values: { field: string; value: unknown }[]) =>
+      call(mine, 'finance_set_fields', {
+        dossierId: own.dossierId,
+        expectedVersion: (await read())?.version,
+        values: values.map((v) => ({ ...v, evidence })),
+      });
+    const amounts = await set([
+      { field: 'totalGross', value: 150000 },
+      { field: 'vat', value: [{ vatCode: null, rate: null, base: 123900, vat: 26100 }] },
+    ]);
+    expect(amounts.isError, JSON.stringify(amounts.body)).toBe(false);
+    const yen = await set([{ field: 'currency', value: 'JPY' }]);
+    expect(yen.isError, JSON.stringify(yen.body)).toBe(false);
+    expect((await read())?.fields).toMatchObject({
+      currency: 'JPY',
+      totalGross: 1500,
+      vat: [{ base: 1239, vat: 261 }],
+    });
+    // Given with the currency, an amount is taken as it is in it.
+    const back = await set([
+      { field: 'currency', value: 'EUR' },
+      { field: 'totalGross', value: 151000 },
+    ]);
+    expect(back.isError, JSON.stringify(back.body)).toBe(false);
+    expect((await read())?.fields).toMatchObject({
+      currency: 'EUR',
+      totalGross: 151000,
+      vat: [{ base: 123900, vat: 26100 }],
+    });
+    // Cents yen can't hold: refused rather than rounded.
+    await set([{ field: 'totalGross', value: 151050 }]);
+    const before = await read();
+    expect((await set([{ field: 'currency', value: 'JPY' }])).isError).toBe(true);
+    expect((await read())?.fields).toEqual(before?.fields);
   });
 
   it('drafts a booking as its own, and posting it waits for the owner’s yes on a card with exactly that booking', async () => {

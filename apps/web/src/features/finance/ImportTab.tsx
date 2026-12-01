@@ -5,6 +5,7 @@
  * imports, each with what it brought, and the pay runs a payroll journal brought in are listed below.
  */
 import { blobChunkSource } from '@whombat/client';
+import { financeRefusal } from '@whombat/client/finance';
 import {
   previewBody,
   useFinanceBankAccounts,
@@ -121,6 +122,32 @@ export function ImportTab({
       { onSuccess: (answer) => setImportId(answer.import.id) },
     );
   };
+
+  /**
+   * Import what the preview showed. When the business changed since (its settings, its chart), the import is refused as
+   * stale: the preview is read again under the refusal's words, so the person looks at it before importing.
+   */
+  const runImport = (importId: string) =>
+    run.mutate(
+      { params: { importId } },
+      {
+        onError: (error) => {
+          if (financeRefusal(error)?.code !== 'stale' || !chosen) return;
+          preview.mutate(
+            {
+              body: previewBody({
+                administrationId: admin.id,
+                kind,
+                documentId: chosen.documentId,
+                target,
+                period,
+              }),
+            },
+            { onSuccess: (answer) => setImportId(answer.import.id) },
+          );
+        },
+      },
+    );
 
   const chooseTarget = (next: Target) => {
     setTarget(next);
@@ -293,7 +320,7 @@ export function ImportTab({
           }
           fmt={fmt}
           running={run.isPending}
-          onRun={() => run.mutate({ params: { importId: imp.id } })}
+          onRun={() => runImport(imp.id)}
           onCancel={reset}
         />
       ) : null}

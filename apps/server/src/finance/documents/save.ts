@@ -11,7 +11,7 @@ import { financeDossiers } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { emitFinanceHook } from '../hooks';
 import { publishFinanceChanged } from '../module';
-import { type PlanOptions, planDossier } from './plan';
+import { type PlanOptions, planDossier, relatedThatFits, unlinkElsewhere } from './plan';
 import { type QuestionChanges, type Settled, syncQuestions } from './questions';
 import type { DossierRow } from './views';
 
@@ -60,9 +60,13 @@ export function newDossierRow(
 export async function saveDossier(
   tx: Tx,
   ctx: ApplyContext,
-  next: DossierRow,
+  wanted: DossierRow,
   options: SaveOptions,
 ): Promise<Saved> {
+  // A dossier that moves to another business keeps its link to the invoice it corrects only while that invoice is in
+  // the same one; credit notes in another business stop pointing to it.
+  const moved = !options.create && options.from !== undefined && wanted.adminId !== options.from;
+  const next = moved ? { ...wanted, relatedDossierId: await relatedThatFits(tx, wanted) } : wanted;
   const plan = await planDossier(tx, next, options.plan);
   const values: DossierRow = {
     ...next,
@@ -95,6 +99,7 @@ export async function saveDossier(
         .where(eq(financeDossiers.id, next.id))
         .returning();
   if (!row) throw new Error('finance dossier not saved');
+  if (moved) await unlinkElsewhere(tx, ctx, row);
   const questions = await syncQuestions(tx, ctx, row, plan.wanted, options.settled);
   await ctx.emit({
     type: 'finance.dossier_changed',
