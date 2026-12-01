@@ -27,18 +27,17 @@ import {
   isNotNearby,
   isRetired,
   type KnownAppliance,
+  type LocalLinkParts,
   letInAlready,
   looksNearbyFirst,
   type NearbyClaimStep,
   nearbyClaimStep,
   openDecision,
-  PasskeyError,
   type PasskeySignInOutcome,
   type PhoneSignInLink,
   pairingFingerprint,
   passkeyCopy,
   passkeyErrorOf,
-  passkeySignIn,
   pinnedRecord,
   recoverAppliance,
   renameErrorText,
@@ -106,6 +105,7 @@ import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { phonePasskeySignIn } from './phonePasskeySignIn';
 import {
   type HandoffDeps,
   type PhoneHandoff,
@@ -544,7 +544,13 @@ export function ManagedApp() {
     if (!key || key === 'error') return;
     let outcome: PasskeySignInOutcome;
     try {
-      outcome = await phonePasskeySignIn(env, key, (name) => setPasskeyOpening({ name }), rawLocale);
+      outcome = await phonePasskeySignIn(
+        env,
+        key,
+        storage(),
+        (name) => setPasskeyOpening({ name }),
+        rawLocale,
+      );
     } catch (error) {
       // Its Whombat is gone: the next Whombat this phone opens offers a new passkey. One kept for that Whombat's
       // recovery kit (`kept`) says so and stays on the phone: only `gone` tells the platform to forget a passkey.
@@ -765,37 +771,12 @@ export function ManagedApp() {
       handoff={handoff}
       onHandoffTaken={() => setHandoff(null)}
       onPhoneLink={startPhone}
+      onDeviceLink={(link) => setCommunity({ name: 'link', link })}
       note={passkeyNote}
       onNoteSeen={() => setPasskeyNote(null)}
       {...(PASSKEYS && { onPasskey: runPasskey })}
     />
   );
-}
-
-/** PK-04 on the phone: the shared flow with Credential Manager, this phone's key and label, and its registry file. */
-function phonePasskeySignIn(
-  env: ManagedEnvironment,
-  keyPair: EndpointKey,
-  onOpening: (name: string | null) => void,
-  locale?: string | null,
-): Promise<PasskeySignInOutcome> {
-  if (!PASSKEYS) return Promise.reject(new PasskeyError('unsupported'));
-  return passkeySignIn({
-    control: env.control,
-    platform: PASSKEYS,
-    endpoint: { peerId: keyPair.peerId, label: phoneLabel(locale), platform: PHONE_PLATFORM },
-    registryFor: (accountId) => {
-      const reg = createRegistry(accountId, storage());
-      return {
-        ...reg,
-        setLastUsed: (device) => switchActiveAppliance(reg, WhombatLive, device),
-      };
-    },
-    openEnroll: (t) => openEnrollSession(env, keyPair, t),
-    onStep: (step, appliance) => {
-      if (step === 'opening') onOpening(appliance?.name ?? null);
-    },
-  });
 }
 
 function SignedIn({
@@ -814,6 +795,7 @@ function SignedIn({
   handoff,
   onHandoffTaken,
   onPhoneLink,
+  onDeviceLink,
   note,
   onNoteSeen,
   onPasskey,
@@ -835,6 +817,8 @@ function SignedIn({
   onHandoffTaken: () => void;
   /** A code scanned here (pairing, “Scan again”): exchanged above, then back here as `handoff`. */
   onPhoneLink: (link: PhoneSignInLink) => void;
+  /** A Whombat's device link pasted on Set up this device (“Show QR code” on its own address): joined as from the first screen. */
+  onDeviceLink: (link: LocalLinkParts) => void;
   /** What the list says after a passkey that couldn't open a Whombat. */
   note: string | null;
   onNoteSeen: () => void;
@@ -1215,7 +1199,11 @@ function SignedIn({
     const device = route.device;
     return (
       <SetupScreen
-        onLink={(link) => setRoute({ name: 'link', link })}
+        onLink={(link) => {
+          if (link.kind === 'add') setRoute({ name: 'link', link });
+          else if (link.kind === 'phone') onPhoneLink(link.link);
+          else onDeviceLink(link.link);
+        }}
         onKit={() => setRoute({ name: 'recover', device })}
         onBack={toAppliances}
         onScreen={() => setRoute({ name: 'screen', device, back: 'setup' })}

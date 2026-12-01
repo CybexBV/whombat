@@ -703,7 +703,7 @@ already trusts the appliance; the directory never writes or changes a pin.**
   `Alert`) and removes the record, held links and the push handle, so it can be set up again through a trusted path.
   A running session that ends in `identity_mismatch` (the pinned identity isn't what answered) shows the same stop
   instead of the old “This isn’t the Whombat you claimed”.
-- **Not pinned: “Set up this device”** (web `/appliances/<device>/setup`, phone route `setup`, the sign-in frame):
+- **Not pinned: “Set up this device”** (*the links its field takes and the way it names: AP-10129*) (web `/appliances/<device>/setup`, phone route `setup`, the sign-in frame):
   the three ways in — a link from a device that's already set up (Settings · Devices · “Add a device”), an invite link,
   the recovery kit — a “Paste a link” field (`parseSetupLink`: add, invite or get-back-in links; on the web the link is
   opened like any link to the page, so its fragment is held and dropped as usual), “Use your recovery kit”, and back.
@@ -3538,3 +3538,17 @@ unchanged: `/signup` isn't one of the Android app's links, so the invitation ope
 ## AP-9347 Operators delete invitations and codes
 
 Moved to control with the operator panel (`docs/decisions/admin.md`, same ids; Whombat `docs/decisions/public-copy.md` PUB-13).
+
+## AP-10129 Set up this device takes every link Sign-in and security gives out
+
+John, 2026-12-01, after a person couldn't add their iPhone: the field turned down the link behind the QR code they
+were sent to, and the way it named (Devices, “Add a device”) was gone after the settings pages changed.
+
+- The phone's field (`parsePastedSetupLink`) takes “Add a computer”'s add-a-device link (as before, the pairing), the
+  Phone app page's sign-in code (`/auth/phone#…`, “Add a phone”; the phone sign-in, as if scanned), and the box's
+  device link from “Show QR code” on a Whombat with its own address (`/add-device#…`, joined as from the first screen's
+  “Add this phone with a link”). An invitation (`/join`) isn't taken: it joins someone else's Whombat.
+- The computer's field (`computerSetupLinkTarget`) opens the add-a-device link and the device link like any link to
+  their page; a phone's sign-in code is for a phone and is turned down.
+- The way names the page and buttons by their own words: Settings → Sign-in and security, “Add a computer” or
+  “Show QR code”. A test checks them against the settings pages' and the buttons' own copy in each language.

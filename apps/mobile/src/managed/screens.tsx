@@ -30,9 +30,10 @@ import {
   newRecoveryKit,
   PasskeyCancelled,
   type PasskeyPlatform,
+  type PastedSetupLink,
   type PhoneSignInLink,
   parseClaimQr,
-  parseSetupLink,
+  parsePastedSetupLink,
   passkeyCopy,
   passkeyErrorText,
   type RecoveryKit,
@@ -40,7 +41,6 @@ import {
   recoverySecretFromKey,
   rotationSignature,
   type SavedKit,
-  type SetupLink,
   signInErrorText,
   whombatNameError,
 } from '@whombat/client/managed';
@@ -1496,7 +1496,7 @@ export function SetupScreen({
   onPasskey,
   onScreen,
 }: {
-  onLink: (link: SetupLink) => void;
+  onLink: (link: PastedSetupLink) => void;
   onKit: () => void;
   onBack: () => void;
   /** A passkey made for this Whombat on another device (PK-04); absent without Credential Manager. */
@@ -1550,7 +1550,7 @@ export function SetupScreen({
         size="lg"
         disabled={!text.trim()}
         onPress={() => {
-          const link = parseSetupLink(text, UI_ORIGINS);
+          const link = parsePastedSetupLink(text, UI_ORIGINS);
           setError(link ? null : t.badLink);
           if (link) onLink(link);
         }}
