@@ -92,6 +92,8 @@ export type DocumentCheck = (url: string) => Promise<string | null>;
 export interface RefusedPage {
   readonly url: string;
   readonly reason: string;
+  /** True when it was another window of the turn's (a new tab or window the page opened), not the page itself. */
+  readonly otherWindow?: boolean;
 }
 
 export interface NavigateOptions extends DriverCallOptions {
@@ -178,10 +180,11 @@ export interface BrowserDriver {
   currentPagePin?(): string | null;
   /**
    * Checks every document the page loads for the rest of the session, before the request is sent, whoever starts it
-   * (a click, a key press, the page's own script); a refused one is never loaded.
+   * (a click, a key press, the page's own script), and every document of a new tab or window it opens; a refused one
+   * is never loaded.
    */
   guardDocuments?(check: DocumentCheck): void;
-  /** The last document the page's own frame was refused outside a navigation, once; null when none. */
+  /** The last document the page's own frame or another window was refused outside a navigation, once; null when none. */
   takeRefusedPage?(): RefusedPage | null;
   /** Disconnects this turn's browser session and aborts in-flight calls without killing Chromium. */
   close(): Promise<void> | void;

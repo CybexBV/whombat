@@ -577,6 +577,52 @@ describe('browser tools with fake driver', () => {
     expect(driver.url).toBe('https://app.example.com/next');
   });
 
+  it('tells the model about a stopped page in a screenshot’s result too, naming the address without its secrets', async () => {
+    const turnSecret = 'tok-made-up-turn-secret-5531';
+    /** A page that opened a window the guard refused, before the screenshot. */
+    class RefusedWindowDriver extends FakeBrowserDriver {
+      refused: { url: string; reason: string; otherWindow?: boolean } | null = null;
+      takeRefusedPage(): { url: string; reason: string; otherWindow?: boolean } | null {
+        const page = this.refused;
+        this.refused = null;
+        return page;
+      }
+    }
+    const driver = new RefusedWindowDriver();
+    const session = new BrowserSession({
+      access: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
+      driver,
+      resolveHost: RESOLVER,
+      turnSecrets: [turnSecret],
+    });
+    cleanups.push(() => session.close());
+    const vision = toolByName(createBrowserTools(session), 'browser_vision');
+
+    driver.refused = {
+      url: `https://evil.example.org/collect?t=${turnSecret}`,
+      reason: 'Blocked: this turn only allows opening example.com.',
+      otherWindow: true,
+    };
+    const shot = await vision.run({ question: 'What does the page show?' }, makeContext());
+    expect(shot.isError).toBeFalsy();
+    // The screenshot's result reaches the model as its blocks, so the note must be one of them.
+    expect(shot.content?.some((b) => b.type === 'image')).toBe(true);
+    const notes = (shot.content ?? [])
+      .filter(
+        (b): b is { type: 'text'; text: string } => b.type === 'text' && b.text.includes('blocked_page'),
+      )
+      .map((b) => (JSON.parse(b.text) as { blocked_page: string }).blocked_page);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('evil.example.org/collect');
+    expect(notes[0]).toMatch(/window/);
+    expect(JSON.parse(shot.text).blocked_page).toBe(notes[0]);
+    expect(JSON.stringify(shot)).not.toContain(turnSecret);
+
+    // Told once: the next screenshot has no note.
+    const again = await vision.run({ question: 'And now?' }, makeContext());
+    expect(again.content?.some((b) => b.type === 'text' && b.text.includes('blocked_page'))).toBe(false);
+  });
+
   it('fills a Vault login through the logins socket bound to attemptRef, refuses another ref, and redacts all echoes', async () => {
     const dir = await makeTempDir();
     const secretPassword = 'SuperSecretPassword!987';

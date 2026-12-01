@@ -27,6 +27,8 @@ export const SNAPSHOT_MAX_CHARS = 15_000;
 export const TEXT_MAX_CHARS = 15_000;
 export const SCROLL_PIXELS = 500;
 const SCREENSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** How much of a refused address the model is told. */
+const REFUSED_URL_MAX_CHARS = 200;
 
 const REF_RE = /^@?e[0-9]{1,6}$/;
 const KEY_RE = /^[A-Za-z0-9]+(\+[A-Za-z0-9]+){0,3}$|^[!-~]$/;
@@ -77,12 +79,27 @@ function urlOptionsFor(
 
 /**
  * Tells the model when the page tried to go somewhere the turn doesn't allow since the last tool (a link it clicked,
- * a form it sent, the page's own script): the browser didn't load it, and the page now shows Chromium's error.
+ * a form it sent, the page's own script, a new tab or window it opened): the browser didn't load it, and the page (or
+ * that window) now shows Chromium's error. The note goes into every form the result reaches the model in: a result
+ * with content blocks (a screenshot) reaches it only as those blocks.
  */
 function withRefusedPage(session: BrowserSession, result: BrowserToolResult): BrowserToolResult {
   const refused = session.takeRefusedPage();
   if (!refused) return result;
-  const note = `The page tried to go on to an address that isn’t allowed, so the browser stopped it. ${refused.reason}`;
+  // Scrubbed before it is cut, so a cut never leaves part of a secret the scrubber would no longer recognise.
+  const scrubbed = session.redactor.redactText(refused.url);
+  const address =
+    scrubbed.length > REFUSED_URL_MAX_CHARS ? `${scrubbed.slice(0, REFUSED_URL_MAX_CHARS)}…` : scrubbed;
+  const where = address ? `${address}, which isn’t allowed` : 'an address that isn’t allowed';
+  const note = refused.otherWindow
+    ? `The page tried to open ${where} in another window, so the browser stopped it. ${refused.reason}`
+    : `The page tried to go on to ${where}, so the browser stopped it. ${refused.reason}`;
+  const content: readonly ModelContentBlock[] | undefined = result.content?.length
+    ? [
+        ...result.content,
+        { type: 'text', text: JSON.stringify(session.redactor.redactValue({ blocked_page: note })) },
+      ]
+    : result.content;
   let payload: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(result.text);
@@ -96,6 +113,7 @@ function withRefusedPage(session: BrowserSession, result: BrowserToolResult): Br
   return {
     ...result,
     text: JSON.stringify(session.redactor.redactValue({ ...payload, blocked_page: note })),
+    ...(content ? { content } : {}),
   };
 }
 

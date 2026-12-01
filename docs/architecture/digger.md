@@ -130,8 +130,10 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   - built-in file tools (`Read`, `Write`, `Edit`, `Glob`, `Grep`) respecting profile and credential path guards;
     `Grep` matches in a worker thread, cut off after 30 s of matching or at once on Stop;
   - browser tools (`browser_*`) via a per-turn `BrowserSession` (`packages/digger/src/browser/`) over direct CDP when
-    `turn.start.browser` is granted, with URL safety on every page the browser loads (a click or the page's own script
-    included, checked before the request is sent), secret redaction, Vault login fill and immediate abort on Stop;
+    `turn.start.browser` is granted, with URL safety on every page the browser loads (a click, the page's own script and
+    every new tab or window the turn's pages open included, checked before the request is sent; new windows are held
+    at their start by a browser-wide watch until their check is in place), secret redaction, Vault login fill and
+    immediate abort on Stop;
   - Brave web search (`web_search`) when `turn.start.braveApiKey` is valid and the turn is not an outsider or
     assessment turn;
   - `vision_analyze`, `todo_list` (persisted per session and re-injected after compaction), `session_search` (reading

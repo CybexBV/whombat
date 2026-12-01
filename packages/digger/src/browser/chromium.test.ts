@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BrowserSession } from './session.js';
 import { createBrowserTools } from './tools.js';
-import type { BrowserTool, BrowserToolContext } from './types.js';
+import type { BrowserTool, BrowserToolContext, BrowserToolResult } from './types.js';
 
 function findChromium(): string | null {
   const names = ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
@@ -59,6 +59,39 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
   /** Resolves when the page sends the named beacon: the page went on, or the frame finished, whichever way. */
   function beacon(name: string): Promise<void> {
     return new Promise<void>((resolve) => beacons.set(`/${name}`, resolve));
+  }
+  // An address a new window must not reach: `localhost` is served by the test server, but the turn's address check
+  // (`refusingResolver`) says it is a cloud metadata address, so any request that gets here slipped past the check.
+  const elsewherePath = '/elsewhere';
+  const elsewhereUrl = (): string => `${baseUrl.replace('127.0.0.1', 'localhost')}${elsewherePath}`;
+  let elsewhereRequests = 0;
+  const elsewhereWaiters: (() => void)[] = [];
+  /** Resolves when the browser sent a request to the refused address. */
+  function sentElsewhere(): Promise<'sent'> {
+    return new Promise((resolve) => elsewhereWaiters.push(() => resolve('sent')));
+  }
+  let refusalChecks = 0;
+  const checkWaiters: (() => void)[] = [];
+  /** Resolves when the turn's check looks the refused address up, the step that refuses it. */
+  function checkedElsewhere(): Promise<'checked'> {
+    return new Promise((resolve) => checkWaiters.push(() => resolve('checked')));
+  }
+  const refusingResolver = async (host: string): Promise<readonly string[]> => {
+    if (host !== 'localhost') throw Object.assign(new Error(`ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+    refusalChecks += 1;
+    for (const waiter of checkWaiters.splice(0)) waiter();
+    return ['169.254.169.254'];
+  };
+  /** Closes the tabs a test opened, so the next test finds the browser as it was. */
+  async function closeTabsOpenedSince(before: ReadonlySet<string>): Promise<void> {
+    const list = (await (await fetch(`${cdpUrl}/json/list`)).json()) as { id: string; type: string }[];
+    for (const tab of list) {
+      if (tab.type === 'page' && !before.has(tab.id)) await fetch(`${cdpUrl}/json/close/${tab.id}`);
+    }
+  }
+  async function openTabs(): Promise<Set<string>> {
+    const list = (await (await fetch(`${cdpUrl}/json/list`)).json()) as { id: string }[];
+    return new Set(list.map((t) => t.id));
   }
 
   beforeAll(async () => {
@@ -118,6 +151,45 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
             </form>
             <button id="embed" onclick="const f = document.createElement('iframe'); f.title = 'Map'; f.onload = () => navigator.sendBeacon('/framed'); f.src = '${refusedPath}'; document.body.appendChild(f);">Embed</button>
           </body></html>`);
+        return;
+      }
+      if (req.url === '/windows') {
+        // A page that opens new windows: a link to a new tab, its script opening a window, a window that goes on
+        // somewhere by itself, and a login window.
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Windows</title></head>
+          <body>
+            <a href="${elsewhereUrl()}?tab" target="_blank">New tab</a>
+            <button id="open-window" onclick="window.open('${elsewhereUrl()}?window')">Open window</button>
+            <button id="open-hop" onclick="window.open('/hop')">Open hop</button>
+            <button onclick="window.open('/login-window')">Sign in window</button>
+          </body></html>`);
+        return;
+      }
+      if (req.url === '/hop') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html><html><head><title>Hop</title></head>
+          <body><script>location.replace('${elsewhereUrl()}?hop');</script></body></html>`);
+        return;
+      }
+      if (req.url === '/login-window') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Sign in</title></head>
+          <body onload="navigator.sendBeacon('/login-window-ready')">
+            <form>
+              <input name="email" type="email" autocomplete="username" aria-label="Email" />
+              <input name="password" type="password" autocomplete="current-password" aria-label="Password" />
+            </form>
+          </body></html>`);
+        return;
+      }
+      if (req.url?.startsWith(elsewherePath)) {
+        elsewhereRequests += 1;
+        for (const waiter of elsewhereWaiters.splice(0)) waiter();
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><head><title>Elsewhere</title></head><body>Elsewhere</body></html>');
         return;
       }
       if (req.url?.startsWith('/away')) {
@@ -426,6 +498,144 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(still.blocked_page).toBeUndefined();
     } finally {
       await session.close();
+    }
+  }, 30_000);
+
+  it('checks every new tab and window the page opens before its first request, and leaves other tabs alone', async () => {
+    const tabsBefore = await openTabs();
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+      resolveHost: refusingResolver,
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    try {
+      const opened = JSON.parse(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).text,
+      ) as {
+        success: boolean;
+        snapshot: string;
+      };
+      expect(opened.success).toBe(true);
+      const refOf = (role: string, name: string): string => {
+        const line = opened.snapshot.split('\n').find((l) => l.includes(role) && l.includes(name));
+        const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+        if (!ref) throw new Error(`No ${role} "${name}" in the snapshot`);
+        return `@${ref}`;
+      };
+      // Waits for the window to be checked, or to load anyway; then the next look at the page says what happened.
+      const stoppedAfter = async (act: () => Promise<BrowserToolResult>, query: string) => {
+        const outcome = Promise.race([checkedElsewhere(), sentElsewhere()]);
+        expect(JSON.parse((await act()).text).success).toBe(true);
+        expect(await outcome).toBe('checked');
+        expect(elsewhereRequests).toBe(0);
+        const after = JSON.parse((await tool('browser_snapshot').run({}, makeCtx())).text) as {
+          blocked_page?: string;
+        };
+        expect(after.blocked_page).toContain(`${elsewherePath}?${query}`);
+        expect(after.blocked_page).toMatch(/window/);
+      };
+
+      // A key press on a button. (Chromium hides a page once it opened a tab, and then holds the next mouse move sent
+      // to it for 5 s; keys aren't held.)
+      const pressOn = (id: string) => async () => {
+        await tool('browser_console').run(
+          { expression: `document.getElementById('${id}').focus()` },
+          makeCtx(),
+        );
+        return tool('browser_press').run({ key: 'Enter' }, makeCtx());
+      };
+
+      // A link to a new tab, which Chromium opens without a way back to the page.
+      await stoppedAfter(
+        () => tool('browser_click').run({ ref: refOf('link', 'New tab') }, makeCtx()),
+        'tab',
+      );
+      // The page's own script opening a window.
+      await stoppedAfter(pressOn('open-window'), 'window');
+      // A window that opens on an allowed page and goes on by itself: checked for as long as it lives.
+      await stoppedAfter(pressOn('open-hop'), 'hop');
+
+      // The page the tools drive stays where it was.
+      const still = JSON.parse(
+        (await tool('browser_console').run({ expression: 'location.pathname' }, makeCtx())).text,
+      ) as { result: string };
+      expect(still.result).toBe('/windows');
+
+      // A tab someone else opens is none of this turn's business: it loads, unchecked.
+      const checksBefore = refusalChecks;
+      const loaded = Promise.race([sentElsewhere(), checkedElsewhere()]);
+      await fetch(`${cdpUrl}/json/new?${elsewhereUrl()}?outside`, { method: 'PUT' });
+      expect(await loaded).toBe('sent');
+      expect(refusalChecks).toBe(checksBefore);
+    } finally {
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
+    }
+  }, 30_000);
+
+  it('fills a Vault login in a sign-in window the page opened', async () => {
+    const tabsBefore = await openTabs();
+    const session = new BrowserSession({
+      access: {
+        cdpUrl,
+        sites: null,
+        allowPrivateUrls: true,
+        loginsSocket,
+        logins: [
+          {
+            entryId: 'vlt_burrow',
+            name: 'Burrow',
+            origin: baseUrl,
+            username: 'mara@example.com',
+            otp: false,
+          },
+        ],
+      },
+      attemptRef: boundAttemptRef,
+      resolveHost: refusingResolver,
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    try {
+      const opened = JSON.parse(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).text,
+      ) as {
+        snapshot: string;
+      };
+      const line = opened.snapshot
+        .split('\n')
+        .find((l) => l.includes('button') && l.includes('Sign in window'));
+      const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+      expect(ref).toBeTruthy();
+      const ready = beacon('login-window-ready');
+      await tool('browser_click').run({ ref: `@${ref}` }, makeCtx());
+      await ready;
+
+      const filled = await tool('browser_vault').run(
+        { action: 'fill', handle: 'wb:vlt_burrow' },
+        makeCtx({ attemptRef: boundAttemptRef }),
+      );
+      expect(filled.isError).toBeFalsy();
+      expect(filled.text).not.toContain(realPassword);
+      expect(JSON.parse(filled.text)).toMatchObject({ success: true, origin: baseUrl });
+
+      // The tools now drive the sign-in window, and the password is in its field.
+      const inWindow = JSON.parse(
+        (
+          await tool('browser_console').run(
+            {
+              expression:
+                "JSON.stringify({ path: location.pathname, length: document.querySelector('[name=password]').value.length })",
+            },
+            makeCtx(),
+          )
+        ).text,
+      ) as { result: { path: string; length: number } };
+      expect(inWindow.result).toEqual({ path: '/login-window', length: realPassword.length });
+    } finally {
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
     }
   }, 30_000);
 
