@@ -356,9 +356,13 @@ export async function buildDispatchContext(
         db,
         (await turnReadsAsMember(db, row)) ? shown.map((m) => messageForMember(m)) : shown,
       );
-  // What Finance gave back, as read_conversation shows it: in full only to a turn that has it in view, in its own place;
-  // anywhere else one fixed line, so a prompt never carries the owner's books where the turn isn't a Finance turn.
+  // What Finance gave back, as read_conversation shows it: in full only to a turn that has it in view and may read it (the
+  // owner's private Chat, not a desk question), in its own place; anywhere else one fixed line, so a prompt never
+  // carries the owner's books where the turn isn't a Finance turn. The files on them follow the same check.
   const financeView = !outside && (await financeInView(db, row, runnerRow.providerSessionId));
+  // A turn marked already stays a Finance turn for its engine as it is for the server, also one that may not read the
+  // books in full (a desk question that called a Finance tool by name): its prompt still shows them only as the line.
+  const financeTurn = financeView || (!outside && row.finance);
   const prompt = await financeAnswersAsLines(db, projected, row, async () => financeView);
   let at = 0;
   if (trigger) trigger = prompt[at++] as Message;
@@ -579,9 +583,9 @@ export async function buildDispatchContext(
     // back. An outsiders' turn has a profile of its own, without the owner's sessions.
     outside ? ('open' as const) : side(async () => pastSessionsOf(db, row.burrowId)),
     // Whether it may write to memory and skills: not when it has what Finance gave back in view (its session, its
-    // thread, a card it carries on after): memory goes into every later prompt. An outsiders' turn writes to a profile
-    // of its own.
-    !financeView,
+    // thread, a card it carries on after) or is a Finance turn already: memory goes into every later prompt. An
+    // outsiders' turn writes to a profile of its own.
+    !financeTurn,
   ]);
   // What a background job of the agent said, from its post (resourceful-agents.md RA-31).
   const notify = outside ? null : notifyContextOf(row, trigger);
@@ -658,7 +662,7 @@ export async function buildDispatchContext(
     ...(pastSessions === 'closed' ? { pastSessions: false } : {}),
     ...(memoryWrites ? {} : { memoryWrites: false }),
     // Only Finance's short list of tools runs in it (`runner-finance.ts`).
-    ...(financeView ? { financeTurn: true as const } : {}),
+    ...(financeTurn ? { financeTurn: true as const } : {}),
     notes,
     vault,
     ...connectionsOfTurn,

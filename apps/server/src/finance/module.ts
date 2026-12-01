@@ -219,31 +219,61 @@ export async function pastSessionsOf(db: Db | Tx, burrowId: string): Promise<'op
 }
 
 /**
- * Whether a turn is the owner's own, where the assistant may use Finance: a chat reply the owner started
- * (`OWN_TURN_TRIGGERS`), for the owner, not capped, not asked by a member, in the owner's private Chat with this
- * assistant (their DM or one of their task chats), which nobody else reads. A branch room or a channel never is, nor a
- * question asked at the desk screen, nor a run (its checkout and commands outlive the chat) or a search answer: a chat
- * reply's session is the one Whombat keeps track of, so a later turn that isn't Finance's never carries it on
- * (`runtime/sessions.ts`).
+ * What started a turn that may read Finance (`financeReader`): the turn itself, or for a retry the first try, and the
+ * message it answers. Null when the turn may not.
  */
-export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: TurnRow): Promise<boolean> {
-  if (!OWN_TURN_TRIGGERS.has(turn.trigger) || turn.capped) return false;
-  if (turn.mode !== 'reply' || turn.runId || turn.search) return false;
-  if (!owner.accountId || turn.onBehalfOfAccountId !== owner.accountId) return false;
-  if (turn.askedById && turn.askedById !== owner.id) return false;
-  if (!ownersPrivateChat(await placeOf(db, turn.conversationId), owner.id, turn.agentId)) return false;
+async function readerStart(
+  db: Db | Tx,
+  owner: PrincipalRow,
+  turn: TurnRow,
+): Promise<{ started: TurnRow; said: { authorId: string; clientId: string | null } | undefined } | null> {
+  // A search answer goes to whoever searched, not into the owner's Chat.
+  if (turn.search) return null;
+  if (!owner.accountId || turn.onBehalfOfAccountId !== owner.accountId) return null;
+  if (turn.askedById && turn.askedById !== owner.id) return null;
+  if (!ownersPrivateChat(await placeOf(db, turn.conversationId), owner.id, turn.agentId)) return null;
   const started = turn.trigger === 'retry' ? await retriedTurn(db, turn) : turn;
-  if (!started || started.capped || !OWN_TURN_TRIGGERS.has(started.trigger)) return false;
+  if (!started) return null;
   const [said] = started.messageId
     ? await db
         .select({ authorId: messages.authorId, clientId: messages.clientId })
         .from(messages)
         .where(eq(messages.id, started.messageId))
     : [];
+  // A question asked at the desk is answered on a screen in a room, maybe aloud: the books never come into it, also when
+  // a turn from the phone answered with them earlier in the same thread.
+  if (said && isDeskQuestion(said)) return null;
+  return { started, said };
+}
+
+/**
+ * Whether a turn may be shown what Finance gave back in full: a turn for the owner, in their private Chat with this
+ * assistant (their DM or one of their task chats), which nobody else reads, not asked at the desk screen and not a
+ * search answer. Outsiders' turns never are. This one check decides it everywhere a turn reads a Finance answer or card:
+ * its prompt, a conversation read and the files on them (`runtime/finance-view.ts`); any other turn reads the fixed line
+ * and gets none of their files. Whombat's `search` finds no Finance answer for any turn.
+ */
+export async function financeReader(db: Db | Tx, turn: TurnRow & { burrowId: string }): Promise<boolean> {
+  const owner = await thePerson(db, turn.burrowId);
+  return !!owner && (await readerStart(db, owner, turn)) !== null;
+}
+
+/**
+ * Whether a turn is the owner's own, where the assistant may use Finance: a turn that may read Finance at all
+ * (`financeReader`: for the owner, in their private Chat, not at the desk, not a search answer) that is a chat reply the
+ * owner started (`OWN_TURN_TRIGGERS`), not capped. Never a run either (its checkout and commands outlive the chat): a
+ * chat reply's session is the one Whombat keeps track of, so a later turn that isn't Finance's never carries it on
+ * (`runtime/sessions.ts`).
+ */
+export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: TurnRow): Promise<boolean> {
+  if (!OWN_TURN_TRIGGERS.has(turn.trigger) || turn.capped) return false;
+  if (turn.mode !== 'reply' || turn.runId) return false;
+  const start = await readerStart(db, owner, turn);
+  if (!start) return false;
+  const { started, said } = start;
+  if (started.capped || !OWN_TURN_TRIGGERS.has(started.trigger)) return false;
   // A mention in the owner's Chat wakes it only when the owner wrote it; anyone else's (an automation's) is not theirs.
   if (started.trigger === 'mention' && said?.authorId !== owner.id) return false;
-  // A question asked at the desk is answered on a screen in a room, maybe aloud: the books never come into it.
-  if (said && isDeskQuestion(said)) return false;
   return true;
 }
 

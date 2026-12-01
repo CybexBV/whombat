@@ -24,6 +24,7 @@ import {
   type ConnectorProvider,
   type ErrorCode,
   FEEDBACK_ONLY_TOOL_NAMES,
+  FINANCE_TURN_META,
   MCP_PATH,
   MCP_POSTING_TOOLS,
   MCP_SERVER_NAME,
@@ -319,7 +320,8 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     return shape.outside || shape.ahead || shape.capped ? [] : tools;
   });
   // Whether the turn is a Finance turn: only Finance's short list runs in it. An agent sees the owner's books through
-  // its prompt, a Finance call or `read_conversation`, and each marks the turn first, so the mark on its row is enough.
+  // its prompt, a Finance call, `read_conversation` or a file on an answer, and each marks the turn first, so the mark
+  // on its row is enough.
   const financeTurn = once(async () => {
     const row = await dispatch();
     return !!row && row.agentId === agentId && row.finance;
@@ -330,6 +332,11 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     turn,
     tracker,
     financeTurn,
+    /** Whether the turn is a Finance turn now, after the call: a read that showed the books marked its row too. */
+    async financeTurnAfter(): Promise<boolean> {
+      const row = await dispatch();
+      return !!row && row.agentId === agentId && row.finance;
+    },
     /** A Whombat Feedback assessment's tools (feedback.md FB-21), or null for any other turn. */
     assessment,
     /** The served list (`tools/list`). */
@@ -484,16 +491,32 @@ function withImageContent(result: CallToolResult, value: Record<string, unknown>
   return result;
 }
 
-/** Runs one tool call for an authenticated agent. Exported for tests. */
+/**
+ * Runs one tool call for an authenticated agent. Exported for tests. Every answer in a Finance turn carries
+ * `FINANCE_TURN_META`, the call that made it one included (a conversation read or a file that showed the books): the
+ * engines switch to Finance's short list when they see it, before the model reads the answer.
+ */
 export async function callTool(
   services: Services,
   auth: AgentAuth,
   name: string,
   args: unknown,
 ): Promise<CallToolResult> {
-  if (!isToolName(name)) return errorResult('not_found', `There is no tool called ${name}.`);
   // What this call reads about its turn, once (the served check and the tool share it).
   const facts = turnFacts(services, auth.agentId, auth.dispatchId);
+  const result = await runToolCall(services, auth, name, args, facts);
+  if (!auth.dispatchId || !(await facts.financeTurnAfter())) return result;
+  return { ...result, _meta: { ...(result._meta ?? {}), [FINANCE_TURN_META]: true } };
+}
+
+async function runToolCall(
+  services: Services,
+  auth: AgentAuth,
+  name: string,
+  args: unknown,
+  facts: ReturnType<typeof turnFacts>,
+): Promise<CallToolResult> {
+  if (!isToolName(name)) return errorResult('not_found', `There is no tool called ${name}.`);
   // A Whombat Feedback assessment calls only its four tools (feedback.md FB-21); nobody else calls the assessor's.
   const assessing = await facts.assessment();
   if (assessing && !assessing.includes(name)) return errorResult('forbidden', NOT_WHILE_ASSESSING);

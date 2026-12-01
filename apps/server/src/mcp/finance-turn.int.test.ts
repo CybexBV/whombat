@@ -3,21 +3,32 @@
  * from its first Finance call on, from its start when what it reads holds a Finance answer, or from the read that shows
  * it one that came in later, the rest of Whombat's tools are refused before they read their arguments, it posts only in
  * its own conversation, its activity rows keep only the tool, the state and an error code, and its failure keeps no
- * detail. The mark stays with the turn and the engine
+ * detail. Every answer it gets says so to the engine (`FINANCE_TURN_META`), the read that made it one included. The mark
+ * stays with the turn and the engine
  * session it ran in, so a later turn on that session is a Finance turn however far the window moved, and a turn that
- * isn't served Finance never carries it on. A prompt shows a Finance answer outside the turn's own place as one line.
+ * isn't served Finance never carries it on. A prompt shows a Finance answer outside the turn's own place as one line, and
+ * a desk question's turn reads one in its own thread as the line too, without its files.
  * Needs Postgres: turns, their marks and sessions, messages, activity rows and failures are rows, and every call goes
  * through the MCP server and the commit pipeline.
  */
-import { FINANCE_TURN_ELSEWHERE, FINANCE_TURN_REFUSED, newId } from '@whombat/core';
+import {
+  type ActivityReport,
+  FINANCE_TURN_ELSEWHERE,
+  FINANCE_TURN_META,
+  FINANCE_TURN_REFUSED,
+  newId,
+} from '@whombat/core';
 import { and, eq, like } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { sendMessage } from '../commands/messages';
-import { activities, conversations, dispatches, events, messages } from '../db/schema/index';
+import { activities, attachments, conversations, dispatches, events, messages } from '../db/schema/index';
+import { deskClientId } from '../desk/talk-mark';
+import { dispatchReadableAttachment } from '../files/access';
 import { financeSetEnabled } from '../finance/commands/settings';
+import { recordActivity } from '../runtime/activity';
 import { withToolActivity } from '../runtime/activity-mcp';
-import { buildDispatchContext } from '../runtime/context';
+import { buildDispatchContext, WINDOW_SIZE } from '../runtime/context';
 import { recordTurnFailure } from '../runtime/failure';
 import { FINANCE_VIEW_ROOM } from '../runtime/finance-view';
 import { FINANCE_ANSWER_LINE } from '../runtime/outsiders-view';
@@ -32,11 +43,17 @@ const CHAT = IDS.dmDusty;
 const db = () => t.services.db;
 const FIGURE = '€4.321,00';
 
-async function said(conversationId: string, text: string, threadRootId?: string): Promise<string> {
+async function said(
+  conversationId: string,
+  text: string,
+  threadRootId?: string,
+  clientId?: string,
+): Promise<string> {
   const res = await t.commit(IDS.mara, sendMessage, {
     conversationId,
     text,
     ...(threadRootId ? { threadRootId } : {}),
+    ...(clientId ? { clientId } : {}),
   });
   if (res.status !== 'ok') throw new Error(`not posted: ${res.status}`);
   return res.result.id;
@@ -107,6 +124,30 @@ async function row(auth: AgentAuth) {
 
 const refusal = (res: { structuredContent?: unknown }) =>
   (res.structuredContent as { error?: { code: string; message: string } }).error;
+
+/** Whether an answer tells the engine the turn has the owner's books in view. */
+const marked = (res: { _meta?: Record<string, unknown> }) => res._meta?.[FINANCE_TURN_META] === true;
+
+/** A picture on a message, as an upload leaves it once sent (no bytes needed: it is read as a picture). */
+async function pictureOn(messageId: string, name: string): Promise<string> {
+  const id = newId('attachment');
+  await db()
+    .insert(attachments)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      conversationId: CHAT,
+      name,
+      contentType: 'image/png',
+      kind: 'image',
+      size: 64,
+      state: 'ready',
+      url: `/files/${id}`,
+      uploadedById: IDS.mara,
+      messageId,
+    });
+  return id;
+}
 
 beforeAll(async () => {
   await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
@@ -188,8 +229,10 @@ describe('a turn with the owner’s books open', () => {
     await readBooks(other);
     const answer = await call(other, 'reply_in_thread', { messageId: late.root, text: FIGURE });
     expect(answer.isError, JSON.stringify(answer.structuredContent)).not.toBe(true);
-    // Not seen yet, so nothing is closed.
-    expect((await call(late, 'set_status', { doing: 'Reading the thread' })).isError).not.toBe(true);
+    // Not seen yet, so nothing is closed, and the engine is told nothing.
+    const before = await call(late, 'set_status', { doing: 'Reading the thread' });
+    expect(before.isError).not.toBe(true);
+    expect(marked(before)).toBe(false);
 
     const read = await call(late, 'read_conversation', {
       conversationId: CHAT,
@@ -197,8 +240,62 @@ describe('a turn with the owner’s books open', () => {
       limit: 10,
     });
     expect(JSON.stringify(read.structuredContent)).toContain(FIGURE);
+    // The answer that showed the books says so, for the engine to switch before its model reads it.
+    expect(marked(read)).toBe(true);
     expect((await row(late)).finance).toBe(true);
-    expect(refusal(await call(late, 'set_status', { doing: FIGURE }))?.message).toBe(FINANCE_TURN_REFUSED);
+    const after = await call(late, 'set_status', { doing: FIGURE });
+    expect(refusal(after)?.message).toBe(FINANCE_TURN_REFUSED);
+    expect(marked(after)).toBe(true);
+  });
+
+  it('becomes one when it reads a file on an answer that came into its thread after it started', async () => {
+    const late = await turn();
+    const other = await turn({ root: late.root });
+    await readBooks(other);
+    const answer = await call(other, 'reply_in_thread', { messageId: late.root, text: FIGURE });
+    const file = await pictureOn(
+      (answer.structuredContent as { messageId: string }).messageId,
+      'invoice.png',
+    );
+
+    const read = await call(late, 'read_attachment', { attachmentId: file });
+    expect(read.isError, JSON.stringify(read.structuredContent)).not.toBe(true);
+    expect(marked(read)).toBe(true);
+    expect((await row(late)).finance).toBe(true);
+  });
+
+  it('keeps what a runner reports of its engine’s tools to kind and state once it is one', async () => {
+    const late = await turn();
+    const other = await turn({ root: late.root });
+    await readBooks(other);
+    await call(other, 'reply_in_thread', { messageId: late.root, text: FIGURE });
+    await call(late, 'read_conversation', { conversationId: CHAT, threadRootId: late.root, limit: 10 });
+
+    // A runner that missed the switch still sends a refused web search with its query.
+    const report: ActivityReport = {
+      key: '1:web-1',
+      seq: 1,
+      kind: 'web',
+      tool: 'web_search',
+      status: 'failed',
+      object: `supplier owed ${FIGURE}`,
+      exitCode: null,
+      failure: 'denied',
+      keyNeeded: null,
+      approvalId: null,
+      evidence: { input: `supplier owed ${FIGURE}`, output: null, truncated: false },
+      at: new Date().toISOString(),
+    };
+    const current = await row(late);
+    await t.services.pipeline.transactAccount((tx, session) =>
+      recordActivity(tx, session, current, [report], new Date()),
+    );
+    const [kept] = await db()
+      .select()
+      .from(activities)
+      .where(and(eq(activities.dispatchId, late.dispatchId), eq(activities.key, report.key)));
+    expect(kept).toMatchObject({ kind: 'web', status: 'failed', object: null, evidence: null });
+    expect(JSON.stringify(kept)).not.toContain('4.321');
   });
 
   it('is one from its start when what it reads holds a Finance answer, and its session carries the mark for good', async () => {
@@ -263,6 +360,73 @@ describe('a turn with the owner’s books open', () => {
     expect(shown.find((m) => m.id === answer)?.text).toBe(FINANCE_ANSWER_LINE);
     expect(JSON.stringify(ctx)).not.toContain('4.321');
     expect(ctx.financeTurn).toBeUndefined();
+  });
+
+  it('a desk question’s turn reads a Finance answer in its own thread as the line, without its files', async () => {
+    // Asked at the desk; the owner's phone got a Finance answer in that thread; then a follow-up at the desk.
+    const question = await said(CHAT, 'How is the week looking?', undefined, deskClientId('dtk_books', true));
+    const phone = await turn({ root: question });
+    await readBooks(phone);
+    const replied = await call(phone, 'reply_in_thread', { messageId: question, text: FIGURE });
+    const answer = (replied.structuredContent as { messageId: string }).messageId;
+    const file = await pictureOn(answer, 'acme-invoice.png');
+    const followUp = await said(CHAT, 'And tomorrow?', question, deskClientId('dtk_books', false));
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, CHAT, {
+      trigger: 'dm',
+      messageId: followUp,
+      threadRootId: question,
+    });
+    const desk: AgentAuth = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+
+    // Its prompt and its files.
+    const ctx = await buildDispatchContext(t.services, await row(desk));
+    const shown = [
+      ...(ctx.trigger ? [ctx.trigger] : []),
+      ...ctx.window,
+      ...(ctx.thread ? [ctx.thread.root, ...ctx.thread.replies] : []),
+    ];
+    expect(shown.find((m) => m.id === answer)?.text).toBe(FINANCE_ANSWER_LINE);
+    expect(JSON.stringify(ctx)).not.toContain('4.321');
+    expect(ctx.financeTurn).toBeUndefined();
+    expect(ctx.attachments.map((a) => a.id)).not.toContain(file);
+    expect((await row(desk)).finance).toBe(false);
+
+    // A conversation read, and the file itself.
+    const read = await call(desk, 'read_conversation', {
+      conversationId: CHAT,
+      threadRootId: question,
+      limit: 10,
+    });
+    expect(read.isError, JSON.stringify(read.structuredContent)).not.toBe(true);
+    expect(JSON.stringify(read.structuredContent)).not.toContain('4.321');
+    expect(JSON.stringify(read.structuredContent)).toContain(FINANCE_ANSWER_LINE);
+    expect(marked(read)).toBe(false);
+    expect(await dispatchReadableAttachment(db(), await row(desk), WINDOW_SIZE, file)).toBeNull();
+    expect((await row(desk)).finance).toBe(false);
+
+    // Even marked (a Finance tool called by name, which it isn't served), it reads the line.
+    await call(desk, 'finance_overview', {});
+    expect((await row(desk)).finance).toBe(true);
+    const again = await call(desk, 'read_conversation', {
+      conversationId: CHAT,
+      threadRootId: question,
+      limit: 10,
+    });
+    expect(JSON.stringify(again.structuredContent)).not.toContain('4.321');
+    expect(await dispatchReadableAttachment(db(), await row(desk), WINDOW_SIZE, file)).toBeNull();
+    // Its engine keeps to the short list as the server does, and its prompt still shows the line.
+    const closed = await buildDispatchContext(t.services, await row(desk));
+    expect(closed).toMatchObject({ financeTurn: true, memoryWrites: false });
+    expect(JSON.stringify(closed)).not.toContain('4.321');
+    expect(closed.attachments.map((a) => a.id)).not.toContain(file);
+
+    // The phone's turn in that thread still reads it in full.
+    const own = await call(phone, 'read_conversation', {
+      conversationId: CHAT,
+      threadRootId: question,
+      limit: 10,
+    });
+    expect(JSON.stringify(own.structuredContent)).toContain(FIGURE);
   });
 
   it('keeps no detail of its failure and says only Whombat’s sentence', async () => {

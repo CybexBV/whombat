@@ -8,6 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { notFound } from '../lib/errors';
 import { WINDOW_SIZE } from '../runtime/context';
+import { financeTurnNow } from '../runtime/finance-view';
 import { requireRunner } from '../runtime/routes';
 import type { Services } from '../services';
 import { dispatchReadableAttachment } from './access';
@@ -84,7 +85,10 @@ async function runnerFetch(services: Services, req: FastifyRequest, reply: Fasti
     ...(lease.runnerId ? { runnerId: lease.runnerId } : {}),
     ...(lease.attempt ? { attempt: lease.attempt } : {}),
   });
-  const row = await dispatchReadableAttachment(services.db, dispatch, WINDOW_SIZE, params.attachmentId);
+  // A Finance answer's file makes the turn a Finance turn, as reading the answer does.
+  const row = await dispatchReadableAttachment(services.db, dispatch, WINDOW_SIZE, params.attachmentId, () =>
+    financeTurnNow(services, dispatch),
+  );
   if (!row) throw notFound('File');
   return sendBlob(services, req, reply, row, true);
 }
