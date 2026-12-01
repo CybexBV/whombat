@@ -46,7 +46,6 @@ make agents           # the same agents, signed for self-update
 make test             # go vet + go test -race
 make lint-go          # gofmt
 make ci               # what the pull request check runs: gofmt, the forbidden text, the Go tests, the hub, every agent build
-make deb              # Debian packages of the agent (needs nfpm)
 ```
 
 Agent builds are signed with an Ed25519 key that stays on the build machine
@@ -165,7 +164,7 @@ go run ./cmd/whombat-agent collect --once --json   # one report from this host (
 | `internal/checks` | HTTP / TCP / ping / DNS checks and their scheduler (hub and agents) |
 | `cmd/rackoon-sign` | signing key and manifest for agent self-updates |
 | `cmd/rackoon-sim` | simulated fleet for development |
-| `packaging/agent` | the agent's service files and .deb config |
+| `packaging/agent` | the agent's service files (systemd, OpenRC, SysV init) |
 | `docs/` | `WHOMBAT.md` (the contract with the Whombat server), `REST-API.md` (every HTTP route), `CONTRACT.md` (the JSON shapes), `AGENT-PROTOCOL.md`, `MANAGE.md`, `decisions/hosts.md` |
 
 `NOTES.md` lists the lasting decisions, how the service works where the code doesn't show it, and what is verified.
