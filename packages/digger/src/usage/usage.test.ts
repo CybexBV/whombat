@@ -371,6 +371,20 @@ describe('a conversation too long for the context window', () => {
     ).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
   });
 
+  it('keeps a short rate limit that outlasted the retries a rate limit, not the plan’s limit', () => {
+    // OpenAI's wording for a per-minute limit says “limit reached”, but the provider named a wait of a second.
+    const mapped = mapModelErrorInfo({
+      message:
+        'ChatGPT rate limit (429): Rate limit reached for gpt-5 in organization org-example on tokens per min. Please try again in 1.2s.',
+      code: 'rate_limit',
+      retryable: true,
+      retryAfterMs: 1_200,
+    });
+    expect(mapped.retryable).toBe(true);
+    expect(mapped.message).toMatch(/^Rate limit \(HTTP 429\)/);
+    expect(mapped).not.toHaveProperty('credentialState', 'quota_exhausted');
+  });
+
   it('tells the person in plain words that a fresh chat helps', () => {
     const mapped = mapModelErrorInfo({
       message: 'prompt is too long',

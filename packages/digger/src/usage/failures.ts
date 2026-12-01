@@ -675,10 +675,13 @@ export function mapModelErrorInfo(
           now: options.now,
         });
       }
+      // A wait the provider named (OpenAI's “Rate limit reached for … try again in 1.2s”) is a short limit whatever
+      // its words say; the route already told it apart from the plan's limit.
+      const namedShortWait = typeof error.retryAfterMs === 'number' && error.retryAfterMs > 0;
       const isQuotaLimit =
         error.credentialState === 'quota_exhausted' ||
         !error.retryable ||
-        Boolean(detail && QUOTA_RE.test(detail));
+        Boolean(detail && !namedShortWait && QUOTA_RE.test(detail));
       if (isQuotaLimit) {
         return mapModelFailure({
           kind: 'plan_limit',
