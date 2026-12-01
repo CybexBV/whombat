@@ -98,6 +98,10 @@ What happens today: [docs/architecture/finance.md](../architecture/finance.md).
 | FIN-112 | **Finance's own work is done by a system principal, “Finance”,** acting for the owner. | Its changes show who made them and pass the owner-only check. |
 | FIN-113 | **The hourly round removes what abandoned uploads left:** `.partial` files of uploads that are stored, expired or unknown, with their resume rows, and staged files older than six hours. Originals are never touched. | Abandoned uploads would otherwise fill the disk. The archive itself never deletes (FIN-20). |
 | FIN-114 | **A UBL file's embedded PDF stays inside it** and isn't stored as a document of its own. | The UBL file is the original, and its embedded copy adds no facts. |
+| FIN-540 | **A dossier change takes its draft along in the same transaction.** Whombat's own draft is superseded and drafted again once the dossier is ready. A draft the owner or the assistant made refuses the change (`has_draft`) until they reject it. | A draft that outlives its dossier could post what the dossier no longer is, in the business it left. Someone's own draft is theirs to drop. |
+| FIN-541 | **Fields the assistant sets never move a dossier between businesses,** into staging or out of it. Routing keeps it where it is and the routing question stays open for the owner's card; the owner's own field changes still route again. | Choosing the business is the owner's, on a card (FIN-03). |
+| FIN-542 | **A dossier without a supplier or customer asks `check_fields`.** | It can't be ready without one, and it must never wait with nothing asking (a sale whose buyer has no name). |
+| FIN-543 | **A credit note's amounts are positive.** An `<Invoice>` with type code 381 and a negative total has every amount turned round. A `<CreditNote>` keeps its signs, and booking drafts no credit note with a negative amount. | Booking turns a credit note round itself; a minus sign as well would book it as an invoice. A negative `<CreditNote>` is the owner's to read. |
 
 ## Booking, matching and reports
 
@@ -117,6 +121,10 @@ What happens today: [docs/architecture/finance.md](../architecture/finance.md).
 | FIN-211 | **A difference is kept until it is explained.** Reading the comparison records new and changed ones first. A changed amount opens an explained difference again, keeping its words. An open one that went away is removed. An explanation carries the amounts the owner saw and is refused as `stale` when they moved. | Nothing is explained by accident, and an old explanation never covers a new figure. |
 | FIN-212 | **The accountant's VAT return typed in replaces that period's figures.** Rubrics left empty are not kept. | One return per period is the accountant's; typing it again is a correction, not a second return. |
 | FIN-213 | **CSV files are records for the accountant:** English column names, amounts as decimals with a point, dates as `YYYY-MM-DD`, spreadsheet formulas neutralised. Exports read only. | The same file opens the same way in every spreadsheet, whatever the owner's language. |
+| FIN-544 | **Approving a dossier's draft checks the dossier still waits on it:** `proposed`, in the draft's business. Otherwise `draft_outdated`, and the owner drafts again. | The last guard against a draft posting where its dossier no longer is. |
+| FIN-545 | **Matching hands on the very item that scored,** with its business and its receivable or payable side, never a lookup by reference. | Two businesses can each have an item with the same supplier and number, and a supplier can be a customer too. |
+| FIN-546 | **Approving a payment's draft checks each open item it settles against what is open now.** An item that is settled, or has less left than the draft takes, refuses it (`draft_outdated`); an item the journal doesn't know yet isn't checked. | Two drafts made against one invoice must never both settle it. The owner drafts again from what is open. |
+| FIN-547 | **“Documents to check” counts unreadable (`error`) dossiers too.** | They wait for the owner's fields like any dossier to review. |
 
 ## Mail intake
 
