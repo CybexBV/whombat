@@ -60,7 +60,6 @@ const DIRECTSDK_VENDOR = 'packages/hermes-whombat/scripts/vendor_directsdk.py';
 const DIRECTSDK_UPSTREAM = 'packages/hermes-whombat/vendor/claude-subscription-directsdk/UPSTREAM.json';
 const FLAKE_NIX = `${FOLDER}/flake.nix`;
 const HERMES_NIX = `${FOLDER}/nix/packages/hermes/default.nix`;
-const RUNTIME_NIX = `${FOLDER}/nix/packages/runtime/default.nix`;
 const NIX = {
   NIX_CONFIG: `${process.env.NIX_CONFIG ?? ''}\nextra-experimental-features = nix-command flakes`,
 };
@@ -339,21 +338,19 @@ async function main(): Promise<number> {
     // 3. The tests, on the appliance's flake of that worktree.
     const flake = `git+file://${wt}?dir=${FOLDER}`;
     const nixOpts = { env: NIX, timeoutMs: 120 * 60_000 };
-    // The runtime's pnpm store hash on main follows its lockfile (the candidate refreshes one that slipped). One that
-    // doesn't is put right for this test only, in the worktree: it is no fault of the Hermes under test.
+    // The fixed hashes on main follow their inputs (the candidate refreshes one that slipped), and Nix refuses a tree
+    // with a stale one. One that is stale here is refreshed for this test only, in the worktree, the way the
+    // candidate does it: it is no fault of the Hermes under test.
     {
-      const r = await run('nix', ['build', '--no-link', '-L', `${flake}#whombat-runtime.pnpmDeps`], {
-        cwd: wt,
-        logFile: log,
-        ...nixOpts,
-        ...scope('nix'),
-      });
-      if (r.code !== 0) {
-        const hash = cand.reportedHash(`${r.stdout}\n${r.stderr}`);
-        if (!hash) throw new Error(`the runtime's pnpm store didn't build (log ${log})`);
-        const runtimeFile = join(wt, RUNTIME_NIX);
-        writeFileSync(runtimeFile, cand.setPnpmDepsHash(readFileSync(runtimeFile, 'utf8'), hash));
-        say(`the runtime's pnpm store hash is stale on this commit: ${hash} for the test only`);
+      const fixedHashes = join(wt, FOLDER, 'scripts', 'ci', 'fixed-hashes.sh');
+      const stale = plan.staleHashes((await sh(fixedHashes, ['--stale'], wt)).stdout);
+      if (stale.length) {
+        say(`fixed hashes stale on this commit (${stale.join(', ')}): refreshed for the test only`);
+        await sh(fixedHashes, ['--refresh', ...stale], wt, {
+          env: NIX,
+          timeoutMs: 40 * 60_000,
+          ...scope('nix'),
+        });
       }
     }
     await tested('.#whombat-hermes (its install check and the activation check)', () =>
@@ -410,7 +407,7 @@ async function main(): Promise<number> {
     }
 
     // 4. Onto main, fast-forward only, with the candidate held off.
-    await git(wt, 'checkout', '-q', '--', RUNTIME_NIX);
+    await git(wt, 'checkout', '-q', '--', plan.FIXED_HASHES);
     const onto = await ontoMain(wt, base, pinned, plan.COVERED, branch);
     if (!onto) {
       say(

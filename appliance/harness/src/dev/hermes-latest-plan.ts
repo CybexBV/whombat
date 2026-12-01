@@ -190,6 +190,21 @@ export function movedOutsideTest(changed: readonly string[], covered: readonly s
 }
 
 /**
+ * The fixed hashes of what the Nix build downloads, from the repository's root. A stale one is refreshed in the test's
+ * worktree (`appliance/scripts/ci/fixed-hashes.sh --refresh`) and put back before the pin commit goes onto main: the
+ * candidate refreshes it on main itself.
+ */
+export const FIXED_HASHES = 'appliance/nix/fixed-hashes.json';
+
+/** The stale entries `fixed-hashes.sh --stale` printed, one a line. */
+export function staleHashes(out: string): string[] {
+  return out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
+/**
  * What the test covered that another commit could break for this Hermes, as paths from the repository's root: the
  * plugin, the code that drives Hermes, how the appliance builds and carries it, and the test that ran it. Anything else
  * on a main that moved meanwhile is any change's, which `candidate` builds (the runtime with its Hermes, its install and
