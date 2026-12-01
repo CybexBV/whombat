@@ -44,7 +44,26 @@ export async function conversationHandoffs(
     .reverse()
     .map((r) => handoffOf(r, now))
     .filter((h): h is Handoff => h !== null)
-    .slice(-HANDOFFS_MAX);
+    .slice(-HANDOFFS_MAX)
+    .map(listed);
+}
+
+/**
+ * A job whose result is a message in the thread is listed without what that message says for it (its answer, plan,
+ * changes, checks, pull request and receipt): the apps draw none of it, and twenty full answers made the list too large
+ * to send, so every update reloaded the whole conversation.
+ */
+function listed(h: Handoff): Handoff {
+  if (h.state !== 'ended' || !h.resultMessageId) return h;
+  return {
+    ...h,
+    answer: null,
+    plan: [],
+    changes: null,
+    checks: null,
+    pullRequest: null,
+    receipt: null,
+  };
 }
 
 /** Whether a watch's thread is at work or its work ended, as a turn's list of its thread's hand-overs says it. */
