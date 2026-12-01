@@ -104,13 +104,23 @@ function convertToolResultContent(
   return blocks;
 }
 
-function convertUserBlocks(content: string | readonly ModelContentBlock[]): ContentBlockParam[] {
+/** A message's converted blocks, and where each of its own blocks went among them (-1: dropped). */
+interface ConvertedBlocks {
+  blocks: ContentBlockParam[];
+  placed: number[];
+}
+
+function convertUserBlocks(content: string | readonly ModelContentBlock[]): ConvertedBlocks {
   if (typeof content === 'string') {
     const cleaned = sanitizeSurrogates(content);
-    return cleaned.trim().length > 0 ? [{ type: 'text', text: cleaned }] : [];
+    return cleaned.trim().length > 0
+      ? { blocks: [{ type: 'text', text: cleaned }], placed: [0] }
+      : { blocks: [], placed: [-1] };
   }
   const out: ContentBlockParam[] = [];
+  const placed: number[] = [];
   for (const block of content) {
+    placed.push(-1);
     if (block.type === 'text') {
       const cleaned = sanitizeSurrogates(block.text);
       if (cleaned.trim().length === 0) continue;
@@ -127,9 +137,12 @@ function convertUserBlocks(content: string | readonly ModelContentBlock[]): Cont
         source: block.source,
         ...(block.cacheControl ? { cache_control: toAnthropicCacheControl(block.cacheControl) } : {}),
       } as unknown as ContentBlockParam);
+    } else {
+      continue;
     }
+    placed[placed.length - 1] = out.length - 1;
   }
-  return out;
+  return { blocks: out, placed };
 }
 
 function convertTools(tools: readonly ModelToolDefinition[]): Tool[] {
@@ -172,10 +185,19 @@ interface ConvertedEnd {
   block: number;
 }
 
+/** Where a message's own blocks went, when it became a message of its own in what is sent. */
+interface OwnBlocks {
+  message: number;
+  /** For each of the message's blocks, its index in that message (-1: dropped). */
+  placed: readonly number[];
+}
+
 interface ConvertedMessages {
   params: MessageParam[];
   /** One entry per message of the request, so cache marks placed on Digger's list land on the right block. */
   ends: Array<ConvertedEnd | undefined>;
+  /** One entry per message of the request that wasn't merged into another, for a mark on one of its blocks. */
+  own: Array<OwnBlocks | undefined>;
 }
 
 function lastBlockOf(params: readonly MessageParam[]): ConvertedEnd | undefined {
@@ -210,20 +232,25 @@ function convertMessages(messages: readonly ModelMessage[]): ConvertedMessages {
   const fromOriginal = originalIndexes(messages, normalized);
   const params: MessageParam[] = [];
   const endsByTidied: Array<ConvertedEnd | undefined> = new Array(normalized.length);
+  const ownByTidied: Array<OwnBlocks | undefined> = new Array(normalized.length);
 
   for (let i = 0; i < normalized.length; i++) {
     const msg = normalized[i];
     if (!msg) continue;
 
     if (msg.role === 'user') {
-      const blocks = convertUserBlocks(msg.content);
+      const { blocks, placed } = convertUserBlocks(msg.content);
+      const before = params.length;
       appendOrMergeUser(params, blocks);
+      // Merged into the user message before it, its blocks no longer start where its own indexes say.
+      if (params.length > before) ownByTidied[i] = { message: params.length - 1, placed };
       endsByTidied[i] = lastBlockOf(params);
       continue;
     }
 
     if (msg.role === 'assistant') {
       const blocks: ContentBlockParam[] = [];
+      const placed: number[] = [];
       const seenToolIds = new Set<string>();
 
       if (typeof msg.content === 'string') {
@@ -231,8 +258,10 @@ function convertMessages(messages: readonly ModelMessage[]): ConvertedMessages {
         if (cleaned.trim().length > 0) {
           blocks.push({ type: 'text', text: cleaned });
         }
+        placed.push(blocks.length - 1);
       } else if (Array.isArray(msg.content)) {
         for (const block of msg.content) {
+          const count = blocks.length;
           if (block.type === 'text') {
             const cleaned = sanitizeSurrogates(block.text);
             if (cleaned.trim().length > 0) {
@@ -266,6 +295,7 @@ function convertMessages(messages: readonly ModelMessage[]): ConvertedMessages {
               ...(block.cacheControl ? { cache_control: toAnthropicCacheControl(block.cacheControl) } : {}),
             });
           }
+          placed.push(blocks.length > count ? blocks.length - 1 : -1);
         }
       }
 
@@ -282,6 +312,7 @@ function convertMessages(messages: readonly ModelMessage[]): ConvertedMessages {
 
       if (blocks.length > 0) {
         params.push({ role: 'assistant', content: blocks });
+        ownByTidied[i] = { message: params.length - 1, placed };
       }
       endsByTidied[i] = lastBlockOf(params);
       continue;
@@ -326,13 +357,31 @@ function convertMessages(messages: readonly ModelMessage[]): ConvertedMessages {
   }
 
   const ends: Array<ConvertedEnd | undefined> = new Array(messages.length);
+  const own: Array<OwnBlocks | undefined> = new Array(messages.length);
   let latest: ConvertedEnd | undefined;
   for (let k = 0; k < normalized.length; k++) {
     latest = endsByTidied[k] ?? latest;
     const original = fromOriginal[k];
-    if (original !== undefined && original >= 0) ends[original] = latest;
+    if (original !== undefined && original >= 0) {
+      ends[original] = latest;
+      own[original] = ownByTidied[k];
+    }
   }
-  return { params, ends };
+  return { params, ends, own };
+}
+
+/**
+ * Where a mark on one block of a request message goes in what is sent: that block, when the message became a message
+ * of its own and the block was kept. Otherwise undefined, and the mark goes at the end of the message.
+ */
+function convertedBlockOf(
+  converted: ConvertedMessages,
+  messageIndex: number,
+  blockIndex: number,
+): ConvertedEnd | undefined {
+  const own = converted.own[messageIndex];
+  const block = own?.placed[blockIndex];
+  return own && block !== undefined && block >= 0 ? { message: own.message, block } : undefined;
 }
 
 function countCacheControls(
@@ -430,8 +479,11 @@ function applyExplicitBreakpoints(
       }
     } else if (bp.target === 'message') {
       // The plan counts Digger's own messages, which the conversion merges and tidies, and a block of one may be
-      // dropped or moved: the mark goes where that message's content ends in what is sent.
-      if (markConvertedEnd(messages, converted.ends[bp.messageIndex], cc)) {
+      // dropped or moved: a mark on a block goes on that block when it still has its place, else where that
+      // message's content ends in what is sent.
+      const at =
+        bp.blockIndex !== undefined ? convertedBlockOf(converted, bp.messageIndex, bp.blockIndex) : undefined;
+      if (markConvertedEnd(messages, at ?? converted.ends[bp.messageIndex], cc)) {
         used++;
       }
     }
