@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up XAF 3.2 audit file: an opening balance and two journals in January and February 2026. -->
+<auditfile xmlns="http://www.auditfiles.nl/XAF/3.2">
+  <header>
+    <fiscalYear>2026</fiscalYear>
+    <startDate>2026-01-01</startDate>
+    <endDate>2026-12-31</endDate>
+    <curCode>EUR</curCode>
+    <dateCreated>2026-03-01</dateCreated>
+    <softwareDesc>Example Books</softwareDesc>
+    <softwareVersion>1.0</softwareVersion>
+  </header>
+  <company>
+    <companyIdent>00099998</companyIdent>
+    <companyName>Voorbeeld Holding B.V.</companyName>
+    <taxRegistrationCountry>NL</taxRegistrationCountry>
+    <taxRegIdent>NL000099998B57</taxRegIdent>
+    <streetAddress>
+      <streetname>Voorbeeldlaan</streetname>
+      <number>10</number>
+      <city>Amsterdam</city>
+      <postalCode>1011 AA</postalCode>
+      <country>NL</country>
+    </streetAddress>
+    <customersSuppliers>
+      <customerSupplier>
+        <custSupID>D1001</custSupID>
+        <custSupName>Example Trading B.V.</custSupName>
+        <custSupTp>C</custSupTp>
+        <commerceNr>00099991</commerceNr>
+        <taxRegistrationCountry>NL</taxRegistrationCountry>
+        <taxRegIdent>NL000099991B11</taxRegIdent>
+        <bankAccount><bankAccNr>NL02ABNA0123456789</bankAccNr></bankAccount>
+      </customerSupplier>
+      <customerSupplier>
+        <custSupID>C2001</custSupID>
+        <custSupName>Acme Supplies B.V.</custSupName>
+        <custSupTp>S</custSupTp>
+        <taxRegistrationCountry>NL</taxRegistrationCountry>
+        <taxRegIdent>NL 0000.99.995 B12</taxRegIdent>
+        <bankAccount><bankAccNr>NL91 ABNA 0417 1643 00</bankAccNr></bankAccount>
+      </customerSupplier>
+    </customersSuppliers>
+    <generalLedger>
+      <ledgerAccount><accID>0100</accID><accDesc>Inventaris</accDesc><accTp>B</accTp><leadCode>BMvaBedInv</leadCode></ledgerAccount>
+      <ledgerAccount><accID>0500</accID><accDesc>Eigen vermogen</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>1100</accID><accDesc>Bank</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>1300</accID><accDesc>Debiteuren</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>1510</accID><accDesc>Te vorderen btw</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>1520</accID><accDesc>Af te dragen btw</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>4000</accID><accDesc>Algemene kosten</accDesc><accTp>P</accTp></ledgerAccount>
+      <ledgerAccount><accID>8000</accID><accDesc>Omzet</accDesc><accTp>P</accTp></ledgerAccount>
+    </generalLedger>
+    <openingBalance>
+      <opBalDate>2026-01-01</opBalDate>
+      <linesCount>4</linesCount>
+      <totalDebit>8210.00</totalDebit>
+      <totalCredit>8210.00</totalCredit>
+      <obLine><nr>1</nr><accID>0100</accID><amnt>5000.00</amnt><amntTp>D</amntTp></obLine>
+      <obLine><nr>2</nr><accID>1100</accID><amnt>2000.00</amnt><amntTp>D</amntTp></obLine>
+      <obLine><nr>3</nr><accID>1300</accID><amnt>1210.00</amnt><amntTp>D</amntTp></obLine>
+      <obLine><nr>4</nr><accID>0500</accID><amnt>8210.00</amnt><amntTp>C</amntTp></obLine>
+    </openingBalance>
+    <transactions>
+      <linesCount>8</linesCount>
+      <totalDebit>1936.00</totalDebit>
+      <totalCredit>1936.00</totalCredit>
+      <journal>
+        <jrnID>70</jrnID>
+        <desc>Verkoop</desc>
+        <jrnTp>S</jrnTp>
+        <transaction>
+          <nr>2026001</nr>
+          <desc>Example Trading B.V.</desc>
+          <periodNumber>1</periodNumber>
+          <trDt>2026-01-15</trDt>
+          <amnt>605.00</amnt>
+          <amntTp>D</amntTp>
+          <trLine>
+            <nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>
+            <desc>INV-2026-0001</desc><amnt>605.00</amnt><amntTp>D</amntTp><custSupID>D1001</custSupID>
+            <invRef>INV-2026-0001</invRef>
+          </trLine>
+          <trLine>
+            <nr>2</nr><accID>8000</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>
+            <desc>Advies januari</desc><amnt>500.00</amnt><amntTp>C</amntTp>
+            <vat><vatID>1</vatID><vatPerc>21.00</vatPerc><vatAmnt>105.00</vatAmnt><vatAmntTp>C</vatAmntTp></vat>
+          </trLine>
+          <trLine>
+            <nr>3</nr><accID>1520</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>
+            <desc>Btw 21%</desc><amnt>105.00</amnt><amntTp>C</amntTp>
+          </trLine>
+        </transaction>
+      </journal>
+      <journal>
+        <jrnID>10</jrnID>
+        <desc>Bank</desc>
+        <jrnTp>B</jrnTp>
+        <transaction>
+          <nr>2026010</nr>
+          <desc>Ontvangst opening</desc>
+          <periodNumber>1</periodNumber>
+          <trDt>2026-01-20</trDt>
+          <trLine>
+            <nr>1</nr><accID>1100</accID><docRef>BANK-1</docRef><effDate>2026-01-20</effDate>
+            <amnt>1210.00</amnt><amntTp>D</amntTp>
+          </trLine>
+          <trLine>
+            <nr>2</nr><accID>1300</accID><docRef>BANK-1</docRef><effDate>2026-01-20</effDate>
+            <amnt>1210.00</amnt><amntTp>C</amntTp><custSupID>D1001</custSupID><invRef>INV-2025-0099</invRef>
+          </trLine>
+        </transaction>
+        <transaction>
+          <nr>2026011</nr>
+          <desc>Kantoorartikelen</desc>
+          <periodNumber>2</periodNumber>
+          <trDt>2026-02-10</trDt>
+          <trLine>
+            <nr>1</nr><accID>4000</accID><docRef>BANK-2</docRef><effDate>2026-02-10</effDate>
+            <amnt>100.00</amnt><amntTp>D</amntTp>
+          </trLine>
+          <trLine>
+            <nr>2</nr><accID>1510</accID><docRef>BANK-2</docRef><effDate>2026-02-10</effDate>
+            <amnt>21.00</amnt><amntTp>D</amntTp>
+          </trLine>
+          <trLine>
+            <nr>3</nr><accID>1100</accID><docRef>BANK-2</docRef><effDate>2026-02-10</effDate>
+            <amnt>121.00</amnt><amntTp>C</amntTp>
+          </trLine>
+        </transaction>
+      </journal>
+    </transactions>
+  </company>
+</auditfile>

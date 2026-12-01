@@ -1,0 +1,771 @@
+/**
+ * Booking proposals built from what a document or a bank line says: purchase and sales invoices and their credit
+ * notes, payments matched to an open item, and memorial entries by hand. Every proposal is a draft for the owner to
+ * approve; nothing here posts. Pure.
+ *
+ * Signs: a line's amount is worked out signed (positive is debit) and written as a debit or a credit. A credit note
+ * books its invoice's lines the other way round. Amounts are in the base currency; a line from another currency keeps
+ * its own amount, the rate and where the rate came from beside it, and the cent a conversion may leave goes to the
+ * rounding account so every proposal balances exactly.
+ *
+ * Open items: a line on the receivables or payables account carries the item it belongs to (`itemRef`,
+ * `<counterparty id>:<invoice number>`), and a payment books on the same item, so what is left of it stays open.
+ */
+
+import type {
+  AccountRole,
+  AccountType,
+  DossierKind,
+  FinanceDate,
+  InvoiceFields,
+  ProposalKind,
+  ProposalLine,
+  ProposalProblem,
+  VatCode,
+} from '../domain/finance.js';
+import { normalizeIban, normalizeInvoiceNumber, normalizeName } from './fields.js';
+import { convertMinor, currencyExponent, percentOf, sumMinor } from './money.js';
+import { isInClosedMonths } from './periods.js';
+import { dutchRateCode, isReverseCharge, vatTreatment } from './vat-nl.js';
+
+/** What booking knows of an account in the administration's chart. */
+export interface BookingAccount {
+  code: string;
+  type: AccountType;
+  role: AccountRole | null;
+  activeFrom: FinanceDate | null;
+  activeUntil: FinanceDate | null;
+}
+
+/** The counterparty a document is from or to, with its defaults in this administration. */
+export interface BookingCounterparty {
+  id: string;
+  name: string | null;
+  /** The account its invoices book on (an expense for a supplier, revenue for a customer). */
+  defaultAccountCode: string | null;
+  defaultVatCode: VatCode | null;
+}
+
+export interface FxChoice {
+  /** Base currency per unit of the document's currency, as a decimal string. */
+  rate: string;
+  source: NonNullable<ProposalLine['fxSource']>;
+}
+
+/** Why a proposal couldn't be built. */
+export type BookingMissing =
+  | 'kind'
+  | 'issue_date'
+  | 'amounts'
+  | 'account'
+  | 'fx_rate'
+  | `role:${AccountRole}`;
+
+/** What the owner should know about a proposal that was built. */
+export type BookingNote =
+  | 'fallback_account'
+  | 'vat_review'
+  | 'no_item_ref'
+  | 'totals_differ'
+  | 'rounding_on_line'
+  | 'overpaid'
+  | 'unmatched';
+
+export type BookingResult<Extra = object> =
+  | ({
+      ok: true;
+      kind: ProposalKind;
+      entryDate: FinanceDate;
+      description: string;
+      counterpartyId: string | null;
+      invoiceNumber: string | null;
+      lines: ProposalLine[];
+      notes: BookingNote[];
+    } & Extra)
+  | { ok: false; missing: BookingMissing[] };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lines
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A proposal line with every optional field empty. */
+export function proposalLine(
+  accountCode: string,
+  amount: number,
+  extra: Partial<Omit<ProposalLine, 'accountCode' | 'debit' | 'credit'>> = {},
+): ProposalLine {
+  return {
+    accountCode,
+    debit: amount > 0 ? amount : 0,
+    credit: amount < 0 ? -amount : 0,
+    description: '',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    sourceCurrency: null,
+    sourceAmount: null,
+    fxRate: null,
+    fxSource: null,
+    counterpartyId: null,
+    itemRef: null,
+    documentId: null,
+    bankLineId: null,
+    ...extra,
+  };
+}
+
+/** A line's signed amount: debit positive, credit negative. */
+export function signedAmount(line: Pick<ProposalLine, 'debit' | 'credit'>): number {
+  return line.debit - line.credit;
+}
+
+/** The key of an open item: the counterparty and the invoice number as compared (`fcp_…:INV2027001`). */
+export function itemRefFor(counterpartyId: string | null, invoiceNumber: string | null): string | null {
+  const number = normalizeInvoiceNumber(invoiceNumber);
+  if (!counterpartyId || !number) return null;
+  const ref = `${counterpartyId}:${number}`;
+  return ref.length <= 140 ? ref : null;
+}
+
+/**
+ * What is still open on an item from its lines: positive while the counterparty owes us (a receivable) or we owe them
+ * (a payable); negative when it was paid too much or credited after payment.
+ */
+export function openAmountOf(
+  side: 'receivable' | 'payable',
+  lines: readonly Pick<ProposalLine, 'debit' | 'credit'>[],
+): number {
+  const balance = sumMinor(lines.map(signedAmount));
+  return side === 'receivable' ? balance : -balance;
+}
+
+function accountFor(accounts: readonly BookingAccount[], role: AccountRole): BookingAccount | null {
+  return accounts.find((a) => a.role === role) ?? null;
+}
+
+const clip = (text: string, max = 200) => (text.length > max ? text.slice(0, max) : text);
+
+/** Words from the document only (its counterparty and number), so no sentence needs translating. */
+function describe(...parts: (string | null | undefined)[]): string {
+  return clip(parts.filter((p): p is string => !!p && p.trim() !== '').join(' · '));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Invoices and credit notes
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface InvoiceBookingInput {
+  kind: DossierKind;
+  fields: InvoiceFields;
+  accounts: readonly BookingAccount[];
+  baseCurrency: string;
+  counterparty: BookingCounterparty | null;
+  documentId?: string | null;
+  /** The expense or revenue account when the counterparty has no default (the suspense account otherwise). */
+  fallbackAccountCode?: string | null;
+  /** The rate when the document's currency isn't the base currency. */
+  fx?: FxChoice | null;
+  /**
+   * The Dutch rate to charge yourself under reverse charge when the invoice shows none (it shows 0%). Left out, such
+   * a line is left for review rather than guessed.
+   */
+  reverseChargeRate?: string | null;
+}
+
+interface VatGroup {
+  vatCode: VatCode;
+  rate: string | null;
+  base: number;
+  vat: number;
+}
+
+const positiveRate = (rate: string | null | undefined): rate is string =>
+  !!rate && /^\d{1,2}(\.\d{1,2})?$/.test(rate) && Number(rate) > 0;
+
+/** The Dutch rate the totals of a document without a VAT breakdown work out to, to the cent; null otherwise. */
+function rateOfTotals(net: number, vat: number): string | null {
+  if (net === 0 || vat === 0) return null;
+  return ['21', '9'].find((rate) => percentOf(net, rate) === vat) ?? null;
+}
+
+/** The VAT code a group gets: as read, else the counterparty's default, else the Dutch rate it names, else review. */
+function resolveCode(
+  group: { vatCode: VatCode | null; rate: string | null; vat: number },
+  side: 'sale' | 'purchase',
+  input: InvoiceBookingInput,
+): VatCode {
+  const { fields, counterparty } = input;
+  const other = side === 'purchase' ? fields.supplier : fields.buyer;
+  const otherCountry = other.address?.country ?? other.vatId?.slice(0, 2) ?? null;
+  const dutch = !otherCountry || otherCountry.toUpperCase() === 'NL';
+  const code =
+    group.vatCode ??
+    counterparty?.defaultVatCode ??
+    (dutch && fields.currency === 'EUR' ? dutchRateCode(group.rate) : null) ??
+    'review';
+  const treatment = vatTreatment(code, side);
+  if (treatment.review) return 'review';
+  // VAT on the invoice where the code says there is none (a foreign supplier's own VAT, a reverse-charge invoice that
+  // charges VAT anyway) is not for Whombat to decide.
+  const chargesVat = side === 'sale' ? !!treatment.vatDue : treatment.inputVat && !isReverseCharge(code);
+  if (group.vat !== 0 && !chargesVat) return 'review';
+  return code;
+}
+
+/**
+ * The booking of an invoice, credit note or receipt. A purchase debits the expense per VAT rate and the input VAT and
+ * credits the payable; a sale debits the receivable and credits revenue per rate and the VAT payable. Under reverse
+ * charge (domestic, EU or from outside the EU) the VAT the buyer owes is booked as VAT due and as input VAT at once.
+ */
+export function buildInvoiceProposal(input: InvoiceBookingInput): BookingResult {
+  const { kind, fields, accounts } = input;
+  const side = kind === 'sales_invoice' || kind === 'sales_credit_note' ? 'sale' : 'purchase';
+  if (kind === 'other') return { ok: false, missing: ['kind'] };
+  const credit = kind === 'purchase_credit_note' || kind === 'sales_credit_note';
+  const sign = credit ? -1 : 1;
+  const missing: BookingMissing[] = [];
+  const notes = new Set<BookingNote>();
+  if (!fields.issueDate) missing.push('issue_date');
+
+  // The VAT breakdown, or one group from the totals when the document has none.
+  const net =
+    fields.totalNet ?? (fields.totalGross !== null ? fields.totalGross - (fields.totalVat ?? 0) : null);
+  const raw =
+    fields.vat.length > 0
+      ? fields.vat.map((v) => ({ vatCode: v.vatCode, rate: v.rate, base: v.base, vat: v.vat }))
+      : net !== null
+        ? [
+            {
+              vatCode: null,
+              rate: rateOfTotals(net, fields.totalVat ?? 0),
+              base: net,
+              vat: fields.totalVat ?? 0,
+            },
+          ]
+        : [];
+  if (raw.length === 0) missing.push('amounts');
+
+  const itemRole: AccountRole = side === 'sale' ? 'receivables' : 'payables';
+  const vatRole: AccountRole = side === 'sale' ? 'vat_payable' : 'vat_receivable';
+  const itemAccount = accountFor(accounts, itemRole);
+  if (!itemAccount) missing.push(`role:${itemRole}`);
+  const suspense = accountFor(accounts, 'suspense');
+  const mainCode =
+    input.counterparty?.defaultAccountCode ?? input.fallbackAccountCode ?? suspense?.code ?? null;
+  if (!mainCode) missing.push('account');
+
+  const currency = fields.currency ?? input.baseCurrency;
+  const foreign = currency !== input.baseCurrency;
+  if (foreign && !input.fx) missing.push('fx_rate');
+
+  const groups: VatGroup[] = raw.map((g) => ({ ...g, vatCode: resolveCode(g, side, input) }));
+  // VAT on the document is booked on the VAT account even when its code waits for review, so the entry balances
+  // and the review blocks approval until the owner decides.
+  const needsVatAccount = groups.some((g) => g.vat !== 0);
+  if (needsVatAccount && !accountFor(accounts, vatRole)) missing.push(`role:${vatRole}`);
+  const reverse = side === 'purchase' && groups.some((g) => isReverseCharge(g.vatCode));
+  if (reverse && !accountFor(accounts, 'vat_receivable')) missing.push('role:vat_receivable');
+  const dueAccount = accountFor(accounts, 'vat_reverse_charge') ?? accountFor(accounts, 'vat_payable');
+  if (reverse && !dueAccount) missing.push('role:vat_reverse_charge');
+  if (missing.length > 0 || !itemAccount || !mainCode) return { ok: false, missing: [...new Set(missing)] };
+  if (!input.counterparty?.defaultAccountCode && !input.fallbackAccountCode) notes.add('fallback_account');
+
+  const counterpartyId = input.counterparty?.id ?? null;
+  const partyName = input.counterparty?.name ?? (side === 'sale' ? fields.buyer.name : fields.supplier.name);
+  const description = describe(partyName, fields.invoiceNumber);
+  const itemNumber =
+    credit && fields.creditedInvoiceNumber ? fields.creditedInvoiceNumber : fields.invoiceNumber;
+  const itemRef = itemRefFor(counterpartyId, itemNumber);
+  if (!itemRef) notes.add('no_item_ref');
+  const documentId = input.documentId ?? null;
+  // Revenue and VAT due are credits on a sale; expense and input VAT are debits on a purchase.
+  const direction = side === 'sale' ? -sign : sign;
+
+  const lines: { code: string; amount: number; extra: Partial<ProposalLine> }[] = [];
+  for (const g of groups) {
+    let code = g.vatCode;
+    let selfVat = 0;
+    if (side === 'purchase' && isReverseCharge(code)) {
+      const rate = positiveRate(g.rate)
+        ? g.rate
+        : positiveRate(input.reverseChargeRate)
+          ? input.reverseChargeRate
+          : null;
+      if (rate) selfVat = percentOf(g.base, rate);
+      else code = 'review';
+      g.rate = rate ?? g.rate;
+    }
+    if (code === 'review') notes.add('vat_review');
+    const vatFields = { vatCode: code, vatRate: g.rate, vatBase: g.base * sign };
+    lines.push({
+      code: mainCode,
+      amount: direction * g.base,
+      extra: { ...vatFields, description: describe(description, g.rate ? `${g.rate}%` : null) },
+    });
+    if (g.vat !== 0 && !isReverseCharge(code)) {
+      lines.push({
+        code: (accountFor(accounts, vatRole) as BookingAccount).code,
+        amount: direction * g.vat,
+        extra: { ...vatFields, description: describe(description, g.rate ? `${g.rate}%` : null) },
+      });
+    }
+    if (selfVat !== 0 && code !== 'review') {
+      const vatDescription = describe(description, g.rate ? `${g.rate}%` : null);
+      lines.push({
+        code: (accountFor(accounts, 'vat_receivable') as BookingAccount).code,
+        amount: sign * selfVat,
+        extra: { ...vatFields, description: vatDescription },
+      });
+      lines.push({
+        code: (dueAccount as BookingAccount).code,
+        amount: -sign * selfVat,
+        extra: { ...vatFields, description: vatDescription },
+      });
+    }
+  }
+
+  // What is owed: the document's total, else the sum of its groups. A difference of a cent per group is rounding;
+  // more than that goes to suspense for the owner to look at.
+  const groupsTotal = sumMinor(groups.map((g) => g.base + g.vat));
+  const gross = fields.totalGross ?? fields.amountDue ?? groupsTotal;
+  lines.push({
+    code: itemAccount.code,
+    amount: -direction * gross,
+    extra: { description, counterpartyId, itemRef },
+  });
+  const difference = gross - groupsTotal;
+  if (difference !== 0) {
+    const small = Math.abs(difference) <= groups.length;
+    if (!small) notes.add('totals_differ');
+    const target = small ? accountFor(accounts, 'rounding') : suspense;
+    if (target) lines.push({ code: target.code, amount: direction * difference, extra: { description } });
+    else if (!small) return { ok: false, missing: ['role:suspense'] };
+    else lines.push({ code: mainCode, amount: direction * difference, extra: { description } });
+  }
+
+  const built = toBaseCurrency(lines, {
+    currency,
+    baseCurrency: input.baseCurrency,
+    fx: foreign ? (input.fx ?? null) : null,
+    rounding: accountFor(accounts, 'rounding'),
+    notes,
+  });
+  const result = built.map((l) => ({ ...l, counterpartyId: l.counterpartyId ?? counterpartyId, documentId }));
+  return {
+    ok: true,
+    kind: credit ? 'credit_note' : side === 'sale' ? 'sales' : 'purchase',
+    entryDate: fields.issueDate as FinanceDate,
+    description,
+    counterpartyId,
+    invoiceNumber: fields.invoiceNumber,
+    lines: result,
+    notes: [...notes],
+  };
+}
+
+/**
+ * Signed lines as proposal lines in the base currency. In another currency each line is converted by itself (half
+ * away from zero) and keeps its own amount, the rate and its source; what the conversions leave goes to the rounding
+ * account, or onto the largest line without an open item when there is none.
+ */
+function toBaseCurrency(
+  lines: { code: string; amount: number; extra: Partial<ProposalLine> }[],
+  options: {
+    currency: string;
+    baseCurrency: string;
+    fx: FxChoice | null;
+    rounding: BookingAccount | null;
+    notes: Set<BookingNote>;
+  },
+): ProposalLine[] {
+  const nonZero = lines.filter((l) => l.amount !== 0);
+  if (!options.fx) return nonZero.map((l) => proposalLine(l.code, l.amount, l.extra));
+  const { rate, source } = options.fx;
+  const exponents = { from: currencyExponent(options.currency), to: currencyExponent(options.baseCurrency) };
+  const out = nonZero.map((l) =>
+    proposalLine(l.code, convertMinor(l.amount, rate, exponents), {
+      ...l.extra,
+      vatBase:
+        l.extra.vatBase === null || l.extra.vatBase === undefined
+          ? null
+          : convertMinor(l.extra.vatBase, rate, exponents),
+      sourceCurrency: options.currency,
+      sourceAmount: Math.abs(l.amount),
+      fxRate: rate,
+      fxSource: source,
+    }),
+  );
+  const left = sumMinor(out.map(signedAmount));
+  if (left !== 0) {
+    if (options.rounding) out.push(proposalLine(options.rounding.code, -left, { description: '' }));
+    else {
+      options.notes.add('rounding_on_line');
+      const largest = out
+        .filter((l) => !l.itemRef)
+        .reduce<ProposalLine | null>(
+          (best, l) => (!best || Math.abs(signedAmount(l)) > Math.abs(signedAmount(best)) ? l : best),
+          null,
+        );
+      if (largest) {
+        const amount = signedAmount(largest) - left;
+        largest.debit = amount > 0 ? amount : 0;
+        largest.credit = amount < 0 ? -amount : 0;
+      }
+    }
+  }
+  return out.filter((l) => l.debit !== 0 || l.credit !== 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bank lines
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What booking and matching know of a bank line. */
+export interface BankLineFacts {
+  id: string | null;
+  /** Signed: positive is money in. */
+  amount: number;
+  currency: string;
+  bookingDate: FinanceDate;
+  counterpartyName: string | null;
+  counterpartyIban: string | null;
+  description: string;
+  endToEndId: string | null;
+}
+
+/** What booking and matching know of an open item. */
+export interface OpenItemFacts {
+  itemRef: string;
+  side: 'receivable' | 'payable';
+  counterpartyId: string | null;
+  counterpartyName: string | null;
+  invoiceNumber: string | null;
+  /** Positive while money is still owed in the item's direction (`openAmountOf`). */
+  open: number;
+  /** The payment reference the invoice asked for (a structured reference, a customer number). */
+  paymentReference?: string | null;
+  /** The counterparty's known IBANs. */
+  counterpartyIbans?: readonly string[];
+  /** The end-to-end id of a payment made for it, when known. */
+  endToEndId?: string | null;
+}
+
+export interface PaymentBookingInput {
+  bankLine: BankLineFacts;
+  /** The ledger account of the bank account the line is on. */
+  bankAccountCode: string;
+  /** The open item it pays, or null to book it on the suspense account. */
+  item: OpenItemFacts | null;
+  accounts: readonly BookingAccount[];
+  baseCurrency: string;
+  fx?: FxChoice | null;
+}
+
+/**
+ * The booking of a bank line: against its open item (the same `itemRef`, so a partial payment leaves the rest open,
+ * and a payment beyond what is open puts the rest on suspense), or on the suspense account when nothing matches.
+ * `applied` and `rest` are in the base currency, in the item's direction.
+ */
+export function buildPaymentProposal(
+  input: PaymentBookingInput,
+): BookingResult<{ applied: number; rest: number }> {
+  const { bankLine: line, item, accounts } = input;
+  const missing: BookingMissing[] = [];
+  const suspense = accountFor(accounts, 'suspense');
+  const itemRole: AccountRole | null = item
+    ? item.side === 'receivable'
+      ? 'receivables'
+      : 'payables'
+    : null;
+  const itemAccount = itemRole ? accountFor(accounts, itemRole) : null;
+  if (itemRole && !itemAccount) missing.push(`role:${itemRole}`);
+  const foreign = line.currency !== input.baseCurrency;
+  if (foreign && !input.fx) missing.push('fx_rate');
+  if (line.amount === 0) missing.push('amounts');
+
+  // In another currency the bank line is converted once; the item and suspense lines share exactly that amount, so
+  // the cent a conversion leaves stays with them and the bank line matches the bank. Open items are in the base
+  // currency, so what the line settles is worked out after the conversion.
+  const exponents = { from: currencyExponent(line.currency), to: currencyExponent(input.baseCurrency) };
+  const fx = foreign && input.fx ? input.fx : null;
+  const bankBase = fx ? convertMinor(line.amount, fx.rate, exponents) : line.amount;
+  // How much this line reduces the item by, in the item's own direction.
+  const settles = item ? (item.side === 'receivable' ? bankBase : -bankBase) : 0;
+  let applied = settles;
+  if (item && item.open > 0 && settles > item.open) applied = item.open;
+  if (item && item.open < 0 && settles < item.open) applied = item.open;
+  const rest = item ? settles - applied : 0;
+  if ((!item || rest !== 0) && !suspense) missing.push('role:suspense');
+  if (missing.length > 0) return { ok: false, missing: [...new Set(missing)] };
+
+  const notes = new Set<BookingNote>();
+  if (!item) notes.add('unmatched');
+  if (rest !== 0) notes.add('overpaid');
+  const description = describe(item?.counterpartyName ?? line.counterpartyName, item?.invoiceNumber);
+  const toLedger = (n: number) => (item?.side === 'payable' ? n : -n);
+  // The source amount goes with the bank line, and with the one other line when it takes the whole amount.
+  const fxFields = fx
+    ? {
+        sourceCurrency: line.currency,
+        sourceAmount: Math.abs(line.amount),
+        fxRate: fx.rate,
+        fxSource: fx.source,
+      }
+    : {};
+  const bank = { description, bankLineId: line.id };
+  const lines: ProposalLine[] = [proposalLine(input.bankAccountCode, bankBase, { ...bank, ...fxFields })];
+  const itemBase = item ? toLedger(applied) : 0;
+  const suspenseBase = -bankBase - itemBase;
+  const whole = (n: number) => (n === -bankBase ? fxFields : {});
+  if (item && itemAccount && itemBase !== 0) {
+    lines.push(
+      proposalLine(itemAccount.code, itemBase, {
+        ...bank,
+        ...whole(itemBase),
+        counterpartyId: item.counterpartyId,
+        itemRef: item.itemRef,
+      }),
+    );
+  }
+  if (suspenseBase !== 0) {
+    lines.push(
+      proposalLine((suspense as BookingAccount).code, suspenseBase, { ...bank, ...whole(suspenseBase) }),
+    );
+  }
+  return {
+    ok: true,
+    kind: 'bank',
+    entryDate: line.bookingDate,
+    description,
+    counterpartyId: item?.counterpartyId ?? null,
+    invoiceNumber: item?.invoiceNumber ?? null,
+    lines,
+    notes: [...notes],
+    applied,
+    rest,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Matching bank lines to open items
+// ---------------------------------------------------------------------------------------------------------------
+
+export type MatchSignal =
+  | 'end_to_end_id'
+  | 'payment_reference'
+  | 'invoice_number'
+  | 'iban'
+  | 'amount_exact'
+  | 'amount_partial'
+  | 'name';
+
+export interface BankMatch {
+  itemRef: string;
+  score: number;
+  signals: MatchSignal[];
+  /**
+   * `strong`: a reference that names the item (end-to-end id, payment reference, invoice number); `likely`: the
+   * counterparty's IBAN and exactly the open amount; `weak`: an IBAN or a name with an amount; `none`: nothing that
+   * identifies the item. A date and an amount alone never match.
+   */
+  strength: 'strong' | 'likely' | 'weak' | 'none';
+}
+
+const SIGNAL_POINTS: Readonly<Record<MatchSignal, number>> = {
+  end_to_end_id: 60,
+  payment_reference: 60,
+  invoice_number: 40,
+  iban: 25,
+  amount_exact: 25,
+  amount_partial: 5,
+  name: 10,
+};
+
+/** Upper case, every run of other characters as one space, padded so a search can match whole words. */
+function words(text: string): string {
+  return ` ${text
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()} `;
+}
+
+/** Whether a reference appears in a text as whole words, or as one word with its separators taken out. */
+function mentions(text: string, reference: string | null | undefined, minLength: number): boolean {
+  if (!reference) return false;
+  const compact = normalizeInvoiceNumber(reference);
+  if (!compact || compact.length < minLength || !/\d/.test(compact)) return false;
+  const haystack = words(text);
+  if (haystack.includes(words(reference))) return true;
+  return haystack.split(' ').some((w) => w === compact);
+}
+
+/** How well a bank line fits an open item. A line that would move the item the wrong way fits not at all. */
+export function scoreBankMatch(line: BankLineFacts, item: OpenItemFacts): BankMatch {
+  const settles = item.side === 'receivable' ? line.amount : -line.amount;
+  const none: BankMatch = { itemRef: item.itemRef, score: 0, signals: [], strength: 'none' };
+  if (item.open === 0 || settles === 0 || Math.sign(settles) !== Math.sign(item.open)) return none;
+  const signals: MatchSignal[] = [];
+  const text = `${line.description} ${line.endToEndId ?? ''}`;
+  const e2e = normalizeInvoiceNumber(line.endToEndId);
+  if (e2e && e2e !== 'NOTPROVIDED' && e2e === normalizeInvoiceNumber(item.endToEndId))
+    signals.push('end_to_end_id');
+  if (mentions(text, item.paymentReference, 6)) signals.push('payment_reference');
+  if (mentions(text, item.invoiceNumber, 4)) signals.push('invoice_number');
+  const iban = normalizeIban(line.counterpartyIban);
+  if (iban && (item.counterpartyIbans ?? []).some((i) => normalizeIban(i) === iban)) signals.push('iban');
+  if (Math.abs(settles) === Math.abs(item.open)) signals.push('amount_exact');
+  else if (Math.abs(settles) < Math.abs(item.open)) signals.push('amount_partial');
+  const theirs = normalizeName(line.counterpartyName);
+  const ours = normalizeName(item.counterpartyName);
+  if (
+    theirs &&
+    ours &&
+    (theirs === ours || words(theirs).includes(words(ours)) || words(ours).includes(words(theirs)))
+  ) {
+    signals.push('name');
+  }
+  const has = (s: MatchSignal) => signals.includes(s);
+  const amount = has('amount_exact') || has('amount_partial');
+  const strength: BankMatch['strength'] =
+    has('end_to_end_id') || has('payment_reference') || has('invoice_number')
+      ? 'strong'
+      : has('iban') && has('amount_exact')
+        ? 'likely'
+        : (has('iban') || has('name')) && amount
+          ? 'weak'
+          : 'none';
+  if (strength === 'none') return { ...none, signals };
+  return { itemRef: item.itemRef, score: sumMinor(signals.map((s) => SIGNAL_POINTS[s])), signals, strength };
+}
+
+/**
+ * The open item a bank line pays, when one stands out: strong or likely, and ahead of every other item (a higher
+ * strength, or the same strength and a higher score). Otherwise null, and the candidates for the owner to choose from.
+ */
+export function bestBankMatch(
+  line: BankLineFacts,
+  items: readonly OpenItemFacts[],
+): { match: BankMatch | null; candidates: BankMatch[] } {
+  const rank = { strong: 3, likely: 2, weak: 1, none: 0 } as const;
+  const candidates = items
+    .map((item) => scoreBankMatch(line, item))
+    .filter((m) => m.strength !== 'none')
+    .sort((a, b) => rank[b.strength] - rank[a.strength] || b.score - a.score);
+  const [first, second] = candidates;
+  if (!first || rank[first.strength] < rank.likely) return { match: null, candidates };
+  if (second && rank[second.strength] === rank[first.strength] && second.score === first.score) {
+    return { match: null, candidates };
+  }
+  return { match: first, candidates };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Memorial entries
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface MemorialLineInput {
+  accountCode: string;
+  /** Either a signed amount (positive is debit) or a debit and a credit. */
+  amount?: number;
+  debit?: number;
+  credit?: number;
+  description?: string | null;
+  vatCode?: VatCode | null;
+  vatRate?: string | null;
+  vatBase?: number | null;
+  counterpartyId?: string | null;
+  itemRef?: string | null;
+  documentId?: string | null;
+}
+
+/**
+ * The lines of an entry made by hand (a correction, a depreciation, a payroll journal). Each line keeps both sides as
+ * given, so `proposalProblems` can tell the owner about a line on both sides or none; a line without its own words
+ * takes the entry's description.
+ */
+export function buildMemorialLines(lines: readonly MemorialLineInput[], description = ''): ProposalLine[] {
+  return lines.map((l) => {
+    const signed = l.amount ?? 0;
+    const debit = l.amount !== undefined ? Math.max(signed, 0) : (l.debit ?? 0);
+    const credit = l.amount !== undefined ? Math.max(-signed, 0) : (l.credit ?? 0);
+    return {
+      ...proposalLine(l.accountCode, 0, {
+        description: clip(l.description ?? description),
+        vatCode: l.vatCode ?? null,
+        vatRate: l.vatRate ?? null,
+        vatBase: l.vatBase ?? null,
+        counterpartyId: l.counterpartyId ?? null,
+        itemRef: l.itemRef ?? null,
+        documentId: l.documentId ?? null,
+      }),
+      debit,
+      credit,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Problems
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface ProposalCheckInput {
+  lines: readonly ProposalLine[];
+  entryDate: FinanceDate;
+  accounts: readonly BookingAccount[];
+  /** The first day Whombat keeps these books. */
+  startDate?: FinanceDate | null;
+  /** The closed months (`2027-01`). */
+  closedMonths?: Iterable<string>;
+}
+
+const PROBLEM_ORDER: readonly ProposalProblem[] = [
+  'unbalanced',
+  'too_few_lines',
+  'unknown_account',
+  'inactive_account',
+  'closed_period',
+  'before_start',
+  'vat_review',
+  'both_sides',
+  'zero_line',
+];
+
+/** What keeps a proposal from being approved, in a fixed order; empty when nothing does. */
+export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
+  const found = new Set<ProposalProblem>();
+  const { lines, entryDate } = input;
+  const byCode = new Map(input.accounts.map((a) => [a.code, a]));
+  if (lines.length < 2) found.add('too_few_lines');
+  let debit = 0;
+  let credit = 0;
+  for (const line of lines) {
+    if (
+      line.debit < 0 ||
+      line.credit < 0 ||
+      !Number.isSafeInteger(line.debit) ||
+      !Number.isSafeInteger(line.credit)
+    ) {
+      found.add('unbalanced');
+      continue;
+    }
+    debit = sumMinor([debit, line.debit]);
+    credit = sumMinor([credit, line.credit]);
+    if (line.debit > 0 && line.credit > 0) found.add('both_sides');
+    if (line.debit === 0 && line.credit === 0) found.add('zero_line');
+    if (line.vatCode === 'review') found.add('vat_review');
+    const account = byCode.get(line.accountCode);
+    if (!account) found.add('unknown_account');
+    else if (
+      (account.activeFrom && entryDate < account.activeFrom) ||
+      (account.activeUntil && entryDate > account.activeUntil)
+    ) {
+      found.add('inactive_account');
+    }
+  }
+  if (debit !== credit) found.add('unbalanced');
+  if (input.startDate && entryDate < input.startDate) found.add('before_start');
+  if (input.closedMonths && isInClosedMonths(entryDate, input.closedMonths)) found.add('closed_period');
+  return PROBLEM_ORDER.filter((p) => found.has(p));
+}

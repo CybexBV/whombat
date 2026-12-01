@@ -1,0 +1,4 @@
+Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort
+Example Trading B.V.;INV-2025-0099;15-12-2025;14-01-2026;1.210,00;debiteur
+Acme Supplies B.V.;A-7781;20 december 2025;;302,50;crediteur
+Acme Supplies B.V.;A-7790;2025-12-28;2026-01-27;-50,00;crediteur

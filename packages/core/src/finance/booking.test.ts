@@ -1,0 +1,611 @@
+import { describe, expect, it } from 'vitest';
+import { type InvoiceFields, ProposalLine } from '../domain/finance.js';
+import {
+  type BankLineFacts,
+  type BookingAccount,
+  type BookingCounterparty,
+  bestBankMatch,
+  buildInvoiceProposal,
+  buildMemorialLines,
+  buildPaymentProposal,
+  type InvoiceBookingInput,
+  itemRefFor,
+  type OpenItemFacts,
+  openAmountOf,
+  proposalLine,
+  proposalProblems,
+  scoreBankMatch,
+  signedAmount,
+} from './booking.js';
+import { emptyInvoiceFields } from './fields.js';
+
+const account = (
+  code: string,
+  type: BookingAccount['type'],
+  role: BookingAccount['role'] = null,
+): BookingAccount => ({
+  code,
+  type,
+  role,
+  activeFrom: null,
+  activeUntil: null,
+});
+
+const ACCOUNTS: BookingAccount[] = [
+  account('1100', 'asset', 'bank'),
+  account('1300', 'asset', 'receivables'),
+  account('1600', 'liability', 'payables'),
+  account('1510', 'liability', 'vat_payable'),
+  account('1520', 'asset', 'vat_receivable'),
+  account('1530', 'liability', 'vat_reverse_charge'),
+  account('2000', 'liability', 'suspense'),
+  account('8990', 'expense', 'rounding'),
+  account('4500', 'expense'),
+  account('8000', 'revenue'),
+];
+
+const SUPPLIER: BookingCounterparty = {
+  id: 'fcp_acmesupplies1',
+  name: 'Acme Supplies B.V.',
+  defaultAccountCode: '4500',
+  defaultVatCode: null,
+};
+
+const CUSTOMER: BookingCounterparty = {
+  id: 'fcp_customer00001',
+  name: 'Example Trading B.V.',
+  defaultAccountCode: '8000',
+  defaultVatCode: null,
+};
+
+function fields(overrides: Partial<InvoiceFields> = {}): InvoiceFields {
+  return {
+    ...emptyInvoiceFields(),
+    documentType: 'invoice',
+    invoiceNumber: 'INV-2027-001',
+    issueDate: '2027-01-12',
+    currency: 'EUR',
+    supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.', vatId: 'NL000099991B11' },
+    totalNet: 15000,
+    totalVat: 2550,
+    totalGross: 17550,
+    vat: [
+      { vatCode: null, rate: '21', base: 10000, vat: 2100 },
+      { vatCode: null, rate: '9', base: 5000, vat: 450 },
+    ],
+    ...overrides,
+  };
+}
+
+const book = (input: Partial<InvoiceBookingInput> = {}) =>
+  buildInvoiceProposal({
+    kind: 'purchase_invoice',
+    fields: fields(),
+    accounts: ACCOUNTS,
+    baseCurrency: 'EUR',
+    counterparty: SUPPLIER,
+    documentId: 'fdc_document00001',
+    ...input,
+  });
+
+/** The lines as `[account, debit, credit, vatCode]`, the facts a booking is about. */
+const brief = (lines: readonly ProposalLine[]) =>
+  lines.map((l) => [l.accountCode, l.debit, l.credit, l.vatCode]);
+
+const balanced = (lines: readonly ProposalLine[]) =>
+  lines.reduce((a, l) => a + l.debit, 0) === lines.reduce((a, l) => a + l.credit, 0);
+
+function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
+  if (!result.ok) throw new Error(`not built: ${JSON.stringify(result)}`);
+  return result as Extract<T, { ok: true }>;
+}
+
+describe('a purchase invoice', () => {
+  it('debits the expense and input VAT per rate and credits the payable as an open item', () => {
+    const result = ok(book());
+    expect(result.kind).toBe('purchase');
+    expect(result.entryDate).toBe('2027-01-12');
+    expect(brief(result.lines)).toEqual([
+      ['4500', 10000, 0, 'nl_high'],
+      ['1520', 2100, 0, 'nl_high'],
+      ['4500', 5000, 0, 'nl_low'],
+      ['1520', 450, 0, 'nl_low'],
+      ['1600', 0, 17550, null],
+    ]);
+    const payable = result.lines.at(-1);
+    expect(payable).toMatchObject({ itemRef: 'fcp_acmesupplies1:INV2027001', counterpartyId: SUPPLIER.id });
+    expect(result.lines.every((l) => l.documentId === 'fdc_document00001')).toBe(true);
+    expect(result.lines.every((l) => ProposalLine.safeParse(l).success)).toBe(true);
+    expect(result.notes).toEqual([]);
+    expect(
+      proposalProblems({ lines: result.lines, entryDate: result.entryDate, accounts: ACCOUNTS }),
+    ).toEqual([]);
+  });
+
+  it('books the reverse of a credit note against the invoice it corrects', () => {
+    const result = ok(
+      book({
+        kind: 'purchase_credit_note',
+        fields: fields({
+          documentType: 'credit_note',
+          invoiceNumber: 'CN-7',
+          creditedInvoiceNumber: 'INV-2027-001',
+        }),
+      }),
+    );
+    expect(result.kind).toBe('credit_note');
+    expect(brief(result.lines)).toEqual([
+      ['4500', 0, 10000, 'nl_high'],
+      ['1520', 0, 2100, 'nl_high'],
+      ['4500', 0, 5000, 'nl_low'],
+      ['1520', 0, 450, 'nl_low'],
+      ['1600', 17550, 0, null],
+    ]);
+    expect(result.lines.at(-1)?.itemRef).toBe('fcp_acmesupplies1:INV2027001');
+    expect(result.lines[0]?.vatBase).toBe(-10000);
+  });
+
+  it('books reverse charge as VAT due and input VAT at once', () => {
+    const eu = fields({
+      supplier: { ...fields().supplier, vatId: 'DE000099998', address: null },
+      totalVat: 0,
+      totalGross: 10000,
+      totalNet: 10000,
+      vat: [{ vatCode: 'eu_services', rate: '0', base: 10000, vat: 0 }],
+    });
+    const result = ok(book({ fields: eu, reverseChargeRate: '21' }));
+    expect(brief(result.lines)).toEqual([
+      ['4500', 10000, 0, 'eu_services'],
+      ['1520', 2100, 0, 'eu_services'],
+      ['1530', 0, 2100, 'eu_services'],
+      ['1600', 0, 10000, null],
+    ]);
+    expect(result.lines[1]?.vatRate).toBe('21');
+  });
+
+  it('leaves reverse charge for review when no rate is known', () => {
+    const eu = fields({
+      totalVat: 0,
+      totalGross: 10000,
+      totalNet: 10000,
+      vat: [{ vatCode: 'eu_services', rate: '0', base: 10000, vat: 0 }],
+    });
+    const result = ok(book({ fields: eu }));
+    expect(brief(result.lines)).toEqual([
+      ['4500', 10000, 0, 'review'],
+      ['1600', 0, 10000, null],
+    ]);
+    expect(result.notes).toContain('vat_review');
+    expect(
+      proposalProblems({ lines: result.lines, entryDate: result.entryDate, accounts: ACCOUNTS }),
+    ).toEqual(['vat_review']);
+  });
+
+  it('uses the counterparty’s VAT code, and reviews what it can’t place', () => {
+    const zero = fields({
+      totalVat: 0,
+      totalGross: 10000,
+      totalNet: 10000,
+      vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }],
+    });
+    expect(ok(book({ fields: zero })).lines[0]?.vatCode).toBe('review');
+    expect(
+      ok(book({ fields: zero, counterparty: { ...SUPPLIER, defaultVatCode: 'nl_exempt' } })).lines[0]
+        ?.vatCode,
+    ).toBe('nl_exempt');
+    // A German supplier’s own 19% is not Dutch input VAT.
+    const german = fields({
+      supplier: { ...fields().supplier, vatId: 'DE000099998' },
+      totalVat: 1900,
+      totalGross: 11900,
+      totalNet: 10000,
+      vat: [{ vatCode: null, rate: '19', base: 10000, vat: 1900 }],
+    });
+    expect(brief(ok(book({ fields: german })).lines)).toEqual([
+      ['4500', 10000, 0, 'review'],
+      ['1520', 1900, 0, 'review'],
+      ['1600', 0, 11900, null],
+    ]);
+  });
+
+  it('books from the totals when there is no VAT breakdown', () => {
+    const result = ok(
+      book({ fields: fields({ vat: [], totalNet: 10000, totalVat: 2100, totalGross: 12100 }) }),
+    );
+    expect(brief(result.lines)).toEqual([
+      ['4500', 10000, 0, 'nl_high'],
+      ['1520', 2100, 0, 'nl_high'],
+      ['1600', 0, 12100, null],
+    ]);
+    // VAT that is no Dutch rate of the net is left for review, still booked so the entry balances.
+    const odd = ok(book({ fields: fields({ vat: [], totalNet: 10000, totalVat: 1500, totalGross: 11500 }) }));
+    expect(brief(odd.lines)).toEqual([
+      ['4500', 10000, 0, 'review'],
+      ['1520', 1500, 0, 'review'],
+      ['1600', 0, 11500, null],
+    ]);
+  });
+
+  it('puts a cent of difference on rounding and more on suspense', () => {
+    const cent = ok(book({ fields: fields({ totalGross: 17551 }) }));
+    expect(cent.lines.at(-1)).toMatchObject({ accountCode: '8990', debit: 1 });
+    expect(cent.notes).toEqual([]);
+    const more = ok(book({ fields: fields({ totalGross: 18000 }) }));
+    expect(more.lines.at(-1)).toMatchObject({ accountCode: '2000', debit: 450 });
+    expect(more.notes).toContain('totals_differ');
+    expect(balanced(more.lines)).toBe(true);
+  });
+
+  it('falls back to suspense without a default account and says so', () => {
+    const result = ok(book({ counterparty: { ...SUPPLIER, defaultAccountCode: null } }));
+    expect(result.lines[0]?.accountCode).toBe('2000');
+    expect(result.notes).toContain('fallback_account');
+    expect(ok(book({ counterparty: null })).notes).toEqual(['fallback_account', 'no_item_ref']);
+  });
+
+  it('says what is missing', () => {
+    expect(book({ fields: fields({ issueDate: null }) })).toEqual({ ok: false, missing: ['issue_date'] });
+    expect(
+      book({ accounts: ACCOUNTS.filter((a) => a.role !== 'payables' && a.role !== 'vat_receivable') }),
+    ).toEqual({
+      ok: false,
+      missing: ['role:payables', 'role:vat_receivable'],
+    });
+    expect(book({ fields: fields({ vat: [], totalNet: null, totalGross: null }) })).toEqual({
+      ok: false,
+      missing: ['amounts'],
+    });
+    expect(book({ kind: 'other' })).toEqual({ ok: false, missing: ['kind'] });
+    expect(book({ fields: fields({ currency: 'USD' }) })).toEqual({ ok: false, missing: ['fx_rate'] });
+  });
+});
+
+describe('a sales invoice', () => {
+  it('debits the receivable and credits revenue and VAT per rate', () => {
+    const result = ok(
+      book({
+        kind: 'sales_invoice',
+        counterparty: CUSTOMER,
+        fields: fields({
+          supplier: { ...fields().supplier, vatId: 'NL000099998B57' },
+          invoiceNumber: '2027-0042',
+        }),
+      }),
+    );
+    expect(result.kind).toBe('sales');
+    expect(brief(result.lines)).toEqual([
+      ['8000', 0, 10000, 'nl_high'],
+      ['1510', 0, 2100, 'nl_high'],
+      ['8000', 0, 5000, 'nl_low'],
+      ['1510', 0, 450, 'nl_low'],
+      ['1300', 17550, 0, null],
+    ]);
+    expect(result.lines.at(-1)?.itemRef).toBe('fcp_customer00001:20270042');
+  });
+
+  it('books a credit note to a customer the other way round', () => {
+    const result = ok(book({ kind: 'sales_credit_note', counterparty: CUSTOMER }));
+    expect(brief(result.lines).at(-1)).toEqual(['1300', 0, 17550, null]);
+    expect(brief(result.lines)[0]).toEqual(['8000', 10000, 0, 'nl_high']);
+  });
+
+  it('books an EU service sale without VAT', () => {
+    const result = ok(
+      book({
+        kind: 'sales_invoice',
+        counterparty: { ...CUSTOMER, defaultVatCode: 'eu_services' },
+        fields: fields({
+          totalNet: 10000,
+          totalVat: 0,
+          totalGross: 10000,
+          vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }],
+        }),
+      }),
+    );
+    expect(brief(result.lines)).toEqual([
+      ['8000', 0, 10000, 'eu_services'],
+      ['1300', 10000, 0, null],
+    ]);
+  });
+});
+
+describe('another currency', () => {
+  it('converts each line, keeps the source amount and rate, and rounds into the rounding account', () => {
+    const usd = fields({
+      currency: 'USD',
+      supplier: { ...fields().supplier, vatId: null },
+      totalNet: 101,
+      totalVat: 21,
+      totalGross: 122,
+      vat: [{ vatCode: 'nl_high', rate: '21', base: 101, vat: 21 }],
+    });
+    const result = ok(book({ fields: usd, fx: { rate: '0.5', source: 'document' } }));
+    expect(brief(result.lines)).toEqual([
+      ['4500', 51, 0, 'nl_high'],
+      ['1520', 11, 0, 'nl_high'],
+      ['1600', 0, 61, null],
+      ['8990', 0, 1, null],
+    ]);
+    expect(result.lines[0]).toMatchObject({
+      sourceCurrency: 'USD',
+      sourceAmount: 101,
+      fxRate: '0.5',
+      fxSource: 'document',
+    });
+    expect(balanced(result.lines)).toBe(true);
+  });
+
+  it('puts the cent on the largest line when there is no rounding account', () => {
+    const usd = fields({
+      currency: 'USD',
+      totalNet: 101,
+      totalVat: 21,
+      totalGross: 122,
+      vat: [{ vatCode: 'nl_high', rate: '21', base: 101, vat: 21 }],
+    });
+    const result = ok(
+      book({
+        fields: usd,
+        fx: { rate: '0.5', source: 'manual' },
+        accounts: ACCOUNTS.filter((a) => a.role !== 'rounding'),
+      }),
+    );
+    expect(brief(result.lines)).toEqual([
+      ['4500', 50, 0, 'nl_high'],
+      ['1520', 11, 0, 'nl_high'],
+      ['1600', 0, 61, null],
+    ]);
+    expect(result.notes).toContain('rounding_on_line');
+  });
+});
+
+describe('a payment', () => {
+  const invoiceLines = ok(book()).lines;
+  const ref = itemRefFor(SUPPLIER.id, 'INV-2027-001') as string;
+  const payable: OpenItemFacts = {
+    itemRef: ref,
+    side: 'payable',
+    counterpartyId: SUPPLIER.id,
+    counterpartyName: SUPPLIER.name,
+    invoiceNumber: 'INV-2027-001',
+    open: openAmountOf(
+      'payable',
+      invoiceLines.filter((l) => l.itemRef === ref),
+    ),
+    counterpartyIbans: ['NL91ABNA0417164300'],
+  };
+  const line = (amount: number, extra: Partial<BankLineFacts> = {}): BankLineFacts => ({
+    id: 'fbn_bankline00001',
+    amount,
+    currency: 'EUR',
+    bookingDate: '2027-01-20',
+    counterpartyName: 'ACME SUPPLIES BV',
+    counterpartyIban: 'NL91ABNA0417164300',
+    description: 'Betaling factuur INV-2027-001',
+    endToEndId: null,
+    ...extra,
+  });
+  const pay = (amount: number, item: OpenItemFacts | null = payable, extra: Partial<BankLineFacts> = {}) =>
+    buildPaymentProposal({
+      bankLine: line(amount, extra),
+      bankAccountCode: '1100',
+      item,
+      accounts: ACCOUNTS,
+      baseCurrency: 'EUR',
+    });
+
+  it('knows what is open', () => {
+    expect(payable.open).toBe(17550);
+  });
+
+  it('pays part of an item and leaves the rest open', () => {
+    const result = ok(pay(-10000));
+    expect(brief(result.lines)).toEqual([
+      ['1100', 0, 10000, null],
+      ['1600', 10000, 0, null],
+    ]);
+    expect(result.lines[1]).toMatchObject({
+      itemRef: ref,
+      counterpartyId: SUPPLIER.id,
+      bankLineId: 'fbn_bankline00001',
+    });
+    expect(result).toMatchObject({ kind: 'bank', applied: 10000, rest: 0, entryDate: '2027-01-20' });
+    const after = [...invoiceLines, ...result.lines].filter((l) => l.itemRef === ref);
+    expect(openAmountOf('payable', after)).toBe(7550);
+  });
+
+  it('puts what was paid beyond the item on suspense', () => {
+    const result = ok(pay(-20000));
+    expect(brief(result.lines)).toEqual([
+      ['1100', 0, 20000, null],
+      ['1600', 17550, 0, null],
+      ['2000', 2450, 0, null],
+    ]);
+    expect(result.notes).toEqual(['overpaid']);
+  });
+
+  it('receives a customer’s payment on the receivable', () => {
+    const receivable: OpenItemFacts = {
+      ...payable,
+      side: 'receivable',
+      itemRef: 'fcp_customer00001:20270042',
+      open: 12100,
+    };
+    const result = ok(pay(12100, receivable));
+    expect(brief(result.lines)).toEqual([
+      ['1100', 12100, 0, null],
+      ['1300', 0, 12100, null],
+    ]);
+  });
+
+  it('takes a refund on a credited item', () => {
+    const credited: OpenItemFacts = { ...payable, open: -2000 };
+    const result = ok(pay(2000, credited));
+    expect(brief(result.lines)).toEqual([
+      ['1100', 2000, 0, null],
+      ['1600', 0, 2000, null],
+    ]);
+  });
+
+  it('books an unmatched line on suspense', () => {
+    const result = ok(pay(-4250, null));
+    expect(brief(result.lines)).toEqual([
+      ['1100', 0, 4250, null],
+      ['2000', 4250, 0, null],
+    ]);
+    expect(result.notes).toEqual(['unmatched']);
+  });
+
+  it('converts a payment in another currency without touching the bank amount', () => {
+    const result = ok(
+      buildPaymentProposal({
+        bankLine: line(-3333, { currency: 'USD' }),
+        bankAccountCode: '1100',
+        item: { ...payable, open: 1000 },
+        accounts: ACCOUNTS,
+        baseCurrency: 'EUR',
+        fx: { rate: '0.5', source: 'bank' },
+      }),
+    );
+    expect(brief(result.lines)).toEqual([
+      ['1100', 0, 1667, null],
+      ['1600', 1000, 0, null],
+      ['2000', 667, 0, null],
+    ]);
+    expect(result).toMatchObject({ applied: 1000, rest: 667 });
+    expect(result.lines[0]).toMatchObject({ sourceCurrency: 'USD', sourceAmount: 3333, fxRate: '0.5' });
+    expect(result.lines[1]?.sourceCurrency).toBeNull();
+  });
+
+  it('says what is missing', () => {
+    expect(
+      buildPaymentProposal({
+        bankLine: line(-100),
+        bankAccountCode: '1100',
+        item: null,
+        accounts: ACCOUNTS.filter((a) => a.role !== 'suspense'),
+        baseCurrency: 'EUR',
+      }),
+    ).toEqual({ ok: false, missing: ['role:suspense'] });
+    expect(pay(-100, payable, { currency: 'USD' })).toEqual({ ok: false, missing: ['fx_rate'] });
+  });
+});
+
+describe('matching bank lines to open items', () => {
+  const item: OpenItemFacts = {
+    itemRef: 'fcp_acmesupplies1:INV2027001',
+    side: 'payable',
+    counterpartyId: 'fcp_acmesupplies1',
+    counterpartyName: 'Acme Supplies B.V.',
+    invoiceNumber: 'INV-2027-001',
+    open: 12100,
+    paymentReference: '1234 5678 9012 3456',
+    counterpartyIbans: ['NL91ABNA0417164300'],
+  };
+  const line = (extra: Partial<BankLineFacts>): BankLineFacts => ({
+    id: null,
+    amount: -12100,
+    currency: 'EUR',
+    bookingDate: '2027-01-20',
+    counterpartyName: null,
+    counterpartyIban: null,
+    description: '',
+    endToEndId: null,
+    ...extra,
+  });
+
+  it('matches strongly on the invoice number or the payment reference', () => {
+    expect(scoreBankMatch(line({ description: 'Factuur INV-2027-001' }), item)).toMatchObject({
+      strength: 'strong',
+      signals: ['invoice_number', 'amount_exact'],
+    });
+    expect(scoreBankMatch(line({ description: 'INV2027001' }), item).strength).toBe('strong');
+    expect(
+      scoreBankMatch(line({ description: 'Betalingskenmerk 1234567890123456' }), item).signals,
+    ).toContain('payment_reference');
+    expect(
+      scoreBankMatch(line({ endToEndId: 'E2E-77', description: '' }), { ...item, endToEndId: 'e2e 77' })
+        .signals,
+    ).toContain('end_to_end_id');
+  });
+
+  it('is likely on the IBAN and the exact amount, weak on a name and an amount', () => {
+    expect(scoreBankMatch(line({ counterpartyIban: 'NL91 ABNA 0417 1643 00' }), item)).toMatchObject({
+      strength: 'likely',
+      signals: ['iban', 'amount_exact'],
+    });
+    expect(scoreBankMatch(line({ counterpartyName: 'ACME SUPPLIES' }), item)).toMatchObject({
+      strength: 'weak',
+      signals: ['amount_exact', 'name'],
+    });
+    expect(
+      scoreBankMatch(line({ amount: -5000, counterpartyIban: 'NL91ABNA0417164300' }), item).signals,
+    ).toEqual(['iban', 'amount_partial']);
+  });
+
+  it('never matches on the amount alone, or the wrong way', () => {
+    expect(scoreBankMatch(line({ description: 'Payment' }), item)).toMatchObject({
+      strength: 'none',
+      score: 0,
+    });
+    expect(scoreBankMatch(line({ amount: 12100, description: 'INV-2027-001' }), item).strength).toBe('none');
+    // A number inside a longer one is not the invoice number.
+    expect(
+      scoreBankMatch(line({ description: 'ref 20270011' }), { ...item, invoiceNumber: '2027001' }).strength,
+    ).toBe('none');
+  });
+
+  it('picks the item that stands out, and asks on a tie', () => {
+    const other: OpenItemFacts = {
+      ...item,
+      itemRef: 'fcp_acmesupplies1:INV2027002',
+      invoiceNumber: 'INV-2027-002',
+    };
+    const found = bestBankMatch(line({ description: 'INV-2027-002' }), [item, other]);
+    expect(found.match?.itemRef).toBe(other.itemRef);
+    const tie = bestBankMatch(line({ counterpartyIban: 'NL91ABNA0417164300' }), [item, other]);
+    expect(tie.match).toBeNull();
+    expect(tie.candidates).toHaveLength(2);
+    expect(bestBankMatch(line({ counterpartyName: 'Acme Supplies' }), [item]).match).toBeNull();
+  });
+});
+
+describe('memorial entries and problems', () => {
+  it('builds lines from signed amounts or sides', () => {
+    const lines = buildMemorialLines(
+      [
+        { accountCode: '4500', amount: 2500 },
+        { accountCode: '2000', debit: 0, credit: 2500, description: 'Correction' },
+      ],
+      'Depreciation',
+    );
+    expect(brief(lines)).toEqual([
+      ['4500', 2500, 0, null],
+      ['2000', 0, 2500, null],
+    ]);
+    expect(lines.map((l) => l.description)).toEqual(['Depreciation', 'Correction']);
+    expect(signedAmount(lines[1] as ProposalLine)).toBe(-2500);
+  });
+
+  it('names every problem that keeps a proposal from approval', () => {
+    const accounts = [...ACCOUNTS, { ...account('4999', 'expense'), activeUntil: '2026-12-31' }];
+    const check = (lines: ProposalLine[], extra: { startDate?: string; closedMonths?: string[] } = {}) =>
+      proposalProblems({ lines, entryDate: '2027-01-12', accounts, ...extra });
+    const good = [proposalLine('4500', 100), proposalLine('2000', -100)];
+    expect(check(good)).toEqual([]);
+    expect(check([proposalLine('4500', 100), proposalLine('2000', -99)])).toEqual(['unbalanced']);
+    expect(check([proposalLine('4500', 0)])).toEqual(['too_few_lines', 'zero_line']);
+    expect(check([proposalLine('9999', 100), proposalLine('2000', -100)])).toEqual(['unknown_account']);
+    expect(check([proposalLine('4999', 100), proposalLine('2000', -100)])).toEqual(['inactive_account']);
+    expect(check(good, { closedMonths: ['2027-01'] })).toEqual(['closed_period']);
+    expect(check(good, { startDate: '2027-02-01' })).toEqual(['before_start']);
+    expect(check([proposalLine('4500', 100, { vatCode: 'review' }), proposalLine('2000', -100)])).toEqual([
+      'vat_review',
+    ]);
+    const both = buildMemorialLines([
+      { accountCode: '4500', debit: 100, credit: 50 },
+      { accountCode: '2000', credit: 50 },
+    ]);
+    expect(check(both)).toEqual(['both_sides']);
+  });
+});

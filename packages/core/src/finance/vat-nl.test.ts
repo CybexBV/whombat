@@ -1,0 +1,283 @@
+import { describe, expect, it } from 'vitest';
+import { VatCode, type VatRubric } from '../domain/finance.js';
+import {
+  isEuCountry,
+  rubricColumns,
+  VAT_NL_MATRIX,
+  type VatReturnItem,
+  type VatSide,
+  vatDueRubric,
+  vatItemFromLedgerLine,
+  vatItemsFromAmount,
+  vatReturn,
+} from './vat-nl.js';
+
+/** The rubrics a return fills, as `{ '1a': [base, vat] }`, leaving out what stays zero or empty. */
+function filled(items: VatReturnItem[]): Record<string, [number | null, number | null]> {
+  const out: Record<string, [number | null, number | null]> = {};
+  for (const row of vatReturn(items).rubrics) {
+    if ((row.base ?? 0) !== 0 || (row.vat ?? 0) !== 0) out[row.rubric] = [row.base, row.vat];
+  }
+  return out;
+}
+
+/**
+ * The coverage, written out by hand from the return's rubrics (not from the matrix): a line of €100.00 with the VAT
+ * its code carries, and the rubrics it must fill. `review` lines fill nothing and are listed.
+ */
+const COVERAGE: {
+  code: VatCode;
+  side: VatSide;
+  vat: number;
+  fills: Record<string, [number | null, number | null]> | 'review';
+}[] = [
+  {
+    code: 'nl_high',
+    side: 'sale',
+    vat: 2100,
+    fills: { '1a': [10000, 2100], '5a': [null, 2100], '5c': [null, 2100], '5g': [null, 2100] },
+  },
+  {
+    code: 'nl_high',
+    side: 'purchase',
+    vat: 2100,
+    fills: { '5b': [null, 2100], '5c': [null, -2100], '5g': [null, -2100] },
+  },
+  {
+    code: 'nl_low',
+    side: 'sale',
+    vat: 900,
+    fills: { '1b': [10000, 900], '5a': [null, 900], '5c': [null, 900], '5g': [null, 900] },
+  },
+  {
+    code: 'nl_low',
+    side: 'purchase',
+    vat: 900,
+    fills: { '5b': [null, 900], '5c': [null, -900], '5g': [null, -900] },
+  },
+  {
+    code: 'nl_other',
+    side: 'sale',
+    vat: 500,
+    fills: { '1c': [10000, 500], '5a': [null, 500], '5c': [null, 500], '5g': [null, 500] },
+  },
+  {
+    code: 'nl_other',
+    side: 'purchase',
+    vat: 500,
+    fills: { '5b': [null, 500], '5c': [null, -500], '5g': [null, -500] },
+  },
+  { code: 'nl_zero', side: 'sale', vat: 0, fills: { '1e': [10000, null] } },
+  { code: 'nl_zero', side: 'purchase', vat: 0, fills: {} },
+  { code: 'nl_exempt', side: 'sale', vat: 0, fills: {} },
+  { code: 'nl_exempt', side: 'purchase', vat: 0, fills: {} },
+  { code: 'nl_reverse_charge', side: 'sale', vat: 0, fills: { '1e': [10000, null] } },
+  {
+    code: 'nl_reverse_charge',
+    side: 'purchase',
+    vat: 2100,
+    fills: { '2a': [10000, 2100], '5a': [null, 2100], '5b': [null, 2100] },
+  },
+  {
+    code: 'nl_private_use',
+    side: 'sale',
+    vat: 2100,
+    fills: { '1d': [10000, 2100], '5a': [null, 2100], '5c': [null, 2100], '5g': [null, 2100] },
+  },
+  { code: 'nl_private_use', side: 'purchase', vat: 2100, fills: 'review' },
+  { code: 'eu_goods', side: 'sale', vat: 0, fills: { '3b': [10000, null] } },
+  {
+    code: 'eu_goods',
+    side: 'purchase',
+    vat: 2100,
+    fills: { '4b': [10000, 2100], '5a': [null, 2100], '5b': [null, 2100] },
+  },
+  { code: 'eu_services', side: 'sale', vat: 0, fills: { '3b': [10000, null] } },
+  {
+    code: 'eu_services',
+    side: 'purchase',
+    vat: 2100,
+    fills: { '4b': [10000, 2100], '5a': [null, 2100], '5b': [null, 2100] },
+  },
+  { code: 'non_eu_goods', side: 'sale', vat: 0, fills: { '3a': [10000, null] } },
+  {
+    code: 'non_eu_goods',
+    side: 'purchase',
+    vat: 2100,
+    fills: { '4a': [10000, 2100], '5a': [null, 2100], '5b': [null, 2100] },
+  },
+  { code: 'non_eu_services', side: 'sale', vat: 0, fills: 'review' },
+  {
+    code: 'non_eu_services',
+    side: 'purchase',
+    vat: 2100,
+    fills: { '4a': [10000, 2100], '5a': [null, 2100], '5b': [null, 2100] },
+  },
+  { code: 'none', side: 'sale', vat: 0, fills: {} },
+  { code: 'none', side: 'purchase', vat: 0, fills: {} },
+  { code: 'review', side: 'sale', vat: 2100, fills: 'review' },
+  { code: 'review', side: 'purchase', vat: 2100, fills: 'review' },
+];
+
+describe('the coverage matrix', () => {
+  it('has one entry per code and side, and this test one per entry', () => {
+    const entries = Object.entries(VAT_NL_MATRIX).flatMap(([code, sides]) =>
+      Object.keys(sides).map((side) => `${code}/${side}`),
+    );
+    expect(entries.sort()).toEqual(VatCode.options.flatMap((c) => [`${c}/purchase`, `${c}/sale`]).sort());
+    expect(COVERAGE.map((c) => `${c.code}/${c.side}`).sort()).toEqual(entries.sort());
+  });
+
+  it.each(COVERAGE)('$code on a $side', ({ code, side, vat, fills }) => {
+    const items = vatItemsFromAmount({ ref: 'line-1', vatCode: code, side, base: 10000, vat });
+    const result = vatReturn(items);
+    if (fills === 'review') {
+      expect(result.toReview).toEqual([{ ref: 'line-1', reason: 'review_code' }]);
+      expect(filled(items)).toEqual({});
+    } else {
+      expect(result.toReview).toEqual([]);
+      expect(filled(items)).toEqual(fills);
+    }
+  });
+
+  it('puts a code’s VAT due on one side only', () => {
+    for (const code of VatCode.options) {
+      const sides = (['sale', 'purchase'] as const).filter((s) => VAT_NL_MATRIX[code][s].vatDue);
+      expect(sides.length, code).toBeLessThanOrEqual(1);
+    }
+    expect(vatDueRubric('eu_services')).toEqual({ rubric: '4b', side: 'purchase' });
+    expect(vatDueRubric('nl_high')).toEqual({ rubric: '1a', side: 'sale' });
+    expect(vatDueRubric('nl_zero')).toBeNull();
+  });
+});
+
+describe('the return', () => {
+  it('adds a quarter’s lines per rubric, credit notes subtracting', () => {
+    const items = [
+      ...vatItemsFromAmount({ ref: 's1', vatCode: 'nl_high', side: 'sale', base: 100000, vat: 21000 }),
+      ...vatItemsFromAmount({ ref: 's2', vatCode: 'nl_high', side: 'sale', base: 50050, vat: 10511 }),
+      ...vatItemsFromAmount({ ref: 'c1', vatCode: 'nl_high', side: 'sale', base: -10000, vat: -2100 }),
+      ...vatItemsFromAmount({ ref: 's3', vatCode: 'nl_low', side: 'sale', base: 20000, vat: 1800 }),
+      ...vatItemsFromAmount({ ref: 'p1', vatCode: 'nl_high', side: 'purchase', base: 30000, vat: 6300 }),
+      ...vatItemsFromAmount({ ref: 'p2', vatCode: 'eu_services', side: 'purchase', base: 5000, vat: 1050 }),
+      ...vatItemsFromAmount({ ref: 'p3', vatCode: 'nl_low', side: 'purchase', base: 1111, vat: 100 }),
+    ];
+    const { rubrics, toReview } = vatReturn(items);
+    const row = (r: VatRubric) => rubrics.find((x) => x.rubric === r);
+    expect(toReview).toEqual([]);
+    expect(row('1a')).toMatchObject({
+      base: 140050,
+      vat: 29411,
+      baseWhole: 1400,
+      vatWhole: 294,
+      lineCount: 3,
+    });
+    expect(row('1b')).toMatchObject({ base: 20000, vat: 1800, baseWhole: 200, vatWhole: 18 });
+    expect(row('4b')).toMatchObject({ base: 5000, vat: 1050, baseWhole: 50, vatWhole: 10 });
+    // VAT due 294 + 18 + 10 in whole euros; input VAT 63.00 + 10.50 + 1.00 rounded up.
+    expect(row('5a')).toMatchObject({ vat: 32261, vatWhole: 322 });
+    expect(row('5b')).toMatchObject({ vat: 7450, vatWhole: 75 });
+    expect(row('5c')).toMatchObject({ vat: 24811, vatWhole: 247 });
+    expect(row('5d')).toMatchObject({ vat: null, vatWhole: null });
+    expect(row('5g')).toMatchObject({ vat: 24811, vatWhole: 247 });
+    expect(rubrics.map((r) => r.rubric)).toHaveLength(18);
+    expect(row('1e')).toMatchObject({ vat: null, baseWhole: 0 });
+  });
+
+  it('rounds turnover and VAT due down and input VAT up, also below zero', () => {
+    const items = [
+      ...vatItemsFromAmount({ ref: 'c', vatCode: 'nl_high', side: 'sale', base: -1050, vat: -221 }),
+      ...vatItemsFromAmount({ ref: 'p', vatCode: 'nl_high', side: 'purchase', base: -1050, vat: -221 }),
+    ];
+    const { rubrics } = vatReturn(items);
+    expect(rubrics.find((r) => r.rubric === '1a')).toMatchObject({ baseWhole: -11, vatWhole: -3 });
+    expect(rubrics.find((r) => r.rubric === '5b')).toMatchObject({ vat: -221, vatWhole: -2 });
+  });
+
+  it('lists what it can’t place, once per line, and leaves it out', () => {
+    const items: VatReturnItem[] = [
+      ...vatItemsFromAmount({ ref: 'r', vatCode: 'review', side: 'sale', base: 1000, vat: 210 }),
+      { ref: 'n', vatCode: null, side: 'sale', part: 'base', amount: 1000 },
+      ...vatItemsFromAmount({ ref: 'z', vatCode: 'nl_zero', side: 'sale', base: 1000, vat: 90 }),
+    ];
+    const { rubrics, toReview } = vatReturn(items);
+    expect(toReview).toEqual([
+      { ref: 'r', reason: 'review_code' },
+      { ref: 'n', reason: 'no_code' },
+      { ref: 'z', reason: 'unexpected_vat' },
+    ]);
+    expect(rubrics.find((r) => r.rubric === '5a')?.vat).toBe(0);
+    expect(rubrics.find((r) => r.rubric === '1e')?.base).toBe(1000);
+  });
+
+  it('takes 5d off the total and leaves an estimate to the owner', () => {
+    const items = vatItemsFromAmount({ ref: 's', vatCode: 'nl_high', side: 'sale', base: 10000, vat: 2100 });
+    const reduced = vatReturn(items, { '5d': 550 });
+    expect(reduced.rubrics.find((r) => r.rubric === '5d')).toMatchObject({ vat: 550, vatWhole: 6 });
+    expect(reduced.rubrics.find((r) => r.rubric === '5g')).toMatchObject({ vat: 1550, vatWhole: 15 });
+    const estimated = vatReturn(items, { '5e': 1000 });
+    expect(estimated.rubrics.find((r) => r.rubric === '5g')).toMatchObject({ vat: null, vatWhole: null });
+    expect(estimated.toReview).toEqual([{ ref: null, reason: 'estimate' }]);
+  });
+
+  it('reads booked lines by their account', () => {
+    const accounts = {
+      expense: { type: 'expense', role: null },
+      revenue: { type: 'revenue', role: null },
+      input: { type: 'asset', role: 'vat_receivable' },
+      due: { type: 'liability', role: 'vat_reverse_charge' },
+      payable: { type: 'liability', role: 'vat_payable' },
+      payables: { type: 'liability', role: 'payables' },
+    } as const;
+    // An EU service bought for €100 with 21% reverse charge, and a sale of €200 at 21%.
+    const lines = [
+      { ref: 'l1', account: accounts.expense, vatCode: 'eu_services', debit: 10000, credit: 0 },
+      { ref: 'l2', account: accounts.input, vatCode: 'eu_services', debit: 2100, credit: 0 },
+      { ref: 'l3', account: accounts.due, vatCode: 'eu_services', debit: 0, credit: 2100 },
+      { ref: 'l4', account: accounts.payables, vatCode: null, debit: 0, credit: 10000 },
+      { ref: 'l5', account: accounts.revenue, vatCode: 'nl_high', debit: 0, credit: 20000 },
+      { ref: 'l6', account: accounts.payable, vatCode: 'nl_high', debit: 0, credit: 4200 },
+      { ref: 'l7', account: accounts.input, vatCode: null, debit: 50, credit: 0 },
+      { ref: 'l8', account: accounts.expense, vatCode: null, debit: 999, credit: 0 },
+    ] as const;
+    const items = lines
+      .map((l) =>
+        vatItemFromLedgerLine<string | null>(
+          { ref: l.ref, vatCode: l.vatCode, debit: l.debit, credit: l.credit },
+          l.account,
+        ),
+      )
+      .filter((i): i is VatReturnItem => i !== null);
+    expect(items).toHaveLength(6);
+    const result = vatReturn(items);
+    expect(result.toReview).toEqual([]);
+    expect(filled(items)).toEqual({
+      '1a': [20000, 4200],
+      '4b': [10000, 2100],
+      '5a': [null, 6300],
+      '5b': [null, 2150],
+      '5c': [null, 4150],
+      '5g': [null, 4150],
+    });
+  });
+
+  it('lists turnover booked without a code', () => {
+    const item = vatItemFromLedgerLine(
+      { ref: 'r', vatCode: null, debit: 0, credit: 500 },
+      { type: 'revenue', role: null },
+    );
+    expect(vatReturn(item ? [item] : []).toReview).toEqual([{ ref: 'r', reason: 'no_code' }]);
+  });
+});
+
+describe('helpers', () => {
+  it('knows the EU and the rubric columns', () => {
+    expect(isEuCountry('DE')).toBe(true);
+    expect(isEuCountry('EL')).toBe(true);
+    expect(isEuCountry('GB')).toBe(false);
+    expect(isEuCountry(null)).toBe(false);
+    expect(rubricColumns('1e')).toEqual({ base: true, vat: false });
+    expect(rubricColumns('4a')).toEqual({ base: true, vat: true });
+    expect(rubricColumns('5b')).toEqual({ base: false, vat: true });
+  });
+});
