@@ -6,19 +6,31 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ThingPageButton, ThingPageKpi, ThingPageNotice, ThingPagePanel } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { KindActionCtx } from '../registry';
 import { slotProblems } from '../slots';
-import type { ButtonSpec } from './common';
-import { freshProblem, takeTarget } from './freshworks';
+import { type ButtonSpec, optional } from './common';
+import {
+  budgetedGet,
+  type FreshReader,
+  freshProblem,
+  READ_CREDITS,
+  ReadBudget,
+  takeAction,
+  takeTarget,
+} from './freshworks';
 import {
   approvalsIn,
   changesPanel,
   comingChanges,
   FRESHSERVICE_CHECKS,
   FRESHSERVICE_KIND,
+  majorsKnown,
+  majorsQuery,
   type ServiceAnswers,
   type ServiceInput,
   type ServiceSnapshot,
+  serviceAnswers,
   serviceCounts,
   serviceFigures,
   serviceInventory,
@@ -34,6 +46,12 @@ import {
   serviceView,
 } from './freshworks-service';
 
+// Take it reads the ticket and gives it through these; the page's own tests never reach them.
+const net = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('../../../connections/http', () => ({ signedConnectionFetch: net.fetch }));
+vi.mock('../../../commit/scope', () => ({ externalEffect: (_name: string, run: () => unknown) => run() }));
+beforeEach(() => net.fetch.mockReset());
+
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'freshservice', name), 'utf8'));
 
@@ -46,6 +64,7 @@ const answers = (over: Partial<ServiceAnswers> = {}): ServiceAnswers => ({
   me: fixture('me.json'),
   unresolved: [fixture('filter-unresolved.json')],
   needs: null,
+  majors: null,
   recent: [fixture('recent.json')],
   ticketApprovals: fixture('approvals-ticket.json'),
   changeApprovals: fixture('approvals-change.json'),
@@ -266,6 +285,151 @@ describe('Freshservice’s page', () => {
     expect(serviceVerdict(input(calm))).toBe('Freshservice is calm: 1 incident open, none overdue.');
     expect(serviceNotices(input(calm))).toEqual([]);
     expect(serviceView(input(calm)).status?.status).toBe('ok');
+  });
+});
+
+/** A read through a budget, answering from `route`, with what it asked. */
+function reading(route: (path: string, query: Record<string, string>) => unknown, cap?: number) {
+  const budget = new ReadBudget(cap);
+  const asked: { path: string; query: Record<string, string> }[] = [];
+  const get = budgetedGet(budget, async (path, query = {}) => {
+    asked.push({ path, query });
+    return route(path, query);
+  });
+  const reader: FreshReader = { get, rarely: (_key, path, query) => optional(get(path, query)) };
+  return { budget, asked, reader };
+}
+
+/** A busy service desk: 80 unresolved, a full recent list, the major incidents on their own list. */
+function busyDesk(path: string, query: Record<string, string>): unknown {
+  if (path === '/api/v2/agents/me') return fixture('me.json');
+  if (path === '/api/v2/tickets/filter')
+    return query.query?.includes('OR status:3')
+      ? { ...(fixture('filter-unresolved.json') as object), total: 80 }
+      : { total: 2, tickets: [] };
+  if (path === '/api/v2/tickets' && query.type) return fixture('list-majors.json');
+  if (path === '/api/v2/tickets')
+    return Array.from({ length: 100 }, (_, i) => ({ id: 6000 + i, created_at: '2026-12-01T08:00:00Z' }));
+  if (path === '/api/v2/approvals')
+    return fixture(query.parent === 'change' ? 'approvals-change.json' : 'approvals-ticket.json');
+  if (path === '/api/v2/changes') return fixture('changes.json');
+  if (path === '/api/v2/problems') return fixture('problems.json');
+  throw new Error(`not asked for: ${path}`);
+}
+
+describe('Major incidents past the pages read', () => {
+  const read = (majors: unknown) => snapshot({ unresolved: capped(), majors });
+
+  it('asks for the major incidents of every workspace on a list of their own', () => {
+    const q = majorsQuery(now);
+    expect(q).toMatchObject({ type: 'Major Incident', workspace_id: '0', per_page: '100' });
+    expect(new Date(q.updated_since as string).getTime()).toBeLessThan(now.getTime() - 150 * 86_400_000);
+  });
+
+  it('shows an older pending major incident someone is on, and is sure there are no others', () => {
+    const s = read(fixture('list-majors.json'));
+    expect(majorsKnown(s)).toBe(true);
+    expect(serviceSkipped(s)).not.toContain(FRESHSERVICE_CHECKS.major);
+    const live = liveOf(input(s));
+    expect(live.items.slice(0, 2).map((i) => [i.id, i.tone])).toEqual([
+      ['ticket-462', 'bad'],
+      ['ticket-501', 'bad'],
+    ]);
+    // A resolved major incident is no line.
+    const majors = serviceNotices(input(s)).filter((n) => n.check === FRESHSERVICE_CHECKS.major);
+    expect(majors.map((n) => n.subject?.id)).toEqual(['ticket:462', 'ticket:501']);
+    expect(serviceCounts(s).majors).toBe(2);
+  });
+
+  it('says it couldn’t tell, never calm, when that list wasn’t read or held too many', () => {
+    const full = {
+      tickets: Array.from({ length: 100 }, (_, i) => ({ id: 7000 + i, type: 'Major Incident', status: 5 })),
+    };
+    const calm = (majors: unknown) =>
+      snapshot({
+        unresolved: [
+          { total: 80, tickets: [{ id: 7, status: 2, priority: 2, type: 'Incident', responder_id: 5 }] },
+        ],
+        needs: [{ total: 0, tickets: [] }],
+        majors,
+        recent: null,
+        ticketApprovals: { approvals: [], total: 0 },
+        changeApprovals: { approvals: [], total: 0 },
+      });
+    for (const s of [calm(null), calm(full)]) {
+      expect(majorsKnown(s)).toBe(false);
+      expect(serviceSkipped(s)).toEqual([FRESHSERVICE_CHECKS.major]);
+      expect(serviceVerdict(input(s))).not.toMatch(/calm/);
+      expect(serviceVerdict(input(s))).toMatch(/couldn’t tell/);
+      expect(serviceFigures(input(s)).find((k) => k.key === 'majors')?.value).toBe('0+');
+    }
+    expect(serviceVerdict(input(calm({ tickets: [] })))).toMatch(/calm/);
+  });
+});
+
+describe('What one read costs Freshservice', () => {
+  it('stays within its credits on a busy desk, the major incidents included', async () => {
+    const { budget, asked, reader } = reading(busyDesk);
+    const a = await serviceAnswers(reader, now, TZ);
+    expect(budget.spent).toBe(15);
+    expect(budget.spent).toBeLessThanOrEqual(READ_CREDITS);
+    expect(asked).toHaveLength(11);
+    expect(asked.filter((r) => r.query.type === 'Major Incident')).toHaveLength(1);
+    expect(majorsKnown(serviceSnapshot(a, BASE, now, TZ))).toBe(true);
+  });
+
+  it('reads no major incidents list when every unresolved ticket was read', async () => {
+    const quiet = (path: string, query: Record<string, string>) =>
+      path === '/api/v2/tickets/filter'
+        ? fixture('filter-unresolved.json')
+        : path === '/api/v2/tickets'
+          ? fixture('recent.json')
+          : busyDesk(path, query);
+    const { budget, asked, reader } = reading(quiet);
+    const a = await serviceAnswers(reader, now, TZ);
+    expect(asked.some((r) => r.query.type)).toBe(false);
+    expect(budget.spent).toBe(9);
+    expect(serviceSkipped(serviceSnapshot(a, BASE, now, TZ))).toEqual([]);
+  });
+
+  it('leaves out what the budget can’t pay for, the major incidents asked first', async () => {
+    const { budget, asked, reader } = reading(busyDesk, 14);
+    const s = serviceSnapshot(await serviceAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(budget.spent).toBe(14);
+    expect(asked.some((r) => r.query.type === 'Major Incident')).toBe(true);
+    expect(s.needs).toBeNull();
+    expect(serviceSkipped(s)).toEqual([FRESHSERVICE_CHECKS.overdue]);
+  });
+});
+
+describe('Take it on Freshservice', () => {
+  const answer = (status: number, body: unknown) => ({
+    status,
+    headers: {},
+    body: Buffer.from(JSON.stringify(body)),
+  });
+  const ctx = (id: string) =>
+    ({ services: {}, row: { id, baseUrl: BASE }, now, timeZone: TZ }) as unknown as KindActionCtx;
+  const take = takeAction('freshservice', async () => serviceOffer({ snapshot: snapshot(), now }));
+  const ticket = (over: object) => ({
+    ticket: { id: 498, subject: 'Laptop won’t start', status: 2, ...over },
+  });
+
+  it('reads the ticket first and leaves it to whoever took it meanwhile', async () => {
+    net.fetch.mockResolvedValueOnce(answer(200, ticket({ responder_id: 9002 })));
+    await expect(take(ctx('con_fs_taken'), { target: '498' })).rejects.toThrow(/Someone else took it/);
+    expect(net.fetch).toHaveBeenCalledTimes(1);
+    expect(net.fetch.mock.calls[0]?.[2]).toMatchObject({ method: 'GET', url: `${BASE}/api/v2/tickets/498` });
+  });
+
+  it('gives it to the key’s agent while nobody is on it still', async () => {
+    net.fetch
+      .mockResolvedValueOnce(answer(200, ticket({ responder_id: null })))
+      .mockResolvedValueOnce(answer(200, ticket({ responder_id: 9001 })));
+    await expect(take(ctx('con_fs_free'), { target: '498' })).resolves.toMatchObject({ everyday: true });
+    const put = net.fetch.mock.calls[1]?.[2];
+    expect(put).toMatchObject({ method: 'PUT', url: `${BASE}/api/v2/tickets/498` });
+    expect(JSON.parse(put.body)).toEqual({ responder_id: 9001 });
   });
 });
 

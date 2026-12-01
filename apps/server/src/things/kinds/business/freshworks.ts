@@ -6,14 +6,16 @@
  * it**, the week's new tickets, and Worth a look lines one per ticket. Each product's own file reads what it has and
  * builds its page from these (`freshworks-desk.ts`, `freshworks-service.ts`).
  *
- * The whole account shares one per-minute budget with the person's other integrations, so a page read stays small and
- * is kept 5 minutes; who the key is (and other things that rarely change) is kept longer.
+ * The whole account shares one per-minute budget of API credits with the person's other integrations, so a page read
+ * spends at most `READ_CREDITS` of it, counted by one `ReadBudget` the read passes to every request, and is kept 5
+ * minutes; who the key is (and other things that rarely change) is kept longer.
  */
 import type { IncomingHttpHeaders } from 'node:http';
 import type { ThingPageItem } from '@whombat/core';
 import { externalEffect } from '../../../commit/scope';
 import { signedConnectionFetch } from '../../../connections/http';
 import type { CatalogConnectionRow } from '../../../connections/types';
+import { ApiError, conflict } from '../../../lib/errors';
 import type { Services } from '../../../services';
 import { clip, dateOf, list, num, plural, rec, span, str, thousands } from '../../words';
 import { actAs } from '../act';
@@ -21,7 +23,17 @@ import { KIND_DEADLINE_MS, KIND_MAX_BYTES, problemOf, ReadProblem } from '../rea
 import type { KindAction, KindActionCtx } from '../registry';
 import { countByDay, lastDays as slotDays, type TrendPanel, trend, weekChange } from '../slots';
 import { fixed, itemLines, type KindNotice } from '../storage/lines';
-import { bumpGeneration, lastDays, localDay, type MakeButton, quoted, stale, startOfDay } from './common';
+import {
+  bumpGeneration,
+  lastDays,
+  localDay,
+  type MakeButton,
+  optional,
+  quoted,
+  rarelyRead,
+  stale,
+  startOfDay,
+} from './common';
 
 /** A page's read is kept 5 minutes: the account's per-minute budget is shared with its other integrations. */
 export const FRESH_CACHE_MS = 5 * 60_000;
@@ -106,6 +118,91 @@ export async function freshRead(
   }
 }
 
+/* The read's budget -------------------------------------------------------------------------------------------------- */
+
+/**
+ * The most one page read spends of the account's per-minute API credits: a fifth of the smallest paid plans' minute
+ * (Freshdesk Growth and Freshservice Starter, 100), because the account shares that minute with its other
+ * integrations and the help desk's own apps.
+ */
+export const READ_CREDITS = 20;
+
+/**
+ * What a GET costs: one credit, and two more for each resource it embeds (`include=`), as both products charge an embed
+ * on a list. The pages embed only on lists.
+ */
+export function creditsOf(query: Readonly<Record<string, string>> = {}): number {
+  const embeds = (query.include ?? '').split(',').filter((s) => s.trim()).length;
+  return 1 + 2 * embeds;
+}
+
+/** A request the read's budget had no credits left for: it wasn't sent. */
+export class OverBudget extends Error {
+  override name = 'OverBudget';
+}
+
+/** What one page read has spent; a request that would take it past `cap` isn't sent. */
+export class ReadBudget {
+  spent = 0;
+  constructor(readonly cap: number = READ_CREDITS) {}
+
+  /** Takes a request's credits before it is sent, or refuses it (`OverBudget`) without taking any. */
+  take(credits: number): void {
+    if (this.spent + credits > this.cap) throw new OverBudget('This read has spent its API credits.');
+    this.spent += credits;
+  }
+}
+
+/** A GET's JSON. */
+export type FreshGet = (path: string, query?: Record<string, string>) => Promise<unknown>;
+
+/** `send` with each request's credits taken from `budget` first. */
+export function budgetedGet(budget: ReadBudget, send: FreshGet): FreshGet {
+  return async (path, query = {}) => {
+    budget.take(creditsOf(query));
+    return send(path, query);
+  };
+}
+
+/** How a page read asks: `get` spends its budget; `rarely` is kept 15 minutes and spends only when it is read. */
+export interface FreshReader {
+  get: FreshGet;
+  /** Null when it fails, and not kept then, so a refused or busy moment doesn't hide Take it for long. */
+  rarely: (key: string, path: string, query?: Record<string, string>) => Promise<unknown>;
+}
+
+/** The reader of one page read as the connection, with its own budget. */
+export function freshReader(
+  services: Services,
+  row: CatalogConnectionRow,
+  product: FreshProduct,
+  budget: ReadBudget,
+): FreshReader {
+  const name = FRESH_NAMES[product];
+  const get = budgetedGet(
+    budget,
+    async (path, query = {}) => (await freshRead(services, row, name, path, query)).json,
+  );
+  return {
+    get,
+    rarely: (key, path, query = {}) =>
+      optional(rarelyRead(services, `${product}-${key}:${row.id}`, row, () => get(path, query))),
+  };
+}
+
+/** What `laterPage` gives for a page the budget can't pay for. */
+const SPENT = Symbol('spent');
+
+/** A later page, or `SPENT` when the budget can't pay for it: the pages read before it stand. */
+async function laterPage(get: (page: number) => Promise<unknown>, page: number): Promise<unknown> {
+  try {
+    return await get(page);
+  } catch (err) {
+    if (err instanceof OverBudget) return SPENT;
+    throw err;
+  }
+}
+
 /** A search or filter's query as the API wants it: in double quotes. */
 export const quotedQuery = (q: string) => `"${q}"`;
 
@@ -178,6 +275,12 @@ export function ticketsIn(json: unknown): FreshTicket[] {
   return items.map(ticketOf).filter((t): t is FreshTicket => t !== null);
 }
 
+/** The ticket of a single ticket's answer: Freshdesk answers it bare, Freshservice in `ticket`. */
+export function ticketIn(json: unknown): FreshTicket | null {
+  const r = rec(json);
+  return ticketOf('ticket' in r ? r.ticket : r);
+}
+
 /** What a search or filter matched: its total, the tickets read, and whether more matched than were read. */
 export interface Counted {
   total: number;
@@ -192,14 +295,21 @@ export function countedOf(pages: readonly unknown[]): Counted {
   return { total, tickets, capped: total > tickets.length };
 }
 
-/** Every page of a search or filter up to `pages` (30 a page). */
+/**
+ * Every page of a search or filter up to `pages` (30 a page), fewer when the read's budget runs out: the count then
+ * says more matched than were read.
+ */
 export async function searchPages(
   get: (page: number) => Promise<unknown>,
   pages: number,
 ): Promise<unknown[]> {
   const out = [await get(1)];
   const total = num(rec(out[0]).total) ?? 0;
-  for (let page = 2; page <= pages && (page - 1) * SEARCH_PAGE < total; page++) out.push(await get(page));
+  for (let page = 2; page <= pages && (page - 1) * SEARCH_PAGE < total; page++) {
+    const answer = await laterPage(get, page);
+    if (answer === SPENT) break;
+    out.push(answer);
+  }
   return out;
 }
 
@@ -223,7 +333,10 @@ export function recentOf(pages: readonly unknown[], since: Date): Recent {
   return { tickets, since, whole: ended || reached, ended };
 }
 
-/** Every page of the recent list up to `pages` (100 a page), stopping once it reaches past `since`. */
+/**
+ * Every page of the recent list up to `pages` (100 a page), stopping once it reaches past `since` or the read's budget
+ * runs out (the list then isn't whole).
+ */
 export async function listPages(
   get: (page: number) => Promise<unknown>,
   pages: number,
@@ -231,7 +344,8 @@ export async function listPages(
 ): Promise<unknown[]> {
   const out: unknown[] = [];
   for (let page = 1; page <= pages; page++) {
-    const answer = await get(page);
+    const answer = page === 1 ? await get(page) : await laterPage(get, page);
+    if (answer === SPENT) break;
     out.push(answer);
     const read = ticketsIn(answer);
     if (read.length < LIST_PAGE || read.some((t) => t.createdAt !== null && t.createdAt < since)) break;
@@ -485,8 +599,27 @@ export function takeTarget(offer: TakeOffer, target: unknown): FreshTicket | nul
 }
 
 /**
- * **Take it** (an everyday button): gives a ticket Live offers to the key's agent (`responder_id`), then reads the page
- * again at once.
+ * The ticket as the help desk has it now; null when it is gone. The page may be minutes old and neither API has a
+ * conditional update, so Take it reads the ticket again right before it gives it, to never take it from someone who
+ * took it in the help desk meanwhile.
+ */
+async function ticketNow(ctx: KindActionCtx, name: string, id: string): Promise<FreshTicket | null> {
+  try {
+    return ticketIn(
+      (await freshRead(ctx.services, ctx.row, name, `/api/v2/tickets/${encodeURIComponent(id)}`)).json,
+    );
+  } catch (err) {
+    if (err instanceof ReadProblem && err.httpStatus === 404) return null;
+    throw new ApiError(
+      'unavailable',
+      `Whombat couldn’t check the ticket in ${name} just now, so it didn’t take it. Try again in a moment.`,
+    );
+  }
+}
+
+/**
+ * **Take it** (an everyday button): gives a ticket Live offers to the key's agent (`responder_id`) once the help desk
+ * says nobody is on it still, then reads the page again at once.
  */
 export function takeAction(
   product: FreshProduct,
@@ -498,6 +631,23 @@ export function takeAction(
     const current = await offer(ctx, takenOf(ctx.row.id, now));
     const ticket = takeTarget(current, input.target);
     if (!ticket || !current.me) throw stale(name);
+    const there = await ticketNow(ctx, name, ticket.id);
+    // Deleted, resolved or waiting on the customer since the page was read: Live doesn't offer it any more.
+    if (!there || !isOpen(there)) throw stale(name);
+    if (there.responderId === String(current.me.id)) {
+      markTaken(ctx.row.id, ticket.id, now);
+      bumpGeneration(ctx.row.id);
+      return {
+        message: `It’s yours already in ${name}.`,
+        title: `Took ${quoted(ticket.subject)}`,
+        everyday: true,
+        unchanged: true,
+      };
+    }
+    if (there.responderId !== null) {
+      bumpGeneration(ctx.row.id);
+      throw conflict(`Someone else took it already in ${name}.`);
+    }
     await actAs(ctx.services, ctx.row, name, {
       method: 'PUT',
       path: `/api/v2/tickets/${encodeURIComponent(ticket.id)}`,

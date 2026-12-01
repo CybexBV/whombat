@@ -6,13 +6,17 @@
  * days below. A major incident open starts on in Worth a look: something the company relies on is down now and the
  * person hears it at once; late incidents and waiting approvals start off.
  *
- * One read, kept 5 minutes and read again at once after Take it, is at most eight requests, because the whole account
- * shares one per-minute budget with its other integrations. Every workspace is read (`workspace_id=0`; without it
- * Freshservice answers for the main one only):
+ * One read is kept 5 minutes and read again at once after Take it. The whole account shares one per-minute budget of
+ * API credits with its other integrations, so a read never spends more than `READ_CREDITS` (`freshworks.ts`): a
+ * request is one credit, and each resource a list embeds two more. Every workspace is read (`workspace_id=0`; without
+ * it Freshservice answers for the main one only). What it asks, at most eleven requests and 15 credits:
  *
- * - the filter of unresolved tickets (open or pending, 30 a page, two pages), and when there are more, the open ones
- *   that may need someone (nobody on them, high or urgent, due by the end of today in UTC);
- * - the tickets changed in two weeks, newest first, with who asked (up to two pages of 100): the week's new tickets;
+ * - the filter of unresolved tickets (open or pending, 30 a page, two pages), a credit a page;
+ * - when more are unresolved than two pages hold, a credit each: the major incidents on a list of their own (the
+ *   filter can't ask for a ticket's type, and a pending one may be past the pages read), and the open tickets that may
+ *   need someone (nobody on them, high or urgent, due by the end of today in UTC);
+ * - the tickets changed in two weeks, newest first, with who asked (one embed; up to two pages of 100, 3 credits
+ *   each): the week's new tickets;
  * - the approvals waiting for the key's agent, of tickets and of changes (the API can't approve, so no button);
  * - the changes not yet released (`status:<4`, up to 100), for those starting in the next 7 days;
  * - kept 15 minutes: who the key is, and the newest 100 problems.
@@ -34,7 +38,6 @@ import {
   type MakeButton,
   optional,
   quoted,
-  rarelyRead,
   seenOfView,
   statusFrom,
   viewOrProblem,
@@ -45,8 +48,9 @@ import {
   countedOf,
   FRESH_CACHE_MS,
   type FreshAgent,
+  type FreshReader,
   type FreshTicket,
-  freshRead,
+  freshReader,
   isIncident,
   isMajor,
   isOpen,
@@ -60,6 +64,7 @@ import {
   needing,
   newTicketsWeek,
   quotedQuery,
+  ReadBudget,
   type Recent,
   recentOf,
   recentSince,
@@ -69,12 +74,18 @@ import {
   takenOf,
   ticketLines,
   ticketRow,
+  ticketsIn,
   ticketUrl,
   utcDay,
 } from './freshworks';
 
 const NAME = 'Freshservice';
 const DAY = 86_400_000;
+/**
+ * How far back the major incidents' own list reaches: one nobody touched in half a year is old paperwork, not an outage
+ * now. A company has far fewer than the list's 100 in that time; a full list counts as not read whole.
+ */
+const MAJOR_DAYS = 183;
 /** How far ahead coming changes reach. */
 const CHANGE_DAYS = 7;
 /** Coming changes listed at most. */
@@ -128,6 +139,19 @@ export function serviceQueries(now: Date) {
   };
 }
 
+/**
+ * The major incidents' own list: the list can ask for a ticket's type, the filter can't. It has no state to ask for, so
+ * it reads those changed in the last half year, resolved ones too, of every workspace.
+ */
+export function majorsQuery(now: Date): Record<string, string> {
+  return {
+    type: 'Major Incident',
+    updated_since: isoSecond(new Date(now.getTime() - MAJOR_DAYS * DAY)),
+    per_page: String(LIST_PAGE),
+    workspace_id: '0',
+  };
+}
+
 /** The recent list's query: changed since `since`, newest first, with who asked, every workspace. */
 export function serviceRecentQuery(since: Date, page = 1): Record<string, string> {
   return {
@@ -166,6 +190,11 @@ export interface ServiceSnapshot {
   unresolved: Counted;
   /** When there are more unresolved tickets than were read: the open ones that may need someone. */
   needs: Counted | null;
+  /**
+   * When there are more unresolved tickets than were read: the major incidents of the last half year, resolved ones
+   * too; `whole` when the list held every one. Null when not read.
+   */
+  majors: { tickets: FreshTicket[]; whole: boolean } | null;
   recent: Recent | null;
   /** Approvals waiting for the key's agent, of tickets and changes; null when not read. */
   approvals: { items: FreshApproval[]; total: number; capped: boolean } | null;
@@ -180,6 +209,7 @@ export interface ServiceAnswers {
   me: unknown;
   unresolved: unknown[];
   needs: unknown[] | null;
+  majors: unknown;
   recent: unknown[] | null;
   ticketApprovals: unknown;
   changeApprovals: unknown;
@@ -246,12 +276,15 @@ export function serviceSnapshot(
   })();
   const changes = a.changes == null ? null : changesIn(a.changes);
   const problems = a.problems == null ? null : list(rec(a.problems).problems).map(rec);
+  const majors = a.majors == null ? null : ticketsIn(a.majors);
   return {
     readAt: now,
     base: base.replace(/\/+$/, ''),
     me: agentOf(a.me),
     unresolved: countedOf(a.unresolved),
     needs: a.needs ? countedOf(a.needs) : null,
+    // Only the major ones, should the list ever answer with every type.
+    majors: majors ? { tickets: majors.filter(isMajor), whole: majors.length < LIST_PAGE } : null,
     recent: a.recent ? recentOf(a.recent, recentSince(now, timeZone)) : null,
     approvals,
     changes: changes
@@ -271,53 +304,73 @@ export function serviceSnapshot(
   };
 }
 
+/**
+ * What one page read asks Freshservice through `r`, whose budget pays for each request before it goes: only the
+ * unresolved filter's first page must be answered; a part the budget can't pay for is left out as not read.
+ */
+export async function serviceAnswers(r: FreshReader, now: Date, timeZone: string): Promise<ServiceAnswers> {
+  const filter = (q: string) => (page: number) =>
+    r.get('/api/v2/tickets/filter', {
+      query: quotedQuery(q),
+      workspace_id: '0',
+      ...(page > 1 ? { page: String(page) } : {}),
+    });
+  const q = serviceQueries(now);
+  const since = recentSince(now, timeZone);
+  // The one part the page can't do without asks first, so the budget always pays for it.
+  const unresolvedPages = searchPages(filter(q.unresolved), 2);
+  const me = r.rarely('me', '/api/v2/agents/me');
+  // The approvals wait for who the key is.
+  const approvals = (parent: 'ticket' | 'change') =>
+    me.then((json) => {
+      const agent = agentOf(json);
+      return agent
+        ? optional(r.get('/api/v2/approvals', { parent, status: 'requested', approver_id: String(agent.id) }))
+        : null;
+    });
+  const [unresolved, recent, ticketApprovals, changeApprovals, changes, problems] = await Promise.all([
+    unresolvedPages,
+    optional(listPages((page) => r.get('/api/v2/tickets', serviceRecentQuery(since, page)), 2, since)),
+    approvals('ticket'),
+    approvals('change'),
+    optional(
+      r.get('/api/v2/changes', {
+        query: quotedQuery(q.changes),
+        workspace_id: '0',
+        per_page: String(LIST_PAGE),
+      }),
+    ),
+    r.rarely('problems', '/api/v2/problems', { workspace_id: '0', per_page: String(LIST_PAGE) }),
+  ]);
+  // More unresolved than were read: the major incidents first (their check starts on), then the open ones that may
+  // need someone.
+  const [majors, needs] = countedOf(unresolved).capped
+    ? await Promise.all([
+        optional(r.get('/api/v2/tickets', majorsQuery(now))),
+        optional(searchPages(filter(q.needs), 1)),
+      ])
+    : [null, null];
+  return {
+    me: await me,
+    unresolved,
+    needs,
+    majors,
+    recent,
+    ticketApprovals,
+    changeApprovals,
+    changes,
+    problems,
+  };
+}
+
 async function readFreshservice(
   services: Services,
   row: CatalogConnectionRow,
   now: Date,
   timeZone: string,
 ): Promise<ServiceSnapshot> {
-  const get = async (path: string, query: Record<string, string> = {}) =>
-    (await freshRead(services, row, NAME, path, query)).json;
-  const filter = (q: string) => (page: number) =>
-    get('/api/v2/tickets/filter', {
-      query: quotedQuery(q),
-      workspace_id: '0',
-      ...(page > 1 ? { page: String(page) } : {}),
-    });
-  // Not kept when it fails, so a refused or busy moment doesn't hide Take it for long.
-  const rarely = (key: string, path: string, query: Record<string, string> = {}) =>
-    optional(rarelyRead(services, `freshservice-${key}:${row.id}`, row, () => get(path, query)));
-  const q = serviceQueries(now);
-  const since = recentSince(now, timeZone);
-  const me = await rarely('me', '/api/v2/agents/me');
-  const agent = agentOf(me);
-  const approvals = (parent: 'ticket' | 'change') =>
-    agent
-      ? optional(get('/api/v2/approvals', { parent, status: 'requested', approver_id: String(agent.id) }))
-      : Promise.resolve(null);
-  const [unresolved, recent, ticketApprovals, changeApprovals, changes, problems] = await Promise.all([
-    searchPages(filter(q.unresolved), 2),
-    optional(listPages((page) => get('/api/v2/tickets', serviceRecentQuery(since, page)), 2, since)),
-    approvals('ticket'),
-    approvals('change'),
-    optional(
-      get('/api/v2/changes', {
-        query: quotedQuery(q.changes),
-        workspace_id: '0',
-        per_page: String(LIST_PAGE),
-      }),
-    ),
-    rarely('problems', '/api/v2/problems', { workspace_id: '0', per_page: String(LIST_PAGE) }),
-  ]);
-  // More unresolved than two pages: ask only for the open ones that may need someone.
-  const needs = countedOf(unresolved).capped ? await optional(searchPages(filter(q.needs), 1)) : null;
-  return serviceSnapshot(
-    { me, unresolved, needs, recent, ticketApprovals, changeApprovals, changes, problems },
-    row.baseUrl,
-    now,
-    timeZone,
-  );
+  const reader = freshReader(services, row, 'freshservice', new ReadBudget());
+  return serviceSnapshot(await serviceAnswers(reader, now, timeZone), row.baseUrl, now, timeZone);
 }
 
 const keyOf = (row: CatalogConnectionRow, timeZone: string) =>
@@ -352,7 +405,15 @@ export interface ServiceInput {
 
 /** Every ticket the reads saw, each once: the recent list's first, for who asked. */
 function allTickets(s: ServiceSnapshot): FreshTicket[] {
-  return mergeTickets(s.recent?.tickets, s.unresolved.tickets, s.needs?.tickets);
+  return mergeTickets(s.recent?.tickets, s.unresolved.tickets, s.needs?.tickets, s.majors?.tickets);
+}
+
+/**
+ * Whether every unresolved major incident was read: all unresolved tickets were, or the major incidents' own list was
+ * whole. Otherwise a pending one may be past the pages read, and the page can't say there is none.
+ */
+export function majorsKnown(s: ServiceSnapshot): boolean {
+  return !s.unresolved.capped || s.majors?.whole === true;
 }
 
 /** The tickets that need someone, major incidents first. */
@@ -368,6 +429,7 @@ export function serviceCounts(s: ServiceSnapshot) {
     incidents: open.filter(isIncident).length,
     requests: open.filter((t) => !isIncident(t)).length,
     majors: allTickets(s).filter((t) => isMajor(t) && isUnresolved(t)).length,
+    majorsKnown: majorsKnown(s),
     atLeast: s.unresolved.capped,
   };
 }
@@ -680,8 +742,7 @@ export function serviceNotices(input: ServiceInput): KindNotice[] {
 /** The checks this read couldn't see whole, so an Ignore of their lines doesn't end because a ticket wasn't seen. */
 export function serviceSkipped(s: ServiceSnapshot): string[] {
   const out: string[] = [];
-  // A pending major incident is only among the unresolved tickets.
-  if (s.unresolved.capped) out.push(FRESHSERVICE_CHECKS.major);
+  if (!majorsKnown(s)) out.push(FRESHSERVICE_CHECKS.major);
   if (s.unresolved.capped && (!s.needs || s.needs.capped)) out.push(FRESHSERVICE_CHECKS.overdue);
   if (!s.approvals || s.approvals.capped) out.push(FRESHSERVICE_CHECKS.approval);
   return out;
@@ -710,7 +771,11 @@ export function serviceFigures(input: ServiceInput): ThingPageKpi[] {
   ];
   if (s.approvals)
     out.push({ key: 'approvals', label: 'Your approvals', value: thousands(s.approvals.total) });
-  out.push({ key: 'majors', label: 'Major incidents', value: thousands(c.majors) });
+  out.push({
+    key: 'majors',
+    label: 'Major incidents',
+    value: `${thousands(c.majors)}${c.majorsKnown ? '' : '+'}`,
+  });
   return out;
 }
 
@@ -725,15 +790,20 @@ export function serviceVerdict(input: ServiceInput): string {
   const overdue = serviceOverdue(input).tickets.length;
   const approvals = s.approvals?.total ?? 0;
   const plus = c.atLeast ? '+' : '';
-  if (!overdue && !approvals)
+  const open = `${thousands(c.incidents)}${plus} ${c.incidents === 1 ? 'incident is' : 'incidents are'} open in Freshservice`;
+  // Never calm while a major incident may be open past what was read.
+  const unsure = c.majorsKnown ? '' : ' Whombat couldn’t tell just now whether a major incident is open.';
+  if (!overdue && !approvals) {
+    if (unsure) return `${open}, none overdue.${unsure}`;
     return c.incidents
       ? `Freshservice is calm: ${thousands(c.incidents)}${plus} ${c.incidents === 1 ? 'incident' : 'incidents'} open, none overdue.`
       : 'Freshservice is calm: no incidents are open.';
+  }
   const parts = [
     overdue ? `${overdue} overdue` : null,
     approvals ? `${plural(approvals, 'approval')} ${approvals === 1 ? 'waits' : 'wait'} for you` : null,
   ].filter(Boolean);
-  return `${thousands(c.incidents)}${plus} ${c.incidents === 1 ? 'incident is' : 'incidents are'} open in Freshservice: ${parts.join(', and ')}.`;
+  return `${open}: ${parts.join(', and ')}.${unsure}`;
 }
 
 /** The page's Freshservice part, in slots, from what was read; pure. */

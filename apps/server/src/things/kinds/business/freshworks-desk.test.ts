@@ -6,26 +6,35 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ThingPageButton, ThingPageKpi, ThingPageNotice, ThingPagePanel } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KindActionCtx } from '../registry';
 import { slotProblems } from '../slots';
-import type { ButtonSpec } from './common';
+import { type ButtonSpec, optional } from './common';
 import {
+  budgetedGet,
   canTake,
+  creditsOf,
+  type FreshReader,
   freshProblem,
   freshUrl,
   markTaken,
+  OverBudget,
   quotedQuery,
+  READ_CREDITS,
+  ReadBudget,
   recentSince,
+  searchPages,
   takeAction,
   takenOf,
   takeTarget,
+  ticketIn,
 } from './freshworks';
 import {
   customStatuses,
   type DeskAnswers,
   type DeskInput,
   type DeskSnapshot,
+  deskAnswers,
   deskFigures,
   deskInventory,
   deskLive,
@@ -41,6 +50,12 @@ import {
   FRESHDESK_KIND,
   recentQuery,
 } from './freshworks-desk';
+
+// Take it reads the ticket and gives it through these; the page's own tests never reach them.
+const net = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('../../../connections/http', () => ({ signedConnectionFetch: net.fetch }));
+vi.mock('../../../commit/scope', () => ({ externalEffect: (_name: string, run: () => unknown) => run() }));
+beforeEach(() => net.fetch.mockReset());
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'freshdesk', name), 'utf8'));
@@ -327,6 +342,126 @@ describe('Take it', () => {
     const take = takeAction('freshdesk', async () => deskOffer({ snapshot: snapshot(), now }));
     const ctx = { now, timeZone: TZ, row: { id: 'con_fd_stale' } } as unknown as KindActionCtx;
     await expect(take(ctx, { target: '1030' })).rejects.toThrow(/isn’t on Freshdesk’s page any more/);
+    expect(net.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Take it asks Freshdesk first', () => {
+  const answer = (status: number, body: unknown) => ({
+    status,
+    headers: {},
+    body: Buffer.from(JSON.stringify(body)),
+  });
+  const ctx = (id: string) =>
+    ({ services: {}, row: { id, baseUrl: BASE }, now, timeZone: TZ }) as unknown as KindActionCtx;
+  // The page was read before anyone took 1041 in Freshdesk.
+  const take = takeAction('freshdesk', async () => deskOffer({ snapshot: snapshot(), now }));
+  const ticket = (over: object) => ({ id: 1041, subject: 'Webshop checkout fails', status: 2, ...over });
+  const methods = () => net.fetch.mock.calls.map((c) => [c[2].method, c[2].url]);
+
+  it('leaves a ticket to the agent who took it after the page was read', async () => {
+    net.fetch.mockResolvedValueOnce(answer(200, ticket({ responder_id: 88 })));
+    await expect(take(ctx('con_fd_taken'), { target: '1041' })).rejects.toThrow(/Someone else took it/);
+    expect(methods()).toEqual([['GET', `${BASE}/api/v2/tickets/1041`]]);
+    // Not marked as taken here: the page shows the agent who has it once it reads again.
+    expect(takenOf('con_fd_taken', now.getTime()).size).toBe(0);
+  });
+
+  it('gives it to the key’s agent while nobody is on it still', async () => {
+    net.fetch
+      .mockResolvedValueOnce(answer(200, ticket({ responder_id: null })))
+      .mockResolvedValueOnce(answer(200, ticket({ responder_id: 432 })));
+    await expect(take(ctx('con_fd_free'), { target: '1041' })).resolves.toMatchObject({
+      everyday: true,
+      message: 'It’s yours now in Freshdesk.',
+    });
+    expect(methods()).toEqual([
+      ['GET', `${BASE}/api/v2/tickets/1041`],
+      ['PUT', `${BASE}/api/v2/tickets/1041`],
+    ]);
+    expect(JSON.parse(net.fetch.mock.calls[1]?.[2].body)).toEqual({ responder_id: 432 });
+  });
+
+  it('changes nothing when it is the key’s agent’s already', async () => {
+    net.fetch.mockResolvedValueOnce(answer(200, ticket({ responder_id: 432 })));
+    await expect(take(ctx('con_fd_mine'), { target: '1041' })).resolves.toMatchObject({ unchanged: true });
+    expect(methods()).toHaveLength(1);
+  });
+
+  it('refuses one deleted or no longer open since, and one it couldn’t check', async () => {
+    net.fetch.mockResolvedValueOnce(answer(404, { code: 'not_found' }));
+    await expect(take(ctx('con_fd_gone'), { target: '1041' })).rejects.toThrow(/isn’t on Freshdesk’s page/);
+    net.fetch.mockResolvedValueOnce(answer(200, ticket({ status: 4, responder_id: null })));
+    await expect(take(ctx('con_fd_done'), { target: '1041' })).rejects.toThrow(/isn’t on Freshdesk’s page/);
+    net.fetch.mockResolvedValueOnce(answer(429, {}));
+    await expect(take(ctx('con_fd_busy'), { target: '1041' })).rejects.toThrow(/didn’t take it/);
+    expect(methods().every(([method]) => method === 'GET')).toBe(true);
+  });
+
+  it('reads a ticket as either product answers it', () => {
+    expect(ticketIn({ id: 7, responder_id: 3 })?.responderId).toBe('3');
+    expect(ticketIn({ ticket: { id: 7, responder_id: null } })?.responderId).toBeNull();
+  });
+});
+
+/** A read through a budget, answering from `route`, with what it asked. */
+function reading(route: (path: string, query: Record<string, string>) => unknown, cap?: number) {
+  const budget = new ReadBudget(cap);
+  const asked: { path: string; query: Record<string, string> }[] = [];
+  const get = budgetedGet(budget, async (path, query = {}) => {
+    asked.push({ path, query });
+    return route(path, query);
+  });
+  const reader: FreshReader = { get, rarely: (_key, path, query) => optional(get(path, query)) };
+  return { budget, asked, reader };
+}
+
+/** A busy help desk: every search matches more than a page, the recent list is full both pages. */
+function busyDesk(path: string): unknown {
+  if (path === '/api/v2/agents/me') return fixture('me.json');
+  if (path === '/api/v2/ticket_fields') return fixture('statuses.json');
+  if (path === '/api/v2/search/tickets') return { total: 75, results: [] };
+  if (path === '/api/v2/tickets')
+    return Array.from({ length: 100 }, (_, i) => ({
+      id: 5000 + i,
+      status: 2,
+      created_at: '2026-12-01T08:00:00Z',
+    }));
+  throw new Error(`not asked for: ${path}`);
+}
+
+describe('What one read costs Freshdesk', () => {
+  it('counts a credit a request and two more for each embed on a list', () => {
+    expect(creditsOf()).toBe(1);
+    expect(creditsOf(recentQuery(now))).toBe(5);
+    const budget = new ReadBudget(5);
+    budget.take(4);
+    expect(() => budget.take(2)).toThrow(OverBudget);
+    expect(budget.spent).toBe(4);
+  });
+
+  it('stays within its credits on a busy desk', async () => {
+    const { budget, asked, reader } = reading(busyDesk);
+    await deskAnswers(reader, now, TZ);
+    expect(budget.spent).toBe(18);
+    expect(budget.spent).toBeLessThanOrEqual(READ_CREDITS);
+    expect(asked).toHaveLength(10);
+  });
+
+  it('leaves out a later page the budget can’t pay for, and says the list isn’t whole', async () => {
+    const { budget, asked, reader } = reading(busyDesk, 13);
+    const s = deskSnapshot(await deskAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(budget.spent).toBeLessThanOrEqual(13);
+    expect(asked.filter((r) => r.path === '/api/v2/tickets')).toHaveLength(1);
+    expect(s.recent?.whole).toBe(false);
+    expect(deskSkipped(s)).toContain(FRESHDESK_CHECKS.firstReply);
+  });
+
+  it('keeps the pages read when a later one is refused', async () => {
+    const budget = new ReadBudget(1);
+    const get = budgetedGet(budget, async () => ({ total: 75, results: [{ id: 1, status: 2 }] }));
+    const pages = await searchPages((page) => get('/api/v2/search/tickets', { page: String(page) }), 2);
+    expect(pages).toHaveLength(1);
   });
 });
 

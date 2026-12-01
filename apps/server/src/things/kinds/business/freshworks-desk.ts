@@ -5,15 +5,17 @@
  * and resolved this week); new tickets per day this week in Trend. Worth a look has a line per ticket for three checks
  * that start off, since late and unassigned tickets are a help desk's everyday work.
  *
- * One read, kept 5 minutes and read again at once after Take it, is at most eight requests, because the whole account
- * shares one per-minute budget with its other integrations:
+ * One read is kept 5 minutes and read again at once after Take it. The whole account shares one per-minute budget of
+ * API credits with its other integrations, so a read never spends more than `READ_CREDITS` (`freshworks.ts`): a
+ * request is one credit, and each resource a list embeds two more. What it asks, at most ten requests and 18 credits:
  *
  * - the searches' totals (30 tickets a page, dates compared by day in UTC): open, pending, the account's own statuses,
  *   open with nobody on them, and open tickets that are high or urgent or due by the end of today (every overdue one
- *   is among them; two pages);
- * - the tickets changed in two weeks, newest made first, with who asked and when the first reply went out (up to two
- *   pages of 100): the week's new tickets, who asked, and which ones still wait for a first reply;
- * - kept 15 minutes: who the key is (`/api/v2/agents/me`) and the status names.
+ *   is among them; two pages): six requests, a credit each;
+ * - the tickets changed in two weeks, newest made first, with who asked and when the first reply went out (two
+ *   embeds; up to two pages of 100, 5 credits each): the week's new tickets, who asked, and which ones still wait for a
+ *   first reply;
+ * - kept 15 minutes: who the key is (`/api/v2/agents/me`) and the status names, a credit each.
  */
 import type { ThingLine, ThingPageItem, ThingPageKpi } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
@@ -32,7 +34,6 @@ import {
   type MakeButton,
   optional,
   quoted,
-  rarelyRead,
   seenOfView,
   statusFrom,
   todayStart,
@@ -43,8 +44,9 @@ import {
   type Counted,
   countedOf,
   FRESH_CACHE_MS,
+  type FreshReader,
   type FreshTicket,
-  freshRead,
+  freshReader,
   isOpen,
   isoSecond,
   LIST_PAGE,
@@ -56,6 +58,7 @@ import {
   needsMeta,
   newTicketsWeek,
   quotedQuery,
+  ReadBudget,
   type Recent,
   recentOf,
   recentSince,
@@ -209,38 +212,51 @@ export function deskSnapshot(a: DeskAnswers, base: string, now: Date, timeZone: 
   };
 }
 
+/**
+ * What one page read asks Freshdesk through `r`, whose budget pays for each request before it goes: only the open
+ * search must be answered; a part the budget can't pay for is left out as not read.
+ */
+export async function deskAnswers(r: FreshReader, now: Date, timeZone: string): Promise<DeskAnswers> {
+  const search = (q: string) => (page: number) =>
+    r.get('/api/v2/search/tickets', { query: quotedQuery(q), ...(page > 1 ? { page: String(page) } : {}) });
+  const q = deskQueries(now);
+  const since = recentSince(now, timeZone);
+  // The one part the page can't do without asks first, so the budget always pays for it.
+  const open = search(q.open)(1);
+  const statuses = r.rarely('statuses', '/api/v2/ticket_fields', { type: 'default_status' });
+  // The account's own statuses are searched once their ids are known.
+  const other = statuses.then((json) => {
+    const custom = customStatuses(json);
+    return custom.length ? optional(search(q.other(custom.map((s) => s.id)))(1)) : null;
+  });
+  const [openJson, me, pending, unassigned, due, recent] = await Promise.all([
+    open,
+    r.rarely('me', '/api/v2/agents/me'),
+    optional(search(q.pending)(1)),
+    optional(searchPages(search(q.unassigned), 1)),
+    optional(searchPages(search(q.due), 2)),
+    optional(listPages((page) => r.get('/api/v2/tickets', recentQuery(since, page)), 2, since)),
+  ]);
+  return {
+    me,
+    statuses: await statuses,
+    open: openJson,
+    pending,
+    other: await other,
+    unassigned,
+    due,
+    recent,
+  };
+}
+
 async function readFreshdesk(
   services: Services,
   row: CatalogConnectionRow,
   now: Date,
   timeZone: string,
 ): Promise<DeskSnapshot> {
-  const get = async (path: string, query: Record<string, string> = {}) =>
-    (await freshRead(services, row, NAME, path, query)).json;
-  const search = (q: string) => (page: number) =>
-    get('/api/v2/search/tickets', { query: quotedQuery(q), ...(page > 1 ? { page: String(page) } : {}) });
-  // Not kept when it fails, so a refused or busy moment doesn't hide Take it for long.
-  const rarely = (key: string, path: string, query: Record<string, string> = {}) =>
-    optional(rarelyRead(services, `freshdesk-${key}:${row.id}`, row, () => get(path, query)));
-  const q = deskQueries(now);
-  const since = recentSince(now, timeZone);
-  const [me, statuses, open, pending, unassigned, due, recent] = await Promise.all([
-    rarely('me', '/api/v2/agents/me'),
-    rarely('statuses', '/api/v2/ticket_fields', { type: 'default_status' }),
-    search(q.open)(1),
-    optional(search(q.pending)(1)),
-    optional(searchPages(search(q.unassigned), 1)),
-    optional(searchPages(search(q.due), 2)),
-    optional(listPages((page) => get('/api/v2/tickets', recentQuery(since, page)), 2, since)),
-  ]);
-  const custom = customStatuses(statuses);
-  const other = custom.length ? await optional(search(q.other(custom.map((s) => s.id)))(1)) : null;
-  return deskSnapshot(
-    { me, statuses, open, pending, other, unassigned, due, recent },
-    row.baseUrl,
-    now,
-    timeZone,
-  );
+  const reader = freshReader(services, row, 'freshdesk', new ReadBudget());
+  return deskSnapshot(await deskAnswers(reader, now, timeZone), row.baseUrl, now, timeZone);
 }
 
 const keyOf = (row: CatalogConnectionRow, timeZone: string) =>

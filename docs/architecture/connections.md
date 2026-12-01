@@ -158,9 +158,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **Freshdesk and Freshservice** (`connections-catalog/freshdesk.ts`, `freshservice.ts`, `things/kinds/business/freshworks*.ts`):
   two catalog entries on the same API v2 under the account's own `<name>.freshdesk.com` or `<name>.freshservice.com`,
   reached through `connection_request` with a guide; replies to customers, merges, bulk changes, deletes and changes to
-  agents or settings always ask. Their pages share one reader (`freshworks.ts`): at most eight requests a read, kept 5
-  minutes because the account's per-minute budget is shared, a 429 shown as busy; Live lists tickets that need someone
-  with Take it (the ticket to the key's own agent). Freshservice reads every workspace (`workspace_id=0`). A new ticket or
+  agents or settings always ask. Their pages share one reader (`freshworks.ts`): at most 20 API credits a read (an `include=` costs
+  extra), kept 5 minutes because the account's per-minute budget is shared, a 429 shown as busy; Live lists tickets that
+  need someone with Take it (the ticket to the key's own agent, after reading it again). Freshservice reads every workspace (`workspace_id=0`). A new ticket or
   a customer's answer can start an automation (automations.md, [freshworks.md](../decisions/freshworks.md)).
 - **PlayStation 5** (`connections/adapters/ps5.ts`, `things/kinds/ps5.ts`): the catalog connection reads Payload Manager
   and optional ShadowMountPlus on the same console through the connection's destination policy. Adding it and checking
