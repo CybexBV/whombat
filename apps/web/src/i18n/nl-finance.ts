@@ -63,6 +63,8 @@ export const NL_FINANCE = {
   'fin.err.name_taken': 'Een ander bedrijf heeft deze korte naam al.',
   'fin.err.role_taken': 'Een andere rekening heeft die rol al.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
+  'fin.err.account_in_closed_month':
+    'Op deze rekening staan boekingen in een afgesloten maand, dus het soort en de rol blijven zoals ze zijn. Heropen eerst die maand, of maak een nieuwe rekening.',
   'fin.err.too_large': 'Dat bestand is te groot.',
   'fin.err.upload_mismatch': 'Het bestand kwam niet heel aan. Probeer het opnieuw.',
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',

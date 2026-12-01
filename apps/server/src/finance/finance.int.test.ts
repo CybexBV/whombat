@@ -230,6 +230,23 @@ describe('administrations and their chart', () => {
     );
   });
 
+  it('swaps a role between two accounts in one save', async () => {
+    const version = (await call('GET', `/administrations/${adminRowId}/accounts?limit=1`)).json()
+      .administrationVersion;
+    const swap = await call('PUT', `/administrations/${adminRowId}/accounts`, {
+      expectedVersion: version,
+      accounts: [
+        { code: '1500', name: 'Te betalen btw', type: 'liability', role: 'vat_reverse_charge' },
+        { code: '1530', name: 'Btw verlegd', type: 'liability', role: 'vat_payable' },
+      ],
+    });
+    expect(swap.statusCode, swap.body).toBe(200);
+    const roles = Object.fromEntries(
+      swap.json().accounts.map((a: { code: string; role: string }) => [a.code, a.role]),
+    );
+    expect(roles).toEqual({ '1500': 'vat_reverse_charge', '1530': 'vat_payable' });
+  });
+
   it('gives an IBAN to one bank account only', async () => {
     const bank = await call('PUT', `/administrations/${adminRowId}/bank-accounts`, {
       iban: 'NL91ABNA0417164300',
@@ -452,6 +469,45 @@ describe('the journal', () => {
     expect(otherUndo.statusCode).toBe(409);
     // Numbers stay gapless: the earlier raw entries took 1 to 3, the posting 4, its reversal 5.
     expect([posted.entry.number, reversal.number]).toEqual([4, 5]);
+  });
+
+  it('keeps the kind and role of an account with bookings in a closed month', async () => {
+    expect((await call('POST', `/administrations/${adminRowId}/periods/2027-03/close`)).statusCode).toBe(200);
+    const version = async () =>
+      (await call('GET', `/administrations/${adminRowId}/accounts?limit=1`)).json().administrationVersion;
+    const save = async (account: Record<string, unknown>) =>
+      call('PUT', `/administrations/${adminRowId}/accounts`, {
+        expectedVersion: await version(),
+        accounts: [account],
+      });
+    // 4200 has lines in March: a new kind or a role would change March's trial balance and VAT return.
+    const kind = await save({
+      code: '4200',
+      name: 'Kantoorbenodigdheden',
+      type: 'asset',
+      defaultVatCode: 'nl_high',
+    });
+    expect(kind.statusCode).toBe(409);
+    expect(kind.json().error.details).toMatchObject({ code: 'account_in_closed_month', accountCode: '4200' });
+    const role = await save({
+      code: '4200',
+      name: 'Kantoorbenodigdheden',
+      type: 'expense',
+      defaultVatCode: 'nl_high',
+      role: 'bank',
+    });
+    expect(role.json().error.details.code).toBe('account_in_closed_month');
+    // Its name may change, and an account without bookings there may change its kind.
+    const name = await save({ code: '4200', name: 'Kantoor', type: 'expense', defaultVatCode: 'nl_high' });
+    expect(name.statusCode, name.body).toBe(200);
+    const other = await save({ code: '4310', name: 'Brandstof', type: 'asset', defaultVatCode: 'nl_high' });
+    expect(other.statusCode, other.body).toBe(200);
+    // Once March is open again, so is the account's kind.
+    await call('POST', `/administrations/${adminRowId}/periods/2027-03/reopen`, {
+      reason: 'A new account kind',
+    });
+    const reopened = await save({ code: '4200', name: 'Kantoor', type: 'asset', defaultVatCode: 'nl_high' });
+    expect(reopened.statusCode, reopened.body).toBe(200);
   });
 
   it('refuses a posting whose proposal can’t be posted, saying why', async () => {

@@ -64,6 +64,8 @@ export const EN_FINANCE = {
   'fin.err.name_taken': 'Another business has this short name already.',
   'fin.err.role_taken': 'Another account plays that role already.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
+  'fin.err.account_in_closed_month':
+    'This account has bookings in a closed month, so its kind and role stay as they are. Reopen that month first, or make a new account.',
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
