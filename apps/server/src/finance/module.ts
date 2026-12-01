@@ -37,6 +37,7 @@ import {
   conversations,
   dispatches,
   financeModule,
+  messages,
   principals,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
@@ -46,6 +47,8 @@ import { ApiError } from '../lib/errors';
 import type { PrincipalRow } from '../read/principals';
 import { type Handler, type RouteDef, type RouteOptions, route } from '../routes/define';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
+import { SYSTEM_FINANCE_MAIL } from './mail/principal';
+import { SYSTEM_FINANCE } from './principal';
 
 /** The refusal Finance gives, with its code in `details.code` (the apps say it in their own words). */
 export function financeError(
@@ -104,9 +107,11 @@ export async function financeOwner(db: Db | Tx, access: BurrowAccess): Promise<v
 }
 
 /**
- * The turns of the owner's own conversation with the assistant: they wrote, or something the assistant did for them
- * came back. Never a search answer, a look Whombat started, Looks ahead, an update note, an automation's step, a
- * council or T3 Code reporting back, or a Feedback assessment.
+ * The turns the owner starts in their own conversation with the assistant: they wrote, mentioned it, asked for more, or
+ * answered its card. Never a turn Whombat or the assistant woke by itself (a schedule, a background job or T3 Code
+ * reporting back, a search answer, a look, Looks ahead, an update note, an automation's step, a council, a Feedback
+ * assessment): nobody is there to read along, and what woke it can be outside text. A `retry` counts when the turn it
+ * tries again did.
  */
 const OWN_TURN_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set<DispatchTrigger>([
   'dm',
@@ -115,30 +120,69 @@ const OWN_TURN_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set<DispatchTrigger>
   'retry',
   'approval_granted',
   'approval_declined',
-  'schedule',
-  'notify',
-  'task_finished',
 ]);
+
+/** How far back a retry of a retry is followed to the turn the owner started. */
+const RETRY_DEPTH = 8;
 
 type TurnRow = Pick<
   typeof dispatches.$inferSelect,
-  'trigger' | 'capped' | 'onBehalfOfAccountId' | 'askedById' | 'conversationId'
+  | 'trigger'
+  | 'capped'
+  | 'onBehalfOfAccountId'
+  | 'askedById'
+  | 'conversationId'
+  | 'agentId'
+  | 'messageId'
+  | 'retryOfId'
+  | 'mode'
+  | 'runId'
+  | 'search'
 >;
 
+/** The turn a retry tries again, followed back to the first one; null when it is gone or the chain is too long. */
+async function retriedTurn(db: Db | Tx, turn: TurnRow): Promise<TurnRow | null> {
+  let at: TurnRow = turn;
+  for (let i = 0; i < RETRY_DEPTH && at.trigger === 'retry'; i++) {
+    if (!at.retryOfId) return null;
+    const [earlier] = await db.select().from(dispatches).where(eq(dispatches.id, at.retryOfId));
+    if (!earlier || earlier.agentId !== turn.agentId || earlier.conversationId !== turn.conversationId)
+      return null;
+    at = earlier;
+  }
+  return at.trigger === 'retry' ? null : at;
+}
+
 /**
- * Whether a turn is the owner's own, where the assistant may use Finance: one of the owner's conversation turns
- * (`OWN_TURN_TRIGGERS`), for the owner, not capped, not asked by a member, and not in a channel, where members read
- * along.
+ * Whether a turn is the owner's own, where the assistant may use Finance: a chat reply the owner started
+ * (`OWN_TURN_TRIGGERS`), for the owner, not capped, not asked by a member, in the owner's private Chat with this
+ * assistant (their DM or one of their task chats), which nobody else reads. A branch room or a channel never is, nor a
+ * run (its checkout and commands outlive the chat) or a search answer: a chat reply's session is the one Whombat keeps
+ * track of, so a later turn that isn't Finance's never carries it on (`runtime/sessions.ts`).
  */
 export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: TurnRow): Promise<boolean> {
   if (!OWN_TURN_TRIGGERS.has(turn.trigger) || turn.capped) return false;
+  if (turn.mode !== 'reply' || turn.runId || turn.search) return false;
   if (!owner.accountId || turn.onBehalfOfAccountId !== owner.accountId) return false;
   if (turn.askedById && turn.askedById !== owner.id) return false;
   const [conversation] = await db
-    .select({ kind: conversations.kind })
+    .select({ kind: conversations.kind, person: conversations.dmPersonId, agent: conversations.dmAgentId })
     .from(conversations)
     .where(eq(conversations.id, turn.conversationId));
-  return !!conversation && conversation.kind !== 'channel';
+  if (conversation?.kind !== 'dm' || conversation.person !== owner.id || conversation.agent !== turn.agentId)
+    return false;
+  const started = turn.trigger === 'retry' ? await retriedTurn(db, turn) : turn;
+  if (!started || started.capped || !OWN_TURN_TRIGGERS.has(started.trigger)) return false;
+  // A mention in the owner's Chat wakes it only when the owner wrote it; anyone else's (an automation's) is not theirs.
+  if (started.trigger === 'mention') {
+    if (!started.messageId) return false;
+    const [said] = await db
+      .select({ authorId: messages.authorId })
+      .from(messages)
+      .where(eq(messages.id, started.messageId));
+    if (said?.authorId !== owner.id) return false;
+  }
+  return true;
 }
 
 /** Whether the assistant is served Finance in this turn: Finance is on and the turn is the owner's own. */
@@ -177,15 +221,31 @@ async function ownersYes(tx: Tx, approvalId: string, owner: PrincipalRow): Promi
 export type FinanceAssistant<I> = 'direct' | FinanceAsk<I>;
 
 /**
- * A command's actor must be the owner; Whombat's own signers (a `system` principal) for Finance's own background work,
- * such as mail intake; the assistant only when the command lets it (`assistant`), in the owner's own turn (on the
- * owner's behalf, not asked by a member, not in a channel), or when the owner said yes to its card. Returns the owner's
- * id, which Finance's realtime events go to.
+ * Finance's own two signers and the background commands each one runs: Finance's (`finance`) reads a stored document
+ * into its dossier and drafts bookings from ready dossiers and new bank lines; the mail reader's (`finance-mail`) keeps
+ * its place in a folder and stores what it found. No other system signer acts on the owner's books, and neither runs
+ * anything else (approving, reversing, closing a month, the switch).
+ */
+const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  [SYSTEM_FINANCE]: new Set([
+    'finance_store_extraction',
+    'finance_match_bank_lines',
+    'finance_draft_dossiers',
+  ]),
+  [SYSTEM_FINANCE_MAIL]: new Set(['finance_mail_set_state', 'finance_mail_record']),
+};
+
+/**
+ * A command's actor must be the owner; one of Finance's own signers for the background commands it runs
+ * (`SIGNER_COMMANDS`); the assistant only when the command lets it (`assistant`), in the owner's own turn (in their
+ * private Chat, on their behalf, not asked by a member), or when the owner said yes to its card. Returns the owner's id,
+ * which Finance's realtime events go to.
  */
 export async function financeActor(
   tx: Tx,
   ctx: ApplyContext,
   assistant?: FinanceAssistant<never>,
+  command = '',
 ): Promise<string> {
   const owner = await thePerson(tx, ctx.burrow.id);
   if (!owner) throw financeError('owner_only', OWNER_ONLY);
@@ -198,7 +258,10 @@ export async function financeActor(
     .from(principals)
     .where(eq(principals.id, ctx.actor.id));
   if (row?.burrowId !== ctx.burrow.id) throw financeError('owner_only', OWNER_ONLY);
-  if (row.system !== null) return owner.id;
+  if (row.system !== null) {
+    if (SIGNER_COMMANDS[row.system]?.has(command)) return owner.id;
+    throw financeError('owner_only', OWNER_ONLY);
+  }
   if (!assistant) throw financeError('owner_only', OWNER_ONLY);
   // The owner's yes runs the command again as the assistant, outside the turn that asked.
   if (ctx.approvalId) {
@@ -349,7 +412,7 @@ export function financeCommand<S extends z.ZodType, R>(def: {
         assistant && assistant !== 'direct' && !ctx.approvalId && ctx.requirement === null
           ? 'direct'
           : assistant;
-      const ownerId = await financeActor(tx, ctx, allowed as FinanceAssistant<never> | undefined);
+      const ownerId = await financeActor(tx, ctx, allowed as FinanceAssistant<never> | undefined, def.name);
       if (!def.whileOff) await requireFinanceOn(tx, ctx.burrow.id);
       return def.apply(tx, ctx, input, { ownerId });
     },

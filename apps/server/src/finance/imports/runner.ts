@@ -13,6 +13,7 @@ import { financeAdministrations, financeImports } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeFailImport, financeFinishImport, financeImportChunk } from '../commands/imports';
+import { loggedError } from '../log';
 import { documentBytes, documentOf } from './document';
 import { planImport } from './plan';
 import { chunkSizes } from './sizes';
@@ -128,7 +129,7 @@ export async function runImport(
     return finished.status === 'ok' && finished.result.status === 'done' ? 'done' : 'idle';
   } catch (err) {
     const failure = failureOf(err);
-    services.log.warn({ importId, code: failure.code, err: String(err) }, 'finance import failed');
+    services.log.warn({ importId, code: failure.code, err: loggedError(err) }, 'finance import failed');
     await services.pipeline
       .commit(
         financeFailImport,
@@ -136,7 +137,7 @@ export async function runImport(
         as,
       )
       .catch((e: unknown) =>
-        services.log.warn({ importId, err: String(e) }, 'finance import: the failure wasn’t kept'),
+        services.log.warn({ importId, err: loggedError(e) }, 'finance import: the failure wasn’t kept'),
       );
     return 'failed';
   }

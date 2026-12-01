@@ -18,6 +18,7 @@ import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
 import { resumeFinanceImports } from './imports/runner';
 import { registerFinanceInboxSource } from './inbox';
+import { loggedError } from './log';
 import { financeMailIntakeFor } from './mail/intake';
 
 /** How often the rounds run: documents left unread, and files abandoned uploads left. */
@@ -42,7 +43,7 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
   ];
   void resumeFinanceImports(services)
     .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))
-    .catch((err) => services.log.warn({ err: String(err) }, 'finance imports did not go on'));
+    .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance imports did not go on'));
   return () => {
     for (const stop of stops) stop();
   };

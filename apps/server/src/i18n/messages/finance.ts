@@ -59,6 +59,7 @@ export const FINANCE = splitPairs({
     '{agent} vraagt het altijd voordat je boekhouding verandert. Alleen jouw ja doet dit, precies zoals hier staat.',
   ],
   'finance.card.finance': ['Finance', 'Financiën'],
+  'finance.card.waits': ['A Finance step waits for your OK', 'Een stap in Financiën wacht op je goedkeuring'],
   'finance.card.why': ['Why: {reason}', 'Waarom: {reason}'],
   'finance.card.more': [
     { one: 'And {count} more line', other: 'And {count} more lines' },
@@ -68,6 +69,7 @@ export const FINANCE = splitPairs({
   'finance.card.credit': ['{account}: credit {amount}', '{account}: credit {amount}'],
   'finance.card.vat': ['{line} · VAT {code}', '{line} · btw {code}'],
   'finance.card.booking': ['{date} · {description}', '{date} · {description}'],
+  'finance.card.version': ['Draft version {version}', 'Conceptversie {version}'],
   'finance.card.noDescription': ['No description', 'Geen omschrijving'],
   'finance.card.document.none': ['A document without details yet', 'Een document nog zonder gegevens'],
   'finance.card.post.title': ['Post a booking for {business}', 'Een boeking voor {business} boeken'],

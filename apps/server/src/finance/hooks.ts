@@ -6,6 +6,7 @@
  */
 import type { ApplyContext } from '../commit/types';
 import type { Services } from '../services';
+import { loggedError } from './log';
 
 export interface FinanceHookEvents {
   /** Dossiers that became `ready`: checked fields and a known administration. Booking makes their drafts. */
@@ -51,7 +52,7 @@ export function emitFinanceHook<K extends FinanceHookName>(
         try {
           await handler(services, event);
         } catch (err) {
-          services.log.warn({ err: String(err), hook: name }, 'finance hand-off failed');
+          services.log.warn({ err: loggedError(err), hook: name }, 'finance hand-off failed');
         }
       }
     },

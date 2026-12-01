@@ -36,6 +36,7 @@ import { approvalChanged } from '../agent-commands/waiters';
 import { createApproval } from '../approvals/create';
 import { NO_ACTION_HASH, publishApproval, syncPlanSteps } from '../approvals/engine';
 import { refuseUnavailable } from '../approvals/executors';
+import { financeAct, isFinanceAction } from '../approvals/finance-card';
 import { approvalRun, approvalThread } from '../approvals/wake';
 import { isAutomationPrincipal } from '../automations/principal';
 import { isChannel } from '../chats/rooms';
@@ -70,13 +71,15 @@ import { linkWorkToStep } from './plans';
 export function approvalSubject(approval: Approval, requesterName: string): string {
   if (approval.action.type === 'deploy')
     return `${requesterName}’s ${approval.action.params.environment} deploy of ${approval.action.params.ref}`;
+  // A Finance card's title names the business: the log says only which act it was.
+  if (isFinanceAction(approval.action)) return `${requesterName}’s request to ${financeAct(approval.action)}`;
   if (approval.action.type === 'custom') return `${requesterName}’s request: ${approval.title}`;
   return `${requesterName}’s request to ${describeActionForLog(approval.action)}`;
 }
 
 /** “Deploy …” for Blocked texts; a personal action's title names recipients or files, so its number instead. */
 function titleForLog(row: { title: string; action: ApprovalAction } | undefined, number: number): string {
-  if (!row || isPersonalAction(row.action)) return `request #${number}`;
+  if (!row || isPersonalAction(row.action) || isFinanceAction(row.action)) return `request #${number}`;
   return `“${row.title}”`;
 }
 
@@ -230,7 +233,8 @@ export const decideApproval = defineCommand({
       payload: {
         approvalId: approval.id,
         decision: input.decision,
-        note: input.note ?? null,
+        // The owner's note on a Finance card can name what the card did: the log never keeps it.
+        note: isFinanceAction(approval.action) ? null : (input.note ?? null),
         ...(scope ? { scope } : {}),
         ...(executeAt ? { executeAt: executeAt.toISOString() } : {}),
         // What the row was before “Always allow”: an undo puts it back (RA-DS33).

@@ -664,9 +664,9 @@ export interface ServedSelection {
    */
   unlandedFix?: boolean;
   /**
-   * Finance is on and this is the owner's own turn (`financeServedIn`, finance.md “Assistant”): their conversation
-   * with the assistant, for them, not in a channel, not capped and not asked by a member. Serves the Finance tools.
-   * Absent: no.
+   * Finance is on and this is the owner's own turn (`financeServedIn`, finance.md “Assistant”): a chat reply they
+   * started in their private Chat with the assistant, for them, not capped and not asked by a member. Serves the
+   * Finance tools. Absent: no.
    */
   finance?: boolean;
 }

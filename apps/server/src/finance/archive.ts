@@ -28,6 +28,7 @@ import { Sniffer, type SniffResult } from '../files/sniff';
 import { blobKey, LocalFileStore, type StagedFile, TooManyBytes } from '../files/store';
 import { hostPaths } from '../lib/host-paths';
 import type { Services } from '../services';
+import { loggedError } from './log';
 import { financeError } from './module';
 
 /** The advisory lock class of an archive key ("WHFA"), apart from attachments' so the two never wait on each other. */
@@ -222,7 +223,7 @@ export async function storeDocument(
             await handler(services, event);
           } catch (err) {
             services.log.warn(
-              { err: String(err), documentId: event.documentId },
+              { err: loggedError(err), documentId: event.documentId },
               'finance document handler failed',
             );
           }
