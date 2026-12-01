@@ -75,13 +75,14 @@ export class Schedules {
       .orderBy(asc(automations.nextFireAt));
     const due = scheduled.filter((a) => a.nextFireAt && a.nextFireAt <= now);
     this.next = scheduled.find((a) => a.nextFireAt && a.nextFireAt > now)?.nextFireAt?.getTime() ?? null;
-    // The ones that fire now have a new next fire this pass didn't read: look again soon.
-    if (due.length) this.next = now.getTime();
     let fired = 0;
     for (const a of due) {
       // One automation that can't fire (a zone this runtime no longer knows, a failed write) must not hold up the rest.
       try {
         fired += await this.fire(a.id, a.burrowId);
+        // It has a new next fire this pass didn't read: look again soon. One that failed keeps its past timer, so
+        // looking again soon for it would retry it every few milliseconds: the engine's own tick retries it.
+        this.next = now.getTime();
       } catch (err) {
         this.services.log.error(
           { err: String(err), stack: (err as Error)?.stack, automationId: a.id },
