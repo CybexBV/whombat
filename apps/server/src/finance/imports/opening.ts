@@ -35,6 +35,8 @@ export interface ItemFacts {
   /** The account the file keeps it on, when it says; else the receivables or payables account by its side. */
   accountCode: string | null;
   side: 'receivable' | 'payable';
+  /** The side is only guessed from the amount's sign: the file says neither the invoice's kind nor the relation's. */
+  sideGuessed?: boolean;
   counterparty: CounterpartyFacts;
   invoiceNumber: string;
   /** Debit positive: a receivable is a debit, a payable a credit. */
@@ -138,6 +140,8 @@ export function openingFromXaf(file: XafFile): OpeningFile {
         continue;
       }
       const relation = relations.get(item.relationId);
+      const sideGuessed =
+        item.side === null && relation?.type !== 'customer' && relation?.type !== 'supplier';
       const side =
         item.side === 'sales'
           ? 'receivable'
@@ -153,6 +157,7 @@ export function openingFromXaf(file: XafFile): OpeningFile {
       items.push({
         accountCode: item.accountCode,
         side,
+        sideGuessed,
         counterparty: {
           name: relation?.name ?? item.relationId,
           vatId: relation?.vatId ?? null,
@@ -237,7 +242,9 @@ export function accountsToAdd(chart: readonly FileAccount[], existing: ReadonlyS
  * Open items with their counterparty known, one per item (the same invoice twice is added up). An item whose account
  * can't be told, or whose counterparty and number make no reference, is a problem. So is an item the file keeps on an
  * account that is neither the receivables nor the payables account: open items, payments and reminders read only
- * those two, so it would sit there unseen. The owner gives that account the role first.
+ * those two, so it would sit there unseen. The owner gives that account the role first. A purchase invoice the file
+ * keeps on the receivables account (or a sales invoice on the payables account) is refused too: it would be read as
+ * owed the other way. Only a side guessed from the amount's sign gives way to the account the file names.
  */
 export function itemFigures(
   items: readonly ItemFacts[],
@@ -262,6 +269,11 @@ export function itemFigures(
           blocking: true,
         });
       withoutRole.add(accountCode);
+      continue;
+    }
+    const sideAccount = item.side === 'receivable' ? roles.receivables : roles.payables;
+    if (!item.sideGuessed && accountCode !== sideAccount) {
+      problems.push({ code: 'missing_field', at: `${item.at} ${item.side} account`, blocking: true });
       continue;
     }
     const counterpartyId = counterpartyIdOf(item.counterparty);

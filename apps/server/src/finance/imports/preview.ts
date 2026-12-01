@@ -10,7 +10,7 @@ import { financePayrollRuns } from '../../db/schema/index';
 import { previewCamt } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
-import { xafMonthEndBalances } from '../formats/xaf';
+import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
@@ -146,6 +146,7 @@ async function previewXafReference(
     problems: [
       ...company,
       ...read.file.problems,
+      ...xafDateProblems(read.file),
       ...(months.length === 0
         ? [{ code: 'missing_field' as const, at: 'header dates', blocking: true }]
         : []),

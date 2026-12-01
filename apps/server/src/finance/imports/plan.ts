@@ -9,7 +9,7 @@ import type { Db } from '../../db/client';
 import { camtChunks, previewCamt, readCamt } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
-import { xafMonthEndBalances } from '../formats/xaf';
+import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
@@ -118,6 +118,8 @@ async function planXafReference(
   const company = await xafCompanyProblems(db, admin, file);
   if (company.length > 0) refuse(company);
   if (file.problems.some((p) => p.blocking)) refuse(file.problems);
+  const undated = xafDateProblems(file);
+  if (undated.length > 0) refuse(undated);
   const { startDate, endDate } = file.header;
   if (!startDate || !endDate) refuse([{ code: 'missing_field', at: 'header dates', blocking: true }]);
   const accounts = new Map(file.accounts.map((a) => [a.code, a]));

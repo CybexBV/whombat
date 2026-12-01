@@ -192,4 +192,27 @@ describe('open items as a difference from what is posted', () => {
     expect(found.problems).toEqual([{ code: 'missing_field', at: 'account 1310 role', blocking: true }]);
     expect(found.figures.map((f) => f.accountCode)).toEqual(['1300', '1300']);
   });
+
+  it('refuses a purchase invoice the file keeps on the receivables account, unless its side was only guessed', () => {
+    const item = (accountCode: string, side: ItemFacts['side'], sideGuessed: boolean): ItemFacts => ({
+      accountCode,
+      side,
+      sideGuessed,
+      counterparty: { name: 'Acme Supplies B.V.' },
+      invoiceNumber: `${accountCode}-${side}-${sideGuessed}`,
+      amount: -12100,
+      at: `open item ${accountCode}`,
+    });
+    const found = itemFigures(
+      [item('1300', 'payable', false), item('1600', 'receivable', false), item('1300', 'payable', true)],
+      { receivables: '1300', payables: '1600' },
+      () => 'cp_acme',
+    );
+    expect(found.problems.map((p) => [p.code, p.at])).toEqual([
+      ['missing_field', 'open item 1300 payable account'],
+      ['missing_field', 'open item 1600 receivable account'],
+    ]);
+    // A credit on the receivables account the file says nothing else about stays a receivable's credit.
+    expect(found.figures.map((f) => [f.accountCode, f.amount])).toEqual([['1300', -12100]]);
+  });
 });
