@@ -230,13 +230,31 @@ function resolveCode(
 }
 
 /**
+ * A counterparty's defaults as they apply to one side. A business can buy from and sell to the same counterparty, and
+ * it keeps one learned account: an expense account its purchases taught isn't where its sales go, nor a revenue account
+ * where its purchases go. Such an account is no default here, and the VAT code learned with it neither.
+ */
+function defaultsFor(
+  counterparty: BookingCounterparty | null,
+  accounts: readonly BookingAccount[],
+  side: 'sale' | 'purchase',
+): BookingCounterparty | null {
+  const code = counterparty?.defaultAccountCode;
+  if (!counterparty || !code) return counterparty;
+  const type = accounts.find((a) => a.code === code)?.type;
+  const fits = side === 'sale' ? type === 'revenue' : type === 'expense' || type === 'asset';
+  return fits ? counterparty : { ...counterparty, defaultAccountCode: null, defaultVatCode: null };
+}
+
+/**
  * The booking of an invoice, credit note or receipt. A purchase debits the expense per VAT rate and the input VAT and
  * credits the payable; a sale debits the receivable and credits revenue per rate and the VAT payable. Under reverse
  * charge (domestic, EU or from outside the EU) the VAT the buyer owes is booked as VAT due and as input VAT at once.
  */
-export function buildInvoiceProposal(input: InvoiceBookingInput): BookingResult {
+export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult {
+  const side = given.kind === 'sales_invoice' || given.kind === 'sales_credit_note' ? 'sale' : 'purchase';
+  const input = { ...given, counterparty: defaultsFor(given.counterparty, given.accounts, side) };
   const { kind, fields, accounts } = input;
-  const side = kind === 'sales_invoice' || kind === 'sales_credit_note' ? 'sale' : 'purchase';
   if (kind === 'other') return { ok: false, missing: ['kind'] };
   const credit = kind === 'purchase_credit_note' || kind === 'sales_credit_note';
   const sign = credit ? -1 : 1;

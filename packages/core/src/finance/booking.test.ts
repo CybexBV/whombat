@@ -301,6 +301,27 @@ describe('a purchase invoice', () => {
     expect(codes({ totalNet: 10000, totalVat: 2000, totalGross: 12000, vat: [] })[0]).toBe('nl_high');
   });
 
+  it('takes no account or VAT code a counterparty taught on the other side', () => {
+    // A supplier the business now sells to: its purchases taught an expense account and exempt VAT.
+    const supplier = { ...SUPPLIER, defaultAccountCode: '4500', defaultVatCode: 'nl_exempt' as const };
+    const noVat = { totalNet: 10000, totalVat: 0, totalGross: 10000 };
+    const sale = ok(
+      book({
+        kind: 'sales_invoice',
+        counterparty: supplier,
+        fields: fields({ ...noVat, vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }] }),
+      }),
+    );
+    expect(brief(sale.lines)[0]).toEqual(['2000', 0, 10000, 'review']);
+    expect(sale.notes).toContain('fallback_account');
+    // A customer the business now buys from: its sales taught a revenue account.
+    const customer = { ...CUSTOMER, defaultAccountCode: '8000', defaultVatCode: 'nl_high' as const };
+    expect(ok(book({ counterparty: customer })).lines[0]?.accountCode).toBe('2000');
+    // Each side's own account still counts.
+    expect(ok(book({ kind: 'sales_invoice', counterparty: CUSTOMER })).lines[0]?.accountCode).toBe('8000');
+    expect(ok(book({ counterparty: supplier })).lines[0]?.accountCode).toBe('4500');
+  });
+
   it('books from the totals when there is no VAT breakdown', () => {
     const result = ok(
       book({ fields: fields({ vat: [], totalNet: 10000, totalVat: 2100, totalGross: 12100 }) }),
