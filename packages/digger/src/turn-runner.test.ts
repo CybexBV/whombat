@@ -638,7 +638,7 @@ describe('DiggerTurnRunner integration', () => {
 
     expect(planned.cache.positions?.length).toBeLessThanOrEqual(4);
     expect(planned.cache.positions?.some((p) => p.target === 'system')).toBe(true);
-    expect(planned.cache.positions?.some((p) => p.target === 'tools')).toBe(true);
+    expect(planned.cache.positions?.some((p) => p.target === 'system' && p.index === 1)).toBe(true);
     expect(planned.cache.positions?.filter((p) => p.target === 'message')).toHaveLength(2);
     // Late block attached to the latest user message, leaving message 0 untouched.
     expect(planned.messages[0]?.content).toBe('first');
