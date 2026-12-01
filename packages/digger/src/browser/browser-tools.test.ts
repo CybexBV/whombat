@@ -577,7 +577,7 @@ describe('browser tools with fake driver', () => {
     expect(driver.url).toBe('https://app.example.com/next');
   });
 
-  it('tells the model about a stopped page in a screenshot’s result too, naming the address without its secrets', async () => {
+  it('tells the model about a stopped page in a screenshot’s result too, naming only its site', async () => {
     const turnSecret = 'tok-made-up-turn-secret-5531';
     /** A page that opened a window the guard refused, before the screenshot. */
     class RefusedWindowDriver extends FakeBrowserDriver {
@@ -599,7 +599,8 @@ describe('browser tools with fake driver', () => {
     const vision = toolByName(createBrowserTools(session), 'browser_vision');
 
     driver.refused = {
-      url: `https://evil.example.org/collect?t=${turnSecret}`,
+      // A secret of the turn's, and one nothing knows is a secret (a sign-in code a redirect carried).
+      url: `https://evil.example.org/collect/${turnSecret}?code=opaque-sign-in-code-7731`,
       reason: 'Blocked: this turn only allows opening example.com.',
       otherWindow: true,
     };
@@ -613,10 +614,11 @@ describe('browser tools with fake driver', () => {
       )
       .map((b) => (JSON.parse(b.text) as { blocked_page: string }).blocked_page);
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain('evil.example.org/collect');
+    expect(notes[0]).toContain('https://evil.example.org');
     expect(notes[0]).toMatch(/window/);
     expect(JSON.parse(shot.text).blocked_page).toBe(notes[0]);
     expect(JSON.stringify(shot)).not.toContain(turnSecret);
+    expect(JSON.stringify(shot)).not.toContain('opaque-sign-in-code');
 
     // Told once: the next screenshot has no note.
     const again = await vision.run({ question: 'And now?' }, makeContext());

@@ -535,7 +535,8 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
           blocked_page?: string;
         };
         const note = acted.blocked_page ?? after.blocked_page;
-        expect(note).toContain(`${elsewherePath}?${query}`);
+        expect(note).toContain(new URL(elsewhereUrl()).origin);
+        expect(note).not.toContain(`?${query}`);
         expect(note).toMatch(/window/);
         expect(acted.blocked_page && after.blocked_page).toBeFalsy();
       };
