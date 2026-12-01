@@ -6,7 +6,7 @@
  */
 import type { FinanceEntry, FinanceEntryTrail } from '@whombat/core';
 import { and, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeBankLines,
@@ -122,8 +122,11 @@ export async function entryWithTrail(
   };
 }
 
-/** The dossier each entry's proposal came from, for ledger rows. */
-export async function dossiersOfEntries(db: Db, entryIds: readonly string[]): Promise<Map<string, string>> {
+/** The dossier each entry's proposal came from, for ledger rows (read in the snapshot the rows were read in). */
+export async function dossiersOfEntries(
+  db: Db | Tx,
+  entryIds: readonly string[],
+): Promise<Map<string, string>> {
   if (entryIds.length === 0) return new Map();
   const rows = await db
     .select({ entryId: financeEntries.id, dossierId: financeProposals.dossierId })

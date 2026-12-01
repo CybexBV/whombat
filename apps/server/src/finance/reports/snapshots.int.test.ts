@@ -16,6 +16,7 @@ import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { afterFirst } from '../../test/after-first';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
+import { ledgerOf } from '../reads';
 import { financeRoutes } from '../routes/index';
 import type { AdministrationRow } from '../views';
 import { generalLedger, trialBalance } from './balances';
@@ -164,6 +165,28 @@ describe('one moment of the books', () => {
     const after = await generalLedger(t.services.db, await administration(), bank, span, none);
     expect(after.opening).toBe(before.opening - 7000);
     expect(after.rows.at(-1)?.balance).toBe((before.rows.at(-1)?.balance ?? 0) - 10000);
+  });
+
+  it('reads a ledger page’s account and its lines from the same moment', async () => {
+    const query = { accountCode: '4200', from: '2027-03-01', to: '2027-03-31', limit: 50 };
+    const before = await ledgerOf(t.services.db, await administration(), query);
+    // A rename of the account and a line posted on it land just after the page found its account.
+    const paused = drizzleFor(
+      afterFirst(
+        t.services.sql,
+        (q) => q.includes('"finance_accounts"') && q.includes('"code" = '),
+        async () => {
+          await t.services.sql.begin(async (tx) => {
+            await tx`update finance_accounts set name = 'Kantoor nieuw' where admin_id = ${adminId} and code = '4200'`;
+          });
+          await entries([pair('2027-03-10', '4200', '1100', 2500)]);
+        },
+      ),
+    );
+    expect(await ledgerOf(paused, await administration(), query)).toEqual(before);
+    const after = await ledgerOf(t.services.db, await administration(), query);
+    expect(after.account.name).toBe('Kantoor nieuw');
+    expect(after.rows).toHaveLength(before.rows.length + 1);
   });
 
   it('answers the chart with the version it was read at', async () => {
