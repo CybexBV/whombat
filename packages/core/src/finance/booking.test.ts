@@ -706,6 +706,16 @@ describe('VAT the owner chooses', () => {
       ok: true,
       lines: sale,
     });
+    // A sale Whombat parked on suspense is still a sale: its receivable says so.
+    const parked = [proposalLine('1300', 10000), proposalLine('2000', -10000, { vatCode: 'eu_services' })];
+    expect(withReverseChargeVat(parked, 1, { accounts: ACCOUNTS, rate: '21' })).toEqual({
+      ok: true,
+      lines: parked,
+    });
+    // Money out of the bank to suspense pays for something: a purchase.
+    const paid = [proposalLine('1100', -10000), proposalLine('2000', 10000, { vatCode: 'non_eu_services' })];
+    const bought = withReverseChargeVat(paid, 1, { accounts: ACCOUNTS, rate: '21' });
+    expect(bought.ok && bought.lines.length).toBe(4);
   });
 
   it('says what it needs when it can’t add them', () => {

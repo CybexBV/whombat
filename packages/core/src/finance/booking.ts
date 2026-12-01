@@ -730,11 +730,14 @@ const VAT_ROLES: readonly (AccountRole | null)[] = ['vat_receivable', 'vat_payab
 const NOT_A_PURCHASE: readonly (AccountRole | null)[] = [...VAT_ROLES, 'bank', 'receivables', 'payables'];
 
 /**
- * A draft's lines once the owner gave line `index` a VAT code. Under reverse charge on a purchase (a line on an
- * expense or asset account) the buyer owes the VAT, booked as VAT due and as input VAT at once, as
- * `buildInvoiceProposal` books it: without those two lines the return would show the purchase and no VAT. So when no
- * VAT line with the same base is beside it yet, they are added at the line's own rate, or `rate` when the line has
- * none above 0% (an invoice under reverse charge shows 0%). Any other code, or a sale, leaves the lines as they are.
+ * A draft's lines once the owner gave line `index` a VAT code. Under reverse charge on a purchase the buyer owes the
+ * VAT, booked as VAT due and as input VAT at once, as `buildInvoiceProposal` books it: without those two lines the
+ * return would show the purchase and no VAT. So when no VAT line with the same base is beside it yet, they are added at
+ * the line's own rate, or `rate` when the line has none above 0% (an invoice under reverse charge shows 0%). Any other
+ * code, or a sale, leaves the lines as they are.
+ *
+ * A purchase is a line on an expense account, or on an asset or the suspense account in a booking with a payable, or,
+ * without a receivable or payable, money that goes out to it (a debit). A sale parked on suspense has its receivable.
  */
 export function withReverseChargeVat(
   lines: readonly ProposalLine[],
@@ -743,12 +746,17 @@ export function withReverseChargeVat(
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
   const account = options.accounts.find((a) => a.code === target?.accountCode);
-  const purchase =
-    (account?.type === 'expense' || account?.type === 'asset') && !NOT_A_PURCHASE.includes(account.role);
-  if (!target || !isReverseCharge(target.vatCode) || !purchase) return { ok: true, lines: [...lines] };
-  const signed = signedAmount(target);
-  const base = target.vatBase ?? signed;
   const role = new Map(options.accounts.map((a) => [a.code, a.role]));
+  const has = (r: AccountRole) => lines.some((l) => role.get(l.accountCode) === r);
+  const signed = target ? signedAmount(target) : 0;
+  const purchase =
+    !!account &&
+    !NOT_A_PURCHASE.includes(account.role) &&
+    (account.type === 'expense' ||
+      ((account.type === 'asset' || account.role === 'suspense') &&
+        (has('payables') || (!has('receivables') && signed > 0))));
+  if (!target || !isReverseCharge(target.vatCode) || !purchase) return { ok: true, lines: [...lines] };
+  const base = target.vatBase ?? signed;
   const beside = lines.some(
     (l, i) =>
       i !== index &&
