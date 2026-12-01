@@ -86,7 +86,7 @@ import { postRunNotice } from './notice';
 import { republishPlanCards } from './plan-cards';
 import { createAutomationPrincipal } from './principal';
 import { proposeConnectionActions } from './proposed-actions';
-import { createRun } from './runs';
+import { createRun, timeLimitFrom } from './runs';
 import {
   ACTIVE_RUN_STATUSES,
   type AutomationRunRow,
@@ -1630,7 +1630,6 @@ export const continueAutomationRun = defineCommand({
         updatedAt: ctx.now,
       })
       .where(and(eq(automationRunSteps.runId, run.id), eq(automationRunSteps.idx, fixRow.idx)));
-    const deadlineAt = new Date(ctx.now.getTime() + run.definition.limits.runTimeoutMinutes * 60_000);
     await tx
       .update(automationRuns)
       .set({
@@ -1639,7 +1638,7 @@ export const continueAutomationRun = defineCommand({
         error: null,
         leaseOwner: null,
         leaseExpiresAt: null,
-        deadlineAt,
+        ...timeLimitFrom(run, ctx.now),
         updatedAt: ctx.now,
       })
       .where(eq(automationRuns.id, run.id));
