@@ -152,7 +152,21 @@ export function convertResponsesInput(messages: readonly ModelRequest['messages'
       }
     } else if (msg.role === 'assistant') {
       const seenToolIds = new Set<string>();
-      const textSegments: string[] = [];
+      // Text is sent where the model wrote it, between its reasoning and tool calls; back-to-back text is one message.
+      let textSegments: string[] = [];
+      let textRuns = 0;
+      const flushText = () => {
+        if (textSegments.length === 0) return;
+        input.push({
+          type: 'message',
+          id: textRuns === 0 ? `msg_digger_${msgIndex}` : `msg_digger_${msgIndex}_${textRuns}`,
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: textSegments.join('\n'), annotations: [] }],
+        });
+        textRuns += 1;
+        textSegments = [];
+      };
 
       if (typeof msg.content === 'string') {
         if (msg.content.length > 0) textSegments.push(sanitizeSurrogates(msg.content));
@@ -162,6 +176,7 @@ export function convertResponsesInput(messages: readonly ModelRequest['messages'
             try {
               const reasoningItem = JSON.parse(block.signature) as ResponseReasoningItem;
               if (reasoningItem && reasoningItem.type === 'reasoning') {
+                flushText();
                 input.push(reasoningItem);
               }
             } catch {
@@ -170,6 +185,7 @@ export function convertResponsesInput(messages: readonly ModelRequest['messages'
           } else if (block.type === 'text' && block.text.length > 0) {
             textSegments.push(sanitizeSurrogates(block.text));
           } else if (block.type === 'tool_use') {
+            flushText();
             seenToolIds.add(block.id);
             const { callId, itemId } = splitResponsesToolCallId(block.id);
             input.push({
@@ -183,16 +199,7 @@ export function convertResponsesInput(messages: readonly ModelRequest['messages'
           }
         }
       }
-
-      if (textSegments.length > 0) {
-        input.push({
-          type: 'message',
-          id: `msg_digger_${msgIndex}`,
-          role: 'assistant',
-          status: 'completed',
-          content: [{ type: 'output_text', text: textSegments.join('\n'), annotations: [] }],
-        });
-      }
+      flushText();
 
       for (const tc of assistantToolCallsOf(msg)) {
         if (seenToolIds.has(tc.id)) continue;
