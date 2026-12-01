@@ -18,6 +18,9 @@ them once they have been tried on Beta.
 - When someone you invited asks your assistant to pass a message to a T3 Code job that waits for your answer, it
   tells them you need to answer first, without repeating the question.
 - Search no longer finds a message by words you edited out or deleted.
+- Tasks, a council or a server job that someone you invited asked for stay theirs to the end: what your
+  assistant does next with them still waits for your OK when their requests do.
+- Your assistant no longer shows someone you invited what it does on a schedule in a channel they can’t see.
 - A restored backup no longer shows what a request for your OK would have run: its message says such a request was
   there. Restoring a backup again also fixes messages an earlier restore brought back with those words.
 

@@ -178,7 +178,10 @@ export const messages = pgTable(
      * (`CompleteBody.ran`). Null on every other message.
      */
     ranOn: jsonb('ran_on').$type<RanOn>(),
-    /** The turn that posted a reply carrying `ran_on`, or asked a question the run waits on. */
+    /**
+     * The turn that posted it: a reply carrying `ran_on`, a question the run waits on, a card (a moved council or
+     * checklist card keeps the turn that made it).
+     */
     dispatchId: text('dispatch_id'),
     /**
      * What the person's assistant took from this message into the Vault (`Message.vaultSaved`, docs/decisions/

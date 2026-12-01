@@ -44,7 +44,7 @@ import { cardNews, placeCard } from '../domain/card-move';
 import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { postUnderCard } from '../domain/under-card';
-import { wakeQuietly } from '../domain/wake';
+import { askedFrom, wakeQuietly } from '../domain/wake';
 import { putOnMessage } from '../files/commands';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -378,6 +378,8 @@ async function wakeFor(
     person,
     trigger: 'council',
     coalesce: false,
+    // As the turn that called it was: a member's council wakes as theirs.
+    asked: await askedFrom(ctx.tx, { councilId: council.id }),
   });
   const dispatchId = woken?.dispatchId ?? null;
   if (dispatchId)

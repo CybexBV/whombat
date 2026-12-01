@@ -1,4 +1,4 @@
-# A live card moves to the end of its thread (CM-01…CM-12)
+# A live card moves to the end of its thread (CM-01…CM-13)
 
 John, 2026-11-06: in a council thread on Home, the council card and the checklist card are updated where they were
 posted while the chat goes on, so he had to scroll up to see where they stood. A strip above the reply box that repeated
@@ -41,3 +41,12 @@ the new one comes after it, and only the newest can be acted on.
 | CM-10 | **Where the person wrote after a card, the card as it was stays there, folded and read-only.** When a card moves on (CM-01) and someone other than its author wrote in the thread after its message, that message keeps a copy of the card as it was (`messages.earlier_card`, `Message.earlierCard`; migration `0060`), a message that held only the card too; the web and the phone fold it into one quiet line, “Tasks · earlier version · 5 tasks” or “Council · earlier version · 2 of 3 answered”, with “Newest ↓” to the card now (`earlierCardLine`, `@whombat/client`). Opened, it shows as the card did then under “Earlier version”, with a dashed line, no buttons, menu, Details, clocks or answers to open, and nothing in it reacts to a press; nothing on it turns or ticks; screen readers hear it in words, its title and each task (which weren't ticked, or each one's state once handed over) or member (`earlierCardText`). Where only the agent's own words came after it, the move is as before: the words keep their link and a message that held only the card goes. | What the person talked about stays next to their words, and the words above it match the copy; the agent's notes alone don't leave a trail of copies behind a council's card. A copy, never the live card on two messages: an older app shows the link alone and can't press an old version's Hand over. |
 | CM-11 | **What moves a card stays as CM-02 says**, a member's answer too, and the agent's notes stay replies of their own (CNL-67). Moving only when a card waits for the person, ends or fails, and folding the notes into one line, were weighed and not taken. | CM-10 already keeps what the person talked about in place; a council's card that stays above its notes while members answer would leave the live state out of view, as before CM-01. |
 | CM-12 | **In a thread with more than one council, a council's folded line names it**: “Council · Review the new Inbox tasks · earlier version · 1 of 3 answered” (its title, cut at 48 characters; `earlierCardLine` with the thread as loaded). With one council the line stays short. | “Council · earlier version” alone didn't say which of two councils a copy was. |
+
+## A moved card stays its turn's (council round 10, 2026-12-01)
+
+A council review found that a checklist or council a member asked for woke the assistant as the owner's own turn once
+its card had moved: the moved card was a new message without the turn that made it, and who asked is read from there.
+
+| ID | Decision | Why |
+|---|---|---|
+| CM-13 | **A moved card keeps the turn that made it, and that turn's label** (`messages.dispatch_id`, `ran_on`), also when a later turn or the watcher moved it. A checklist's and a council's wakes read who asked from their card (and the council's, for a checklist that carries out its plan) with `askedFrom`. | Who asked decides what the turn may do: a card moved by the owner's turn or by the watcher must not turn a member's capped work into the owner's. |

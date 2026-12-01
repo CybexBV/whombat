@@ -16,7 +16,14 @@ import {
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { conversations, dispatches, notifications, principals, runs } from '../db/schema/index';
+import {
+  agentSchedules,
+  conversations,
+  dispatches,
+  notifications,
+  principals,
+  runs,
+} from '../db/schema/index';
 import { indexMessage } from '../domain/search-index';
 import { onBehalfOf, TOOL_HANDLERS, type ToolContext } from '../mcp/tools';
 import { personUnreadCounts } from '../read/conversations';
@@ -317,6 +324,39 @@ describe('the assistant in a turn a member asked for', () => {
     await expect(
       TOOL_HANDLERS.run_files(ctx, MCP_TOOLS.run_files.input.parse({ run: number, files: [] })),
     ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('neither lists nor cancels a schedule in a channel the member doesn’t see', async () => {
+    const turn = await turnOf(otto);
+    const id = newId('agentSchedule');
+    const now = new Date();
+    await t.services.db.insert(agentSchedules).values({
+      id,
+      burrowId: t.burrowId,
+      agentId: IDS.dusty,
+      conversationId: secret,
+      forAccountId: turn.onBehalfOfAccountId as string,
+      prompt: 'Read the plan out.',
+      when: { kind: 'every', minutes: 60 },
+      status: 'active',
+      nextAt: new Date(now.getTime() + 3_600_000),
+      anchorAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const schedule = (ctx: ToolContext, input: Record<string, unknown>) =>
+      TOOL_HANDLERS.schedule(ctx, MCP_TOOLS.schedule.input.parse(input));
+    const ids = (out: unknown) =>
+      ((out as { schedules?: { id: string }[] }).schedules ?? []).map((x) => x.id);
+    const ottos = await ctxOf(turn);
+    expect(ids(await schedule(ottos, { action: 'list' }))).not.toContain(id);
+    await expect(schedule(ottos, { action: 'cancel', scheduleId: id })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    // Lina sees the channel: her turn lists it.
+    expect(ids(await schedule(await ctxOf(await turnOf(lina)), { action: 'list' }))).toContain(id);
+    const [row] = await t.services.db.select().from(agentSchedules).where(eq(agentSchedules.id, id));
+    expect(row?.status).toBe('active');
   });
 
   it('reads it in a turn of someone who sees it, and in the owner’s own turns', async () => {

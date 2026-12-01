@@ -5,6 +5,7 @@
  */
 import type { McpToolOutput, ScheduleToolInput } from '@whombat/core';
 import type { z } from 'zod';
+import { channelsHiddenInTurn } from '../channels/access';
 import { loadBurrowRow } from '../commit/pipeline';
 import { ApiError } from '../lib/errors';
 import type { ToolContext } from '../mcp/tools';
@@ -26,6 +27,7 @@ async function okWith(ctx: ToolContext, schedule: ScheduleRow | null): Promise<O
     agentId: ctx.agentId,
     conversationId: ctx.dispatch.conversationId,
     forAccountId: ctx.dispatch.onBehalfOfAccountId,
+    hidden: await channelsHiddenInTurn(ctx.services.db, { ...ctx.dispatch, burrowId: ctx.burrowId }),
   });
   return {
     status: 'ok',

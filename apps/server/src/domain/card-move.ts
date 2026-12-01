@@ -132,6 +132,13 @@ export async function placeCard(
     notifyDmPerson: false,
     notifyMentions: false,
   });
+  // The card stays the turn's that made it, as that turn labelled it: who asked for the work is read from there
+  // (`askedFrom`), also when a later turn or the watcher moved it.
+  if (row.dispatchId)
+    await tx
+      .update(messages)
+      .set({ dispatchId: row.dispatchId, ranOn: row.ranOn })
+      .where(eq(messages.id, posted.id));
   if (row.attachmentIds.length)
     await tx
       .update(attachments)

@@ -10,6 +10,7 @@
 import { taskLostText } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { addTestMember } from '../channels/testing';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { approvals, changes, dispatches, followedTasks, messages } from '../db/schema/index';
@@ -599,6 +600,20 @@ describe('a task Whombat follows is a card in its thread (task-feedback.md TF-10
     ]);
     // A failed one isn't on Done recently.
     expect((await lastChange('hosts.guest_backup'))?.title).not.toContain('vaultwarden');
+  });
+
+  it('a task ending joins only a waiting turn asked by the same person', async () => {
+    const a = await backupHeld('Back up two more', 'pihole');
+    const b = await backupHeld('', 'vaultwarden', a.root);
+    fake.manage.finishTask(a.taskId, 'ok');
+    await expect.poll(async () => (await rowOf(a.row.id))?.dispatchId, { timeout: 10_000 }).toBeTruthy();
+    const first = (await rowOf(a.row.id))?.dispatchId as string;
+    // That waiting turn is a member's: the end of a task the owner asked for gets a turn of its own.
+    const otto = await addTestMember(t, 'Otto', 'work', IDS.mara);
+    await t.services.db.update(dispatches).set({ askedById: otto }).where(eq(dispatches.id, first));
+    fake.manage.finishTask(b.taskId, 'ok');
+    await expect.poll(async () => (await rowOf(b.row.id))?.dispatchId, { timeout: 10_000 }).toBeTruthy();
+    expect((await rowOf(b.row.id))?.dispatchId).not.toBe(first);
   });
 
   it('posts how it went as a line in the thread when the agent can’t be woken there (TF-12)', async () => {

@@ -32,7 +32,6 @@ import {
 } from '@whombat/core';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { readsRoom } from '../chats/rooms';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { councilHandedOver, councilOffered, councilPutAside } from '../council/commands';
 import type { Db, Tx } from '../db/client';
@@ -53,11 +52,9 @@ import { cardNews, joinCard, placeCard } from '../domain/card-move';
 import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { postUnderCard } from '../domain/under-card';
-import { wakeQuietly } from '../domain/wake';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
-import { loadPrincipalRow } from '../read/principals';
 import { overlapAfter } from './areas';
 import { FINAL_TASK, itemsOf, noteOf, saysMerged, taskBranch } from './briefs';
 import { changedOf, DELEGATION_TEXT, delegationCard, inOrder, itemNumbersOf, numbersOf } from './card';
@@ -74,6 +71,7 @@ import {
   togetherWith,
 } from './state';
 import { inputFingerprint, verificationOf, verificationPassed } from './verification';
+import { wakeFor } from './wake';
 
 /** Where a delegation's tasks are: kept in `state.ts` (pure), read here and by the watcher. */
 export {
@@ -1801,38 +1799,6 @@ export const refreshDelegation = defineCommand({
     await refreshCard(ctx, input.delegationId);
   },
 });
-
-/**
- * The agent woken for tasks that ended, in the delegation's thread, for its person: a queued `delegation` turn there
- * takes them (`wakeQuietly`), else a new one. When all are over and it carries out a council's plan, the council's turn
- * takes it (trigger `council`, CNL-61): its check comes next. Null when it can't be woken there.
- */
-export async function wakeFor(
-  ctx: ApplyContext,
-  d: DelegationRow,
-  taskIds: readonly string[],
-  over = false,
-): Promise<string | null> {
-  const personRow = d.personId ? await loadPrincipalRow(ctx.tx, d.personId) : null;
-  const person = personRow?.accountId ?? null;
-  const room = await loadConversationRow(ctx.tx, d.conversationId);
-  if (!person || !room || !readsRoom(room, personRow ?? null)) return null;
-  const woken = await wakeQuietly(ctx, {
-    agentId: d.agentId,
-    conversationId: d.conversationId,
-    threadRootId: d.threadRootId,
-    person,
-    trigger: over && d.councilId ? 'council' : 'delegation',
-    coalesce: false,
-  });
-  const dispatchId = woken?.dispatchId ?? null;
-  if (dispatchId && taskIds.length)
-    await ctx.tx
-      .update(delegationTasks)
-      .set({ dispatchId })
-      .where(inArray(delegationTasks.id, [...taskIds]));
-  return dispatchId;
-}
 
 /* The agent's changes ------------------------------------------------------------------------------------------- */
 
