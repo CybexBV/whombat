@@ -192,6 +192,31 @@ describe('what isn’t a UBL invoice', () => {
   });
 });
 
+describe('whose VAT a UBL invoice charges', () => {
+  const invoice = (vatId: string) =>
+    parseUbl(
+      minimal(`<cbc:ID>X-4</cbc:ID><cbc:IssueDate>2027-01-12</cbc:IssueDate>
+        <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
+        <cac:AccountingSupplierParty><cac:Party>
+          <cac:PostalAddress><cbc:CityName>Utrecht</cbc:CityName>
+            <cac:Country><cbc:IdentificationCode>NL</cbc:IdentificationCode></cac:Country></cac:PostalAddress>
+          <cac:PartyTaxScheme><cbc:CompanyID>${vatId}</cbc:CompanyID>
+            <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>
+        </cac:Party></cac:AccountingSupplierParty>
+        <cac:TaxTotal><cbc:TaxAmount currencyID="EUR">210.00</cbc:TaxAmount>
+          <cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">1000.00</cbc:TaxableAmount>
+            <cbc:TaxAmount currencyID="EUR">210.00</cbc:TaxAmount>
+            <cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>21</cbc:Percent></cac:TaxCategory>
+          </cac:TaxSubtotal></cac:TaxTotal>`),
+    ).fields.vat[0]?.vatCode;
+
+  it('goes by the supplier’s VAT id before its postal address', () => {
+    // A Belgian VAT id at a Dutch address charges Belgian VAT: no Dutch code for it.
+    expect(invoice('BE0000099998')).toBeNull();
+    expect(invoice('NL000099991B11')).toBe('nl_high');
+  });
+});
+
 describe('which VAT code a UBL tax category means', () => {
   const nl = { supplier: 'NL', buyer: 'NL' };
   it.each([

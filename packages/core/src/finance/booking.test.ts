@@ -348,6 +348,45 @@ describe('a purchase invoice', () => {
     ).toBe('nl_exempt');
   });
 
+  it('books Dutch VAT on a purchase only when the invoice or the saved supplier shows it is Dutch', () => {
+    const nothing = { ...fields().supplier, vatId: null, address: null };
+    const at21 = (supplier: InvoiceFields['supplier'], counterparty: BookingCounterparty | null = SUPPLIER) =>
+      brief(
+        ok(
+          book({
+            counterparty,
+            fallbackAccountCode: '4500',
+            fields: fields({
+              supplier,
+              totalNet: 10000,
+              totalVat: 2100,
+              totalGross: 12100,
+              vat: [{ vatCode: null, rate: '21', base: 10000, vat: 2100 }],
+            }),
+          }),
+        ).lines,
+      ).map((l) => l[3]);
+    // A 21% from a supplier nothing places (a Belgian invoice in euros, say) is the owner's to decide.
+    expect(at21(nothing)).toEqual(['review', 'review', null]);
+    // A Belgian VAT id at a Dutch address charges Belgian VAT, also against what was learned.
+    const dutchAddress = { street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' };
+    const belgian = { ...nothing, vatId: 'BE0000099998', address: dutchAddress };
+    expect(at21(belgian)).toEqual(['review', 'review', null]);
+    expect(at21(belgian, { ...SUPPLIER, defaultVatCode: 'nl_high' })).toEqual(['review', 'review', null]);
+    // The common case books: a Dutch VAT id or country, on the invoice or saved with the supplier.
+    expect(at21({ ...nothing, vatId: 'NL000099991B11' })).toEqual(['nl_high', 'nl_high', null]);
+    expect(at21({ ...nothing, address: dutchAddress })).toEqual(['nl_high', 'nl_high', null]);
+    expect(at21(nothing, { ...SUPPLIER, vatId: 'NL000099991B11' })).toEqual(['nl_high', 'nl_high', null]);
+    expect(at21(nothing, { ...SUPPLIER, country: 'NL' })).toEqual(['nl_high', 'nl_high', null]);
+    // A learned Dutch code needs the same evidence.
+    expect(at21(nothing, { ...SUPPLIER, defaultVatCode: 'nl_high' })).toEqual(['review', 'review', null]);
+    expect(at21(nothing, { ...SUPPLIER, defaultVatCode: 'nl_high', country: 'NL' })).toEqual([
+      'nl_high',
+      'nl_high',
+      null,
+    ]);
+  });
+
   it('takes no account or VAT code a counterparty taught on the other side', () => {
     // A supplier the business now sells to: its purchases taught an expense account and exempt VAT.
     const supplier = { ...SUPPLIER, defaultAccountCode: '4500', defaultVatCode: 'nl_exempt' as const };

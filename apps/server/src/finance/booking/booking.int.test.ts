@@ -262,6 +262,8 @@ beforeAll(async () => {
         burrowId: TEST_BURROW_ID,
         name: 'Acme Supplies B.V.',
         nameNorm: 'acme supplies',
+        // Saved as Dutch: the evidence its invoices' Dutch VAT is booked on when they don't say themselves.
+        country: 'NL',
         defaultAccountCode: { [holding]: '4220' },
         createdAt: now(),
         updatedAt: now(),

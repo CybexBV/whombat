@@ -23,6 +23,7 @@ import {
   isValidIban,
   normalizeIban,
   normalizeVatId,
+  partyCountry,
 } from '@whombat/core/finance';
 import { attr, kid, kids, kidsAt, parseXml, pathOf, textOf, type XmlElement, XmlError } from './xml';
 
@@ -310,11 +311,9 @@ function party(prefix: 'supplier' | 'buyer', element: XmlElement | null, note: N
   return result;
 }
 
-/** A party's country: its address, else its VAT id's prefix. */
+/** A party's country: its VAT id's prefix, which says whose VAT it charges, else its address. */
 function countryOf(p: InvoiceParty): string | null {
-  const country = p.address?.country ?? p.vatId?.slice(0, 2) ?? null;
-  if (!country || !/^[A-Z]{2}$/.test(country)) return null;
-  return country === 'EL' ? 'GR' : country;
+  return partyCountry({ vatId: p.vatId, country: p.address?.country });
 }
 
 /**

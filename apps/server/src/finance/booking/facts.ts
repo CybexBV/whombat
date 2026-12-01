@@ -88,6 +88,8 @@ export async function bookingCounterparty(
     name: row.name,
     defaultAccountCode: account?.code ?? null,
     defaultVatCode: vat,
+    vatId: row.vatId,
+    country: row.country,
     ibans: row.ibans,
   };
 }
