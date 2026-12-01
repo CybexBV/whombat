@@ -82,6 +82,7 @@ async function writeEntry(
     kind: string;
     description: string;
     reversesEntryId: string | null;
+    importId: string | null;
   },
   lines: readonly LineDraft[],
 ): Promise<void> {
@@ -95,7 +96,7 @@ async function writeEntry(
     kind: entry.kind,
     description: entry.description,
     reversesEntryId: entry.reversesEntryId,
-    importId: null,
+    importId: entry.importId,
     at: ctx.now,
     by: ctx.actor.id,
   });
@@ -178,6 +179,7 @@ export const whombatLedger: LedgerPort = {
         kind: request.kind,
         description: request.description,
         reversesEntryId: null,
+        importId: request.importId ?? null,
       },
       request.lines.map((l) => {
         const { accountCode, debit, credit, ...line } = l;
@@ -286,6 +288,7 @@ export const whombatLedger: LedgerPort = {
         // The person's reason; the apps say “reversal of entry N” in their own words from `reverses_entry_id`.
         description: request.reason.slice(0, 200),
         reversesEntryId: original.id,
+        importId: null,
       },
       mirrored,
     );
