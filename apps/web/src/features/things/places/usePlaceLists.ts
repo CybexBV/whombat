@@ -5,8 +5,7 @@
  */
 import {
   connectionPlaceRows,
-  homeSection,
-  homeSections,
+  homeThingRows,
   overviewTiles,
   type PlaceRow,
   serverPlaceRows,
@@ -75,11 +74,9 @@ export function usePlaceLists(burrow: string): PlaceLists {
     const serverIds = new Set(things.filter((t) => t.kind === 'server').map((t) => t.id));
     const serverRows = rows.filter((r) => serverIds.has(r.id));
     const connectionRows = rows.filter((r) => !serverIds.has(r.id));
-    const sections = data
-      ? homeSections(data, { now, timeZone, servers: hosts.present, canAddConnection: canAdd, locale })
-      : [];
-    const tileRows = homeSection(sections, 'things')?.rows ?? [];
-    const tiles = data ? overviewTiles(tileRows, things, now, timeZone, agentName, locale) : null;
+    const tiles = data
+      ? overviewTiles(homeThingRows(things, now, timeZone, locale), things, now, timeZone, agentName, locale)
+      : null;
     return {
       servers: serverPlaceRows(
         hosts.servers,
