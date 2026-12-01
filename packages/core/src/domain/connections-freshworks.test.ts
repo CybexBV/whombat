@@ -38,6 +38,10 @@ describe('what always asks in Freshdesk', () => {
     ['PUT', '/api/v2/conversations/88'],
     ['PUT', '/api/v2/tickets/merge'],
     ['POST', '/api/v2/tickets/bulk_update'],
+    ['PUT', '/api/v2/tickets/bulk_watch'],
+    ['PUT', '/api/v2/tickets/bulk_unwatch'],
+    ['POST', '/api/v2/tickets/1/accesses'],
+    ['PATCH', '/api/v2/tickets/1/accesses'],
     ['PUT', '/api/v2/groups/5'],
     ['PUT', '/api/v2/admin/groups/5'],
     ['PATCH', '/api/v2/admin/groups/5/agents'],
@@ -79,6 +83,8 @@ describe('what always asks in Freshdesk', () => {
     expect(asks('freshdesk', 'POST', '/api/v2/tickets', { subject: 'Hi' })).toBe(false);
     expect(asks('freshdesk', 'GET', '/api/v2/groups')).toBe(false);
     expect(asks('freshdesk', 'GET', '/api/v2/agents/me')).toBe(false);
+    expect(asks('freshdesk', 'POST', '/api/v2/tickets/569/watch', { user_id: 3 })).toBe(false);
+    expect(asks('freshdesk', 'GET', '/api/v2/tickets/1/accesses')).toBe(false);
   });
 
   it('never lets an automation alone change where customer mail goes', () => {

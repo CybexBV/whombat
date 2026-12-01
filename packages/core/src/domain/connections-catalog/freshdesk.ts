@@ -111,7 +111,12 @@ export const entry = {
     },
     asks(['PUT'], '^/api/v2/conversations/[^/]+/?$', 'Changes a reply or a note someone may have seen'),
     asks(['POST', 'PUT'], '^/api/v2/(tickets|contacts)/merge/?$', 'Merges records into one'),
-    asks(['POST', 'PUT'], '^/api/v2/tickets/bulk_(update|delete)/?$', 'Changes many tickets at once'),
+    asks(
+      ['POST', 'PUT'],
+      '^/api/v2/tickets/bulk_(update|delete|watch|unwatch)/?$',
+      'Changes many tickets at once',
+    ),
+    asks(['POST', 'PUT', 'PATCH'], '^/api/v2/tickets/[^/]+/accesses/?$', 'Changes who can see a ticket'),
     asks(
       ['PUT', 'POST'],
       '^/api/v2/contacts/[^/]+/(make_agent|send_invite)/?$',
