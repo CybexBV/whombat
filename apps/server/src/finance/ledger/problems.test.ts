@@ -208,6 +208,41 @@ describe('what keeps a booking from being posted', () => {
     ).toEqual(['vat_review']);
   });
 
+  it('holds back a sale at 21% or 9% whose VAT isn’t its rate of the turnover, and lets a purchase through', () => {
+    // €100 of turnover at 21% with no VAT, and with €10.50: 1a would count €0 or €10.50 of VAT on it.
+    expect(proposalProblems([line('1300', 10000, 0), line('8000', 0, 10000, 'nl_high')], facts())).toEqual([
+      'vat_review',
+    ]);
+    expect(
+      proposalProblems(
+        [line('1300', 11050, 0), line('8000', 0, 10000, 'nl_high'), line('1500', 0, 1050, 'nl_high')],
+        facts(),
+      ),
+    ).toEqual(['vat_review']);
+    // A credit note is the same the other way round.
+    expect(
+      proposalProblems(
+        [line('8000', 10000, 0, 'nl_high'), line('1500', 2100, 0, 'nl_high'), line('1300', 0, 12100)],
+        facts(),
+      ),
+    ).toEqual([]);
+    // An invoice of ten lines may round each line's VAT: four cents off fit only when its dossier says so.
+    const rounded = [
+      line('1300', 149310, 0),
+      line('8000', 0, 123400, 'nl_high'),
+      line('1500', 0, 25910, 'nl_high'),
+    ];
+    expect(proposalProblems(rounded, facts())).toEqual(['vat_review']);
+    expect(proposalProblems(rounded, facts({ invoiceLines: () => 10 }))).toEqual([]);
+    // A purchase's VAT is what its supplier charged: the return lists it, posting lets it through.
+    expect(
+      proposalProblems(
+        [line('4200', 10000, 0, 'nl_high'), line('1520', 2000, 0, 'nl_high'), line('1610', 0, 12000)],
+        facts(),
+      ),
+    ).toEqual([]);
+  });
+
   it('refuses sums past what a number holds exactly', () => {
     const big = Number.MAX_SAFE_INTEGER;
     expect(

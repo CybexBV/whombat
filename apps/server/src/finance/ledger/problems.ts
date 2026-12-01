@@ -9,12 +9,13 @@
  * owner or the assistant wrote.
  * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
  */
-import type { AccountRole, AccountType, ProposalLine, ProposalProblem } from '@whombat/core';
-import { fxMisfits, reverseChargeMisfits, vatLineMisfits } from '@whombat/core/finance';
+import type { AccountRole, AccountType, ProposalLine, ProposalProblem, VatCode } from '@whombat/core';
+import { dutchVatMisfits, fxMisfits, reverseChargeMisfits, vatLineMisfits } from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeAccounts, financePeriods } from '../../db/schema/index';
 import { bankLedgerAccountIds, checkedRole } from './bank-accounts';
+import { dossierInvoiceLines } from './invoice-lines';
 
 export interface ProblemAccount {
   id: string;
@@ -35,6 +36,11 @@ export interface ProblemFacts {
   closed: boolean;
   /** The books' currency: each line's foreign amount must be its amount here at its rate. */
   baseCurrency: string;
+  /**
+   * How many lines the invoice the booking is drafted from has at each Dutch rate (`invoice-lines.ts`), each of whose
+   * VAT may be rounded on its own. None when it books no invoice.
+   */
+  invoiceLines?: (code: VatCode) => number;
 }
 
 type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'> &
@@ -99,9 +105,13 @@ export function proposalProblems(
     ).length > 0
   )
     found.add('vat_review');
+  // A sale at 21% or 9% whose VAT isn't that share of its turnover would reach 1a or 1b wrong; a purchase's VAT is what
+  // its supplier charged, so the return lists one that doesn't fit and posting lets it through.
+  const accountOf = (l: CheckedLine) => facts.accounts.get(l.accountCode) as AccountFacts | undefined;
   if (
     !found.has('choose_account') &&
-    vatLineMisfits(lines, (l) => facts.accounts.get(l.accountCode) as AccountFacts | undefined).length > 0
+    (vatLineMisfits(lines, accountOf).length > 0 ||
+      dutchVatMisfits(lines, accountOf, 'sale', facts.invoiceLines).length > 0)
   )
     found.add('vat_review');
   // A sum past what a number holds exactly can't be checked, so it can't be posted either; nor can a line whose euros
@@ -172,13 +182,14 @@ export async function inClosedPeriod(tx: Tx, adminId: string, day: string): Prom
 
 /**
  * The facts `proposalProblems` needs for a booking of an administration on a day. An account a bank account books on
- * is the bank here, whatever role the chart gives it.
+ * is the bank here, whatever role the chart gives it. A booking drafted from a dossier gets the lines of its invoice.
  */
 export async function problemFacts(
   tx: Tx,
   administration: { id: string; startDate: string; baseCurrency: string },
   entryDate: string,
   codes: readonly string[],
+  dossierId: string | null = null,
 ): Promise<ProblemFacts> {
   const unique = [...new Set(codes)];
   const rows =
@@ -202,5 +213,6 @@ export async function problemFacts(
     accounts: new Map(rows.map((r) => [r.code, { ...r, role: checkedRole(r, bank) }])),
     closed: await inClosedPeriod(tx, administration.id, entryDate),
     baseCurrency: administration.baseCurrency,
+    invoiceLines: dossierId ? (await dossierInvoiceLines(tx, [dossierId])).get(dossierId) : undefined,
   };
 }

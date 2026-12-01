@@ -19,6 +19,8 @@ export interface PostRequest {
   kind: string;
   /** The bank line the booking books, when it books one: its money on a VAT account waits for a VAT code. */
   bankLineId?: string | null;
+  /** The dossier it books, when it books one: a sale's VAT may be rounded per line of its invoice. */
+  dossierId?: string | null;
   entryDate: string;
   description: string;
   lines: readonly ProposalLine[];

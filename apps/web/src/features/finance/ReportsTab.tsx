@@ -469,7 +469,7 @@ function Vat({
   const lines = vatLines(vat.data.rubrics);
   const coverage = vatCoverage(lines);
   const review = vat.data.toReview;
-  const known = ['review_code', 'no_code', 'unexpected_vat', 'estimate'] as const;
+  const known = ['review_code', 'no_code', 'unexpected_vat', 'vat_mismatch', 'estimate'] as const;
   // A reason this app doesn't know yet (a newer box) still gets plain words.
   const reasonKey = (reason: string) =>
     (known as readonly string[]).includes(reason)

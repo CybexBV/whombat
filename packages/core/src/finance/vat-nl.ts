@@ -208,9 +208,14 @@ export interface VatReturnItem<Ref = string | null> {
   amount: number;
   /** Set when the line can't count anywhere as it stands (`vatLineMisfits`): it is listed for this reason only. */
   review?: VatReviewReason;
+  /**
+   * Set when the line counts as booked but its entry needs a look (`dutchVatMisfits`: its VAT doesn't fit its rate): it
+   * counts where its code says and is listed for this reason too.
+   */
+  look?: VatReviewReason;
 }
 
-export type VatReviewReason = 'review_code' | 'no_code' | 'unexpected_vat' | 'estimate';
+export type VatReviewReason = 'review_code' | 'no_code' | 'unexpected_vat' | 'vat_mismatch' | 'estimate';
 
 export interface VatReturn<Ref = string | null> {
   /** Every rubric in the order of the return. */
@@ -389,6 +394,111 @@ export function vatLineMisfits<Line extends { vatCode: VatCode | null; debit: nu
   });
 }
 
+/** The Dutch rates, in percent, whose VAT is a known share of what it is on. */
+const FIXED_RATES: Partial<Record<VatCode, bigint>> = { nl_high: 21n, nl_low: 9n };
+
+/** What `dutchVatMisfits` reads of a line: its code, its amounts and whether it was converted from another currency. */
+export interface VatFitLine {
+  vatCode: VatCode | null;
+  debit: number;
+  credit: number;
+  sourceCurrency?: string | null;
+}
+
+/**
+ * The codes at a Dutch 21% or 9% whose VAT in one entry doesn't fit what it is on, each as the index of its first base
+ * line. `side` says which VAT: on a sale, the VAT due (on the VAT payable and reverse-charge accounts) against the
+ * turnover (revenue) of the same code, 1a and 1b; on a purchase, the input VAT (on the VAT receivable account) against
+ * the purchase's base (an expense or an asset of its own) of the same code, 5b. Input VAT without a code counts in 5b,
+ * so on a purchase it counts here too, beside the codes it may belong to; when another rate's purchase could hold it,
+ * nothing is said. Only a code with a base in the entry is checked: VAT without one is `vatLineMisfits`' (a sale) or
+ * import VAT paid at customs (a purchase).
+ *
+ * Fitting is |VAT − rate × base| within rounding. Each line may have been rounded on its own, so half a cent per line
+ * of the code, counting its base lines, its VAT lines or `invoiceLines` (the lines at that rate on the invoice the
+ * entry books), whichever are more, and at least one cent; a line converted from another currency adds a cent of its
+ * own. A credit note (both negative) fits the same way. Sums are exact (bigint), whatever their size.
+ */
+export function dutchVatMisfits<Line extends VatFitLine>(
+  lines: readonly Line[],
+  accountOf: (line: Line) => VatAccountFacts | null | undefined,
+  side: VatSide,
+  invoiceLines: (code: VatCode) => number = () => 0,
+): number[] {
+  interface Group {
+    code: VatCode;
+    base: bigint;
+    vat: bigint;
+    baseLines: number;
+    vatLines: number;
+    converted: number;
+    first: number | null;
+  }
+  const groups = new Map<VatCode, Group>();
+  const loose = { vat: 0n, converted: 0 };
+  let otherRate = false;
+  lines.forEach((line, index) => {
+    const account = accountOf(line);
+    if (!account || account.role === 'bank') return;
+    const amount =
+      side === 'sale' ? BigInt(line.credit) - BigInt(line.debit) : BigInt(line.debit) - BigInt(line.credit);
+    const converted = line.sourceCurrency ? 1 : 0;
+    const onVat =
+      side === 'sale'
+        ? account.role === 'vat_payable' || account.role === 'vat_reverse_charge'
+        : account.role === 'vat_receivable';
+    const onBase =
+      side === 'sale'
+        ? account.type === 'revenue' && !(account.role && VAT_ACCOUNT_ROLES.has(account.role))
+        : isPurchaseBaseAccount(account);
+    const code = line.vatCode;
+    if (side === 'purchase' && onVat && code === null) {
+      loose.vat += amount;
+      loose.converted += converted;
+      return;
+    }
+    if (!code || (!onVat && !onBase)) return;
+    if (FIXED_RATES[code] === undefined) {
+      // Another Dutch rate's purchase (`nl_other`) could hold input VAT without a code.
+      if (onBase && side === 'purchase' && VAT_NL_MATRIX[code].purchase.inputVat && !isReverseCharge(code))
+        otherRate = true;
+      return;
+    }
+    const group = groups.get(code) ?? {
+      code,
+      base: 0n,
+      vat: 0n,
+      baseLines: 0,
+      vatLines: 0,
+      converted: 0,
+      first: null,
+    };
+    groups.set(code, group);
+    if (onBase) {
+      group.base += amount;
+      group.baseLines += 1;
+      group.first ??= index;
+    } else {
+      group.vat += amount;
+      group.vatLines += 1;
+    }
+    group.converted += converted;
+  });
+  const checked = [...groups.values()].filter((g) => g.first !== null);
+  // In hundredths of a cent: 100 × VAT − rate × base, against 50 per line rounded on its own and 100 per conversion.
+  const off = (g: Group) => 100n * g.vat - (FIXED_RATES[g.code] as bigint) * g.base;
+  const allowance = (g: Group) =>
+    50n * BigInt(Math.max(2, g.baseLines, g.vatLines, invoiceLines(g.code))) + 100n * BigInt(g.converted);
+  const abs = (n: bigint) => (n < 0n ? -n : n);
+  if (loose.vat === 0n || side === 'sale')
+    return checked.filter((g) => abs(off(g)) > allowance(g)).map((g) => g.first as number);
+  if (otherRate || checked.length === 0) return [];
+  // Input VAT without a code may belong to either rate, so the codes are checked together with it.
+  const total = checked.reduce((sum, g) => sum + off(g), 100n * loose.vat);
+  const allowed = checked.reduce((sum, g) => sum + allowance(g), 100n * BigInt(loose.converted));
+  return abs(total) > allowed ? [checked[0]?.first as number] : [];
+}
+
 /**
  * The return from its items. `given` carries rubrics 5d–5f when the owner fills them (they stay empty otherwise).
  * 5g is 5c less 5d; when an estimate (5e, 5f) is given, how it enters the total is left to the owner, so 5g stays
@@ -428,6 +538,7 @@ export function vatReturn<Ref>(
       flag(item, item.review, index);
       return;
     }
+    if (item.look) flag(item, item.look, index);
     // Input VAT on the input VAT account is input VAT, whatever code it was given, unless it says to look.
     if (item.part === 'input_vat' && item.vatCode === null) {
       add(vat, '5b', item.amount, index);

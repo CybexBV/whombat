@@ -303,7 +303,7 @@ export const NL_FINANCE = {
   'fin.problem.choose_account': 'Whombat wist niet waar een regel hoort. Kies de rekening.',
   'fin.problem.closed_period': 'Die maand is afgesloten.',
   'fin.problem.before_start': 'Die dag ligt voor het begin van de boekhouding.',
-  'fin.problem.vat_review': 'Bij een regel moet de btw nog gekozen worden.',
+  'fin.problem.vat_review': 'Bij een regel moet de btw nog gekozen worden, of past hij niet bij het tarief.',
   'fin.problem.both_sides': 'Een regel heeft zowel debet als credit.',
   'fin.problem.zero_line': 'Een regel heeft geen bedrag.',
   // 4 · Vragen
@@ -438,6 +438,7 @@ export const NL_FINANCE = {
   'fin.rep.review.review_code': 'De btw is gemarkeerd om na te kijken',
   'fin.rep.review.no_code': 'Geen btw op de factuur. Is die vrijgesteld, of ontbreekt hij?',
   'fin.rep.review.unexpected_vat': 'Er staat btw op een regel die er geen hoort te hebben',
+  'fin.rep.review.vat_mismatch': 'De btw past niet bij het tarief',
   'fin.rep.review.estimate': 'Een schatting om af te ronden',
   'fin.rep.review.other': 'De btw moet nog gekozen worden',
   'fin.rep.reviewEntry': 'Boeking in de boekingen',

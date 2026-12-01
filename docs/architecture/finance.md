@@ -403,7 +403,12 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   where the return can't count it is `vat_review` too (core's `vatLineMisfits`, which the return uses as well): a code
   belongs on a VAT account, revenue, an expense, an asset of its own or the suspense account, never on the bank
   whatever its type, and a sale's VAT due at a
-  Dutch rate needs turnover of that code in the entry (private use aside). A line with a foreign amount must have all
+  Dutch rate needs turnover of that code in the entry (private use aside). A sale at 21% or 9% is `vat_review` too when
+  the VAT due the return counts isn't that rate of its turnover (core's `dutchVatMisfits`): per code, within half a cent
+  per line rounded on its own and at least a cent, a cent more per line converted from another currency. The lines are
+  the most of its turnover lines, its VAT lines and, for a draft of a dossier, the invoice's lines at that rate
+  (`ledger/invoice-lines.ts`, which the drafts' problems and `post` read through the proposal's dossier); a credit note
+  fits the same way. A purchase's input VAT is what its supplier charged, so posting doesn't hold it to its base. A line with a foreign amount must have all
   four of currency, amount, rate and source, a known currency that isn't the books', a rate above zero, and an amount
   that is its foreign amount at that rate (core's `fxMisfits`); otherwise `unbalanced`. A booking is a bank line's when its
   proposal has a bank line or is of kind `bank`, or a line names a bank line (`isBankBooking`); every check that
@@ -757,7 +762,11 @@ the list. One entry comes with its trail:
   opening entries an import posted (and their reversals) and lines on the VAT accounts marked `none` (a settlement with
   the tax office, a transfer between the VAT accounts), which carry VAT an earlier return counted; an entry merely
   labelled `opening` counts. A line whose VAT code doesn't fit where it stands (core's `vatLineMisfits`, as posting
-  checks it) is listed to review and counts nowhere. An account a bank account books on is the bank, whatever role the
+  checks it) is listed to review and counts nowhere. An entry at 21% or 9% whose VAT isn't that rate of what it is on
+  (core's `dutchVatMisfits`: a sale as posting checks it, and a purchase's input VAT against its base, input VAT without
+  a code counted with it) counts as booked and is listed as `vat_mismatch`, its first base line; only entries that
+  don't fit by their own lines have their invoice's lines read (`entryInvoiceLines`). A reversal, and an entry reversed
+  since, aren't listed. Lines are read in the journal's order, so the list follows it. An account a bank account books on is the bank, whatever role the
   chart gives it: its lines count nowhere, and one with a VAT code is listed to review. Settings change which accounts
   are the bank only while the return reads none of their lines, so a mapping never changes a return already counted.
   A base is always the line's booked amount, never the VAT base the line names. The return is read in one
@@ -1163,7 +1172,10 @@ reverse-charge pair at another rate than its purchase's or kept in euros against
 with a reverse-charge purchase in a closed quarter that no bank account, move or bank role can make the bank (the
 return as it was), a clean one that can, the bank role kept on revenue the return would start counting, an account a
 bank account books on as the bank at saving and posting, and a statement line on an account a chart edit made
-something else. `booking/line-links.int.test.ts` checks a line's
+something else. `ledger/sales-vat.int.test.ts` holds back a sale at 21% or 9% without its VAT or with another rate's,
+posts a correct sale, a credit note, lines rounded one by one, the codes without VAT and a drafted invoice whose lines
+were each rounded, and checks that the return lists a sale written before the check and a purchase whose VAT doesn't
+fit, and stops listing the sale once it is reversed. `booking/line-links.int.test.ts` checks a line's
 counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
