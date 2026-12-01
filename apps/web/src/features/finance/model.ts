@@ -490,16 +490,19 @@ export function isPlaceholder(line: ProposalLine, suspense: string | null): bool
 }
 
 /**
- * The line of a bank draft that books the statement line on its bank account: the first on one of the business's bank
- * accounts, as Whombat makes it. It is what the bank says happened, so the editor keeps it as it is; null for a draft
- * that isn't a bank line's, or while the bank accounts aren't known.
+ * The line of a bank draft that books the statement line on its bank account: the one on a bank account that names the
+ * statement line (a transfer between two of the business's accounts has a line on each), else the first on one of the
+ * business's bank accounts, as Whombat makes it. It is what the bank says happened, so the editor keeps it as it is;
+ * null for a draft that isn't a bank line's, or while the bank accounts aren't known.
  */
 export function bankAccountLine(
   proposal: Pick<FinanceProposal, 'bankLineId' | 'lines'>,
   bankCodes: readonly string[] | undefined,
 ): number | null {
   if (!proposal.bankLineId || !bankCodes) return null;
-  const at = proposal.lines.findIndex((l) => bankCodes.includes(l.accountCode));
+  const onBank = (l: ProposalLine) => bankCodes.includes(l.accountCode);
+  const own = proposal.lines.findIndex((l) => onBank(l) && l.bankLineId === proposal.bankLineId);
+  const at = own >= 0 ? own : proposal.lines.findIndex(onBank);
   return at < 0 ? null : at;
 }
 

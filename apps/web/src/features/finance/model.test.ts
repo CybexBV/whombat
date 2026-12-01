@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
   amountOf,
   amountText,
+  bankAccountLine,
   bookingTotals,
   checkLines,
   chooseVat,
@@ -378,6 +379,18 @@ describe('a draft the owner changes', () => {
     // Its document and item stay with each line.
     expect(moved?.[0]).toMatchObject({ accountCode: '4500', documentId: 'fdc_invoice', vatBase: 10000 });
     expect(moved?.[1]?.itemRef).toBe('fcp_acme:2027001');
+  });
+
+  it('keeps the line that books the statement line, also in a transfer between two bank accounts', () => {
+    const transfer = {
+      bankLineId: 'fbn_savings',
+      lines: [full('1100', 0, 50000), full('1110', 50000, 0, { bankLineId: 'fbn_savings' })],
+    };
+    expect(bankAccountLine(transfer, ['1100', '1110'])).toBe(1);
+    // A draft whose lines name no statement line: the first on a bank account, as Whombat makes it.
+    const bare = { bankLineId: 'fbn_savings', lines: [full('4500', 50000, 0), full('1100', 0, 50000)] };
+    expect(bankAccountLine(bare, ['1100', '1110'])).toBe(1);
+    expect(bankAccountLine({ ...bare, bankLineId: null }, ['1100'])).toBeNull();
   });
 
   it('adds and removes lines, and refuses what it can’t read', () => {
