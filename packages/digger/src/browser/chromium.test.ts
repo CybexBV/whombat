@@ -52,6 +52,14 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
   const loginsRequests: Record<string, unknown>[] = [];
   const openLoginsSockets = new Set<Socket>();
   let onSlowRequest: (() => void) | null = null;
+  // An address the turn refuses (a key in it), served by the test server so any request that slips through counts.
+  const refusedPath = '/away?key=AIzaSyA-made-up-key-for-a-test-0123456789';
+  let awayRequests = 0;
+  const beacons = new Map<string, () => void>();
+  /** Resolves when the page sends the named beacon: the page went on, or the frame finished, whichever way. */
+  function beacon(name: string): Promise<void> {
+    return new Promise<void>((resolve) => beacons.set(`/${name}`, resolve));
+  }
 
   beforeAll(async () => {
     workDir = await mkdtemp(join(tmpdir(), 'digger-chromium-e2e-'));
@@ -93,6 +101,37 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       if (req.url?.startsWith('/maps/embed')) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<!doctype html><html><body>Map</body></html>');
+        return;
+      }
+      if (req.url === '/leave') {
+        // A page that leaves for the refused address by a link, a form sent with Enter, and a frame added later.
+        // It sends a beacon as it goes, so the test knows the browser got that far.
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Leaving</title></head>
+          <body>
+            <script>window.addEventListener('pagehide', () => navigator.sendBeacon('/left'));</script>
+            <a href="${refusedPath}">Leave</a>
+            <form action="/away" method="get">
+              <input type="hidden" name="key" value="AIzaSyA-made-up-key-for-a-test-0123456789" />
+              <input name="q" aria-label="Search" />
+            </form>
+            <button id="embed" onclick="const f = document.createElement('iframe'); f.title = 'Map'; f.onload = () => navigator.sendBeacon('/framed'); f.src = '${refusedPath}'; document.body.appendChild(f);">Embed</button>
+          </body></html>`);
+        return;
+      }
+      if (req.url?.startsWith('/away')) {
+        awayRequests += 1;
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><head><title>Away</title></head><body>Away</body></html>');
+        return;
+      }
+      const sent = req.url ? beacons.get(req.url) : undefined;
+      if (sent) {
+        beacons.delete(req.url as string);
+        sent();
+        res.writeHead(204);
+        res.end();
         return;
       }
       if (req.url === '/redirect-imds') {
@@ -314,6 +353,77 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       );
       expect(redir.isError).toBe(true);
       expect(JSON.parse(redir.text).error).toMatch(/metadata|isn’t allowed/i);
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  it('stops a click, a key press and a frame the page adds from reaching an address that isn’t allowed', async () => {
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+    });
+    const tools = createBrowserTools(session);
+    const refOf = (snapshot: string, role: string, name: string): string => {
+      const line = snapshot.split('\n').find((l) => l.includes(role) && l.includes(name));
+      const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+      if (!ref) throw new Error(`No ${role} "${name}" in the snapshot`);
+      return `@${ref}`;
+    };
+    const open = async () => {
+      const opened = JSON.parse(
+        (await toolByName(tools, 'browser_navigate').run({ url: `${baseUrl}/leave` }, makeCtx())).text,
+      ) as { success: boolean; snapshot: string };
+      expect(opened.success).toBe(true);
+      return opened.snapshot;
+    };
+    try {
+      // A link the model clicks.
+      let snapshot = await open();
+      let left = beacon('left');
+      const clicked = await toolByName(tools, 'browser_click').run(
+        { ref: refOf(snapshot, 'link', 'Leave') },
+        makeCtx(),
+      );
+      expect(JSON.parse(clicked.text).success).toBe(true);
+      await left;
+      expect(awayRequests).toBe(0);
+      // The next look at the page says what happened.
+      const afterClick = JSON.parse(
+        (await toolByName(tools, 'browser_snapshot').run({}, makeCtx())).text,
+      ) as {
+        blocked_page?: string;
+      };
+      expect(afterClick.blocked_page).toMatch(/isn’t allowed/);
+
+      // A form sent with Enter.
+      snapshot = await open();
+      await toolByName(tools, 'browser_type').run(
+        { ref: refOf(snapshot, 'textbox', 'Search'), text: 'burrow' },
+        makeCtx(),
+      );
+      left = beacon('left');
+      const pressed = await toolByName(tools, 'browser_press').run({ key: 'Enter' }, makeCtx());
+      expect(pressed.isError).toBeFalsy();
+      await left;
+      expect(awayRequests).toBe(0);
+      const afterPress = JSON.parse(
+        (await toolByName(tools, 'browser_get_text').run({}, makeCtx())).text,
+      ) as {
+        blocked_page?: string;
+      };
+      expect(afterPress.blocked_page).toMatch(/isn’t allowed/);
+
+      // A frame the page adds stays empty, and the page stays where it was.
+      snapshot = await open();
+      const framed = beacon('framed');
+      await toolByName(tools, 'browser_click').run({ ref: refOf(snapshot, 'button', 'Embed') }, makeCtx());
+      await framed;
+      expect(awayRequests).toBe(0);
+      const still = JSON.parse(
+        (await toolByName(tools, 'browser_console').run({ expression: 'location.pathname' }, makeCtx())).text,
+      ) as { result: string; blocked_page?: string };
+      expect(still.result).toBe('/leave');
+      expect(still.blocked_page).toBeUndefined();
     } finally {
       await session.close();
     }

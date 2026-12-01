@@ -72,13 +72,30 @@ function urlOptionsFor(
   access: BrowserTurnAccess,
   signal: AbortSignal,
 ): UrlSafetyOptions {
+  return session.urlSafetyOptions(access, signal);
+}
+
+/**
+ * Tells the model when the page tried to go somewhere the turn doesn't allow since the last tool (a link it clicked,
+ * a form it sent, the page's own script): the browser didn't load it, and the page now shows Chromium's error.
+ */
+function withRefusedPage(session: BrowserSession, result: BrowserToolResult): BrowserToolResult {
+  const refused = session.takeRefusedPage();
+  if (!refused) return result;
+  const note = `The page tried to go on to an address that isn’t allowed, so the browser stopped it. ${refused.reason}`;
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(result.text);
+    payload =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : { result: parsed };
+  } catch {
+    payload = { result: result.text };
+  }
   return {
-    sites: access.sites,
-    allowPrivateUrls: access.allowPrivateUrls,
-    redactor: session.redactor,
-    resolveHost: session.resolveHost,
-    env: session.env,
-    signal,
+    ...result,
+    text: JSON.stringify(session.redactor.redactValue({ ...payload, blocked_page: note })),
   };
 }
 
@@ -175,7 +192,7 @@ function buildTool(session: BrowserSession, spec: ToolSpec): BrowserTool {
         }
 
         if (linked.signal.aborted) return errorReply(session, POLICY_CANCELLED);
-        return await spec.execute(input, ctx, access, linked.signal);
+        return withRefusedPage(session, await spec.execute(input, ctx, access, linked.signal));
       } catch (err) {
         if (linked.signal.aborted || err instanceof CdpCancelledError) {
           return errorReply(session, POLICY_CANCELLED);

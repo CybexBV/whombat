@@ -5,8 +5,8 @@
  */
 import { CdpBrowserDriver } from './cdp.js';
 import { BrowserRedactor } from './redaction.js';
-import type { BrowserDriver, BrowserTurnAccess, BrowserTurnLogin } from './types.js';
-import type { HostResolver } from './url-safety.js';
+import type { BrowserDriver, BrowserTurnAccess, BrowserTurnLogin, RefusedPage } from './types.js';
+import { checkUrlSafety, type HostResolver, type UrlSafetyOptions } from './url-safety.js';
 
 export interface VaultVerifyTiming {
   readonly intervalMs?: number;
@@ -41,6 +41,7 @@ export class BrowserSession {
   readonly #logins: BrowserTurnLogin[];
   readonly #abort = new AbortController();
   #driver: BrowserDriver | null;
+  #guarded = false;
   #closed = false;
 
   constructor(options: BrowserSessionOptions = {}) {
@@ -103,14 +104,40 @@ export class BrowserSession {
     else this.#logins.push(login);
   }
 
-  /** Returns the active browser driver, creating a `CdpBrowserDriver` lazily from `cdpUrl` when needed. */
+  /** How the turn's access checks an address (`checkUrlSafety`), cancelled by `signal`. */
+  urlSafetyOptions(access: BrowserTurnAccess, signal: AbortSignal): UrlSafetyOptions {
+    return {
+      sites: access.sites,
+      allowPrivateUrls: access.allowPrivateUrls,
+      redactor: this.redactor,
+      resolveHost: this.resolveHost,
+      env: this.env,
+      signal,
+    };
+  }
+
+  /**
+   * Returns the active browser driver, creating a `CdpBrowserDriver` lazily from `cdpUrl` when needed. The driver
+   * checks every page the browser loads against the turn's access from then on, not only the ones
+   * `browser_navigate` opens, so a click can't take the page where navigating there would be refused.
+   */
   getDriver(access: BrowserTurnAccess): BrowserDriver {
     if (this.#closed) throw new Error('The browser session is closed.');
     if (!this.#driver) {
       if (!access.cdpUrl) throw new Error('This turn has no browser.');
       this.#driver = new CdpBrowserDriver(access.cdpUrl);
     }
+    if (!this.#guarded) {
+      this.#guarded = true;
+      const options = this.urlSafetyOptions(access, this.#abort.signal);
+      this.#driver.guardDocuments?.((url) => checkUrlSafety(url, options));
+    }
     return this.#driver;
+  }
+
+  /** A page the browser was stopped from going to since the last browser tool, once; null when none. */
+  takeRefusedPage(): RefusedPage | null {
+    return this.#driver?.takeRefusedPage?.() ?? null;
   }
 
   /** Combines a tool call's abort signal with the session's teardown signal. */

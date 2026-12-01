@@ -85,6 +85,15 @@ export interface DriverCallOptions {
   readonly timeoutMs: number;
 }
 
+/** Decides whether the browser may load a document from an address: a refusal to give, or `null` to allow it. */
+export type DocumentCheck = (url: string) => Promise<string | null>;
+
+/** A document the page's own frame was refused, and why. */
+export interface RefusedPage {
+  readonly url: string;
+  readonly reason: string;
+}
+
 export interface NavigateOptions extends DriverCallOptions {
   /**
    * Optional pre-flight check invoked before the browser follows a document request or redirect.
@@ -167,6 +176,13 @@ export interface BrowserDriver {
    * across inspection, write, and verification so tab switches or reconnects abort safely.
    */
   currentPagePin?(): string | null;
+  /**
+   * Checks every document the page loads for the rest of the session, before the request is sent, whoever starts it
+   * (a click, a key press, the page's own script); a refused one is never loaded.
+   */
+  guardDocuments?(check: DocumentCheck): void;
+  /** The last document the page's own frame was refused outside a navigation, once; null when none. */
+  takeRefusedPage?(): RefusedPage | null;
   /** Disconnects this turn's browser session and aborts in-flight calls without killing Chromium. */
   close(): Promise<void> | void;
 }
