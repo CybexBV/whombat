@@ -49,6 +49,7 @@ import {
   runs,
 } from '../db/schema/index';
 import { chatPart } from '../domain/links';
+import { tServer } from '../i18n/catalog';
 import { configuredAccountLocale } from '../i18n/locale';
 import { iso, isoOrNull } from '../lib/time';
 import { type ActivityRow, toActivities } from '../runtime/activity';
@@ -241,7 +242,9 @@ export async function workOverview(
             conversationId: messages.conversationId,
             threadRootId: messages.threadRootId,
             authorId: messages.authorId,
+            authorName: principals.name,
             text: messages.text,
+            finance: messages.finance,
             mentions: messages.mentions,
             createdAt: messages.createdAt,
           })
@@ -383,8 +386,10 @@ export async function workOverview(
     /** Approvals the viewer has as a Needs-you item: a plan step they gate isn't a second item (one decision). */
     const approvalItems = new Set<string>();
     // A Finance card's own words (the business, the supplier) stay on the card: the list says only that a step waits.
+    // A question with what Finance gave back in view, likewise, says only who asked in Finance.
     const financeLocale =
-      viewer.accountId && approvalRows.some((r) => isFinanceAction(r.action))
+      viewer.accountId &&
+      (approvalRows.some((r) => isFinanceAction(r.action)) || questionRows.some((q) => q.finance))
         ? await configuredAccountLocale(services, viewer.accountId)
         : null;
     for (const row of approvalRows) {
@@ -485,7 +490,9 @@ export async function workOverview(
       add('needs_you', {
         id: `question:${q.id}`,
         kind: 'question',
-        title: q.text.split('\n')[0]?.trim() || 'A question',
+        title: q.finance
+          ? tServer(financeLocale, 'finance.answer.notice', { agent: q.authorName })
+          : q.text.split('\n')[0]?.trim() || 'A question',
         where: where(q.conversationId),
         agentId: q.authorId,
         // Addressed to the viewer when it mentions them; otherwise anyone in the room may answer.
@@ -494,7 +501,8 @@ export async function workOverview(
         detail: null,
         since: iso(q.createdAt),
         link: messageLink(q.conversationId, q.id, q.threadRootId),
-        actions: ['reply', 'open'],
+        // Answered where its words show.
+        actions: q.finance ? ['open'] : ['reply', 'open'],
         refs: { conversationId: q.conversationId, messageId: q.id },
       });
     }

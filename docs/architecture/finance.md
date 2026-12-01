@@ -668,7 +668,11 @@ as it reads, and only in that turn's own thread (or, without one, at the room's 
 fixed line (`financeAnswersAsLines` in `runtime/outsiders-view.ts`): one in another thread of the owner's Chat or in a
 channel, and one in a flat room (a task chat) whose window of 30 has moved past an old answer and reads back with
 `before` or a long `limit`. A turn that does have Finance in view writes nothing to memory and marks what it posts. Its Inbox row and push say only “{agent} answered in Finance” in the owner's language
-(`finance.answer.notice`, `domain/message-notify.ts`).
+(`finance.answer.notice`, `domain/message-notify.ts`). A Finance answer that asks (`asks`) is the same line wherever a
+question shows: Home's Inbox (`questionItems` in `home/overview.ts`) without its quick replies or its chat's title, the
+work list (`read/work-overview.ts`) with only *Open*, and the Desk Display (`questionAsk` in `desk/glance.ts`) with no
+detail, answered on the phone (`onDesk: false`, `phoneReason: 'money'`). A turn with Finance in view lists nothing in
+Done today: its `report_done` answers ok and records nothing, so its words never reach the desk.
 
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning

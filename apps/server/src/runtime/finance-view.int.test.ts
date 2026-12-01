@@ -13,19 +13,25 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { createChannel } from '../channels/commands';
 import { sendMessage } from '../commands/messages';
+import { loadBurrowRow } from '../commit/pipeline';
 import {
   approvals,
   conversations,
   dispatches,
+  doneTasks,
   financeModule,
   messages,
   notifications,
   searchDocuments,
 } from '../db/schema/index';
+import { buildFullGlance, QuestionNumbers } from '../desk/glance';
 import { indexMessage } from '../domain/search-index';
 import { financeSetEnabled } from '../finance/commands/settings';
+import { needsYou } from '../home/overview';
 import { tServer } from '../i18n/catalog';
 import { callTool } from '../mcp/server';
+import { loadAgentRow, loadPrincipalRow } from '../read/principals';
+import { workOverview } from '../read/work-overview';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor } from '../test/tokens';
@@ -295,5 +301,55 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     const again = await flatTurn(room);
     await readBooks(again);
     expect((await readRoom(again, room)).find((m) => m.id === secret)?.text).toContain(FIGURE);
+  });
+
+  it('a Finance question shows in the Inbox, the work list and on the desk by its fixed line only; its done words stay', async () => {
+    const books = await turn();
+    await readBooks(books);
+    const res = await callTool(t.services, books, 'reply_in_thread', {
+      messageId: books.root,
+      text: `Shall I book ${FIGURE} for Acme Supplies B.V.?`,
+      asks: true,
+      suggestions: [`Book ${FIGURE}`, 'Not yet'],
+    });
+    expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+    const id = (res.structuredContent as { messageId: string }).messageId;
+    const [question] = await db().select().from(messages).where(eq(messages.id, id));
+    expect(question).toMatchObject({ asks: true, finance: true });
+    const burrow = await loadBurrowRow(db(), TEST_BURROW_ID);
+    const owner = await loadPrincipalRow(db(), IDS.mara);
+    const agent = await loadAgentRow(db(), TEST_BURROW_ID);
+    if (!burrow || !owner?.accountId || !agent) throw new Error('no owner');
+    const line = tServer(null, 'finance.answer.notice', { agent: 'Dusty' });
+
+    // Home's Inbox: who asked, in Finance; no quick replies, no chat title.
+    const item = (await needsYou(t.services, { burrow, principal: owner })).find((i) => i.ref?.id === id);
+    expect(item?.title).toBe(line);
+    expect(item?.replies).toBeUndefined();
+    expect(JSON.stringify(item)).not.toMatch(/4\.321|Acme/);
+
+    // The work list: the same line, opened where its words show.
+    const work = await workOverview(t.services, owner, TEST_BURROW_ID);
+    const listed = work.sections.flatMap((s) => s.items).find((i) => i.id === `question:${id}`);
+    expect(listed?.title).toBe(line);
+    expect(listed?.actions).toEqual(['open']);
+    expect(JSON.stringify(listed)).not.toMatch(/4\.321|Acme/);
+
+    // The desk: the line, no detail, answered on the phone.
+    const numbers = new QuestionNumbers();
+    const glance = await buildFullGlance(
+      t.services,
+      { burrow, person: owner, agent, accountId: owner.accountId, timeZone: burrow.timeZone },
+      numbers,
+    );
+    const ask = glance.asks.find((a) => a.number === numbers.of(id));
+    expect(ask).toMatchObject({ kind: 'question', title: line, onDesk: false, phoneReason: 'money' });
+    expect(ask?.detail).toBeUndefined();
+
+    // What the turn finished isn't listed: its words would reach the desk.
+    const done = await callTool(t.services, books, 'report_done', { summary: `Booked ${FIGURE}` });
+    expect(done.isError, JSON.stringify(done.structuredContent)).not.toBe(true);
+    expect(await db().select().from(doneTasks).where(eq(doneTasks.dispatchId, books.dispatchId))).toEqual([]);
+    expect(JSON.stringify(glance)).not.toMatch(/4\.321|Acme/);
   });
 });

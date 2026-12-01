@@ -323,6 +323,7 @@ async function questionItems(
         id: messages.id,
         text: messages.text,
         suggestions: messages.suggestions,
+        finance: messages.finance,
         createdAt: messages.createdAt,
         conversationId: messages.conversationId,
         threadRootId: messages.threadRootId,
@@ -383,15 +384,20 @@ async function questionItems(
   const locale = ctx.locale;
   const newest = [...inThreads, ...inTasks];
   return newest.map((r) => {
-    const title =
-      questionTitle(r.text, 200) ??
-      tServer(locale, 'home.question.asked', { assistant: assistantCalled(name, true, locale) });
+    // A question with what Finance gave back in view says only who asked, in Finance: its words and quick replies can
+    // carry the owner's books, and the Inbox is read beyond their Chat (the desk, a lock screen).
+    const title = r.finance
+      ? tServer(locale, 'finance.answer.notice', { agent: assistantCalled(name, true, locale) })
+      : (questionTitle(r.text, 200) ??
+        tServer(locale, 'home.question.asked', { assistant: assistantCalled(name, true, locale) }));
     const room = rooms.get(r.conversationId);
     const root = r.threadRootId ?? r.id;
-    const answers = r.suggestions
-      .map((a) => a.trim())
-      .filter(Boolean)
-      .slice(0, SUGGESTIONS_MAX);
+    const answers = r.finance
+      ? []
+      : r.suggestions
+          .map((a) => a.trim())
+          .filter(Boolean)
+          .slice(0, SUGGESTIONS_MAX);
     // In a threaded room the answer goes into the question's thread; a task chat has none of its own, so it goes into
     // the chat (into the question's thread only when it was asked in one).
     const where = room ? { threadRootId: root } : r.threadRootId ? { threadRootId: r.threadRootId } : {};
@@ -408,7 +414,7 @@ async function questionItems(
         body:
           room === 'feedback'
             ? tServer(locale, 'home.question.inFeedback')
-            : r.chatTitle && !room
+            : r.chatTitle && !room && !r.finance
               ? clip(tServer(locale, 'home.question.inChat', { chat: r.chatTitle }), 600)
               : tServer(locale, 'home.question.inYourChat', {
                   assistant: assistantCalled(name, false, locale),

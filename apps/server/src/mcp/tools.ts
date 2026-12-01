@@ -825,9 +825,13 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       },
       input,
     ),
-  // What the agent finished in this thread, for the desk's Done today (done-today.md DN-01): no key, one per thread.
-  report_done: async (ctx, input) =>
-    run(ctx, reportDoneCommand, await doneInputFor(ctx.services.db, ctx.dispatch, input.summary), () => ({})),
+  // What the agent finished in this thread, for the desk's Done today (done-today.md DN-01): no key, one per thread. A
+  // turn with what Finance gave back in view lists nothing: its words would carry the owner's books to the desk.
+  report_done: async (ctx, input) => {
+    const done = await doneInputFor(ctx.services.db, ctx.dispatch, input.summary);
+    if (await postedWithFinance(ctx.services.db, ctx.dispatch.id)) return { status: 'ok' as const };
+    return run(ctx, reportDoneCommand, done, () => ({}));
+  },
   // What Whombat watches, switched only on the person's word (on-purpose.md).
   watch_checks: (ctx, input) => watchChecksTool(ctx, input),
   // How everything is and what went wrong, read-only.
