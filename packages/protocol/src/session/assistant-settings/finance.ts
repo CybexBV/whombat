@@ -4,8 +4,10 @@ import { NONE } from './types.js';
 
 /**
  * Whombat Finance (Whombat finance.md) is not a setting the assistant changes through these ops: the owner's books
- * reach the assistant only through its own Finance tools, in the owner's own turns, and every change it proposes
- * there waits for the owner. So no Finance op is in the settings map.
+ * reach the assistant only through its own Finance tools, in the owner's own turns while Finance is on. What it may
+ * change of Finance's settings (a business, its facts and accounts, a bank account, closing or reopening a month) goes
+ * through `finance_settings`, always on the owner's card; Finance's own switch stays the owner's. So no Finance op is
+ * in the settings map, and the skill points to that tool.
  */
 export const FINANCE_SETTINGS = {
   'finance.status': NONE,
