@@ -154,7 +154,10 @@ export async function executeDispatchAgent({
   const earlier = earlierTokensOf(previous);
   const stepWords = stepInstructions(run.definition, idx, scope);
   const basePrompt = againWords ? `${againWords}\n\n${stepWords}` : stepWords;
-  const offers = step.proposeActions ? await proposableConnections(tx, run.burrowId) : null;
+  // A run started by a ticket has no files, so it isn't offered what only sends one.
+  const offers = step.proposeActions
+    ? await proposableConnections(tx, run.burrowId, run.trigger.kind !== 'helpdesk')
+    : null;
   const prompt = offers?.note ? `${basePrompt}\n\n${offers.note}` : basePrompt;
   // A test run about a report or issue an earlier run just assessed the same way uses that assessment (RN-S2).
   const reusable = await reusableAssessment(tx, run, step, agent.id, workspace, prompt, ctx.now);

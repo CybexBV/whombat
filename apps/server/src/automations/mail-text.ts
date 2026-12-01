@@ -1,6 +1,7 @@
 /**
- * What a mail run keeps of the email (docs/decisions/automation-recipes.md): its text — `body`, `snippet` and `text`
- * in the run's scope — stays only while a step that reads the trigger may still render it (it hasn't settled yet, or
+ * What a mail run keeps of the email (docs/decisions/automation-recipes.md), and a help desk run of what the customer
+ * wrote (docs/decisions/freshworks.md): its text — `body`, `snippet` and `text` in a mail run's scope, `excerpt` and
+ * `text` in a help desk run's — stays only while a step that reads the trigger may still render it (it hasn't settled yet, or
  * waits to be tried again). Once none may, or the run ended (any outcome), the scope loses it, every step that isn't at
  * work loses the fenced email in what it stored (the agent's instructions, a posted message's text), and the Hermes
  * sessions its finished turns ran in are forgotten. Sender, subject and attachment names stay. A turn that tells its
@@ -11,6 +12,7 @@ import { type JsonObject, type JsonValue, stepReads, withoutFencedMail } from '@
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { TxSession } from '../commit/types';
 import { automationRunSteps, automationRuns, dispatches } from '../db/schema/index';
+import { stripHelpdeskScopeContent } from '../helpdesk-triggers/items';
 import { homeOf } from '../hermes-home/housekeeping';
 import { stripMailScopeContent } from '../mail-triggers/index';
 import { dropSessions, finishedAutomationSessions, sessionDropKey } from '../runtime/sessions';
@@ -52,7 +54,8 @@ function withoutMail<T extends JsonValue>(value: T): T {
 
 /** Forgets what the run no longer needs of the email, in the caller's transaction. True when it changed the run. */
 export async function forgetMailText(session: TxSession, run: AutomationRunRow): Promise<boolean> {
-  if (run.trigger.kind !== 'mail') return false;
+  if (run.trigger.kind !== 'mail' && run.trigger.kind !== 'helpdesk') return false;
+  const strip = run.trigger.kind === 'mail' ? stripMailScopeContent : stripHelpdeskScopeContent;
   const tx = session.tx;
   const now = session.services.clock();
   const steps = await loadStepRows(tx, run.id);
@@ -64,7 +67,7 @@ export async function forgetMailText(session: TxSession, run: AutomationRunRow):
     );
   let changed = false;
   if (!needed) {
-    const scope = stripMailScopeContent(run.scope as JsonObject);
+    const scope = strip(run.scope as JsonObject);
     if (scope) {
       await tx.update(automationRuns).set({ scope }).where(eq(automationRuns.id, run.id));
       changed = true;
@@ -130,7 +133,7 @@ export async function forgetLateMailSession(
   const tx = session.tx;
   const [turn] = await tx.select().from(dispatches).where(eq(dispatches.id, dispatchId));
   if (turn?.trigger !== 'automation') return;
-  // The mail run whose step this turn is, or, for an earlier attempt of a step, the one whose thread it worked in: the
+  // The mail or help desk run whose step this turn is, or, for an earlier attempt of a step, the one whose thread it worked in: the
   // run's own, or one a step's turns answered in.
   const ownStep = sql`exists (select 1 from ${automationRunSteps} as s
     where s.run_id = ${automationRuns.id} and (s.dispatch_id = ${turn.id}${
@@ -144,7 +147,7 @@ export async function forgetLateMailSession(
     .where(
       and(
         eq(automationRuns.burrowId, turn.burrowId),
-        sql`${automationRuns.trigger} ->> 'kind' = 'mail'`,
+        sql`${automationRuns.trigger} ->> 'kind' in ('mail', 'helpdesk')`,
         or(
           ownStep,
           turn.threadRootId && turn.onBehalfOfAccountId === null

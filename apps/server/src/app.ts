@@ -4,6 +4,7 @@ import { closeConnections } from './connections/pool';
 import { registerDemo } from './demo/routes';
 import { registerFileRoutes } from './files/routes';
 import { registerGatewayRelay } from './gateway/relay';
+import { helpdeskTriggersFor } from './helpdesk-triggers/service';
 import { homeJobsFor } from './home/jobs';
 import { stopHosts } from './hosts/index';
 import { ApiError } from './lib/errors';
@@ -173,6 +174,7 @@ export async function buildApp({ services, logger }: AppDeps) {
     await services.gateway.close();
     await protectEventsFor(services).close();
     await smartHomeTriggersFor(services).close();
+    await helpdeskTriggersFor(services).close();
     await onePasswordSyncFor(services).close();
     services.guides.close();
     await services.guides.settle();

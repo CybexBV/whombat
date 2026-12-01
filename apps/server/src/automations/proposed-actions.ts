@@ -94,11 +94,11 @@ export function notOfferedText(handle: string): string {
  * A call an outsiders' run proposes, as Whombat would send it, or why it can't be: only a listed action
  * (`listed-actions.ts`) on a kind of connection that has them, with every argument as its schema says, the create-only
  * parts and the person's account ids (a Moneybird administration, a Nextcloud user) set by Whombat; never a value named
- * like a password or key (an outsiders' turn has none, so it could only come from the email); and, as a second check,
- * never what the connection always asks about, what can cut the person off, or a read. Checked when the agent proposes,
- * when the card is made and again before anything runs, so the same arguments come out each time. `name` is how a
- * refusal names the connection: the handle the agent used, or the person's own label on their run page, and the path
- * as the call gave it, so what the agent hears never holds an account id the server filled in.
+ * like a password or key (an outsiders' turn has none, so it could only come from the email or ticket); and, as a
+ * second check, never what the connection always asks about, what can cut the person off, or a read. Checked when the
+ * agent proposes, when the card is made and again before anything runs, so the same arguments come out each time.
+ * `name` is how a refusal names the connection: the handle the agent used, or the person's own label on their run page,
+ * and the path as the call gave it, so what the agent hears never holds an account id the server filled in.
  */
 export function outsidersCall(
   entry: CatalogEntry,
@@ -134,7 +134,7 @@ export function outsidersCall(
       : {
           ok: false,
           offered: false,
-          reason: `${name}: a mail automation can’t propose this. ${listed.reason}`,
+          reason: `${name}: an automation started by an email or a ticket can’t propose this. ${listed.reason}`,
         };
   args = listed.args;
   if (
@@ -397,11 +397,13 @@ export const proposeConnectionActions = defineCommand({
  * What a `proposeActions` step's agent may propose, appended to its instructions: for each active connection that
  * isn't look-only, the listed actions (`listed-actions.ts`) its enabled tools offer, by handle, each with the tool and
  * the shape of its arguments. Never credentials, the person's own connection labels or live data, and the turn still
- * has no `connection_call` or `connection_tools`.
+ * has no `connection_call` or `connection_tools`. Without `files` (a run started by a ticket has none) an action that
+ * can only send a file isn't offered.
  */
 export async function proposableConnections(
   db: Db | Tx,
   burrowId: string,
+  files = true,
 ): Promise<{ note: string; offeredActions: OfferedAction[] }> {
   const rows = await db
     .select()
@@ -409,8 +411,7 @@ export async function proposableConnections(
     .where(eq(catalogConnections.burrowId, burrowId))
     .orderBy(asc(catalogConnections.createdAt), asc(catalogConnections.id));
   const offeredActions: OfferedAction[] = [];
-  let note =
-    'These are the only actions you can propose, each on the connection named first (each waits for the person’s yes on a card that shows every argument, so keep them few and short; a file must be one attached to this message):';
+  let note = `These are the only actions you can propose, each on the connection named first (each waits for the person’s yes on a card that shows every argument, so keep them few and short${files ? '; a file must be one attached to this message' : ''}):`;
   for (const row of rows) {
     if (row.status !== 'active' || row.access === 'read') continue;
     const entry = catalogEntry(row.catalogId);
@@ -423,6 +424,7 @@ export async function proposableConnections(
     for (const { how, ...action } of listedOffers(
       row.catalogId,
       tools.filter((t) => t.tier !== 'off'),
+      files,
     )) {
       const line = `\n- ${row.handle}: ${how}`;
       if (note.length + line.length > 4000) return { note, offeredActions };

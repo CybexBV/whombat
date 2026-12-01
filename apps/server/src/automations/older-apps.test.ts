@@ -21,6 +21,7 @@ import {
   answerFor,
   eventFor,
   FIND_MY_AUTOMATIONS_MINOR,
+  HELPDESK_AUTOMATIONS_MINOR,
   MAIL_AUTOMATIONS_MINOR,
   runFor,
   T3_REVIEW_MORE_ROUNDS_AUTOMATIONS_MINOR,
@@ -524,6 +525,59 @@ describe('automations that act without AI, for an app below minor 22', () => {
     for (const minor of [AUTOMATIONS_WITHOUT_AI_MINOR, undefined]) {
       expect(get(direct, minor)).toEqual(direct);
       expect(runFor(doorbell, minor)).toEqual(doorbell);
+    }
+  });
+});
+
+describe('help desk automations, for an app below minor 28', () => {
+  const tickets = AutomationDefinition.parse({
+    version: 1,
+    conversationId: 'cnv_chat',
+    triggers: [
+      { kind: 'helpdesk', connectionId: 'con_desk01', event: 'ticket_created', priorities: ['urgent'] },
+    ],
+    steps: [{ id: 'tell', kind: 'post_message', text: 'New ticket {{trigger.number}}' }],
+  });
+  const desk: Automation = {
+    ...automation,
+    definition: tickets,
+    draft: tickets,
+    glance: automation.glance ? { ...automation.glance, source: 'tracker' } : null,
+  };
+  const ticket: AutomationRun = {
+    ...run,
+    trigger: { ...run.trigger, kind: 'helpdesk', summary: 'New Freshdesk ticket #42' },
+    steps: [step('tell', 0, 'post_message')] as AutomationRun['steps'],
+  };
+  const older = HELPDESK_AUTOMATIONS_MINOR - 1;
+  const get = (a: Automation, minor: number | undefined) =>
+    (answerFor('automations.get', { automation: a }, minor) as { automation: Automation }).automation;
+
+  it('hides the definition and reads the start as a message', () => {
+    for (const minor of [older, AUTOMATIONS_WITHOUT_AI_MINOR - 1, MAIL_AUTOMATIONS_MINOR - 1]) {
+      expect(get(desk, minor)).toMatchObject({ definition: null, draft: null });
+      expect(runFor(ticket, minor).trigger).toMatchObject({
+        kind: 'message_posted',
+        summary: ticket.trigger.summary,
+      });
+      expect(() => answerFor('automations.export', { definition: tickets }, minor)).toThrow(/Update the app/);
+    }
+    const updated = eventFor({ type: 'automation.run.updated', run: ticket }, older) as {
+      run: AutomationRun;
+    };
+    expect(updated.run.trigger.kind).toBe('message_posted');
+    // Every other automation stays as it is for that app.
+    expect(get(automation, older)).toEqual(automation);
+    expect(runFor(run, older)).toEqual(run);
+  });
+
+  it('gives everything to an app at minor 28 and outside a session', () => {
+    for (const minor of [HELPDESK_AUTOMATIONS_MINOR, undefined]) {
+      expect(get(desk, minor)).toEqual(desk);
+      expect(runFor(ticket, minor)).toEqual(ticket);
+      expect(answerFor('automations.export', { definition: tickets }, minor)).toEqual({
+        definition: tickets,
+      });
     }
   });
 });

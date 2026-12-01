@@ -35,6 +35,15 @@ import {
   repos,
 } from '../../db/schema/index';
 import { isFeedbackPrincipal, isReportThread } from '../../feedback/principal';
+import {
+  HELPDESK_EVENT_TYPES,
+  helpdeskFactsOf,
+  helpdeskHeadline,
+  helpdeskItemKey,
+  helpdeskItemScope,
+  mirroredHelpdeskItem,
+} from '../../helpdesk-triggers/items';
+import { helpdeskPrincipal } from '../../helpdesk-triggers/principal';
 import { findMyPrincipal, placeChangeScope, placeChangeSummary } from '../../hosts/findmy-places';
 import { SYSTEM_SERVERS } from '../../hosts/principal';
 import {
@@ -90,6 +99,8 @@ export const EVENT_TYPES = [
   // listens to (direct-automations.md).
   HOME_STATE_CHANGED,
   PROTECT_DETECTED,
+  // A new ticket or a customer's answer in a help desk a live automation listens to (freshworks.md).
+  ...HELPDESK_EVENT_TYPES,
 ];
 
 export interface EventFacts {
@@ -98,7 +109,10 @@ export interface EventFacts {
   threadRootId: string | null;
   /** The GitHub issue or pull request the event is about (`itemKeyOf`), else null. */
   itemKey: string | null;
-  /** When an incoming mail message was received by the provider (used to skip pre-existing mail for newer automations). */
+  /**
+   * When an incoming mail message was received by the provider, or a help desk's ticket made or answer written (used to
+   * skip what came before an automation listened).
+   */
   receivedAt?: Date;
   scope: JsonObject;
   info: (e: EventRow) => AutomationRunRow['trigger'];
@@ -255,6 +269,30 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
       info: (e) => ({
         kind: 'mail',
         summary: mailHeadline(item),
+        actorId: actor.id,
+        eventId: e.id,
+        messageId: null,
+        scheduledFor: null,
+      }),
+    };
+  }
+  // A new ticket or a customer's answer in a help desk (freshworks.md): only the help desk signer's count, and its
+  // mirrored row fills the outsider-fenced run scope. One ticket's runs share a thread.
+  if (HELPDESK_EVENT_TYPES.includes(event.type)) {
+    const rowId = typeof payload.rowId === 'string' ? payload.rowId : null;
+    if (!rowId || !helpdeskPrincipal.is(actor)) return null;
+    const item = await mirroredHelpdeskItem(tx, rowId);
+    if (!item || item.burrowId !== event.burrowId || `helpdesk.${item.event}` !== event.type) return null;
+    return {
+      facts: helpdeskFactsOf(item),
+      conversationId: null,
+      threadRootId: null,
+      itemKey: helpdeskItemKey(item.connectionId, item.ticketId),
+      receivedAt: item.happenedAt,
+      scope: helpdeskItemScope(item),
+      info: (e) => ({
+        kind: 'helpdesk',
+        summary: helpdeskHeadline(item),
         actorId: actor.id,
         eventId: e.id,
         messageId: null,

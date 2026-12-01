@@ -21,10 +21,13 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { MergeMethod } from './approval.js';
+import { HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
 import { FIND_MY_PLACE_MAX, FindMyPersonId } from './hosts-findmy.js';
 import { ThingIncidentTarget } from './incidents.js';
 import { TRACKER_CUSTOMER_REPLY_MAX, TrackerItemKind, TrackerRecipeWords } from './tracker.js';
+
+export * from './automation-triggers.js';
 
 /** The longest `AutomationAssessment.valueWhy` (3.12). */
 export const FEATURE_VALUE_WHY_MAX = 400;
@@ -305,79 +308,6 @@ export const ThingTrigger = z
   .refine((trigger) => trigger.event !== 'back' || trigger.forMinutes === undefined, 'A return cannot wait.');
 export type ThingTrigger = z.infer<typeof ThingTrigger>;
 
-/** A Home Assistant entity id: `binary_sensor.water_leak`. */
-export const HomeEntityId = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(/^[a-z0-9_]{1,64}\.[a-z0-9_]{1,128}$/, {
-    message: 'Expected an entity id like binary_sensor.water_leak',
-  });
-
-/** A Home Assistant state as it reports it (`on`, `off`, `open`, `home`, `unavailable`). */
-export const HomeState = z.string().trim().min(1).max(64);
-
-/**
- * A Home Assistant entity changing to a state (docs/decisions/direct-automations.md): `binary_sensor.water_leak` turning
- * `on`, optionally only once it has stayed so for `forMinutes`. The box follows only the entities live automations name
- * (`subscribe_entities` with their ids, never every entity) and signs `home.state_changed` for them.
- */
-export const HomeStateTrigger = z
-  .object({
-    kind: z.literal('home_state'),
-    /** The Home Assistant connection (Settings → Connections). */
-    connectionId: ConnectionId,
-    entity: HomeEntityId,
-    /** The entity's name as Home Assistant showed it when the automation was made (“Water leak”), for its words. */
-    entityName: z.string().trim().min(1).max(120).optional(),
-    /** The state it changes to, compared without case. */
-    to: HomeState,
-    /** Only when it comes from this state. */
-    from: HomeState.optional(),
-    /** Only once it has stayed in `to` this long. */
-    forMinutes: z
-      .number()
-      .int()
-      .min(1)
-      .max(24 * 60)
-      .optional(),
-  })
-  .strict();
-export type HomeStateTrigger = z.infer<typeof HomeStateTrigger>;
-
-/** What UniFi Protect sees that can start an automation: a ring, a smart detection, an alarm it hears. */
-export const ProtectEvent = z.enum([
-  'ring',
-  'person',
-  'vehicle',
-  'animal',
-  'package',
-  'smoke',
-  'co',
-  'glass',
-  'siren',
-]);
-export type ProtectEvent = z.infer<typeof ProtectEvent>;
-
-/**
- * Something UniFi Protect sees (docs/decisions/direct-automations.md): the doorbell rings, a camera sees a person, a
- * camera hears a smoke or CO alarm. From the event stream the box already follows; signed as `protect.detected` only
- * for connections a live automation listens to.
- */
-export const ProtectTrigger = z
-  .object({
-    kind: z.literal('protect'),
-    /** The UniFi Protect connection (Settings → Connections). */
-    connectionId: ConnectionId,
-    event: ProtectEvent,
-    /** Only this camera or doorbell (Protect's id); every one when absent. */
-    camera: z.string().trim().min(1).max(200).optional(),
-    /** Its name as Protect showed it (“Front door”), for the words. */
-    cameraName: z.string().trim().min(1).max(120).optional(),
-  })
-  .strict();
-export type ProtectTrigger = z.infer<typeof ProtectTrigger>;
-
 /** An authenticated inbound webhook (off until an owner turns it on and a secret exists). */
 export const WebhookTrigger = z.object({ kind: z.literal('webhook') }).strict();
 
@@ -397,6 +327,7 @@ export const AutomationTrigger = z.discriminatedUnion('kind', [
   ThingTrigger,
   HomeStateTrigger,
   ProtectTrigger,
+  HelpdeskTrigger,
 ]);
 export type AutomationTrigger = z.infer<typeof AutomationTrigger>;
 export type AutomationTriggerInput = z.input<typeof AutomationTrigger>;
@@ -1482,6 +1413,7 @@ export const AutomationTriggerInfo = z.object({
     'thing',
     'home_state',
     'protect',
+    'helpdesk',
   ]),
   /** “Mara in #bugs”, “Every day at 09:00”, “Webhook delivery 7f3c…”. */
   summary: z.string().max(200),
@@ -1631,4 +1563,5 @@ export const TRIGGER_KIND_LABELS: Record<AutomationTriggerKind, string> = {
   thing: 'A thing goes down, has a problem or comes back',
   home_state: 'Something in Home Assistant changes',
   protect: 'UniFi Protect sees something',
+  helpdesk: 'A help desk ticket comes in or a customer answers',
 };

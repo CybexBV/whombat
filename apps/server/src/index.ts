@@ -13,6 +13,7 @@ import { startDeviceReader } from './devices/index';
 import { reconcilePlans } from './domain/plan-follow';
 import { catchUpMessageEntries } from './domain/search-index';
 import { recoverMergeIntents } from './github/merge-intents';
+import { helpdeskTriggersFor } from './helpdesk-triggers/service';
 import { hermesHousekeeping } from './hermes-home/housekeeping';
 import { closeHermesHome } from './hermes-home/service';
 import { homeJobsFor } from './home/jobs';
@@ -190,6 +191,9 @@ if (!readOnly) {
   // Home Assistant entities and Protect sightings that live automations listen to, signed so they start
   // (docs/decisions/direct-automations.md): only what an automation names is followed.
   smartHomeTriggersFor(services).start();
+  // Freshdesk and Freshservice connections that live automations listen to, read about once a minute for new tickets and
+  // customers' answers (docs/decisions/freshworks.md).
+  helpdeskTriggersFor(services).start();
   // Found on your network by itself (desk-found.md DF-02): each start, daily, and as soon as the person has an
   // assistant; the assistant says once what it found (DF-05).
   foundScansFor(services).start();

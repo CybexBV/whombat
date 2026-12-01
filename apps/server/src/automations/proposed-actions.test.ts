@@ -1,7 +1,7 @@
 import { catalogEntry } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { ConnectionToolRow } from '../connections/types';
-import { listedOffers, listedThere } from './listed-actions';
+import { listedNotes, listedOffers, listedThere } from './listed-actions';
 import { isProposableEntry, notOfferedText, outsidersCall } from './proposed-actions';
 import { describePlannedAction, proposalCard } from './proposed-card';
 
@@ -61,7 +61,16 @@ const ATT = 'att_0123456789abcdefghij';
 
 describe('what an outsiders’ run may propose: only listed, create-only actions', () => {
   it('has actions only on the kinds of connection a mail automation needs', () => {
-    for (const id of ['paperless', 'moneybird', 'dropbox', 'nextcloud', 'todoist', 'homeassistant'])
+    for (const id of [
+      'paperless',
+      'moneybird',
+      'dropbox',
+      'nextcloud',
+      'todoist',
+      'homeassistant',
+      'freshdesk',
+      'freshservice',
+    ])
       expect(isProposableEntry(entryOrThrow(id)), id).toBe(true);
     for (const id of [
       'whombat_servers',
@@ -720,6 +729,59 @@ describe('what an outsiders’ run may propose: only listed, create-only actions
     });
     const put = sent('nextcloud', { method: 'PUT', path: '/Invoices/a.pdf', upload: { attachmentId: ATT } });
     expect(listedThere({ catalogId: 'nextcloud', label: 'Nextcloud', tool: REQUEST, args: put })).toBeNull();
+  });
+});
+
+describe('what a run started by a help desk ticket may propose', () => {
+  it('adds a note that is always private, on Freshdesk and Freshservice', () => {
+    for (const id of ['freshdesk', 'freshservice'])
+      expect(
+        sent(id, { method: 'POST', path: '/api/v2/tickets/1042/notes', body: { body: 'Seen it.' } }),
+      ).toEqual({
+        method: 'POST',
+        path: '/api/v2/tickets/1042/notes',
+        headers: { 'Content-Type': 'application/json' },
+        body: { body: 'Seen it.', private: true },
+      });
+  });
+
+  it('never writes to whoever asked, and refuses a public note, other fields and every other ticket write', () => {
+    const note = { method: 'POST', path: '/api/v2/tickets/7/notes' };
+    expect(refusal('freshdesk', { ...note, body: { body: 'x', private: false } })).not.toBeNull();
+    expect(
+      refusal('freshdesk', { ...note, body: { body: 'x', notify_emails: ['a@example.com'] } }),
+    ).toContain('notify_emails');
+    for (const id of ['freshdesk', 'freshservice'])
+      for (const args of [
+        { method: 'POST', path: '/api/v2/tickets/7/reply', body: { body: 'x' } },
+        { method: 'PUT', path: '/api/v2/tickets/7', body: { status: 5 } },
+        {
+          method: 'POST',
+          path: '/api/v2/tickets/7/forward',
+          body: { body: 'x', to_emails: ['a@example.com'] },
+        },
+        { method: 'POST', path: '/api/v2/tickets', body: { subject: 'x' } },
+        { method: 'POST', path: '/api/v2/tickets/merge', body: {} },
+      ])
+        expect(refusal(id, args), `${id} ${args.path}`).not.toBeNull();
+  });
+
+  it('names the ticket on the card', () => {
+    const args = sent('freshservice', {
+      method: 'POST',
+      path: '/api/v2/tickets/55/notes',
+      body: { body: 'On it.' },
+    });
+    expect(listedOffers('freshservice', [REQUEST]).map((o) => o.action)).toEqual([
+      'add a private note to a Freshservice ticket',
+    ]);
+    expect(listedNotes('freshservice', REQUEST, args, (t) => t).join(' ')).toContain('#55');
+  });
+
+  it('offers a run without files nothing that only sends a file', () => {
+    expect(listedOffers('paperless', [REQUEST])).toHaveLength(1);
+    expect(listedOffers('paperless', [REQUEST], false)).toEqual([]);
+    expect(listedOffers('dropbox', [REQUEST], false).length).toBe(listedOffers('dropbox', [REQUEST]).length);
   });
 });
 

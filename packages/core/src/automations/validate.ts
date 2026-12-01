@@ -17,6 +17,7 @@ import { coreTranslator } from '../i18n/catalog.js';
 import { directActionProblem, directDraftProblems, homeWhenText, protectWhenText } from './direct.js';
 import { ExprError, parseExpr, referencedSteps } from './expr.js';
 import { findMyWhenText } from './findmy.js';
+import { helpdeskSummary, helpdeskTriggerProblems } from './helpdesk.js';
 import { mailTriggerProblems, mailWhenText } from './mail.js';
 import { checkSchedule, describeSchedule, ScheduleError } from './schedule.js';
 import { templatePaths } from './template.js';
@@ -60,30 +61,64 @@ export function jsonBytes(value: unknown): number {
   return bytes;
 }
 
+/** The triggers outsiders start: what they wrote reaches the run, so it is held to the same rules as mail. */
+export type OutsiderTriggerKind = 'mail' | 'helpdesk';
+
+const OUTSIDER_NAMES: Record<OutsiderTriggerKind, string> = { mail: 'mail', helpdesk: 'help desk' };
+
+/** Which outsiders' trigger a definition has (mail first), or null. */
+export function outsiderTriggerKind(def: Pick<AutomationDefinition, 'triggers'>): OutsiderTriggerKind | null {
+  if (def.triggers.some((t) => t.kind === 'mail')) return 'mail';
+  if (def.triggers.some((t) => t.kind === 'helpdesk')) return 'helpdesk';
+  return null;
+}
+
+/** Which outsiders' rules a run follows: its trigger's, else its definition's (a run started by hand, a test run). */
+export function outsiderRunKind(run: {
+  trigger: { kind: string };
+  definition: Pick<AutomationDefinition, 'triggers'>;
+}): OutsiderTriggerKind | null {
+  if (run.trigger.kind === 'mail' || run.trigger.kind === 'helpdesk') return run.trigger.kind;
+  return outsiderTriggerKind(run.definition);
+}
+
 /**
- * Plain-English problem when a step is disallowed in a mail-triggered automation: incoming mail comes from outsiders,
- * so mail automations may never check out a repository (`workspace`) or run any external-effect step other than
- * `connection_actions` (which always asks a person on a card first).
+ * Plain-English problem when a step is disallowed in an automation outsiders start (incoming mail, a help desk's new
+ * ticket or a customer's answer): what they wrote reaches the run, so it may never check out a repository
+ * (`workspace`) or run any external-effect step other than `connection_actions` (which always asks a person on a card
+ * first).
  */
-export function mailStepProblem(step: AutomationStep): string | null {
+export function outsiderStepProblem(step: AutomationStep, kind: OutsiderTriggerKind = 'mail'): string | null {
+  const what = OUTSIDER_NAMES[kind];
   if (step.kind === 'dispatch_agent' && step.workspace) {
-    return 'A mail automation can’t give the agent a repository checkout.';
+    return `A ${what} automation can’t give the agent a repository checkout.`;
   }
   if (step.kind !== 'connection_actions' && EXTERNAL_STEP_KINDS.includes(step.kind)) {
-    return `A mail automation can’t use “${stepKindLabel(step.kind)}” steps; use approved connection actions instead.`;
+    return `A ${what} automation can’t use “${stepKindLabel(step.kind)}” steps; use approved connection actions instead.`;
   }
   return null;
 }
 
-/** Validation problems for definitions that include a `mail` trigger. */
-export function mailDefinitionProblems(def: AutomationDefinition): string[] {
-  if (!def.triggers.some((t) => t.kind === 'mail')) return [];
+/** `outsiderStepProblem` of a mail automation. */
+export function mailStepProblem(step: AutomationStep): string | null {
+  return outsiderStepProblem(step, 'mail');
+}
+
+/** Validation problems for definitions that include a trigger outsiders start (`mail`, `helpdesk`). */
+export function outsiderDefinitionProblems(def: AutomationDefinition): string[] {
+  const kind = outsiderTriggerKind(def);
+  if (!kind) return [];
   const problems: string[] = [];
   def.steps.forEach((s, i) => {
-    const err = mailStepProblem(s);
+    const err = outsiderStepProblem(s, kind);
     if (err) problems.push(`steps[${i}]: ${err}`);
   });
   return problems;
+}
+
+/** Validation problems for definitions that include a `mail` trigger (`outsiderDefinitionProblems`). */
+export function mailDefinitionProblems(def: AutomationDefinition): string[] {
+  return outsiderDefinitionProblems(def);
 }
 
 /** Semantic checks of a definition that already matches the schema. */
@@ -107,6 +142,9 @@ export function definitionProblems(def: AutomationDefinition, now = Date.now()):
       problems.push(`triggers[${i}].itemKinds: each kind of report only once.`);
     if (t.kind === 'mail') {
       for (const err of mailTriggerProblems(t)) problems.push(`triggers[${i}].${err}`);
+    }
+    if (t.kind === 'helpdesk') {
+      for (const err of helpdeskTriggerProblems(t)) problems.push(`triggers[${i}].${err}`);
     }
     if (t.kind === 'schedule') {
       try {
@@ -231,7 +269,7 @@ export function definitionProblems(def: AutomationDefinition, now = Date.now()):
     def.triggers.some((t) => t.kind === 'home_state' && t.from && t.from.toLowerCase() === t.to.toLowerCase())
   )
     problems.push('triggers: a change of state goes from one state to another.');
-  problems.push(...mailDefinitionProblems(def));
+  problems.push(...outsiderDefinitionProblems(def));
   return problems;
 }
 
@@ -330,6 +368,8 @@ export function triggerSummary(
           return homeWhenText(t, locale);
         case 'protect':
           return protectWhenText(t, locale);
+        case 'helpdesk':
+          return helpdeskSummary(t, connectionLabel(t.connectionId), locale);
       }
       return '';
     })

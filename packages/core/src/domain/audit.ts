@@ -224,6 +224,11 @@ export const EVENT_TYPES = {
   // text, they show in no feed. Automations start on them (direct-automations.md).
   'home.state_changed': 'System',
   'protect.detected': 'System',
+  // A new ticket or a customer's answer in a Freshdesk or Freshservice connection a live automation listens to
+  // (`{rowId, connectionId, ticketId}`), signed by the help desk signer: no text (the customer's words stay in their own
+  // row until a run reads them), they show in no feed. Automations start on them (freshworks.md).
+  'helpdesk.ticket_created': 'System',
+  'helpdesk.requester_replied': 'System',
   // Contracts 3.15 (Whombat assistant-settings.md): the assistant asked to change one of the person's settings and it
   // went ahead or was approved (`{op, deferred}`, hidden: the op signs what it changed itself).
   'setting.changed': 'System',

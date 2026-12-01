@@ -23,6 +23,7 @@ import { githubGh } from '../github/agent-gh';
 import { addRepoForAgent } from '../github/agent-repos';
 import { GUIDE_ASK_COMMANDS } from '../guides/ask';
 import { GUIDE_COMMANDS } from '../guides/commands';
+import { HELPDESK_COMMANDS } from '../helpdesk-triggers/commands';
 import { ONE_WHOMBAT_COMMANDS } from '../home/commands';
 import { HOSTS_COMMANDS } from '../hosts/commands';
 import { FIND_MY_COMMANDS } from '../hosts/findmy-places';
@@ -227,6 +228,8 @@ export const COMMANDS: CommandDef[] = [
   ...FIND_MY_COMMANDS,
   // What Home Assistant and UniFi Protect saw, signed for the automations that listen — direct-automations.md.
   ...SMART_HOME_COMMANDS,
+  // New tickets and customers' answers in a help desk, signed for the automations that listen — freshworks.md.
+  ...HELPDESK_COMMANDS,
   // Outages and their push — monitoring.md.
   ...INCIDENT_COMMANDS,
   // The note about an update the box installed — update-notes.md.
