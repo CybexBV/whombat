@@ -41,13 +41,79 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 ];
 
 export function redactSummarySecrets(text: string): string {
-  let out = text;
+  let out = redactUrlCredentials(text);
   for (const pattern of SECRET_PATTERNS) {
     out = out.replace(pattern, (_match, prefix?: string) =>
       typeof prefix === 'string' && prefix.length > 0 ? `${prefix}[REDACTED]` : '[REDACTED]',
     );
   }
   return out;
+}
+
+const REDACTED = '[REDACTED]';
+
+/** A link with a scheme (`https://`, `postgres://`, …) in running text, up to the next space or quote. */
+const URL_IN_TEXT_RE = /\b[a-z][a-z0-9+.-]{1,30}:\/\/[^\s<>"'`]+/gi;
+
+/**
+ * Query and fragment parameters that carry a credential: tokens, signatures, keys, passwords, one-time sign-in
+ * codes, and the signed parts of AWS and Google Cloud download links.
+ */
+const SECRET_URL_PARAM_RE =
+  /^(?:x-amz-[\w-]*|x-goog-[\w-]*|[\w.-]*token|[\w.-]*secret|[\w.-]*signature|sig|[\w.-]*passw(?:or)?d|pwd|pass|(?:x-)?api[_-]?key|(?:access|secret|private|client|subscription)[_-]?key|key|code|auth|credentials?|jwt)$/i;
+
+/** One `name=value` pair in a query or fragment. */
+const URL_PARAM_RE = /([?&#;])([^=&#;?\s]+)=([^&#;\s]*)/g;
+
+/** Sentence punctuation after a link, kept outside the redacted value. */
+const TRAILING_PUNCTUATION_RE = /[.,:!?)\]}>]+$/;
+
+function decodedParamName(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+function redactUrl(url: string): string {
+  const schemeEnd = url.indexOf('://') + 3;
+  const rest = url.slice(schemeEnd);
+  const authorityEnd = rest.search(/[/?#]/);
+  const authority = authorityEnd >= 0 ? rest.slice(0, authorityEnd) : rest;
+  let afterAuthority = authorityEnd >= 0 ? rest.slice(authorityEnd) : '';
+
+  // Anything before the host is a credential: `user:password@`, or a token used as the user name.
+  const at = authority.lastIndexOf('@');
+  const host = at >= 0 ? authority.slice(at + 1) : authority;
+  const userinfo = at >= 0 ? authority.slice(0, at) : '';
+  const safeAuthority = at >= 0 && userinfo !== REDACTED ? `${REDACTED}@${host}` : authority;
+
+  const queryStart = afterAuthority.search(/[?#]/);
+  if (queryStart >= 0) {
+    const path = afterAuthority.slice(0, queryStart);
+    const query = afterAuthority.slice(queryStart).replace(URL_PARAM_RE, (match, sep, name, value) => {
+      if (!value || value.startsWith(REDACTED) || !SECRET_URL_PARAM_RE.test(decodedParamName(name))) {
+        return match;
+      }
+      const trailing = TRAILING_PUNCTUATION_RE.exec(value)?.[0] ?? '';
+      if (trailing.length === value.length) return match;
+      return `${sep}${name}=${REDACTED}${trailing}`;
+    });
+    afterAuthority = `${path}${query}`;
+  }
+  return `${url.slice(0, schemeEnd)}${safeAuthority}${afterAuthority}`;
+}
+
+/**
+ * Takes the credentials out of every link in `text` and keeps the rest of each link as written: the part before
+ * the host (`user:password@`) and the values of query parameters that carry a token, signature, key, password or
+ * sign-in code. A summary keeps links word for word for later turns, and a signed download link or a link with a
+ * password in it must not travel on with them.
+ */
+export function redactUrlCredentials(text: string): string {
+  if (!text.includes('://')) return text;
+  return text.replace(URL_IN_TEXT_RE, redactUrl);
 }
 
 /** Strips `<think>...</think>` blocks that some models emit inside text content. */

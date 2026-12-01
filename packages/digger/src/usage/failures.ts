@@ -450,10 +450,11 @@ export function mapModelFailure(failure: ModelFailure): DiggerTurnErrorEvent {
     }
 
     case 'context_overflow': {
-      // Trying the same conversation again can't fit it either, so the runner must not retry it on its own.
+      // Trying the same conversation again can't fit it either, so the runner must not retry it on its own: every
+      // route ends with the same final-refusal code.
       return withCode(
         { type: 'error', message: CONTEXT_OVERFLOW_MESSAGE, retryable: false },
-        failure.code ?? 'context_overflow',
+        failure.code ?? CONTEXT_OVERFLOW_ERROR_CODE,
       );
     }
 
@@ -541,7 +542,7 @@ export function toTurnErrorEvent(raw: RawModelError, options: { now?: Date } = {
     codeLower === 'context_overflow' ||
     (status !== 429 && (status === undefined || status < 500) && isContextOverflowText(text))
   ) {
-    return mapModelFailure({ kind: 'context_overflow', code: 'context_overflow' });
+    return mapModelFailure({ kind: 'context_overflow', code: CONTEXT_OVERFLOW_ERROR_CODE });
   }
 
   if (MISSING_BIN_RE.test(text) || codeLower === 'enoent') {
@@ -609,7 +610,7 @@ export function mapModelErrorInfo(
 
   // Claude Code reports an overflow only in its error text, under whatever code its exit gets.
   if (contextOverflowOf(error)) {
-    return mapModelFailure({ kind: 'context_overflow', code: 'context_overflow' });
+    return mapModelFailure({ kind: 'context_overflow', code: CONTEXT_OVERFLOW_ERROR_CODE });
   }
 
   switch (error.code) {

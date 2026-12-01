@@ -213,14 +213,19 @@ export type QueueDrainMode = 'all' | 'one-at-a-time';
 
 export interface RepeatGuardConfig {
   /**
-   * Identical calls in a row (same arguments and same result), or laps of the same cycle of calls, after which the
-   * model gets a note to change course (default 3).
+   * Identical calls in a row (same arguments, and for a tool that only reads the same result), or laps of the same
+   * cycle of calls, after which the model gets a note to change course (default 3).
    */
   warnAt?: number;
   /** The repeat that is blocked instead of run, with a note saying why (default 5). The turn carries on. */
   stopAt?: number;
   /** Blocked calls in a row after which the turn wraps up with a summary instead of spending more calls (default 3). */
   wrapUpAfter?: number;
+  /**
+   * Identical calls at least this many milliseconds apart (start to start) don't count as repeats: checking again
+   * later is fine (default 30 s).
+   */
+  spacingMs?: number;
 }
 
 /** How the loop retries a model call that failed for a passing reason (overload, rate limit, outage, network). */
@@ -272,7 +277,12 @@ export interface BeforeModelCallContext {
   readonly forceCompaction?: boolean;
   /** The context limit the provider named in that refusal, in tokens, when it named one. */
   readonly overflowLimitTokens?: number;
+  /** Which recovery from such a refusal this is (1-based), so a second one can shorten harder than the first. */
+  readonly overflowAttempt?: number;
 }
+
+/** Words the loop itself shows the person (a final refusal, a wrap-up with no summary), in the turn's reply language. */
+export type LoopTextKey = 'turn.tooLong' | 'turn.stepLimit' | 'turn.stuckRepeating';
 
 /** Optional overrides returned by `beforeModelCall` for the upcoming model request. */
 export interface BeforeModelCallPatch {
@@ -345,8 +355,10 @@ export interface RunDiggerLoopOptions {
   retry?: LoopRetryOptions;
   /** Cancels the turn immediately, aborting any in-flight model request and running tools. */
   signal?: AbortSignal;
-  /** Injectable epoch-ms clock for timing events (default `Date.now`). */
+  /** Injectable epoch-ms clock for timing events and the repeat guard's spacing (default `Date.now`). */
   now?: () => number;
+  /** The turn's reply language (a locale tag such as `nl`): the words the loop itself shows the person use it. */
+  replyLanguage?: string | null;
   emit: LoopEventSink;
 }
 

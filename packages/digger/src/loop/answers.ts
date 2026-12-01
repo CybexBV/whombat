@@ -3,6 +3,8 @@
  * reply that only announces what it will do, an empty reply and a reply cut off at the output limit each get the
  * model going again with a runtime note. The notes go to the model only, never into the posted reply.
  */
+import { coreTranslator } from '@whombat/core/i18n';
+import type { LoopTextKey } from './types.js';
 
 /** Wraps an instruction for the model so it reads as a note from the runtime, not as the person's words. */
 export function runtimeNote(text: string): string {
@@ -46,11 +48,18 @@ export function wrapUpNote(reason: WrapUpReason): string {
   );
 }
 
+/**
+ * Words the loop itself shows the person, in the turn's reply language. The notes above go to the model, which
+ * answers in the person's language by itself; these reach the person as they are, so they come from the shared
+ * catalog (English when the language is missing or not one Whombat speaks).
+ */
+export function loopText(key: LoopTextKey, language?: string | null): string {
+  return coreTranslator(language ?? null).t(key);
+}
+
 /** What the person reads when even the summary call gave nothing. */
-export function wrapUpFallbackText(reason: WrapUpReason): string {
-  return reason === 'step_limit'
-    ? 'I reached the limit of steps for one turn before finishing. Ask me to carry on and I’ll pick up where I left off.'
-    : 'I got stuck repeating the same step, so I stopped. Tell me how you’d like me to go on, or ask me to try another way.';
+export function wrapUpFallbackText(reason: WrapUpReason, language?: string | null): string {
+  return loopText(reason === 'step_limit' ? 'turn.stepLimit' : 'turn.stuckRepeating', language);
 }
 
 /** Short replies only: a long answer that mentions a next step is still an answer. */

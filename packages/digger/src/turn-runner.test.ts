@@ -2028,6 +2028,40 @@ describe('DiggerTurnRunner prompt, model and skills parity', () => {
     await runner.close();
   });
 
+  it('tells a warm session that started without skills about its first one', async () => {
+    const fake = new FakeModelTransport([
+      fakeTextReply('One.'),
+      fakeTextReply('Two.'),
+      fakeTextReply('Three.'),
+    ]);
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => fake,
+      review: { enabled: false },
+    });
+    const startFor = (n: number, resumeSessionId: string | null) =>
+      makeStart(workspaceDir, mcpUrl, {
+        dispatchId: `dsp_first_skill_${n}`,
+        resumeSessionId,
+        policy: makeAllowAllPolicy(),
+      });
+    const turn1 = makeTurnContext();
+    await runner.run(startFor(1, null), turn1.ctx);
+    const sessionId = sessionIdOf(turn1.events);
+    expect(systemTextOf(fake.requests[0]?.request)).not.toContain('gamma-report');
+
+    await writeProfileSkill(profileDir, 'gamma-report', 'Writes the gamma report.');
+    await runner.run(startFor(2, sessionId), makeTurnContext().ctx);
+    expect(systemTextOf(fake.requests[1]?.request)).toBe(systemTextOf(fake.requests[0]?.request));
+    const late2 = lastUserTextOf(fake.requests[1]?.request);
+    expect(late2).toContain('<skills-changed>');
+    expect(late2).toContain('gamma-report');
+
+    await runner.run(startFor(3, sessionId), makeTurnContext().ctx);
+    expect(lastUserTextOf(fake.requests[2]?.request)).not.toContain('<skills-changed>');
+    await runner.close();
+  });
+
   it('runs Claude Code routes on the account default and reports the model that answered on final', async () => {
     const fake = new FakeModelTransport([
       [

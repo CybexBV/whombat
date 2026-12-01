@@ -24,7 +24,6 @@ import {
 import type { DiggerSession } from '../session/store.js';
 import {
   CONTEXT_OVERFLOW_ERROR_CODE,
-  CONTEXT_OVERFLOW_MESSAGE,
   contextOverflowOf,
   mapModelErrorInfo,
   mapModelFailure,
@@ -45,6 +44,7 @@ import {
   EMPTY_AFTER_TOOLS_NOTE,
   EMPTY_REPLY_NOTE,
   joinAnswerTexts,
+  loopText,
   MAX_ACT_NUDGES,
   MAX_CONTINUATIONS,
   MAX_CUT_OFF_TOOL_RETRIES,
@@ -225,10 +225,10 @@ async function consumeModelStream(
           break;
         case 'error':
           await emitResponseTiming();
-          if (signal.aborted || ev.error.code === 'cancelled') {
-            await closeIteratorWithGrace(iterator);
-            return { kind: 'cancelled' };
-          }
+          // Close the stream before leaving it: a client frees its slot and its process only when its stream ends,
+          // and a failed call that stays open would hold them while the retry opens another.
+          await closeIteratorWithGrace(iterator);
+          if (signal.aborted || ev.error.code === 'cancelled') return { kind: 'cancelled' };
           return { kind: 'error', error: ev.error, emittedText: streamedText.length > 0 };
         default:
           break;
@@ -309,6 +309,16 @@ function findDanglingToolCalls(messages: readonly ModelMessage[]): ModelToolCall
     return [];
   }
   return msg.toolCalls.filter((tc) => !answeredIds.has(tc.id));
+}
+
+/** The words of a message's content, whether plain text or blocks. */
+function contentText(content: string | readonly ModelContentBlock[] | null | undefined): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter((b): b is ModelTextBlock => b.type === 'text')
+    .map((b) => b.text)
+    .join('');
 }
 
 /** What the resumed turn reads about a file change that a crash cut off part-way. */
@@ -429,16 +439,24 @@ async function prepareSessionHistoryForTurn(
     await session.appendMany([syntheticAssistant, ...syntheticResults], { dispatchId });
   }
 
-  // A cut-off edit whose call isn't in the history (or was already closed without saying so) still gets its note,
-  // once: a later retry of the same dispatch finds it already there.
-  const answeredIds = new Set<string>();
-  for (const msg of session.messages) {
-    if (msg.role === 'tool') answeredIds.add(msg.toolCallId);
-  }
-  const notes = interruptedEdits
-    .filter((write) => !answeredIds.has(write.callId))
-    .map((write) => runtimeNote(interruptedEditText(write)))
-    .filter((note) => !session.messages.some((msg) => msg.role === 'user' && msg.content === note));
+  // A cut-off edit gets its note unless the history already says it: its call may be missing from the history, or
+  // closed by a plain "Cancelled." when Stop or a lost runner cut it off. Once only: a later retry of the same dispatch
+  // finds it there.
+  const alreadySaid = (write: UncertainWrite): boolean => {
+    const text = interruptedEditText(write);
+    return session.messages.some(
+      (msg) =>
+        (msg.role === 'tool' && msg.toolCallId === write.callId && contentText(msg.content).includes(text)) ||
+        (msg.role === 'user' && contentText(msg.content).includes(text)),
+    );
+  };
+  const notes = [
+    ...new Set(
+      interruptedEdits
+        .filter((write) => !alreadySaid(write))
+        .map((write) => runtimeNote(interruptedEditText(write))),
+    ),
+  ];
   if (notes.length > 0) {
     await session.appendMany(
       notes.map((note) => ({ role: 'user' as const, content: note })),
@@ -451,6 +469,14 @@ async function prepareSessionHistoryForTurn(
   if (!last || last.role === 'assistant') {
     await session.append({ role: 'user', content: prompt }, { dispatchId });
   }
+}
+
+/** A recovery the next call makes because the last request no longer fitted the context window. */
+interface PendingOverflow {
+  /** The context limit the provider named, in tokens, when it named one. */
+  limitTokens?: number;
+  /** Which recovery this is in the turn (1-based). */
+  attempt: number;
 }
 
 /** The request for one model call, and what it was built from. */
@@ -485,8 +511,6 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       ? Math.max(1, Math.floor(options.maxModelCalls))
       : Number.POSITIVE_INFINITY;
   const stepLimit = Math.max(1, Math.floor(options.stepLimit ?? DEFAULT_STEP_LIMIT));
-  // Steers and follow-ups join this turn only while another ordinary model call still fits.
-  const callBudget = Math.min(hardCap, stepLimit);
   const repeatConfig = resolveRepeatGuardConfig(options.repeatGuard);
   const retryPolicy = resolveRetryPolicy(options.retry);
   const retrySleep = options.retry?.sleep ?? abortableSleep;
@@ -495,6 +519,10 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
   const usageAcc = new TurnUsageAccumulator();
   let modelCalls = 0;
+  // Every request sent counts against the hard cap, retries included, so a capped helper can't go past it by retrying.
+  let requestsSent = 0;
+  // Another ordinary model call fits in this turn: steers, follow-ups and asking the model again all need one.
+  const anotherCallFits = () => requestsSent < hardCap && modelCalls < stepLimit;
   let lastFinalText = '';
   let activeSessionId: string | null = resumeSessionId ?? null;
   let lastCallUsage: { inputTokens: number; outputTokens: number; measuredMessageCount: number } | null =
@@ -671,7 +699,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
    */
   const prepareModelCall = async (
     note: string | null,
-    overflow: { limitTokens?: number } | null,
+    overflow: PendingOverflow | null,
   ): Promise<PreparedModelCall | null> => {
     const currentTools = resolveTools();
     let currentSystem = resolveSystem();
@@ -693,7 +721,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         usage: usageAcc.snapshotOrZero(),
         lastCallUsage,
         signal,
-        ...(overflow ? { forceCompaction: true } : {}),
+        ...(overflow ? { forceCompaction: true, overflowAttempt: overflow.attempt } : {}),
         ...(overflow?.limitTokens !== undefined ? { overflowLimitTokens: overflow.limitTokens } : {}),
       });
       if (signal.aborted) return null;
@@ -757,14 +785,16 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
    * once text has streamed, a second try would repeat it.
    */
   const callModel = async (request: ModelRequest): Promise<StreamConsumeResult> => {
+    requestsSent += 1;
     let result = await consumeModelStream(transport, request, signal, emit, now);
     const progress = { quick: 0, outageRounds: 0 };
-    while (result.kind === 'error' && !result.emittedText && !signal.aborted) {
+    while (result.kind === 'error' && !result.emittedText && !signal.aborted && requestsSent < hardCap) {
       const next = nextRetryDelayMs(result.error, progress, retryPolicy, now());
       if (!next) break;
       if (next.kind === 'quick') progress.quick += 1;
       else progress.outageRounds += 1;
       if (!(await waitBeforeRetry(next.ms))) return { kind: 'cancelled' };
+      requestsSent += 1;
       result = await consumeModelStream(transport, request, signal, emit, now);
     }
     return result;
@@ -782,19 +812,40 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   let answerTexts: string[] = [];
   // Pieces of a reply cut off at the output limit, joined into one answer when it is finished.
   let cutOffParts: string[] = [];
+  // Replies nudged for only announcing an action, since the last tool work: they streamed to the person, so when the
+  // next reply answers without doing anything they are part of the answer.
+  let nudgedTexts: string[] = [];
   let didToolWork = false;
   let emptyRetries = 0;
   let actNudges = 0;
   let cutOffToolRetries = 0;
   let overflowRecoveries = 0;
   let pendingNote: string | null = null;
-  let pendingOverflow: { limitTokens?: number } | null = null;
+  let pendingOverflow: PendingOverflow | null = null;
 
   const startNewAnswer = () => {
     answerTexts = [];
     cutOffParts = [];
+    nudgedTexts = [];
     didToolWork = false;
     emptyRetries = 0;
+  };
+
+  /** Everything the answer being worked on has said so far, cut-off pieces included. */
+  const textSoFar = () => joinAnswerTexts([...answerTexts, cutOffParts.join('')]);
+
+  /** Ends a turn that has no model call left, keeping what it said so far for whoever reads the result. */
+  const finishAtHardCap = async (): Promise<DiggerLoopResult> => {
+    lastFinalText = textSoFar() || lastFinalText;
+    return await finishError(
+      {
+        message:
+          'I reached the step limit for one turn before finishing. Ask me to continue if you want me to keep going.',
+        code: MAX_MODEL_CALLS_ERROR_CODE,
+        retryable: false,
+      },
+      'max_model_calls',
+    );
   };
 
   /**
@@ -803,7 +854,10 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
    */
   const wrapUp = async (reason: WrapUpReason): Promise<DiggerLoopResult> => {
     const note = wrapUpNote(reason);
-    const prepared = await prepareModelCall(note, null);
+    // A conversation that just outgrew the context window is shortened for this call too.
+    const overflow = pendingOverflow;
+    pendingOverflow = null;
+    const prepared = await prepareModelCall(note, overflow);
     if (!prepared) return finishCancelled();
     modelCalls += 1;
     await emitModelRequestTiming();
@@ -812,8 +866,10 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     let summary = '';
     if (result.kind === 'complete') {
       usageAcc.recordCall(result.usage);
-      // Tool calls in this reply are not run: only its words count.
-      if (result.stopReason !== 'refusal') summary = result.text.trim();
+      // The request still offers tools (the history's tool calls need them, and the cached prompt stays the same), so
+      // a model may ignore the note and reach for one. Its tool calls are not run, and its words then are only what
+      // it was about to do ("Let me run the tests"), not a summary: the answer falls back to what the turn has said.
+      if (result.stopReason !== 'refusal' && result.toolCalls.length === 0) summary = result.text.trim();
     }
     if (summary) {
       await session.appendMany(
@@ -824,7 +880,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         { dispatchId },
       );
     }
-    lastFinalText = summary || joinAnswerTexts(answerTexts) || wrapUpFallbackText(reason);
+    lastFinalText = summary || textSoFar() || wrapUpFallbackText(reason, options.replyLanguage);
     await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
     queue?.close();
     await emit({ type: 'answered' });
@@ -855,23 +911,15 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         return finishCancelled();
       }
 
-      if (modelCalls >= hardCap) {
-        return await finishError(
-          {
-            message:
-              'I reached the step limit for one turn before finishing. Ask me to continue if you want me to keep going.',
-            code: MAX_MODEL_CALLS_ERROR_CODE,
-            retryable: false,
-          },
-          'max_model_calls',
-        );
+      if (requestsSent >= hardCap) {
+        return await finishAtHardCap();
       }
       if (modelCalls >= stepLimit) {
         return await wrapUp('step_limit');
       }
 
       const note: string | null = pendingNote;
-      const overflow: { limitTokens?: number } | null = pendingOverflow;
+      const overflow: PendingOverflow | null = pendingOverflow;
       pendingNote = null;
       pendingOverflow = null;
       const prepared = await prepareModelCall(note, overflow);
@@ -894,12 +942,12 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           // The conversation no longer fits: compact it (the hook decides how) and try again, a couple of times.
           if (options.beforeModelCall && overflowRecoveries < MAX_OVERFLOW_RECOVERIES) {
             overflowRecoveries += 1;
-            pendingOverflow = overflowed;
+            pendingOverflow = { ...overflowed, attempt: overflowRecoveries };
             pendingNote = note;
             continue;
           }
           return await finishError({
-            message: CONTEXT_OVERFLOW_MESSAGE,
+            message: loopText('turn.tooLong', options.replyLanguage),
             code: CONTEXT_OVERFLOW_ERROR_CODE,
             retryable: false,
           });
@@ -935,7 +983,8 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           stopReason === 'max_tokens' &&
           options.maxTokens !== undefined &&
           outputLimit !== undefined &&
-          cutOffToolRetries < MAX_CUT_OFF_TOOL_RETRIES
+          cutOffToolRetries < MAX_CUT_OFF_TOOL_RETRIES &&
+          anotherCallFits()
         ) {
           const boosted = boostedOutputLimit(options.maxTokens, cutOffToolRetries + 1);
           if (boosted > outputLimit) {
@@ -948,13 +997,18 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
         emptyRetries = 0;
         didToolWork = true;
-        if (text.trim()) answerTexts.push(text);
+        nudgedTexts = [];
+        // A reply cut off at the output limit that went on to tools is finished: its pieces are what the person read,
+        // and the answer after the tools starts afresh instead of being glued onto them.
+        const spoken = cutOffParts.join('') + text;
+        cutOffParts = [];
+        if (spoken.trim()) answerTexts.push(spoken);
 
         // Persist the assistant message BEFORE executing any tool (crash durability invariant).
         await session.append(streamResult.message, { dispatchId });
 
         // Never start tools when no model call remains to observe their results.
-        if (modelCalls >= hardCap) {
+        if (requestsSent >= hardCap) {
           const capResults: ModelToolResultMessage[] = toolCalls.map((tc) => ({
             role: 'tool',
             toolCallId: tc.id,
@@ -962,15 +1016,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
             isError: true,
           }));
           await session.appendMany(capResults, { dispatchId });
-          return await finishError(
-            {
-              message:
-                'I reached the step limit for one turn before finishing. Ask me to continue if you want me to keep going.',
-              code: MAX_MODEL_CALLS_ERROR_CODE,
-              retryable: false,
-            },
-            'max_model_calls',
-          );
+          return await finishAtHardCap();
         }
 
         const batch = await executeToolBatch({
@@ -981,6 +1027,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           beforeToolCall: options.beforeToolCall,
           repeatState,
           repeatConfig,
+          now,
           writeStore,
           priorSucceededWrites,
           dispatchId,
@@ -1024,8 +1071,15 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         continue;
       }
 
-      // No tool calls: this is the answer, unless it was cut off, is empty, or only says what it is about to do.
-      if (stopReason === 'max_tokens' && text.trim() && cutOffParts.length < MAX_CONTINUATIONS) {
+      // No tool calls: this is the answer, unless it was cut off, is empty, or only says what it is about to do. Asking
+      // the model again needs another call; at the turn's limit, what it has said so far is the answer.
+      const canAskAgain = anotherCallFits();
+      if (
+        stopReason === 'max_tokens' &&
+        text.trim() &&
+        cutOffParts.length < MAX_CONTINUATIONS &&
+        canAskAgain
+      ) {
         cutOffParts.push(text);
         await session.appendMany([streamResult.message, { role: 'user', content: CONTINUE_NOTE }], {
           dispatchId,
@@ -1036,19 +1090,25 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       const answer = cutOffParts.join('') + text;
 
       if (!answer.trim() && emptyRetries < MAX_EMPTY_RETRIES) {
-        emptyRetries += 1;
-        pendingNote = didToolWork ? EMPTY_AFTER_TOOLS_NOTE : EMPTY_REPLY_NOTE;
-        continue;
+        if (canAskAgain) {
+          emptyRetries += 1;
+          pendingNote = didToolWork ? EMPTY_AFTER_TOOLS_NOTE : EMPTY_REPLY_NOTE;
+          continue;
+        }
+        // Out of calls with nothing said at all: the turn ends the way any turn at its limit does.
+        if (!textSoFar()) continue;
       }
 
       if (
         cutOffParts.length === 0 &&
         actNudges < MAX_ACT_NUDGES &&
         toolDefs.length > 0 &&
+        canAskAgain &&
         announcesActionWithoutDoingIt(text)
       ) {
         actNudges += 1;
         answerTexts.push(text);
+        nudgedTexts.push(text);
         await session.appendMany([streamResult.message, { role: 'user', content: ACT_NOW_NOTE }], {
           dispatchId,
         });
@@ -1057,13 +1117,15 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
       // An empty reply is not kept: providers refuse an empty assistant message in the history.
       if (text.trim()) await session.append(streamResult.message, { dispatchId });
-      lastFinalText = answer.trim() ? answer : joinAnswerTexts(answerTexts);
+      if (!answer.trim()) lastFinalText = joinAnswerTexts(answerTexts);
+      else if (nudgedTexts.length > 0) lastFinalText = joinAnswerTexts([...nudgedTexts, answer]);
+      else lastFinalText = answer;
       startNewAnswer();
       await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
 
       // Only absorb a steer after `final` if another model call fits inside the turn's call cap;
       // otherwise close and let the answer stand so the steer runs as its own turn.
-      if (queue && modelCalls < callBudget) {
+      if (queue && anotherCallFits()) {
         const steers = queue.drainSteer(queueMode);
         if (steers.length > 0) {
           await injectQueuedMessages(steers);
@@ -1079,7 +1141,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     }
 
     // Agent has no more tool calls and no steering messages: check the follow-up queue.
-    if (queue && modelCalls < callBudget) {
+    if (queue && anotherCallFits()) {
       const followUps = queue.drainFollowUp(queueMode);
       if (followUps.length > 0) {
         await injectQueuedMessages(followUps);

@@ -71,16 +71,27 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
     quota, billing or a usage limit that resets later (the runner carries that turn over). Waiting emits `thinking`,
     and Stop ends the wait at once;
   - a turn may take 250 model calls; then one last call, told not to use tools, sums up what was done and what is left,
-    and the turn ends answered (an explicit `maxModelCalls`, as delegated helpers have, stays a hard cap);
+    and the turn ends answered. That call still offers the tools, because the history's tool calls need them and the
+    cached prompt stays the same; a reply that reaches for one is ignored for what the turn already said. An explicit
+    `maxModelCalls`, as delegated helpers have, stays a hard cap that counts retries too. Near either limit no new
+    nudge, retry or continuation starts, and the turn answers with what it already said, cut-off pieces included;
   - a reply that only announces an action gets a runtime note to act (twice at most), an empty reply is asked again
     (three times at most), and a reply cut off at the output limit is asked to carry on (four times) with the pieces
-    joined; these notes go to the model, never into the reply. With still no text, the turn's earlier text, joined
-    with blank lines, is the answer;
-  - the repeat guard compares a call's arguments and result and catches short cycles (A-B-A-B): it warns the model at
-    three repeats and blocks only the fifth; after three blocked calls in a row the turn sums up;
+    joined; these notes go to the model, never into the reply. A nudged reply stays part of the answer. With still no
+    text, the turn's earlier text, joined with blank lines, is the answer. The loop's own words to the person (out of
+    steps, stuck, too long) follow the turn's reply language (`turn.*` in `@whombat/core`'s status catalog);
+  - the repeat guard catches the same call made again within 30 s, and short cycles (A-B-A-B): a reading call repeats
+    only with the same result, a call that changes something on its arguments alone. It warns the model at three
+    repeats and from the fifth blocks every call of the repeating round, also when they come in one batch, until
+    something new runs; the block says to wait or try another way. After three blocked calls in a row the turn sums
+    up;
   - a request refused as too long (`context_overflow`, from every route, with the limit when the provider names it)
-    calls `beforeModelCall` again with `forceCompaction` and is retried, twice at most; then the turn ends with
-    `provider.context_overflow`, a final refusal whose plain sentence says a fresh chat helps.
+    calls `beforeModelCall` again with `forceCompaction` and `overflowAttempt`, and is retried, twice at most (the
+    second aims at half the size); then the turn ends with `provider.context_overflow`, a final refusal whose plain
+    sentence says a fresh chat helps;
+  - a failed model call closes its stream at once, so the Claude route's slot is free for the retry;
+  - the output limit isn't raised for a tool call cut off at it: Digger sets no `maxTokens` of its own, so
+    `boostedOutputLimit` (`answers.ts`) waits for a route that does.
 - **Per-request configuration**: Digger sends the current tool list and reasoning effort with every model request
   rather than freezing them at session start, so a changed tool list or effort never forces a new session.
 - **Caching, usage and failures**: `packages/digger/src/context/cache.ts` is the single prompt-cache planner
@@ -128,9 +139,10 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   messages stay as they are (unless they are large), oversized history is sampled evenly, and each summary adds, built
   without the model (`compress/extras.ts`): the person's own words from the summarised part, an index of exact ids,
   paths, errors and links, reload markers for skills loaded there and, when `session_search` is on, a pointer to it.
-  In a turn the summary is tried three times with a shorter prompt each time, then written without the model
-  (`compress/fallback.ts`); a forced compaction after an overflow aims at 70% of the named limit and also cuts huge old
-  tool output (`compress/trim.ts`). Between turns,
+  Links keep their shape but lose any login in them and the values of secret-looking parameters (tokens, signatures,
+  keys), and the engine's own `[System note: …]` notes are never quoted as the person's words. In a turn the summary is tried three times with a shorter prompt each time, then written without the model
+  (`compress/fallback.ts`); a forced compaction after an overflow aims at 70% of the named limit (half that, with half
+  the recent part kept, the second time) and also cuts huge old tool output (`compress/trim.ts`). Between turns,
   `BackgroundCompressor` compacts idle sessions at a lower threshold with optimistic revision commits and aborts
   immediately whenever a live turn starts on that session.
 - **Post-answer review**: `DiggerTurnRunner` runs `createPostTurnReviewer` (`packages/digger/src/review/`) after the

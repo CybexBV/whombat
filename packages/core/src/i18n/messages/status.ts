@@ -137,6 +137,18 @@ export const STATUS = splitPairs({
     'I stopped because {provider} returned an error or isn’t available right now. Press Try again in a few minutes.',
     'Ik ben gestopt omdat {provider} een fout gaf of nu niet beschikbaar is. Druk over een paar minuten op Opnieuw proberen.',
   ],
+  'turn.tooLong': [
+    'This conversation has grown too long for me to take in, even after I shortened it. Start a fresh chat and I can carry on from there.',
+    'Dit gesprek is te lang geworden om nog te overzien, ook nadat ik het heb ingekort. Begin een nieuwe chat, dan ga ik daar verder.',
+  ],
+  'turn.stepLimit': [
+    'I reached the limit of steps for one turn before finishing. Ask me to carry on and I’ll pick up where I left off.',
+    'Ik zat aan het maximum aantal stappen voor één beurt voordat ik klaar was. Vraag me om door te gaan, dan pak ik het op waar ik was.',
+  ],
+  'turn.stuckRepeating': [
+    'I got stuck repeating the same step, so I stopped. Tell me how you’d like me to go on, or ask me to try another way.',
+    'Ik bleef dezelfde stap herhalen, dus ben ik gestopt. Zeg hoe je wilt dat ik verder ga, of vraag me het anders te proberen.',
+  ],
   'turn.refused': [
     'The model wouldn’t answer this one. Try rewording your request, or switch models for this chat, then send it again.',
     'Het model wilde hier geen antwoord op geven. Formuleer je vraag anders of kies een ander model voor deze chat, en stuur hem opnieuw.',

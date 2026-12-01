@@ -24,6 +24,7 @@ import {
   CONTINUE_NOTE,
   EMPTY_AFTER_TOOLS_NOTE,
   EMPTY_REPLY_NOTE,
+  joinAnswerTexts,
   type LoopTool,
   type LoopTurnEvent,
   type RunDiggerLoopOptions,
@@ -236,7 +237,10 @@ describe('half-done answers', () => {
       fakeTextReply('Let me look again.'),
     ]);
     const second = await run(stubborn, { tools: [tool] });
-    expect(second.result.finalText).toBe('Let me look again.');
+    // Every nudged reply streamed to the person, so the answer keeps them all.
+    expect(second.result.finalText).toBe(
+      joinAnswerTexts(['Let me check.', 'Let me check now.', 'Let me look again.']),
+    );
     expect(stubborn.requests).toHaveLength(3);
 
     // Without tools there is nothing to do, so the reply stands.

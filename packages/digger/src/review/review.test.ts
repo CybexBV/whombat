@@ -6,7 +6,7 @@ import { runDiggerLoop } from '../loop/runner.js';
 import type { LoopTurnEvent } from '../loop/types.js';
 import { MemoryStore } from '../memory/store.ts';
 import { FakeModelTransport } from '../model/fake.js';
-import type { ModelMessage } from '../model/types.js';
+import type { ModelEvent, ModelMessage, ModelTransport } from '../model/types.js';
 import { SessionStore } from '../session/store.js';
 import { SkillCatalog, SkillManager } from '../skills/index.ts';
 import { parseToolPolicy } from '../tools/policy.ts';
@@ -604,7 +604,9 @@ describe('review keeps the prompt cache and sizes its budget from the model', ()
   it('takes 75% of a known model’s window (at most 600k) and stays at 120k for unknown models', () => {
     expect(resolveReviewInputTokenBudget({ model: 'sonnet' })).toBe(600_000);
     expect(resolveReviewInputTokenBudget({ model: 'claude-haiku-4-5-20251001' })).toBe(150_000);
-    expect(resolveReviewInputTokenBudget({ model: 'default' })).toBe(120_000);
+    // The plan's default opens a 200k window on Claude Code, and its `[1m]` form an unknown one.
+    expect(resolveReviewInputTokenBudget({ model: 'default' })).toBe(150_000);
+    expect(resolveReviewInputTokenBudget({ model: 'default[1m]' })).toBe(120_000);
     expect(resolveReviewInputTokenBudget({ model: 'gpt-5.5' })).toBe(120_000);
     expect(resolveReviewInputTokenBudget({ model: 'sonnet', contextWindow: 200_000 })).toBe(150_000);
     expect(resolveReviewInputTokenBudget({ model: 'sonnet', maxInputTokens: 0 })).toBeNull();
@@ -665,6 +667,75 @@ describe('review keeps the prompt cache and sizes its budget from the model', ()
     expect(outcome.status).toBe('completed');
     expect(outcome.resultKind).toBe('skill');
     expect(await readFile(join(skillsDir, 'deploy-notes', 'SKILL.md'), 'utf8')).toContain('Step 1: test.');
+  });
+});
+
+describe('review tools read like the chat’s', () => {
+  it('fills the chat’s session id into a skill the review loads', async () => {
+    const profileDir = await makeTempProfile();
+    const skillsDir = join(profileDir, 'skills');
+    const skillCatalog = new SkillCatalog({ profileSkillsDir: skillsDir });
+    const skillManager = new SkillManager({ profileSkillsDir: skillsDir });
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the skill's own token, not a template
+    const sessionToken = '${HERMES_SESSION_ID}';
+    await skillManager.create(
+      'session-notes',
+      `---\nname: session-notes\ndescription: Use when saving notes.\n---\n\n# Notes\nSave to notes/${sessionToken}.md\n`,
+    );
+    const transport = new FakeModelTransport([
+      { toolCalls: [{ id: 'v1', name: 'skill_view', input: { name: 'session-notes' } }] },
+      { text: 'Nothing to save.' },
+    ]);
+    const outcome = await runPostTurnReview({
+      sessionId: 'digger:chat-42',
+      transport,
+      model: 'sonnet',
+      messages: [
+        { role: 'user', content: 'Save notes for this chat.' },
+        { role: 'assistant', content: 'Done.' },
+      ],
+      reviewMemory: false,
+      reviewSkills: true,
+      skillCatalog,
+      skillManager,
+    });
+    expect(outcome.status).toBe('completed');
+    const viewed = transport.requests[1]?.request.messages.find(
+      (m) => m.role === 'tool' && m.toolCallId === 'v1',
+    );
+    expect(String(viewed?.content)).toContain('notes/digger:chat-42.md');
+    expect(String(viewed?.content)).not.toContain('HERMES_SESSION_ID');
+  });
+
+  it('closes a model stream that failed, so the call’s slot is given back', async () => {
+    let closed = false;
+    const transport: ModelTransport = {
+      name: 'held-slot',
+      async *stream(): AsyncGenerator<ModelEvent> {
+        try {
+          yield {
+            type: 'error',
+            error: { message: 'Upstream overloaded', code: 'overloaded', retryable: true },
+          };
+          // A transport holds its slot until the stream is closed.
+          yield { type: 'text_delta', text: 'never read' };
+        } finally {
+          closed = true;
+        }
+      },
+    };
+    const outcome = await runPostTurnReview({
+      sessionId: 'digger:failed-call',
+      transport,
+      model: 'sonnet',
+      messages: [{ role: 'user', content: 'Hi.' }],
+      reviewMemory: false,
+      reviewSkills: true,
+      skillManager: new SkillManager({ profileSkillsDir: join(await makeTempProfile(), 'skills') }),
+    });
+    expect(outcome.status).toBe('error');
+    await Promise.resolve();
+    expect(closed).toBe(true);
   });
 });
 

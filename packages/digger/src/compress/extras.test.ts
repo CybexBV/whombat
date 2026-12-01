@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import {
+  ACT_NOW_NOTE,
+  CONTINUE_NOTE,
+  EMPTY_AFTER_TOOLS_NOTE,
+  EMPTY_REPLY_NOTE,
+  runtimeNote,
+  wrapUpNote,
+} from '../loop/answers.js';
 import type { ModelMessage } from '../model/types.js';
 import {
   ANCHOR_INDEX_HEADING,
   buildSummaryExtras,
   CONTEXT_RECOVERY_HEADING,
   collectLoadedSkills,
+  collectUserWords,
   PRUNED_SKILLS_HEADING,
   parseSkillReloadMarkers,
+  RUNTIME_NOTE_PREFIX,
   stripSummaryExtras,
   USER_MESSAGES_HEADING,
 } from './extras.js';
@@ -14,6 +24,7 @@ import { buildFallbackSummary } from './fallback.js';
 import {
   formatCompactionSummaryMessage,
   HISTORICAL_TASK_HEADING,
+  redactUrlCredentials,
   serializeMessagesForSummary,
 } from './prompt.js';
 import { sampleSummaryRecords } from './sample.js';
@@ -218,6 +229,114 @@ describe('summary written without the model', () => {
     expect(body).toContain('overloaded');
     expect(body).toContain('left out');
     expect(body.length).toBeLessThan(12_000);
+  });
+});
+
+describe('the engine’s own notes to the model', () => {
+  const notes = [
+    ACT_NOW_NOTE,
+    CONTINUE_NOTE,
+    EMPTY_REPLY_NOTE,
+    EMPTY_AFTER_TOOLS_NOTE,
+    wrapUpNote('step_limit'),
+    wrapUpNote('stuck'),
+  ];
+
+  it('start the way compaction recognises', () => {
+    expect(runtimeNote('x').startsWith(RUNTIME_NOTE_PREFIX)).toBe(true);
+    for (const note of notes) expect(note.startsWith(RUNTIME_NOTE_PREFIX)).toBe(true);
+  });
+
+  it('are never quoted as the person’s words or named as their last request', () => {
+    const messages: ModelMessage[] = [{ role: 'user', content: 'Clean up the old snapshots.' }];
+    for (const note of notes) {
+      messages.push({ role: 'assistant', content: 'Let me look.' });
+      messages.push({ role: 'user', content: note });
+    }
+
+    expect(collectUserWords(messages)).toEqual(['Clean up the old snapshots.']);
+    const quotes = buildSummaryExtras({ summarized: messages });
+    expect(quotes).toContain('> Clean up the old snapshots.');
+    expect(quotes).not.toContain(RUNTIME_NOTE_PREFIX);
+
+    const fallback = buildFallbackSummary({ messages });
+    const task = fallback.slice(0, fallback.indexOf('## Goal'));
+    expect(task).toContain('Clean up the old snapshots.');
+    expect(task).not.toContain(RUNTIME_NOTE_PREFIX);
+    expect(fallback).not.toMatch(/USER: \[System note:/);
+  });
+});
+
+describe('credentials in links kept by a summary', () => {
+  it('takes out the part before the host and secret parameters, and keeps the rest of the link', () => {
+    const cases: Array<[string, string]> = [
+      [
+        'https://alice:hunter2@git.example.com/org/repo.git',
+        'https://[REDACTED]@git.example.com/org/repo.git',
+      ],
+      ['https://ghp_abcdefghijklmnop@example.com/x', 'https://[REDACTED]@example.com/x'],
+      ['postgres://app:s3cret@10.100.0.5:5432/db', 'postgres://[REDACTED]@10.100.0.5:5432/db'],
+      [
+        'https://dl.example.com/file.iso?token=abc123&name=file.iso',
+        'https://dl.example.com/file.iso?token=[REDACTED]&name=file.iso',
+      ],
+      [
+        'https://bucket.example.com/a.zip?X-Amz-Credential=AKIA1&X-Amz-Signature=deadbeef&part=2',
+        'https://bucket.example.com/a.zip?X-Amz-Credential=[REDACTED]&X-Amz-Signature=[REDACTED]&part=2',
+      ],
+      [
+        'https://app.example.com/cb#access_token=eyJh.eyJz.sig&state=7',
+        'https://app.example.com/cb#access_token=[REDACTED]&state=7',
+      ],
+      [
+        'https://example.com/login?code=4/0Ab&sig=x%2By%3D',
+        'https://example.com/login?code=[REDACTED]&sig=[REDACTED]',
+      ],
+      [
+        'https://api.example.com/v1?api_key=k1&apikey=k2&key=k3&client_secret=k4&password=k5&page=3',
+        'https://api.example.com/v1?api_key=[REDACTED]&apikey=[REDACTED]&key=[REDACTED]&client_secret=[REDACTED]&password=[REDACTED]&page=3',
+      ],
+      [
+        'https://example.com/docs/errors/42?lang=en#setup',
+        'https://example.com/docs/errors/42?lang=en#setup',
+      ],
+    ];
+    for (const [input, expected] of cases) {
+      expect(redactUrlCredentials(input)).toBe(expected);
+      // Running it twice changes nothing more.
+      expect(redactUrlCredentials(expected)).toBe(expected);
+    }
+    expect(redactUrlCredentials('Get it at (https://dl.example.com/f?token=abc).')).toBe(
+      'Get it at (https://dl.example.com/f?token=[REDACTED]).',
+    );
+  });
+
+  it('leaves no credential in the index, the quotes, the summariser’s input or the summary written without the model', () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Clone https://alice:hunter2@git.example.com/org/repo.git please.' },
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [
+          { id: 'f1', name: 'web_fetch', input: { url: 'https://dl.example.com/f.iso?token=tok-111' } },
+        ],
+      },
+      {
+        role: 'tool',
+        toolCallId: 'f1',
+        content: 'Error: download failed at https://dl.example.com/f.iso?token=tok-222&X-Amz-Signature=abcd',
+      },
+    ];
+    const secrets = ['hunter2', 'tok-111', 'tok-222', 'abcd'];
+    const extras = buildSummaryExtras({ summarized: messages });
+    const fallback = buildFallbackSummary({ messages });
+    const transcript = serializeMessagesForSummary(messages);
+    for (const text of [extras, fallback, transcript]) {
+      for (const secret of secrets) expect(text).not.toContain(secret);
+    }
+    // The link itself is still there to use.
+    expect(extras).toContain('https://dl.example.com/f.iso?token=[REDACTED]');
+    expect(extras).toContain('git.example.com/org/repo.git');
   });
 });
 

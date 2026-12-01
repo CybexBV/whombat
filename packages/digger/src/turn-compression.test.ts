@@ -2,13 +2,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { formatCompactionSummaryMessage, isCompactionSummaryMessage } from './compress/index.js';
+import {
+  estimateMessagesTokens,
+  formatCompactionSummaryMessage,
+  isCompactionSummaryMessage,
+  OVERFLOW_TARGET_RATIO,
+} from './compress/index.js';
 import type { BeforeModelCallContext } from './loop/types.js';
 import { FakeModelTransport, fakeErrorReply, fakeTextReply } from './model/fake.js';
 import type { ModelMessage, ModelToolDefinition } from './model/types.js';
 import { SessionStore } from './session/store.js';
 import { TODO_INJECTION_HEADER, TodoStore } from './tools/index.js';
-import { createCompactionBeforeModelCall } from './turn-compression.js';
+import { createCompactionBeforeModelCall, overflowRecoveryBudget } from './turn-compression.js';
 
 const tempDirs: string[] = [];
 
@@ -158,6 +163,49 @@ describe('in-turn compaction hook', () => {
     expect(String(out[2]?.content).length).toBeLessThan(60_000);
     expect(String(out[2]?.content)).toContain('cut to fit');
     expect(out.some((m) => String(m.content).includes(TODO_INJECTION_HEADER))).toBe(false);
+  });
+
+  it('aims at half the size, keeping half as much recent history, on a second refusal in one turn', async () => {
+    const history: ModelMessage[] = [{ role: 'user', content: 'Opening.' }];
+    for (let i = 0; i < 12; i += 1) {
+      history.push({ role: 'assistant', content: longText(`reply-${i}`, 6_000) });
+      history.push({ role: 'user', content: longText(`ask-${i}`, 6_000) });
+    }
+    const keptBy = async (overflowAttempt: number) => {
+      const { session } = await sessionWith(history);
+      const transport = new FakeModelTransport([fakeTextReply('## Goal\nKeep going.')]);
+      const logs: string[] = [];
+      const hook = createCompactionBeforeModelCall({
+        transport,
+        dispatchId: `d-${overflowAttempt}`,
+        todoStore: null,
+        options: { keepRecentTokens: 8_000 },
+        now: () => 1_000,
+        log: (m) => logs.push(m),
+      });
+      const patch = await hook(
+        contextFor(session, { forceCompaction: true, overflowLimitTokens: 60_000, overflowAttempt }),
+      );
+      const out = patch?.messages ?? [];
+      const summaryAt = out.findIndex((m) => isCompactionSummaryMessage(m));
+      return { kept: estimateMessagesTokens(out.slice(summaryAt + 1)), logs };
+    };
+
+    const first = await keptBy(1);
+    const second = await keptBy(2);
+    expect(first.kept).toBeGreaterThan(0);
+    expect(second.kept).toBeLessThan(first.kept * 0.6);
+    expect(second.logs.some((l) => l.includes('aiming smaller'))).toBe(true);
+    expect(first.logs.some((l) => l.includes('aiming smaller'))).toBe(false);
+  });
+
+  it('works out a smaller budget for each further recovery only', () => {
+    expect(overflowRecoveryBudget(undefined, 8_000)).toBeNull();
+    expect(overflowRecoveryBudget(1, 8_000)).toBeNull();
+    expect(overflowRecoveryBudget(2, 8_000)).toEqual({
+      targetRatio: OVERFLOW_TARGET_RATIO / 2,
+      keepRecentTokens: 4_000,
+    });
   });
 
   it('stops without compacting when the turn is stopped', async () => {

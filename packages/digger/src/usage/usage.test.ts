@@ -8,6 +8,7 @@ import {
 } from '../../../agent-runtime/src/failures.ts';
 import {
   addTurnUsage,
+  CONTEXT_OVERFLOW_ERROR_CODE,
   CONTEXT_OVERFLOW_MESSAGE,
   cacheHitRate,
   contextOverflowOf,
@@ -320,15 +321,31 @@ describe('a conversation too long for the context window', () => {
       retryable: false,
     });
     expect(mapped).toMatchObject({
-      code: 'context_overflow',
+      code: CONTEXT_OVERFLOW_ERROR_CODE,
       message: CONTEXT_OVERFLOW_MESSAGE,
       retryable: false,
     });
     expect(toTurnErrorEvent({ message: 'maximum context length is 8192 tokens', status: 400 })).toMatchObject(
       {
-        code: 'context_overflow',
+        code: CONTEXT_OVERFLOW_ERROR_CODE,
       },
     );
-    expect(toTurnErrorEvent({ message: 'Too many requests', status: 429 }).code).not.toBe('context_overflow');
+    expect(toTurnErrorEvent({ message: 'Too many requests', status: 429 }).code).not.toBe(
+      CONTEXT_OVERFLOW_ERROR_CODE,
+    );
+  });
+
+  it('ends every route with the same final refusal, whichever mapper saw the overflow', () => {
+    const seen = [
+      mapModelErrorInfo({ message: 'prompt is too long', code: 'native_error', retryable: false }),
+      mapModelErrorInfo({ message: 'too long', code: 'context_overflow', retryable: false }),
+      toTurnErrorEvent({ message: 'maximum context length is 8192 tokens', status: 400 }),
+      toTurnErrorEvent({ message: 'whatever', code: 'context_overflow' }),
+      mapModelFailure({ kind: 'context_overflow' }),
+    ];
+    for (const event of seen) {
+      expect(event.code).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
+      expect(classifyTurnFailure({ refusalCode: event.code })).toEqual({ code: 'refused' });
+    }
   });
 });

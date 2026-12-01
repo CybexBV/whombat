@@ -14,6 +14,7 @@
  */
 import type { ModelContentBlock, ModelMessage } from '../model/types.js';
 import { extractToolResultIds, hasToolResultBlocks } from './cut.js';
+import { redactSummarySecrets, redactUrlCredentials } from './prompt.js';
 import { elideMiddle } from './sample.js';
 
 export const USER_MESSAGES_HEADING = '## User Messages (verbatim, newest first)';
@@ -45,10 +46,17 @@ const EXTRA_HEADINGS = [
   CONTEXT_RECOVERY_HEADING,
 ] as const;
 
+/**
+ * How the loop's own notes to the model start (`runtimeNote` in `loop/answers.ts`: "carry on", "act now", the
+ * wrap-up at the step limit). They are stored as user messages but are never the person's words.
+ */
+export const RUNTIME_NOTE_PREFIX = '[System note:';
+
 /** Rows the engine itself writes as a user message; they carry none of the person's words. */
 const SYNTHETIC_USER_PREFIXES = [
   '[CONTEXT',
   '[System:',
+  RUNTIME_NOTE_PREFIX,
   '[IMPORTANT:',
   '[Your active task list',
   '[OUT-OF-BAND',
@@ -105,7 +113,8 @@ export function stripTurnContext(text: string): string {
   return text.replace(/<turn-context>[\s\S]*?<\/turn-context>/g, '').trim();
 }
 
-function isSyntheticUserText(text: string): boolean {
+/** True for a user row the engine wrote itself (a note, a summary, a reminder), or an empty one. */
+export function isSyntheticUserText(text: string): boolean {
   const trimmed = text.trimStart();
   return !trimmed || SYNTHETIC_USER_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
 }
@@ -268,7 +277,9 @@ export function buildAnchorIndexSection(
     const counts = new Map<string, AnchorCount>(previous.get(label) ?? []);
     let n = 0;
     for (const match of text.matchAll(pattern)) {
-      const value = match[0].trim().replace(/[.,;:]+$/, '');
+      const raw = match[0].trim().replace(/[.,;:]+$/, '');
+      // A link is kept without its credentials, so two signed links to one file count as one.
+      const value = label === 'links' ? redactUrlCredentials(raw) : raw;
       if (!value) continue;
       const prior = counts.get(value);
       counts.set(value, { count: (prior?.count ?? 0) + 1, lastSeen: n });
@@ -420,5 +431,6 @@ export function buildSummaryExtras(params: SummaryExtrasParams): string {
     formatUserMessagesSection(userWords, scaledBudget(USER_MESSAGES_BUDGET_CHARS, params.contextWindow)),
     params.sessionSearchAvailable && params.sessionId ? formatContextRecoverySection(params.sessionId) : '',
   ].filter(Boolean);
-  return sections.length > 0 ? `\n\n${sections.join('\n\n')}` : '';
+  // The person's quoted words and an earlier summary's index can hold a token or a link with a password in it.
+  return sections.length > 0 ? redactSummarySecrets(`\n\n${sections.join('\n\n')}`) : '';
 }

@@ -20,8 +20,10 @@ import {
   type CompactionParams,
   compactForOverflow,
   compactIfNeeded,
+  DEFAULT_KEEP_RECENT_TOKENS,
   fitOutcomeToolOutput,
   isCompactionSummaryMessage,
+  OVERFLOW_TARGET_RATIO,
   resolveCompactionThreshold,
 } from './compress/index.js';
 import type { BeforeModelCallContext, BeforeModelCallHook, BeforeModelCallPatch } from './loop/types.js';
@@ -70,6 +72,27 @@ export interface TurnCompressionOptions {
 
 /** In-turn summary attempts before the summary is written without the model (Hermes's `max_attempts`). */
 export const IN_TURN_SUMMARY_ATTEMPTS = 3;
+
+/**
+ * How much smaller each further recovery from a too-long refusal in one turn aims than the one before. A second
+ * refusal means the local estimate undercounts this conversation (code, JSON and some languages take more tokens
+ * than their length suggests), so the same target would send the same request again.
+ */
+export const REPEATED_OVERFLOW_SHRINK = 0.5;
+
+/** The target share and recent budget for recovery `attempt` (1-based): the first as usual, each later one smaller. */
+export function overflowRecoveryBudget(
+  attempt: number | undefined,
+  keepRecentTokens: number | undefined,
+): { targetRatio: number; keepRecentTokens: number } | null {
+  const later = Math.floor(attempt ?? 1) - 1;
+  if (!Number.isFinite(later) || later < 1) return null;
+  const shrink = REPEATED_OVERFLOW_SHRINK ** later;
+  return {
+    targetRatio: OVERFLOW_TARGET_RATIO * shrink,
+    keepRecentTokens: Math.floor((keepRecentTokens ?? DEFAULT_KEEP_RECENT_TOKENS) * shrink),
+  };
+}
 
 /** Converts a single compaction call's `ModelUsage` into a sub-run usage delta (without distorting peak call input). */
 export function summaryUsageToTurnUsage(usage: ModelUsage | undefined): DiggerTurnUsage | undefined {
@@ -181,12 +204,14 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
         };
 
         let outcome: CompactionOutcome;
+        const smaller = force ? overflowRecoveryBudget(ctx.overflowAttempt, opts?.keepRecentTokens) : null;
         if (force) {
           outcome = await compactForOverflow({
             ...compaction,
             ...(ctx.overflowLimitTokens !== undefined
               ? { overflowLimitTokens: ctx.overflowLimitTokens }
               : {}),
+            ...(smaller ?? {}),
           });
         } else {
           outcome = await compactIfNeeded(compaction);
@@ -221,6 +246,7 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
           changed = true;
           const notes = [
             force ? 'after the provider refused the request as too long' : '',
+            smaller ? `aiming smaller on try ${ctx.overflowAttempt}` : '',
             outcome.stats.fallbackUsed
               ? `summary written without the model after ${outcome.stats.summaryAttempts} failed attempt(s)`
               : '',

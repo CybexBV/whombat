@@ -847,10 +847,39 @@ describe('Hermes lean-mode compaction', () => {
     expect(call?.role === 'assistant' && call.toolCalls?.[0]?.id).toBe('big');
   });
 
-  it('knows the window of pinned models only', () => {
+  it('aims lower when asked to, so a second recovery doesn’t send the same request again', async () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Read the export.' },
+      ...chat(3, 1_000),
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'big', name: 'Read', input: { file_path: 'export.csv' } }],
+      },
+      { role: 'tool', toolCallId: 'big', content: longText('csv-rows', 120_000) },
+    ];
+    // The first try's target fits the big output once it is cut a little; the lower one needs it cut further.
+    const params = { model: 'sonnet', messages, overflowLimitTokens: 12_000, reserveTokens: 1_000 };
+    const first = await compactForOverflow({
+      ...params,
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nRead it.')]),
+    });
+    const lower = await compactForOverflow({
+      ...params,
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nRead it.')]),
+      targetRatio: OVERFLOW_TARGET_RATIO / 2,
+    });
+    expect(first.stats.tokensAfter).toBeLessThanOrEqual(Math.floor(11_000 * OVERFLOW_TARGET_RATIO));
+    expect(lower.stats.tokensAfter).toBeLessThanOrEqual(Math.floor(11_000 * (OVERFLOW_TARGET_RATIO / 2)));
+    expect(lower.stats.tokensAfter).toBeLessThan(first.stats.tokensAfter);
+  });
+
+  it('knows the window of pinned models and of the plan’s default', () => {
     expect(knownContextWindow('sonnet')).toBe(1_000_000);
     expect(knownContextWindow('claude-haiku-4-5-20251001')).toBe(200_000);
-    expect(knownContextWindow('default')).toBeNull();
+    // Claude Code opens 200k for the account's default unless `[1m]` is named, whatever model answers.
+    expect(knownContextWindow('default')).toBe(200_000);
+    expect(knownContextWindow('default[1m]')).toBeNull();
     expect(knownContextWindow('gpt-5.5')).toBeNull();
   });
 });

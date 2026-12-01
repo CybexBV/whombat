@@ -205,10 +205,14 @@ export function createReviewMemoryTool(
   };
 }
 
-/** Wraps `skill_view` to record viewed skill files into `readTracker` for read-before-write enforcement. */
+/**
+ * Wraps `skill_view` to record viewed skill files into `readTracker` for read-before-write enforcement. The skill
+ * reads as it did in the chat: `sessionId` (the reviewed chat's) fills `${HERMES_SESSION_ID}` in its text.
+ */
 export function createReviewSkillViewTool(
   catalog: SkillCatalog,
   readTracker: SkillReadTracker,
+  sessionId?: string | null,
 ): DiggerTool<SkillViewInput> {
   const inner = createSkillViewTool(catalog);
   return {
@@ -217,7 +221,7 @@ export function createReviewSkillViewTool(
       const name = typeof input?.name === 'string' ? input.name : '';
       const filePath =
         typeof input?.file_path === 'string' && input.file_path.trim() ? input.file_path.trim() : undefined;
-      const result = await catalog.view(name, filePath);
+      const result = await catalog.view(name, filePath, { sessionId: sessionId ?? null });
       if (result.success && result.skill_dir) {
         const viewedPath = filePath ? join(result.skill_dir, filePath) : join(result.skill_dir, 'SKILL.md');
         await readTracker.markRead(viewedPath);
@@ -317,6 +321,8 @@ async function callModelOnce(
       } else if (ev.type === 'message_complete') {
         completion = ev;
       } else if (ev.type === 'error') {
+        // Close the stream: a Claude Code call gives its slot back only when its stream is closed.
+        void iterator.return?.().catch(() => {});
         if (signal.aborted || ev.error.code === 'cancelled') return { kind: 'cancelled' };
         return { kind: 'error', message: ev.error.message };
       }
@@ -477,7 +483,10 @@ export async function runPostTurnReview(options: RunPostTurnReviewOptions): Prom
           reviewTools.set('skills_list', createSkillsListTool(options.skillCatalog));
         }
         if (!options.policy || options.policy.canAllowTool('skill_view')) {
-          reviewTools.set('skill_view', createReviewSkillViewTool(options.skillCatalog, readTracker));
+          reviewTools.set(
+            'skill_view',
+            createReviewSkillViewTool(options.skillCatalog, readTracker, options.sessionId),
+          );
         }
       }
       reviewTools.set(

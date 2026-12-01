@@ -9,7 +9,7 @@
  */
 import type { ModelContentBlock, ModelMessage } from '../model/types.js';
 import { hasToolResultBlocks } from './cut.js';
-import { collectUserWords, stripSummaryExtras, stripTurnContext } from './extras.js';
+import { collectUserWords, isSyntheticUserText, stripSummaryExtras, stripTurnContext } from './extras.js';
 import { HISTORICAL_TASK_HEADING, redactSummarySecrets, stripFileOperationsTags } from './prompt.js';
 import { elideMiddle } from './sample.js';
 
@@ -63,8 +63,11 @@ function renderMessage(message: ModelMessage, toolNames: Map<string, string>): s
       const text = oneLine(blocksText(message.content));
       return text ? `TOOL RESULT: ${text}` : null;
     }
-    const text = oneLine(stripTurnContext(blocksText(message.content)));
-    return text ? `USER: ${text}` : null;
+    const words = stripTurnContext(blocksText(message.content));
+    const text = oneLine(words);
+    if (!text) return null;
+    // The engine's own notes are stored as user rows; naming them the person's words would turn them into requests.
+    return isSyntheticUserText(words) ? `ENGINE NOTE: ${text}` : `USER: ${text}`;
   }
   if (message.role === 'assistant') {
     const calls = (message.toolCalls ?? []).map((c) => c.name);

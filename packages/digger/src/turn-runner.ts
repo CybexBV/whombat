@@ -245,7 +245,7 @@ function observeAnsweringModel(transport: ModelTransport, onModel: (model: strin
 
 /** The skills index a warm session keeps in its system prompt, and what it was last told changed since. */
 interface FrozenSessionContext {
-  /** The index frozen into the prompt ('' when it had none: then there is nothing to compare with). */
+  /** The index frozen into the prompt ('' when it had none; a skill added later is then all new). */
   readonly index: string;
   readonly rows: ReadonlyMap<string, string>;
   /** Which compaction the prompt was built after (`compactionMarkOf`). */
@@ -882,15 +882,15 @@ export class DiggerTurnRunner implements TurnRunner {
       let skillsIndex: string | null;
       let skillsNote: string | null = null;
       let frozenToBind: FrozenSessionContext | null = null;
+      // Counted as told only once the turn saved its prompt, so a turn that fails before that tells it again.
+      let toldOnceSaved: { context: FrozenSessionContext; key: string } | null = null;
       if (kept && kept.compaction === compaction) {
         skillsIndex = kept.index || null;
-        if (kept.index) {
-          const currentRows = skillIndexRows(currentSkillsIndex);
-          const change = skillsChange(kept.rows, currentRows);
-          if (change.key !== kept.told) {
-            skillsNote = skillsChangeNote(change, currentRows);
-            kept.told = change.key;
-          }
+        const currentRows = skillIndexRows(currentSkillsIndex);
+        const change = skillsChange(kept.rows, currentRows);
+        if (change.key !== kept.told) {
+          skillsNote = skillsChangeNote(change, currentRows);
+          toldOnceSaved = { context: kept, key: change.key };
         }
       } else {
         skillsIndex = currentSkillsIndex;
@@ -1115,6 +1115,8 @@ export class DiggerTurnRunner implements TurnRunner {
         },
         signal: ctx.signal,
         now: this.#now,
+        // The loop's own words to the person (a chat grown too long, a turn out of steps) follow the reply language.
+        replyLanguage: start.replyLanguage ?? null,
         emit: async (ev) => {
           if (ev.type === 'session') {
             activeSessionId = ev.sessionId;
@@ -1134,6 +1136,8 @@ export class DiggerTurnRunner implements TurnRunner {
           else if (wire) ctx.emit(wire);
         },
       });
+      // A turn that ran has saved its prompt, and with it the skills note.
+      if (toldOnceSaved && loopResult.sessionId) toldOnceSaved.context.told = toldOnceSaved.key;
 
       // 10. Post-answer review & between-turn background compression (owner profile only; never delays the answer).
       if (

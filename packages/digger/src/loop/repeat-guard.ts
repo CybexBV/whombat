@@ -1,12 +1,19 @@
 /**
- * Repeated-call guard for stuck tool loops, ported from Hermes's tool guardrails. A call repeats when it has the same
- * tool, the same arguments and the same result as before; a cycle repeats when the same few calls (A, B, A, B…) come
- * back with the same results. From `warnAt` repeats the model gets a note to change course; at `stopAt` the repeat is
- * blocked instead of run and the model is told why, while the turn carries on. Polling that sees a new result each
- * time is never flagged, tools marked `repeatable` are exempt, and new input from the person starts afresh.
+ * Repeated-call guard for stuck tool loops, ported from Hermes's tool guardrails. A call repeats when it is the same
+ * tool with the same arguments as the call before it; a cycle repeats when the same few calls (A, B, A, B…) come back
+ * the same way. From `warnAt` repeats the model gets a note to change course; at `stopAt` the repeat is blocked
+ * instead of run and the model is told why, while the turn carries on.
+ *
+ * - A tool that only reads repeats only when its result is the same too, so polling that sees a new result each time
+ *   is never flagged.
+ * - A call that changes something (sends, posts, writes, runs a command) repeats on its arguments alone: its result
+ *   differs each time (a new message id, say), and a send that keeps "succeeding" is exactly the loop to stop.
+ * - Identical calls at least `spacingMs` apart are not repeats: checking again later is legitimate.
+ * - Tools marked `repeatable` are exempt, and new input from the person starts afresh.
  */
 import type { ModelContentBlock, ModelToolCall } from '../model/types.js';
 import { canonicalJson, digestToolInput } from '../writes/digest.js';
+import { writeEffectOf } from '../writes/effects.js';
 import type { LoopTool, RepeatGuardConfig } from './types.js';
 
 /** Code on the result of a repeated call that was blocked instead of run. */
@@ -14,6 +21,7 @@ export const TOOL_REPEAT_LIMIT_CODE = 'tool_repeat_limit';
 export const DEFAULT_REPEAT_WARN_AT = 3;
 export const DEFAULT_REPEAT_STOP_AT = 5;
 export const DEFAULT_REPEAT_WRAP_UP_AFTER = 3;
+export const DEFAULT_REPEAT_SPACING_MS = 30_000;
 /** Longest cycle of calls the guard recognises. */
 const MAX_CYCLE_PERIOD = 4;
 /** Calls remembered per turn: enough for the longest cycle's laps up to the block, with room to spare. */
@@ -21,7 +29,12 @@ const HISTORY_LIMIT = 64;
 
 interface ObservedCall {
   key: string;
+  /** Digest of the result; empty for a call that changes something, whose result is not compared. */
   result: string;
+  /** Epoch ms when the call started. */
+  at: number;
+  /** Whether the call could change something outside: then its result doesn't count. */
+  changes: boolean;
 }
 
 export interface RepeatGuardState {
@@ -37,19 +50,25 @@ export interface RepeatVerdict {
   count: number;
   /** 1 for the same call again, 2–4 for a cycle of that many calls. */
   period: number;
+  /** True when the call changes something, so only its arguments were compared, not its result. */
+  changes: boolean;
 }
 
 export interface ResolvedRepeatGuardConfig {
   warnAt: number;
   stopAt: number;
   wrapUpAfter: number;
+  spacingMs: number;
 }
 
 export function resolveRepeatGuardConfig(config?: RepeatGuardConfig): ResolvedRepeatGuardConfig {
   const stopAt = Math.max(2, Math.floor(config?.stopAt ?? DEFAULT_REPEAT_STOP_AT));
   const warnAt = Math.max(1, Math.min(stopAt - 1, Math.floor(config?.warnAt ?? DEFAULT_REPEAT_WARN_AT)));
   const wrapUpAfter = Math.max(1, Math.floor(config?.wrapUpAfter ?? DEFAULT_REPEAT_WRAP_UP_AFTER));
-  return { warnAt, stopAt, wrapUpAfter };
+  const spacing = config?.spacingMs;
+  const spacingMs =
+    typeof spacing === 'number' && !Number.isNaN(spacing) ? Math.max(0, spacing) : DEFAULT_REPEAT_SPACING_MS;
+  return { warnAt, stopAt, wrapUpAfter, spacingMs };
 }
 
 export function createRepeatGuardState(): RepeatGuardState {
@@ -65,18 +84,41 @@ function callKey(call: ModelToolCall, tool: LoopTool | undefined): string {
   return tool ? `${call.name}\0${canonicalJson(call.input ?? {})}` : `${call.name}\0unknown`;
 }
 
-function sameCall(a: ObservedCall | undefined, b: ObservedCall | undefined): boolean {
-  return a !== undefined && b !== undefined && a.key === b.key && a.result === b.result;
+/**
+ * Whether a call could change something: a tool not marked read-only, unless it is a shell command that only reads.
+ * An unknown tool ran nothing.
+ */
+function callChanges(call: ModelToolCall, tool: LoopTool | undefined): boolean {
+  if (!tool || tool.readOnly === true) return false;
+  return writeEffectOf(tool.name, call.input) !== 'none';
+}
+
+/** Whether `later` repeats `earlier`: the same call, with the same result where that counts, made soon after it. */
+function repeats(
+  later: ObservedCall | undefined,
+  earlier: ObservedCall | undefined,
+  spacingMs: number,
+): boolean {
+  return (
+    later !== undefined &&
+    earlier !== undefined &&
+    later.key === earlier.key &&
+    later.result === earlier.result &&
+    later.at - earlier.at < spacingMs
+  );
 }
 
 /** How many laps of `period` calls the end of the history repeats unchanged (1 means no repeat). */
-function lapsOf(history: readonly ObservedCall[], period: number): number {
+function lapsOf(history: readonly ObservedCall[], period: number, spacingMs: number): number {
   const n = history.length;
   if (n < period) return 0;
   let laps = 1;
   while ((laps + 1) * period <= n) {
+    // Each lap is compared with the one just before it, so a long enough gap between two laps ends the count.
     for (let j = 0; j < period; j += 1) {
-      if (!sameCall(history[n - 1 - j], history[n - 1 - j - laps * period])) return laps;
+      const later = history[n - 1 - j - (laps - 1) * period];
+      const earlier = history[n - 1 - j - laps * period];
+      if (!repeats(later, earlier, spacingMs)) return laps;
     }
     laps += 1;
   }
@@ -84,28 +126,45 @@ function lapsOf(history: readonly ObservedCall[], period: number): number {
 }
 
 /** The shortest repeating pattern at the end of the history: the same call again before a cycle of several. */
-function tailRepeat(history: readonly ObservedCall[]): { period: number; laps: number } | null {
+function tailRepeat(
+  history: readonly ObservedCall[],
+  spacingMs: number,
+): { period: number; laps: number } | null {
   for (let period = 1; period <= MAX_CYCLE_PERIOD; period += 1) {
-    const laps = lapsOf(history, period);
+    const laps = lapsOf(history, period, spacingMs);
     if (laps >= 2) return { period, laps };
   }
   return null;
 }
 
-/** Decides, before it runs, whether a call would repeat once too often and should be blocked. */
+/**
+ * Decides, before it runs, whether a call would repeat once too often and should be blocked. `now` is when the call
+ * is about to start.
+ */
 export function checkToolRepeat(
   state: RepeatGuardState,
   call: ModelToolCall,
   tool: LoopTool | undefined,
   config: ResolvedRepeatGuardConfig,
+  now: number = Date.now(),
 ): RepeatVerdict | undefined {
   if (tool?.repeatable === true) return undefined;
-  const repeat = tailRepeat(state.history);
+  const repeat = tailRepeat(state.history, config.spacingMs);
   if (!repeat || repeat.laps < config.stopAt - 1) return undefined;
-  // The call continues the pattern when it is the one that came `period` calls ago.
-  const expected = state.history[state.history.length - repeat.period];
-  if (expected?.key !== callKey(call, tool)) return undefined;
-  return { kind: 'block', toolName: call.name, count: repeat.laps + 1, period: repeat.period };
+  // Any call of the repeating round is blocked, not only the one due next: a reply can hold a whole round, and each of
+  // its calls is checked before the one before it has run. Blocked calls leave the history as it is, so the round
+  // stays blocked until a different call runs.
+  const key = callKey(call, tool);
+  const round = state.history.slice(-repeat.period);
+  const last = round.findLast((observed) => observed.key === key);
+  if (!last || now - last.at >= config.spacingMs) return undefined;
+  return {
+    kind: 'block',
+    toolName: call.name,
+    count: repeat.laps + 1,
+    period: repeat.period,
+    changes: last.changes,
+  };
 }
 
 /** Counts a blocked call; true once the model has ignored enough blocks in a row that the turn should wrap up. */
@@ -114,13 +173,16 @@ export function noteBlockedRepeat(state: RepeatGuardState, config: ResolvedRepea
   return state.blockedInARow >= config.wrapUpAfter;
 }
 
-/** Records a call that ran with its result; returns a warning once it repeats `warnAt` times. */
+/**
+ * Records a call that ran with its result and when it started; returns a warning once it repeats `warnAt` times.
+ */
 export function observeToolResult(
   state: RepeatGuardState,
   call: ModelToolCall,
   tool: LoopTool | undefined,
   content: string | readonly ModelContentBlock[],
   config: ResolvedRepeatGuardConfig,
+  startedAt: number = Date.now(),
 ): RepeatVerdict | undefined {
   state.blockedInARow = 0;
   if (tool?.repeatable === true) {
@@ -128,15 +190,25 @@ export function observeToolResult(
     state.history = [];
     return undefined;
   }
-  state.history.push({ key: callKey(call, tool), result: digestToolInput(content) });
+  const changes = callChanges(call, tool);
+  state.history.push({
+    key: callKey(call, tool),
+    result: changes ? '' : digestToolInput(content),
+    at: startedAt,
+    changes,
+  });
   if (state.history.length > HISTORY_LIMIT) state.history.splice(0, state.history.length - HISTORY_LIMIT);
-  const repeat = tailRepeat(state.history);
+  const repeat = tailRepeat(state.history, config.spacingMs);
   if (!repeat || repeat.laps < config.warnAt) return undefined;
-  return { kind: 'warn', toolName: call.name, count: repeat.laps, period: repeat.period };
+  return { kind: 'warn', toolName: call.name, count: repeat.laps, period: repeat.period, changes };
 }
 
 function safeToolLabel(name: string): string {
   return /^[A-Za-z0-9_.:-]{1,64}$/.test(name) ? name : 'a tool';
+}
+
+function seconds(ms: number): number {
+  return Math.max(1, Math.ceil(ms / 1000));
 }
 
 /** Appends a model-facing note to a tool result that repeated `warnAt` times or more. */
@@ -146,14 +218,15 @@ export function appendRepeatRedirectNote(
   stopAt: number,
 ): string | readonly ModelContentBlock[] {
   const tool = safeToolLabel(verdict.toolName);
+  const sameResult = verdict.changes ? '' : ' and got the same result each time';
   const note =
     verdict.period === 1
-      ? `[System note: You called ${tool} with the same arguments ${verdict.count} times in a row and got the same ` +
-        `result each time. Don't repeat it: change the arguments, use another tool, or answer with what you ` +
-        `already have. Identical call #${stopAt} will be blocked.]`
+      ? `[System note: You called ${tool} with the same arguments ${verdict.count} times in a row${sameResult}. ` +
+        `Don't repeat it: change the arguments, use another tool, or answer with what you already have. ` +
+        `Identical call #${stopAt} will be blocked.]`
       : `[System note: The last ${verdict.count} rounds repeated the same ${verdict.period} tool calls (ending with ` +
-        `${tool}) with the same arguments and results. Don't repeat the round: change the arguments, use another ` +
-        `tool, or answer with what you already have. Round #${stopAt} will be blocked.]`;
+        `${tool}) with the same arguments. Don't repeat the round: change the arguments, use another tool, or ` +
+        `answer with what you already have. Round #${stopAt} will be blocked.]`;
   if (typeof content === 'string') {
     return content ? `${content}\n\n${note}` : note;
   }
@@ -161,14 +234,19 @@ export function appendRepeatRedirectNote(
 }
 
 /** Model-facing error result for a repeated call that was blocked instead of run. */
-export function formatRepeatBlockedToolResult(verdict: RepeatVerdict): string {
+export function formatRepeatBlockedToolResult(
+  verdict: RepeatVerdict,
+  spacingMs: number = DEFAULT_REPEAT_SPACING_MS,
+): string {
   const tool = safeToolLabel(verdict.toolName);
   const what =
     verdict.period === 1
-      ? `${tool} already ran ${verdict.count - 1} times in a row with the same arguments and gave the same result each time`
-      : `this would start round ${verdict.count} of the same ${verdict.period} tool calls, which keep giving the same results`;
+      ? `${tool} already ran ${verdict.count - 1} times in a row with the same arguments` +
+        (verdict.changes ? '' : ' and gave the same result each time')
+      : `this would start round ${verdict.count} of the same ${verdict.period} tool calls`;
   return (
-    `Not run: ${what}. Use the result you already have, change the arguments, or try another way. ` +
-    'If you are waiting for something to finish, wait longer between checks.'
+    `Not run: ${what}. If you are waiting for something to change, wait at least ${seconds(spacingMs)} seconds ` +
+    'before you check again. Otherwise change your approach: use the result you already have, change the ' +
+    'arguments, or try another way.'
   );
 }

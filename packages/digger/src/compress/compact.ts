@@ -14,7 +14,12 @@
  * - keeping the system prompt, tool list, and cache prefix untouched so prompt caching still hits,
  * - returning structured before/after counts so the loop can log what happened.
  */
-import { MODEL_METADATA, modelContextLength, nativeModel } from '../claude/catalog.js';
+import {
+  isClaudeAccountDefault,
+  MODEL_METADATA,
+  modelContextLength,
+  nativeModel,
+} from '../claude/catalog.js';
 import {
   collectCompletion,
   type ModelEffort,
@@ -125,12 +130,17 @@ export function isRecoverableSummaryFailure(err: unknown): boolean {
 }
 
 /**
- * The pinned context window of a model Digger knows, or null when it doesn't (an alias it can't resolve, the
- * plan's `default`, a ChatGPT model). Callers that must stay cautious use this instead of the 200k guess.
+ * The context window a request to `model` gets, or null when Digger doesn't know it (an alias it can't resolve, a
+ * ChatGPT model, the plan's `default[1m]`). Callers that must stay cautious use this instead of the 200k guess.
+ *
+ * The plan's `default` without `[1m]` counts as 200k whatever model answers: Claude Code opens the 1M window only
+ * when `[1m]` is named, even for a model that has one.
  */
 export function knownContextWindow(model: string): number | null {
+  const name = model.trim();
+  if (isClaudeAccountDefault(name)) return modelContextLength(name);
   try {
-    return MODEL_METADATA[nativeModel(model.trim())]?.contextWindow ?? null;
+    return MODEL_METADATA[nativeModel(name)]?.contextWindow ?? null;
   } catch {
     return null;
   }
@@ -737,12 +747,14 @@ export function fitOutcomeToolOutput(
 export interface OverflowCompactionParams extends CompactionParams {
   /** The context limit the provider named when it refused the request, in tokens (default: the model's window). */
   overflowLimitTokens?: number;
+  /** Share of the limit (less the reply reserve) the result aims for (default `OVERFLOW_TARGET_RATIO`). */
+  targetRatio?: number;
 }
 
 /**
  * Compacts right away after the provider refused a request as too long, whatever the usual threshold says,
- * aiming at `OVERFLOW_TARGET_RATIO` of the limit (less the reply reserve) so the retried request fits. When the
- * summary and the kept messages still don't fit, oversized tool output among them is cut.
+ * aiming at `targetRatio` of the limit (less the reply reserve) so the retried request fits. When the summary
+ * and the kept messages still don't fit, oversized tool output among them is cut.
  */
 export async function compactForOverflow(params: OverflowCompactionParams): Promise<CompactionOutcome> {
   const window = resolveContextWindow(params.model, params.contextWindow);
@@ -755,7 +767,11 @@ export async function compactForOverflow(params: OverflowCompactionParams): Prom
     params.reserveTokens !== undefined
       ? Math.max(0, Math.floor(params.reserveTokens))
       : Math.max(DEFAULT_RESERVE_TOKENS, Math.max(0, Math.floor(params.maxTokens ?? 0)));
-  const targetTokens = Math.max(1, Math.floor(Math.max(1, limit - reserve) * OVERFLOW_TARGET_RATIO));
+  const ratio =
+    typeof params.targetRatio === 'number' && params.targetRatio > 0 && params.targetRatio <= 1
+      ? params.targetRatio
+      : OVERFLOW_TARGET_RATIO;
+  const targetTokens = Math.max(1, Math.floor(Math.max(1, limit - reserve) * ratio));
   const recentShare = Math.max(256, Math.floor(targetTokens * 0.25));
   const keepRecentTokens = Math.min(params.keepRecentTokens ?? DEFAULT_KEEP_RECENT_TOKENS, recentShare);
 

@@ -9,6 +9,7 @@ import type {
   ModelToolCall,
   ModelToolResultMessage,
 } from '../model/types.js';
+import { hermesToolCallError } from '../skills/hermes-names.js';
 import { digestToolInput } from '../writes/digest.js';
 import { writeEffectOf } from '../writes/effects.js';
 import type { WriteRecordStore } from '../writes/store.js';
@@ -253,6 +254,8 @@ export interface ExecuteToolBatchOptions {
   beforeToolCall?: BeforeToolCallHook;
   repeatState: RepeatGuardState;
   repeatConfig: ResolvedRepeatGuardConfig;
+  /** Epoch-ms clock, so the repeat guard can tell a quick repeat from a check made again later. */
+  now?: () => number;
   writeStore: WriteRecordStore;
   /** Succeeded writes from earlier attempts of this dispatch, keyed by `${tool}\0${inputDigest}`. */
   priorSucceededWrites: ReadonlyMap<string, CompletedWrite>;
@@ -321,6 +324,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     beforeToolCall,
     repeatState,
     repeatConfig,
+    now = Date.now,
     writeStore,
     priorSucceededWrites,
     dispatchId,
@@ -361,6 +365,8 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
   }
 
   const slots = new Array<SlotOutcome | undefined>(toolCalls.length);
+  // When each call started, so the repeat guard can tell a quick repeat from a check made again later.
+  const startedAt = new Array<number | undefined>(toolCalls.length);
   const segments = planToolSegments(toolCalls, toolMap, readOnlyAllowlist);
   let repeatStuck = false;
 
@@ -413,10 +419,12 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     }
 
     // A call that would repeat once too often is blocked, not run; the turn carries on and the model is told why.
-    const blocked = checkToolRepeat(repeatState, call, tool, repeatConfig);
+    const at = now();
+    startedAt[item.index] = at;
+    const blocked = checkToolRepeat(repeatState, call, tool, repeatConfig, at);
     if (blocked) {
       if (noteBlockedRepeat(repeatState, repeatConfig)) repeatStuck = true;
-      const text = formatRepeatBlockedToolResult(blocked);
+      const text = formatRepeatBlockedToolResult(blocked, repeatConfig.spacingMs);
       await emit({
         type: 'tool_result',
         id: call.id,
@@ -437,6 +445,28 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     }
 
     if (!tool) {
+      // Skills written for Hermes Agent name its tools (`terminal`, `read_file`, …). Such a call only used another
+      // engine's name: it gets a plain pointer to the right tool, not a policy refusal with a denied-permission event.
+      const hermesHint = hermesToolCallError(call.name);
+      if (hermesHint) {
+        await emit({
+          type: 'tool_result',
+          id: call.id,
+          name: eventName,
+          ok: false,
+          outcome: { error: 'error', output: hermesHint },
+        });
+        return {
+          kind: 'immediate',
+          item,
+          outcome: {
+            message: { role: 'tool', toolCallId: call.id, content: hermesHint, isError: true },
+            repeatBlocked: false,
+            terminate: false,
+            aborted: false,
+          },
+        };
+      }
       if (beforeToolCall) {
         const ctx: LoopToolContext = {
           callId: call.id,
@@ -827,7 +857,14 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
   const observe = (item: IndexedToolCall) => {
     const slot = slots[item.index];
     if (!slot || slot.repeatBlocked || slot.aborted) return;
-    const verdict = observeToolResult(repeatState, item.call, item.tool, slot.message.content, repeatConfig);
+    const verdict = observeToolResult(
+      repeatState,
+      item.call,
+      item.tool,
+      slot.message.content,
+      repeatConfig,
+      startedAt[item.index] ?? now(),
+    );
     if (verdict) {
       slot.message = {
         ...slot.message,

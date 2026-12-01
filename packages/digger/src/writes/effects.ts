@@ -189,6 +189,26 @@ function tokenizeShell(command: string): ShellToken[] | null {
   return tokens;
 }
 
+/**
+ * The name of a long option (`--name` or `--name=value`), or undefined for anything else, `--` included. GNU tools and
+ * git accept any unambiguous start of a long option name, so a writing option has to be caught by its abbreviations
+ * too: `sort --out=x` is `sort --output=x`.
+ */
+function longOptionName(arg: string): string | undefined {
+  if (!arg.startsWith('--') || arg.length === 2) return undefined;
+  return arg.slice(2).split('=', 1)[0];
+}
+
+/** Whether a long option name is `full` or an abbreviation of it at least `minLength` letters long. */
+function abbreviates(name: string | undefined, full: string, minLength: number): boolean {
+  return name !== undefined && name.length >= minLength && full.startsWith(name);
+}
+
+/** A cluster of short options such as `-n` or `-mo` (one dash, not a lone `-`). */
+function isShortCluster(arg: string): boolean {
+  return arg.length > 1 && arg.startsWith('-') && !arg.startsWith('--');
+}
+
 function gitOnlyReads(args: readonly string[]): boolean {
   let i = 0;
   while (i < args.length) {
@@ -205,8 +225,82 @@ function gitOnlyReads(args: readonly string[]): boolean {
   }
   const sub = args[i];
   if (!sub || !GIT_READ_ONLY.has(sub)) return false;
-  // `--output` writes the diff to a file, and an external diff tool runs a program.
-  return !args.slice(i + 1).some((arg) => arg.startsWith('--output') || arg === '--ext-diff');
+  // `--output` writes the diff to a file; an external diff tool, a text converter or a `-c` setting can run a program.
+  return !args.slice(i + 1).some((arg) => {
+    if (arg === '-c') return true;
+    const name = longOptionName(arg);
+    return (
+      name !== undefined &&
+      (name.startsWith('output') ||
+        abbreviates(name, 'output', 1) ||
+        abbreviates(name, 'ext-diff', 3) ||
+        abbreviates(name, 'textconv', 3))
+    );
+  });
+}
+
+/** `sort` writes with `-o FILE` (also inside a cluster such as `-mo`) and runs a program with `--compress-program`. */
+function sortOnlyReads(args: readonly string[]): boolean {
+  return !args.some((arg) => {
+    if (isShortCluster(arg)) return arg.includes('o');
+    const name = longOptionName(arg);
+    return abbreviates(name, 'output', 1) || abbreviates(name, 'compress-program', 1);
+  });
+}
+
+/** Long options of `date` that only read, and whether each takes a value. */
+const DATE_LONG_OPTIONS: ReadonlyMap<string, 'flag' | 'value' | 'optional'> = new Map([
+  ['utc', 'flag'],
+  ['universal', 'flag'],
+  ['debug', 'flag'],
+  ['rfc-email', 'flag'],
+  ['rfc-3339', 'optional'],
+  ['iso-8601', 'optional'],
+  ['date', 'value'],
+  ['reference', 'value'],
+  ['file', 'value'],
+]);
+
+/**
+ * `date` sets the clock with `-s`, `--set` or a bare `MMDDhhmm…` operand, so only a known list of reading forms passes:
+ * a `+FORMAT`, `-u`, `-R`, `-I…`, `-d`/`-r`/`-f` with their value and the matching long options, spelled in full.
+ */
+function dateOnlyReads(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] as string;
+    if (arg.startsWith('+')) continue;
+    if (arg.startsWith('--')) {
+      const [name, ...rest] = arg.slice(2).split('=');
+      const kind = DATE_LONG_OPTIONS.get(name ?? '');
+      if (!kind) return false;
+      const hasValue = rest.length > 0;
+      if (kind === 'flag' && hasValue) return false;
+      if (kind === 'value' && !hasValue) i += 1;
+      continue;
+    }
+    if (!isShortCluster(arg)) return false;
+    for (let j = 1; j < arg.length; j += 1) {
+      const flag = arg[j];
+      if (flag === 'u' || flag === 'R') continue;
+      // `-I` takes an optional precision attached to it, which is the rest of the cluster.
+      if (flag === 'I') break;
+      if (flag === 'd' || flag === 'r' || flag === 'f') {
+        // The rest of the cluster is the value; a bare flag takes the next argument.
+        if (j === arg.length - 1) i += 1;
+        break;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+/** `rg --pre COMMAND` runs a program on every file it searches. */
+function rgOnlyReads(args: readonly string[]): boolean {
+  return !args.some((arg) => {
+    const name = longOptionName(arg);
+    return name !== undefined && (abbreviates(name, 'pre', 1) || name.startsWith('pre-'));
+  });
 }
 
 /** Whether one simple command (its name and arguments) only reads. */
@@ -219,16 +313,11 @@ function commandOnlyReads(words: readonly string[]): boolean {
     case 'find':
       return !args.some((arg) => FIND_WRITING.has(arg));
     case 'date':
-      return !args.some((arg) => arg === '-s' || arg.startsWith('--set'));
+      return dateOnlyReads(args);
     case 'sort':
-      return !args.some(
-        (arg) =>
-          arg.startsWith('--output') ||
-          arg.startsWith('--compress-program') ||
-          (/^-[A-Za-z]+$/.test(arg) && arg.includes('o')),
-      );
+      return sortOnlyReads(args);
     case 'rg':
-      return !args.some((arg) => arg === '--pre' || arg.startsWith('--pre='));
+      return rgOnlyReads(args);
     default:
       return true;
   }
