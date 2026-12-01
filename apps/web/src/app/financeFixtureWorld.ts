@@ -419,8 +419,10 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     line('1520', -6300),
   ]);
   reversal.reversesEntryId = printOld.id;
+  reversal.reversesNumber = printOld.number;
   reversal.reason = 'it was for Example Trading';
   printOld.reversedByEntryId = reversal.id;
+  printOld.reversedByNumber = reversal.number;
   addEntry(world, HOLD, d(9), 'bank', `Example Customer B.V. paid ${sale?.fields.invoiceNumber}`, [
     line('1100', 302500),
     line('1300', -302500),
@@ -951,6 +953,8 @@ export function problemsOf(lines: readonly ProposalLine[]): FinanceProposal['pro
   const out: FinanceProposal['problems'] = [];
   if (lines.length < 2) out.push('too_few_lines');
   if (debit !== credit) out.push('unbalanced');
+  // As the box does: Whombat's guess on the suspense account waits for the owner to choose an account.
+  if (lines.some((l) => l.placeholder && l.accountCode === '1990')) out.push('choose_account');
   if (lines.some((l) => l.vatCode === 'review')) out.push('vat_review');
   return out;
 }

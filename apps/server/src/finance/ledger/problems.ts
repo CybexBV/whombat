@@ -1,7 +1,8 @@
 /**
  * What keeps a booking from being posted (`ProposalProblem`), checked before anything is written: the same rules the
  * database holds the journal to (balanced, at least two lines, one side per line, nothing in a closed month), plus the
- * ones only Whombat knows (accounts that exist and are open on the day, the books' first day, VAT still to review).
+ * ones only Whombat knows (accounts that exist and are open on the day, the books' first day, VAT still to review, a
+ * line Whombat put on the suspense account that still waits for an account).
  * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
  */
 import type { ProposalLine, ProposalProblem } from '@whombat/core';
@@ -12,6 +13,7 @@ import { financeAccounts, financePeriods } from '../../db/schema/index';
 export interface ProblemAccount {
   id: string;
   code: string;
+  role: string | null;
   activeFrom: string | null;
   activeUntil: string | null;
 }
@@ -26,7 +28,7 @@ export interface ProblemFacts {
   closed: boolean;
 }
 
-type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode'>;
+type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'>;
 
 /** Every problem of a booking, each once, in `ProposalProblem`'s order. None: it can be posted. */
 export function proposalProblems(lines: readonly CheckedLine[], facts: ProblemFacts): ProposalProblem[] {
@@ -46,6 +48,8 @@ export function proposalProblems(lines: readonly CheckedLine[], facts: ProblemFa
       (account.activeUntil !== null && facts.entryDate > account.activeUntil)
     )
       found.add('inactive_account');
+    // Whombat's own guess, still where it put it: a person chooses the account (suspense too) first.
+    if (line.placeholder && account?.role === 'suspense') found.add('choose_account');
     if (line.vatCode === 'review') found.add('vat_review');
   }
   // A sum past what a number holds exactly can't be checked, so it can't be posted either.
@@ -58,6 +62,7 @@ export function proposalProblems(lines: readonly CheckedLine[], facts: ProblemFa
     'too_few_lines',
     'unknown_account',
     'inactive_account',
+    'choose_account',
     'closed_period',
     'before_start',
     'vat_review',
@@ -99,6 +104,7 @@ export async function problemFacts(
           .select({
             id: financeAccounts.id,
             code: financeAccounts.code,
+            role: financeAccounts.role,
             activeFrom: financeAccounts.activeFrom,
             activeUntil: financeAccounts.activeUntil,
           })

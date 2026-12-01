@@ -27,7 +27,7 @@ import {
   financePostings,
   financeProposals,
 } from '../../db/schema/index';
-import { conflict, notFound } from '../../lib/errors';
+import { badRequest, conflict, notFound } from '../../lib/errors';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, toFinanceProposal } from '../views';
@@ -53,6 +53,7 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
               adminId: financeAccounts.adminId,
               id: financeAccounts.id,
               code: financeAccounts.code,
+              role: financeAccounts.role,
               activeFrom: financeAccounts.activeFrom,
               activeUntil: financeAccounts.activeUntil,
             })
@@ -411,9 +412,14 @@ export async function listProposals(
   },
 ): Promise<{ proposals: FinanceProposal[]; nextCursor: string | null }> {
   const [at, id] = query.cursor ? query.cursor.split('|') : [];
+  const when = at ? new Date(at) : null;
+  // A cursor this list never gave can't name a page: refused, rather than failing in the database.
+  if (query.cursor && (!when || Number.isNaN(when.getTime()) || !id))
+    throw badRequest('That page doesn’t exist.');
+  // The time goes in as text: a raw fragment doesn't convert a Date the way a column comparison does.
   const after =
-    at && id
-      ? sql`(${financeProposals.createdAt}, ${financeProposals.id}) < (${new Date(at)}, ${id})`
+    when && id
+      ? sql`(${financeProposals.createdAt}, ${financeProposals.id}) < (${when.toISOString()}::timestamptz, ${id})`
       : undefined;
   const rows = await db
     .select()

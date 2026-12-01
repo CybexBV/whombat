@@ -429,6 +429,17 @@ describe('the journal', () => {
     expect(otherUndo.statusCode).toBe(409);
     // Numbers stay gapless: the earlier raw entries took 1 and 2, the posting 3, its reversal 4.
     expect([posted.entry.number, reversal.number]).toEqual([3, 4]);
+    // Each names the other's number, also in a list that leaves the other out (another month).
+    expect([reversal.reversesNumber, entry.reversedByNumber]).toEqual([3, 4]);
+    const dayOnly = await call(
+      'GET',
+      `/entries?administrationId=${adminRowId}&from=2027-05-03&to=2027-05-03`,
+    );
+    expect(
+      dayOnly
+        .json()
+        .entries.map((e: { number: number; reversesNumber: number }) => [e.number, e.reversesNumber]),
+    ).toEqual([[4, 3]]);
   });
 
   it('refuses a posting whose proposal can’t be posted, saying why', async () => {

@@ -565,6 +565,11 @@ export const ProposalLine = z.object({
   itemRef: Text(140).nullable(),
   documentId: FinanceDocumentId.nullable(),
   bankLineId: FinanceBankLineId.nullable(),
+  /**
+   * Whombat put this line on the suspense account because it couldn't tell where it belongs. While it stays there,
+   * the draft can't be approved; a person saving the draft with an account chosen (suspense too) leaves it out.
+   */
+  placeholder: z.boolean().optional(),
 });
 export type ProposalLine = z.infer<typeof ProposalLine>;
 
@@ -574,6 +579,8 @@ export const ProposalProblem = z.enum([
   'too_few_lines',
   'unknown_account',
   'inactive_account',
+  // A line Whombat put on the suspense account still waits for an account.
+  'choose_account',
   'closed_period',
   'before_start',
   'vat_review',
@@ -640,6 +647,9 @@ export const FinanceEntry = z.object({
   description: Text(200),
   reversesEntryId: FinanceEntryId.nullable(),
   reversedByEntryId: FinanceEntryId.nullable(),
+  /** The numbers of those two entries, so a list of one month names one in another. */
+  reversesNumber: z.number().int().min(1).nullable().optional(),
+  reversedByNumber: z.number().int().min(1).nullable().optional(),
   /** On a reversal: the owner's reason for it. */
   reason: Text(300).nullable().optional(),
   proposalId: FinanceProposalId.nullable(),

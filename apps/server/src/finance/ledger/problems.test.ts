@@ -5,19 +5,27 @@ const facts = (over: Partial<ProblemFacts> = {}): ProblemFacts => ({
   entryDate: '2027-05-02',
   startDate: '2027-01-01',
   accounts: new Map([
-    ['4200', { id: 'fac_a', code: '4200', activeFrom: null, activeUntil: null }],
-    ['1600', { id: 'fac_b', code: '1600', activeFrom: null, activeUntil: '2027-04-30' }],
-    ['1610', { id: 'fac_c', code: '1610', activeFrom: '2027-05-01', activeUntil: null }],
+    ['4200', { id: 'fac_a', code: '4200', role: null, activeFrom: null, activeUntil: null }],
+    ['1600', { id: 'fac_b', code: '1600', role: null, activeFrom: null, activeUntil: '2027-04-30' }],
+    ['1610', { id: 'fac_c', code: '1610', role: null, activeFrom: '2027-05-01', activeUntil: null }],
+    ['1990', { id: 'fac_d', code: '1990', role: 'suspense', activeFrom: null, activeUntil: null }],
   ]),
   closed: false,
   ...over,
 });
 
-const line = (accountCode: string, debit: number, credit: number, vatCode: string | null = null) => ({
+const line = (
+  accountCode: string,
+  debit: number,
+  credit: number,
+  vatCode: string | null = null,
+  placeholder?: boolean,
+) => ({
   accountCode,
   debit,
   credit,
   vatCode: vatCode as never,
+  ...(placeholder === undefined ? {} : { placeholder }),
 });
 
 describe('what keeps a booking from being posted', () => {
@@ -42,6 +50,14 @@ describe('what keeps a booking from being posted', () => {
       'zero_line',
     ]);
     expect(proposalProblems([line('4200', 1000, 0)], facts())).toEqual(['unbalanced', 'too_few_lines']);
+  });
+
+  it('holds back a line Whombat put on suspense until a person chooses its account', () => {
+    const guessed = [line('1990', 1000, 0, null, true), line('1610', 0, 1000)];
+    expect(proposalProblems(guessed, facts())).toEqual(['choose_account']);
+    // Moved to another account, or saved on suspense on purpose, it may be posted.
+    expect(proposalProblems([line('4200', 1000, 0, null, true), line('1610', 0, 1000)], facts())).toEqual([]);
+    expect(proposalProblems([line('1990', 1000, 0), line('1610', 0, 1000)], facts())).toEqual([]);
   });
 
   it('refuses sums past what a number holds exactly', () => {

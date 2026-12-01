@@ -572,7 +572,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             'bank',
             l.bookingDate,
             `${l.counterpartyName ?? ''} · ${l.description}`,
-            [line('1990', -l.amount), line('1100', l.amount)],
+            // Nothing matched: the money goes to suspense as Whombat's guess, for the owner to place.
+            [{ ...line('1990', -l.amount), placeholder: true }, line('1100', l.amount)],
           );
           proposal.bankLineId = l.id;
           proposal.madeBy = 'assistant';
