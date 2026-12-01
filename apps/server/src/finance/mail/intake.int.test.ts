@@ -56,7 +56,7 @@ const pdf = (text: string) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`).toStri
 
 function deliver(
   id: string,
-  options: { labels: string[]; attachments?: boolean; date?: Date; messageId?: string },
+  options: { labels: string[]; attachments?: boolean; date?: Date; messageId?: string; pdfText?: string },
 ): void {
   fake.deliverMail(FAKE_ACCESS_TOKEN, {
     id,
@@ -71,7 +71,13 @@ function deliver(
       options.attachments === false
         ? []
         : [
-            { id: 'a1', name: `${id}.pdf`, mimeType: 'application/pdf', size: 40, contentBase64: pdf(id) },
+            {
+              id: 'a1',
+              name: `${id}.pdf`,
+              mimeType: 'application/pdf',
+              size: 40,
+              contentBase64: pdf(options.pdfText ?? id),
+            },
             { id: 'a2', name: 'logo.png', mimeType: 'image/png', size: 4, contentBase64: 'iVBORw==' },
           ],
   });
@@ -314,10 +320,21 @@ describe('reading the label', () => {
 
   it('matches a message the folder gave under another id to what it stored already', async () => {
     const before = (await mailSources()).length;
-    deliver('m-renumbered', { labels: [label], messageId: '<m-in@example.com>' });
+    deliver('m-renumbered', { labels: [label], messageId: '<m-in@example.com>', pdfText: 'm-in' });
     await readMail();
     expect((await item('m-renumbered'))?.status).toBe('stored');
     expect(await mailSources()).toHaveLength(before);
+  });
+
+  it('stores the new file of a message sent again under its Message-ID with another attachment', async () => {
+    const [first] = (await mailSources()).filter((s) => s.sourceRef.messageId === 'm-in');
+    deliver('m-corrected', { labels: [label], messageId: '<m-in@example.com>', pdfText: 'm-in corrected' });
+    await readMail();
+    const corrected = await item('m-corrected');
+    expect(corrected?.status).toBe('stored');
+    expect(corrected?.documentIds).toHaveLength(1);
+    expect(corrected?.documentIds).not.toContain(first?.documentId);
+    expect((await mailSources()).filter((s) => s.sourceRef.messageId === 'm-corrected')).toHaveLength(1);
   });
 
   it('tries a failed read again later, and marks a message deleted meanwhile as gone', async () => {
@@ -542,6 +559,48 @@ describe('around the intake', () => {
     await readMail();
     expect((await item('m-paused'))?.status).toBe('stored');
     expect((await fromMessage('m-paused')).map((s) => s.sourceRef.folderId)).toEqual([receipts]);
+  });
+
+  it('records nothing a read brought in under settings the owner changed meanwhile, even moved away and back', async () => {
+    const [now] = (await call('GET', '/mail-sources')).json().sources;
+    const save = (over: Record<string, unknown>) =>
+      call('PUT', '/mail-sources', {
+        id: sourceId,
+        connectionId,
+        administrationIds: [administrationId],
+        activeFrom,
+        folderId: now.folderId,
+        folderName: now.folderName,
+        enabled: true,
+        ...over,
+      });
+    const duringRead = (change: () => Promise<unknown>) => {
+      const read = fake.mailAttachment.bind(fake);
+      vi.spyOn(fake, 'mailAttachment').mockImplementationOnce(async (...args) => {
+        await change();
+        return read(...args);
+      });
+    };
+    // Another start day, in the same folder.
+    deliver('m-restarted', { labels: [now.folderId] });
+    const earlier = new Date(Date.now() - 40 * DAY).toISOString().slice(0, 10);
+    duringRead(() => save({ activeFrom: earlier }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-restarted')).toBeUndefined();
+    // To another folder and back while the message is read: the same folder, but not the same reading.
+    deliver('m-back', { labels: [now.folderId] });
+    const elsewhere = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Elsewhere');
+    duringRead(async () => {
+      await save({ folderId: elsewhere, folderName: 'Elsewhere' });
+      await save({});
+    });
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-back')).toBeUndefined();
+    await readMail();
+    expect((await item('m-restarted'))?.status).toBe('stored');
+    expect((await item('m-back'))?.status).toBe('stored');
   });
 
   it('removes a source and keeps its documents', async () => {
