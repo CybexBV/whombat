@@ -3,7 +3,7 @@
  * as a `Handoff` for the Whombat thread it was handed over from, and T3 Code's latest items as steps in plain words.
  * Pure: T3 Code's answers and the watch's row in, words out.
  */
-import { HANDOFF_STEPS_MAX, type Handoff, type HandoffStep } from '@whombat/core';
+import { HANDOFF_COUNCIL_STEP, HANDOFF_STEPS_MAX, type Handoff, type HandoffStep } from '@whombat/core';
 import { list, rec, str } from '../things/words';
 import { commandOf, progressOf, progressParts, shellWriteOf } from './progress';
 import { AT_WORK, FINISHED, outcomeOf, type T3Status } from './status';
@@ -19,37 +19,69 @@ const DETAIL_MAX = 200;
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 const baseName = (path: string) => path.trim().split(/[\\/]/).filter(Boolean).at(-1) ?? path.trim();
 
+/** A step's words, each saying only what kind of work it is: all a step says but a changed file's name. */
+const WORDS = {
+  pr: 'Opening a pull request',
+  push: 'Pushing the changes to GitHub',
+  commit: 'Saving the changes',
+  tests: 'Running the tests',
+  check: 'Checking the code',
+  build: 'Building it',
+  install: 'Installing what it needs',
+  read: 'Reading the code',
+  command: 'Running a command',
+  ask: 'Asking a question',
+  helper: 'Handing part of it to a helper',
+  web: 'Looking on the web',
+  plan: 'Planning the work',
+  change: 'Changing the code',
+  tool: 'Using a tool',
+  workspace: 'Getting the workspace ready',
+  file: 'Changing a file',
+  think: 'Thinking it through',
+  answer: 'Writing its answer',
+  image: 'Looking at an image',
+  tidy: 'Tidying up its notes',
+} as const;
+
+const KIND_WORDS = new Set<string>([...Object.values(WORDS), HANDOFF_COUNCIL_STEP]);
+
+/**
+ * A step's words as a member the owner invited reads them: what kind of work it is, never the name of a file it changes
+ * (“Changing handoff.ts” reads “Changing a file”).
+ */
+export const memberStepWords = (text: string): string => (KIND_WORDS.has(text) ? text : WORDS.file);
+
 /** A command's plain words, from what it runs. */
 function commandWords(command: string): string {
   const c = command.toLowerCase();
-  if (/\bgh\s+pr\s+create\b/.test(c)) return 'Opening a pull request';
-  if (/\bgit\s+push\b/.test(c)) return 'Pushing the changes to GitHub';
-  if (/\bgit\s+commit\b/.test(c)) return 'Saving the changes';
+  if (/\bgh\s+pr\s+create\b/.test(c)) return WORDS.pr;
+  if (/\bgit\s+push\b/.test(c)) return WORDS.push;
+  if (/\bgit\s+commit\b/.test(c)) return WORDS.commit;
   if (/\b(vitest|jest|pytest|playwright|mocha)\b|\b(test|tests|e2e)\b|\bcargo\s+test\b|\bgo\s+test\b/.test(c))
-    return 'Running the tests';
-  if (/\b(tsc|typecheck|biome|eslint|lint|check)\b/.test(c)) return 'Checking the code';
-  if (/\b(build|compile|make)\b/.test(c)) return 'Building it';
-  if (/\b(install|add)\b/.test(c) && /\b(pnpm|npm|yarn|pip|cargo|bun|apt)\b/.test(c))
-    return 'Installing what it needs';
+    return WORDS.tests;
+  if (/\b(tsc|typecheck|biome|eslint|lint|check)\b/.test(c)) return WORDS.check;
+  if (/\b(build|compile|make)\b/.test(c)) return WORDS.build;
+  if (/\b(install|add)\b/.test(c) && /\b(pnpm|npm|yarn|pip|cargo|bun|apt)\b/.test(c)) return WORDS.install;
   if (
     /^(\s*(cd\s+\S+\s*&&\s*)?)(rg|grep|find|ls|cat|sed|head|tail|wc|git\s+(log|show|diff|status|grep))\b/.test(
       c,
     )
   )
-    return 'Reading the code';
-  return 'Running a command';
+    return WORDS.read;
+  return WORDS.command;
 }
 
 /** A tool's plain words, from T3 Code's `dynamic_tool` item (its text is the call as JSON). */
 function toolWords(text: string): string {
   const name = /"toolName"\s*:\s*"([^"]+)"/.exec(text)?.[1] ?? '';
-  if (/question/i.test(name)) return 'Asking a question';
-  if (/^(task|agent|subagent)/i.test(name)) return 'Handing part of it to a helper';
-  if (/web|fetch|search/i.test(name)) return 'Looking on the web';
-  if (/todo|plan/i.test(name)) return 'Planning the work';
-  if (/^(read|grep|glob|ls|view)/i.test(name)) return 'Reading the code';
-  if (/^(edit|write|multiedit|patch)/i.test(name)) return 'Changing the code';
-  return 'Using a tool';
+  if (/question/i.test(name)) return WORDS.ask;
+  if (/^(task|agent|subagent)/i.test(name)) return WORDS.helper;
+  if (/web|fetch|search/i.test(name)) return WORDS.web;
+  if (/todo|plan/i.test(name)) return WORDS.plan;
+  if (/^(read|grep|glob|ls|view)/i.test(name)) return WORDS.read;
+  if (/^(edit|write|multiedit|patch)/i.test(name)) return WORDS.change;
+  return WORDS.tool;
 }
 
 /** A step as the watch keeps it: with T3 Code's item id, so the next read updates it in place. */
@@ -79,36 +111,36 @@ function stepOf(item: Record<string, unknown>): StoredStep | null {
           ?.replace(/^\$\s*/, '')
           .trim() ?? '';
       if (/^preparing workspace$/i.test(command) || /^workspace ready$/i.test(title ?? ''))
-        return step('Getting the workspace ready', null);
+        return step(WORDS.workspace, null);
       // What runs, without the shell Codex wraps it in; a file written from the shell is a change like any other.
       const run = commandOf(text);
       const file = shellWriteOf(run);
       if (file !== null)
-        return step(file ? `Changing ${cut(baseName(file), 80)}` : 'Changing the code', command || title);
+        return step(file ? `Changing ${cut(baseName(file), 80)}` : WORDS.change, command || title);
       return step(commandWords(run), command || title);
     }
     case 'file_change': {
       const file = text.split('\n')[0]?.trim();
-      return step(file ? `Changing ${cut(baseName(file), 80)}` : 'Changing a file', null);
+      return step(file ? `Changing ${cut(baseName(file), 80)}` : WORDS.file, null);
     }
     case 'dynamic_tool':
     case 'mcp_tool_call':
       return step(toolWords(text), title);
     case 'reasoning':
-      return step('Thinking it through', null);
+      return step(WORDS.think, null);
     case 'plan':
     case 'todo_list':
-      return step('Planning the work', null);
+      return step(WORDS.plan, null);
     case 'web_search':
-      return step('Looking on the web', title);
+      return step(WORDS.web, title);
     case 'subagent':
-      return step('Handing part of it to a helper', title);
+      return step(WORDS.helper, title);
     case 'assistant_message':
-      return step('Writing its answer', null);
+      return step(WORDS.answer, null);
     case 'image_view':
-      return step('Looking at an image', null);
+      return step(WORDS.image, null);
     case 'context_compaction':
-      return step('Tidying up its notes', null);
+      return step(WORDS.tidy, null);
     default:
       return null;
   }

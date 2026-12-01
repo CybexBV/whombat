@@ -3,6 +3,7 @@ import {
   HANDOFF_ENDED_SHOWN_MS,
   type HandoffRow,
   handoffOf,
+  memberStepWords,
   mergeSteps,
   programOf,
   shownSteps,
@@ -80,6 +81,31 @@ describe('steps in plain words', () => {
       read(item('1', 'command_execution', '$ ls'), item('2', 'command_execution', '$ grep x y')),
     );
     expect(shownSteps(reads).map((s) => s.text)).toEqual(['Reading the code']);
+  });
+
+  it('reads to a member as the kind of work each step is, never the file it changes', () => {
+    const steps = mergeSteps(
+      null,
+      read(
+        item('1', 'command_execution', '$ Preparing workspace'),
+        item('2', 'file_change', 'apps/web/src/deploy-keys.ts'),
+        item('3', 'command_execution', "/bin/bash -lc 'cat > notes/door-codes.md <<EOF'"),
+        item('4', 'command_execution', '$ pnpm vitest run'),
+        item('5', 'dynamic_tool', '{"toolName":"WebFetch"}'),
+        item('6', 'reasoning', 'thinking'),
+        item('7', 'command_execution', '$ psql -h db.example.com'),
+      ),
+    );
+    expect(steps.map((s) => s.text)).toContain('Changing deploy-keys.ts');
+    expect(steps.map((s) => memberStepWords(s.text))).toEqual([
+      'Getting the workspace ready',
+      'Changing a file',
+      'Changing a file',
+      'Running the tests',
+      'Looking on the web',
+      'Thinking it through',
+      'Running a command',
+    ]);
   });
 
   it('names the program and its model', () => {

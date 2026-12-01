@@ -41,6 +41,7 @@ import type { Db, Tx } from '../db/client';
 import { accounts, activities, principals } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
 import { activityCopy } from '../runtime/activity-copy';
+import { memberStepWords } from '../t3code/handoff';
 
 /** Stands in for a command a member may not read (the contract wants some text there). */
 export const MEMBER_HIDDEN_COMMAND = '…';
@@ -249,15 +250,18 @@ export function eventForMember(
   // line, path or query it worked on, nor what came back: a command waiting for the owner's yes is among them.
   if (event.type === 'activity.updated')
     return { ...event, activity: activityForMember(event.activity, activity ?? null) };
-  // Work handed over to T3 Code says the same: each step in its own plain words, never the command line beside them,
-  // nor T3 Code's question (only the owner answers it).
+  // Work handed over to T3 Code says the same: each step as the kind of work it is, never a file it changes or the
+  // command line beside it, nor its plan's words (which may quote a command waiting for the owner's yes), T3 Code's
+  // question (only the owner answers it) or its page in T3 Code (the owner's).
   if (event.type === 'conversation.handoffs')
     return {
       ...event,
       handoffs: event.handoffs.map((h) => ({
         ...h,
-        steps: h.steps.map((step) => ({ ...step, detail: null })),
+        steps: h.steps.map((step) => ({ ...step, text: memberStepWords(step.text), detail: null })),
         asks: null,
+        url: null,
+        ...(h.plan !== undefined ? { plan: [] } : {}),
         ...(h.question !== undefined ? { question: null } : {}),
       })),
     };

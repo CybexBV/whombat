@@ -350,7 +350,7 @@ describe('what a member’s devices are sent of an approval card', () => {
     expect(memberRow(rows.permission).title).toContain('Bash');
   });
 
-  it('shows a member work handed over to T3 Code without its command lines or its question', () => {
+  it('shows a member work handed over to T3 Code without its command lines, files, plan or question', () => {
     const handoff = {
       id: 't3-thread-1',
       to: 't3code',
@@ -362,11 +362,15 @@ describe('what a member’s devices are sent of an approval card', () => {
       since: null,
       endedAt: null,
       outcome: null,
-      steps: [{ text: 'Running the tests', detail: 'DATABASE_URL=postgres://secret pnpm test', done: false }],
+      steps: [
+        { text: 'Changing secret-deploy.sh', detail: null, done: true },
+        { text: 'Running the tests', detail: 'DATABASE_URL=postgres://secret pnpm test', done: false },
+      ],
       asks: 'Use the secret token from .env?',
       pullRequests: [],
       program: null,
-      url: null,
+      url: 'http://t3.example.com/secret-thread',
+      plan: [{ text: 'Run psql -h secret.example.com before the tests', state: 'next' }],
       question: {
         requestId: 'r1',
         questionId: 'q1',
@@ -382,8 +386,13 @@ describe('what a member’s devices are sent of an approval card', () => {
     } as unknown as RealtimeEvent);
     expect(JSON.stringify(event)).not.toContain('secret');
     if (event.type !== 'conversation.handoffs') throw new Error('not a hand-over frame');
-    expect(event.handoffs[0]?.steps[0]).toMatchObject({ text: 'Running the tests', done: false });
-    expect(event.handoffs[0]).toMatchObject({ title: 'Dusty - Fix the tests', state: 'asked' });
+    expect(event.handoffs[0]?.steps.map((s) => s.text)).toEqual(['Changing a file', 'Running the tests']);
+    expect(event.handoffs[0]).toMatchObject({
+      title: 'Dusty - Fix the tests',
+      state: 'asked',
+      plan: [],
+      url: null,
+    });
   });
 
   it('keeps a blocked row blocked, with the key it needed, and an approval’s number', () => {

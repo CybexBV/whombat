@@ -74,7 +74,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   whose turns that member asked for while no fewer channels were hidden from them (`dispatches.hidden_channels`,
   `mayCarryOn` in `runtime/sessions.ts`); a turn whose asker lost its own channel before its claim is cancelled there. A member's own bell isn't kept,
   so `conversations.setNotify` isn't on their session. A connection approval's arguments are filled in for the owner
-  and the agent that asked only; a member sees an approval card's state, never its command or how its run went
+  and the agent that asked only; a member sees an approval card's state, never its command or how its run went, and
+  of work handed over to T3 Code only the kind of each step, without its files, commands, plan or question
   (`members/approval-view.ts`, on reads and live frames). A member never gets a Chat of their own or the welcome. A
   backup file keeps who sees each channel and who is an admin; it is schema 8 when it holds a picked channel or an
   admin, 7 when it holds a channel or a member (its directory counts), else 6, so an older reader never opens a picked
