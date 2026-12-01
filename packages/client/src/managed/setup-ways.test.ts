@@ -18,6 +18,8 @@ describe.each(['en', 'nl'])('where to add a device, in %s', (locale) => {
     // “Add a computer” where the Whombat pairs with a code, “Show QR code” where it makes a link (its own address).
     expect(way).toContain(thisWhombatText(locale).addComputer);
     expect(way).toContain(linkText(locale).device.make);
+    // An already set-up phone has its own button.
+    expect(way).toContain(managedCopyText(locale).addLink.show);
   });
 
   it('a passkey that isn’t on this device sends you to Sign-in and security', () => {
