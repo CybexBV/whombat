@@ -433,9 +433,17 @@ export function chooseVat(lines: readonly ProposalLine[], index: number, code: V
   );
 }
 
+const VAT_ACCOUNT_ROLES: readonly (FinanceAccount['role'] | undefined)[] = [
+  'vat_receivable',
+  'vat_payable',
+  'vat_reverse_charge',
+];
+
 /**
  * `chooseVat`, and under reverse charge on a purchase the VAT due and input VAT beside the line (at `rate` when the
- * line shows none above 0%): without them the return would show the purchase and no VAT.
+ * line's own rate isn't a Dutch one): without them the return would show the purchase and no VAT. A reverse-charge code
+ * is the purchase's, chosen on it or on the VAT line beside it: it goes onto the purchase line alone, whose VAT is
+ * worked out there, and the supplier's VAT line keeps waiting for the owner (that VAT isn't the buyer's to deduct).
  */
 export function chooseVatLines(
   lines: readonly ProposalLine[],
@@ -444,7 +452,23 @@ export function chooseVatLines(
   accounts: readonly FinanceAccount[],
   rate: string | null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
-  return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+  const target = lines[index];
+  if (!target || !isReverseCharge(code))
+    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+  const roles = new Map(accounts.map((a) => [a.code, a.role]));
+  const onVat = (l: ProposalLine) => VAT_ACCOUNT_ROLES.includes(roles.get(l.accountCode));
+  const base = (l: ProposalLine) => (l.vatBase === null ? null : Math.abs(l.vatBase));
+  const main = !onVat(target)
+    ? index
+    : lines.findIndex(
+        (l) =>
+          !onVat(l) && l.vatCode === 'review' && base(l) === base(target) && l.vatRate === target.vatRate,
+      );
+  if (main < 0) return { ok: true, lines: [...lines] };
+  const chosen = lines.map((l, i) =>
+    i === main ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) } : l,
+  );
+  return withReverseChargeVat(chosen, main, { accounts, rate });
 }
 
 /* A draft's lines, changed by the owner --------------------------------------------------------------------------- */

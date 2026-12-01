@@ -166,8 +166,8 @@ export interface InvoiceBookingInput {
   /** The rate when the document's currency isn't the base currency. */
   fx?: FxChoice | null;
   /**
-   * The Dutch rate to charge yourself under reverse charge when the invoice shows none (it shows 0%). Left out, such
-   * a line is left for review rather than guessed.
+   * The Dutch rate to charge yourself under reverse charge when the invoice shows none (it shows 0%, or a foreign
+   * rate). Left out, such a line is left for review rather than guessed.
    */
   reverseChargeRate?: string | null;
 }
@@ -181,6 +181,10 @@ interface VatGroup {
 
 const positiveRate = (rate: string | null | undefined): rate is string =>
   !!rate && /^\d{1,2}(\.\d{1,2})?$/.test(rate) && Number(rate) > 0;
+
+/** A Dutch rate above 0% (21%, 9%): the only rates VAT under reverse charge is charged at, whatever the invoice shows. */
+const dutchRate = (rate: string | null | undefined): rate is string =>
+  positiveRate(rate) && dutchRateCode(rate) !== null;
 
 /** The Dutch rate the totals of a document without a VAT breakdown work out to, to the cent; null otherwise. */
 function rateOfTotals(net: number, vat: number): string | null {
@@ -296,9 +300,10 @@ export function buildInvoiceProposal(input: InvoiceBookingInput): BookingResult 
     let code = g.vatCode;
     let selfVat = 0;
     if (side === 'purchase' && isReverseCharge(code)) {
-      const rate = positiveRate(g.rate)
+      // The buyer charges themselves Dutch VAT: a foreign rate on the invoice (a German 19%) isn't it.
+      const rate = dutchRate(g.rate)
         ? g.rate
-        : positiveRate(input.reverseChargeRate)
+        : dutchRate(input.reverseChargeRate)
           ? input.reverseChargeRate
           : null;
       if (rate) selfVat = percentOf(g.base, rate);
@@ -824,25 +829,29 @@ function isPurchaseLine(
 }
 
 /**
- * The purchase lines under reverse charge whose self-charged VAT doesn't fit them: no input VAT and VAT due pair of
- * their code and base beside them, a pair that isn't the line's rate of that base, or a base that is no longer the
- * line's own amount (a changed amount whose VAT stayed behind). Posting one would put the purchase in the return with
- * the VAT of another amount, or none. Lines kept in another currency are checked in that currency when the pair is
- * too, so a conversion's cent never counts against them.
+ * The lines under reverse charge whose VAT doesn't fit: a purchase line without an input VAT and VAT due pair of its
+ * code and base beside it, with a pair that isn't its (Dutch) rate of that base, or with a base that is no longer its
+ * own amount (a changed amount whose VAT stayed behind); and VAT under a reverse-charge code that no purchase line's
+ * pair holds (the supplier's VAT, or a pair left behind). Posting one would put the purchase in the return with the VAT
+ * of another amount, or none, or deduct VAT the buyer can't. A purchase kept in another currency is checked in that
+ * currency when its pair is too, so a conversion's cent never counts against it.
  */
 export function reverseChargeMisfits(
   lines: readonly ProposalLine[],
   accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[],
 ): number[] {
-  return lines.flatMap((line, index) => {
+  const role = new Map(accounts.map((a) => [a.code, a.role]));
+  const paired = new Set<number>();
+  const misfits = lines.flatMap((line, index) => {
     if (!isReverseCharge(line.vatCode) || !isPurchaseLine(lines, index, accounts)) return [];
+    const pair = reverseChargePair(lines, index, accounts);
+    if (pair) paired.add(pair.input).add(pair.due);
     const rate = line.vatRate;
     const foreign = line.sourceCurrency !== null && line.sourceAmount !== null;
     const ownBase =
       foreign || line.vatBase === null || Math.abs(line.vatBase) === Math.abs(signedAmount(line));
-    if (!positiveRate(rate) || !ownBase) return [index];
+    if (!dutchRate(rate) || !ownBase) return [index];
     const vat = percentOf(baseOf(line), rate);
-    const pair = reverseChargePair(lines, index, accounts);
     // A base so small its VAT rounds to nothing has no pair to carry it.
     if (!pair) return vat === 0 ? [] : [index];
     const input = lines[pair.input] as ProposalLine;
@@ -858,14 +867,20 @@ export function reverseChargeMisfits(
       : signedAmount(input) === sign * vat;
     return fits ? [] : [index];
   });
+  const stray = lines.flatMap((l, i) =>
+    isReverseCharge(l.vatCode) && VAT_ROLES.includes(role.get(l.accountCode) ?? null) && !paired.has(i)
+      ? [i]
+      : [],
+  );
+  return [...misfits, ...stray].sort((a, b) => a - b);
 }
 
 /**
  * A draft's lines once the owner gave line `index` a VAT code. Under reverse charge on a purchase the buyer owes the
  * VAT, booked as VAT due and as input VAT at once, as `buildInvoiceProposal` books it: without those two lines the
  * return would show the purchase and no VAT. So unless an input VAT line and a VAT due line of the same code and base
- * are beside it already (`reverseChargePair`), they are added at the line's own rate, or `rate` when the line has none
- * above 0% (an invoice under reverse charge shows 0%). Input VAT of the same base outside such a pair is VAT the
+ * are beside it already (`reverseChargePair`), they are added at the line's own rate when it is a Dutch one, or `rate`
+ * when it isn't (an invoice under reverse charge shows 0%, or the supplier's own country's rate). Input VAT of the same base outside such a pair is VAT the
  * supplier charged, which the buyer can't deduct under reverse charge: it goes to `review` for the owner. Any other
  * code, or a sale, leaves the lines as they are.
  *
@@ -909,11 +924,7 @@ export function withReverseChargeVat(
       : l,
   );
   if (pairs[mains.indexOf(index)]) return { ok: true, lines: checked };
-  const rate = positiveRate(target.vatRate)
-    ? target.vatRate
-    : positiveRate(options.rate)
-      ? options.rate
-      : null;
+  const rate = dutchRate(target.vatRate) ? target.vatRate : dutchRate(options.rate) ? options.rate : null;
   const input = options.accounts.find((a) => a.role === 'vat_receivable');
   const due =
     options.accounts.find((a) => a.role === 'vat_reverse_charge') ??

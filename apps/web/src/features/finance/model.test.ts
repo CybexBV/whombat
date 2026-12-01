@@ -433,6 +433,31 @@ describe('a draft the owner changes', () => {
     expect(chooseVatLines(draft, 0, 'eu_services', CHART, null)).toEqual({ ok: false, missing: ['rate'] });
   });
 
+  it('puts a reverse-charge code chosen on the supplier’s VAT line on the purchase, at a Dutch rate', () => {
+    // A German supplier charged 19% on a service: Whombat left the purchase and its VAT line for review.
+    const german = [
+      full('4500', 10000, 0, { vatCode: 'review', vatRate: '19', vatBase: 10000 }),
+      full('1520', 1900, 0, { vatCode: 'review', vatRate: '19', vatBase: 10000 }),
+      full('1600', 0, 11900, { itemRef: 'fcp_acme:2027001' }),
+    ];
+    // 19% isn't a rate the buyer charges themselves: the owner is asked 21% or 9%.
+    expect(chooseVatLines(german, 1, 'eu_services', CHART, null)).toEqual({ ok: false, missing: ['rate'] });
+    const chosen = chooseVatLines(german, 1, 'eu_services', CHART, '21');
+    if (!chosen.ok) throw new Error('not chosen');
+    expect(brief(chosen.lines)).toEqual([
+      ['4500', 10000, 0, 'eu_services', false],
+      ['1520', 2100, 0, 'eu_services', false],
+      ['1530', 0, 2100, 'eu_services', false],
+      ['1520', 1900, 0, 'review', false],
+      ['1600', 0, 11900, null, false],
+    ]);
+    // The same chosen on the purchase line itself.
+    expect(chooseVatLines(german, 0, 'eu_services', CHART, '21')).toEqual(chosen);
+    // Any other code still goes onto both.
+    const none = chooseVatLines(german, 1, 'none', CHART, null);
+    expect(none.ok && none.lines.map((l) => l.vatCode)).toEqual(['none', 'none', null]);
+  });
+
   /** The return's boxes the saved lines fill, in cents, as the report counts them. */
   const boxes = (rows: readonly DraftRow[]) => {
     const byCode = new Map(CHART.map((a) => [a.code, a]));
@@ -500,7 +525,7 @@ describe('a draft the owner changes', () => {
       saved.map((r) => (r.key === 1 ? { ...r, debit: '200.00' } : r)),
       '200.00',
     );
-    expect(reverseChargeMisfits(rowsToLines(stale, 'x') ?? [], CHART)).toEqual([0]);
+    expect(reverseChargeMisfits(rowsToLines(stale, 'x') ?? [], CHART)).toEqual([0, 1, 2]);
     // A row under any other code only takes its amount.
     expect(rowsWithAmount(onExpense(), 1, { debit: '50.00' }, CHART, 'en-GB')).toHaveLength(2);
   });

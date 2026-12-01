@@ -894,7 +894,8 @@ describe('VAT the owner chooses', () => {
       );
     // The amount doubled and the VAT stayed: 4b would show €200 with €21 VAT.
     const doubled = amount(draft, 20000, { vatBase: null });
-    expect(reverseChargeMisfits(doubled, ACCOUNTS)).toEqual([0]);
+    // The purchase, and the pair it left behind.
+    expect(reverseChargeMisfits(doubled, ACCOUNTS)).toEqual([0, 1, 2]);
     expect(check(doubled)).toEqual(['vat_review']);
     // The same with the old base kept on the line: no longer its own amount.
     expect(reverseChargeMisfits(amount(draft, 20000), ACCOUNTS)).toEqual([0]);
@@ -941,6 +942,45 @@ describe('VAT the owner chooses', () => {
     const input = lines.find((l) => l.accountCode === '1520') as ProposalLine;
     expect(input.debit).not.toBe(Math.round((main.debit * 21) / 100));
     expect(reverseChargeMisfits(lines, ACCOUNTS)).toEqual([]);
+  });
+
+  it('charges VAT under reverse charge at a Dutch rate only, and holds back VAT no purchase’s pair holds', () => {
+    // The supplier's own 19% is no rate the buyer charges themselves.
+    const german = fields({
+      ...eu,
+      vat: [{ vatCode: 'eu_services', rate: '19', base: 10000, vat: 0 }],
+    });
+    expect(brief(ok(book({ fields: german })).lines)[0]).toEqual(['4500', 10000, 0, 'review']);
+    expect(brief(ok(book({ fields: german, reverseChargeRate: '21' })).lines).map((l) => l[1])).toEqual([
+      10000, 2100, 0, 0,
+    ]);
+    const at19 = [
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1600', -10000),
+    ];
+    expect(withReverseChargeVat(at19, 0, { accounts: ACCOUNTS })).toEqual({ ok: false, missing: ['rate'] });
+    const at21 = withReverseChargeVat(at19, 0, { accounts: ACCOUNTS, rate: '21' });
+    expect(at21.ok && brief(at21.lines).map((l) => l[1] || l[2])).toEqual([10000, 2100, 2100, 10000]);
+    // A pair worked out at 19% is held back.
+    const pair19 = [
+      at19[0] as ProposalLine,
+      proposalLine('1520', 1900, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1530', -1900, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1600', -10000),
+    ];
+    expect(reverseChargeMisfits(pair19, ACCOUNTS)).toEqual([0]);
+    // The supplier's VAT line given the purchase's reverse-charge code would be deducted in 5b: held back.
+    const stray = [
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1520', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1530', -2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1520', 1900, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1600', -11900),
+    ];
+    expect(reverseChargeMisfits(stray, ACCOUNTS)).toEqual([3]);
+    expect(proposalProblems({ lines: stray, entryDate: '2027-01-12', accounts: ACCOUNTS })).toEqual([
+      'vat_review',
+    ]);
   });
 
   it('says what it needs when it can’t add them', () => {
