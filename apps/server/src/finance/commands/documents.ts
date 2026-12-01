@@ -96,6 +96,9 @@ export const financeStoreUpload = financeCommand({
       .for('update');
     if (!row || row.personId !== ctx.actor.id) throw notFound('Upload');
     if (row.status === 'stored') throw conflict('That document is stored already.');
+    // Staging a large file takes time; a reservation that ran out meanwhile is swept, so it can't be stored now.
+    if (row.expiresAt.getTime() < ctx.now.getTime())
+      throw financeError('upload_mismatch', 'That upload waited too long. Start it again.');
     if (row.size !== input.staged.size || (row.sha256 && row.sha256 !== input.staged.sha256))
       throw badRequest('The file doesn’t match what was reserved. Upload it again.');
     const { document, duplicate } = await storeDocument(

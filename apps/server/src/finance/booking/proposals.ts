@@ -30,6 +30,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, toFinanceProposal } from '../views';
@@ -156,6 +157,18 @@ async function withBankLine(
   );
 }
 
+const LINK_REFUSED = {
+  counterpartyId: (n: number) => `Line ${n} names a counterparty this Whombat doesn’t know.`,
+  itemRef: (n: number) => `Line ${n} names an open item of another business or another counterparty.`,
+  documentId: (n: number) => `Line ${n} names a document that isn’t this booking’s.`,
+};
+
+/** Refuses a draft whose lines point outside its business (`../ledger/links.ts`), as its header would be. */
+async function checkLineLinks(tx: Tx, draft: LinkedDraft): Promise<void> {
+  const misfit = await lineLinkMisfit(tx, draft);
+  if (misfit) throw badRequest(LINK_REFUSED[misfit.field](misfit.line));
+}
+
 /** Dossiers that are done with (booked, a duplicate, not an invoice) take no new booking. */
 const DOSSIER_DONE = new Set(['booked', 'duplicate', 'not_invoice']);
 
@@ -203,6 +216,16 @@ export async function createProposal(
   if (input.bankLineId && (!line || line.adminId !== admin.id)) throw notFound('Bank line');
   if (line && (line.status === 'booked' || line.status === 'ignored'))
     throw conflict('That bank line is booked or ignored already.');
+  const lines = await withBankLine(tx, line?.id ?? null, input.lines);
+  await checkLineLinks(tx, {
+    burrowId,
+    adminId: admin.id,
+    dossierId: dossier?.id ?? null,
+    madeBy,
+    counterpartyId: input.counterpartyId ?? null,
+    invoiceNumber: input.invoiceNumber ?? null,
+    lines,
+  });
   const row = await storeDraftProposal(
     tx,
     {
@@ -211,7 +234,7 @@ export async function createProposal(
       kind: input.kind,
       entryDate: input.entryDate,
       description: input.description,
-      lines: await withBankLine(tx, line?.id ?? null, input.lines),
+      lines,
       madeBy,
       dossierId: dossier?.id ?? null,
       bankLineId: line?.id ?? null,
@@ -298,6 +321,15 @@ export async function updateProposal(
             ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
             : input.lines,
         );
+  await checkLineLinks(tx, {
+    burrowId: row.burrowId,
+    adminId: row.adminId,
+    dossierId: row.dossierId,
+    madeBy,
+    counterpartyId: input.counterpartyId !== undefined ? input.counterpartyId : row.counterpartyId,
+    invoiceNumber: input.invoiceNumber !== undefined ? input.invoiceNumber : row.invoiceNumber,
+    lines: lines ?? row.lines,
+  });
   const [updated] = await tx
     .update(financeProposals)
     .set({

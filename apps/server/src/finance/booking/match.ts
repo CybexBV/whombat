@@ -1,9 +1,9 @@
 /**
  * What Whombat does with a new bank line by itself (docs/architecture/finance.md), decided from the line and the open
  * items: book it against the one open item it surely pays (core's `bestBankMatch`: a reference that names the item,
- * or the counterparty's IBAN with exactly the open amount); book the bank's own costs on the costs account; or, when
- * the invoice it pays belongs to another administration, ask the owner. Anything less sure is left for the owner.
- * Pure.
+ * or the counterparty's IBAN with exactly the open amount); when the invoice it surely pays belongs to another
+ * administration, ask the owner; else book the bank's own costs on the costs account. Anything less sure is left for
+ * the owner. Pure.
  */
 import type { ProposalLine, VatCode } from '@whombat/core';
 import {
@@ -38,8 +38,8 @@ export function looksLikeBankCosts(line: BankLineFacts): boolean {
 }
 
 /**
- * What to do with a line: its own administration's items first, then the bank's costs, then another
- * administration's items (only a sure match there; a weaker one is nobody's business to guess).
+ * What to do with a line: its own administration's items first, then another administration's items (only a sure
+ * match there; a weaker one is nobody's business to guess), then the bank's costs.
  */
 export function decideBankLine<Item extends OpenItemFacts>(
   line: BankLineFacts,
@@ -48,10 +48,12 @@ export function decideBankLine<Item extends OpenItemFacts>(
 ): BankLineDecision<Item> {
   const mine = bestBankMatch(line, own);
   if (mine.match && mine.item) return { kind: 'item', item: mine.item, match: mine.match };
-  if (looksLikeBankCosts(line)) return { kind: 'bank_costs' };
+  // A fee's words are only a guess: a line that also surely names another business's invoice could be either, so it
+  // goes to the owner as that invoice's question and waits, instead of landing on the costs account.
   const theirs = bestBankMatch(line, others);
   if (theirs.match && theirs.item)
     return { kind: 'other_administration', item: theirs.item, match: theirs.match };
+  if (looksLikeBankCosts(line)) return { kind: 'bank_costs' };
   return { kind: 'none', candidates: mine.candidates };
 }
 

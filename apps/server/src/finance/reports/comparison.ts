@@ -31,7 +31,7 @@ import {
   newId,
   type PeriodKey,
 } from '@whombat/core';
-import { periodRange, rubricColumns } from '@whombat/core/finance';
+import { periodRange, rubricColumns, sumMinor } from '@whombat/core/finance';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -41,7 +41,7 @@ import {
   financeReferenceVat,
 } from '../../db/schema/index';
 import type { AdministrationRow } from '../views';
-import { balancesAt, inSnapshot } from './balances';
+import { balancesAt, exact, inSnapshot } from './balances';
 import { requireEuroBooks, vatReport } from './vat';
 
 type Reader = Db | Tx;
@@ -330,7 +330,8 @@ export function comparisonView(
       .filter((f) => !scope || f.scope === scope)
       .map((f): ComparisonRow => {
         const d = kept.get(keyOf(f));
-        const difference = f.ours - (f.theirs ?? 0);
+        // Two figures that each hold to the cent can be apart by more than that: exact, or refused as too large.
+        const difference = exact(() => sumMinor([f.ours, -(f.theirs ?? 0)]));
         return {
           scope: f.scope,
           key: f.key,

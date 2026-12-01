@@ -18,6 +18,7 @@ import {
   burrows,
   events,
   financeAccounts,
+  financeCounterparties,
   financeDocuments,
   financeEntries,
   financeProposals,
@@ -446,6 +447,18 @@ describe('the journal', () => {
       documentId: null,
       bankLineId: null,
     };
+    // The open item names a counterparty of this box, as a draft's line must.
+    await t.services.db
+      .insert(financeCounterparties)
+      .values({
+        id: 'fcp_aaaaaaaaaaaa',
+        burrowId: TEST_BURROW_ID,
+        name: 'Acme Supplies B.V.',
+        nameNorm: 'acme supplies',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .onConflictDoNothing();
     await t.services.db.insert(financeProposals).values({
       id: proposalId,
       burrowId: TEST_BURROW_ID,

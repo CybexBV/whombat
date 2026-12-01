@@ -1,0 +1,141 @@
+/**
+ * Where a draft's lines point (docs/architecture/finance.md, Posting). Like the draft's own dossier and bank line, a
+ * line's counterparty, open item and document belong to the draft's business: the counterparty is one of this box's,
+ * the open item is this business's (or the draft's own new one), and the document is one of the draft's dossier, or
+ * for the owner's own entry without a dossier, one of the business's. Checked when the owner or the assistant saves a
+ * draft and again when it is posted, so a link that changed in between is caught too.
+ */
+import { itemRefFor } from '@whombat/core/finance';
+import { and, eq, inArray } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
+import {
+  financeBankStatements,
+  financeCounterparties,
+  financeDossierDocuments,
+  financeDossiers,
+  financeImports,
+  financeLines,
+} from '../../db/schema/index';
+import type { ProposalRow } from '../views';
+
+type Reader = Db | Tx;
+
+export type LinkedDraft = Pick<
+  ProposalRow,
+  'burrowId' | 'adminId' | 'dossierId' | 'madeBy' | 'counterpartyId' | 'invoiceNumber' | 'lines'
+>;
+
+export interface LineLinkMisfit {
+  /** The line, from 1. */
+  line: number;
+  field: 'counterpartyId' | 'itemRef' | 'documentId';
+}
+
+/** The counterparty an open item's key names (`<counterpartyId>:<invoice number>`), or null for a key without one. */
+function partyOf(itemRef: string): string | null {
+  const at = itemRef.indexOf(':');
+  return at > 0 ? itemRef.slice(0, at) : null;
+}
+
+/** The documents among `ids` that belong to the business: one of its dossiers', statements' or imports' files. */
+async function businessDocuments(db: Reader, draft: LinkedDraft, ids: string[]): Promise<Set<string>> {
+  const [dossiers, statements, imports] = await Promise.all([
+    db
+      .select({ id: financeDossierDocuments.documentId })
+      .from(financeDossierDocuments)
+      .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+      .where(
+        and(eq(financeDossiers.adminId, draft.adminId), inArray(financeDossierDocuments.documentId, ids)),
+      ),
+    db
+      .select({ id: financeBankStatements.documentId })
+      .from(financeBankStatements)
+      .where(
+        and(eq(financeBankStatements.adminId, draft.adminId), inArray(financeBankStatements.documentId, ids)),
+      ),
+    db
+      .select({ id: financeImports.documentId })
+      .from(financeImports)
+      .where(and(eq(financeImports.adminId, draft.adminId), inArray(financeImports.documentId, ids))),
+  ]);
+  return new Set([...dossiers, ...statements, ...imports].map((r) => r.id));
+}
+
+/** The first line link that points outside the draft's business (see the header); null when every link is its own. */
+export async function lineLinkMisfit(db: Reader, draft: LinkedDraft): Promise<LineLinkMisfit | null> {
+  const parties = new Set<string>();
+  const refs = new Set<string>();
+  const docs = new Set<string>();
+  for (const l of draft.lines) {
+    if (l.counterpartyId) parties.add(l.counterpartyId);
+    if (l.itemRef) {
+      refs.add(l.itemRef);
+      const party = partyOf(l.itemRef);
+      if (party) parties.add(party);
+    }
+    if (l.documentId) docs.add(l.documentId);
+  }
+  if (parties.size === 0 && refs.size === 0 && docs.size === 0) return null;
+  const ids = [...docs];
+  const [known, items, documents] = await Promise.all([
+    parties.size === 0
+      ? []
+      : db
+          .select({ id: financeCounterparties.id })
+          .from(financeCounterparties)
+          .where(
+            and(
+              eq(financeCounterparties.burrowId, draft.burrowId),
+              inArray(financeCounterparties.id, [...parties]),
+            ),
+          ),
+    refs.size === 0
+      ? []
+      : db
+          .selectDistinct({ adminId: financeLines.adminId, itemRef: financeLines.itemRef })
+          .from(financeLines)
+          .where(and(eq(financeLines.burrowId, draft.burrowId), inArray(financeLines.itemRef, [...refs]))),
+    ids.length === 0
+      ? new Set<string>()
+      : draft.dossierId
+        ? db
+            .select({ id: financeDossierDocuments.documentId })
+            .from(financeDossierDocuments)
+            .where(
+              and(
+                eq(financeDossierDocuments.dossierId, draft.dossierId),
+                inArray(financeDossierDocuments.documentId, ids),
+              ),
+            )
+            .then((rows) => new Set(rows.map((r) => r.id)))
+        : // Only the owner's own entry may name a file of the business that is no dossier's: the assistant's and
+          // Whombat's cite what they read, which is a dossier's.
+          draft.madeBy === 'person'
+          ? businessDocuments(db, draft, ids)
+          : new Set<string>(),
+  ]);
+  const ours = new Set(known.map((k) => k.id));
+  // Which of the box's businesses have each item in their books.
+  const booked = new Map<string, Set<string>>();
+  for (const i of items) {
+    if (!i.itemRef) continue;
+    const at = booked.get(i.itemRef) ?? new Set<string>();
+    at.add(i.adminId);
+    booked.set(i.itemRef, at);
+  }
+  // A draft opens its own invoice's item; any other item it names must be in this business's books already, or in none.
+  const own = itemRefFor(draft.counterpartyId, draft.invoiceNumber);
+  for (const [index, l] of draft.lines.entries()) {
+    const line = index + 1;
+    if (l.counterpartyId && !ours.has(l.counterpartyId)) return { line, field: 'counterpartyId' };
+    if (l.itemRef) {
+      const party = partyOf(l.itemRef);
+      if (!party || !ours.has(party) || (l.counterpartyId && l.counterpartyId !== party))
+        return { line, field: 'itemRef' };
+      const at = booked.get(l.itemRef);
+      if (l.itemRef !== own && at && !at.has(draft.adminId)) return { line, field: 'itemRef' };
+    }
+    if (l.documentId && !documents.has(l.documentId)) return { line, field: 'documentId' };
+  }
+  return null;
+}
