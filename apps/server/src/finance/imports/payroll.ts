@@ -2,12 +2,14 @@
  * A payroll run as a booking proposal (docs/architecture/finance.md, Imports): the provider's journal names its own
  * accounts, so each line is placed by what it is (gross wages, employer charges, pension, net wages to pay, wage tax to
  * pay) on the administration's own accounts: the account with that part's role when the chart has one, else the
- * template's code for it (a chart made before the roles), and anything Whombat can't place on the suspense account for
- * the owner to look at. Lines on the same account are added up, so the journal holds one line per account per run,
+ * template's code for it when that account is still the template's own (a chart made before the roles), and anything
+ * Whombat can't place on the suspense account for the owner to look at, one line per account of the provider's so the
+ * owner sees what each was. Lines on the same account are added up, so the journal holds one line per account per run,
  * whatever the file says per employee. Pure.
  */
+import { createHash } from 'node:crypto';
 import type { AccountRole, FinanceDate, PeriodKey, ProposalLine } from '@whombat/core';
-import { periodRange, proposalLine, sumMinor } from '@whombat/core/finance';
+import { chartTemplate, normalizeName, periodRange, proposalLine, sumMinor } from '@whombat/core/finance';
 import { compareBytes } from './ranges';
 
 /** What a payroll line is for. */
@@ -32,12 +34,20 @@ const WORDS: readonly [RegExp, (debit: boolean) => PayrollPart][] = [
   [/bruto|gross|salari|\bloon\b|lonen|wage|vakantiegeld|holiday|bonus/, () => 'gross_wages'],
 ];
 
-/** What a line of the provider's journal is, by its words and side. */
+/**
+ * What a line of the provider's journal is, by its words and side. Words that say nothing leave it unknown on either
+ * side: a cost nobody named isn't wages because it is a debit.
+ */
 export function payrollPart(description: string, debit: boolean): PayrollPart {
   const text = description.toLowerCase();
   for (const [pattern, part] of WORDS) if (pattern.test(text)) return part(debit);
-  return debit ? 'gross_wages' : 'unknown';
+  return 'unknown';
 }
+
+/** The template's account names by code: a code is the template's only while its account still has that name. */
+const TEMPLATE_NAMES = new Map(
+  chartTemplate('nl_small_business').map((a) => [a.code, normalizeName(a.name)]),
+);
 
 /**
  * Where each part goes, in order of preference: the account with its role, else the template's code for it; a part
@@ -70,6 +80,8 @@ export interface PayrollAccount {
 }
 
 export interface PayrollLineIn {
+  /** The provider's own account for the line, when the file says. */
+  accountCode?: string | null;
   description: string;
   debit: number;
   credit: number;
@@ -91,9 +103,12 @@ export function payrollAccount(
 ): { account: PayrollAccount; placed: boolean } | null {
   const open = (a: PayrollAccount) =>
     (a.activeFrom === null || a.activeFrom <= day) && (a.activeUntil === null || a.activeUntil >= day);
+  // Another chart may use the template's code for something else: the code counts only for the template's account.
+  const isTemplates = (a: PayrollAccount, code: string) =>
+    a.code === code && normalizeName(a.name) === TEMPLATE_NAMES.get(code);
   for (const place of PLACES[part]) {
     const found = accounts.find(
-      (a) => ('role' in place ? a.role === place.role : a.code === place.code) && open(a),
+      (a) => ('role' in place ? a.role === place.role : isTemplates(a, place.code)) && open(a),
     );
     if (found) return { account: found, placed: true };
   }
@@ -111,7 +126,7 @@ export function payrollProposal(
   documentId: string | null,
 ): PayrollProposal | null {
   const entryDate = periodRange(run.period).to;
-  const byAccount = new Map<string, { account: PayrollAccount; amount: number }>();
+  const byAccount = new Map<string, { account: PayrollAccount; amount: number; source: string | null }>();
   let unplaced = 0;
   for (const l of run.lines) {
     const amount = l.debit - l.credit;
@@ -119,18 +134,23 @@ export function payrollProposal(
     const found = payrollAccount(payrollPart(l.description, amount > 0), accounts, entryDate);
     if (!found) return null;
     if (!found.placed) unplaced++;
-    const known = byAccount.get(found.account.code);
+    // What Whombat couldn't place stays apart per account of the provider's, so the owner sees what each was.
+    const source = found.placed ? null : (l.accountCode ?? null);
+    const key = `${found.account.code}\u0000${source ?? ''}`;
+    const known = byAccount.get(key);
     if (known) known.amount = sumMinor([known.amount, amount]);
-    else byAccount.set(found.account.code, { account: found.account, amount });
+    else byAccount.set(key, { account: found.account, amount, source });
   }
   const lines = [...byAccount.values()]
     .filter((a) => a.amount !== 0)
-    .sort((a, b) => compareBytes(a.account.code, b.account.code))
+    .sort(
+      (a, b) => compareBytes(a.account.code, b.account.code) || compareBytes(a.source ?? '', b.source ?? ''),
+    )
     // The account's own name: the journal says what the money is, not who it was for. What went to suspense is
-    // Whombat's guess, held back until the owner chooses where it belongs.
+    // Whombat's guess, held back until the owner chooses where it belongs, named by the provider's account.
     .map((a) =>
       proposalLine(a.account.code, a.amount, {
-        description: a.account.name.slice(0, 200),
+        description: (a.source ? `${a.source} · ${a.account.name}` : a.account.name).slice(0, 200),
         documentId,
         ...(a.account.role === 'suspense' ? { placeholder: true } : {}),
       }),
@@ -142,4 +162,18 @@ export function payrollProposal(
     lines,
     unplaced,
   };
+}
+
+/**
+ * What a run says, as a fingerprint: its period and its lines (the provider's account, words and amounts), in a fixed
+ * order. The same run sent again has the same one; a corrected run under the same reference doesn't.
+ */
+export function payrollRunHash(run: { period: PeriodKey; lines: readonly PayrollLineIn[] }): string {
+  const lines = run.lines
+    .map((l) => [l.accountCode ?? '', l.description, l.debit, l.credit] as const)
+    .map((l) => JSON.stringify(l))
+    .sort(compareBytes);
+  return createHash('sha256')
+    .update(JSON.stringify([run.period, lines]))
+    .digest('hex');
 }
