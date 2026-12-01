@@ -327,6 +327,33 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     expect((await readRoom(again, room)).find((m) => m.id === secret)?.text).toContain(FIGURE);
   });
 
+  it('a flat room’s Finance answer at the edge of a turn’s window stays in view when a new message pushes it out', async () => {
+    const room = await taskChat('tsk_edge');
+    const books = await flatTurn(room);
+    await readBooks(books);
+    const res = await callTool(t.services, books, 'post_message', {
+      conversationId: room,
+      text: `You owe ${FIGURE}.`,
+    });
+    expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+    const secret = (res.structuredContent as { messageId: string }).messageId;
+    // With the new turn's request the answer is the oldest of the room's latest messages its window shows.
+    for (let i = 0; i < FINANCE_VIEW_ROOM - 2; i++) await said(room, `Note ${i}`);
+    const edge = await flatTurn(room);
+    expect((await context(edge)).memoryWrites).toBe(false);
+
+    // The owner says one more thing before the reply: the answer is past the room's latest messages now.
+    await said(room, 'One more thing');
+    expect((await readRoom(edge, room)).find((m) => m.id === secret)?.text).toContain(FIGURE);
+    const reply = await callTool(t.services, edge, 'post_message', { conversationId: room, text: 'Noted.' });
+    expect(reply.isError, JSON.stringify(reply.structuredContent)).not.toBe(true);
+    const [row] = await db()
+      .select()
+      .from(messages)
+      .where(eq(messages.id, (reply.structuredContent as { messageId: string }).messageId));
+    expect(row?.finance).toBe(true);
+  });
+
   it('a turn with Finance in view reports no change and keeps its task chat’s title', async () => {
     const room = await taskChat('tsk_title');
     const books = await flatTurn(room);
