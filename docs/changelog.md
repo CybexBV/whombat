@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- While T3 Code works on a job, your phone buzzes again when it finishes or asks you something.
 - The Servers page follows your servers live again instead of waiting for a refresh, and picks up again by itself
   when the servers' live updates go quiet.
 - An automation run you paused before it started waits its turn again when you resume it, and Go again and Continue

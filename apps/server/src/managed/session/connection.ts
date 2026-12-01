@@ -112,6 +112,11 @@ export class SessionConnection {
   /** This session's own state for session ops: the live claim and screen sign-in begins (CC-07, MR-49). Memory only. */
   readonly scope: SessionScope = { claimBegin: null, presenceKey: `session:${++presenceSessions}:` };
   private readonly subscriptions = new Map<string, SubscriptionSlot>();
+  /**
+   * Subscriptions this session dropped with `snapshot_required`: the client subscribes them again by itself, which is
+   * not the person coming back to a screen (it would hold their pushes while a large view keeps reloading).
+   */
+  private readonly droppedByUs = new Set<string>();
   private sendChain: Promise<void> = Promise.resolve();
   private closed = false;
   /** Unenrolled sessions: the idle and lifetime timers (MR-28). */
@@ -728,6 +733,7 @@ export class SessionConnection {
    * event log aren't sent (`deliver` checks `closed`) — and a subscribe of it still being answered is superseded.
    */
   private dropSubscription(sub: string): void {
+    this.droppedByUs.delete(sub);
     const slot = this.subscriptions.get(sub);
     if (!slot) return;
     slot.generation += 1;
@@ -751,6 +757,7 @@ export class SessionConnection {
     }
     const mine = slot;
     const generation = ++mine.generation;
+    const againAfterDrop = this.droppedByUs.delete(msg.sub);
     const current = () =>
       !this.closed && this.subscriptions.get(msg.sub) === mine && mine.generation === generation;
     /** A slot this subscribe made and never answered: gone again when it ends without registering. */
@@ -807,7 +814,7 @@ export class SessionConnection {
       reg.registered();
       mine.close = null;
       this.subscriptions.delete(msg.sub);
-      void this.send({ t: 'snapshot_required', sub: msg.sub, reason: 'overflow', cursor });
+      void this.send(this.snapshotRequired(msg.sub, 'overflow', cursor));
     };
     const result = await this.runtime.events.subscribe(
       {
@@ -841,7 +848,7 @@ export class SessionConnection {
           if (reg.dropped !== null || !current()) return;
           mine.close = null;
           this.subscriptions.delete(sub);
-          void this.send({ t: 'snapshot_required', sub, reason: 'overflow', cursor });
+          void this.send(this.snapshotRequired(sub, 'overflow', cursor));
         },
       },
       { id: msg.sub, topics: msg.topics, after: msg.after ?? null },
@@ -856,8 +863,8 @@ export class SessionConnection {
       // An expired cursor (rows swept while it replayed) needs the head; an event too large, its own cursor.
       await this.send(
         result.snapshotRequired
-          ? { t: 'snapshot_required', sub: msg.sub, reason: result.snapshotRequired, cursor: result.cursor }
-          : { t: 'snapshot_required', sub: msg.sub, reason: 'overflow', cursor: reg.dropped as string },
+          ? this.snapshotRequired(msg.sub, result.snapshotRequired, result.cursor)
+          : this.snapshotRequired(msg.sub, 'overflow', reg.dropped as string),
       );
       return;
     }
@@ -868,7 +875,20 @@ export class SessionConnection {
       principal.account.id,
       msg.topics,
       result.denied.map((d) => d.topic),
+      againAfterDrop,
     );
+  }
+
+  /** `snapshot_required` for a subscription this session drops, remembered so its re-subscribe isn't presence. */
+  private snapshotRequired(
+    sub: string,
+    reason: Extract<ApplianceMessage, { t: 'snapshot_required' }>['reason'],
+    cursor: string,
+  ): Extract<ApplianceMessage, { t: 'snapshot_required' }> {
+    // Sub ids are the client's: a few at most, but a client that never subscribes again mustn't grow this.
+    if (this.droppedByUs.size >= SESSION_MAX_SUBSCRIPTIONS * 2) this.droppedByUs.clear();
+    this.droppedByUs.add(sub);
+    return { t: 'snapshot_required', sub, reason, cursor };
   }
 
   /**
@@ -880,6 +900,7 @@ export class SessionConnection {
     accountId: string,
     subscribed: readonly string[],
     denied: readonly string[],
+    againAfterDrop: boolean,
   ): Promise<void> {
     const followed = subscribed.filter((t) => !denied.includes(t)).map((t) => parseTopic(t));
     const burrowIds = followed.flatMap((t) => (t?.kind === 'burrow' ? [t.id] : []));
@@ -896,7 +917,12 @@ export class SessionConnection {
       .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person'), or(...where)));
     if (this.closed) return;
     const presence = presenceFor(services);
-    for (const p of people) presence.connect(`${this.scope.presenceKey}${p.burrowId}`, p.burrowId, p.id);
+    for (const p of people) {
+      const key = `${this.scope.presenceKey}${p.burrowId}`;
+      // Subscribing again after we dropped it keeps the person's connection as it was: nobody opened anything.
+      if (againAfterDrop && presence.has(key)) continue;
+      presence.connect(key, p.burrowId, p.id);
+    }
   }
 
   /* Streams ------------------------------------------------------------------------------------ */
