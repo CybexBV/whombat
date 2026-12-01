@@ -176,7 +176,10 @@ export const DESK_MESSAGES = splitPairs({
   'desk.cancel': ['Cancel', 'Annuleren'],
   'desk.delete': ['Delete', 'Verwijderen'],
   'desk.pairThisScreen': ['Pair this screen', 'Koppel dit scherm'],
-  'desk.pairHint': ['Type these letters in Settings → Screens.', 'Typ deze letters in Instellingen → Schermen.'],
+  'desk.pairHint': [
+    'Type these letters in Settings → Screens.',
+    'Typ deze letters in Instellingen → Schermen.',
+  ],
   'desk.typeToAsk': ['Type to ask {assistant}', 'Typ om {assistant} iets te vragen'],
   'desk.tapToTalk': ['Tap to talk', 'Tik om te praten'],
   'desk.wordsFirst': [
