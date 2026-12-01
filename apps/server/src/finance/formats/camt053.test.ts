@@ -1,0 +1,155 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { CamtError, parseCamt053 } from './camt053';
+
+const fixture = readFileSync(new URL('./fixtures/camt053-two-statements.xml', import.meta.url), 'utf8');
+
+/** A one-statement camt.053.001.02 file: status as text, the debtor's name straight under `Dbtr`. */
+const v02 = (closing: string, entries: string) => `<?xml version="1.0"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>
+  <GrpHdr><MsgId>M-1</MsgId></GrpHdr>
+  <Stmt><Id>S-1</Id><Acct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></Acct>
+    <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">10.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Dt><Dt>2026-11-30</Dt></Dt></Bal>
+    <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">${closing}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-12-01</Dt></Dt></Bal>
+    ${entries}
+  </Stmt>
+</BkToCstmrStmt></Document>`;
+
+const received = `<Ntry><Amt Ccy="EUR">121.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+  <BookgDt><Dt>2026-12-01</Dt></BookgDt><ValDt><Dt>2026-12-01</Dt></ValDt>
+  <NtryDtls><TxDtls><Refs><EndToEndId>E2E-9</EndToEndId></Refs>
+    <RltdPties><Dbtr><Nm>Example Trading B.V.</Nm></Dbtr><DbtrAcct><Id><IBAN>NL02ABNA0123456789</IBAN></Id></DbtrAcct>
+      <Cdtr><Nm>Voorbeeld Holding B.V.</Nm></Cdtr></RltdPties>
+    <RmtInf><Ustrd>INV-2026-0100</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>`;
+
+describe('a camt.053 file with two statements', () => {
+  const file = parseCamt053(fixture);
+  const [first, second] = file.statements;
+
+  it('reads each statement with its account, period and balances', () => {
+    expect(file.messageId).toBe('STMT-20261203-001');
+    expect(file.statements).toHaveLength(2);
+    expect(first).toMatchObject({
+      statementRef: 'STMT-20261202',
+      sequence: '336',
+      iban: 'NL20INGB0001234567',
+      currency: 'EUR',
+      fromDate: '2026-12-02',
+      toDate: '2026-12-02',
+      openingBalance: 100000,
+      closingBalance: 17350,
+      balanced: true,
+      skipped: 1,
+    });
+    expect(second).toMatchObject({
+      iban: 'NL20INGB0001234567',
+      fromDate: '2026-12-02',
+      toDate: '2026-12-03',
+      openingBalance: 17350,
+      closingBalance: 36790,
+      balanced: true,
+      skipped: 0,
+    });
+  });
+
+  it('signs each booked line and names who paid or was paid', () => {
+    expect(first?.entries.map((e) => e.amount)).toEqual([-142800, 60500, -350]);
+    expect(first?.entries[0]).toMatchObject({
+      currency: 'EUR',
+      bookingDate: '2026-12-02',
+      valueDate: '2026-12-02',
+      counterpartyName: 'Acme Supplies B.V.',
+      counterpartyIban: 'NL91ABNA0417164300',
+      description: 'INV-2026-0042 Voorbeeld Holding',
+      endToEndId: 'E2E-2026-0042',
+      bankReference: 'BANK-0001',
+    });
+    // Money in names the debtor; a payment reference stands in for missing text; NOTPROVIDED is no reference.
+    expect(first?.entries[1]).toMatchObject({
+      counterpartyName: 'Example Trading B.V.',
+      counterpartyIban: 'NL02ABNA0123456789',
+      description: '1234567890123456',
+      endToEndId: null,
+    });
+    expect(first?.entries[2]).toMatchObject({
+      counterpartyName: null,
+      description: 'Kosten betalingsverkeer',
+    });
+  });
+
+  it('names no counterparty for a batch, but keeps all its texts', () => {
+    const batch = second?.entries[2];
+    expect(batch).toMatchObject({ amount: 20000, counterpartyName: null, endToEndId: null });
+    expect(batch?.description).toBe('INV-2026-0100 INV-2026-0101');
+  });
+
+  it('keeps two identical lines on one day as two, and each line’s hash stable', () => {
+    const [coffee1, coffee2] = second?.entries ?? [];
+    expect(coffee1?.lineHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(coffee1?.lineHash).not.toBe(coffee2?.lineHash);
+    const again = parseCamt053(fixture);
+    expect(again.statements.flatMap((s) => s.entries.map((e) => e.lineHash))).toEqual(
+      file.statements.flatMap((s) => s.entries.map((e) => e.lineHash)),
+    );
+    const hashes = file.statements.flatMap((s) => s.entries.map((e) => e.lineHash));
+    expect(new Set(hashes).size).toBe(hashes.length);
+  });
+
+  it('gives a line the same hash in an overlapping statement, in this file or another', () => {
+    const alone = parseCamt053(v02('111.00', received)).statements[0]?.entries[0]?.lineHash;
+    const overlap = `<Stmt><Id>S-0</Id><Acct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></Acct>${received}</Stmt><Stmt>`;
+    const twice = parseCamt053(v02('111.00', received).replace('<Stmt>', overlap));
+    expect(twice.statements.map((s) => s.entries[0]?.lineHash)).toEqual([alone, alone]);
+  });
+});
+
+describe('camt.053.001.02', () => {
+  it('reads the status as text and the name straight under the party', () => {
+    const file = parseCamt053(v02('111.00', received));
+    const [statement] = file.statements;
+    expect(statement).toMatchObject({
+      openingBalance: -1000,
+      closingBalance: 11100,
+      balanced: true,
+      currency: 'EUR',
+    });
+    expect(statement?.entries[0]).toMatchObject({ amount: 12100, counterpartyName: 'Example Trading B.V.' });
+  });
+
+  it('says when the lines don’t add up to the closing balance', () => {
+    const [statement] = parseCamt053(v02('112.00', received)).statements;
+    expect(statement?.balanced).toBe(false);
+    expect(statement?.entries).toHaveLength(1);
+  });
+
+  it('can’t say whether a statement without a closing balance adds up', () => {
+    const [statement] = parseCamt053(
+      v02('1', received).replace(/<Bal><Tp><CdOrPrtry><Cd>CLBD[\s\S]*?<\/Bal>/, ''),
+    ).statements;
+    expect(statement?.balanced).toBeNull();
+    expect(statement?.toDate).toBe('2026-12-01');
+  });
+
+  it('counts a line without a readable amount as skipped, so the balance shows it', () => {
+    const broken = received.replace('<Amt Ccy="EUR">121.00</Amt>', '<Amt Ccy="EUR">12,10</Amt>');
+    const [statement] = parseCamt053(v02('111.00', broken)).statements;
+    expect(statement).toMatchObject({ skipped: 1, balanced: false });
+  });
+});
+
+describe('what isn’t a camt.053 statement', () => {
+  const code = (input: string) => {
+    try {
+      parseCamt053(input);
+    } catch (error) {
+      return error instanceof CamtError ? error.code : 'other';
+    }
+    return null;
+  };
+  it('is refused with a code', () => {
+    expect(code('<Document><BkToCstmrDbtCdtNtfctn/></Document>')).toBe('not_camt053');
+    expect(code('<Document><BkToCstmrStmt><GrpHdr/></BkToCstmrStmt></Document>')).toBe('no_statements');
+    expect(code('<!DOCTYPE x><Document/>')).toBe('doctype');
+    expect(code('<Document><BkToCstmrStmt></Document>')).toBe('malformed');
+  });
+});

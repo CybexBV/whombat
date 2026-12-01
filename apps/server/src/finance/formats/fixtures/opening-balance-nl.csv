@@ -1,0 +1,6 @@
+Rekening;Omschrijving;Debet;Credit
+0100;Inventaris;5.000,00;
+1100;Bank;2.000,00;
+1300;Debiteuren;1.210,00;
+0500;Eigen vermogen;;8.210,00
+1520;Af te dragen btw;0,00;0,00

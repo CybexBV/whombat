@@ -1,0 +1,136 @@
+/**
+ * A payroll journal as CSV, the summary a payroll provider exports per run: run reference; period; account code;
+ * description; debit; credit; and an optional employee reference. Lines are grouped per run; each run must balance
+ * and stay in one period.
+ */
+
+import type { ImportProblem, PeriodKey } from '@whombat/core';
+import { parseMonthText, sumMinor } from '@whombat/core/finance';
+import { amountCell, cell, headerColumns, ProblemList, readCsv } from './csv-common';
+
+export interface PayrollLine {
+  line: number;
+  accountCode: string;
+  description: string;
+  debit: number;
+  credit: number;
+  employeeRef: string | null;
+}
+
+export interface PayrollRunCsv {
+  runRef: string;
+  period: PeriodKey;
+  lines: PayrollLine[];
+  totals: { debit: number; credit: number };
+  balanced: boolean;
+}
+
+export interface PayrollCsv {
+  runs: PayrollRunCsv[];
+  problems: ImportProblem[];
+}
+
+const COLUMNS = {
+  run: [
+    'run',
+    'run reference',
+    'run ref',
+    'run id',
+    'reference',
+    'referentie',
+    'verloning',
+    'loonrun',
+    'boekstuk',
+  ],
+  period: ['period', 'periode', 'month', 'maand'],
+  account: ['account', 'account code', 'accountcode', 'rekening', 'grootboekrekening', 'grootboek', 'code'],
+  description: ['description', 'omschrijving'],
+  debit: ['debit', 'debet'],
+  credit: ['credit'],
+  employee: [
+    'employee',
+    'employee reference',
+    'employee ref',
+    'werknemer',
+    'medewerker',
+    'personeelsnummer',
+    'personeelsnr',
+  ],
+} as const;
+
+/** Read a payroll journal. A run that doesn't balance or spans two periods is a blocking problem. */
+export function parsePayrollCsv(input: string | Uint8Array): PayrollCsv {
+  const problems = new ProblemList();
+  const csv = readCsv(input, problems);
+  if (!csv) return { runs: [], problems: problems.list };
+  const mapped =
+    headerColumns(csv.rows, COLUMNS, ['run', 'period', 'account', 'debit', 'credit']) ??
+    ((csv.rows[0]?.cells.length ?? 0) >= 6
+      ? {
+          columns: { run: 0, period: 1, account: 2, description: 3, debit: 4, credit: 5, employee: 6 },
+          data: csv.rows,
+        }
+      : null);
+  if (!mapped) {
+    problems.add('wrong_format', null);
+    return { runs: [], problems: problems.list };
+  }
+  const { columns, data } = mapped as {
+    columns: Partial<Record<keyof typeof COLUMNS, number>>;
+    data: typeof csv.rows;
+  };
+  const runs = new Map<string, PayrollRunCsv & { firstLine: number }>();
+  for (const { line, cells } of data) {
+    const at = `line ${line}`;
+    const runRef = cell(cells, columns.run);
+    const accountCode = cell(cells, columns.account);
+    const periodText = cell(cells, columns.period);
+    if (!runRef || !accountCode || !periodText) {
+      problems.add('missing_field', at);
+      continue;
+    }
+    const period = parseMonthText(periodText);
+    const debit = amountCell(cell(cells, columns.debit), csv.notation);
+    const credit = amountCell(cell(cells, columns.credit), csv.notation);
+    if (!period || debit === undefined || credit === undefined) {
+      problems.add('unreadable', at);
+      continue;
+    }
+    const net = (debit ?? 0) - (credit ?? 0);
+    if (net === 0) continue;
+    let run = runs.get(runRef);
+    if (!run) {
+      run = {
+        runRef: runRef.slice(0, 80),
+        period,
+        lines: [],
+        totals: { debit: 0, credit: 0 },
+        balanced: true,
+        firstLine: line,
+      };
+      runs.set(runRef, run);
+    } else if (run.period !== period) {
+      problems.add('wrong_format', at);
+      continue;
+    }
+    run.lines.push({
+      line,
+      accountCode: accountCode.slice(0, 20),
+      description: cell(cells, columns.description).slice(0, 200),
+      debit: Math.max(net, 0),
+      credit: Math.max(-net, 0),
+      employeeRef: cell(cells, columns.employee).slice(0, 80) || null,
+    });
+  }
+  const result: PayrollRunCsv[] = [];
+  for (const { firstLine, ...run } of runs.values()) {
+    run.totals = {
+      debit: sumMinor(run.lines.map((l) => l.debit)),
+      credit: sumMinor(run.lines.map((l) => l.credit)),
+    };
+    run.balanced = run.totals.debit === run.totals.credit;
+    if (!run.balanced) problems.add('unbalanced', `line ${firstLine}`);
+    result.push(run);
+  }
+  return { runs: result, problems: problems.list };
+}

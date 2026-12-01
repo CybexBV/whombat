@@ -1,0 +1,204 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parseXaf, XafError, xafMonthEndBalances } from './xaf';
+
+const fixture = readFileSync(new URL('./fixtures/xaf32-opening-two-journals.xaf', import.meta.url), 'utf8');
+
+/** The fixture with one piece of text swapped, which must be there exactly once. */
+const changed = (from: string, to: string) => {
+  expect(fixture.split(from)).toHaveLength(2);
+  return fixture.replace(from, to);
+};
+
+const codes = (file: ReturnType<typeof parseXaf>) => file.problems.map((p) => `${p.code} @ ${p.at}`);
+
+describe('an XAF 3.2 audit file', () => {
+  const file = parseXaf(fixture);
+
+  it('reads the header and the company', () => {
+    expect(file.version).toBe('3.2');
+    expect(file.header).toEqual({
+      fiscalYear: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      currency: 'EUR',
+      software: 'Example Books',
+      softwareVersion: '1.0',
+      created: '2026-03-01',
+    });
+    expect(file.company).toEqual({
+      name: 'Voorbeeld Holding B.V.',
+      registrationId: '00099998',
+      vatId: 'NL000099998B57',
+      address: { street: 'Voorbeeldlaan 10', postcode: '1011 AA', city: 'Amsterdam', country: 'NL' },
+    });
+  });
+
+  it('reads the chart and the customers and suppliers', () => {
+    expect(file.accounts).toHaveLength(8);
+    expect(file.accounts[0]).toEqual({
+      code: '0100',
+      name: 'Inventaris',
+      kind: 'balance',
+      leadCode: 'BMvaBedInv',
+    });
+    expect(file.accounts.find((a) => a.code === '8000')?.kind).toBe('profit_loss');
+    expect(file.relations).toEqual([
+      {
+        id: 'D1001',
+        name: 'Example Trading B.V.',
+        type: 'customer',
+        vatId: 'NL000099991B11',
+        registrationId: '00099991',
+        iban: 'NL02ABNA0123456789',
+        country: 'NL',
+      },
+      {
+        id: 'C2001',
+        name: 'Acme Supplies B.V.',
+        type: 'supplier',
+        vatId: 'NL000099995B12',
+        registrationId: null,
+        iban: 'NL91ABNA0417164300',
+        country: 'NL',
+      },
+    ]);
+  });
+
+  it('reads the opening balance and the journals with their lines', () => {
+    expect(file.opening?.date).toBe('2026-01-01');
+    expect(file.opening?.lines).toContainEqual({ accountCode: '0500', debit: 0, credit: 821000 });
+    expect(file.journals.map((j) => [j.id, j.type, j.transactions.length])).toEqual([
+      ['70', 'S', 1],
+      ['10', 'B', 2],
+    ]);
+    const sale = file.journals[0]?.transactions[0];
+    expect(sale).toMatchObject({
+      nr: '2026001',
+      date: '2026-01-15',
+      periodNumber: 1,
+      description: 'Example Trading B.V.',
+    });
+    expect(sale?.lines[0]).toMatchObject({
+      accountCode: '1300',
+      debit: 60500,
+      credit: 0,
+      relationId: 'D1001',
+      invoiceRef: 'INV-2026-0001',
+      documentRef: 'INV-2026-0001',
+    });
+    expect(sale?.lines[1]?.vat).toEqual({ code: '1', rate: '21.00', amount: 10500 });
+    expect(file.totals).toEqual({ debit: 193600, credit: 193600, lines: 8 });
+    expect(file.problems).toEqual([]);
+  });
+
+  it('works out each account’s balance at every month end', () => {
+    const ends = xafMonthEndBalances(file);
+    expect(ends).toHaveLength(12);
+    expect(ends[0]).toEqual({
+      periodEnd: '2026-01-31',
+      balances: {
+        '0100': 500000,
+        '1100': 321000,
+        '1300': 60500,
+        '0500': -821000,
+        '1520': -10500,
+        '8000': -50000,
+      },
+    });
+    expect(ends[1]?.balances).toMatchObject({ '1100': 308900, '4000': 10000, '1510': 2100 });
+    expect(ends[11]).toEqual({ periodEnd: '2026-12-31', balances: ends[1]?.balances });
+  });
+});
+
+describe('an audit file that doesn’t add up', () => {
+  it('says when the declared totals differ from the lines', () => {
+    const file = parseXaf(changed('<totalDebit>1936.00</totalDebit>', '<totalDebit>1937.00</totalDebit>'));
+    expect(codes(file)).toEqual(['balance_mismatch @ transactions totals']);
+    expect(file.problems[0]?.blocking).toBe(true);
+  });
+
+  it('says which transaction doesn’t balance', () => {
+    const file = parseXaf(
+      changed('<desc>Btw 21%</desc><amnt>105.00</amnt>', '<desc>Btw 21%</desc><amnt>104.00</amnt>'),
+    );
+    expect(codes(file)).toEqual([
+      'unbalanced @ journal 70 transaction 2026001',
+      'balance_mismatch @ transactions totals',
+    ]);
+  });
+
+  it('says when the line count differs, or the opening balance doesn’t balance', () => {
+    expect(codes(parseXaf(changed('<linesCount>8</linesCount>', '<linesCount>9</linesCount>')))).toEqual([
+      'balance_mismatch @ transactions line count',
+    ]);
+    const opening = parseXaf(
+      changed('<accID>0500</accID><amnt>8210.00</amnt>', '<accID>0500</accID><amnt>8200.00</amnt>'),
+    );
+    expect(codes(opening)).toEqual([
+      'unbalanced @ opening balance',
+      'balance_mismatch @ opening balance totals',
+    ]);
+  });
+
+  it('says when a line is on an account the chart doesn’t have, or its amount can’t be read', () => {
+    expect(
+      codes(parseXaf(changed('<nr>1</nr><accID>4000</accID>', '<nr>1</nr><accID>9999</accID>'))),
+    ).toEqual(['unknown_account @ account 9999']);
+    const unreadable = parseXaf(changed('<amnt>121.00</amnt>', '<amnt>1.21,00</amnt>'));
+    expect(codes(unreadable)).toContain('unreadable @ journal 10 transaction 2026011');
+    expect(codes(unreadable)).toContain('unbalanced @ journal 10 transaction 2026011');
+  });
+});
+
+describe('older audit files', () => {
+  it('reads 3.1 with debit and credit apart and the relations under the root', () => {
+    const file = parseXaf(`<?xml version="1.0" encoding="ISO-8859-1"?>
+      <auditfile xmlns="http://www.auditfiles.nl/XAF/3.1">
+        <header><fiscalYear>2025</fiscalYear><startDate>2025-01-01</startDate><endDate>2025-12-31</endDate>
+          <curCode>EUR</curCode></header>
+        <customersSuppliers><customerSupplier><custSupID>1</custSupID><custSupName>Acme Supplies B.V.</custSupName>
+          <custSupTp>B</custSupTp></customerSupplier></customersSuppliers>
+        <company><companyName>Voorbeeld Holding B.V.</companyName>
+          <transactions><journal><jrnID>M</jrnID><jrnTp>M</jrnTp>
+            <transaction><nr>1</nr><trDt>2025-06-30</trDt>
+              <trLine><accID>4000</accID><debitAmount>10.00</debitAmount></trLine>
+              <trLine><accID>1100</accID><creditAmount>10.00</creditAmount></trLine>
+            </transaction></journal></transactions>
+        </company>
+      </auditfile>`);
+    expect(file.version).toBe('3.1');
+    expect(file.relations).toMatchObject([{ id: '1', type: 'both' }]);
+    expect(file.journals[0]?.transactions[0]?.lines.map((l) => [l.accountCode, l.debit, l.credit])).toEqual([
+      ['4000', 1000, 0],
+      ['1100', 0, 1000],
+    ]);
+    // No chart in the file: no line is on an unknown account.
+    expect(file.problems).toEqual([]);
+    expect(xafMonthEndBalances(file)[5]?.balances).toEqual({ '4000': 1000, '1100': -1000 });
+  });
+
+  it('refuses what isn’t an audit file', () => {
+    const code = (input: string) => {
+      try {
+        parseXaf(input);
+      } catch (error) {
+        return error instanceof XafError ? error.code : 'other';
+      }
+      return null;
+    };
+    expect(code('<Invoice/>')).toBe('not_xaf');
+    expect(code('<!DOCTYPE auditfile><auditfile/>')).toBe('doctype');
+    expect(code('<auditfile><header></auditfile>')).toBe('malformed');
+  });
+
+  it('says what the header lacks', () => {
+    const file = parseXaf('<auditfile><company><companyName>X</companyName></company></auditfile>');
+    expect(codes(file)).toEqual([
+      'missing_field @ header',
+      'missing_field @ header dates',
+      'missing_field @ header currency',
+    ]);
+    expect(file.problems.map((p) => p.blocking)).toEqual([true, true, false]);
+  });
+});
