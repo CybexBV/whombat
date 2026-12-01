@@ -2744,6 +2744,8 @@ export const EN = {
     '{name} didn’t show every ticket in full lately, so some may not have started their automations.',
   'connectionPage.helpdeskAccess':
     '{name} refused Whombat some tickets: the API key may not be allowed to read them, so their automations may not start.',
+  'connectionPage.helpdeskGroup':
+    '{name} didn’t let Whombat read a group of tickets, so tickets in it may not have started their automations.',
   'connectionPage.helpdeskForbidden':
     '{name} doesn’t let this API key see the tickets Whombat needs, so automations don’t start.',
   'connectionPage.helpdeskRefused': '{name} refused the API key. Connect it again in Settings → Connections.',

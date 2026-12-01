@@ -181,6 +181,7 @@ const HELPDESK_PROBLEMS = {
   clock: 'connectionPage.helpdeskClock',
   incomplete: 'connectionPage.helpdeskIncomplete',
   access: 'connectionPage.helpdeskAccess',
+  group: 'connectionPage.helpdeskGroup',
   forbidden: 'connectionPage.helpdeskForbidden',
   refused: 'connectionPage.helpdeskRefused',
   rate_limited: 'connectionPage.helpdeskBusy',

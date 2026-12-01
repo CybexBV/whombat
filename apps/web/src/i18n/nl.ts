@@ -2792,6 +2792,8 @@ export const NL = {
     '{name} liet de laatste tijd niet elk ticket helemaal zien, dus sommige hebben hun automatiseringen misschien niet gestart.',
   'connectionPage.helpdeskAccess':
     '{name} weigerde Whombat een paar tickets: de API-sleutel mag ze misschien niet lezen, dus hun automatiseringen starten misschien niet.',
+  'connectionPage.helpdeskGroup':
+    '{name} liet Whombat een groep tickets niet lezen, dus tickets daarin hebben hun automatiseringen misschien niet gestart.',
   'connectionPage.helpdeskForbidden':
     '{name} laat deze API-sleutel de tickets die Whombat nodig heeft niet zien, dus automatiseringen starten niet.',
   'connectionPage.helpdeskRefused':

@@ -191,6 +191,7 @@ describe('the overview’s entries (CX-70, AP-755)', () => {
       'clock',
       'incomplete',
       'access',
+      'group',
       'forbidden',
       'refused',
       'rate_limited',
