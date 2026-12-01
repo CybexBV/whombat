@@ -687,6 +687,8 @@ export const EN_FINANCE = {
   'fin.acc.closedFrom': 'Closed from',
   'fin.acc.add': 'Add an account',
   'fin.acc.applyTemplate': 'Add the missing accounts of {template}',
+  'fin.acc.bankMapped':
+    'A bank account is booked on this account, so it stays an Asset with the role Bank or None.',
   'fin.acc.type.asset': 'Asset',
   'fin.acc.type.liability': 'Liability',
   'fin.acc.type.equity': 'Equity',
