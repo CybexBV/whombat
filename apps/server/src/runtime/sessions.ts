@@ -46,7 +46,7 @@ import {
 import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { dispatches, principals, runs } from '../db/schema/index';
+import { dispatches, hermesSessionDrops, principals, runs } from '../db/schema/index';
 import { type CacheJudgement, judgeCache, type StoredUsage } from '../domain/cache-result';
 import {
   homeOf,
@@ -594,6 +594,24 @@ export async function dropSessions(
   });
   await recordForgottenSessions(ctx.tx, enriched, ctx.now);
   kickHermesHousekeeping(ctx);
+}
+
+/**
+ * A turn that ended for good may be the last one a forgotten Digger session's delete waited for (`hermes-home/
+ * housekeeping.ts`): the delete goes now, not at the next round.
+ */
+export async function turnEnded(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  dispatchId: string,
+): Promise<void> {
+  const [waiting] = await ctx.tx
+    .select({ session: hermesSessionDrops.sessionId })
+    .from(hermesSessionDrops)
+    .where(
+      and(isNull(hermesSessionDrops.handedAt), arrayContains(hermesSessionDrops.dispatchIds, [dispatchId])),
+    )
+    .limit(1);
+  if (waiting) kickHermesHousekeeping(ctx);
 }
 
 /**

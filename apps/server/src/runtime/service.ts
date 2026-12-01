@@ -114,6 +114,7 @@ import {
   resumedCacheResult,
   retriesFresh,
   sessionReport,
+  turnEnded,
   usesSessions,
 } from './sessions';
 import { FollowUps } from './steering';
@@ -949,13 +950,12 @@ export class RunnerRuntime {
       const outcome = await this.finalizeIn(tx, session, id, body, guard, now);
       // A mail run's turn may tell its session only now, after Whombat ended it: forgotten with the email.
       await forgetLateMailSession(session, id, body.providerSessionId);
+      const ctx = { tx, services: this.services, background: session.background.bind(session), now };
       // A Looks ahead check's session goes as soon as the check ended (looks-ahead.md).
-      await forgetAheadSession(
-        { tx, services: this.services, background: session.background.bind(session), now },
-        id,
-        body.providerSessionId,
-      );
+      await forgetAheadSession(ctx, id, body.providerSessionId);
       if (outcome && outcome !== 'lease_lost') {
+        // A forgotten Digger session's delete may have waited only for this turn to end.
+        if (outcome.state !== 'queued') await turnEnded(ctx, id);
         // What the turn was still doing is interrupted, never done (WS-15); a new state is a lifecycle frame.
         await interruptActivity(tx, session, [id], now);
         if (outcome.changed) await publishDispatches(tx, session, [id]);
