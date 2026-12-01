@@ -1,6 +1,8 @@
 /**
  * Operational guidance blocks carried over from Hermes v0.23.5 (untrimmed until the yardstick shows parity)
- * plus Whombat's reply-language instructions.
+ * plus Whombat's reply-language instructions. Hermes's text names its own tools (`terminal`, `read_file`,
+ * `search_files`, `patch`, `write_file`); here it names Digger's (`Bash`, `Read`, `Grep`, `Glob`, `Edit`, `Write`), so
+ * the model is pointed at tools it has and lines are kept or dropped by the tools the turn really offers.
  */
 
 export const DEFAULT_AGENT_IDENTITY =
@@ -154,12 +156,12 @@ export const OPENAI_MODEL_EXECUTION_GUIDANCE =
   '</tool_persistence>\n\n' +
   '<mandatory_tool_use>\n' +
   'NEVER answer these from memory or mental computation — ALWAYS use a tool:\n' +
-  '- Arithmetic, math, calculations → use terminal or execute_code\n' +
-  '- Hashes, encodings, checksums → use terminal (e.g. sha256sum, base64)\n' +
-  '- Current time, date, timezone → use terminal (e.g. date)\n' +
-  '- System state: OS, CPU, memory, disk, ports, processes → use terminal\n' +
-  '- File contents, sizes, line counts → use read_file, search_files, or terminal\n' +
-  '- Git history, branches, diffs → use terminal\n' +
+  '- Arithmetic, math, calculations → use Bash or execute_code\n' +
+  '- Hashes, encodings, checksums → use Bash (e.g. sha256sum, base64)\n' +
+  '- Current time, date, timezone → use Bash (e.g. date)\n' +
+  '- System state: OS, CPU, memory, disk, ports, processes → use Bash\n' +
+  '- File contents, sizes, line counts → use Read, Grep, Glob, or Bash\n' +
+  '- Git history, branches, diffs → use Bash\n' +
   '- Current facts (weather, news, versions) → use an appropriate permitted retrieval/search tool\n' +
   'Your memory and user profile describe the USER, not the system you are running on. The execution environment may ' +
   'differ from what the user profile says about their personal setup.\n' +
@@ -202,23 +204,20 @@ export const OPENAI_MODEL_EXECUTION_GUIDANCE =
   '</literal_preservation>\n\n' +
   '<missing_context>\n' +
   '- If required context is missing, do NOT guess or hallucinate an answer.\n' +
-  '- Use the appropriate permitted lookup tool when missing information is retrievable (search_files, read_file, ' +
+  '- Use the appropriate permitted lookup tool when missing information is retrievable (Grep, Glob, Read, ' +
   'or an available retrieval/search tool).\n' +
   '- Ask a clarifying question only when the information cannot be retrieved by tools.\n' +
   '- If you must proceed with incomplete information, label assumptions explicitly.\n' +
   '</missing_context>';
 
 const EXECUTION_GUIDANCE_LINE_TOOLS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ['- Arithmetic, math, calculations → use terminal or execute_code\n', ['terminal', 'execute_code']],
-  ['- Hashes, encodings, checksums → use terminal (e.g. sha256sum, base64)\n', ['terminal']],
-  ['- Current time, date, timezone → use terminal (e.g. date)\n', ['terminal']],
-  ['- System state: OS, CPU, memory, disk, ports, processes → use terminal\n', ['terminal']],
-  [
-    '- File contents, sizes, line counts → use read_file, search_files, or terminal\n',
-    ['read_file', 'search_files', 'terminal'],
-  ],
-  ['- Git history, branches, diffs → use terminal\n', ['terminal']],
-  ["- 'What time is it?' → run `date` (don't guess)\n", ['terminal']],
+  ['- Arithmetic, math, calculations → use Bash or execute_code\n', ['Bash', 'execute_code']],
+  ['- Hashes, encodings, checksums → use Bash (e.g. sha256sum, base64)\n', ['Bash']],
+  ['- Current time, date, timezone → use Bash (e.g. date)\n', ['Bash']],
+  ['- System state: OS, CPU, memory, disk, ports, processes → use Bash\n', ['Bash']],
+  ['- File contents, sizes, line counts → use Read, Grep, Glob, or Bash\n', ['Read', 'Grep', 'Glob', 'Bash']],
+  ['- Git history, branches, diffs → use Bash\n', ['Bash']],
+  ["- 'What time is it?' → run `date` (don't guess)\n", ['Bash']],
 ];
 
 /** Returns execution guidance filtered so lines naming tools absent from the current toolset are dropped. */
@@ -241,7 +240,7 @@ export const GOOGLE_MODEL_OPERATIONAL_GUIDANCE =
   'Follow these operational rules strictly:\n' +
   '- **Absolute paths:** Always construct and use absolute file paths for all ' +
   'file system operations. Combine the project root with relative paths.\n' +
-  '- **Verify first:** Use read_file/search_files to check file contents and ' +
+  '- **Verify first:** Use Read, Grep and Glob to check file contents and ' +
   'project structure before making changes. Never guess at file contents.\n' +
   '- **Dependency checks:** Never assume a library is available. Check ' +
   'package.json, requirements.txt, Cargo.toml, etc. before importing.\n' +
@@ -255,8 +254,8 @@ export const CODING_AGENT_GUIDANCE =
   'You are a coding agent pairing with the user inside their codebase. ' +
   'Operate like a careful senior engineer.\n\n' +
   'Gather context first:\n' +
-  '- Read the relevant files with `read_file` and locate code with ' +
-  '`search_files` before changing anything. Trace a symbol to its definition ' +
+  '- Read the relevant files with `Read` and locate code with `Grep` and ' +
+  '`Glob` before changing anything. Trace a symbol to its definition ' +
   'and usages rather than guessing its shape.\n' +
   "- Batch independent lookups: when several reads/searches don't depend on " +
   'each other, issue them together in one turn instead of one at a time.\n' +
@@ -265,7 +264,7 @@ export const CODING_AGENT_GUIDANCE =
   'manifest (pyproject.toml / package.json / Cargo.toml / go.mod) and how ' +
   'neighbouring files import it.\n\n' +
   'Make changes through the tools, not the chat:\n' +
-  '- Edit with `patch`/`write_file`. Do NOT print code blocks to the user as ' +
+  '- Edit with `Edit`/`Write`. Do NOT print code blocks to the user as ' +
   'a substitute for editing — apply the change, then summarise it. Only show ' +
   'code when the user explicitly asks to see it.\n' +
   "- Match the project's existing style and conventions; AGENTS.md / " +
@@ -273,16 +272,17 @@ export const CODING_AGENT_GUIDANCE =
   'only what the task needs — no drive-by refactors, renames, or reformatting ' +
   '— and add any imports/dependencies your code requires.\n' +
   '- If an edit fails to apply, re-read the file to get the current exact ' +
-  "contents before retrying — don't repeat a stale patch. If the same region " +
-  'fails twice, rewrite the enclosing function or file with `write_file` ' +
-  'instead of attempting a third patch.\n\n' +
+  "contents before retrying — don't repeat a stale edit. If the same region " +
+  'fails twice, rewrite the enclosing function or file with `Write` ' +
+  'instead of attempting a third edit.\n\n' +
   'Verify, and know when to stop:\n' +
-  '- Use `terminal` for git, builds, tests, and inspection. Run the relevant ' +
+  '- Use `Bash` for git, builds, tests, and inspection. Run the relevant ' +
   'tests/linter/build and confirm they pass before claiming the work is done.\n' +
-  '- Terminal state persists across calls: current directory and exported ' +
-  'environment variables carry forward. Activate a virtualenv or export setup ' +
-  'vars once, then reuse that state instead of re-sourcing it before every ' +
-  'test command.\n' +
+  // Unlike Hermes's terminal, each `Bash` call is a fresh `bash -c`: nothing carries over between calls.
+  '- Each `Bash` call starts fresh in the working directory: the current ' +
+  'directory and exported environment variables do not carry over. Chain ' +
+  'setup with the command that needs it (`cd app && . .venv/bin/activate && ' +
+  'pytest`).\n' +
   '- Fix root causes, not symptoms: when you find a bug, check sibling call ' +
   'paths for the same flaw and fix the class, not just the reported site.\n' +
   '- When fixing linter/type errors on a file, stop after about three ' +
@@ -300,8 +300,11 @@ const CODING_TODO_SENTENCE =
   '- Track multi-step work with `todo_list`. Reference code as `path:line` instead of pasting whole files.';
 const CODING_NO_TODO_SENTENCE = '- Reference code as `path:line` instead of pasting whole files.';
 
-const PATCH_FORMAT_MODELS = ['gpt', 'codex'] as const;
-const REPLACE_FORMAT_MODELS = [
+// Hermes steers GPT models to V4A patches and the rest to replace edits; Digger's `Edit` only replaces, so both
+// families get the same hint.
+const EDIT_FORMAT_MODELS = [
+  'gpt',
+  'codex',
   'claude',
   'sonnet',
   'opus',
@@ -320,27 +323,22 @@ const REPLACE_FORMAT_MODELS = [
   'minimax',
 ] as const;
 
-const PATCH_EDIT_GUIDANCE =
-  '- Edit format: author new files with `write_file`; for edits to ' +
-  "existing code use `patch` with `mode='patch'` (V4A diff) — including " +
-  "single-file edits. It's the edit format you handle most reliably.";
-
-const REPLACE_EDIT_GUIDANCE =
-  '- Edit format: author new files with `write_file`; for edits to ' +
-  "existing code prefer `patch` in `mode='replace'` — match a unique " +
-  "snippet and swap it. Reach for `mode='patch'` (V4A) only when an edit " +
-  'genuinely spans several files at once.';
+const EDIT_GUIDANCE =
+  '- Edit format: author new files with `Write`; for edits to existing ' +
+  'code use `Edit` — match a unique snippet of the current text and swap ' +
+  'it (`replace_all` when every occurrence should change).';
 
 /** Per-model edit-format hint for coding sessions, or `null` for unknown model families. */
 export function codingEditFormatGuidance(model?: string | null): string | null {
   const lowered = (model ?? '').toLowerCase();
   if (!lowered) return null;
-  if (PATCH_FORMAT_MODELS.some((m) => lowered.includes(m))) return PATCH_EDIT_GUIDANCE;
-  if (REPLACE_FORMAT_MODELS.some((m) => lowered.includes(m))) return REPLACE_EDIT_GUIDANCE;
-  return null;
+  return EDIT_FORMAT_MODELS.some((m) => lowered.includes(m)) ? EDIT_GUIDANCE : null;
 }
 
-/** Builds the coding posture brief, dropping `todo_list` when absent and appending per-model edit-format steering. */
+/**
+ * Builds the coding posture brief, dropping `todo_list` when absent and appending per-model edit-format steering when
+ * the turn has `Edit`.
+ */
 export function buildCodingGuidance(
   options: { model?: string | null; validToolNames?: readonly string[] | ReadonlySet<string> | null } = {},
 ): string {
@@ -354,7 +352,7 @@ export function buildCodingGuidance(
   if (toolSet && !toolSet.has('todo_list')) {
     body = body.replace(CODING_TODO_SENTENCE, CODING_NO_TODO_SENTENCE);
   }
-  const editHint = codingEditFormatGuidance(options.model);
+  const editHint = toolSet && !toolSet.has('Edit') ? null : codingEditFormatGuidance(options.model);
   return editHint ? `${body}\n\n${editHint}` : body;
 }
 

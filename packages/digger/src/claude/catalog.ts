@@ -41,7 +41,33 @@ export const ALIASES: Readonly<Record<string, string>> = {
 /** Routes that reject `thinking: { type: 'adaptive' }` with HTTP 400. */
 export const NO_ADAPTIVE_THINKING: ReadonlySet<string> = new Set(['claude-haiku-4-5-20251001']);
 
-export const CLAUDE_DEFAULT_MODEL = 'sonnet';
+/**
+ * Claude Code's own name for the signed-in account's default model. A turn that names no model sends `--model default`,
+ * as Hermes does, so the plan's own choice answers (Opus on a Max plan) instead of a model Digger picked for it.
+ */
+export const CLAUDE_DEFAULT_MODEL = 'default';
+
+/** True for `default` (any case, with or without `[1m]`): the account picks the model, so Digger doesn't know it yet. */
+export function isClaudeAccountDefault(model: string | null | undefined): boolean {
+  if (typeof model !== 'string') return false;
+  const stripped = model.trim().toLowerCase();
+  return (stripped.endsWith('[1m]') ? stripped.slice(0, -4) : stripped) === CLAUDE_DEFAULT_MODEL;
+}
+
+/** Model names Claude Code reports back: ids like `claude-opus-5-5` or `claude-opus-5-5[1m]`, never `<synthetic>`. */
+const ANSWERED_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/-]*(?:\[1m\])?$/;
+
+/**
+ * The model Claude Code says answered (`message.model` on an assistant message, `model` on its init line), cleaned for
+ * reporting; null when it named none or named something that isn't a model id.
+ */
+export function answeredModelName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.trim();
+  if (!name || name.length > 120 || !ANSWERED_MODEL.test(name)) return null;
+  if (isClaudeAccountDefault(name)) return null;
+  return name;
+}
 
 function routeBase(base: string): string {
   if (base in ALIASES || base in CONTEXT_WINDOWS) return base;
@@ -80,6 +106,9 @@ export function nativeModel(model: string): string {
 /** Whether `model` accepts `thinking: { type: 'disabled' }`. */
 export function acceptsThinkingDisable(model: string | undefined): boolean {
   if (typeof model !== 'string' || !model) return true;
+  // The account's default is a current model, and every current family refuses the disable with a 400: asking for
+  // the lowest effort instead is safe on all of them.
+  if (isClaudeAccountDefault(model)) return false;
   const stripped = model.endsWith('[1m]') ? model.slice(0, -4) : model;
   const base = routeBase(stripped);
   const canonical = ALIASES[base] ?? base;
@@ -95,7 +124,10 @@ export function supportsAdaptiveThinking(model: string | undefined): boolean {
   return !NO_ADAPTIVE_THINKING.has(canonical);
 }
 
-/** Known context window for a model ID, or null for an unpinned `[1m]` model. */
+/**
+ * Known context window for a model ID, or null for an unpinned `[1m]` model. The account's `default` counts as 200K:
+ * behind the admission relay Claude Code opens the 1M window only when `[1m]` is named, and compacting early is safe.
+ */
 export function modelContextLength(model: string): number | null {
   const route = nativeModel(model);
   const canonical = route.endsWith('[1m]') ? route.slice(0, -4) : route;

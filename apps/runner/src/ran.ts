@@ -1,13 +1,14 @@
 /**
  * What a Claude Code or Codex turn ran on, for its completion (`CompleteBody.ran`, Whombat chat-runtime.md CR-07, CR-08;
- * chat-runtime-runner.md CR-R01, CR-R05…CR-R08): the model sent (null: the tool's default, also after the ME-05
- * fallback), the effort sent (null: none), whether its model calls ran fast, and why not when fast replies were asked
- * for. ACP runtimes and the scripted demo report none.
+ * chat-runtime-runner.md CR-R01, CR-R05…CR-R08): the model sent, else the model the provider said answered (Digger
+ * names it; null: the tool's default, also after the ME-05 fallback), the effort sent (null: none), whether its model
+ * calls ran fast, and why not when fast replies were asked for. ACP runtimes and the scripted demo report none.
  */
 import {
   type AgentEffort,
   type FastSkippedReason,
   type ModelFast,
+  ModelId,
   modelFast,
   type ProviderModel,
   TurnRanReport,
@@ -52,6 +53,11 @@ export interface TurnRanFacts {
   gateway: boolean;
   /** The provider's last `speed` event of that attempt; null when it said nothing (Codex, an older Claude Code). */
   speed: TurnSpeed | null;
+  /**
+   * The model the provider said answered (its last `final`), as this runner's list names it; absent when it said
+   * nothing. Only used when no model was sent: what was asked for stays what the turn reports.
+   */
+  answered?: string | null;
 }
 
 /**
@@ -64,8 +70,10 @@ export function turnRan(facts: TurnRanFacts): TurnRanReport | null {
   const { sent, speed } = facts;
   const fast = speed ? speed.fast : (sent.fast ?? (!facts.gateway && facts.offered === 'on'));
   const asked = facts.wanted === true || sent.fast === true;
+  // A name that wouldn't pass the contract is left out rather than losing the whole report.
+  const answered = facts.answered && ModelId.safeParse(facts.answered).success ? facts.answered : null;
   const report: TurnRanReport = {
-    model: sent.model ?? null,
+    model: sent.model ?? answered ?? null,
     effort: sent.effort ?? null,
     fast,
     ...(asked && !fast ? { fastSkipped: speed?.skipped ?? 'unavailable' } : {}),

@@ -69,7 +69,7 @@ import { disabledSkills, hermesSkillsDir } from '../hermes/skills';
 import type { ProviderKind } from '../index';
 import { turnEffortOf } from '../models/effort';
 import { isOutsideTurn } from '../outside';
-import { notesMd, soulMd, whombatMd } from '../persona/prompt';
+import { languageLines, notesMd, soulMd, whombatMd } from '../persona/prompt';
 import { replyLanguageOf } from '../persona/voices';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { providerExecutable } from '../providers/drift';
@@ -419,6 +419,10 @@ export class DiggerProvider implements AgentProvider {
         : {}),
     });
     const notes = notesMd(ctx);
+    // The runner's prompt carries the language lines on most turns; a prompt written for the turn alone (the answer
+    // recovery) doesn't, and Digger then says it itself.
+    const language = languageLines(ctx);
+    const languageInPrompt = language.length > 0 && language.every((line) => input.prompt.includes(line));
     const disabled = outside
       ? []
       : await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
@@ -462,6 +466,7 @@ export class DiggerProvider implements AgentProvider {
         ...(notes ? { notes } : {}),
       },
       replyLanguage: replyLanguageOf(ctx),
+      ...(languageInPrompt ? { languageInPrompt: true } : {}),
       braveApiKey: turnSearchKey(input, { outside, pod: Boolean(input.pod) }),
       ...(browser ? { browser } : {}),
       disabledSkills: disabled,

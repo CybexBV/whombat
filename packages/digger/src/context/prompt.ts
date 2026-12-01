@@ -1,9 +1,10 @@
 /**
- * Pure system-prompt assembly for Digger:
- * - `stablePrefix`: SOUL.md (or default identity), Whombat's persona text (`whombat.md`), and Hermes's operational
- *   guidance — byte-stable across turns and across calls within a turn.
- * - `sessionSuffix`: session-frozen context (caller systemMessage, person notes, project/workspace context, skills
- *   index, frozen memory snapshot, session start date, runtime hints).
+ * Pure system-prompt assembly for Digger, in the order Hermes builds it for Whombat's chats (`agent/system_prompt.py`):
+ * - `stablePrefix`: SOUL.md (or default identity) and Hermes's operational guidance — byte-stable across turns,
+ *   sessions and calls within a turn.
+ * - `sessionSuffix`: session-frozen context (caller systemMessage, project/workspace context, skills index, frozen
+ *   memory snapshot, then Whombat's persona text `whombat.md` and the person's notes, session start date, runtime
+ *   hints).
  * - `lateBlock`: changing per-turn context (`<turn-context>` carrying reply language, clock/tz, cwd, turn budget,
  *   and Whombat's per-turn preface) so moving details never churn the cached prefix.
  */
@@ -103,9 +104,9 @@ export interface SystemPromptInput {
 }
 
 export interface BuiltSystemPrompt {
-  /** Byte-stable prefix shared across turns (identity/SOUL, persona, operational guidance). */
+  /** Byte-stable prefix shared across turns (identity/SOUL, operational guidance). */
   stablePrefix: string;
-  /** Session-frozen tail (caller systemMessage, notes, project context, skills index, memory snapshot, start date). */
+  /** Session-frozen tail (caller systemMessage, project context, skills index, memory snapshot, persona, notes, date). */
   sessionSuffix: string;
   /** Combined cached system prompt (`stablePrefix` + `\n\n` + `sessionSuffix`, omitting empty parts). */
   sessionPrompt: string;
@@ -226,10 +227,6 @@ export function buildSystemPrompt(input: SystemPromptInput): BuiltSystemPrompt {
   const soul = input.soul?.trim();
   stableParts.push(soul || DEFAULT_AGENT_IDENTITY);
 
-  if (input.persona?.trim()) {
-    stableParts.push(input.persona);
-  }
-
   if (hasTools) {
     if (input.taskCompletionGuidance !== false) {
       stableParts.push(TASK_COMPLETION_GUIDANCE);
@@ -295,13 +292,17 @@ export function buildSystemPrompt(input: SystemPromptInput): BuiltSystemPrompt {
   }
 
   // ── 2. Session suffix (frozen for the session; separate cache tier) ──────
+  // Whombat's persona and the person's notes come after the skills index and memory, where Hermes's plugin places them
+  // (its sections after memory): they are the last word on how to talk, read after the general guidance, and a change
+  // to them re-sends only this session part, never the stable prefix every session shares.
   const sessionParts: Array<string | null | undefined> = [
     input.systemMessage,
-    input.notes,
     input.projectContext,
     input.workspaceSnapshot,
     input.skillsIndex,
     ...memorySnapshotBlocks,
+    input.persona,
+    input.notes,
   ];
 
   if (input.sessionStartedDate?.trim()) {

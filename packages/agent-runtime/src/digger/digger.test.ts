@@ -23,6 +23,7 @@ import type {
 } from '../contract';
 import { hermesFeedbackProfile, hermesPersonProfile } from '../hermes/profile';
 import { HermesProvider, LOCAL_MODEL_KEY_FILE } from '../hermes/provider';
+import { languageLines } from '../persona/prompt';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { personal } from '../testing/contexts';
 import { resolveDiggerPodConfig } from './entry';
@@ -130,6 +131,7 @@ describe('DiggerProvider against DiggerServer in-process', () => {
             cacheWriteTokens: 100,
             largestCallInputTokens: 1000,
           },
+          model: 'claude-opus-5-5',
         });
         return { stopReason: 'end_turn' };
       },
@@ -203,6 +205,7 @@ describe('DiggerProvider against DiggerServer in-process', () => {
       type: 'final',
       text: DIGGER_SKELETON_REPLY,
       usage: { inputTokens: 1000, outputTokens: 50, cacheReadTokens: 800, cacheWriteTokens: 100 },
+      model: 'claude-opus-5-5',
     });
 
     expect(seen).toHaveLength(1);
@@ -233,6 +236,31 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     expect(seen[0]?.persona.soul).toContain('Dusty');
     expect(seen[0]?.policy.default).toBe('block');
     expect(seen[0]?.attachments).toHaveLength(1);
+    // The prompt didn't carry the language lines, so Digger says the language itself.
+    expect(seen[0]?.languageInPrompt).toBeUndefined();
+  });
+
+  it('tells Digger when the prompt already carries the reply-language lines', async () => {
+    const seen: DiggerTurnStart[] = [];
+    const server = await startServer({
+      async run(start, ctx) {
+        seen.push(start);
+        const { sessionId } = ctx.sessions.create();
+        ctx.emit({ type: 'session', sessionId });
+        ctx.emit({ type: 'final', text: DIGGER_SKELETON_REPLY });
+        return { stopReason: 'end_turn' };
+      },
+    });
+    const provider = new DiggerProvider({
+      kind: 'claude',
+      root: join(dir, 'hermes'),
+      connect: directConnect(server.socketPath),
+    });
+    const ctx = makeCtx();
+    ctx.replyLanguage = 'nl';
+    const prompt = `${languageLines(ctx).join('\n')}\n\nHallo Digger`;
+    await collect(provider.runTurn(makeInput(dir, { context: ctx, prompt }), new AbortController().signal));
+    expect(seen[0]).toMatchObject({ replyLanguage: 'nl', languageInPrompt: true });
   });
 
   it('maps own-plan credential home, handles steering, keyed asks, cancel and session forget', async () => {

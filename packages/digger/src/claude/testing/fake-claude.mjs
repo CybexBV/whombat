@@ -193,6 +193,11 @@ for await (const rawLine of rl) {
   // Final query frame.
   await waitStartup();
 
+  // Claude Code names the model it resolved (`--model default` included) on its init line.
+  if (config.initModel) {
+    emit({ type: 'system', subtype: 'init', model: config.initModel, session_id: 'fake-session' });
+  }
+
   if (config.hangAfterQuery) {
     if (config.readyFile) writeFileSync(config.readyFile, String(process.pid), 'utf8');
     await hangForever();
@@ -425,6 +430,7 @@ async function runDirectScripted(frames) {
     message: {
       id: 'msg_fake_01',
       role: 'assistant',
+      ...(config.assistantModel ? { model: config.assistantModel } : {}),
       content,
       stop_reason: config.stopReason ?? (hasCalls ? 'tool_use' : 'end_turn'),
       ...(config.stopDetails ? { stop_details: config.stopDetails } : {}),

@@ -108,6 +108,8 @@ export async function runProvider(
           }
           break;
         case 'final':
+          // The model that answered, for a turn that named none: Digger says what the account's default resolved to.
+          if (ran.facts && ev.model) ran.facts.answered = model.answeredId(ev.model);
           reply.final(ev);
           if (credential) await recordCredentialOutcome(credential, { ok: true });
           break;

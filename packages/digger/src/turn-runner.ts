@@ -10,6 +10,7 @@
  * with in-turn context compaction and Stop cancellation, and starts non-blocking post-answer review
  * and between-turn background compression after `answered`.
  */
+import { createHash } from 'node:crypto';
 import { dirname, join, resolve, sep } from 'node:path';
 import {
   type AgentEffort,
@@ -21,8 +22,15 @@ import {
 import { buildSteerUserMessage, buildTurnUserMessage, capabilitiesForRoute } from './attachments/index.js';
 import type { BrowserDriver, BrowserTurnAccess, HostResolver } from './browser/index.js';
 import { ClaudeModelTransport, ClaudeSparePool, isClaudeSpareEnabled } from './claude/index.js';
-import { BackgroundCompressor } from './compress/index.js';
-import { buildSystemPrompt, loadSoulMd } from './context/index.js';
+import { BackgroundCompressor, isCompactionSummaryMessage } from './compress/index.js';
+import {
+  buildSystemPrompt,
+  loadSoulMd,
+  SKILLS_CHANGED_TAG,
+  skillIndexRows,
+  skillsChange,
+  skillsChangeNote,
+} from './context/index.js';
 import {
   type BeforeModelCallHook,
   LoopMessageQueue,
@@ -33,6 +41,9 @@ import { MemoryStore } from './memory/index.js';
 import {
   type ModelContentBlock,
   type ModelEffort,
+  type ModelEvent,
+  type ModelMessage,
+  type ModelRequest,
   type ModelTextBlock,
   type ModelToolDefinition,
   type ModelTransport,
@@ -66,14 +77,14 @@ import {
   type WebSearchToolOptions,
 } from './tools/index.js';
 import type { DiggerTool, PermissionEvent } from './tools/types.js';
-import { chooseModelTransport, DEFAULT_DIGGER_MODEL, type TransportChooser } from './transport.js';
+import { chooseModelTransport, defaultModelForRoute, type TransportChooser } from './transport.js';
 import {
   createCompactionBeforeModelCall,
   scheduleSessionBackgroundCompression,
   type TurnCompressionOptions,
 } from './turn-compression.js';
 import { buildTurnTools } from './turn-tools.js';
-import { mapModelErrorInfo } from './usage/index.js';
+import { CONTEXT_OVERFLOW_ERROR_CODE, mapModelErrorInfo } from './usage/index.js';
 import { WriteRecordStore } from './writes/index.js';
 
 export interface ExtraToolsContext {
@@ -159,7 +170,12 @@ function systemBlocksOf(stablePrefix: string, sessionSuffix: string): readonly M
   return blocks.length > 0 ? blocks : undefined;
 }
 
-function combinePromptAndLateBlock(
+/**
+ * The turn's user message: the late `<turn-context>` block first, then the prompt and its attachments as built. The
+ * runner ends the prompt with how long the reply may be, meant as the last thing the model reads before answering, so
+ * the late block goes in front of it rather than after.
+ */
+export function combinePromptAndLateBlock(
   builtBlocks: readonly ModelContentBlock[],
   plainPrompt: string,
   lateBlock: string,
@@ -169,7 +185,73 @@ function combinePromptAndLateBlock(
     builtBlocks.length === 1 && builtBlocks[0]?.type === 'text' && builtBlocks[0].text === plainPrompt;
   if (isSinglePlainText && !trimmed) return plainPrompt;
   if (!trimmed) return builtBlocks;
-  return [...builtBlocks, { type: 'text', text: trimmed }];
+  return [{ type: 'text', text: trimmed }, ...builtBlocks];
+}
+
+/**
+ * Which compaction a session's history comes after: a short digest of its compaction summary, '' before any. The
+ * summary is kept verbatim in the session log, so a warm and a cold resume read the same mark.
+ */
+export function compactionMarkOf(messages: readonly ModelMessage[]): string {
+  const summary = messages.find((m) => isCompactionSummaryMessage(m));
+  if (!summary) return '';
+  return createHash('sha256').update(JSON.stringify(summary.content)).digest('hex').slice(0, 16);
+}
+
+/** Whether a user message in `messages` carries an earlier skills-change note. */
+function historyHasSkillsNote(messages: readonly ModelMessage[]): boolean {
+  const open = `<${SKILLS_CHANGED_TAG}>`;
+  return messages.some(
+    (m) =>
+      m.role === 'user' &&
+      (typeof m.content === 'string'
+        ? m.content.includes(open)
+        : m.content.some((b) => b.type === 'text' && b.text.includes(open))),
+  );
+}
+
+/**
+ * The transport as the loop sees it, noting the model each completed call says answered (a plan's `default` resolves
+ * to a real model only there). Every other part of a call passes through unchanged.
+ */
+function observeAnsweringModel(transport: ModelTransport, onModel: (model: string) => void): ModelTransport {
+  return {
+    name: transport.name,
+    stream(request: ModelRequest): AsyncIterable<ModelEvent> {
+      const inner = transport.stream(request);
+      return {
+        [Symbol.asyncIterator](): AsyncIterator<ModelEvent> {
+          const it = inner[Symbol.asyncIterator]();
+          return {
+            next: async (...args) => {
+              const step = await it.next(...args);
+              if (!step.done && step.value.type === 'message_complete' && step.value.model) {
+                onModel(step.value.model);
+              }
+              return step;
+            },
+            ...(it.return
+              ? { return: (value?: unknown) => (it.return as NonNullable<typeof it.return>)(value) }
+              : {}),
+            ...(it.throw
+              ? { throw: (err?: unknown) => (it.throw as NonNullable<typeof it.throw>)(err) }
+              : {}),
+          };
+        },
+      };
+    },
+  };
+}
+
+/** The skills index a warm session keeps in its system prompt, and what it was last told changed since. */
+interface FrozenSessionContext {
+  /** The index frozen into the prompt ('' when it had none: then there is nothing to compare with). */
+  readonly index: string;
+  readonly rows: ReadonlyMap<string, string>;
+  /** Which compaction the prompt was built after (`compactionMarkOf`). */
+  readonly compaction: string;
+  /** The difference the latest note told the model ('' for none). */
+  told: string;
 }
 
 function toWireEvent(event: LoopTurnEvent): DiggerTurnEvent | null {
@@ -213,6 +295,7 @@ export class DiggerTurnRunner implements TurnRunner {
   readonly #writeStore: WriteRecordStore;
   readonly #sessionMemories = new Map<string, MemoryStore>();
   readonly #sessionTodos = new Map<string, TodoStore>();
+  readonly #sessionContexts = new Map<string, FrozenSessionContext>();
   readonly #visionRepeats = new VisionRepeatTracker();
   readonly #engineAbort = new AbortController();
   readonly #reviewer: PostTurnReviewer;
@@ -354,6 +437,7 @@ export class DiggerTurnRunner implements TurnRunner {
     ]);
     const hadMemory = this.#sessionMemories.delete(sessionId);
     const hadTodos = this.#sessionTodos.delete(sessionId);
+    this.#sessionContexts.delete(sessionId);
     const hadWarm = this.#sessionStore.hasWarm(sessionId);
     const ids = hadWarm ? [] : await this.#sessionStore.listIds().catch(() => [] as string[]);
     const hadDisk = ids.includes(sessionId);
@@ -478,10 +562,8 @@ export class DiggerTurnRunner implements TurnRunner {
       ...baseTurnEnv,
       HERMES_HOME: turnProfileDir,
     };
-    const model =
-      start.model?.trim() ||
-      (start.route.kind === 'local' ? start.route.model.trim() : '') ||
-      DEFAULT_DIGGER_MODEL;
+    // No model named: the account's own default on Claude Code, as Hermes sends it; routes that must name one keep theirs.
+    const model = start.model?.trim() || defaultModelForRoute(start.route);
 
     // 1. Choose the model transport for this turn's route (all parity routes, custom seam, or dev scripted fake).
     let transport: ModelTransport;
@@ -700,9 +782,12 @@ export class DiggerTurnRunner implements TurnRunner {
       const memoryDisabled = !resolvedProfile.memoryEnabled || assessment || disabledToolsets.has('memory');
       const todoDisabled = disabledToolsets.has('todo');
 
+      // The runner writes the voice and name into every turn; `SOUL.md` on disk is rewritten only by Hermes's turns, so it
+      // is read only when the runner sent none.
+      const runnerSoul = start.persona.soul.trim();
       const [diskSoul, memoryHandle, todoHandle, skillEntries, builtUserMessage, resumedBeforeTurn] =
         await Promise.all([
-          outside ? Promise.resolve(null) : loadSoulMd(turnProfileDir).catch(() => null),
+          outside || runnerSoul ? Promise.resolve(null) : loadSoulMd(turnProfileDir).catch(() => null),
           memoryDisabled
             ? Promise.resolve(null)
             : this.#memoryStoreFor(start.resumeSessionId, turnProfileDir, sameProfile),
@@ -777,10 +862,65 @@ export class DiggerTurnRunner implements TurnRunner {
 
       // 6. Assemble the cached system prompt (`stablePrefix` + `sessionSuffix`) and per-turn `lateBlock`.
       const availableToolNames = registry.availableTools().map((t) => t.name);
-      const skillsIndex =
+      const currentSkillsIndex =
         skillCatalog && !skillsDisabled
-          ? renderSkillsIndex(skillEntries, { availableTools: availableToolNames })
+          ? renderSkillsIndex(skillEntries, {
+              availableTools: availableToolNames,
+              skillManageAvailable: availableToolNames.includes('skill_manage'),
+            })
           : null;
+
+      // A warm session keeps the skills index and memory snapshot it started with, so a skill or memory change never
+      // re-sends the conversation uncached; what changed in skills reaches the model as a note in this turn's late block.
+      // Both are built again when the session starts cold and after a compaction, which rebuilds the cache anyway.
+      // Kept under the same condition as the warm memory store, so a compaction refreshes both together.
+      const useSessionContext = sameProfile;
+      const resumedMessages = resumedBeforeTurn?.messages ?? [];
+      const compaction = compactionMarkOf(resumedMessages);
+      const kept =
+        useSessionContext && resumedBeforeTurn ? this.#sessionContexts.get(resumedBeforeTurn.id) : undefined;
+      let skillsIndex: string | null;
+      let skillsNote: string | null = null;
+      let frozenToBind: FrozenSessionContext | null = null;
+      if (kept && kept.compaction === compaction) {
+        skillsIndex = kept.index || null;
+        if (kept.index) {
+          const currentRows = skillIndexRows(currentSkillsIndex);
+          const change = skillsChange(kept.rows, currentRows);
+          if (change.key !== kept.told) {
+            skillsNote = skillsChangeNote(change, currentRows);
+            kept.told = change.key;
+          }
+        }
+      } else {
+        skillsIndex = currentSkillsIndex;
+        frozenToBind = {
+          index: currentSkillsIndex ?? '',
+          rows: skillIndexRows(currentSkillsIndex),
+          compaction,
+          told: '',
+        };
+        // Notes kept in the history described the old index; the rebuilt one is the whole truth again.
+        if (resumedBeforeTurn && historyHasSkillsNote(resumedMessages)) {
+          skillsNote = skillsChangeNote(
+            skillsChange(frozenToBind.rows, frozenToBind.rows),
+            frozenToBind.rows,
+          );
+        }
+        if (
+          kept &&
+          memoryStore &&
+          resumedBeforeTurn &&
+          this.#sessionMemories.get(resumedBeforeTurn.id) === memoryStore
+        ) {
+          await memoryStore.loadFromDisk().catch(() => {});
+        }
+      }
+      if (useSessionContext && frozenToBind && resumedBeforeTurn) {
+        this.#sessionContexts.set(resumedBeforeTurn.id, frozenToBind);
+        frozenToBind = null;
+      }
+
       const memorySnapshot = memoryStore
         ? {
             memory: memoryStore.formatForSystemPrompt('memory'),
@@ -789,10 +929,11 @@ export class DiggerTurnRunner implements TurnRunner {
         : null;
 
       const builtPrompt = buildSystemPrompt({
-        soul: diskSoul?.content ?? start.persona.soul,
+        soul: runnerSoul || diskSoul?.content || null,
         persona: start.persona.whombat,
         notes: start.persona.notes ?? null,
-        replyLanguage: start.replyLanguage ?? null,
+        // The runner's prompt says which language to reply in when it can; saying it twice adds nothing.
+        replyLanguage: start.languageInPrompt ? null : (start.replyLanguage ?? null),
         tools: availableToolNames,
         skillsIndex,
         memorySnapshot,
@@ -802,6 +943,7 @@ export class DiggerTurnRunner implements TurnRunner {
         steeringEnabled: true,
         turnContext: {
           cwd: start.cwd,
+          ...(skillsNote ? { extra: [skillsNote] } : {}),
         },
       });
 
@@ -932,8 +1074,14 @@ export class DiggerTurnRunner implements TurnRunner {
         log: this.#log,
       });
 
+      // The model that really answered (a plan's `default` resolves only in the reply), reported on `final`.
+      let answeredModel: string | null = null;
+      const loopTransport = observeAnsweringModel(transport, (m) => {
+        answeredModel = m;
+      });
+
       const loopResult = await runDiggerLoop({
-        transport,
+        transport: loopTransport,
         sessionStore: turnSessionStore,
         writeStore: turnWriteStore,
         dispatchId: start.dispatchId,
@@ -972,6 +1120,9 @@ export class DiggerTurnRunner implements TurnRunner {
             activeSessionId = ev.sessionId;
             memoryHandle?.bindToSession(ev.sessionId);
             todoHandle?.bindToSession(ev.sessionId);
+            if (useSessionContext && frozenToBind && !this.#sessionContexts.has(ev.sessionId)) {
+              this.#sessionContexts.set(ev.sessionId, frozenToBind);
+            }
             await acquireSessionTurn(ev.sessionId);
           }
           if (ev.type === 'steered') {
@@ -979,7 +1130,8 @@ export class DiggerTurnRunner implements TurnRunner {
             return;
           }
           const wire = toWireEvent(ev);
-          if (wire) ctx.emit(wire);
+          if (wire?.type === 'final' && answeredModel) ctx.emit({ ...wire, model: answeredModel });
+          else if (wire) ctx.emit(wire);
         },
       });
 
@@ -1054,6 +1206,18 @@ export class DiggerTurnRunner implements TurnRunner {
         case 'cancelled':
           return { stopReason: 'cancelled' };
         case 'uncertain_write':
+          return {
+            stopReason: 'refusal',
+            ...(loopResult.error?.message ? { error: loopResult.error.message } : {}),
+          };
+        case 'error':
+          // A conversation still too long after shortening ends for good: another try would only overflow again.
+          if (loopResult.error?.code !== CONTEXT_OVERFLOW_ERROR_CODE) {
+            return {
+              stopReason: 'error',
+              ...(loopResult.error?.message ? { error: loopResult.error.message } : {}),
+            };
+          }
           return {
             stopReason: 'refusal',
             ...(loopResult.error?.message ? { error: loopResult.error.message } : {}),

@@ -19,7 +19,7 @@ import type {
 } from '../model/types.js';
 import { AdmissionRelay } from './admission.js';
 import type { ConnectProxyConfig } from './admission-transforms.js';
-import { nativeModel } from './catalog.js';
+import { answeredModelName, nativeModel } from './catalog.js';
 import {
   DEFAULT_MAX_CONCURRENT,
   defaultSlotPool,
@@ -205,6 +205,11 @@ export function resetBufferedToolInputSessions(): void {
 
 interface ActiveCall {
   cancel(): void;
+}
+
+/** The model a `system`/`init` line of Claude Code's stream names, or null for any other line. */
+function initModelOf(event: Obj): string | null {
+  return event.type === 'system' && event.subtype === 'init' ? answeredModelName(event.model) : null;
 }
 
 /**
@@ -586,6 +591,8 @@ export class ClaudeModelTransport implements ModelTransport {
       let nativeErrorCode: string | null = null;
       let fast = false;
       let usedSpare = false;
+      // The model Claude Code's init line names: what `--model default` resolved to, when no answer names one.
+      let initModel: string | null = null;
       let deadline = performance.now() + timeoutMs;
 
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -604,6 +611,7 @@ export class ClaudeModelTransport implements ModelTransport {
         nativeError = null;
         nativeErrorCode = null;
         fast = false;
+        initModel = null;
 
         let queue: StdoutEventQueue;
         let spawnErrorPromise: Promise<Error | null>;
@@ -878,6 +886,7 @@ export class ClaudeModelTransport implements ModelTransport {
                 return;
               }
               sawAnyStdoutEvent = true;
+              initModel = initModelOf(ack.event) ?? initModel;
               if (ack.event.type === 'result') {
                 if (ack.event.num_turns !== 0 || ack.event.is_error) {
                   yield {
@@ -941,6 +950,7 @@ export class ClaudeModelTransport implements ModelTransport {
           sawAnyStdoutEvent = true;
 
           const kind = event.type;
+          initModel = initModelOf(event) ?? initModel;
           if (kind === 'assistant') {
             const msg = isObj(event.message) ? event.message : null;
             if (event.error || msg?.error) {
@@ -1322,6 +1332,10 @@ export class ClaudeModelTransport implements ModelTransport {
         }
       }
 
+      // The answer names the model that wrote it (the upstream reply's own `model` when the relay captured it).
+      const answeredModel =
+        assistants.map((a) => answeredModelName(a.model)).find((m) => m !== null) ?? initModel;
+
       yield {
         type: 'message_complete',
         message: assistantMessage,
@@ -1329,6 +1343,7 @@ export class ClaudeModelTransport implements ModelTransport {
         usage,
         ...(refused ? { refusal: refusalText } : {}),
         requestId: cleanReqId,
+        ...(answeredModel ? { model: answeredModel } : {}),
       };
     } catch (err) {
       if (err instanceof SlotCancelledError || localAbort.signal.aborted) {

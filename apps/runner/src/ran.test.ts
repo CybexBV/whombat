@@ -94,4 +94,16 @@ describe('turnRan (CR-R05…CR-R08)', () => {
   it('none that the contract would refuse', () => {
     expect(turnRan(facts({ sent: { model: 'x'.repeat(121), effort: 'high' } }))).toBeNull();
   });
+
+  it('the model that answered when none was sent; what was sent always wins', () => {
+    expect(turnRan(facts({ sent: { effort: 'high' }, answered: 'opus' }))?.model).toBe('opus');
+    expect(turnRan(facts({ sent: { model: 'sol', effort: 'high' }, answered: 'opus' }))?.model).toBe('sol');
+    expect(turnRan(facts({ sent: { effort: 'high' }, answered: null }))?.model).toBeNull();
+    // A name the contract would refuse is left out, keeping the rest of the report.
+    expect(turnRan(facts({ sent: { effort: 'high' }, answered: 'x'.repeat(121) }))).toEqual({
+      model: null,
+      effort: 'high',
+      fast: false,
+    });
+  });
 });

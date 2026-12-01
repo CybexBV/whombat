@@ -20,7 +20,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import {
   type DiggerServerMessage,
-  type DiggerTurnEvent,
+  DiggerTurnEvent,
   type DiggerTurnStart,
   type DiggerTurnSteer,
   isDiggerSessionId,
@@ -29,6 +29,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodePng } from './attachments/index.js';
 import type { BrowserDriver, NavigateOptions } from './browser/index.js';
+import { formatCompactionSummaryMessage } from './compress/index.js';
 import { planModelRequestCache } from './context/index.js';
 import { attachLineReader, writeDiggerMessage } from './framing.js';
 import {
@@ -46,8 +47,8 @@ import { DiggerServer } from './server.js';
 import { makeToolResult } from './tools/output.js';
 import { TODO_INJECTION_HEADER } from './tools/todo.js';
 import type { DiggerTool } from './tools/types.js';
-import { chooseModelTransport } from './transport.js';
-import { DiggerTurnRunner } from './turn-runner.js';
+import { chooseModelTransport, defaultModelForRoute } from './transport.js';
+import { compactionMarkOf, DiggerTurnRunner } from './turn-runner.js';
 import { mapModelErrorInfo } from './usage/index.js';
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -225,7 +226,7 @@ describe('DiggerTurnRunner integration', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('builds system prompt from SOUL.md, persona, replyLanguage late block, frozen memory and skills; runs MCP + file Edit + memory', async () => {
+  it('builds system prompt from the runner’s soul, persona, replyLanguage late block, frozen memory and skills; runs MCP + file Edit + memory', async () => {
     await writeFile(join(profileDir, 'SOUL.md'), 'You are Dusty from disk SOUL.md.', 'utf8');
     await writeFile(join(profileDir, 'memories', 'MEMORY.md'), 'Existing durable note', 'utf8');
     await writeFile(join(profileDir, 'memories', 'USER.md'), 'Owner is Mara', 'utf8');
@@ -297,7 +298,9 @@ describe('DiggerTurnRunner integration', () => {
         ? req2.system.map((b) => b.text).join('\n\n')
         : (req2.system ?? '');
       expect(sysText1).toBe(sysText2); // Frozen memory + stable system across calls!
-      expect(sysText1).toContain('Dusty from disk SOUL.md');
+      // The runner's soul wins over SOUL.md on disk.
+      expect(sysText1).toContain('Dusty, the owner’s agent in Whombat');
+      expect(sysText1).not.toContain('Dusty from disk SOUL.md');
       expect(sysText1).toContain('Answer in short plain English');
       expect(sysText1).toContain('Existing durable note');
       expect(sysText1).toContain('Owner is Mara');
@@ -309,6 +312,12 @@ describe('DiggerTurnRunner integration', () => {
       expect(userMsg?.role).toBe('user');
       expect(JSON.stringify(userMsg?.content)).toContain('<turn-context>');
       expect(JSON.stringify(userMsg?.content)).toContain('Dutch');
+      // The late block comes first, so the turn's own prompt (and its reply-length line) stays last.
+      const blocks = Array.isArray(userMsg?.content) ? userMsg.content : [];
+      const firstBlock = blocks[0];
+      const lastBlock = blocks.at(-1);
+      expect(firstBlock?.type === 'text' ? firstBlock.text : '').toMatch(/^<turn-context>/);
+      expect(lastBlock?.type === 'text' ? lastBlock.text : '').toBe('Check the status and update notes.txt.');
 
       // Whombat MCP tool events report the bare name `get_status` for runner activity/reply handling.
       const mcpCallEv = turn.events.find((e) => e.type === 'tool_call' && e.id === 'tc_mcp');
@@ -466,6 +475,39 @@ describe('DiggerTurnRunner integration', () => {
         credentialUntil: '2026-12-01T12:00:00.000Z',
       });
       expect(resetEv.message).toContain('2026-12-01T12:00:00Z');
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('ends a chat still too long after shortening as a final refusal in plain words', async () => {
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      let calls = 0;
+      const tooLong = {
+        name: 'too-long-fake',
+        async *stream(): AsyncIterable<ModelEvent> {
+          calls += 1;
+          yield {
+            type: 'error',
+            error: {
+              message: 'prompt is too long: 250000 tokens > 200000 maximum',
+              code: 'request_rejected',
+              retryable: false,
+            },
+          };
+        },
+      };
+      const runner = new DiggerTurnRunner({ profileDir, resolveTransport: () => tooLong });
+      const turn = makeTurnContext();
+      const result = await runner.run(makeStart(workspaceDir, mcp.url), turn.ctx);
+      expect(result.stopReason).toBe('refusal');
+      expect(turn.events.find((e) => e.type === 'error')).toMatchObject({
+        code: 'provider.context_overflow',
+        retryable: false,
+      });
+      // The first try and two retries after shortening; the shortening itself may ask the model too.
+      expect(calls).toBeGreaterThanOrEqual(3);
     } finally {
       await mcp.close();
     }
@@ -1835,5 +1877,216 @@ describe('DiggerTurnRunner integration', () => {
     } finally {
       await mcp.close();
     }
+  });
+});
+
+function systemTextOf(req: Omit<ModelRequest, 'signal'> | undefined): string {
+  if (!req?.system) return '';
+  return typeof req.system === 'string' ? req.system : req.system.map((b) => b.text).join('\n\n');
+}
+
+/** The text of the newest user message in a request: the turn's own prompt and late block. */
+function lastUserTextOf(req: Omit<ModelRequest, 'signal'> | undefined): string {
+  const last = req?.messages.filter((m) => m.role === 'user').at(-1);
+  if (!last) return '';
+  if (typeof last.content === 'string') return last.content;
+  return last.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+}
+
+function sessionIdOf(events: readonly DiggerTurnEvent[]): string {
+  const ev = events.find((e) => e.type === 'session');
+  return ev?.type === 'session' ? ev.sessionId : '';
+}
+
+async function writeProfileSkill(profileDir: string, name: string, description: string): Promise<void> {
+  await mkdir(join(profileDir, 'skills', name), { recursive: true });
+  await writeFile(
+    join(profileDir, 'skills', name, 'SKILL.md'),
+    `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\nSteps.\n`,
+    'utf8',
+  );
+}
+
+describe('DiggerTurnRunner prompt, model and skills parity', () => {
+  let root: string;
+  let profileDir: string;
+  let workspaceDir: string;
+  let mcp: Awaited<ReturnType<typeof startFakeMcpServer>>;
+  let mcpUrl: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'digger-turn-parity-'));
+    profileDir = join(root, 'profile');
+    workspaceDir = join(root, 'workspace');
+    await mkdir(join(profileDir, 'memories'), { recursive: true });
+    await mkdir(workspaceDir, { recursive: true });
+    mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    mcpUrl = mcp.url;
+  });
+
+  afterEach(async () => {
+    await mcp.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('reads SOUL.md on disk only when the runner sends no soul', async () => {
+    await writeFile(join(profileDir, 'SOUL.md'), 'You are Dusty from disk SOUL.md.', 'utf8');
+    const fake = new FakeModelTransport([fakeTextReply('Hi.')]);
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => fake,
+      review: { enabled: false },
+    });
+    const start = makeStart(workspaceDir, mcpUrl, {
+      persona: { soul: '', whombat: 'Answer in short plain English.' },
+    });
+    await runner.run(start, makeTurnContext().ctx);
+    expect(systemTextOf(fake.requests[0]?.request)).toContain('Dusty from disk SOUL.md');
+    await runner.close();
+  });
+
+  it('leaves the reply-language lines out when the prompt already carries them', async () => {
+    const fake = new FakeModelTransport([fakeTextReply('Hoi.'), fakeTextReply('Hoi.')]);
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => fake,
+      review: { enabled: false },
+    });
+    await runner.run(makeStart(workspaceDir, mcpUrl), makeTurnContext().ctx);
+    await runner.run(
+      makeStart(workspaceDir, mcpUrl, { dispatchId: 'dsp_turn_2', languageInPrompt: true }),
+      makeTurnContext().ctx,
+    );
+    expect(lastUserTextOf(fake.requests[0]?.request)).toContain('<reply-language>');
+    const second = lastUserTextOf(fake.requests[1]?.request);
+    expect(second).toContain('<turn-context>');
+    expect(second).not.toContain('<reply-language>');
+    await runner.close();
+  });
+
+  it('keeps the skills index frozen per warm session, notes what changed, and rebuilds index and memory after a compaction', async () => {
+    await writeProfileSkill(profileDir, 'alpha-check', 'Checks the alpha service.');
+    await writeFile(join(profileDir, 'memories', 'MEMORY.md'), 'Original memory note', 'utf8');
+    const fake = new FakeModelTransport([
+      fakeTextReply('One.'),
+      fakeTextReply('Two.'),
+      fakeTextReply('Three.'),
+      fakeTextReply('Four.'),
+    ]);
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => fake,
+      review: { enabled: false },
+    });
+    const startFor = (n: number, resumeSessionId: string | null) =>
+      makeStart(workspaceDir, mcpUrl, {
+        dispatchId: `dsp_skills_${n}`,
+        resumeSessionId,
+        policy: makeAllowAllPolicy(),
+      });
+
+    const turn1 = makeTurnContext();
+    await runner.run(startFor(1, null), turn1.ctx);
+    const sessionId = sessionIdOf(turn1.events);
+    expect(sessionId).not.toBe('');
+    const system1 = systemTextOf(fake.requests[0]?.request);
+    expect(system1).toContain('alpha-check');
+    // With skill_manage available, the index invites saving and fixing skills in the chat.
+    expect(system1).toContain("skill_manage(action='patch')");
+
+    // A skill added and memory changed on disk between turns: the warm session's system prompt stays as it was.
+    await writeProfileSkill(profileDir, 'beta-backup', 'Backs up the beta box.');
+    await writeFile(join(profileDir, 'memories', 'MEMORY.md'), 'Changed memory note', 'utf8');
+    await runner.run(startFor(2, sessionId), makeTurnContext().ctx);
+    const system2 = systemTextOf(fake.requests[1]?.request);
+    expect(system2).toBe(system1);
+    expect(system2).not.toContain('beta-backup');
+    const late2 = lastUserTextOf(fake.requests[1]?.request);
+    expect(late2).toContain('<skills-changed>');
+    expect(late2).toContain('beta-backup');
+
+    // Told once: the next turn carries no new note.
+    await runner.run(startFor(3, sessionId), makeTurnContext().ctx);
+    expect(systemTextOf(fake.requests[2]?.request)).toBe(system1);
+    expect(lastUserTextOf(fake.requests[2]?.request)).not.toContain('<skills-changed>');
+
+    // After a compaction the system prompt is built again with today's skills and memory.
+    const session = await runner.sessionStore.resume(sessionId);
+    expect(session).not.toBeNull();
+    const compacted = [
+      formatCompactionSummaryMessage('## Goal\nKeep the boxes healthy.'),
+      { role: 'assistant' as const, content: 'Understood.' },
+    ];
+    expect(await session?.replaceCompacted(compacted)).toBe(true);
+    expect(compactionMarkOf(compacted)).not.toBe('');
+    await runner.run(startFor(4, sessionId), makeTurnContext().ctx);
+    const system4 = systemTextOf(fake.requests[3]?.request);
+    expect(system4).toContain('beta-backup');
+    expect(system4).toContain('Changed memory note');
+    expect(system4).not.toContain('Original memory note');
+    expect(lastUserTextOf(fake.requests[3]?.request)).not.toContain('<skills-changed>');
+    await runner.close();
+  });
+
+  it('runs Claude Code routes on the account default and reports the model that answered on final', async () => {
+    const fake = new FakeModelTransport([
+      [
+        { type: 'text_delta', text: 'Done.' },
+        {
+          type: 'message_complete',
+          message: { role: 'assistant', content: 'Done.' },
+          stopReason: 'end_turn',
+          usage: {
+            inputTokens: 10,
+            uncachedInputTokens: 10,
+            outputTokens: 2,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+          },
+          model: 'claude-opus-5-5',
+        },
+      ],
+    ]);
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => fake,
+      review: { enabled: false },
+    });
+    const turn = makeTurnContext();
+    await runner.run(
+      makeStart(workspaceDir, mcpUrl, {
+        model: null,
+        route: { kind: 'own_plan', provider: 'claude', credentialHome: join(root, 'claude-home') },
+      }),
+      turn.ctx,
+    );
+    expect(fake.requests[0]?.request.model).toBe('default');
+    const final = turn.events.find((e) => e.type === 'final');
+    expect(final).toMatchObject({ type: 'final', model: 'claude-opus-5-5' });
+    expect(DiggerTurnEvent.safeParse(final).success).toBe(true);
+    await runner.close();
+  });
+
+  it('picks the default model per route', () => {
+    expect(defaultModelForRoute({ kind: 'own_plan', credentialHome: '/x' })).toBe('default');
+    expect(
+      defaultModelForRoute({
+        kind: 'gateway',
+        name: 'AI gateway',
+        baseUrl: 'https://gateway.example.com',
+        home: '/x',
+        credentialRef: 'ref',
+      }),
+    ).toBe('default');
+    expect(defaultModelForRoute({ kind: 'own_plan', credentialHome: '/x', authMode: 'api_key' })).toBe(
+      'sonnet',
+    );
+    expect(defaultModelForRoute({ kind: 'own_plan', provider: 'codex', credentialHome: '/x' })).toBe(
+      'sonnet',
+    );
+    expect(defaultModelForRoute({ kind: 'local', baseUrl: 'http://127.0.0.1:1', model: 'qwen3' })).toBe(
+      'qwen3',
+    );
+    expect(defaultModelForRoute({ kind: 'none' })).toBe('sonnet');
   });
 });
