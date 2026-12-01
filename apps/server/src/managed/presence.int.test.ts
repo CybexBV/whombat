@@ -33,7 +33,7 @@ describe('a managed session’s presence', () => {
     expect(await until('offline')).toBe('offline');
   });
 
-  it('counts a member following their own topic, so a push waits while they use the app', async () => {
+  it('counts a member following their own topic as at a screen; an app that says what it shows isn’t held by the minute', async () => {
     const noor = await addTestMember(m.t, 'Noor', 'ask', IDS.mara);
     const session = await m.client(await m.enroll(noor));
     // A member may not follow the burrow: their own topic is what their apps follow.
@@ -42,7 +42,9 @@ describe('a managed session’s presence', () => {
     const tracker = presenceFor(m.t.services);
     for (let i = 0; i < 100 && tracker.stateOf(noor) !== 'active'; i++)
       await new Promise((r) => setTimeout(r, 20));
-    expect(tracker.activeWithin(noor, PUSH_HOLD_ACTIVE_MS)).toBe(true);
+    expect(tracker.stateOf(noor)).toBe('active');
+    // This app speaks the current minor and says what it has on screen (`viewing.set`): only that holds a push.
+    expect(tracker.activeWithin(noor, PUSH_HOLD_ACTIVE_MS)).toBe(false);
     session.close();
   });
 
