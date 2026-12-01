@@ -136,6 +136,32 @@ describe('the commands’ proxy', () => {
     echo.close();
   });
 
+  it('cuts a tunnel whose address became a production server’s after it opened', async () => {
+    const echo = createTcpServer((s) => s.pipe(s));
+    await new Promise<void>((r) => echo.listen(0, '127.0.0.1', () => r()));
+    const echoPort = (echo.address() as AddressInfo).port;
+    let wall: WallPolicy = { ...EMPTY_POLICY };
+    const proxy = await startProxy({
+      path: join(dir, 'late.sock'),
+      policy: () => wall,
+      facts: () => facts,
+      dial: () => ({ host: '127.0.0.1', port: echoPort }),
+      recheckMs: 60_000,
+    });
+    const s = connect(join(dir, 'late.sock'));
+    const closed = new Promise<void>((r) => s.once('close', () => r()));
+    await new Promise<void>((r) => {
+      s.once('data', () => r());
+      s.write('CONNECT 93.184.216.36:22 HTTP/1.1\r\nHost: 93.184.216.36:22\r\n\r\n');
+    });
+    // A production server's name resolved to it only after the tunnel opened: the next policy closes it.
+    wall = { ...wall, production: ['93.184.216.36'] };
+    proxy.recheck();
+    await closed;
+    await proxy.close();
+    echo.close();
+  });
+
   it('closes while an ordinary tunnel is still open, and cuts that tunnel', async () => {
     const echo = createTcpServer((s) => s.pipe(s));
     await new Promise<void>((r) => echo.listen(0, '127.0.0.1', () => r()));
