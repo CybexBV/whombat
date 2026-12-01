@@ -38,6 +38,8 @@ describe('Whombat Link', () => {
     expect(normalizeLinkCode('KXQM-TRV')).toBeNull();
     expect(normalizeLinkCode('KXQM-TRVWX')).toBeNull();
     expect(normalizeLinkCode('KXQM-TRV0')).toBeNull();
+    // Only a–z is upper-cased, as for a claim code: a ligature never turns into two letters.
+    expect(normalizeLinkCode('abcdef\ufb00')).toBeNull();
     for (const typed of ['kxqm trvw', 'KXQMTRVW'])
       expect(LinkCode.safeParse(normalizeLinkCode(typed)).success).toBe(true);
   });
