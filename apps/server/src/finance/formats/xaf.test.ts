@@ -118,6 +118,39 @@ describe('an audit file that doesn’t add up', () => {
     expect(file.problems[0]?.blocking).toBe(true);
   });
 
+  it('reads the invoices still open on the opening day from its subledger', () => {
+    expect(parseXaf(fixture).opening).toMatchObject({ hasItems: false, items: [] });
+    const subledger = `<obSubledgers><obSubledger><sbType>CS</sbType>
+      <sbLine><nr>1</nr><obLineNr>3</obLineNr><amnt>1000.00</amnt><amntTp>D</amntTp><custSupID>D1001</custSupID>
+        <invRef>INV-2025-0099</invRef><invPurSalTp>S</invPurSalTp><invDt>2025-12-15</invDt><invDueDt>2026-01-14</invDueDt></sbLine>
+      <sbLine><nr>2</nr><amnt>210.00</amnt><amntTp>D</amntTp><custSupID>D1001</custSupID><invRef>INV-2025-0100</invRef></sbLine>
+    </obSubledger></obSubledgers>
+    </openingBalance>`;
+    const withItems = parseXaf(changed('    </openingBalance>', subledger));
+    expect(withItems.problems).toEqual([]);
+    expect(withItems.opening?.hasItems).toBe(true);
+    expect(withItems.opening?.items).toEqual([
+      {
+        accountCode: '1300',
+        relationId: 'D1001',
+        invoiceRef: 'INV-2025-0099',
+        invoiceDate: '2025-12-15',
+        dueDate: '2026-01-14',
+        side: 'sales',
+        amount: 100000,
+      },
+      {
+        accountCode: null,
+        relationId: 'D1001',
+        invoiceRef: 'INV-2025-0100',
+        invoiceDate: null,
+        dueDate: null,
+        side: null,
+        amount: 21000,
+      },
+    ]);
+  });
+
   it('says which transaction doesn’t balance', () => {
     const file = parseXaf(
       changed('<desc>Btw 21%</desc><amnt>105.00</amnt>', '<desc>Btw 21%</desc><amnt>104.00</amnt>'),

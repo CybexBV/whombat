@@ -1,8 +1,9 @@
 /**
  * XML Auditfile Financieel (XAF) 3.2, the audit file Dutch accounting packages export, and 3.1 where it differs: the
  * header (fiscal year, its days, currency), the company, the chart (account code, name, balance sheet or profit and
- * loss), customers and suppliers, the opening balance and the journals with their transactions and lines. From these
- * it works out each account's balance at every month end, the figures Whombat compares its own books with.
+ * loss), customers and suppliers, the opening balance with the invoices still open on that day (its subledgers) and
+ * the journals with their transactions and lines. From these it works out each account's balance at every month end,
+ * the figures Whombat compares its own books with.
  *
  * Problems are codes with where (`journal 70 transaction 12`), never the file's text as a sentence: an unbalanced
  * transaction, totals that differ from what the file declares, a line on an account the chart doesn't have.
@@ -80,9 +81,26 @@ export interface XafJournal {
   transactions: XafTransaction[];
 }
 
+/** An invoice still open on the opening day (`obSubledgers`, 3.2): who, which invoice, how much, on which account. */
+export interface XafOpenItem {
+  /** The account of the opening-balance line it belongs to (`obLineNr`), when the file says. */
+  accountCode: string | null;
+  relationId: string | null;
+  invoiceRef: string | null;
+  invoiceDate: FinanceDate | null;
+  dueDate: FinanceDate | null;
+  /** `invPurSalTp`: a sales invoice (a receivable) or a purchase invoice (a payable). */
+  side: 'sales' | 'purchase' | null;
+  /** Debit positive. */
+  amount: number;
+}
+
 export interface XafOpeningBalance {
   date: FinanceDate | null;
   lines: { accountCode: string; debit: number; credit: number }[];
+  /** Whether the file lists the open items behind the balance (its customer and supplier subledgers). */
+  hasItems: boolean;
+  items: XafOpenItem[];
 }
 
 export interface XafFile {
@@ -269,6 +287,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   let opening: XafOpeningBalance | null = null;
   if (openingElement) {
     const lines: XafOpeningBalance['lines'] = [];
+    const accountOfLine = new Map<string, string>();
     for (const [i, line] of kids(openingElement, 'obLine').entries()) {
       const code = textAt(line, 'accID');
       const where = `opening line ${textAt(line, 'nr') ?? i + 1}`;
@@ -280,8 +299,35 @@ export function parseXaf(input: string | Uint8Array): XafFile {
       if (!amount) continue;
       checkAccount(code);
       lines.push({ accountCode: code.slice(0, 20), ...amount });
+      const nr = textAt(line, 'nr');
+      if (nr) accountOfLine.set(nr, code.slice(0, 20));
     }
-    opening = { date: date(textAt(openingElement, 'opBalDate')), lines };
+    const subledgers = kidsAt(openingElement, 'obSubledgers', 'obSubledger');
+    const items: XafOpenItem[] = [];
+    for (const subledger of subledgers) {
+      for (const [i, line] of kids(subledger, 'sbLine').entries()) {
+        const where = `open item ${textAt(line, 'nr') ?? i + 1}`;
+        const amount = amountOf(line, where);
+        if (!amount) continue;
+        const lineNr = textAt(line, 'obLineNr');
+        const side = textAt(line, 'invPurSalTp')?.toUpperCase();
+        items.push({
+          accountCode: lineNr ? (accountOfLine.get(lineNr) ?? null) : null,
+          relationId: clip(textAt(line, 'custSupID'), 40),
+          invoiceRef: clip(textAt(line, 'invRef'), 80),
+          invoiceDate: date(textAt(line, 'invDt')),
+          dueDate: date(textAt(line, 'invDueDt')),
+          side: side === 'S' ? 'sales' : side === 'P' ? 'purchase' : null,
+          amount: amount.debit - amount.credit,
+        });
+      }
+    }
+    opening = {
+      date: date(textAt(openingElement, 'opBalDate')),
+      lines,
+      hasItems: subledgers.length > 0,
+      items,
+    };
     const debit = sumMinor(lines.map((l) => l.debit));
     const credit = sumMinor(lines.map((l) => l.credit));
     if (debit !== credit) problem('unbalanced', 'opening balance', true);
