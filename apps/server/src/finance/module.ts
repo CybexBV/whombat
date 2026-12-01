@@ -40,6 +40,7 @@ import {
   messages,
   principals,
 } from '../db/schema/index';
+import { isDeskQuestion } from '../desk/talk-mark';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { askedFrom } from '../domain/wake';
@@ -217,8 +218,9 @@ export async function pastSessionsOf(db: Db | Tx, burrowId: string): Promise<'op
  * Whether a turn is the owner's own, where the assistant may use Finance: a chat reply the owner started
  * (`OWN_TURN_TRIGGERS`), for the owner, not capped, not asked by a member, in the owner's private Chat with this
  * assistant (their DM or one of their task chats), which nobody else reads. A branch room or a channel never is, nor a
- * run (its checkout and commands outlive the chat) or a search answer: a chat reply's session is the one Whombat keeps
- * track of, so a later turn that isn't Finance's never carries it on (`runtime/sessions.ts`).
+ * question asked at the desk screen, nor a run (its checkout and commands outlive the chat) or a search answer: a chat
+ * reply's session is the one Whombat keeps track of, so a later turn that isn't Finance's never carries it on
+ * (`runtime/sessions.ts`).
  */
 export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: TurnRow): Promise<boolean> {
   if (!OWN_TURN_TRIGGERS.has(turn.trigger) || turn.capped) return false;
@@ -228,15 +230,16 @@ export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: Turn
   if (!ownersPrivateChat(await placeOf(db, turn.conversationId), owner.id, turn.agentId)) return false;
   const started = turn.trigger === 'retry' ? await retriedTurn(db, turn) : turn;
   if (!started || started.capped || !OWN_TURN_TRIGGERS.has(started.trigger)) return false;
+  const [said] = started.messageId
+    ? await db
+        .select({ authorId: messages.authorId, clientId: messages.clientId })
+        .from(messages)
+        .where(eq(messages.id, started.messageId))
+    : [];
   // A mention in the owner's Chat wakes it only when the owner wrote it; anyone else's (an automation's) is not theirs.
-  if (started.trigger === 'mention') {
-    if (!started.messageId) return false;
-    const [said] = await db
-      .select({ authorId: messages.authorId })
-      .from(messages)
-      .where(eq(messages.id, started.messageId));
-    if (said?.authorId !== owner.id) return false;
-  }
+  if (started.trigger === 'mention' && said?.authorId !== owner.id) return false;
+  // A question asked at the desk is answered on a screen in a room, maybe aloud: the books never come into it.
+  if (said && isDeskQuestion(said)) return false;
   return true;
 }
 
