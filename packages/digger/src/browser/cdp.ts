@@ -389,15 +389,16 @@ export class CdpBrowserDriver implements BrowserDriver {
         page.targetId !== this.#targetId &&
         (this.#ownTargets.has(page.targetId) ||
           (page.openerId !== null && this.#ownTargets.has(page.openerId)));
-      if (
-        ours &&
-        (await this.#holdWindow(client, page).then(
-          () => true,
-          () => false,
-        ))
-      )
+      if (!ours) {
+        await client.send('Target.detachFromTarget', { sessionId: page.sessionId }).catch(() => {});
         continue;
-      await client.send('Target.detachFromTarget', { sessionId: page.sessionId }).catch(() => {});
+      }
+      const held = await this.#holdWindow(client, page).then(
+        () => true,
+        () => false,
+      );
+      // One of the turn's windows that can't be checked any more must not stay open unchecked.
+      if (!held) await client.send('Target.closeTarget', { targetId: page.targetId }).catch(() => {});
     }
   }
 
@@ -876,8 +877,9 @@ export class CdpBrowserDriver implements BrowserDriver {
       unsub();
     }
     this.#refs.clear();
-    // The page loaded again from the network may have gone on somewhere the guard refused.
-    const refused = this.takeRefusedPage();
+    // The page loaded again from the network may have gone on somewhere the guard refused. Another window's refusal
+    // isn't going back's: it stays for the tool's note.
+    const refused = this.#refusedPage?.otherWindow ? null : this.takeRefusedPage();
     if (refused) return { url: refused.url, blockedReason: refused.reason };
     const url = await this.currentUrl(options).catch(() => prev.url ?? '');
     return { url };

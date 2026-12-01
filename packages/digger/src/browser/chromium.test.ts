@@ -10,6 +10,7 @@ import { createServer as createNetServer, type Server as NetServer, type Socket 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CdpClient } from './cdp-client.js';
 import { BrowserSession } from './session.js';
 import { createBrowserTools } from './tools.js';
 import type { BrowserTool, BrowserToolContext, BrowserToolResult } from './types.js';
@@ -574,6 +575,108 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       expect(await loaded).toBe('sent');
       expect(refusalChecks).toBe(checksBefore);
     } finally {
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
+    }
+  }, 30_000);
+
+  it('goes back after a window the page opened was refused, and says the window was stopped', async () => {
+    const tabsBefore = await openTabs();
+    // The window's check waits until the key press that opened it has returned, so its refusal waits for the
+    // next tool: going back.
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+      resolveHost: async (host) => {
+        if (host === 'localhost') await gate;
+        return refusingResolver(host);
+      },
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    try {
+      await tool('browser_navigate').run({ url: `${baseUrl}/page2` }, makeCtx());
+      await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx());
+      await tool('browser_console').run(
+        { expression: "document.getElementById('open-window').focus()" },
+        makeCtx(),
+      );
+      const sentBefore = elsewhereRequests;
+      const checked = checkedElsewhere();
+      expect((await tool('browser_press').run({ key: 'Enter' }, makeCtx())).isError).toBeFalsy();
+      release();
+      await checked;
+      // The refusal is recorded once the check's answer has gone round; nothing else is waiting.
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const back = await tool('browser_back').run({}, makeCtx());
+      expect(back.isError).toBeFalsy();
+      expect((JSON.parse(back.text) as { blocked_page?: string }).blocked_page).toMatch(/window/);
+      const where = JSON.parse(
+        (await tool('browser_console').run({ expression: 'location.pathname' }, makeCtx())).text,
+      ) as { result: string };
+      expect(where.result).toBe('/page2');
+      expect(elsewhereRequests).toBe(sentBefore);
+    } finally {
+      await session.close();
+      await closeTabsOpenedSince(tabsBefore);
+    }
+  }, 30_000);
+
+  it('closes a window of the turn’s it can no longer check after the browser connection was lost', async () => {
+    const tabsBefore = await openTabs();
+    const realOpen = CdpClient.open;
+    const realSend = CdpClient.prototype.send;
+    const clients: CdpClient[] = [];
+    CdpClient.open = async (...args: Parameters<typeof CdpClient.open>) => {
+      const client = await realOpen.apply(CdpClient, args);
+      clients.push(client);
+      return client;
+    };
+    // After the reconnect, the check can be put on the page the tools drive and on nothing else.
+    let checksLeft = Number.POSITIVE_INFINITY;
+    CdpClient.prototype.send = function (this: CdpClient, method, params, sessionId, options) {
+      if (method === 'Fetch.enable' && sessionId) {
+        if (checksLeft <= 0) return Promise.reject(new Error('Fetch.enable made to fail'));
+        checksLeft -= 1;
+      }
+      return realSend.call(this, method, params, sessionId, options) as never;
+    } as typeof realSend;
+    const session = new BrowserSession({
+      access: { cdpUrl, sites: null, allowPrivateUrls: true },
+      resolveHost: refusingResolver,
+    });
+    const tools = createBrowserTools(session);
+    const tool = (name: string) => toolByName(tools, name);
+    const windowsOpen = async () =>
+      ((await (await fetch(`${cdpUrl}/json/list`)).json()) as { url: string }[]).filter((t) =>
+        t.url.endsWith('/login-window'),
+      ).length;
+    try {
+      const opened = JSON.parse(
+        (await tool('browser_navigate').run({ url: `${baseUrl}/windows` }, makeCtx())).text,
+      ) as { snapshot: string };
+      const line = opened.snapshot
+        .split('\n')
+        .find((l) => l.includes('button') && l.includes('Sign in window'));
+      const ref = line ? /ref=(e\d+)/.exec(line)?.[1] : undefined;
+      const ready = beacon('login-window-ready');
+      await tool('browser_click').run({ ref: `@${ref}` }, makeCtx());
+      await ready;
+      expect(await windowsOpen()).toBe(1);
+
+      checksLeft = 1;
+      clients.at(-1)?.close();
+      const after = await tool('browser_console').run({ expression: '1 + 1' }, makeCtx());
+      expect(after.isError).toBeFalsy();
+      expect(clients).toHaveLength(2);
+      expect(await windowsOpen()).toBe(0);
+    } finally {
+      CdpClient.open = realOpen;
+      CdpClient.prototype.send = realSend;
       await session.close();
       await closeTabsOpenedSince(tabsBefore);
     }
