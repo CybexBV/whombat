@@ -45,6 +45,7 @@ import {
 } from '../assistant/cards';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
+import { resumeImportsWhenOn } from '../imports/runner';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { type AccountRow, type AdministrationRow, toFinanceAdministration } from '../views';
 
@@ -178,6 +179,7 @@ export const financeSetEnabled = financeCommand({
       payload: { enabled: input.enabled },
     });
     publishFinanceChanged(ctx, ownerId, null, ['module']);
+    if (input.enabled) resumeImportsWhenOn(ctx, ctx.burrow.id);
     return { enabled: input.enabled };
   },
 });

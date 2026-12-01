@@ -54,7 +54,16 @@ export function readXaf(bytes: Uint8Array): { file: XafFile | null; problems: Im
       return {
         file: null,
         problems: [
-          { code: error.code === 'not_xaf' ? 'wrong_format' : 'unreadable', at: null, blocking: true },
+          {
+            code:
+              error.code === 'not_xaf'
+                ? 'wrong_format'
+                : error.code === 'too_large'
+                  ? 'too_large'
+                  : 'unreadable',
+            at: null,
+            blocking: true,
+          },
         ],
       };
     throw error;

@@ -607,6 +607,44 @@ describe('an import stopped mid-run', () => {
   });
 });
 
+describe('an import the switch stopped', () => {
+  const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
+  const statusOf = async (id: string) =>
+    (await t.services.db.select().from(financeImports).where(eq(financeImports.id, id)))[0]?.status;
+
+  /** An opening balance cut in one-account chunks whose runner stopped after the first. */
+  async function halfway(name: string): Promise<{ adminId: string; importId: string }> {
+    const adminId = await administration(name, '2027-01-01');
+    const doc = await upload('beginbalans.csv', fixture('opening-balance-nl.csv'));
+    const previewed = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    await t.services.pipeline.commit(
+      financeRunImport,
+      { importId: previewed.id, chunkRows: 1, start: false },
+      as,
+    );
+    expect(await runImport(t.services, TEST_BURROW_ID, previewed.id, { maxChunks: 1 })).toBe('stopped');
+    return { adminId, importId: previewed.id };
+  }
+
+  it('goes on when Finance is turned on again', async () => {
+    const { adminId, importId } = await halfway('Switch');
+    expect((await call('PUT', '/enabled', { enabled: false })).statusCode).toBe(200);
+    // Off refuses the next chunk and the failure alike: the import is left running with nobody running it.
+    await runImport(t.services, TEST_BURROW_ID, importId);
+    expect(await statusOf(importId)).toBe('running');
+    expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+    await t.services.background.settle();
+    expect(await statusOf(importId)).toBe('done');
+    expect(await entriesOf(adminId)).toBe(4);
+  });
+
+  it('goes on when the owner presses Run again', async () => {
+    const { adminId, importId } = await halfway('Run again');
+    expect(await run(importId)).toMatchObject({ status: 'done', summary: { entries: 4 } });
+    expect(await entriesOf(adminId)).toBe(4);
+  });
+});
+
 describe('who may import, and what imports sign', () => {
   it('refuses a member and an admin', async () => {
     const body = {

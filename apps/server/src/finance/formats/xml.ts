@@ -32,6 +32,12 @@ export interface XmlElement {
 }
 
 const MAX_DEPTH = 200;
+/**
+ * The most elements one file may have. Each becomes an object in the server's memory, so a file of millions of tiny
+ * elements is refused before it fills it. A real audit file at the 50 MB size limit has about 1.7 million (some 30
+ * bytes an element), so a year's books fit under it.
+ */
+export const XML_MAX_ELEMENTS = 2_000_000;
 
 /** The name without its namespace prefix. */
 export function localName(name: string): string {
@@ -80,8 +86,13 @@ class StrictParser extends Parser {
 }
 
 /** The root element of an XML document; throws `XmlError` for anything that isn't one well-formed document. */
-export function parseXml(input: string | Uint8Array, options: { maxBytes?: number } = {}): XmlElement {
+export function parseXml(
+  input: string | Uint8Array,
+  options: { maxBytes?: number; maxElements?: number } = {},
+): XmlElement {
   const maxBytes = options.maxBytes ?? FINANCE_DOCUMENT_MAX_BYTES;
+  const maxElements = options.maxElements ?? XML_MAX_ELEMENTS;
+  let elements = 0;
   if ((typeof input === 'string' ? input.length : input.byteLength) > maxBytes)
     throw new XmlError('too_large');
   let text = typeof input === 'string' ? input : decodeXmlBytes(input);
@@ -97,6 +108,7 @@ export function parseXml(input: string | Uint8Array, options: { maxBytes?: numbe
     onopentag(name, attributes) {
       if (stack.length === 0 && root) throw new XmlError('malformed');
       if (stack.length >= MAX_DEPTH) throw new XmlError('too_deep');
+      if (++elements > maxElements) throw new XmlError('too_large');
       const parent = stack[stack.length - 1] ?? null;
       const element: XmlElement = {
         name,

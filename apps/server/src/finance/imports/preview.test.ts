@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import type { Db } from '../../db/client';
+import type { AdministrationRow } from '../views';
+import { previewImport } from './preview';
+
+// Each amount fits in a cent count, but two of them add up past what one holds exactly.
+const HUGE = '60.000.000.000.000,00';
+const admin = { id: 'fad_test', burrowId: 'bur_test', startDate: '2027-01-01' } as AdministrationRow;
+// The files are refused while they are read, before anything is looked up.
+const noDb = {} as Db;
+
+describe('an import’s preview', () => {
+  it('calls a file whose amounts add up past what cents can hold unreadable, not a failed request', async () => {
+    const files = {
+      opening_csv: `Rekening;Omschrijving;Debet;Credit\n0100;Inventaris;${HUGE};\n1100;Bank;${HUGE};\n0500;Eigen vermogen;;1,00\n`,
+      payroll_csv: `Run;Periode;Rekening;Omschrijving;Debet;Credit;Werknemer\nLR1;2027-01;4000;Brutolonen;${HUGE};;\nLR1;2027-01;4010;Werkgeverslasten;${HUGE};;\n`,
+    } as const;
+    for (const [kind, text] of Object.entries(files)) {
+      const preview = await previewImport(noDb, {
+        burrowId: admin.burrowId,
+        admin,
+        kind: kind as keyof typeof files,
+        target: 'books',
+        bytes: Buffer.from(text),
+        period: null,
+      });
+      expect(preview.problems, kind).toContainEqual({ code: 'unreadable', at: 'amounts', blocking: true });
+    }
+  });
+});
