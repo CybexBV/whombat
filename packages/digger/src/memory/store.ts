@@ -817,6 +817,15 @@ export class MemoryStore {
           }
         }
 
+        // The file splits entries on a line holding only `§`: an entry with one inside would come back as several.
+        if (outcome.entries.some((e) => e.replace(/\r\n?/g, '\n').includes(ENTRY_DELIMITER))) {
+          return {
+            success: false,
+            error:
+              "An entry can't contain a line with only '§' on it: that line separates entries. Write it as separate entries.",
+          };
+        }
+
         this.#setEntries(target, outcome.entries);
         await writeEntriesAtomic(filePath, outcome.entries);
         return this.#successResponse(target, outcome.message, extra);

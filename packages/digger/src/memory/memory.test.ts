@@ -111,6 +111,21 @@ describe('MemoryStore format and Hermes compatibility', () => {
     expect(parseMemoryEntries(diskText)).toEqual(memoryEntries(diskText));
   });
 
+  it('refuses an entry holding the entry separator, which would come back as several entries', async () => {
+    const profileDir = await makeTempProfile();
+    const store = new MemoryStore({ profileDir });
+    await store.loadFromDisk();
+    expect((await store.add('memory', 'NAS backups at 02:00')).success).toBe(true);
+
+    expect((await store.add('memory', 'Router at 10.100.0.1\n§\nPrinter on floor 2')).success).toBe(false);
+    expect((await store.patch('memory', '02:00', '02:00\r\n§\r\nPhotos weekly')).success).toBe(false);
+
+    const reloaded = new MemoryStore({ profileDir });
+    await reloaded.loadFromDisk();
+    expect(reloaded.entriesFor('memory')).toEqual(['NAS backups at 02:00']);
+    expect(store.entriesFor('memory')).toEqual(['NAS backups at 02:00']);
+  });
+
   it('enforces Hermes default limits and unicode code-point budget', async () => {
     const profileDir = await makeTempProfile();
     const store = new MemoryStore({ profileDir });
