@@ -71,11 +71,10 @@ export class CutShort extends Error {
 }
 
 /**
- * The help desk refused the key's agent this one ticket (a 403). A 401 is the key itself, refused whatever it reads: a
- * problem of the whole connection.
+ * The help desk didn't let the key's agent see this one ticket (a 403). A 401 is the key itself, refused whatever it
+ * reads: a problem of the whole connection.
  */
-const forbidden = (err: unknown) =>
-  err instanceof DeskProblem && err.code === 'refused' && err.status === 403;
+const forbidden = (err: unknown) => err instanceof DeskProblem && err.code === 'forbidden';
 
 /**
  * A ticket's own read, with its stats when asked. A 403 cuts the ticket short, to go on later from where its thread
@@ -164,12 +163,18 @@ export async function ticketItems(
   ) {
     if (!budget.allows(TICKET_CREDITS, borrow)) return false;
     const full = await ownRead(desk, ticket.id, state);
-    ticket = {
-      ...ticket,
-      description: full.description ?? ticket.description,
-      requesterName: ticket.requesterName ?? full.requesterName,
-      ...(ticket.partial ? { groupId: full.groupId, type: full.type, partial: false } : {}),
-    };
+    // What decides an automation (the priority, group, type and requester) comes from the newest copy. One older than
+    // the list's (the help desk's copies catching up) may say another, so the ticket is looked at again next time.
+    if (full.updatedAt < ticket.updatedAt) return false;
+    ticket =
+      full.updatedAt > ticket.updatedAt
+        ? { ...full, requesterName: full.requesterName ?? ticket.requesterName }
+        : {
+            ...ticket,
+            description: full.description ?? ticket.description,
+            requesterName: ticket.requesterName ?? full.requesterName,
+            ...(ticket.partial ? { groupId: full.groupId, type: full.type, partial: false } : {}),
+          };
   }
 
   // The group's name. The item is the same for every automation on the help desk, so while any trigger that names
@@ -181,7 +186,12 @@ export async function ticketItems(
     (maybeReplied && listens(id, byName, 'requester_replied', ticket, undefined));
   let groupName: string | null = null;
   if (ticket.groupId) {
-    const known = await ctx.groups.of(id, desk, ticket, budget, needed && borrow);
+    const known = await ctx.groups.of(id, desk, ticket, budget, needed && borrow).catch((err: unknown) => {
+      // A group the key's agent isn't let see: a trigger that names a group can't be told whether it is this one, so
+      // the connection says so and the ticket waits; for the item's words alone it goes without the name.
+      if (!needed && err instanceof DeskProblem && err.code === 'forbidden') return null;
+      throw err;
+    });
     if (known === undefined && needed) return false;
     groupName = known ?? null;
   }

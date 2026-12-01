@@ -94,6 +94,8 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
    * passed by, tickets the key's agent may not see) is said for a day, unless a newer problem replaces it.
    */
   noticeUntil: timestamp('notice_until', { withTimezone: true }),
+  /** How many tickets the notice is about, where it says a number: the tickets the key's agent was refused at once. */
+  noticeCount: integer('notice_count'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

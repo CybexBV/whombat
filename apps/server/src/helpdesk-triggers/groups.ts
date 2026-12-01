@@ -14,16 +14,27 @@ const GROUPS_MISSING_MS = 5 * 60_000;
 /** A connection's groups as known: each workspace's list when last read ('' for none), and names by group id. */
 interface Groups {
   lists: Map<string, number>;
-  /** Null: a group the help desk doesn't show (gone, or not one the key can see). */
-  names: Map<string, { name: string | null; at: number }>;
+  /**
+   * Null: a group the help desk doesn't have (gone); `forbidden`: the 403 of a group the key's agent isn't let see,
+   * which says nothing about its name.
+   */
+  names: Map<string, { name: string | null; at: number; forbidden?: DeskProblem }>;
 }
 
-/** A read of the groups, null where the help desk refused it: the key may not read groups, or the group is gone. */
-async function unlessRefused<T>(read: () => Promise<T>): Promise<T | null> {
+/** The help desk didn't let the key's agent see it (a 403). */
+const isForbidden = (err: unknown): err is DeskProblem =>
+  err instanceof DeskProblem && err.code === 'forbidden';
+
+/**
+ * A read of the groups, null where the help desk doesn't have it (gone), or, with `orNull`, where it didn't let the
+ * key's agent see it. A refused key (a 401) is the whole connection's problem, so it goes on up.
+ */
+async function unlessGone<T>(read: () => Promise<T>, orNull = (_: unknown) => false): Promise<T | null> {
   try {
     return await read();
   } catch (err) {
-    if (err instanceof DeskProblem && ['refused', 'not_found', 'rejected'].includes(err.code)) return null;
+    if (err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected')) return null;
+    if (orNull(err)) return null;
     throw err;
   }
 }
@@ -35,9 +46,10 @@ export class GroupNames {
   /**
    * A ticket's group name: from the names kept (an hour; a group not found, five minutes), else from its workspace's
    * list of groups (the first page, read again hourly), else asked for by its id: a group past that page, or one of
-   * the whole account. Null when the help desk doesn't show the group; undefined when it can't be told now (the
-   * budget, a failure), so a ticket waiting on it is looked at again next time instead of passed by. `borrow` as for
-   * the ticket.
+   * the whole account. Null when the help desk doesn't have the group; undefined when it can't be told now (the
+   * budget), so a ticket waiting on it is looked at again next time instead of passed by. Throws the help desk's
+   * `forbidden` when it doesn't let the key's agent see the group (kept five minutes), and any other failure, as
+   * neither says the group's name. `borrow` as for the ticket.
    */
   async of(
     id: string,
@@ -52,21 +64,28 @@ export class GroupNames {
     this.#groups.set(id, groups);
     const now = this.now();
     const kept = groups.names.get(groupId);
-    if (kept && now - kept.at < (kept.name === null ? GROUPS_MISSING_MS : GROUPS_FRESH_MS)) return kept.name;
+    if (kept && now - kept.at < (kept.name === null ? GROUPS_MISSING_MS : GROUPS_FRESH_MS)) {
+      if (kept.forbidden) throw kept.forbidden;
+      return kept.name;
+    }
     // An old name still says more than none while the budget is spent.
     const meanwhile = kept?.name ?? undefined;
     const workspace = ticket.workspaceId ?? '';
     const listed = groups.lists.get(workspace);
     if (listed === undefined || now - listed >= GROUPS_FRESH_MS) {
       if (!budget.allows(PAGE_CREDITS, borrow)) return meanwhile;
-      const list = await unlessRefused(() => desk.groups(workspace || null, 1));
+      // A list the key's agent isn't let see may still leave the group itself to read.
+      const list = await unlessGone(() => desk.groups(workspace || null, 1), isForbidden);
       groups.lists.set(workspace, now);
       for (const [k, name] of list?.names ?? []) groups.names.set(k, { name, at: now });
       const name = list?.names.get(groupId);
       if (name !== undefined) return name;
     }
     if (!budget.allows(PAGE_CREDITS, borrow)) return meanwhile;
-    const name = await unlessRefused(() => desk.group(groupId));
+    const name = await unlessGone(() => desk.group(groupId)).catch((err: unknown) => {
+      if (isForbidden(err)) groups.names.set(groupId, { name: null, at: now, forbidden: err });
+      throw err;
+    });
     groups.names.set(groupId, { name, at: now });
     return name;
   }

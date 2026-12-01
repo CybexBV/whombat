@@ -20,8 +20,17 @@ export interface DeskAnswer {
 /** One GET as the connection (its address, its key). */
 export type DeskFetch = (url: string) => Promise<DeskAnswer>;
 
-/** Why a read failed, in a code the poller acts on and words for the cursor's `problem`. */
-export type DeskProblemCode = 'rate_limited' | 'refused' | 'not_found' | 'rejected' | 'unreachable';
+/**
+ * Why a read failed, in a code the poller acts on and words for the cursor's `problem`: `refused`, the key itself (a
+ * 401); `forbidden`, something the key's agent isn't let see (a 403).
+ */
+export type DeskProblemCode =
+  | 'rate_limited'
+  | 'refused'
+  | 'forbidden'
+  | 'not_found'
+  | 'rejected'
+  | 'unreachable';
 
 export class DeskProblem extends Error {
   override name = 'DeskProblem';
@@ -30,8 +39,6 @@ export class DeskProblem extends Error {
     message: string,
     /** For `rate_limited`: how long the help desk asked to wait (its `Retry-After`). */
     readonly retryAfterMs: number | null = null,
-    /** For `refused`: the help desk's status, 401 (the key itself) or 403 (what the key's agent may not see). */
-    readonly status: number | null = null,
   ) {
     super(message);
   }
@@ -309,13 +316,13 @@ export function deskOf(
     spend(usedCredits(a) ?? credits);
     if (a.status === 429)
       throw new DeskProblem('rate_limited', `${name} asked Whombat to slow down.`, retryAfterMs(a, clock()));
-    if (a.status === 401 || a.status === 403)
+    if (a.status === 401)
       throw new DeskProblem(
         'refused',
         `${name} refused the API key: connect it again in Settings → Connections.`,
-        null,
-        a.status,
       );
+    if (a.status === 403)
+      throw new DeskProblem('forbidden', `${name} doesn’t let this API key see the tickets Whombat needs.`);
     if (a.status === 404) throw new DeskProblem('not_found', `${name} doesn’t have that any more.`);
     if (a.status === 400) throw new DeskProblem('rejected', `${name} didn’t take Whombat’s question.`);
     if (a.status < 200 || a.status >= 300)
