@@ -26,6 +26,10 @@ const CounterpartyFactsIn = z.object({
 
 const ItemKeyIn = z.object({ code: Code, ref: z.string().min(1).max(140) });
 
+/** The two parts of an opening balance, each posted in ranges of its own: the accounts' balances and the open items. */
+export const OpeningPart = z.enum(['balances', 'items']);
+export type OpeningPart = z.infer<typeof OpeningPart>;
+
 export const OpeningBalancesWork = z.object({
   lo: Code.nullable(),
   hi: Code.nullable(),
@@ -121,6 +125,11 @@ export const ChunkWork = z.discriminatedUnion('type', [
     date: Day,
     balances: OpeningBalancesWork.nullable(),
     items: OpeningItemsWork.nullable(),
+    /**
+     * The parts of the file's opening whose last range comes after this chunk, a part not started yet included: a
+     * chunk that posts keeps each of them recorded as half posted. Absent on a chunk cut before it was kept.
+     */
+    due: z.array(OpeningPart).max(2).optional(),
   }),
   /** The accountant's month-end balances; the first chunk clears the months the file covers. */
   z.object({

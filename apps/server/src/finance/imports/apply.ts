@@ -32,7 +32,9 @@ import { payrollProposal, payrollRunHash } from './payroll';
 import { postedBalances, postedItems } from './posted';
 import { PAYROLL_PROVIDER } from './sizes';
 import type { ImportRow } from './views';
-import { type ChunkWork, type ImportCounts, importNext } from './work';
+import { type ChunkWork, type ImportCounts, importNext, OpeningPart } from './work';
+
+const OPENING_PARTS = OpeningPart.options;
 
 export interface ChunkDone {
   counts: Partial<ImportCounts>;
@@ -223,9 +225,11 @@ async function postOpening(
 }
 
 /**
- * Which parts of the opening stand half posted after a chunk (`finance_opening_gaps`): a part whose range posted
- * something while ranges of it are still to come is half this file's; the part's last range makes the whole part this
- * file's, whichever import left it half before. A part a chunk changed nothing in stays as it was.
+ * Which parts of the opening stand half posted after a chunk (`finance_opening_gaps`): once a chunk posted something,
+ * every part of the file's opening whose last range is still to come is half this file's, a part not started yet
+ * included, so stopping between the balances and the open items leaves the books unfinished, not whole. Only the
+ * part's last range makes the whole part this file's, whichever import left it half before. A chunk that posted
+ * nothing leaves the other parts as they were.
  */
 async function keepOpeningParts(
   tx: Tx,
@@ -234,15 +238,12 @@ async function keepOpeningParts(
   c: ChunkContext,
   posted: boolean,
 ): Promise<void> {
-  const parts = [
-    ['balances', work.balances],
-    ['items', work.items],
-  ] as const;
-  for (const [part, range] of parts) {
-    if (!range) continue;
+  // A chunk cut before the plan named the parts still due knows only its own part's.
+  const due = new Set(work.due ?? OPENING_PARTS.filter((part) => (work[part]?.hi ?? null) !== null));
+  for (const part of OPENING_PARTS) {
     const gap = and(eq(financeOpeningGaps.adminId, c.admin.id), eq(financeOpeningGaps.part, part));
-    if (range.hi === null) await tx.delete(financeOpeningGaps).where(gap);
-    else if (posted)
+    if (work[part]?.hi === null) await tx.delete(financeOpeningGaps).where(gap);
+    else if (posted && due.has(part))
       await tx
         .insert(financeOpeningGaps)
         .values({ burrowId: ctx.burrow.id, adminId: c.admin.id, part, importId: c.imp.id, since: ctx.now })
