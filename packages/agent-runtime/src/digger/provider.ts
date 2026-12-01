@@ -340,7 +340,8 @@ export class DiggerProvider implements AgentProvider {
     const named = input.model?.trim();
     const viaKey = !input.gateway && input.credential?.authMode === 'api_key';
     if (named) return this.kind === 'claude' && viaKey ? claudeApiModel(named) : named;
-    if (this.kind === 'codex' && !input.gateway && !viaKey) return this.#options.defaultModel?.()?.trim() || null;
+    if (this.kind === 'codex' && !input.gateway && !viaKey)
+      return this.#options.defaultModel?.()?.trim() || null;
     return null;
   }
 
