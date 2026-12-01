@@ -381,6 +381,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): new finance_* tables, and on the journal (finance_entries, finance_lines) triggers that refuse changes and removals, unbalanced entries and entries in a closed month. The release before it never reads or writes these tables; after a rollback Finance is gone from the apps and its data waits untouched. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0062_finance_dossier_problem": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): a nullable column finance_dossiers.problem saying why a dossier's document couldn't be read. The release before it never reads or writes it; after a rollback the reason is simply not shown. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

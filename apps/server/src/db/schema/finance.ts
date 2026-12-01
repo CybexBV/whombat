@@ -12,6 +12,7 @@
  * strings. The journal's rows have no cascading keys: nothing removes a burrow's books by removing something else.
  */
 import type {
+  DossierProblem,
   FieldCheck,
   FieldEvidence,
   FinanceRouting,
@@ -313,6 +314,8 @@ export const financeDossiers = pgTable(
     relatedDossierId: text('related_dossier_id'),
     duplicateOf: text('duplicate_of'),
     extractorVersion: text('extractor_version'),
+    /** Why its document couldn't be read (`DossierProblem`), while that holds. */
+    problem: text('problem').$type<DossierProblem>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
