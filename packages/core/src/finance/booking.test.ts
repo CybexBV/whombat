@@ -46,6 +46,7 @@ const ACCOUNTS: BookingAccount[] = [
   account('8990', 'expense', 'rounding'),
   account('4500', 'expense'),
   account('8000', 'revenue'),
+  account('0400', 'asset'),
 ];
 
 const SUPPLIER: BookingCounterparty = {
@@ -299,6 +300,52 @@ describe('a purchase invoice', () => {
       )[0],
     ).toBe('nl_high');
     expect(codes({ totalNet: 10000, totalVat: 2000, totalGross: 12000, vat: [] })[0]).toBe('nl_high');
+  });
+
+  it('reuses a learned Dutch code only for an invoice that shows a Dutch supplier', () => {
+    const learned = { ...SUPPLIER, defaultVatCode: 'nl_high' as const };
+    const belgian = { ...fields().supplier, vatId: 'BE0000099998', address: null };
+    // A Belgian 21%, as UBL reads it (category S from a supplier outside the Netherlands: no code).
+    const ubl = fields({
+      supplier: belgian,
+      totalNet: 10000,
+      totalVat: 2100,
+      totalGross: 12100,
+      vat: [{ vatCode: null, rate: '21', base: 10000, vat: 2100 }],
+    });
+    expect(brief(ok(book({ fields: ubl, counterparty: learned })).lines).map((l) => l[3])).toEqual([
+      'review',
+      'review',
+      null,
+    ]);
+    // Without VAT from abroad: a learned Dutch exemption doesn't say what it is either.
+    const exempt = { ...SUPPLIER, defaultVatCode: 'nl_exempt' as const };
+    const noVat = fields({
+      supplier: belgian,
+      totalNet: 10000,
+      totalVat: 0,
+      totalGross: 10000,
+      vat: [{ vatCode: null, rate: null, base: 10000, vat: 0 }],
+    });
+    expect(ok(book({ fields: noVat, counterparty: exempt })).lines[0]?.vatCode).toBe('review');
+    // The same invoices shown Dutch, by VAT id or by address, keep what was taught.
+    const dutch = { ...belgian, vatId: 'NL000099991B11' };
+    expect(
+      ok(
+        book({
+          fields: { ...ubl, supplier: dutch, vat: [{ vatCode: null, rate: null, base: 10000, vat: 2100 }] },
+          counterparty: learned,
+        }),
+      ).lines[0]?.vatCode,
+    ).toBe('nl_high');
+    const byAddress = {
+      ...belgian,
+      vatId: null,
+      address: { street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' },
+    };
+    expect(
+      ok(book({ fields: { ...noVat, supplier: byAddress }, counterparty: exempt })).lines[0]?.vatCode,
+    ).toBe('nl_exempt');
   });
 
   it('takes no account or VAT code a counterparty taught on the other side', () => {
@@ -991,6 +1038,35 @@ describe('VAT the owner chooses', () => {
         ACCOUNTS,
       ),
     ).toEqual([]);
+  });
+
+  it('holds money back from a purchase under reverse charge to the rule the return counts it by', () => {
+    // A refund of an EU service booked on an asset by hand: the bank in, the asset credited.
+    const refund = [proposalLine('1100', 10000), proposalLine('0400', -10000, { vatCode: 'eu_services' })];
+    // The return lowers 4b's base with no VAT beside it, so it isn't posted like this.
+    expect(boxes(refund)).toMatchObject({ '4b': [-10000, 0], '5b': 0 });
+    expect(reverseChargeMisfits(refund, ACCOUNTS)).toEqual([1]);
+    expect(proposalProblems({ lines: refund, entryDate: '2027-01-12', accounts: ACCOUNTS })).toEqual([
+      'vat_review',
+    ]);
+    // Its VAT worked out, the other way round: 4b and 5b both go down by the same.
+    const paired = withReverseChargeVat(refund, 1, { accounts: ACCOUNTS, rate: '21' });
+    if (!paired.ok) throw new Error('not added');
+    expect(brief(paired.lines).map((l) => l.slice(0, 3))).toEqual([
+      ['1100', 10000, 0],
+      ['0400', 0, 10000],
+      ['1520', 0, 2100],
+      ['1530', 2100, 0],
+    ]);
+    expect(reverseChargeMisfits(paired.lines, ACCOUNTS)).toEqual([]);
+    expect(boxes(paired.lines)).toMatchObject({ '4b': [-10000, -2100], '5b': -2100 });
+    // An asset credited in a sale under such a code gets no pair from Whombat: the owner looks at it.
+    const sale = [proposalLine('1300', 10000), proposalLine('0400', -10000, { vatCode: 'eu_goods' })];
+    expect(withReverseChargeVat(sale, 1, { accounts: ACCOUNTS, rate: '21' })).toEqual({
+      ok: true,
+      lines: sale,
+    });
+    expect(reverseChargeMisfits(sale, ACCOUNTS)).toEqual([1]);
   });
 
   it('checks a foreign purchase’s pair in its own currency, so a converted cent never counts', () => {

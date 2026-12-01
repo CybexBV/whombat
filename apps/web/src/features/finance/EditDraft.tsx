@@ -9,6 +9,7 @@
 import { useFinanceBankAccounts, useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
 import type { FinanceProposal, VatCode } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { currencyExponent } from '@whombat/core/finance';
 import { X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -24,6 +25,7 @@ import {
   newDraftRow,
   rateFor,
   rowsToLines,
+  rowsWithAccount,
   rowsWithAmount,
   rowsWithVat,
   VAT_CHOICES,
@@ -44,6 +46,8 @@ export function EditDraft({
 }) {
   const fmt = useFinanceFormat();
   const { t, locale } = fmt;
+  // Amounts are typed with the books' own decimals (none in yen, three in dinars).
+  const exponent = currencyExponent(currency);
   // The draft as the form opened it: a newer one read meanwhile must make the save stale, not take these rows.
   const [proposal] = useState(given);
   const chart = useFinanceChart(burrow, proposal.administrationId);
@@ -63,20 +67,20 @@ export function EditDraft({
   const update = useFinanceChange(burrow, api.finance.proposalsUpdate);
   const [entryDate, setEntryDate] = useState(proposal.entryDate);
   const [description, setDescription] = useState(proposal.description);
-  const [rows, setRows] = useState<DraftRow[]>(() => draftRows(proposal.lines, suspense, locale));
+  const [rows, setRows] = useState<DraftRow[]>(() => draftRows(proposal.lines, suspense, locale, exponent));
   const [bad, setBad] = useState(false);
-  const set = (key: number, patch: Partial<DraftRow>) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  // A line under reverse charge takes its VAT rows along with its amount.
+  // A line under reverse charge takes its VAT rows along with its amount and its account.
   const setAmount = (key: number, amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>) =>
-    setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale));
+    setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale, exponent));
+  const setAccount = (key: number, account: string) =>
+    setRows((rs) => rowsWithAccount(rs, key, account, accounts, locale, exponent));
   // The bank's own line counts and goes back as it came, even if it was typed in before the bank accounts were known.
-  const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale) : r));
-  const totals = bookingTotals(rowsToLines(kept, description) ?? []);
+  const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale, exponent) : r));
+  const totals = bookingTotals(rowsToLines(kept, description, exponent) ?? []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const lines = rowsToLines(kept, description.trim());
+    const lines = rowsToLines(kept, description.trim(), exponent);
     if (!lines) {
       setBad(true);
       return;
@@ -131,7 +135,9 @@ export function EditDraft({
             <tbody>
               {rows.map((r, i) => {
                 if (r.key === fixedKey && r.line)
-                  return <BankRow key={r.key} n={i + 1} row={savedRow(r, locale)} accounts={accounts} />;
+                  return (
+                    <BankRow key={r.key} n={i + 1} row={savedRow(r, locale, exponent)} accounts={accounts} />
+                  );
                 // A line Whombat parked, or one the owner added, offers no account until one is chosen.
                 const unchosen = !r.line || !r.account || isPlaceholder(r.line, suspense);
                 const vatChoices: readonly (VatCode | '')[] = [
@@ -150,7 +156,7 @@ export function EditDraft({
                         className={fin.inp}
                         aria-label={t('fin.jr.lineAccount')}
                         value={r.account}
-                        onChange={(e) => set(r.key, { account: e.target.value })}
+                        onChange={(e) => setAccount(r.key, e.target.value)}
                       >
                         {unchosen ? <option value="">{t('fin.jr.chooseAccount')}</option> : null}
                         {accounts.map((a) => (
@@ -188,7 +194,14 @@ export function EditDraft({
                         value={r.vatCode}
                         onChange={(e) =>
                           setRows((rs) =>
-                            rowsWithVat(rs, r.key, e.target.value as VatCode | '', accounts, locale),
+                            rowsWithVat(
+                              rs,
+                              r.key,
+                              e.target.value as VatCode | '',
+                              accounts,
+                              locale,
+                              exponent,
+                            ),
                           )
                         }
                       >
@@ -258,14 +271,14 @@ export function EditDraft({
 }
 
 /** A row as its line was saved. */
-function savedRow(row: DraftRow, locale: string): DraftRow {
+function savedRow(row: DraftRow, locale: string, exponent: number): DraftRow {
   const line = row.line;
   if (!line) return row;
   return {
     ...row,
     account: line.accountCode,
-    debit: amountText(line.debit, locale),
-    credit: amountText(line.credit, locale),
+    debit: amountText(line.debit, locale, exponent),
+    credit: amountText(line.credit, locale, exponent),
     vatCode: line.vatCode ?? '',
   };
 }

@@ -28,6 +28,12 @@ describe('Finance formatters', () => {
     expect(money(-12345, 'GBP', 'en-GB')).toBe('−GBP\u00a0123.45');
   });
 
+  it('writes a currency with its own decimals: none in yen, three in dinars', () => {
+    expect(money(1500, 'JPY', 'en-GB')).toBe('JPY\u00a01,500');
+    expect(money(1234567, 'KWD', 'nl-NL')).toContain('1.234,567');
+    expect(money(150000, 'CHF', 'en-GB')).toContain('1,500.00');
+  });
+
   it('writes the VAT return’s whole euros without decimals', () => {
     expect(wholeEuros(12600, 'en-GB')).toBe('€12,600');
   });

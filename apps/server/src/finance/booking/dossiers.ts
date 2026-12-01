@@ -10,7 +10,7 @@
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
  * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
  */
-import { type BookingMissing, buildInvoiceProposal } from '@whombat/core/finance';
+import { type BookingMissing, buildInvoiceProposal, type FxChoice } from '@whombat/core/finance';
 import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -21,6 +21,7 @@ import {
   financeModule,
   financeProposals,
 } from '../../db/schema/index';
+import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
@@ -48,13 +49,15 @@ async function evidenceDocument(tx: Tx, dossierId: string): Promise<string | nul
 
 /**
  * Builds and stores the draft of one dossier with an administration. `missing` says why none could be built (no
- * issue date, no amounts, an account role the chart lacks, a foreign currency without a rate).
+ * issue date, no amounts, an account role the chart lacks, a foreign currency without a rate). `fx` is the rate of an
+ * invoice in another currency than the books', which only the owner gives.
  */
 export async function draftFromDossier(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   dossier: DossierRow,
   madeBy: ProposalRow['madeBy'],
+  fx: FxChoice | null = null,
 ): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
   if (!dossier.adminId) return { missing: ['kind'] };
   const chart = await bookingChart(tx, ctx.burrow.id, dossier.adminId);
@@ -66,6 +69,7 @@ export async function draftFromDossier(
     baseCurrency: chart.administration.baseCurrency,
     counterparty,
     documentId: await evidenceDocument(tx, dossier.id),
+    fx,
   });
   if (!built.ok) return { missing: built.missing };
   let lines = built.lines;
@@ -94,6 +98,40 @@ export async function draftFromDossier(
   );
   await setDossierStatus(tx, dossier, 'proposed', ctx.now);
   return { proposal };
+}
+
+/**
+ * Propose booking with the owner's rate: booking drafts nothing for an invoice in another currency than the books'
+ * without one, so the owner's press drafts it at once, as the owner's own draft (the rate is theirs, `manual`). The
+ * dossier as it is afterwards; still `ready` when the draft can't be made (what else it lacks shows as before).
+ */
+export async function draftAtOwnersRate(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'emit' | 'publish'>,
+  dossier: DossierRow,
+  rate: string,
+  ownerId: string,
+): Promise<DossierRow> {
+  if (!dossier.adminId || dossier.status !== 'ready') return dossier;
+  if (!(Number(rate) > 0)) throw badRequest('The rate must be above zero.');
+  const out = await draftFromDossier(tx, ctx, dossier, 'person', { rate, source: 'manual' });
+  if ('missing' in out) return dossier;
+  await ctx.emit({
+    type: 'finance.drafts_made',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: {
+      source: 'dossiers',
+      administrationIds: [dossier.adminId],
+      proposalIds: [out.proposal.id],
+      drafts: 1,
+      skipped: 0,
+    },
+  });
+  publishFinanceChanged(ctx, ownerId, dossier.adminId, ['proposals', 'dossiers']);
+  const [now] = await tx.select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id));
+  return now ?? dossier;
 }
 
 /** Moves a dossier to a status, raising its version (a device that showed it sees it changed). */

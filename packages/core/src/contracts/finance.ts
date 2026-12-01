@@ -58,6 +58,7 @@ import {
   FinanceQuestion,
   FinanceStatementId,
   FinanceStatus,
+  FxRate,
   Iban,
   ImportKind,
   InvoiceFields,
@@ -404,8 +405,11 @@ export const FinanceDossierRouteBody = z.strictObject({
 
 /** What the owner decides on a dossier besides its fields and its administration. */
 export const FinanceDossierActBody = z.discriminatedUnion('action', [
-  /** The fields are checked: it may become a booking proposal. */
-  z.strictObject({ action: z.literal('ready'), expectedVersion: ExpectedVersion }),
+  /**
+   * The fields are checked: it may become a booking proposal. An invoice in another currency than the books' is drafted
+   * only at a rate: `fxRate` (books' currency per unit of the invoice's) drafts it at once as the owner's own.
+   */
+  z.strictObject({ action: z.literal('ready'), expectedVersion: ExpectedVersion, fxRate: FxRate.optional() }),
   z.strictObject({ action: z.literal('not_invoice'), expectedVersion: ExpectedVersion }),
   z.strictObject({ action: z.literal('duplicate'), expectedVersion: ExpectedVersion, of: FinanceDossierId }),
   z.strictObject({ action: z.literal('not_duplicate'), expectedVersion: ExpectedVersion }),

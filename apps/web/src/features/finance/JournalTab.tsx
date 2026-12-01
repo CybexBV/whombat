@@ -27,7 +27,7 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { addMonths, monthOf, parseAmount, periodRange } from '@whombat/core/finance';
+import { addMonths, currencyExponent, monthOf, parseAmount, periodRange } from '@whombat/core/finance';
 import { Plus, Undo2, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -568,7 +568,9 @@ function NewEntry({
     { key: 2, account: first, debit: '', credit: '', vat: '' },
   ]);
   const [bad, setBad] = useState(false);
-  const cents = (s: string) => (s.trim() ? parseAmount(s) : 0);
+  // Typed with the books' own decimals (none in yen).
+  const exponent = currencyExponent(admin.baseCurrency);
+  const cents = (s: string) => (s.trim() ? parseAmount(s, { exponent }) : 0);
   const parsed = lines.map((l) => ({ ...l, d: cents(l.debit), c: cents(l.credit) }));
   const valid = parsed.every((l) => l.d !== null && l.c !== null && l.account);
   const totals = bookingTotals(parsed.map((l) => ({ debit: l.d ?? 0, credit: l.c ?? 0 })));

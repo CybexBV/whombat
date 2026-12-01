@@ -29,7 +29,14 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fiscalYearOf, isReverseCharge, monthOf, parseAmount } from '@whombat/core/finance';
+import {
+  currencyExponent,
+  fiscalYearOf,
+  isReverseCharge,
+  minorToDecimal,
+  monthOf,
+  parseAmount,
+} from '@whombat/core/finance';
 import { Building2, Check, ChevronLeft, Copy, Ellipsis } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -42,6 +49,7 @@ import {
   chooseVatLines,
   dossierChip,
   fieldRows,
+  fxRateOf,
   rateFor,
   sourceMark,
   VAT_CHOICES,
@@ -567,22 +575,51 @@ function Booking({
   // its draft, or reversed its entry.
   const propose = useFinanceChange(burrow, f.dossiersAct);
   const canPropose = dossier.status === 'ready' && !!adminId && (!proposal || proposal.status === 'posted');
+  // An invoice in another currency than the books' is booked at a rate only the owner gives.
+  const invoiceCurrency = dossier.fields.currency;
+  const foreign = !!invoiceCurrency && !!currency && invoiceCurrency !== currency;
+  const [fxText, setFxText] = useState('');
+  const fxRate = fxRateOf(fxText);
   const proposeButton = canPropose ? (
     <button
       type="button"
       className={cx(fin.btn, fin.small)}
       data-propose=""
-      disabled={propose.isPending}
+      disabled={propose.isPending || (foreign && !fxRate)}
       onClick={() =>
         propose.mutate({
           params: { dossierId: dossier.id },
-          body: { action: 'ready', expectedVersion: dossier.version },
+          body: {
+            action: 'ready',
+            expectedVersion: dossier.version,
+            ...(foreign && fxRate ? { fxRate } : {}),
+          },
         })
       }
     >
       {t('fin.dos.propose')}
     </button>
   ) : null;
+  const rateField =
+    canPropose && foreign ? (
+      <div className={fin.form} data-fx-rate="">
+        <p className={cx(fin.txt, fin.full)}>
+          {t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
+        </p>
+        <div className={fin.fld}>
+          <label htmlFor={`fin-fx-${dossier.id}`}>
+            {t('fin.dos.fxRate', { currency: invoiceCurrency, base: currency })}
+          </label>
+          <input
+            id={`fin-fx-${dossier.id}`}
+            className={cx(fin.inp, fin.inpMono)}
+            inputMode="decimal"
+            value={fxText}
+            onChange={(e) => setFxText(e.target.value)}
+          />
+        </div>
+      </div>
+    ) : null;
   if (!proposal) {
     return (
       <section className={fin.card} data-finance-booking="none">
@@ -597,8 +634,9 @@ function Booking({
               : t('fin.dos.rejected')}
           </p>
         ) : null}
+        {rateField}
         {canPropose ? (
-          lastRejected ? null : (
+          lastRejected || foreign ? null : (
             <p className={cx(fin.txt, fin.pad, fin.muted)}>{t('fin.dos.noDraft')}</p>
           )
         ) : (
@@ -701,6 +739,7 @@ function Booking({
           {t('fin.dos.booked', { n: entry.data.entry.number })}
         </p>
       ) : null}
+      {rateField}
       {proposeButton ? <Refusal error={propose.error} /> : null}
       {changing ? (
         <EditDraft
@@ -751,6 +790,7 @@ function ChooseVat({
   const needsRate = !!asked && !asked.ok && asked.missing.includes('rate');
   const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate) : null;
   const noAccount = !!chosen && !chosen.ok && chosen.missing.some((m) => m.startsWith('role:'));
+  const unchanged = !!chosen && !chosen.ok && chosen.missing.includes('unchanged');
   return (
     <FinanceModal onClose={onClose} title={t('fin.q.unknown_vat')} width="lg">
       <form
@@ -795,6 +835,11 @@ function ChooseVat({
           </ChoiceList>
         ) : null}
         {noAccount ? <p className={fin.formError}>{t('fin.dos.reverseNoAccount')}</p> : null}
+        {unchanged ? (
+          <p className={fin.formError} data-vat-unchanged="">
+            {t('fin.dos.vatUnchanged')}
+          </p>
+        ) : null}
         <Refusal error={update.error} />
         <div className={fin.modalActions}>
           <button type="button" className={fin.btn} onClick={onClose}>
@@ -949,7 +994,9 @@ function EditFields({
   const [dossier] = useState(given);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
   const fields = dossier.fields;
-  const amount = (c: number | null) => (c === null ? '' : (c / 100).toFixed(2));
+  // Amounts in the invoice's own currency, with its own decimals (none in yen).
+  const exponent = currencyExponent(fields.currency);
+  const amount = (c: number | null) => (c === null ? '' : minorToDecimal(c, exponent));
   const [kind, setKind] = useState<DossierKind>(dossier.kind);
   const [form, setForm] = useState({
     supplier: fields.supplier.name ?? '',
@@ -967,7 +1014,7 @@ function EditFields({
   const [bad, setBad] = useState(false);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm((s) => ({ ...s, [key]: e.target.value }));
-  const money = (text: string) => (text.trim() ? parseAmount(text) : null);
+  const money = (text: string) => (text.trim() ? parseAmount(text, { exponent }) : null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

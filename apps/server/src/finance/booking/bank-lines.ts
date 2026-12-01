@@ -34,6 +34,7 @@ import { publishHomeChanged } from '../../home/notify';
 import type { Services } from '../../services';
 import { closeQuestions } from '../documents/questions';
 import { onFinanceHook } from '../hooks';
+import { isBankBooking } from '../ledger/problems';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
@@ -59,7 +60,10 @@ export function bankLineFacts(row: BankLineRow): BankLineFacts {
   };
 }
 
-/** What draft payments of an administration already take of each item, in the item's direction. */
+/**
+ * What draft payments of an administration already take of each item, in the item's direction. A payment is a bank
+ * line's draft, whatever kind it was saved as (the same rule approving checks open items by).
+ */
 async function pendingPayments(
   tx: Tx,
   adminId: string,
@@ -67,23 +71,23 @@ async function pendingPayments(
 ): Promise<Map<string, number>> {
   const sides = new Map(items.map((i) => [i.itemRef, i.side]));
   const drafts = await tx
-    .select({ lines: financeProposals.lines })
+    .select({
+      kind: financeProposals.kind,
+      bankLineId: financeProposals.bankLineId,
+      lines: financeProposals.lines,
+    })
     .from(financeProposals)
-    .where(
-      and(
-        eq(financeProposals.adminId, adminId),
-        eq(financeProposals.status, 'draft'),
-        eq(financeProposals.kind, 'bank'),
-      ),
-    );
+    .where(and(eq(financeProposals.adminId, adminId), eq(financeProposals.status, 'draft')));
   const pending = new Map<string, number>();
-  for (const { lines } of drafts)
-    for (const l of lines) {
+  for (const draft of drafts) {
+    if (!isBankBooking(draft, draft.lines)) continue;
+    for (const l of draft.lines) {
       const side = l.itemRef ? sides.get(l.itemRef) : undefined;
       if (!side || !l.itemRef) continue;
       const settles = side === 'receivable' ? l.credit - l.debit : l.debit - l.credit;
       pending.set(l.itemRef, (pending.get(l.itemRef) ?? 0) + settles);
     }
+  }
   return pending;
 }
 

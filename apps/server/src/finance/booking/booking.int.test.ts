@@ -730,6 +730,40 @@ describe('a draft and its dossier', () => {
     expect((await dossier(moved)).status).toBe('proposed');
   });
 
+  it('drafts an invoice in another currency at the rate the owner gives', async () => {
+    const { dossierId } = await seedDossier('purchase_invoice', acme, {
+      ...march('2027-062'),
+      currency: 'USD',
+    });
+    // Booking can't draft it on its own: it has no rate.
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    expect(await liveDrafts(dossierId)).toEqual([]);
+    const out = await t.services.pipeline.commit(
+      financeActOnDossier,
+      {
+        dossierId,
+        act: { action: 'ready', expectedVersion: (await dossier(dossierId)).version, fxRate: '0.9' },
+      },
+      asOwner,
+    );
+    expect(out.status).toBe('ok');
+    expect(out.status === 'ok' && out.result.status).toBe('proposed');
+    const [draft] = await liveDrafts(dossierId);
+    if (!draft) throw new Error('no draft');
+    expect(draft.madeBy).toBe('person');
+    // $24.20 at 0.9 is €21.78, every line keeping its dollars and the owner's rate.
+    expect(draft.lines.find((l) => l.accountCode === '1600')).toMatchObject({
+      credit: 2178,
+      sourceAmount: 2420,
+    });
+    expect(draft.lines.map((l) => [l.sourceCurrency, l.fxRate, l.fxSource])).toEqual(
+      draft.lines.map(() => ['USD', '0.9', 'manual']),
+    );
+    // Booking's own run afterwards leaves the owner's draft alone.
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    expect((await liveDrafts(dossierId)).map((p) => p.id)).toEqual([draft.id]);
+  });
+
   it('asks whom a sales invoice is for when it names no customer', async () => {
     const { dossierId } = await seedDossier('sales_invoice', customer, {
       ...march('V-2027-061'),
@@ -829,6 +863,69 @@ describe('a payment against what is open now', () => {
     expect(
       open.json().items.find((i: { invoiceNumber: string }) => i.invoiceNumber === '2027-070'),
     ).toBeUndefined();
+  });
+
+  /** An invoice of Acme's for 50.00, booked by hand, so it is open as a payable. */
+  const openPayable = async (invoiceNumber: string) => {
+    const ref = { counterpartyId: acme, itemRef: itemRefFor(acme, invoiceNumber) };
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'purchase',
+      entryDate: '2027-05-01',
+      description: 'Invoice',
+      counterpartyId: acme,
+      invoiceNumber,
+      lines: [line('4220', 5000, 0), line('1600', 0, 5000, ref)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    expect((await approve(made.json().proposal.id)).statusCode).toBe(200);
+    return ref;
+  };
+
+  /** The owner's draft for a bank line saved as a memorial entry, paying `amount` of an item. */
+  const memorialPayment = async (bankLineId: string, amount: number, ref: Partial<ProposalLine>) => {
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-05-10',
+      description: 'Payment',
+      bankLineId,
+      lines: [line('1100', 0, amount), line('1600', amount, 0, ref)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    return made.json().proposal.id as string;
+  };
+
+  it('refuses a bank line’s draft of another kind that pays more than is open', async () => {
+    const ref = await openPayable('2027-080');
+    const { bankLineId } = await seedBankLine('holding', {
+      amount: -8000,
+      bookingDate: '2027-05-10',
+      description: 'Factuur 2027-080',
+    });
+    const refused = await approve(await memorialPayment(bankLineId, 8000, ref));
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toMatchObject({ code: 'draft_outdated' });
+  });
+
+  it('counts a bank line’s draft of another kind as what is paid already when matching', async () => {
+    const ref = await openPayable('2027-081');
+    const first = await seedBankLine('holding', {
+      amount: -5000,
+      bookingDate: '2027-05-10',
+      description: 'Factuur 2027-081',
+    });
+    await memorialPayment(first.bankLineId, 5000, ref);
+    const second = await seedBankLine('holding', {
+      amount: -5000,
+      bookingDate: '2027-05-11',
+      description: 'Factuur 2027-081',
+    });
+    await matchStoredBankLines(t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [second.bankLineId] });
+    // The invoice is paid by the waiting draft: the second line doesn't settle it again.
+    const drafts = await proposalsOf({ bankLineId: second.bankLineId });
+    const settling = drafts.flatMap((d) => d.lines).filter((l) => l.itemRef === ref.itemRef && l.debit > 0);
+    expect(settling).toEqual([]);
   });
 });
 
@@ -1277,5 +1374,63 @@ describe('open items', () => {
     const refused = await approve(made.json().proposal.id);
     expect(refused.statusCode, refused.body).toBe(413);
     expect(refused.json().error.details.code).toBe('too_large');
+  });
+});
+
+describe('bank statements', () => {
+  it('refuses a statement whose lines add up past what a number holds to the cent, rather than round it', async () => {
+    const huge = (
+      await call('POST', '/administrations', {
+        ...ADMINISTRATION,
+        name: 'Hugest',
+        legalName: 'Hugest Example B.V.',
+      })
+    ).json().administration.id as string;
+    const bank = await call('PUT', `/administrations/${huge}/bank-accounts`, {
+      iban: 'NL20INGB0001234567',
+      name: 'Zakelijke rekening',
+      accountCode: '1100',
+    });
+    expect(bank.statusCode, bank.body).toBe(200);
+    const bankAccountId = bank.json().bankAccount.id as string;
+    const documentId = await seedDocument('afschrift.xml');
+    const statementId = newId('financeStatement');
+    await db().insert(financeBankStatements).values({
+      id: statementId,
+      burrowId: TEST_BURROW_ID,
+      adminId: huge,
+      bankAccountId,
+      documentId,
+      statementRef: statementId,
+      fromDate: '2027-02-01',
+      toDate: '2027-02-01',
+      openingBalance: 0,
+      closingBalance: 0,
+      currency: 'EUR',
+      createdAt: now(),
+    });
+    // Two lines, each exact, whose odd sum is past the exact range: rounded, it could read as balanced.
+    for (const amount of [5_000_000_000_000_001, 5_000_000_000_000_002])
+      await db()
+        .insert(financeBankLines)
+        .values({
+          id: newId('financeBankLine'),
+          burrowId: TEST_BURROW_ID,
+          statementId,
+          bankAccountId,
+          adminId: huge,
+          bookingDate: '2027-02-01',
+          amount,
+          currency: 'EUR',
+          counterpartyName: null,
+          counterpartyIban: null,
+          description: 'Huge',
+          lineHash: randomBytes(16).toString('hex'),
+          createdAt: now(),
+          updatedAt: now(),
+        });
+    const list = await call('GET', `/bank/statements?administrationId=${huge}`);
+    expect(list.statusCode, list.body).toBe(413);
+    expect(list.json().error.details.code).toBe('too_large');
   });
 });

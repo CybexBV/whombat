@@ -24,6 +24,7 @@ import {
   dossierChip,
   draftRows,
   filterDocuments,
+  fxRateOf,
   groupQuestions,
   importSummaryParts,
   isToDo,
@@ -34,6 +35,7 @@ import {
   reasonsByDossier,
   refusalKey,
   rowsToLines,
+  rowsWithAccount,
   rowsWithAmount,
   rowsWithVat,
   sourceMark,
@@ -572,6 +574,71 @@ describe('a draft the owner changes', () => {
       '',
     ]);
     expect(boxes(shifted)).toMatchObject({ '5b': 2100, toReview: 1 });
+  });
+
+  it('works a reverse-charge line’s VAT rows out again when its account changes', () => {
+    const chart = [...CHART, account('8000', 'revenue')];
+    const eu = rowsWithVat(onExpense(), 1, 'eu_services', chart, 'en-GB');
+    expect(eu).toHaveLength(4);
+    // Onto a revenue account it is no purchase: its VAT rows go.
+    const sold = rowsWithAccount(eu, 1, '8000', chart, 'en-GB');
+    expect(sold.map((r) => [r.account, r.vatCode])).toEqual([
+      ['8000', 'eu_services'],
+      ['1600', ''],
+    ]);
+    // Back on the expense, they come back, once.
+    expect(boxes(rowsWithAccount(sold, 1, '4500', chart, 'en-GB'))).toEqual({
+      '4a': [0, 0],
+      '4b': [10000, 2100],
+      '5b': 2100,
+      toReview: 0,
+    });
+    // A code chosen on a new line before its account gets its VAT rows once the account is chosen.
+    const fresh: DraftRow[] = [
+      { key: 1, line: null, account: '', debit: '100.00', credit: '', vatCode: '' },
+      { key: 2, line: null, account: '1600', debit: '', credit: '100.00', vatCode: '' },
+    ];
+    const coded = rowsWithVat(fresh, 1, 'eu_services', chart, 'en-GB');
+    expect(coded).toHaveLength(2);
+    const placed = rowsWithAccount(coded, 1, '4500', chart, 'en-GB');
+    expect(placed).toHaveLength(4);
+    expect(boxes(placed)).toMatchObject({ '4b': [10000, 2100], '5b': 2100 });
+  });
+
+  it('types amounts with the books’ own decimals', () => {
+    const yen = [full('4500', 1500, 0), full('1600', 0, 1500)];
+    const rows = draftRows(yen, null, 'en-GB', 0);
+    expect(rows.map((r) => r.debit || r.credit)).toEqual(['1500', '1500']);
+    expect(amountText(1234567, 'nl-NL', 3)).toBe('1234,567');
+    // Typed in yen, it stays yen: 1500, not 150000.
+    const typed = rows.map((r) => (r.key === 1 ? { ...r, debit: '2000' } : { ...r, credit: '2000' }));
+    expect(rowsToLines(typed, 'x', 0)?.map((l) => l.debit + l.credit)).toEqual([2000, 2000]);
+    expect(rowsToLines([{ ...(rows[0] as DraftRow), debit: '20.5' }], 'x', 0)).toBeNull();
+  });
+
+  it('says a VAT choice changes nothing when no purchase here waits for its VAT', () => {
+    // The purchase has its code already; only the supplier's VAT line waits.
+    const lines = [
+      full('4500', 10000, 0, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+      full('1520', 2100, 0, { vatCode: 'review', vatRate: '21', vatBase: 10000 }),
+      full('1600', 0, 12100, { itemRef: 'fcp_acme:2027001' }),
+    ];
+    expect(chooseVatLines(lines, 1, 'eu_services', CHART, '21')).toEqual({
+      ok: false,
+      missing: ['unchanged'],
+    });
+    // A choice that does change something is saved as before.
+    expect(chooseVatLines(lines, 1, 'nl_high', CHART, null).ok).toBe(true);
+  });
+});
+
+describe('an exchange rate the owner types', () => {
+  it('reads either decimal mark, and nothing that isn’t a rate above zero', () => {
+    expect(fxRateOf('0,92')).toBe('0.92');
+    expect(fxRateOf(' 1.0850 ')).toBe('1.0850');
+    expect(fxRateOf('0')).toBeNull();
+    expect(fxRateOf('1,2,3')).toBeNull();
+    expect(fxRateOf('')).toBeNull();
   });
 });
 

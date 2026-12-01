@@ -26,7 +26,7 @@ import type {
 import { normalizeIban, normalizeInvoiceNumber, normalizeName } from './fields.js';
 import { convertMinor, currencyExponent, percentOf, sumMinor } from './money.js';
 import { isInClosedMonths } from './periods.js';
-import { dutchRateCode, isReverseCharge, vatTreatment } from './vat-nl.js';
+import { dutchRateCode, isPurchaseBaseAccount, isReverseCharge, vatTreatment } from './vat-nl.js';
 
 /** What booking knows of an account in the administration's chart. */
 export interface BookingAccount {
@@ -225,8 +225,16 @@ function resolveCode(
       ? group.vat !== 0 && (group.rate === null || dutchRateCode(group.rate) === code)
       : !positiveRate(group.rate);
     if (!fits) return 'review';
+    // A Dutch code says the supplier charged Dutch VAT, or none under Dutch rules. Only an invoice that shows a Dutch
+    // supplier supports that: the same 21% from a Belgian supplier is Belgian VAT, never input VAT to reclaim.
+    if (side === 'purchase' && code.startsWith('nl_') && !shownDutch(fields.supplier)) return 'review';
   }
   return code;
+}
+
+/** Whether an invoice shows a party is Dutch: its address is in the Netherlands, or its VAT id is Dutch. */
+function shownDutch(party: InvoiceFields['supplier']): boolean {
+  return party.address?.country?.toUpperCase() === 'NL' || !!party.vatId?.toUpperCase().startsWith('NL');
 }
 
 /**
@@ -836,7 +844,10 @@ export function reverseChargePair(
   return pairs[mains.indexOf(index)] ?? null;
 }
 
-/** Whether line `index` is a purchase, as `withReverseChargeVat` tells one: what reverse charge self-charges VAT on. */
+/**
+ * Whether line `index` is a purchase, as `withReverseChargeVat` tells one: what reverse charge self-charges VAT on. Money
+ * back from a purchase (a credit on the expense or asset, without a receivable) is one too, its VAT the other way round.
+ */
 function isPurchaseLine(
   lines: readonly ProposalLine[],
   index: number,
@@ -847,12 +858,10 @@ function isPurchaseLine(
   if (!target || !account || NOT_A_PURCHASE.includes(account.role)) return false;
   const role = new Map(accounts.map((a) => [a.code, a.role]));
   const has = (r: AccountRole) => lines.some((l) => role.get(l.accountCode) === r);
-  const signed = signedAmount(target);
   return (
-    signed !== 0 &&
+    signedAmount(target) !== 0 &&
     (account.type === 'expense' ||
-      ((account.type === 'asset' || account.role === 'suspense') &&
-        (has('payables') || (!has('receivables') && signed > 0))))
+      ((account.type === 'asset' || account.role === 'suspense') && (has('payables') || !has('receivables'))))
   );
 }
 
@@ -871,7 +880,11 @@ export function reverseChargeMisfits(
   const role = new Map(accounts.map((a) => [a.code, a.role]));
   const paired = new Set<number>();
   const misfits = lines.flatMap((line, index) => {
-    if (!isReverseCharge(line.vatCode) || !isPurchaseLine(lines, index, accounts)) return [];
+    if (!isReverseCharge(line.vatCode)) return [];
+    // Every line the return counts as a purchase's base under this code is checked, whichever side it is on (an asset
+    // credited in a sale too): one the drafts don't pair has no pair, so it waits for the owner.
+    const account = accounts.find((a) => a.code === line.accountCode);
+    if (!isPurchaseLine(lines, index, accounts) && !(account && isPurchaseBaseAccount(account))) return [];
     const pair = reverseChargePair(lines, index, accounts);
     if (pair) paired.add(pair.input).add(pair.due);
     // The line's own rate when it names a Dutch one; a line that names none above 0% (an EU invoice shows 0%) may
