@@ -9,6 +9,7 @@ CREATE TABLE "helpdesk_cursors" (
 	"next_since" timestamp with time zone,
 	"list_since" timestamp with time zone,
 	"anchors" jsonb,
+	"restarts" integer DEFAULT 0 NOT NULL,
 	"ties" jsonb,
 	"thread" jsonb,
 	"retries" jsonb DEFAULT '[]'::jsonb NOT NULL,

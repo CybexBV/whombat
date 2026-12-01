@@ -66,6 +66,8 @@ export class FakeDesk {
   charge: ((url: URL) => number | undefined) | null = null;
   /** Answers to give next instead of the usual ones (a 429, an outage); `path` only for requests to it. */
   readonly failures: { status: number; headers?: Record<string, string>; path?: string }[] = [];
+  /** Answers without their `Date` when it says. */
+  undated: ((url: URL) => boolean) | null = null;
   /** A status to answer with instead whenever it gives one (a page the help desk keeps refusing). */
   refuse: ((url: URL) => number | undefined) | null = null;
   /** How tickets with the same time are listed: by id unless a test says otherwise. */
@@ -210,7 +212,15 @@ export class FakeDesk {
     this.credits += cost;
     const answer = this.#answer(url, include, list);
     this.afterAnswer?.(url);
-    return { ...answer, headers: { ...answer.headers, 'x-ratelimit-used-currentrequest': String(cost) } };
+    const { date, ...headers } = answer.headers;
+    return {
+      ...answer,
+      headers: {
+        ...headers,
+        ...(this.undated?.(url) ? {} : { date }),
+        'x-ratelimit-used-currentrequest': String(cost),
+      },
+    };
   };
 
   #answer(url: URL, include: ReadonlySet<string>, list: boolean): DeskAnswer {

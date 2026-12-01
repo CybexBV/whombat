@@ -12,7 +12,8 @@
  * read's last tickets that share one time count as unread: the next read starts again at the first of them, and its
  * proof is a ticket from before them. Where one time fills a whole read, the reader goes on by position, and before
  * the list moves past that time it is read once more from its start: a pass that finds nothing new there shows none
- * was passed by.
+ * was passed by. A help desk may even list such tickets in another order on each page, so no read shows the last
+ * one's: after a few restarts the list goes on without that proof, and gets the same pass before it moves on.
  */
 import type { HelpdeskProduct } from '@whombat/core';
 import { DESK_PER_PAGE, type DeskPage, type DeskTicket } from './client';
@@ -29,6 +30,11 @@ const PER_PAGE_MIN = 50;
 export const FRESHDESK_PAGES_MAX = 300;
 /** How many more passes a list gets, at most, to show no ticket sharing one time with a run of others was passed by. */
 export const TIE_CHECKS = 2;
+/**
+ * How often a list is read again from its start, at most, because a read showed none of the last one's tickets; after
+ * that it goes on without that proof (the help desk lists tickets with the same time in another order on each page).
+ */
+export const RESTARTS_MAX = 3;
 
 /** One read of a list: its page, how many it asks for, and its first ticket's place in the list. */
 export interface Block {

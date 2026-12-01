@@ -55,6 +55,11 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   /** The tickets the last read showed, by id, with their update: what the next read must show one of. */
   anchors: jsonb('anchors').$type<Record<string, string>>(),
   /**
+   * How often the list was read again from its start because a read showed none of them: after a few it goes on
+   * without that proof (the help desk lists tickets with the same time in another order on each page).
+   */
+  restarts: integer('restarts').notNull().default(0),
+  /**
    * The list went on by position through tickets that share one time (their order may change): whether another pass
    * over it must show none was passed by, and the passes made for that.
    */

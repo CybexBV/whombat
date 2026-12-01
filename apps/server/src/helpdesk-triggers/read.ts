@@ -27,15 +27,16 @@ import {
   nextBlock,
   onward,
   orderOf,
+  RESTARTS_MAX,
   TIE_CHECKS,
   type Ties,
   ticketMap,
   tiesOf,
   trimSeen,
 } from './paging';
-import { keepApart, retriesOf, retryThreads, type ThreadRetry } from './retries';
+import { keepApart, retriesOf, retryApart, type ThreadRetry } from './retries';
 import type { HelpdeskCursor, HelpdeskCursorWrite } from './store';
-import { isNew, listens, ThreadCut, type TicketContext, threadOf, ticketItems, type Window } from './tickets';
+import { CutShort, isNew, listens, type TicketContext, threadOf, ticketItems, type Window } from './tickets';
 
 /** Pages of the ticket list one cycle reads at most. */
 export const PAGES_PER_CYCLE = 3;
@@ -73,6 +74,7 @@ export type ListCursor = Pick<
   | 'nextSince'
   | 'listSince'
   | 'anchors'
+  | 'restarts'
   | 'ties'
   | 'thread'
   | 'retries'
@@ -101,12 +103,13 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
   let from = (listFrom && cursor.listSince) || w.windowStart;
   let position = listFrom ? Math.max(0, cursor.position) : 0;
   let anchors = listFrom ? ticketMap(cursor.anchors) : null;
+  let restarts = listFrom ? Math.max(0, cursor.restarts) : 0;
   let ties: Ties | null = listFrom ? tiesOf(cursor.ties) : null;
   // The tickets looked at on the reads around the position, kept apart from `seen` (which keeps only the newest
   // updates): the work on a read is never forgotten before the list goes past it.
   let done: Record<string, string> = (listFrom && ticketMap(cursor.done)) || {};
   const state = { thread: listFrom ? threadOf(cursor.thread) : null };
-  const retries: ThreadRetry[] = retriesOf(cursor.retries);
+  let retries: ThreadRetry[] = retriesOf(cursor.retries);
   // The tickets this cycle looked at, with their update: one to look at once more isn't looked at twice now.
   const handled = new Map<string, string>();
   const mark = (t: DeskTicket) => done[t.id] ?? seen[t.id];
@@ -136,6 +139,8 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
   let problem: DeskProblem | null = null;
   let notice: Notice | null = null;
   let complete = false;
+  // A read of the list worked this cycle: a refusal after it is about one ticket, not the key.
+  let listed = false;
   // The cycle's first ticket may borrow credits when the minute's share is spent: a ticket left unfinished comes
   // first again next time, so this way each cycle gets on.
   let borrow = true;
@@ -167,10 +172,11 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
       try {
         looked = await ticketItems(ctx, w, ticket, borrow, state);
       } catch (err) {
-        if (err instanceof ThreadCut) {
-          // A later page of its thread refused: the ticket is tried again apart, so the list goes on.
+        if (err instanceof CutShort) {
+          // Not shown in full (refused to the key, or a later page of its thread): the ticket is tried again apart,
+          // so the list goes on.
           const dropped = keepApart(retries, ticket.id, err.page, w.windowStart, ctx.now);
-          if (dropped) notice = threadNotice(name, dropped);
+          if (dropped) notice = cutNotice(name, dropped);
           looked = true;
         } else if (err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected')) {
           // Gone since it was listed, or a ticket the help desk won't show (archived): nothing to sign for it, and
@@ -189,6 +195,16 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
     });
   };
 
+  /** Tries at most `max` tickets kept apart that are due again; the first of the cycle may borrow, as a ticket may. */
+  const retry = async (max?: number) => {
+    const retried = await retryApart(ctx, baseline, retries, ctx.now, max, borrow);
+    if (retried.tried) borrow = false;
+    retries = retried.retries;
+    const gaveUp = retried.gaveUp.at(-1);
+    if (gaveUp) notice = cutNotice(name, gaveUp);
+    if (retried.problem) throw retried.problem;
+  };
+
   try {
     for (let read = 0; read < PAGES_PER_CYCLE; read++) {
       if (read > 0 && !budget.allows(PAGE_CREDITS)) break;
@@ -203,6 +219,7 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
         from = new Date(from.getTime() + 1000);
         position = 0;
         anchors = null;
+        restarts = 0;
         ties = null;
         continue;
       }
@@ -219,13 +236,28 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
         };
         break;
       }
+      // The oldest ticket kept apart that is due goes first, so a busy list doesn't starve it.
+      if (!listed) {
+        listed = true;
+        await retry(1);
+      }
       // Past the list's start, the read must show a ticket the last one showed, unchanged: then nothing between them
       // was passed by. Otherwise the list moved more than the reads overlap (tickets before it deleted), and it is
-      // read again from its start; what was looked at is remembered, so that costs a bare read a page.
+      // read again from its start; what was looked at is remembered, so that costs a bare read a page. A help desk
+      // that lists tickets with the same time in another order on each page never shows one: after a few restarts the
+      // list goes on without the proof, and gets another pass before it moves on.
       if (position > 0 && !bare.tickets.some((t) => anchors?.[t.id] === lookedAt(t))) {
-        position = 0;
-        anchors = null;
-        continue;
+        if (restarts < RESTARTS_MAX) {
+          restarts++;
+          position = 0;
+          anchors = null;
+          continue;
+        }
+        notice = {
+          code: 'incomplete',
+          message: `${name} kept listing tickets in another order, so the list was read on without proof that none was passed by.`,
+        };
+        if (!ties?.checks) ties = { checks: 0, open: true };
       }
       const freshHere = new Set(bare.tickets.filter(fresh).map((t) => t.id));
       if (!(await lookAt(block, bare))) break;
@@ -259,6 +291,7 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
         from = jump;
         position = 0;
         anchors = null;
+        restarts = 0;
         continue;
       }
       const next = onward(desk.product, block, bare, position);
@@ -278,15 +311,12 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
     problem = err;
   }
 
-  // Threads the help desk cut short before, now due, with what the cycle has left.
-  let retriesLeft = retries;
-  if (!problem && clocks.good(id) && retries.length) {
-    const retried = await retryThreads(ctx, baseline, retries, ctx.now);
-    retriesLeft = retried.retries;
-    problem = retried.problem;
-    const gaveUp = retried.gaveUp.at(-1);
-    if (gaveUp) notice = threadNotice(name, gaveUp);
-  }
+  // The other tickets kept apart that are due, with what the cycle has left.
+  if (!problem && listed)
+    await retry().catch((err: unknown) => {
+      if (!(err instanceof DeskProblem)) throw err;
+      problem = err;
+    });
 
   // Signed oldest first, whichever ticket they are on.
   const items = collector.items.sort((a, b) => Date.parse(a.happenedAt) - Date.parse(b.happenedAt));
@@ -305,9 +335,10 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
         nextSince: null,
         listSince: null,
         anchors: null,
+        restarts: 0,
         ties: null,
         thread: null,
-        retries: retriesLeft,
+        retries,
       },
       problem,
       notice,
@@ -324,17 +355,18 @@ export async function readList(ctx: ListContext, cursor: HelpdeskCursor, baselin
       nextSince: listFrom,
       listSince: from.getTime() !== w.windowStart.getTime() ? from : null,
       anchors,
+      restarts,
       ties,
       thread: state.thread,
-      retries: retriesLeft,
+      retries,
     },
     problem,
     notice,
   };
 }
 
-/** The words when a ticket's thread is given up. */
-const threadNotice = (name: string, ticketId: string): Notice => ({
+/** The words when a ticket kept apart is given up. */
+const cutNotice = (name: string, ticketId: string): Notice => ({
   code: 'incomplete',
-  message: `${name} didn’t show the rest of the conversation on ticket ${ticketId}, so answers further on in it didn’t start automations.`,
+  message: `${name} didn’t show ticket ${ticketId} in full after several tries, so it may not have started the automations it should have.`,
 });

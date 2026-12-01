@@ -184,13 +184,13 @@ published automation details read their definition and publisher from one versio
   `HelpdeskTriggers` reads the connections a live automation listens to about once a minute, one read at a time per
   connection and none in maintenance. Its baseline is when the first automation on the connection began listening
   (`automations.helpdesk_active_at`), corrected by the help desk's clock (`clock.ts`), measured again at every read so
-  items keep box time; until a narrow measure exists nothing is signed. Later reads list the tickets updated since the
+  items keep box time; until a narrow measure exists nothing is signed and no baseline is fixed. Later reads list the tickets updated since the
   cursor (`helpdesk_cursors`: the window, its position, the last read's tickets and ties, the tickets done on this
   read, a long thread's progress, threads to try again and a saved 429 wait): Freshdesk by last update, starting again
   from each read page's last update, Freshservice by when tickets were made, each read overlapping the last and checked
   against it (`paging.ts`, `read.ts`); each page bare and again with embeds only when a ticket on it may fire, and, for
   an answer, the ticket's conversations to the last page the `Link` header shows, counting the requester's replies by
-  their `source` (`tickets.ts`); a thread whose later page is refused is tried again apart (`retries.ts`). The budget
+  their `source` (`tickets.ts`); a ticket the help desk won't show in full (a refused later page, or the key refused that ticket) is tried again apart, the oldest due one first each cycle (`retries.ts`). The budget
   counts Freshworks' credits (`budget.ts`). At most 20
   new tickets and answers commit a cycle, each mirrored once into `helpdesk_items` with a content-free signed
   `helpdesk.ticket_created` or `helpdesk.requester_replied`; a ticket whose group's name can't be read yet waits. Runs

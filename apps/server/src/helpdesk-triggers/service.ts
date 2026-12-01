@@ -4,7 +4,8 @@
  * time per connection, and none while maintenance pauses the box.
  *
  * The first read only notes the help desk's clock: the baseline is when the first automation began listening, by that
- * clock, and only tickets made and answers written from then on fire. After it the poller reads the list of tickets
+ * clock, and only tickets made and answers written from then on fire. It is taken only from an answer quick enough to
+ * tell that clock closely; until then the next cycle tries again. After it the poller reads the list of tickets
  * updated since the cursor (less a little overlap), page by page (`read.ts`, `paging.ts`), and looks at each ticket
  * that may fire (`tickets.ts`). At most 20 new items are signed a cycle, oldest first; the rest come next time. Each
  * carries its time by the box's clock (`clock.ts`).
@@ -15,7 +16,7 @@
  * first read was refused). When nothing listens any more its cursor goes, so the next listener starts with a new
  * baseline.
  */
-import { isHelpdeskProduct } from '@whombat/core';
+import { HELPDESK_PRODUCT_NAMES, isHelpdeskProduct } from '@whombat/core';
 import { externalEffect } from '../commit/scope';
 import { signedConnectionFetch } from '../connections/http';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -93,6 +94,7 @@ const ANEW = {
   nextSince: null,
   listSince: null,
   anchors: null,
+  restarts: 0,
   ties: null,
   thread: null,
   retries: [],
@@ -326,6 +328,20 @@ export class HelpdeskTriggers {
         // After a long break nothing old fires: the baseline is now. Until a first read worked, it is still when the
         // listening began.
         const at = await this.#baseline(id, desk, baselineAt ? null : listened.since);
+        if (!at) {
+          // Without a narrow measure of the help desk's clock the baseline could be off by as much as the clocks
+          // differ, and tickets made just after the listening began would never fire: none is kept yet, and the next
+          // cycle tries again (still from when the listening began, or from then after a long break).
+          await this.store.saveCursor(row, {
+            ...(cursor ? cursorWrite(cursor) : { ...ANEW, baselineAt: null, since: now, succeededAt: null }),
+            waitUntil: null,
+            checkedAt: now,
+            problemCode: 'clock',
+            problem: `${HELPDESK_PRODUCT_NAMES[desk.product]} answered too slowly to tell the time there: automations start once it answers quicker.`,
+          });
+          this.#schedule(id, null);
+          return { signed: 0, notice: 'clock' };
+        }
         await this.store.saveCursor(row, {
           ...ANEW,
           baselineAt: at,
@@ -401,13 +417,15 @@ export class HelpdeskTriggers {
    * is taken on the low side (the help desk's `Date` is rounded down, the box's time read after its answer), so a
    * ticket made after the listening began never falls before it; one made a little before may pass it, and the
    * automations' own check (by the items' times, which are never late) keeps it from starting one. A start more than
-   * a day ago, or none, counts from now.
+   * a day ago, or none, counts from now. Null until there is a narrow measure (this read's, or one kept).
    */
-  async #baseline(id: string, desk: Desk, listeningSince: Date | null): Promise<Date> {
+  async #baseline(id: string, desk: Desk, listeningSince: Date | null): Promise<Date | null> {
     const sent = this.services.clock().getTime();
     const deskNow = await desk.now();
     const boxNow = this.services.clock().getTime();
-    const offset = this.#clocks.measure(id, deskNow, sent, boxNow) ?? this.#clocks.low(id);
+    this.#clocks.measure(id, deskNow, sent, boxNow);
+    if (!this.#clocks.good(id)) return null;
+    const offset = this.#clocks.low(id);
     const since = listeningSince?.getTime();
     const from =
       since !== undefined && boxNow - since <= HELPDESK_STALE_MS ? Math.min(since, boxNow) : boxNow;

@@ -1048,6 +1048,106 @@ describe('the help desk poller', () => {
     expect(Math.max(...pages)).toBeLessThanOrEqual(300);
   });
 
+  it('goes on without the proof when every page lists tickets of one time in another order, and says so', async () => {
+    const s = setup('freshservice', [created]);
+    for (let i = 0; i < 300; i++) s.desk.open(3001 + i, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    // Three hundred old tickets made in the same second all change, then a new one comes in; the first page lists the
+    // three hundred one way, every later page the other, so no read shows a ticket of the one before it.
+    for (let i = 0; i < 300; i++) s.desk.touch(3001 + i, s.at(-50_000));
+    s.desk.open(3400, s.at(-5_000));
+    s.desk.beforeAnswer = (u) => {
+      if (u.pathname === '/api/v2/tickets')
+        s.desk.tieOrder = u.searchParams.get('page') === '1' ? (a, b) => a.id - b.id : (a, b) => b.id - a.id;
+    };
+    await s.passes(20);
+    expect(s.keys()).toEqual(['created:3400']);
+    expect(s.cursor()).toMatchObject({ position: 0, nextSince: null, restarts: 0 });
+    expect(s.warnings().length).toBeGreaterThan(0);
+  });
+
+  it('reads within Freshdesk’s last page as far as any reads that overlap can reach', () => {
+    let position = 0;
+    for (let block = nextBlock(0, 300); block; block = nextBlock(position, 300)) {
+      expect(block.page).toBeLessThanOrEqual(300);
+      if (position > 0) expect(block.start).toBeLessThanOrEqual(position - 10);
+      position = block.start + block.perPage;
+    }
+    // Page 300 starts at the 29,900th ticket: from anywhere up to here, no read that overlaps goes further.
+    expect(position).toBe(29_008);
+    for (let p = 1; p <= position; p++) {
+      const block = nextBlock(p, 300);
+      expect((block?.start ?? 0) + (block?.perPage ?? 0)).toBeLessThanOrEqual(position);
+    }
+  });
+
+  it('keeps a ticket apart when the key is refused it, and goes on with the rest', async () => {
+    const s = setup('freshdesk', [created, replied]);
+    s.desk.open(98, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    s.desk.answer(98, s.at(-5_000), REQUESTER, 'Can you see this?');
+    // The ticket moved to a group the key's agent can't see.
+    s.desk.refuse = (u) => (u.pathname.startsWith('/api/v2/tickets/98') ? 403 : undefined);
+    await s.pass();
+    expect(s.cursor()).toMatchObject({ problemCode: null, retries: [{ ticketId: '98', tries: 1 }] });
+    // The next minute a new ticket still fires, and the connection isn't backed off.
+    s.advance(60_000);
+    s.desk.open(99, s.at(-5_000));
+    await s.pass();
+    expect(s.keys()).toEqual(['created:99']);
+    expect(s.cursor()?.succeededAt?.getTime()).toBe(s.at(0).getTime());
+    // Tried again apart, backing off, and given up after five tries in all.
+    await s.passes(90);
+    const tries = s.desk.requests.filter((u) => u.pathname.startsWith('/api/v2/tickets/98'));
+    expect(tries).toHaveLength(5);
+    expect(s.cursor()?.retries).toEqual([]);
+    expect(s.warnings().some((w) => w.includes('ticket 98'))).toBe(true);
+  });
+
+  it('gives a ticket kept apart its turn first, also while new tickets fill every cycle', async () => {
+    const s = setup('freshdesk', [created, replied]);
+    s.desk.open(90, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    for (let i = 0; i < 100; i++) s.desk.answer(90, s.at(-50_000 + i * 100), AGENT, `Update ${i}`);
+    s.desk.answer(90, s.at(-5_000), REQUESTER, 'Page two.');
+    let refusing = true;
+    s.desk.refuse = (u) =>
+      refusing && u.pathname === '/api/v2/tickets/90/conversations' && u.searchParams.get('page') === '2'
+        ? 400
+        : undefined;
+    await s.pass();
+    expect(s.cursor()?.retries).toHaveLength(1);
+    refusing = false;
+    // From now on more new tickets come in each minute than a cycle signs.
+    let next = 5000;
+    for (let minute = 0; minute < 10; minute++) {
+      s.advance(60_000);
+      for (let i = 0; i < 25; i++) s.desk.open(next++, s.at(-30_000 + i * 100));
+      await s.pass();
+    }
+    expect(s.memory.signed.filter((i) => i.event === 'requester_replied').map((i) => i.excerpt)).toEqual([
+      'Page two.',
+    ]);
+  });
+
+  it('takes no baseline until it can tell the help desk’s clock, then counts from when the listening began', async () => {
+    const s = setup('freshdesk', [created], { deskBehindMs: 60_000 });
+    // The first small read comes back without its time.
+    let undated = 1;
+    s.desk.undated = (u) => u.searchParams.get('per_page') === '1' && undated-- > 0;
+    await s.pass();
+    expect(s.cursor()).toMatchObject({ baselineAt: null, problemCode: 'clock' });
+    // Half a minute after the listening began, by the box's clock, a ticket comes in.
+    s.advance(30_000);
+    s.desk.open(97, s.deskAt(0));
+    await s.passes(2);
+    expect(s.cursor()?.baselineAt?.toISOString()).toBe(new Date(START - 60_000).toISOString());
+    expect(s.keys()).toEqual(['created:97']);
+  });
+
   it('keeps no half characters from the help desk, also where a long subject is cut', async () => {
     const s = setup('freshdesk', [created]);
     await s.pass();

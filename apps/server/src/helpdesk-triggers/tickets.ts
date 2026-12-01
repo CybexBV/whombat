@@ -55,13 +55,19 @@ export function threadOf(v: unknown): Thread | null {
     : null;
 }
 
-/** The help desk refused a later page of a ticket's conversations (a limit of its own): the thread can't be finished now. */
-export class ThreadCut extends Error {
-  override name = 'ThreadCut';
+/**
+ * The help desk won't show one ticket in full now: it refused the key that ticket (moved where the key can't see it) or
+ * a later page of its conversations (a limit of its own). The ticket is kept apart and tried again from `page`.
+ */
+export class CutShort extends Error {
+  override name = 'CutShort';
   constructor(readonly page: number) {
-    super('A later page of the conversations was refused.');
+    super('The help desk didn’t show this ticket in full.');
   }
 }
+
+/** A read of the key's that the help desk refused (401, 403) for this one ticket. */
+const refused = (err: unknown) => err instanceof DeskProblem && err.code === 'refused';
 
 /** A ticket made within what the list covers, and not before the baseline. */
 export const isNew = (t: DeskTicket, w: Window) => t.createdAt >= w.baseline && t.createdAt >= w.windowStart;
@@ -97,7 +103,8 @@ export function listens(
 /**
  * A ticket's new items, into the collector: its creation, and its requester's answers. Whether everything about it
  * was read and every new item fit; `state.thread` keeps where reading a long thread stopped, to go on from there.
- * Throws `ThreadCut` when the help desk refuses a later page of the thread.
+ * Throws `CutShort` when the help desk refuses the key this ticket, or a later page of its thread. Called only after a
+ * read of the list worked this cycle, so a refusal here is about the ticket, not the key.
  */
 export async function ticketItems(
   ctx: TicketContext,
@@ -131,7 +138,12 @@ export async function ticketItems(
     (ticket.partial && filters)
   ) {
     if (!budget.allows(TICKET_CREDITS, borrow)) return false;
-    const full = await desk.ticket(ticket.id);
+    const full = await desk.ticket(ticket.id).catch((err: unknown) => {
+      if (!refused(err)) throw err;
+      const page = state.thread?.ticketId === ticket.id ? state.thread.page : 1;
+      if (state.thread?.ticketId === ticket.id) state.thread = null;
+      throw new CutShort(page);
+    });
     ticket = {
       ...ticket,
       description: full.description ?? ticket.description,
@@ -192,11 +204,13 @@ export async function ticketItems(
     for (; ; page++) {
       if (!budget.allows(PAGE_CREDITS, borrow)) return false;
       const { conversations, more } = await desk.conversations(ticket.id, page).catch((err: unknown) => {
-        // A later page the help desk won't show: the caller keeps the thread apart to try again later. (A refused
-        // first page means a ticket it won't show at all, as its own read would.)
-        if (page > 1 && err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected')) {
+        // A later page the help desk won't show, or any the key may no longer see: the caller keeps the ticket apart
+        // to try again later. (A first page not found means a ticket gone, as its own read would.)
+        const later =
+          page > 1 && err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected');
+        if (later || refused(err)) {
           over = true;
-          throw new ThreadCut(page);
+          throw new CutShort(page);
         }
         throw err;
       });
