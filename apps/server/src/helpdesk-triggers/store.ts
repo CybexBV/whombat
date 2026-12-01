@@ -37,6 +37,8 @@ export interface HelpdeskStore {
   forgetOthers(keep: readonly string[]): Promise<void>;
   cursor(connectionId: string): Promise<HelpdeskCursor | null>;
   saveCursor(row: Pick<CatalogConnectionRow, 'id' | 'burrowId'>, cursor: HelpdeskCursorWrite): Promise<void>;
+  /** Which of these item keys were signed before on the connection. */
+  known(connectionId: string, keys: readonly string[]): Promise<Set<string>>;
   /** Signs new items; answers how many were new (an item recorded before signs nothing again). */
   record(
     row: Pick<CatalogConnectionRow, 'id' | 'burrowId'>,
@@ -150,6 +152,14 @@ export function dbHelpdeskStore(services: Services): HelpdeskStore {
           .values({ connectionId: row.id, burrowId: row.burrowId as string, ...values })
           .onConflictDoUpdate({ target: helpdeskCursors.connectionId, set: values }),
       );
+    },
+    async known(connectionId, keys) {
+      if (!keys.length) return new Set();
+      const rows = await db
+        .select({ key: helpdeskItems.key })
+        .from(helpdeskItems)
+        .where(and(eq(helpdeskItems.connectionId, connectionId), inArray(helpdeskItems.key, [...keys])));
+      return new Set(rows.map((r) => r.key));
     },
     async record(row, items) {
       if (!items.length) return 0;

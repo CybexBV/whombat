@@ -1,10 +1,11 @@
 /**
  * The help desk poller against a fake Freshdesk and Freshservice (docs/decisions/freshworks.md): the baseline from when
  * the automation began listening, new tickets, customers' answers (never an agent's reply or a note, on every page of
- * a thread, also right after the ticket was made), a list that stays put until every page is read, the boundary second,
- * group names past the first page, forgetting when nothing listens, a 429 and the back-off (also across a restart), the
- * cap per cycle and the budget in API credits. The store is kept in memory, deduplicating on the item's key as the
- * database does.
+ * a thread, also right after the ticket was made, also a second one in the same second), a list that stays put until
+ * every page is read and passes by nothing when a ticket is deleted meanwhile, the boundary second, group names past
+ * the first page and of the whole account, forgetting when nothing listens, a 429 and the back-off (also across a
+ * restart, also on the very first read), the cap per cycle (also on one busy ticket), the budget in API credits, and
+ * items timed by the box's clock. The store is kept in memory, deduplicating on the item's key as the database does.
  */
 import type { HelpdeskProduct, HelpdeskTrigger } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,7 +14,7 @@ import type { Services } from '../services';
 import { FAKE_AGENT as AGENT, FakeDesk, FAKE_REQUESTER as REQUESTER, SOURCE } from '../test/fake-helpdesk';
 import { deskTime } from './client';
 import type { HelpdeskNewItem } from './commands';
-import { CREDITS_BURST, CREDITS_PER_MINUTE, HelpdeskTriggers } from './service';
+import { BORROW_MAX, CREDITS_BURST, CREDITS_PER_MINUTE, HelpdeskTriggers } from './service';
 import type { HelpdeskCursor, HelpdeskStore, Listened } from './store';
 
 const CON = 'con_desk01';
@@ -33,6 +34,7 @@ function memoryStore(clock: () => Date) {
       for (const id of cursors.keys()) if (!keep.includes(id)) cursors.delete(id);
     },
     cursor: async (id) => cursors.get(id) ?? null,
+    known: async (id, wanted) => new Set(wanted.filter((k) => keys.has(`${id}:${k}`))),
     saveCursor: async (row, cursor) => {
       cursors.set(row.id, {
         ...cursor,
@@ -143,7 +145,7 @@ describe('the help desk poller', () => {
     const old = s.desk.open(1, s.at(-10 * 60_000));
     await s.pass();
     expect(s.desk.requests).toHaveLength(1);
-    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    expect(s.cursor()?.baselineAt?.toISOString()).toBe('2026-12-01T09:00:00.000Z');
     expect(s.memory.signed).toEqual([]);
 
     // A minute on, the old ticket gets an agent's reply and a new one comes in: only the new one fires.
@@ -159,12 +161,12 @@ describe('the help desk poller', () => {
     // The help desk is down when the automation starts listening; tickets keep coming in.
     s.desk.failures.push({ status: 503 });
     await s.pass();
-    expect(s.cursor()).toBeUndefined();
+    expect(s.cursor()).toMatchObject({ baselineAt: null, problemCode: 'unreachable' });
     s.desk.open(1, s.at(-1_000));
     s.desk.open(2, s.at(30_000));
     s.advance(60_000);
     await s.pass();
-    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    expect(s.cursor()?.baselineAt?.toISOString()).toBe('2026-12-01T09:00:00.000Z');
     s.advance(60_000);
     await s.pass();
     // The one from before the listening doesn't fire; the one made while the help desk was down does.
@@ -178,7 +180,7 @@ describe('the help desk poller', () => {
     // Made 300 ms after the listening began: the help desk says 09:00:00, the same second.
     s.desk.open(2, s.at(300));
     await s.pass();
-    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    expect(s.cursor()?.baselineAt?.toISOString()).toBe('2026-12-01T09:00:00.000Z');
     await s.passes(1);
     expect(s.keys()).toEqual(['created:2']);
   });
@@ -189,7 +191,7 @@ describe('the help desk poller', () => {
     s.desk.open(1, s.deskAt(-5_000));
     s.desk.open(2, s.deskAt(2_000));
     await s.pass();
-    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T08:59:30.000Z');
+    expect(s.cursor()?.baselineAt?.toISOString()).toBe('2026-12-01T08:59:30.000Z');
     await s.passes(1);
     expect(s.keys()).toEqual(['created:2']);
   });
@@ -220,7 +222,7 @@ describe('the help desk poller', () => {
     // The list carried the text: no read of the ticket itself.
     const list = s.desk.calls('/api/v2/tickets').at(-1);
     expect(list?.searchParams.get('include')).toBe('requester,description,stats');
-    expect(list?.searchParams.get('order_by')).toBe('created_at');
+    expect(list?.searchParams.get('order_by')).toBe('updated_at');
     expect(list?.searchParams.get('order_type')).toBe('asc');
     expect(s.desk.calls('/api/v2/tickets/10')).toEqual([]);
 
@@ -366,7 +368,7 @@ describe('the help desk poller', () => {
     expect(s.desk.calls('/api/v2/tickets/63')).toEqual([]);
   });
 
-  it('finds a group by name past the first page of groups', async () => {
+  it('finds a group by name past the first page of groups, by its id', async () => {
     const s = setup('freshdesk', [{ ...created, groupName: 'Escalations' }]);
     s.desk.groups[2] = Array.from({ length: 150 }, (_, i) => ({ id: 100 + i, name: `Team ${i}` }));
     s.desk.groups[2].push({ id: 300, name: 'Escalations' });
@@ -376,7 +378,43 @@ describe('the help desk poller', () => {
     s.desk.open(65, s.at(-5_000), { groupId: 101 });
     await s.pass();
     expect(s.memory.signed).toMatchObject([{ key: 'created:64', groupName: 'Escalations' }]);
-    expect(s.desk.calls('/api/v2/groups').map((u) => u.searchParams.get('page'))).toEqual(['1', '2']);
+    expect(s.desk.calls('/api/v2/groups').map((u) => u.searchParams.get('page'))).toEqual(['1']);
+    expect(s.desk.calls('/api/v2/groups/300')).toHaveLength(1);
+    expect(s.desk.calls('/api/v2/groups/101')).toEqual([]);
+  });
+
+  it('finds a Freshservice group of the whole account by its id, as no workspace lists it', async () => {
+    const s = setup('freshservice', [{ ...created, groupName: 'Service Desk' }]);
+    s.desk.accountGroups.push({ id: 40, name: 'Service Desk' });
+    await s.pass();
+    s.advance(60_000);
+    s.desk.open(67, s.at(-10_000), { groupId: 40 });
+    await s.pass();
+    expect(s.memory.signed).toMatchObject([{ key: 'created:67', groupId: '40', groupName: 'Service Desk' }]);
+    expect(s.desk.calls('/api/v2/groups').map((u) => u.searchParams.get('workspace_id'))).toEqual(['2']);
+    expect(s.desk.calls('/api/v2/groups/40')).toHaveLength(1);
+  });
+
+  it('waits for a group’s name when one listener names the group, also beside one that listens to every group', async () => {
+    const s = setup('freshdesk', [created, { ...created, groupName: 'Billing' }]);
+    await s.pass();
+    s.advance(60_000);
+    // A ticket in no group, then one in Billing; the list's embeds cost more than the minute's share.
+    s.desk.open(68, s.at(-20_000));
+    s.desk.open(69, s.at(-10_000), { groupId: 7 });
+    s.desk.charge = (u) =>
+      u.pathname === '/api/v2/tickets' && u.searchParams.has('include') ? 35 : undefined;
+    await s.pass();
+    s.desk.charge = null;
+    // The first fires; the second waits for its group's name rather than going without it, so Billing's listener
+    // doesn't miss it.
+    expect(s.keys()).toEqual(['created:68']);
+    expect(s.cursor()?.seen['69']).toBeUndefined();
+    await s.passes(3);
+    expect(s.memory.signed).toMatchObject([
+      { key: 'created:68', groupName: null },
+      { key: 'created:69', groupName: 'Billing' },
+    ]);
   });
 
   it('keeps a ticket waiting while its group’s name can’t be read, and fires it once it can', async () => {
@@ -480,7 +518,7 @@ describe('the help desk poller', () => {
     const before = s.desk.requests.length;
     await s.pass();
     expect(s.desk.requests.length).toBe(before + 1);
-    expect(s.cursor()?.baselineAt.getTime()).toBe(s.at(0).getTime());
+    expect(s.cursor()?.baselineAt?.getTime()).toBe(s.at(0).getTime());
     s.advance(60_000);
     await s.pass();
     expect(s.memory.signed).toEqual([]);
@@ -561,8 +599,10 @@ describe('the help desk poller', () => {
       signed.push(s.memory.signed.length);
       s.advance(60_000);
     }
-    // At most the saved credits and a minute's share each minute, and one embedded list borrowed.
-    expect(s.desk.credits - before).toBeLessThanOrEqual(CREDITS_BURST + minutes * CREDITS_PER_MINUTE + 7);
+    // At most the saved credits and a minute's share each minute, and what the last cycle borrowed.
+    expect(s.desk.credits - before).toBeLessThanOrEqual(
+      CREDITS_BURST + minutes * CREDITS_PER_MINUTE + BORROW_MAX,
+    );
     expect(signed[0]).toBeGreaterThan(0);
     for (let i = 1; i < signed.length; i++)
       if ((signed[i - 1] ?? 0) < 63) expect(signed[i]).toBeGreaterThan(signed[i - 1] ?? 0);
@@ -572,6 +612,170 @@ describe('the help desk poller', () => {
     s.advance(60_000);
     await s.pass();
     expect(s.desk.requests.length).toBe(paused);
+  });
+
+  for (const product of ['freshdesk', 'freshservice'] as const)
+    it(`passes by no ticket when one before it is deleted between two pages (${product})`, async () => {
+      const s = setup(product, [created]);
+      await s.pass();
+      // The next read comes late (a few minutes, longer than the lists overlap), so a ticket a list passes by now isn't
+      // in the next one either. A hundred old tickets changed since fill the first page; two new ones come after them.
+      s.advance(5 * 60_000);
+      for (let i = 0; i < 100; i++) {
+        s.desk.open(300 + i, s.at(-2 * 60 * 60_000));
+        s.desk.touch(300 + i, s.at(-4 * 60_000 + i * 50));
+      }
+      s.desk.open(500, s.at(-3 * 60_000));
+      s.desk.open(501, s.at(-3 * 60_000 + 1_000));
+      // One of the old ones is deleted after the first page was read, before the next.
+      let pages = 0;
+      s.desk.beforeAnswer = (u) => {
+        const bare = u.pathname === '/api/v2/tickets' && u.searchParams.has('updated_since');
+        if (
+          bare &&
+          !u.searchParams.has('include') &&
+          u.searchParams.get('per_page') === '100' &&
+          ++pages === 2
+        )
+          s.desk.tickets.delete(300);
+      };
+      await s.pass();
+      await s.passes(2);
+      expect(pages).toBeGreaterThanOrEqual(2);
+      expect(s.keys().sort()).toEqual(['created:500', 'created:501']);
+      if (product === 'freshdesk') {
+        // Freshdesk goes on from the first page's last update, never to a second page.
+        const lists = s.desk.calls('/api/v2/tickets').filter((u) => u.searchParams.has('updated_since'));
+        expect(lists.every((u) => u.searchParams.get('page') === '1')).toBe(true);
+      } else {
+        // Freshservice reads the end of the first page again after the second.
+        const tail = s.desk.calls('/api/v2/tickets').filter((u) => u.searchParams.get('per_page') === '50');
+        expect(tail.map((u) => u.searchParams.get('page'))).toContain('2');
+      }
+    });
+
+  it('looks at a ticket again when it was read in the second it changed, so a second answer in it fires', async () => {
+    const s = setup('freshdesk', [replied]);
+    s.desk.open(80, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_100);
+    s.desk.answer(80, s.at(0), REQUESTER, 'First.');
+    // Read a tenth of a second later, then the customer writes again in that same second.
+    s.advance(100);
+    await s.pass();
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['First.']);
+    s.advance(500);
+    s.desk.answer(80, s.at(0), REQUESTER, 'Second, same second.');
+    await s.passes(3);
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['First.', 'Second, same second.']);
+    // Looked at once more, not every time.
+    expect(s.desk.calls('/api/v2/tickets/80/conversations')).toHaveLength(2);
+  });
+
+  it('reads a ticket it looks at once more afresh, not from what the list showed earlier in the same pass', async () => {
+    const s = setup('freshdesk', [created, replied]);
+    s.desk.open(79, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    // In one second: an agent answers, 25 tickets come in, the list is read (the cap leaves the pass unfinished), and
+    // then the customer answers.
+    s.desk.answer(79, s.at(100), AGENT, 'Looking into it.');
+    for (let i = 0; i < 25; i++) s.desk.open(600 + i, s.at(200 + i * 20));
+    s.advance(900);
+    await s.pass();
+    expect(s.keys()).toHaveLength(20);
+    s.advance(50);
+    s.desk.answer(79, s.at(0), REQUESTER, 'Still broken.');
+    await s.passes(2);
+    expect(s.keys().filter((k) => k.startsWith('created:'))).toHaveLength(25);
+    expect(s.memory.signed.filter((i) => i.event === 'requester_replied').map((i) => i.excerpt)).toEqual([
+      'Still broken.',
+    ]);
+  });
+
+  it('signs a busy ticket’s answers 20 a cycle, each once, going on where it stopped', async () => {
+    const s = setup('freshdesk', [replied]);
+    s.desk.open(81, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    // 45 of the customer's answers between 60 of the agent's: more than a page of the thread, and two cycles' cap.
+    for (let i = 0; i < 105; i++)
+      s.desk.answer(81, s.at(-58_000 + i * 500), i % 7 < 3 ? REQUESTER : AGENT, `Message ${i}`);
+    const counts: number[] = [];
+    for (let cycle = 0; cycle < 4; cycle++) {
+      await s.pass();
+      counts.push(s.memory.signed.length);
+      s.advance(60_000);
+    }
+    expect(counts).toEqual([20, 40, 45, 45]);
+    expect(new Set(s.keys()).size).toBe(45);
+    expect(s.desk.calls('/api/v2/tickets/81/conversations').map((u) => u.searchParams.get('page'))).toEqual([
+      '1',
+      '1',
+      '1',
+      '2',
+    ]);
+  });
+
+  it('reads a very long thread over several cycles from where it stopped, within the credits', async () => {
+    const s = setup('freshdesk', [replied]);
+    s.desk.open(82, s.at(-3 * 60 * 60_000));
+    for (let i = 0; i < 5000; i++) s.desk.answer(82, s.at(-2 * 60 * 60_000 + i * 1000), AGENT, `Update ${i}`);
+    await s.pass();
+    s.advance(60_000);
+    s.desk.answer(82, s.at(-5_000), REQUESTER, 'Any news?');
+    const before = s.desk.credits;
+    let minutes = 0;
+    while (!s.keys().length && minutes < 30) {
+      await s.pass();
+      s.advance(60_000);
+      minutes++;
+    }
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Any news?']);
+    // Over more than one cycle, never from the first page again, and within the saved credits, a minute's share each
+    // minute and what one cycle may borrow.
+    expect(minutes).toBeGreaterThan(1);
+    const pages = s.desk
+      .calls('/api/v2/tickets/82/conversations')
+      .map((u) => Number(u.searchParams.get('page')));
+    expect(pages.filter((p) => p === 1)).toHaveLength(1);
+    expect(new Set(pages).size).toBe(51);
+    expect(pages.length).toBeLessThanOrEqual(51 + minutes);
+    expect(s.desk.credits - before).toBeLessThanOrEqual(
+      CREDITS_BURST + minutes * CREDITS_PER_MINUTE + BORROW_MAX,
+    );
+  });
+
+  it('gives each item’s time by the box’s clock when the help desk’s runs behind', async () => {
+    const s = setup('freshdesk', [created, replied], { deskBehindMs: 3 * 60_000 });
+    s.desk.open(83, s.deskAt(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    s.desk.open(84, s.deskAt(-5_000));
+    s.desk.answer(83, s.deskAt(-4_000), REQUESTER, 'Hello?');
+    await s.pass();
+    expect(s.memory.signed.map((i) => [i.key, i.happenedAt])).toEqual([
+      ['created:84', s.at(-5_000).toISOString()],
+      [expect.stringMatching(/^reply:/), s.at(-4_000).toISOString()],
+    ]);
+  });
+
+  it('keeps a 429’s wait from the very first read, also across a restart, and still counts from the listening', async () => {
+    const s = setup('freshdesk', [created]);
+    s.desk.failures.push({ status: 429, headers: { 'retry-after': '600' } });
+    await s.pass();
+    expect(s.cursor()).toMatchObject({ baselineAt: null, problemCode: 'rate_limited' });
+    expect(s.cursor()?.waitUntil?.toISOString()).toBe(s.at(600_000).toISOString());
+    // A ticket comes in while the poller waits; a restart doesn't forget the wait.
+    s.desk.open(89, s.at(60_000));
+    s.restart();
+    const reads = s.desk.requests.length;
+    await s.passes(9);
+    expect(s.desk.requests.length).toBe(reads);
+    await s.passes(1);
+    expect(s.cursor()?.baselineAt?.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    await s.passes(1);
+    expect(s.keys()).toEqual(['created:89']);
   });
 
   it('keeps no half characters from the help desk, also where a long subject is cut', async () => {

@@ -105,8 +105,8 @@ describe('help desk automations', () => {
         .where(eq(automations.id, autoId));
       // To the second, and on the early side of it.
       const listening = published?.at?.getTime() ?? 0;
-      expect(cursor?.baselineAt.getTime()).toBeLessThanOrEqual(listening);
-      expect(cursor?.baselineAt.getTime()).toBeGreaterThan(listening - 2_000);
+      expect(cursor?.baselineAt?.getTime()).toBeLessThanOrEqual(listening);
+      expect(cursor?.baselineAt?.getTime()).toBeGreaterThan(listening - 2_000);
       expect(await runsOf(autoId)).toEqual([]);
 
       const seqBefore = await headSeq();
@@ -250,20 +250,23 @@ describe('help desk automations', () => {
     }
   });
 
-  it('keeps a 429’s wait in the cursor, so a restarted poller waits too', async () => {
+  it('keeps a 429’s wait in the cursor from the very first read, so a restarted poller waits too', async () => {
     const autoId = await w.publish(definition([draftReply]), { name: 'Rate limited' });
+    const cursorNow = async () =>
+      (
+        await w.services.db.select().from(helpdeskCursors).where(eq(helpdeskCursors.connectionId, freshdesk))
+      )[0];
     try {
-      await pass();
+      // The very first read is refused: no baseline yet, and the wait is kept all the same.
       desk.failures.push({ status: 429, headers: { 'retry-after': '600' } });
       await pass();
-      const [cursor] = await w.services.db
-        .select()
-        .from(helpdeskCursors)
-        .where(eq(helpdeskCursors.connectionId, freshdesk));
+      let cursor = await cursorNow();
+      expect(cursor?.baselineAt).toBeNull();
       expect(cursor?.problemCode).toBe('rate_limited');
       expect(cursor?.waitUntil?.getTime()).toBe(w.now().getTime() + 600_000);
 
-      // A new poller on the same database (a restart) reads nothing before the wait is over.
+      // A new poller on the same database (a restart) reads nothing before the wait is over, and then takes the
+      // baseline from when the automation began listening.
       const restarted = new HelpdeskTriggers(w.services);
       restarted.fetchFor = () => desk.fetch;
       const reads = desk.requests.length;
@@ -276,8 +279,47 @@ describe('help desk automations', () => {
       await restarted.idle();
       expect(desk.requests.length).toBeGreaterThan(reads);
       await restarted.close();
+      cursor = await cursorNow();
+      const [published] = await w.services.db
+        .select({ at: automations.helpdeskActiveAt })
+        .from(automations)
+        .where(eq(automations.id, autoId));
+      expect(cursor?.problemCode).toBeNull();
+      expect(cursor?.baselineAt?.getTime()).toBeLessThanOrEqual(published?.at?.getTime() ?? 0);
     } finally {
       await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+      await pass();
+    }
+  });
+
+  it('starts runs from a help desk whose clock runs behind, and a later automation only for what came after it', async () => {
+    // The help desk's clock is three minutes behind the box's.
+    const behind = new FakeDesk('freshdesk', () => new Date(w.now().getTime() - 3 * 60_000));
+    const deskNow = () => new Date(w.now().getTime() - 3 * 60_000);
+    poller.fetchFor = () => behind.fetch;
+    const first = await w.publish(definition([draftReply]), { name: 'Clock behind' });
+    let second: string | null = null;
+    try {
+      await pass();
+      w.advance(5_000);
+      const early = ++ticket;
+      behind.open(early, deskNow());
+      // Half a minute later another automation starts listening, and a ticket comes in after it.
+      w.advance(30_000);
+      second = await w.publish(definition([draftReply]), { name: 'Clock behind, later' });
+      w.advance(5_000);
+      const late = ++ticket;
+      behind.open(late, deskNow());
+      await pass();
+      // The ticket each run is for, from its headline.
+      const ticketsOf = async (automationId: string) =>
+        (await runsOf(automationId)).map((r) => /#([0-9]+)/.exec(r.trigger.summary)?.[1]);
+      expect((await ticketsOf(first)).sort()).toEqual([String(early), String(late)].sort());
+      expect(await ticketsOf(second)).toEqual([String(late)]);
+    } finally {
+      poller.fetchFor = () => desk.fetch;
+      await w.ok(IDS.mara, deleteAutomation, { automationId: first });
+      if (second) await w.ok(IDS.mara, deleteAutomation, { automationId: second });
       await pass();
     }
   });

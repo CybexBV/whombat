@@ -27,11 +27,11 @@ export const HELPDESK_REQUESTER_REPLIED = 'helpdesk.requester_replied';
 export const HELPDESK_EVENT_TYPES: readonly string[] = [HELPDESK_TICKET_CREATED, HELPDESK_REQUESTER_REPLIED];
 
 /**
- * The help desk's clock against the box's: a ticket this much before an automation listened still counts. The poller
- * corrects its own baseline by the clock difference it measures; this is the engine's allowance for the same difference,
- * as wide as the poller's overlap, so a help desk clock a little behind never loses the first tickets.
+ * How much before an automation began listening a ticket or an answer may seem to be and still count. The poller gives
+ * each item's time by the box's clock (the help desk's time less the difference it measures between the clocks), so
+ * this only allows for that measure's rounding: the help desk's times and clock are to the second.
  */
-export const HELPDESK_SKEW_MS = 2 * 60_000;
+export const HELPDESK_SKEW_MS = 5_000;
 
 /** The longest subject and requester name kept. */
 export const HELPDESK_SUBJECT_MAX = 500;

@@ -1,8 +1,9 @@
 /**
  * A Freshdesk or Freshservice help desk as its API v2 answers, by URL, for the help desk poller's tests
- * (docs/decisions/freshworks.md): tickets, their conversations and the groups, times rounded to the second as the real
- * ones do, lists sorted and paged as asked, Freshservice's lists wrapped in an object, what each request cost in API
- * credits (the embeds counted, as the real ones do), and answers to give instead (a 429, an outage).
+ * (docs/decisions/freshworks.md): tickets, their conversations and the groups (also the account's own, which no
+ * workspace lists), times rounded to the second as the real ones do, lists sorted and paged as asked, Freshservice's
+ * lists wrapped in an object, what each request cost in API credits (the embeds counted, as the real ones do), answers
+ * to give instead (a 429, an outage), and a hook before each answer (a ticket deleted between two reads).
  */
 import type { HelpdeskProduct } from '@whombat/core';
 import { type DeskAnswer, deskTime } from '../helpdesk-triggers/client';
@@ -54,6 +55,12 @@ export class FakeDesk {
     2: [{ id: 7, name: 'Billing' }],
     3: [{ id: 8, name: 'HR' }],
   };
+  /** Freshservice's groups of the whole account (managed service providers): no workspace's list shows them. */
+  readonly accountGroups: { id: number; name: string }[] = [];
+  /** Runs before each answer: what changes on the help desk between two reads. */
+  beforeAnswer: ((url: URL) => void) | null = null;
+  /** What a request costs instead, when it says (an account that counts more). */
+  charge: ((url: URL) => number | undefined) | null = null;
   /** Answers to give next instead of the usual ones (a 429, an outage); `path` only for requests to it. */
   readonly failures: { status: number; headers?: Record<string, string>; path?: string }[] = [];
   /** Lists without descriptions whatever is asked (an account where the embed does nothing). */
@@ -190,8 +197,9 @@ export class FakeDesk {
     const q = url.searchParams;
     const include = new Set((q.get('include') ?? '').split(',').filter(Boolean));
     const list = url.pathname === '/api/v2/tickets';
+    this.beforeAnswer?.(url);
     // An embed costs two more credits on a list, one more on a single ticket.
-    const cost = 1 + include.size * (list ? 2 : 1);
+    const cost = this.charge?.(url) ?? 1 + include.size * (list ? 2 : 1);
     this.credits += cost;
     const answer = this.#answer(url, include, list);
     return { ...answer, headers: { ...answer.headers, 'x-ratelimit-used-currentrequest': String(cost) } };
@@ -206,6 +214,14 @@ export class FakeDesk {
     if (url.pathname === '/api/v2/groups') {
       const of = this.product === 'freshservice' && workspace ? Number(workspace) : FAKE_MAIN_WORKSPACE;
       return this.#page(url, 'groups', this.groups[of] ?? []);
+    }
+    const group = /^\/api\/v2\/groups\/([0-9]+)$/.exec(url.pathname);
+    if (group) {
+      const found = [...Object.values(this.groups).flat(), ...this.accountGroups].find(
+        (g) => g.id === Number(group[1]),
+      );
+      if (!found) return { status: 404, headers: {}, body: Buffer.from('{}') };
+      return this.#ok(this.product === 'freshservice' ? { group: found } : found);
     }
     if (list) {
       const since = q.get('updated_since');

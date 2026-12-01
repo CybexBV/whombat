@@ -183,10 +183,12 @@ published automation details read their definition and publisher from one versio
   Freshservice, incident or service request (`packages/core/src/automations/helpdesk.ts`). The box can't be called, so
   `HelpdeskTriggers` reads the connections a live automation listens to about once a minute, one read at a time per
   connection and none in maintenance. Its baseline is when the first automation on the connection began listening
-  (`automations.helpdesk_active_at`), corrected by the help desk's clock; later reads list the tickets updated since the
-  cursor by when they were made (`helpdesk_cursors`: the window, its page, the next window and a saved 429 wait), each
-  page bare and again with embeds only when a ticket on it may fire, and, for an answer, every page of the ticket's
-  conversations, counting the requester's replies by their `source`. The budget counts Freshworks' credits. At most 20
+  (`automations.helpdesk_active_at`), corrected by the help desk's clock, measured again at every read so items keep box
+  time. Later reads list the tickets updated since the cursor (`helpdesk_cursors`: the window, its page, a long thread's
+  progress and a saved 429 wait): Freshdesk by last update, starting again from each read page's last update,
+  Freshservice by when tickets were made, reading the previous page's tail again; each page bare and again with embeds
+  only when a ticket on it may fire, and, for an answer, the ticket's conversations, counting the requester's replies by
+  their `source`. The budget counts Freshworks' credits. At most 20
   new tickets and answers commit a cycle, each mirrored once into `helpdesk_items` with a content-free signed
   `helpdesk.ticket_created` or `helpdesk.requester_replied`; a ticket whose group's name can't be read yet waits. Runs
   execute as outsiders' turns like mail runs: the ticket's words reach the agent only inside `[[ticket …]] …

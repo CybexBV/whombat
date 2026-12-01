@@ -1,6 +1,7 @@
 /**
  * Reading a Freshdesk or Freshservice help desk for its automations (docs/decisions/freshworks.md): the tickets updated
- * since a time, oldest made first, one ticket, a ticket's conversations, the groups, and the help desk's own clock.
+ * since a time (Freshdesk's oldest update first, Freshservice's oldest made first), one ticket, a ticket's
+ * conversations, the groups, and the help desk's own clock.
  * Both speak API v2 with the same shapes, except that Freshservice wraps its lists in an object (`{tickets: […]}`) and
  * has workspaces: its list is read across all of them. Each read reports the API credits it cost (the help desk's own
  * count when it says it), as the account's per-minute limit counts credits, not requests. Answers are read defensively:
@@ -255,16 +256,19 @@ export interface Desk {
   /** The help desk's clock now, from a small read (null when it doesn't say). */
   now(): Promise<Date | null>;
   /**
-   * One page of the tickets updated since `since`, oldest made first, with what `include` embeds. Made, not updated:
-   * a ticket keeps its place while it changes, so a page read later never skips one an update moved.
+   * One page of `perPage` tickets updated since `since`, with what `include` embeds. Freshdesk's oldest update first,
+   * so a reader can move `since` on past what it read; Freshservice's oldest made first (its only order), so a ticket
+   * keeps its place while it changes.
    */
-  tickets(since: Date, page: number, include: DeskListIncludes): Promise<DeskPage>;
+  tickets(since: Date, page: number, include: DeskListIncludes, perPage?: number): Promise<DeskPage>;
   /** One ticket, with its description and its requester. */
   ticket(id: string): Promise<DeskTicket>;
   /** A page of a ticket's conversations, oldest first. */
   conversations(id: string, page: number): Promise<{ conversations: DeskConversation[]; more: boolean }>;
   /** A page of the help desk's groups, by id: Freshservice's of one workspace (its main one when none is named). */
   groups(workspaceId: string | null, page: number): Promise<{ names: Map<string, string>; more: boolean }>;
+  /** One group's name, by its id: also a group no workspace's list shows (Freshservice's groups of the account). */
+  group(id: string): Promise<string | null>;
 }
 
 /**
@@ -325,22 +329,22 @@ export function deskOf(
       const { a } = await get('/api/v2/tickets', { per_page: '1' }, PAGE_CREDITS);
       return answerDate(a);
     },
-    async tickets(since, page, include) {
+    async tickets(since, page, include, perPage = DESK_PER_PAGE) {
       const embeds = listEmbeds(product, include);
       const query: Record<string, string> = {
         updated_since: deskTime(since),
-        // Freshservice sorts its list by creation (its only order), and lists its main workspace only unless asked for
-        // every one (0); Freshdesk is asked for the same order.
-        ...(product === 'freshdesk' ? { order_by: 'created_at' } : { workspace_id: '0' }),
+        // Freshdesk is asked for the oldest update first; Freshservice sorts by creation (its only order), and lists
+        // its main workspace only unless asked for every one (0).
+        ...(product === 'freshdesk' ? { order_by: 'updated_at' } : { workspace_id: '0' }),
         order_type: 'asc',
-        per_page: String(DESK_PER_PAGE),
+        per_page: String(perPage),
         page: String(page),
         ...(embeds.length ? { include: embeds.join(',') } : {}),
       };
       const { json, a } = await get('/api/v2/tickets', query, listCredits(product, include));
       const raw = listOf(json, 'tickets');
       const tickets = raw.map(parseTicket).filter((t): t is DeskTicket => t !== null);
-      return { tickets, more: hasNext(a) || raw.length >= DESK_PER_PAGE, at: answerDate(a) };
+      return { tickets, more: hasNext(a) || raw.length >= perPage, at: answerDate(a) };
     },
     async ticket(id) {
       const { json } = await get(`/api/v2/tickets/${id}`, { include: 'requester' }, TICKET_CREDITS);
@@ -381,6 +385,11 @@ export function deskOf(
         if (id && groupName) names.set(id, groupName);
       }
       return { names, more: hasNext(a) || raw.length >= DESK_PER_PAGE };
+    },
+    async group(id) {
+      const { json } = await get(`/api/v2/groups/${id}`, {}, PAGE_CREDITS);
+      const g = isObj(json) && isObj(json.group) ? json.group : json;
+      return (isObj(g) && textOf(g.name)?.trim()) || null;
     },
   };
 }

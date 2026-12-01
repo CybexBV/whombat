@@ -15215,7 +15215,7 @@
           "name": "baseline_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "since": {
           "name": "since",
@@ -15240,6 +15240,18 @@
         "next_since": {
           "name": "next_since",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "list_since": {
+          "name": "list_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thread": {
+          "name": "thread",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
