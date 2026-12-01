@@ -4,17 +4,22 @@
  * time zone (`9 Apr 2027`), months and VAT periods, an IBAN in groups of four and “10 min ago”. Pure, so it is tested
  * on its own; `useFinanceFormat` binds it to the page's language.
  */
+import { currencyExponent } from '@whombat/core/finance';
 import { formatLocaleCurrency, formatLocaleNumber } from '@whombat/core/i18n';
 import { useMemo } from 'react';
 import { useWebI18n } from '../../i18n/provider';
 
-/** An amount in cents of `currency`, in the page's language. A currency other than EUR or USD carries its code. */
+/**
+ * An amount in minor units of `currency`, in the page's language, with the currency's own decimals (none in yen, three
+ * in dinars, as core's table says). A currency other than EUR or USD carries its code.
+ */
 export function money(cents: number, currency: string | null | undefined, locale: string): string {
   const code = currency ?? 'EUR';
   if (code === 'EUR' || code === 'USD') return formatLocaleCurrency(cents, code, locale);
-  const n = formatLocaleNumber(Math.abs(cents) / 100, locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+  const exponent = currencyExponent(code);
+  const n = formatLocaleNumber(Math.abs(cents) / 10 ** exponent, locale, {
+    minimumFractionDigits: exponent,
+    maximumFractionDigits: exponent,
   });
   return `${cents < 0 ? '−' : ''}${code} ${n}`;
 }

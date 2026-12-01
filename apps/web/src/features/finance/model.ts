@@ -164,6 +164,15 @@ export function amountOf(text: string): number | null {
   return Number(whole) * 100 + (decimals ? Number(decimals.padEnd(2, '0')) : 0);
 }
 
+/**
+ * An exchange rate as typed (`0.92`, `0,92` in Dutch) as the contract writes it, or null while it isn't one above
+ * zero: what Propose booking sends for an invoice in another currency than the books'.
+ */
+export function fxRateOf(text: string): string | null {
+  const rate = text.trim().replace(',', '.');
+  return /^\d{1,9}(\.\d{1,10})?$/.test(rate) && Number(rate) > 0 ? rate : null;
+}
+
 /** The first open question's reason per document. */
 export function reasonsByDossier(questions: readonly FinanceQuestion[]): Map<string, QuestionReason> {
   const out = new Map<string, QuestionReason>();
@@ -439,13 +448,31 @@ const VAT_ACCOUNT_ROLES: readonly (FinanceAccount['role'] | undefined)[] = [
   'vat_reverse_charge',
 ];
 
+/** Why a VAT choice can't be saved: what reverse charge lacks, or the choice changes nothing in the draft. */
+export type VatChoiceMissing = ReverseChargeMissing | 'unchanged';
+
 /**
  * `chooseVat`, and under reverse charge on a purchase the VAT due and input VAT beside the line (at `rate` when the
  * line's own rate isn't a Dutch one): without them the return would show the purchase and no VAT. A reverse-charge code
  * is the purchase's, chosen on it or on the VAT line beside it: it goes onto the purchase line alone, whose VAT is
- * worked out there, and the supplier's VAT line keeps waiting for the owner (that VAT isn't the buyer's to deduct).
+ * worked out there, and the supplier's VAT line keeps waiting for the owner (that VAT isn't the buyer's to deduct). A
+ * choice that would leave the draft as it is (a VAT line whose purchase doesn't wait for its VAT) is `unchanged`, so
+ * nothing is saved that looks like an answer.
  */
 export function chooseVatLines(
+  lines: readonly ProposalLine[],
+  index: number,
+  code: VatCode,
+  accounts: readonly FinanceAccount[],
+  rate: string | null,
+): { ok: true; lines: ProposalLine[] } | { ok: false; missing: VatChoiceMissing[] } {
+  const out = chosenVatLines(lines, index, code, accounts, rate);
+  if (out.ok && JSON.stringify(out.lines) === JSON.stringify(lines))
+    return { ok: false, missing: ['unchanged'] };
+  return out;
+}
+
+function chosenVatLines(
   lines: readonly ProposalLine[],
   index: number,
   code: VatCode,
@@ -506,10 +533,13 @@ export function bankAccountLine(
   return at < 0 ? null : at;
 }
 
-/** Cents as an amount to type over: `1150.00`, `1150,00` in Dutch; empty for none. */
-export function amountText(cents: number, locale: string): string {
+/**
+ * Minor units as an amount to type over, with the currency's own decimals (`exponent`, `currencyExponent`): `1150.00`,
+ * `1150,00` in Dutch, `1150` in yen; empty for none.
+ */
+export function amountText(cents: number, locale: string, exponent = 2): string {
   if (cents === 0) return '';
-  const text = minorToDecimal(cents);
+  const text = minorToDecimal(cents, exponent);
   return locale.toLowerCase().startsWith('nl') ? text.replace('.', ',') : text;
 }
 
@@ -518,13 +548,14 @@ export function draftRows(
   lines: readonly ProposalLine[],
   suspense: string | null,
   locale: string,
+  exponent = 2,
 ): DraftRow[] {
   return lines.map((line, i) => ({
     key: i + 1,
     line,
     account: isPlaceholder(line, suspense) ? '' : line.accountCode,
-    debit: amountText(line.debit, locale),
-    credit: amountText(line.credit, locale),
+    debit: amountText(line.debit, locale, exponent),
+    credit: amountText(line.credit, locale, exponent),
     vatCode: line.vatCode ?? '',
   }));
 }
@@ -541,9 +572,9 @@ export function newDraftRow(rows: readonly DraftRow[]): DraftRow {
   };
 }
 
-const cents = (text: string): number | null => {
+const cents = (text: string, exponent: number): number | null => {
   if (!text.trim()) return 0;
-  const n = parseAmount(text);
+  const n = parseAmount(text, { exponent });
   return n === null || n < 0 ? null : n;
 };
 
@@ -553,9 +584,9 @@ const cents = (text: string): number | null => {
  * is the owner's. A changed amount no longer matches the foreign amount it came from, so that is let go, and a line
  * whose VAT base was its own amount no longer has that base (a VAT line keeps the base of the purchase it is on).
  */
-function rowLine(row: DraftRow, description: string): ProposalLine | null {
-  const debit = cents(row.debit);
-  const credit = cents(row.credit);
+function rowLine(row: DraftRow, description: string, exponent = 2): ProposalLine | null {
+  const debit = cents(row.debit, exponent);
+  const credit = cents(row.credit, exponent);
   if (debit === null || credit === null || (!row.account && !row.line)) return null;
   const { placeholder, ...base } = row.line ?? proposalLine('', 0, { description });
   const code = row.vatCode || null;
@@ -574,9 +605,16 @@ function rowLine(row: DraftRow, description: string): ProposalLine | null {
   };
 }
 
-/** The rows as the lines to save, without lines that have no amount; null while one can't be saved or none is left. */
-export function rowsToLines(rows: readonly DraftRow[], description: string): ProposalLine[] | null {
-  const lines = rows.map((r) => rowLine(r, description));
+/**
+ * The rows as the lines to save, without lines that have no amount; null while one can't be saved or none is left.
+ * `exponent` is the decimals of the books' currency, which the amounts are typed in.
+ */
+export function rowsToLines(
+  rows: readonly DraftRow[],
+  description: string,
+  exponent = 2,
+): ProposalLine[] | null {
+  const lines = rows.map((r) => rowLine(r, description, exponent));
   if (lines.some((l) => l === null)) return null;
   const kept = (lines as ProposalLine[]).filter((l) => l.debit !== 0 || l.credit !== 0);
   return kept.length > 0 ? kept : null;
@@ -608,6 +646,7 @@ export function rowsWithVat(
   code: VatCode | '',
   accounts: readonly FinanceAccount[],
   locale: string,
+  exponent = 2,
 ): DraftRow[] {
   const pair = vatPairKeys(rows, key, accounts);
   const next = rows
@@ -615,7 +654,7 @@ export function rowsWithVat(
     .map((r) => (r.key === key ? { ...r, vatCode: code } : r));
   if (!code || !isReverseCharge(code)) return next;
   const readable = next.flatMap((row) => {
-    const line = rowLine(row, '');
+    const line = rowLine(row, '', exponent);
     return line ? [{ row, line }] : [];
   });
   const index = readable.findIndex((x) => x.row.key === key);
@@ -634,8 +673,8 @@ export function rowsWithVat(
       key: ++last,
       line,
       account: line.accountCode,
-      debit: amountText(line.debit, locale),
-      credit: amountText(line.credit, locale),
+      debit: amountText(line.debit, locale, exponent),
+      credit: amountText(line.credit, locale, exponent),
       vatCode: line.vatCode ?? '',
     }),
   );
@@ -659,10 +698,48 @@ export function rowsWithAmount(
   amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>,
   accounts: readonly FinanceAccount[],
   locale: string,
+  exponent = 2,
 ): DraftRow[] {
-  const next = rows.map((r) => (r.key === key ? { ...r, ...amount } : r));
-  const code = next.find((r) => r.key === key)?.vatCode;
-  return code && isReverseCharge(code) ? rowsWithVat(next, key, code, accounts, locale) : next;
+  return rowsWithVatAgain(
+    rows.map((r) => (r.key === key ? { ...r, ...amount } : r)),
+    key,
+    accounts,
+    locale,
+    exponent,
+  );
+}
+
+/**
+ * The rows once the owner chose a row's account. Under reverse charge its VAT rows are worked out again for the
+ * account as it is now: they go when it is no purchase any more, and a code chosen before the account was gets them
+ * once there is one.
+ */
+export function rowsWithAccount(
+  rows: readonly DraftRow[],
+  key: number,
+  account: string,
+  accounts: readonly FinanceAccount[],
+  locale: string,
+  exponent = 2,
+): DraftRow[] {
+  return rowsWithVatAgain(
+    rows.map((r) => (r.key === key ? { ...r, account } : r)),
+    key,
+    accounts,
+    locale,
+    exponent,
+  );
+}
+
+function rowsWithVatAgain(
+  rows: DraftRow[],
+  key: number,
+  accounts: readonly FinanceAccount[],
+  locale: string,
+  exponent: number,
+): DraftRow[] {
+  const code = rows.find((r) => r.key === key)?.vatCode;
+  return code && isReverseCharge(code) ? rowsWithVat(rows, key, code, accounts, locale, exponent) : rows;
 }
 
 /* Reports --------------------------------------------------------------------------------------------------------- */

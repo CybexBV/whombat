@@ -191,6 +191,7 @@ export const EN_FINANCE = {
   'fin.dos.reverseRate': 'Rate you charge yourself',
   'fin.dos.reverseNoAccount':
     'Your chart has no account for VAT you charge yourself. Add one in Settings → Finance first.',
+  'fin.dos.vatUnchanged': 'That changes nothing here: no purchase in this booking waits for its VAT.',
   'fin.dos.pending': 'Whombat is still reading this file.',
   'fin.dos.business': 'Business',
   'fin.dos.chooseAnother': 'Choose another',
@@ -264,6 +265,8 @@ export const EN_FINANCE = {
   'fin.dos.noProposal': 'Whombat proposes the booking once the questions are answered.',
   'fin.dos.noDraft': 'There’s no draft for this invoice yet.',
   'fin.dos.propose': 'Propose a booking',
+  'fin.dos.fxNeeded': 'This invoice is in {currency}. Give the exchange rate to book it in {base}.',
+  'fin.dos.fxRate': '{base} for 1 {currency}',
   'fin.dos.booked': 'Booked as entry {n}.',
   'fin.dos.sameAsTitle': 'Which document is this the same as?',
   'fin.dos.sameAsNone': 'No other document of this business to choose.',
