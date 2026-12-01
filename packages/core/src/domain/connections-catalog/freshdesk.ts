@@ -17,6 +17,10 @@ const asks = (methods: string[], path: string, reason: string): SensitiveRule =>
 /** A ticket's notes. */
 const NOTES = '^/api/v2/tickets/[^/]+/notes/?$';
 
+/** A contact, made or changed. */
+const CONTACT = '^/api/v2/contacts(/[^/]+)?/?$';
+const SEES_ALL = 'Lets a customer see all their company’s tickets';
+
 /**
  * Where customer mail arrives and goes: the mailboxes, their settings (which can stop replies going out) and the
  * automatic Bcc that copies every ticket email to someone.
@@ -117,6 +121,18 @@ export const entry = {
       'Changes many tickets at once',
     ),
     asks(['POST', 'PUT', 'PATCH'], '^/api/v2/tickets/[^/]+/accesses/?$', 'Changes who can see a ticket'),
+    // A contact who sees all their company's tickets sees what other customers wrote.
+    { ...asks(['POST', 'PUT'], CONTACT, SEES_ALL), body: { path: 'view_all_tickets', equals: true } },
+    {
+      ...asks(['POST', 'PUT'], CONTACT, SEES_ALL),
+      body: { path: 'other_companies.*.view_all_tickets', equals: true },
+    },
+    // A contact sent as a form (with a photo) can say so where Whombat doesn't look.
+    {
+      ...asks(['POST', 'PUT'], CONTACT, 'Changes a customer in a way Whombat can’t check'),
+      arg: 'headers',
+      argValue: 'multipart|x-www-form-urlencoded',
+    },
     asks(
       ['PUT', 'POST'],
       '^/api/v2/contacts/[^/]+/(make_agent|send_invite)/?$',

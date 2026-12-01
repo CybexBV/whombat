@@ -102,8 +102,6 @@ const DAY = 86_400_000;
 const CHANGE_DAYS = 7;
 /** Coming changes listed at most. */
 const CHANGE_ROWS = 8;
-/** Tickets without a type looked up in one read at most; those kept from earlier reads cost nothing. */
-const UNTYPED_MAX = 100;
 
 /** The checks, one line per ticket each. */
 export const FRESHSERVICE_CHECKS = {
@@ -405,8 +403,9 @@ export async function serviceAnswers(
     typed: [],
   };
   // Then each unresolved ticket a read of every workspace left without its type, as far as the budget pays: its type
-  // changes only with the ticket, so each is kept a day under its last change.
-  const untyped = typeUnknown(allTickets(serviceSnapshot(read, '', now, timeZone))).slice(0, UNTYPED_MAX);
+  // changes only with the ticket, so each is kept a day under its last change. Those kept cost nothing, so every one is
+  // asked and each read reaches some not known yet.
+  const untyped = typeUnknown(allTickets(serviceSnapshot(read, '', now, timeZone)));
   const typed = await Promise.all(
     untyped.map((t) =>
       r.rarely(

@@ -563,6 +563,38 @@ describe('Tickets read without their type', () => {
     expect(lines.map((n) => n.subject?.id)).toEqual(['ticket:700']);
   });
 
+  it('reaches the rows past those whose type it already knows', async () => {
+    // 120 open tickets without their type; the first 100's types are kept from earlier reads.
+    const rows = Array.from({ length: 120 }, (_, i) => ({
+      ...untyped,
+      id: 800 + i,
+      created_at: new Date(Date.parse(untyped.created_at) - i * 60_000).toISOString(),
+    }));
+    const route = (path: string, query: Record<string, string>) =>
+      path === '/api/v2/tickets/filter'
+        ? { total: 1, tickets: [few.tickets[0]] }
+        : path === '/api/v2/tickets' && !query.type
+          ? rows.slice(
+              (Number(query.page ?? 1) - 1) * Number(query.per_page),
+              Number(query.page ?? 1) * Number(query.per_page),
+            )
+          : path.startsWith('/api/v2/tickets/')
+            ? { ticket: { ...rows.find((r) => path.endsWith(`/${r.id}`)), type: 'Incident' } }
+            : busyDesk(path, query);
+    const { asked, reader } = reading(route);
+    const kept = new Map(
+      rows
+        .slice(0, 100)
+        .map((r) => [`type-${r.id}-${Date.parse(r.updated_at)}`, { ticket: { ...r, type: 'Incident' } }]),
+    );
+    const caching: FreshReader = {
+      get: reader.get,
+      rarely: async (key, path, query) => (kept.has(key) ? kept.get(key) : reader.rarely(key, path, query)),
+    };
+    await serviceAnswers(caching, now, TZ);
+    expect(asked.some((r) => r.path === '/api/v2/tickets/900')).toBe(true);
+  });
+
   it('stays unsure when the budget can’t pay for that read', async () => {
     const { reader } = reading(quiet, 9);
     const s = serviceSnapshot(await serviceAnswers(reader, now, TZ), BASE, now, TZ);

@@ -395,7 +395,9 @@ function listEnded(pages: readonly unknown[]): boolean {
  * Every page of the recent list up to `pages` (100 rows, then each later read as `listBlock` says), stopping once it
  * reaches past `since` or the read's budget runs out (the list then isn't whole). A later read that doesn't show again
  * one of the rows the read before it showed isn't kept: something before them was deleted meanwhile and a ticket may
- * have slipped past both, so the list counts as stopped where the earlier read ended.
+ * have slipped past both, so the list counts as stopped where the earlier read ended. That row must be made later than
+ * the earlier read's last one: tickets made in the same second may come in another order on each read, so one of them
+ * shown again doesn't prove another of them wasn't passed by.
  */
 export async function listPages(
   get: (page: number, perPage: number) => Promise<unknown>,
@@ -404,7 +406,8 @@ export async function listPages(
 ): Promise<unknown[]> {
   const out: unknown[] = [];
   let position = 0;
-  let before: ReadonlySet<string> = new Set();
+  // The rows of the read before that prove a later one joins it: made later than its last row.
+  let proof: ReadonlySet<string> = new Set();
   for (let read = 0; read < pages; read++) {
     const block = listBlock(position);
     const answer =
@@ -413,12 +416,17 @@ export async function listPages(
         : await laterPage((page) => get(page, block.perPage), block.page);
     if (answer === SPENT) break;
     const tickets = ticketsIn(answer);
-    if (read > 0 && !tickets.some((t) => before.has(t.id))) break;
+    if (read > 0 && !tickets.some((t) => proof.has(t.id))) break;
     out.push(answer);
     const rows = rowsIn(answer).length;
     if (rows < block.perPage || tickets.some((t) => t.createdAt !== null && t.createdAt < since)) break;
     position = block.start + rows;
-    before = new Set(tickets.map((t) => t.id));
+    const last = tickets.at(-1)?.createdAt?.getTime();
+    proof = new Set(
+      tickets
+        .filter((t) => last === undefined || (t.createdAt !== null && t.createdAt.getTime() > last))
+        .map((t) => t.id),
+    );
   }
   return out;
 }

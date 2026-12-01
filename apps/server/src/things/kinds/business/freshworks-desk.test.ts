@@ -20,6 +20,7 @@ import {
   freshUrl,
   LIST_OVERLAP,
   listBlock,
+  listPages,
   markTaken,
   mergeTickets,
   OverBudget,
@@ -638,7 +639,9 @@ describe('First replies past where the recent list stopped', () => {
   const listed = Array.from({ length: 250 }, (_, i) => ({
     id: 4000 + i,
     status: 4,
-    created_at: i >= 185 ? '2026-11-10T09:00:00Z' : '2026-11-29T09:00:00Z',
+    created_at: new Date(
+      Date.parse(i >= 185 ? '2026-11-10T09:00:00Z' : '2026-11-29T09:00:00Z') - i * 60_000,
+    ).toISOString(),
     updated_at: '2026-11-30T09:00:00Z',
     stats: { first_responded_at: '2026-11-29T10:00:00Z' },
   }));
@@ -738,6 +741,33 @@ describe('The recent list’s pages, one after another', () => {
     expect(next.start).toBeLessThanOrEqual(100 - LIST_OVERLAP);
     expect(next.start + next.perPage).toBeGreaterThan(100);
     expect(next.start).toBe((next.page - 1) * next.perPage);
+  });
+
+  it('doesn’t take a ticket made in the same second as the first page’s last as proof the pages join', async () => {
+    // 101 tickets made in one second, the second read listing them in another order: its 6 rows are all on the first
+    // page, and the 101st is on neither.
+    const made = '2026-12-01T08:00:00Z';
+    const rows = Array.from({ length: 101 }, (_, i) => ({ id: i + 1, status: 2, created_at: made }));
+    const get = async (page: number, perPage: number) => {
+      const order = page === 1 ? rows : [...rows].reverse();
+      return order.slice((page - 1) * perPage, page * perPage);
+    };
+    const since = new Date('2026-11-25T00:00:00Z');
+    const pages = await listPages(get, 2, since);
+    expect(pages).toHaveLength(1);
+    expect(recentOf(pages, since).ended).toBe(false);
+    // Made a second apart, a row shown again does prove it.
+    const apart = rows.map((r, i) => ({
+      ...r,
+      created_at: new Date(Date.parse(made) - i * 1000).toISOString(),
+    }));
+    const kept = await listPages(
+      async (page, perPage) => apart.slice((page - 1) * perPage, page * perPage),
+      2,
+      since,
+    );
+    expect(kept).toHaveLength(2);
+    expect(recentOf(kept, since).ended).toBe(true);
   });
 
   it('doesn’t pass by a ticket when one before it goes between the two pages', async () => {

@@ -14,6 +14,10 @@ const asks = (methods: string[], path: string, reason: string): SensitiveRule =>
   reason,
 });
 
+/** A requester, made or changed. */
+const REQUESTER = '^/api/v2/requesters(/[^/]+)?/?$';
+const SEES_ALL = 'Lets someone see other people’s tickets';
+
 /** The notes of a ticket, a change, a problem or a release: each can be public or emailed. */
 const NOTES = '^/api/v2/(tickets|changes|problems|releases)/[^/]+/notes/?$';
 
@@ -127,6 +131,15 @@ export const entry = {
       '^/api/v2/(agents|groups|roles)(/.*)?$|^/api/v2/requesters/[^/]+/(convert_to_agent|merge)/?$',
       'Changes agents, their groups or people’s accounts',
     ),
+    // A requester who sees their department's or a workspace's tickets sees what colleagues wrote.
+    {
+      ...asks(['POST', 'PUT'], REQUESTER, SEES_ALL),
+      body: { path: 'can_see_all_tickets_from_associated_departments', equals: true },
+    },
+    {
+      ...asks(['POST', 'PUT'], REQUESTER, SEES_ALL),
+      body: { path: 'can_see_all_tickets_from_associated_workspace_ids.*' },
+    },
     asks(
       ['POST', 'PUT', 'PATCH'],
       '^/api/v2/(tickets|changes)/[^/]+/(approvals|approval-groups|approval-chain-rule)(/.*)?$',

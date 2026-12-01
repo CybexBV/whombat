@@ -78,6 +78,26 @@ describe('what always asks in Freshdesk', () => {
     }
   });
 
+  it('asks before a customer may see all their company’s tickets', () => {
+    expect(asks('freshdesk', 'PUT', '/api/v2/contacts/9', { view_all_tickets: true })).toBe(true);
+    expect(asks('freshdesk', 'POST', '/api/v2/contacts', { name: 'Ann', view_all_tickets: true })).toBe(true);
+    const others = { other_companies: [{ company_id: 25, view_all_tickets: true }] };
+    expect(asks('freshdesk', 'PUT', '/api/v2/contacts/9', others)).toBe(true);
+    const form = {
+      method: 'POST',
+      path: '/api/v2/contacts',
+      headers: { 'content-type': 'multipart/form-data; boundary=x' },
+      body: 'x',
+    };
+    expect(sensitiveReason(entry('freshdesk'), REQUEST_TOOL_NAME, form)).not.toBeNull();
+    expect(asks('freshdesk', 'PUT', '/api/v2/contacts/9', { phone: '555', view_all_tickets: false })).toBe(
+      false,
+    );
+    expect(asks('freshdesk', 'PUT', '/api/v2/contacts/9', { other_companies: [{ company_id: 25 }] })).toBe(
+      false,
+    );
+  });
+
   it('lets ordinary work through', () => {
     expect(asks('freshdesk', 'PUT', '/api/v2/tickets/12', { status: 4 })).toBe(false);
     expect(asks('freshdesk', 'POST', '/api/v2/tickets', { subject: 'Hi' })).toBe(false);
@@ -133,6 +153,18 @@ describe('what always asks in Freshservice', () => {
       expect(asks('freshservice', 'POST', notes, { body: 'Seen' }), notes).toBe(false);
     }
     expect(asks('freshservice', 'PUT', '/api/v2/changes/12/notes/3', { body: 'Edited' })).toBe(true);
+  });
+
+  it('asks before a requester may see other people’s tickets', () => {
+    const dept = { can_see_all_tickets_from_associated_departments: true };
+    expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', dept)).toBe(true);
+    expect(asks('freshservice', 'POST', '/api/v2/requesters', { ...dept, first_name: 'Ron' })).toBe(true);
+    const workspaces = { can_see_all_tickets_from_associated_workspace_ids: [2] };
+    expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', workspaces)).toBe(true);
+    const plain = { job_title: 'Student', can_see_all_tickets_from_associated_departments: false };
+    expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', plain)).toBe(false);
+    const none = { can_see_all_tickets_from_associated_workspace_ids: [] };
+    expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', none)).toBe(false);
   });
 
   it('reads the journeys’ requests and the audit log without asking', () => {
