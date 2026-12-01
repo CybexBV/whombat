@@ -25,6 +25,7 @@ import type { CanvasCollabFactory } from '../features/canvas/collab/types';
 import { createFakeBackupOptions } from './backupOptionsFixtures';
 import { channelsSeeded } from './channelsFixtures';
 import { deskFixture } from './deskFixtures';
+import { fixtureOriginalPath } from './financeFixtures';
 import {
   channelsFixturesFor,
   createWebFixtureFetch,
@@ -93,9 +94,12 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
       places.call(op, input) ?? backups.call(op, input) ?? look.call(op, input) ?? rest(op, input, context)
     );
   };
+  const downloads = restResources(fetch, FIXTURE_BASE_URL);
   return createFakeSession({
     ...(voice ? withFakeVoice({ handle }, voice) : { handle }),
-    resources: restResources(fetch, FIXTURE_BASE_URL),
+    // A Finance original is read from the Finance fixture (`financeFixtures.ts`); everything else as the box serves it.
+    resources: async (ref) =>
+      ref.kind === 'finance-document' ? financeOriginal(fetch, ref) : downloads(ref),
     account:
       channelsKind === 'member'
         ? { id: 'acc_sam-rivera', name: 'Sam Rivera' }
@@ -103,6 +107,20 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
           ? { id: 'acc_ines-laurent', name: 'Inès Laurent' }
           : { id: 'acc_mara', name: 'Mara Okafor' },
   }).session;
+}
+
+/** A Finance original's bytes from the Finance fixture, as the session's `finance-document` download gives them. */
+async function financeOriginal(
+  fetch: (url: string, init: RequestInit) => Promise<Response>,
+  ref: { burrow: string; documentId: string },
+) {
+  const res = await fetch(`${FIXTURE_BASE_URL}${fixtureOriginalPath(ref.burrow, ref.documentId)}`, {
+    method: 'GET',
+  });
+  if (!res.ok) return null;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const contentType = res.headers.get('content-type') ?? 'application/octet-stream';
+  return { meta: { contentType, size: bytes.byteLength, name: null, sha256: null }, bytes };
 }
 
 export const fixtureWorld: FixtureMode = {
