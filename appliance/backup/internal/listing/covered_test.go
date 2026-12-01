@@ -73,3 +73,19 @@ func TestCoveredOnTheWire(t *testing.T) {
 		}
 	}
 }
+
+// A backup's entry says what it lacks: Finance's documents among the files that weren't on the box (an app that doesn't
+// know Finance still shows the gap), and how many of them were Finance's.
+func TestIncompleteOfCountsFinance(t *testing.T) {
+	if got := incompleteOf(&manifest.Manifest{}); got != nil {
+		t.Fatalf("whole: %+v", got)
+	}
+	got := incompleteOf(&manifest.Manifest{Incomplete: &manifest.Incomplete{MissingAttachments: 1, MissingFinanceDocuments: 2}})
+	if got == nil || got.Attachments != 3 || got.Finance != 2 || got.Servers {
+		t.Fatalf("gap: %+v", got)
+	}
+	b, _ := json.Marshal(incompleteOf(&manifest.Manifest{Incomplete: &manifest.Incomplete{Servers: "failed"}}))
+	if string(b) != `{"servers":true}` {
+		t.Fatalf("servers only on the wire: %s", b)
+	}
+}

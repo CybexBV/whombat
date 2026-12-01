@@ -64,7 +64,8 @@ type Success struct {
 
 // Incomplete is what the last backup lacks.
 type Incomplete struct {
-	Attachments int    `json:"attachments,omitempty"` // attachments that weren't on the box
+	Attachments int    `json:"attachments,omitempty"` // files that weren't on the box: attachments and Finance documents
+	Finance     int    `json:"finance,omitempty"`     // how many of those were Finance's documents
 	Servers     bool   `json:"servers,omitempty"`     // the servers couldn't be backed up
 	Reason      string `json:"reason"`                // one or two sentences for people (OneLine)
 }

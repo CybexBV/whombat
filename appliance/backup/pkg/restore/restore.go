@@ -565,6 +565,7 @@ func Run(ctx context.Context, o Options) (*Report, error) {
 	}
 
 	x.step("attachments", func() (string, error) { return verifyAttachments(o.Root, m, restoredFacts) })
+	x.step("finance", func() (string, error) { return verifyFinance(o.Root, m, restoredFacts) })
 
 	if m.Hermes != nil { // the Hermes homes (BK-36); a checkpoint from before them has no such check
 		x.step("hermes", func() (string, error) { return verifyHermes(o.Root, m) })
@@ -618,9 +619,57 @@ var shaName = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func verifyAttachments(root string, m *manifest.Manifest, facts *pgtool.Facts) (string, error) {
 	filesDir := filepath.Join(root, manifest.FilesDir, "home", "files")
-	blobs := 0
+	blobs, err := hashCheck(filepath.Join(filesDir, "sha256"), "blob")
+	if err != nil {
+		return "", err
+	}
+	detail := fmt.Sprintf("%d blobs hash-checked", blobs)
+	if facts == nil {
+		return detail + "; references not checked (no database)", nil
+	}
+	if facts.ReferencedDigest() != m.Database.ReferencedDigest {
+		return "", fmt.Errorf("the restored database references a different set of blobs than the manifest recorded")
+	}
+	var g recorded
+	if m.Incomplete != nil {
+		g = recorded{count: m.Incomplete.MissingAttachments, named: m.Incomplete.MissingAttachmentKeys}
+	}
+	return present(filesDir, facts.Referenced, g, detail, "blob")
+}
+
+// verifyFinance checks Finance's archive as verifyAttachments does the attachments: every original's sha256 equals
+// its name, the restored database names exactly the documents the manifest recorded, and every one is there.
+func verifyFinance(root string, m *manifest.Manifest, facts *pgtool.Facts) (string, error) {
+	dir := filepath.Join(root, manifest.FilesDir, "home", "finance")
+	docs, err := hashCheck(filepath.Join(dir, "sha256"), "Finance document")
+	if err != nil {
+		return "", err
+	}
+	detail := fmt.Sprintf("%d Finance documents hash-checked", docs)
+	if facts == nil {
+		return detail + "; references not checked (no database)", nil
+	}
+	switch {
+	case m.Database.FinanceDigest != "":
+		if facts.FinanceDigest() != m.Database.FinanceDigest {
+			return "", fmt.Errorf("the restored database names a different set of Finance documents than the manifest recorded")
+		}
+	case len(facts.Finance) > 0:
+		// A backup tool from before Finance recorded no set to compare: the files are still checked present.
+		detail += "; the manifest records no Finance set (an older backup tool)"
+	}
+	var g recorded
+	if m.Incomplete != nil {
+		g = recorded{count: m.Incomplete.MissingFinanceDocuments, named: m.Incomplete.MissingFinancePaths}
+	}
+	return present(dir, facts.Finance, g, detail, "Finance document")
+}
+
+// hashCheck checks that every content-addressed file under dir has the sha256 its name says, and counts them.
+func hashCheck(dir, what string) (int, error) {
+	n := 0
 	var bad []string
-	err := filepath.WalkDir(filepath.Join(filesDir, "sha256"), func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
@@ -630,7 +679,7 @@ func verifyAttachments(root string, m *manifest.Manifest, facts *pgtool.Facts) (
 		if !d.Type().IsRegular() || !shaName.MatchString(d.Name()) {
 			return nil
 		}
-		blobs++
+		n++
 		sum, _, err := fsutil.SHA256File(p)
 		if err != nil {
 			return err
@@ -641,31 +690,38 @@ func verifyAttachments(root string, m *manifest.Manifest, facts *pgtool.Facts) (
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	if len(bad) > 0 {
-		return "", fmt.Errorf("%d blob(s) don't match their sha256 (first %s)", len(bad), bad[0])
+		return 0, fmt.Errorf("%d %s(s) don't match their sha256 (first %s)", len(bad), what, bad[0])
 	}
-	detail := fmt.Sprintf("%d blobs hash-checked", blobs)
-	if facts == nil {
-		return detail + "; references not checked (no database)", nil
-	}
-	if facts.ReferencedDigest() != m.Database.ReferencedDigest {
-		return "", fmt.Errorf("the restored database references a different set of blobs than the manifest recorded")
-	}
+	return n, nil
+}
+
+// recorded is what a checkpoint's manifest says the box itself no longer had when the backup was made: how many, and
+// the first of them by name.
+type recorded struct {
+	count int
+	named []string
+}
+
+// present checks that every key the restored database references is a file under dir. Files the box itself no longer
+// had when the checkpoint was made are recorded in its manifest: a known gap of this backup, not a fault of it. Beyond
+// the names it lists (at most MaxMissingKeys), as many more as it counts may be missing.
+func present(dir string, keys []string, g recorded, detail, what string) (string, error) {
 	var missing []string
-	for _, k := range facts.Referenced {
-		if _, err := os.Lstat(filepath.Join(filesDir, filepath.FromSlash(k))); err != nil {
+	for _, k := range keys {
+		rel := filepath.FromSlash(k)
+		if !filepath.IsLocal(rel) {
+			missing = append(missing, k)
+		} else if _, err := os.Lstat(filepath.Join(dir, rel)); err != nil {
 			missing = append(missing, k)
 		}
 	}
-	// Attachments the box itself no longer had when the checkpoint was made are recorded in its manifest: they are
-	// a known gap of this backup, not a fault of it. Beyond the names it lists (at most MaxMissingKeys), as many
-	// more as it counts may be missing.
 	known, unnamed := 0, 0
-	if g := m.Incomplete; g != nil && g.MissingAttachments > 0 {
+	if g.count > 0 {
 		named := map[string]bool{}
-		for _, k := range g.MissingAttachmentKeys {
+		for _, k := range g.named {
 			named[k] = true
 		}
 		var rest []string
@@ -676,20 +732,20 @@ func verifyAttachments(root string, m *manifest.Manifest, facts *pgtool.Facts) (
 				rest = append(rest, k)
 			}
 		}
-		if extra := g.MissingAttachments - len(g.MissingAttachmentKeys); extra > 0 {
+		if extra := g.count - len(g.named); extra > 0 {
 			unnamed = min(extra, len(rest))
 			rest = rest[unnamed:]
 		}
 		missing = rest
 	}
 	if len(missing) > 0 {
-		return "", fmt.Errorf("%d referenced blob(s) missing (first %s)", len(missing), missing[0])
+		return "", fmt.Errorf("%d referenced %s(s) missing (first %s)", len(missing), what, missing[0])
 	}
 	if known+unnamed > 0 {
-		return fmt.Sprintf("%s; %d referenced blobs present, %d already missing on the box when the backup was made (recorded)",
-			detail, len(facts.Referenced)-known-unnamed, known+unnamed), nil
+		return fmt.Sprintf("%s; %d referenced %ss present, %d already missing on the box when the backup was made (recorded)",
+			detail, len(keys)-known-unnamed, what, known+unnamed), nil
 	}
-	return fmt.Sprintf("%s; all %d referenced blobs present", detail, len(facts.Referenced)), nil
+	return fmt.Sprintf("%s; all %d referenced %ss present", detail, len(keys), what), nil
 }
 
 func verifyGit(ctx context.Context, o Options, m *manifest.Manifest) (string, error) {

@@ -141,6 +141,12 @@ func Classes(l Layout) []Class {
 			Source:  "`" + filepath.Join(l.Home(), "files") + "` (content-addressed `sha256/aa/bb/<sha256>`, Feedback screenshots included)",
 			Method:  "filesystem snapshot of `home` taken inside the same quiesce; referenced blobs checked present",
 			Restore: "files back; every blob's sha256 checked against its name, every blob the database references present"},
+		// Finance's originals: the books rest on them, so a backup checks them as deeply as the attachments. The apps
+		// don't list this class on its own (it isn't a BackupScope value): Finance is part of “This Whombat” there.
+		{ID: "finance", Title: "Finance documents", Covered: true, Sensitive: true,
+			Source:  "`" + filepath.Join(l.Home(), "finance") + "`: Finance's archive of original invoices, receipts, statements and audit files (content-addressed `sha256/aa/bb/<sha256>`, never deleted by Whombat), except uploads still in flight (`.staging`, `.partial`)",
+			Method:  "filesystem snapshot of `home` taken inside the same quiesce; every document the database names checked present",
+			Restore: "files back; every document's sha256 checked against its name, every document the database names present"},
 		// The ID stays `packs`: it is the contract's BackupScope value (BK-30). The skills are the Hermes home's own
 		// skills/ (Whombat OP-08). BK-36, NX-466.
 		{ID: "packs", Title: "Skills", Covered: true,
@@ -241,7 +247,7 @@ var ConditionalCacheDirs = map[string]string{
 // AlwaysExcluded are paths (relative to a source) excluded regardless of git: in-flight uploads and
 // per-turn scratch that is not acknowledged work.
 var AlwaysExcluded = map[string][]string{
-	"home":       {"files/.staging"},
+	"home":       {"files/.staging", "finance/.staging", "finance/.partial"},
 	"workspaces": {".scratch", ".push"},
 	// The agent's own caches (pip, npm, uv, Chromium's), XDG's place for what can be fetched again.
 	"agent": {".cache"},
@@ -251,8 +257,8 @@ var AlwaysExcluded = map[string][]string{
 const CacheRule = "A path is a cache, and left out, only if it is regenerable and not authored: (1) a directory " +
 	"holding a `CACHEDIR.TAG` (Cache Directory Tagging Specification, restic `--exclude-caches`); or (2) inside a git " +
 	"repository, a directory git **ignores** whose name is one of the cache names (for `target` only next to a " +
-	"`Cargo.toml`, for `.venv`/`venv` only with a `pyvenv.cfg`); or (3) in-flight uploads (`home/files/.staging`) " +
-	"per-turn scratch and transient push repositories (`workspaces/.scratch`, `workspaces/.push`), and the agent's own caches (`agent/.cache`). Everything else is kept, including git-ignored files that are " +
+	"`Cargo.toml`, for `.venv`/`venv` only with a `pyvenv.cfg`); or (3) in-flight uploads (`home/files/.staging`, " +
+	"`home/finance/.staging`, `home/finance/.partial`), per-turn scratch and transient push repositories (`workspaces/.scratch`, `workspaces/.push`), and the agent's own caches (`agent/.cache`). Everything else is kept, including git-ignored files that are " +
 	"not caches (`.env`, local config) and untracked directories named like caches. The excluded paths of each " +
 	"checkpoint are listed in its manifest."
 

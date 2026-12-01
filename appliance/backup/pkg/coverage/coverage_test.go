@@ -2,6 +2,7 @@ package coverage
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -105,5 +106,32 @@ func TestRunbookTable(t *testing.T) {
 	}
 	if want := Markdown(Layout{Persist: "/persist", Hosts: true}); doc != want {
 		t.Fatalf("docs/runbooks/backup.md differs from the code: go run ./backup/cmd/whombat-backup coverage, between the markers\n%s", want)
+	}
+}
+
+// Finance's archive is a class of its own, kept in the `home` source; its uploads in flight are left out the way the
+// attachments' are, and the archive itself is never transient.
+func TestFinanceArchiveCovered(t *testing.T) {
+	l := Layout{Persist: "/persist"}
+	var ids []string
+	for _, c := range Classes(l) {
+		ids = append(ids, c.ID)
+		if c.ID == "finance" && (!c.Covered || !c.Sensitive || !strings.Contains(c.Source, "/persist/whombat/home/finance")) {
+			t.Fatalf("finance class %+v", c)
+		}
+	}
+	if !strings.Contains(strings.Join(ids, ","), "attachments,finance,packs") {
+		t.Fatalf("classes %v", ids)
+	}
+	for _, x := range []string{"files/.staging", "finance/.staging", "finance/.partial"} {
+		if !slices.Contains(AlwaysExcluded["home"], x) {
+			t.Fatalf("home excludes %v, not %s", AlwaysExcluded["home"], x)
+		}
+	}
+	if slices.Contains(HomeTransient, "finance") || slices.Contains(AlwaysExcluded["home"], "finance") {
+		t.Fatal("Finance's archive is left out")
+	}
+	if out := CheckRoots(l, []string{"/persist/whombat/home/finance"}); len(out) != 0 {
+		t.Fatalf("the archive counts as covered: %v", out)
 	}
 }

@@ -329,7 +329,8 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 	}
 	dbInfo := manifest.Database{Name: pgSnap.Database, ServerVersion: pgSnap.Version, SnapshotID: pgSnap.ID,
 		SnapshotTime: pgSnap.Time, SchemaVersion: facts.SchemaVersion, SchemaTag: facts.SchemaTag,
-		DrizzleMigrations: facts.DrizzleMigrations, ReferencedBlobs: len(facts.Referenced), ReferencedDigest: facts.ReferencedDigest()}
+		DrizzleMigrations: facts.DrizzleMigrations, ReferencedBlobs: len(facts.Referenced), ReferencedDigest: facts.ReferencedDigest(),
+		FinanceDocuments: len(facts.Finance), FinanceDigest: facts.FinanceDigest()}
 	pgSnap.Close()
 	pgSnap = nil
 	dbInfo.Dump = manifest.File{Path: manifest.DumpPath, SHA256: sum, Size: size}
@@ -353,22 +354,21 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 	if err != nil {
 		return nil, fail("snapshot", err, "inventory of the snapshot: %v", err)
 	}
-	var missing []string
+	// The appliance itself lacking files the database references is not a backup inconsistency (the snapshot was taken
+	// after the database snapshot, inside the quiesce) but data already lost on the box. Everything else is still
+	// backed up; the manifest names the gap, so a check of this backup doesn't count it against it.
 	if home := findTaken(taken, "home"); home != nil {
-		for _, k := range facts.Referenced {
-			if _, err := os.Lstat(filepath.Join(home.Path, "files", filepath.FromSlash(k))); err != nil {
-				missing = append(missing, k)
-			}
+		if missing := MissingFiles(filepath.Join(home.Path, "files"), facts.Referenced); len(missing) > 0 {
+			gaps.MissingAttachments = len(missing)
+			gaps.MissingAttachmentKeys = missing[:min(len(missing), manifest.MaxMissingKeys)]
+			r.logf("checkpoint %s: %d attachment(s) the database references aren't on this box (first: %s): backing up the rest", id, len(missing), missing[0])
 		}
-	}
-	if len(missing) > 0 {
-		// The appliance itself lacks files the database references: not a backup inconsistency (the snapshot was
-		// taken after the database snapshot, inside the quiesce) but data already lost on the box. Everything else is
-		// still backed up; the manifest names the gap, so a check of this backup doesn't count it against it.
-		sort.Strings(missing)
-		gaps.MissingAttachments = len(missing)
-		gaps.MissingAttachmentKeys = missing[:min(len(missing), manifest.MaxMissingKeys)]
-		r.logf("checkpoint %s: %d attachment(s) the database references aren't on this box (first: %s): backing up the rest", id, len(missing), missing[0])
+		// Finance's originals the same way: the books rest on them, so one gone is named, never passed over.
+		if missing := MissingFiles(filepath.Join(home.Path, "finance"), facts.Finance); len(missing) > 0 {
+			gaps.MissingFinanceDocuments = len(missing)
+			gaps.MissingFinancePaths = missing[:min(len(missing), manifest.MaxMissingKeys)]
+			r.logf("checkpoint %s: %d Finance document(s) the database names aren't in the archive on this box (first: %s): backing up the rest", id, len(missing), missing[0])
+		}
 	}
 
 	// The Hermes home as the snapshot has it: its SQLite stores' hashes go into the signed manifest (BK-36, NX-466).
@@ -391,7 +391,7 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 		Reason: opts.Reason, Quiesce: q, Runtime: rt, Database: dbInfo, Sources: inv.sources, Repos: inv.repos,
 		References: r.references(key.Public().(ed25519.PublicKey), rcfg.ID), Migration: opts.Migration, Hosts: hostsInfo,
 		Hermes: hermesInfo, Tool: Tool}
-	if gaps.MissingAttachments > 0 || gaps.Servers != "" {
+	if gaps.Any() {
 		m.Incomplete = &gaps
 	}
 	if last != nil { // the newest checkpoint that was read back; one that wasn't kept its number but isn't linked
@@ -700,7 +700,10 @@ func IncompleteStatus(m *manifest.Manifest) *state.Incomplete {
 	if g == nil {
 		return nil
 	}
-	out := &state.Incomplete{Attachments: g.MissingAttachments, Servers: g.Servers != ""}
+	// The apps know one count of files that weren't on the box (`attachments`): Finance's originals are among them,
+	// and `finance` says how many, so an app that doesn't know Finance still shows the gap.
+	out := &state.Incomplete{Attachments: g.MissingAttachments + g.MissingFinanceDocuments,
+		Finance: g.MissingFinanceDocuments, Servers: g.Servers != ""}
 	var parts []string
 	switch {
 	case g.MissingAttachments == 1:
@@ -708,11 +711,35 @@ func IncompleteStatus(m *manifest.Manifest) *state.Incomplete {
 	case g.MissingAttachments > 1:
 		parts = append(parts, fmt.Sprintf("%d attachments weren’t on this Whombat any more, so the backup doesn’t have them.", g.MissingAttachments))
 	}
+	switch {
+	case g.MissingFinanceDocuments == 1:
+		parts = append(parts, "1 document in Finance wasn’t on this Whombat any more, so the backup doesn’t have it.")
+	case g.MissingFinanceDocuments > 1:
+		parts = append(parts, fmt.Sprintf("%d documents in Finance weren’t on this Whombat any more, so the backup doesn’t have them.", g.MissingFinanceDocuments))
+	}
 	if g.Servers != "" {
 		parts = append(parts, hosts.Plain(g.Servers))
 	}
 	out.Reason = strings.Join(parts, " ")
 	return out
+}
+
+// MissingFiles names, sorted, the keys (slash paths relative to dir, as the database stores them) that have no file
+// under dir. A key that isn't a plain path inside dir can't be one of its files: it counts as missing.
+func MissingFiles(dir string, keys []string) []string {
+	var missing []string
+	for _, k := range keys {
+		rel := filepath.FromSlash(k)
+		if !filepath.IsLocal(rel) {
+			missing = append(missing, k)
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, rel)); err != nil {
+			missing = append(missing, k)
+		}
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 func findTaken(t []snap.Taken, name string) *snap.Taken {
