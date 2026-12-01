@@ -114,6 +114,41 @@ export async function postedItems(
   return out;
 }
 
+/**
+ * The opening of a day as other imports and the owner left it, as one number: the highest entry number among the
+ * opening entries other imports posted on that day and the reversals of any import's opening entries of it. The
+ * journal only grows, so the number changes exactly when one of those comes in. An import compares a file with what
+ * imports posted for the day; its preview keeps this number, and running it and each chunk need it unchanged, so a
+ * file is never posted against figures other than the ones its preview showed. Its own entries (`importId`) don't
+ * count: they are the ones it makes equal to the file.
+ */
+export async function openingRevision(
+  db: Db,
+  adminId: string,
+  date: string,
+  importId: string | null,
+): Promise<number> {
+  const ids = openingEntries(db, adminId, date);
+  const [row] = await db
+    .select({ revision: sql<number>`coalesce(max(${financeEntries.number}), 0)::int` })
+    .from(financeEntries)
+    .where(
+      and(
+        eq(financeEntries.adminId, adminId),
+        or(
+          and(
+            eq(financeEntries.kind, 'opening'),
+            isNotNull(financeEntries.importId),
+            eq(financeEntries.entryDate, date),
+            ...(importId ? [ne(financeEntries.importId, importId)] : []),
+          ),
+          inArray(financeEntries.reversesEntryId, ids),
+        ),
+      ),
+    );
+  return row?.revision ?? 0;
+}
+
 /** The imports whose opening entries for the day are there besides `importId`'s (what a difference corrects). */
 export async function otherOpeningImports(
   db: Db,

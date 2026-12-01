@@ -203,11 +203,8 @@ describe('two opening balances of one day', () => {
 
   it('never mix: a failed one run again starts over and makes the day all its own', async () => {
     const admin = await administration('Two openings', '2027-01-01');
-    const a = await preview({
-      administrationId: admin.id,
-      kind: 'opening_csv',
-      documentId: await upload('opening-a.csv', provisional, admin.id),
-    });
+    const docA = await upload('opening-a.csv', provisional, admin.id);
+    const a = await preview({ administrationId: admin.id, kind: 'opening_csv', documentId: docA });
     await t.services.pipeline.commit(financeRunImport, { importId: a.id, chunkRows: 1, start: false }, as);
     expect(await runImport(t.services, TEST_BURROW_ID, a.id, { maxChunks: 1 })).toBe('stopped');
     await t.services.pipeline.commit(financeFailImport, { importId: a.id, code: 'internal' }, as);
@@ -218,18 +215,23 @@ describe('two opening balances of one day', () => {
     });
     expect((await run(b.id)).import.status).toBe('done');
     expect((await booksOn(admin.id, '2027-01-01'))['0100']).toBe(400000);
+    // A's preview compared its file with the day before B: it asks to be looked at again first.
+    expect((await run(a.id)).res.json().error.details.code).toBe('stale');
     // Import again: A starts over, so the day is A's whole, not A's first account and B's rest.
+    expect(
+      await preview({ administrationId: admin.id, kind: 'opening_csv', documentId: docA }),
+    ).toMatchObject({
+      id: a.id,
+      status: 'previewed',
+    });
     expect((await run(a.id)).import.status).toBe('done');
     expect(await booksOn(admin.id, '2027-01-01')).toEqual(fromProvisional);
   });
 
   it('never mix: one stopped mid-run is refused once another posted the day, and runs whole again', async () => {
     const admin = await administration('Two openings stopped', '2027-01-01');
-    const a = await preview({
-      administrationId: admin.id,
-      kind: 'opening_csv',
-      documentId: await upload('opening-a2.csv', provisional, admin.id),
-    });
+    const docA = await upload('opening-a2.csv', provisional, admin.id);
+    const a = await preview({ administrationId: admin.id, kind: 'opening_csv', documentId: docA });
     await t.services.pipeline.commit(financeRunImport, { importId: a.id, chunkRows: 1, start: false }, as);
     expect(await runImport(t.services, TEST_BURROW_ID, a.id, { maxChunks: 1 })).toBe('stopped');
     const b = await preview({
@@ -242,6 +244,7 @@ describe('two opening balances of one day', () => {
     expect(await runImport(t.services, TEST_BURROW_ID, a.id)).toBe('failed');
     expect((await statusOf(a.id))?.error).toMatchObject({ code: 'stale' });
     expect((await booksOn(admin.id, '2027-01-01'))['0100']).toBe(400000);
+    await preview({ administrationId: admin.id, kind: 'opening_csv', documentId: docA });
     expect((await run(a.id)).import.status).toBe('done');
     expect(await booksOn(admin.id, '2027-01-01')).toEqual(fromProvisional);
   });

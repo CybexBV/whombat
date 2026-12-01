@@ -1,6 +1,8 @@
 /**
  * What an import would do, read outside any transaction (docs/architecture/finance.md, Imports): counts, the period,
- * totals and the problems, in summary form. Nothing is written here; `finance_store_import_preview` keeps the answer.
+ * totals and the problems, in summary form, with what the preview read that running it needs unchanged (the bank
+ * accounts a statement goes to, the opening a file is compared with). Nothing is written here;
+ * `finance_store_import_preview` keeps the answer.
  */
 import type { ImportKind, ImportPreview, ImportProblem } from '@whombat/core';
 import { MoneyRangeError, periodRange, sumMinor } from '@whombat/core/finance';
@@ -16,18 +18,19 @@ import { chartOf } from './chart';
 import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
 import { payrollProposal } from './payroll';
-import { postedBalances, postedItems } from './posted';
+import { openingRevision, postedBalances, postedItems } from './posted';
 import {
   businessIdentity,
   factsKey,
   knownCounterparties,
+  payrollCompanyProblems,
   readOpening,
   readXaf,
   xafCompanyProblems,
 } from './read';
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import { CHUNK_ROWS } from './sizes';
-import { previewOf } from './work';
+import { type ImportDepends, previewOf } from './work';
 
 /** Which kinds go where: an audit file either way, a VAT return only as the accountant's figures, the rest into the books. */
 export function kindFits(kind: ImportKind, target: 'books' | 'reference'): boolean {
@@ -45,40 +48,60 @@ export interface PreviewRequest {
   documentId: string;
   bytes: Uint8Array;
   period: string | null;
+  /** The import an earlier preview of the same file made, if any: its own opening entries are what it replaces. */
+  importId: string | null;
 }
 
-export async function previewImport(db: Db, request: PreviewRequest): Promise<ImportPreview> {
+/** A preview, and what it read that running the import needs unchanged. */
+export interface PreviewRead {
+  preview: ImportPreview;
+  depends: ImportDepends;
+}
+
+export async function previewImport(db: Db, request: PreviewRequest): Promise<PreviewRead> {
   try {
-    const preview = await previewOfKind(db, request);
+    const { preview, depends } = await previewOfKind(db, request);
     const upload = await uploadProblems(db, request.kind, request.documentId, request.admin.id);
-    return upload.length > 0
-      ? { ...preview, problems: [...upload, ...preview.problems].slice(0, 200) }
-      : preview;
+    return {
+      preview:
+        upload.length > 0
+          ? { ...preview, problems: [...upload, ...preview.problems].slice(0, 200) }
+          : preview,
+      depends,
+    };
   } catch (error) {
     // Amounts whose sum passes what a cent count can hold exactly: the file is refused, not the request.
     if (error instanceof MoneyRangeError)
-      return previewOf({ problems: [{ code: 'unreadable', at: 'amounts', blocking: true }] });
+      return {
+        preview: previewOf({ problems: [{ code: 'unreadable', at: 'amounts', blocking: true }] }),
+        depends: {},
+      };
     throw error;
   }
 }
 
-async function previewOfKind(db: Db, request: PreviewRequest): Promise<ImportPreview> {
+async function previewOfKind(db: Db, request: PreviewRequest): Promise<PreviewRead> {
   const { admin, kind, target, bytes } = request;
+  const only = async (preview: Promise<ImportPreview>) => ({ preview: await preview, depends: {} });
   if (!kindFits(kind, target))
-    return previewOf({ problems: [{ code: 'wrong_format', at: 'target', blocking: true }] });
+    return only(
+      Promise.resolve(previewOf({ problems: [{ code: 'wrong_format', at: 'target', blocking: true }] })),
+    );
   switch (kind) {
     case 'opening_csv':
-      return previewOpening(db, admin, kind, bytes);
+      return previewOpening(db, admin, kind, bytes, request.importId);
     case 'xaf':
       return target === 'books'
-        ? previewOpening(db, admin, kind, bytes)
-        : previewXafReference(db, admin, bytes);
-    case 'camt053':
-      return previewCamt(db, request.burrowId, admin.id, bytes);
+        ? previewOpening(db, admin, kind, bytes, request.importId)
+        : only(previewXafReference(db, admin, bytes));
+    case 'camt053': {
+      const read = await previewCamt(db, request.burrowId, admin.id, request.documentId, bytes);
+      return { preview: read.preview, depends: { bankAccounts: read.bankAccounts } };
+    }
     case 'payroll_csv':
-      return previewPayroll(db, admin, bytes);
+      return only(previewPayroll(db, admin, bytes));
     case 'reference_vat_csv':
-      return previewReferenceVat(db, admin, bytes, request.period);
+      return only(previewReferenceVat(db, admin, bytes, request.period));
   }
 }
 
@@ -93,10 +116,13 @@ async function previewOpening(
   admin: AdministrationRow,
   kind: ImportKind,
   bytes: Uint8Array,
-): Promise<ImportPreview> {
+  importId: string | null,
+): Promise<PreviewRead> {
   const read = await readOpening(db, admin, kind, bytes);
-  if (!('file' in read)) return previewOf({ problems: read.problems });
+  if (!('file' in read)) return { preview: previewOf({ problems: read.problems }), depends: {} };
   const { file, date, chart, toAdd } = read;
+  // Read before what was posted: an opening that comes in between makes the import stale, never silently other.
+  const opening = { date, revision: await openingRevision(db, admin.id, date, importId) };
   const problems: ImportProblem[] = [...read.problems];
   let lines = 0;
   let balanceKeys = 0;
@@ -125,7 +151,7 @@ async function previewOpening(
     lines += changed.length + items.unresolved + (items.unresolved > 0 && changed.length === 0 ? 1 : 0);
     itemKeys = items.figures.length + items.unresolved;
   }
-  return previewOf({
+  const preview = previewOf({
     from: date,
     to: date,
     counts: {
@@ -138,6 +164,7 @@ async function previewOpening(
     totals: file.totals,
     problems,
   });
+  return { preview, depends: { opening } };
 }
 
 async function previewXafReference(
@@ -170,7 +197,10 @@ async function previewXafReference(
 
 async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Array): Promise<ImportPreview> {
   const parsed = parsePayrollCsv(bytes, admin.baseCurrency);
-  const problems: ImportProblem[] = [...parsed.problems];
+  const problems: ImportProblem[] = [
+    ...parsed.problems,
+    ...(await payrollCompanyProblems(db, admin, parsed)),
+  ];
   if (parsed.runs.length === 0 && !problems.some((p) => p.blocking))
     problems.push({ code: 'missing_field', at: 'payroll runs', blocking: true });
   const chart = await chartOf(db, admin.id);

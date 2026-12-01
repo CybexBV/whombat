@@ -65,7 +65,7 @@ export async function planImport(
   const upload = await uploadProblems(db, imp.kind as ImportKind, imp.documentId, admin.id);
   if (upload.length > 0) refuse(upload);
   if (imp.kind === 'camt053') {
-    const preview = await previewCamt(db, imp.burrowId, admin.id, bytes);
+    const { preview } = await previewCamt(db, imp.burrowId, admin.id, imp.documentId, bytes);
     if (preview.problems.some((p) => p.blocking)) refuse(preview.problems);
     const { file } = readCamt(bytes);
     if (!file) refuse([{ code: 'unreadable', at: null, blocking: true }]);

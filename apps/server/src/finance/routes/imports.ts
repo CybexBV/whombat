@@ -79,11 +79,11 @@ export const financeImportRoutes: RouteDef[] = [
       );
     // The same file into the same place again: the import made of it before (the command checks again in its lock),
     // unless it failed and its business changed since, so its preview is read again.
-    if (earlier && earlier.status !== 'previewed' && !outdated(earlier, admin.version))
+    if (earlier && earlier.status !== 'previewed' && !(await outdated(services.db, earlier, admin.version)))
       return { import: toFinanceImport(earlier) };
     // Read outside any transaction: parsing a large file must not hold the box's write lock.
     const bytes = await documentBytes(services, document);
-    const preview = bytes
+    const read = bytes
       ? await previewImport(services.db, {
           burrowId,
           admin,
@@ -92,17 +92,19 @@ export const financeImportRoutes: RouteDef[] = [
           documentId: document.id,
           bytes,
           period,
+          importId: earlier?.id ?? null,
         })
-      : previewOf({ problems: [{ code: 'unreadable', at: null, blocking: true }] });
+      : { preview: previewOf({ problems: [{ code: 'unreadable', at: null, blocking: true }] }), depends: {} };
     const row = await commitAs(ctx, financeStoreImportPreview, {
       administrationId: admin.id,
       kind: body.kind,
       documentId: document.id,
       target: body.target,
       period,
-      preview,
-      // The business as the preview read it: running needs it unchanged.
+      preview: read.preview,
+      // The business, and the rest the preview read, as it read them: running needs them unchanged.
       basis: admin.version,
+      depends: read.depends,
     });
     return { import: toFinanceImport(row) };
   }),

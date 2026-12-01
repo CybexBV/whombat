@@ -3,16 +3,18 @@
  * runs and the accountant's VAT return. The file is read outside any transaction; these commands only keep what was
  * read.
  *
- * - `finance_store_import_preview` keeps a preview, with the business's version it was read against. The same
+ * - `finance_store_import_preview` keeps a preview, with the business's version it was read against and what else it
+ *   read (`ImportDepends`: the bank accounts a statement goes to, the opening a file is compared with). The same
  *   document, kind, administration, target and period (only the accountant's VAT return has one) again answers the
  *   import made of it before, unchanged once it ran (a preview not run yet is read again, and so is a failed one whose
- *   business changed since).
- * - `finance_run_import` starts it (`running`) while the business is still as previewed, or goes on with one that
- *   failed: a bank statement or payroll file where it stopped, an opening balance and the accountant's figures from the
- *   start (each makes what is there equal to the file, so the file decides whole). It hands it to the runner after the
- *   commit (`../imports/runner.ts`).
- * - `finance_import_chunk` writes one chunk, while the business is still as the import read it, and says where the next
- *   starts; `finance_finish_import` and `finance_fail_import` end it. Each chunk emits one event with ids and counts.
+ *   business or other reads changed since).
+ * - `finance_run_import` starts it (`running`) while the business and the rest are still as previewed, or goes on with
+ *   one that failed: a bank statement or payroll file where it stopped, an opening balance and the accountant's figures
+ *   from the start (each makes what is there equal to the file, so the file decides whole). It hands it to the runner
+ *   after the commit (`../imports/runner.ts`).
+ * - `finance_import_chunk` writes one chunk, while the business and the rest are still as the import read them, and
+ *   says where the next starts; `finance_finish_import` and `finance_fail_import` end it. Each chunk emits one event
+ *   with ids and counts.
  */
 import {
   FinanceAdministrationId,
@@ -28,7 +30,7 @@ import {
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { CommandDef } from '../../commit/types';
-import type { Tx } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import type { FinanceImportProgress } from '../../db/schema/finance';
 import {
   financeAdministrations,
@@ -38,6 +40,7 @@ import {
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { applyChunk } from '../imports/apply';
+import { dependsChanged } from '../imports/depends';
 import { otherOpeningImports } from '../imports/posted';
 import { scheduleImport } from '../imports/runner';
 import type { ImportRow } from '../imports/views';
@@ -45,6 +48,7 @@ import {
   addCounts,
   ChunkWork,
   type ImportCounts,
+  ImportDepends,
   type ImportNext,
   importNext,
   NO_COUNTS,
@@ -82,10 +86,26 @@ function changedSince(): never {
   throw financeError('stale', 'This business changed since the import’s preview. Look at the preview again.');
 }
 
-/** A failed import whose business changed since its preview: dropping the file again reads a new preview. */
-export function outdated(row: ImportRow, version: number): boolean {
+/**
+ * What the preview read besides the business changed since (a bank account's ledger account or currency, another
+ * opening of the day): running it would write something else than the preview showed.
+ */
+async function refuseChangedReads(db: Db, row: ImportRow): Promise<void> {
+  if (await dependsChanged(db, row))
+    throw financeError(
+      'stale',
+      'Something this import’s preview read changed since: a bank account or the opening balance. Look at the preview again.',
+    );
+}
+
+/**
+ * A failed import whose business, or anything else its preview read, changed since: dropping the file again reads a
+ * new preview. A read.
+ */
+export async function outdated(db: Db, row: ImportRow, version: number): Promise<boolean> {
+  if (row.status !== 'failed') return false;
   const basis = importNext(row.progress.next).basis;
-  return row.status === 'failed' && basis !== undefined && basis !== version;
+  return (basis !== undefined && basis !== version) || (await dependsChanged(db, row));
 }
 
 /** An opening balance into the books: each run makes the day's opening equal to the file. */
@@ -129,6 +149,8 @@ export const financeStoreImportPreview = financeCommand({
     preview: ImportPreview,
     /** The business's version the preview was read against. */
     basis: z.number().int().min(0).optional(),
+    /** What else the preview read, which running it needs unchanged. */
+    depends: ImportDepends.optional(),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const burrowId = ctx.burrow.id;
@@ -162,12 +184,14 @@ export const financeStoreImportPreview = financeCommand({
       )
       .for('update');
     // The same file into the same place again: the import made of it before, so nothing is imported twice.
-    if (earlier && earlier.status !== 'previewed' && !outdated(earlier, admin.version)) return earlier;
+    if (earlier && earlier.status !== 'previewed' && !(await outdated(tx, earlier, admin.version)))
+      return earlier;
     // Its attempts go on counting, so a new run never posts under an earlier run's keys.
     const next: ImportNext = {
       ...importNext(null),
       options: { period },
       ...(input.basis === undefined ? {} : { basis: input.basis }),
+      ...(input.depends === undefined ? {} : { depends: input.depends }),
       attempt: earlier ? importNext(earlier.progress.next).attempt : 0,
     };
     if (earlier) {
@@ -237,6 +261,7 @@ export const financeRunImport = financeCommand({
       .where(eq(financeAdministrations.id, row.adminId));
     if (!admin) throw notFound('Administration');
     if (before.basis !== undefined && before.basis !== admin.version) changedSince();
+    await refuseChangedReads(tx, row);
     // A failed import goes on where it stopped, with the chunks it was cut into. The accountant's figures and an
     // opening balance start over instead: each is made equal to the file whole, and another export or opening of the
     // same days may have come in meanwhile, so going on would leave a mix of the two.
@@ -314,6 +339,7 @@ export const financeImportChunk = financeCommand({
     // other terms than the preview showed.
     const basis = importNext(row.progress.next).basis;
     if (basis !== undefined && basis !== admin.version) changedSince();
+    await refuseChangedReads(tx, row);
     const [document] = await tx
       .select({ name: financeDocuments.originalName })
       .from(financeDocuments)
