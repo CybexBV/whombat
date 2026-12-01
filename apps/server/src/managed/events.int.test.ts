@@ -94,6 +94,15 @@ describe('session events', () => {
     expect(subscribed.denied).toEqual([{ topic: 'conv:cnv_nope', reason: 'not_found' }]);
   });
 
+  it('lets the person follow the burrow’s servers and refuses another burrow’s', async () => {
+    const reader = await m.client(mara);
+    reader.send({ t: 'subscribe', sub: 'servers', topics: [`hosts:${m.t.burrowId}`, 'hosts:brw_nope'] });
+    const subscribed = (await reader.waitFor((x) => x.t === 'subscribed')) as {
+      denied: { topic: string; reason: string }[];
+    };
+    expect(subscribed.denied).toEqual([{ topic: 'hosts:brw_nope', reason: 'not_member' }]);
+  });
+
   it('gives the person’s devices every room, one nobody was added to as well, and another account none', async () => {
     const room = await makeRoom(m.t.services, m.t.burrowId, 'feat/no-members');
     const reader = await m.client(mara);
