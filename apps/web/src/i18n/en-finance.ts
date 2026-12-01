@@ -85,6 +85,8 @@ export const EN_FINANCE = {
     'Another invoice from this supplier has that number already. Change the number first.',
   'fin.err.import_problems':
     'This import can’t run: its preview found a problem. Look at the problems first.',
+  'fin.err.import_unfinished':
+    'An import of the opening balance hasn’t finished. Run it again to the end first, in Finance → Import.',
   'fin.err.not_found': 'This isn’t here any more.',
   'fin.err.invalid': 'Something in it isn’t right. Check the fields.',
   'fin.err.failed': 'That didn’t work. Try again.',
