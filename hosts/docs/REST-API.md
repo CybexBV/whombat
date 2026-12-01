@@ -1684,13 +1684,17 @@ minutes per user, server and code (Whombat polls tasks).
 |---|---|---|
 | `GET /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | 200 |
 | `POST /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | 200 |
+| `GET /servers/{id}/disk-usage` | viewer | 200 |
+| `POST /servers/{id}/disk-usage` | viewer, operator and the diagnose switches inside | 200 |
 | `POST /servers/{id}/exec` | viewer, admin and the host shell switches inside | 200 |
 | `POST /servers/{id}/screen` | viewer; operator (`status`) or admin (every other step) and the host shell switches inside | 200 |
 
-The agent's read-only checks, one root command and a Mac's screen, for
-Whombat's tools. Bodies, answers,
+The agent's read-only checks, a disk usage breakdown of one mount (`GET`:
+the recent stored breakdowns; `POST {mount?, max_depth?, timeout_s?}`:
+measure now, the fullest writable local mount when none is given), one root
+command and a Mac's screen, for Whombat's tools. Bodies, answers,
 the screen's limits and errors: `docs/WHOMBAT.md` "Inspect, diagnose, exec".
-Audited as `diagnose.ran`, `exec.requested` / `exec.finished`, and
+Audited as `diagnose.ran`, `disk_usage.ran`, `exec.requested` / `exec.finished`, and
 `screen.<op>` for every screen step but `status` (`look`, `ui.apps` and
 `ui.list` with the op and the app only, never what they saw).
 
