@@ -107,6 +107,28 @@ export const MANAGED = splitPairs({
     'Your Whombat didn’t answer. Try again in a moment.',
     'Je Whombat gaf geen antwoord. Probeer het zo nog eens.',
   ],
+  // Check for updates: the box's answers when it can't look now.
+  'managed.updateCheck.unavailable': [
+    'This Whombat can check for updates after its next update. Until then it looks once an hour.',
+    'Deze Whombat kan na zijn volgende update zelf naar updates zoeken. Tot dan kijkt hij elk uur.',
+  ],
+  'managed.updateCheck.noAnswer': [
+    'Couldn’t check for updates just now. Try again in a little while.',
+    'Zoeken naar updates lukte nu niet. Probeer het zo nog eens.',
+  ],
+  // Ask before updating: the box's refusals.
+  'managed.updateAsk.unavailable': [
+    'This Whombat can’t hold updates for you yet. It needs an update first.',
+    'Deze Whombat kan updates nog niet voor je tegenhouden. Werk hem eerst bij.',
+  ],
+  'managed.updateAsk.noAnswer': [
+    'Your Whombat didn’t answer. Try again in a moment.',
+    'Je Whombat gaf geen antwoord. Probeer het zo nog eens.',
+  ],
+  'managed.updateAsk.notWaiting': [
+    'That update isn’t waiting for you any more.',
+    'Die update wacht niet meer op je.',
+  ],
 
   // The note about an update the box installed (the Inbox's heads-up) and Whombat's own words when no note was written.
   'managed.updateNote.title': ['Whombat was updated', 'Whombat is bijgewerkt'],

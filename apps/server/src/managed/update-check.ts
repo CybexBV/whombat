@@ -10,15 +10,23 @@
  */
 import type { UpdateCheckResponse, UpdateFacts } from '@whombat/control-contracts/local';
 import type { ApplianceUpdateCheckInput, ApplianceUpdateCheckOutput } from '@whombat/protocol/session';
+import { tServer } from '../i18n/catalog';
+import { accountLocale } from '../i18n/locale';
 import { ApiError } from '../lib/errors';
 import type { SessionOpContext } from './dispatcher';
 import { ManagerCallError } from './ports';
 import { SessionOpError } from './session-error';
 
-export const UPDATE_CHECK_WORDS = {
-  unavailable: 'This Whombat can check for updates after its next update. Until then it looks once an hour.',
-  noAnswer: 'Couldn’t check for updates just now. Try again in a little while.',
-} as const;
+/** A refusal in the owner's language. */
+async function refusal(
+  c: SessionOpContext,
+  accountId: string,
+  code: 'not_implemented' | 'unavailable',
+): Promise<SessionOpError> {
+  const locale = await accountLocale(c.services, accountId).catch(() => null);
+  const key = code === 'not_implemented' ? 'managed.updateCheck.unavailable' : 'managed.updateCheck.noAnswer';
+  return new SessionOpError(code, tServer(locale, key));
+}
 
 /**
  * What came of a check, from the manager's answer and its last facts: a release it started or queued was found; one it
@@ -38,17 +46,18 @@ export const UPDATE_CHECK_SESSION_HANDLERS = {
     c: SessionOpContext,
     _input: ApplianceUpdateCheckInput,
   ): Promise<ApplianceUpdateCheckOutput> => {
-    if (!c.principal.account) throw new ApiError('unauthorized', 'Enroll this device first.');
+    const account = c.principal.account;
+    if (!account) throw new ApiError('unauthorized', 'Enroll this device first.');
     const manager = c.manager;
-    if (!manager?.updateCheck) throw new SessionOpError('not_implemented', UPDATE_CHECK_WORDS.unavailable);
+    if (!manager?.updateCheck) throw await refusal(c, account.id, 'not_implemented');
     let res: UpdateCheckResponse;
     try {
       res = await manager.updateCheck();
     } catch (err) {
       if (err instanceof ManagerCallError && err.status === 404)
-        throw new SessionOpError('not_implemented', UPDATE_CHECK_WORDS.unavailable);
+        throw await refusal(c, account.id, 'not_implemented');
       c.services.log.warn({ err: String(err).slice(0, 200) }, 'update: the owner’s check didn’t get through');
-      throw new SessionOpError('unavailable', UPDATE_CHECK_WORDS.noAnswer);
+      throw await refusal(c, account.id, 'unavailable');
     }
     const outcome = updateCheckOutcome(res, c.facts.update);
     c.services.log.info(
