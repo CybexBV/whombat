@@ -488,6 +488,7 @@ function Vat({
               entryId={r.entryId}
               lineId={r.lineId}
               reason={t(reasonKey(r.reason))}
+              currency={admin.baseCurrency}
               fmt={fmt}
             />
           ))}
@@ -818,12 +819,14 @@ function ReviewRow({
   entryId,
   lineId,
   reason,
+  currency,
   fmt,
 }: {
   burrow: string;
   entryId: string;
   lineId: string;
   reason: string;
+  currency: string;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -837,7 +840,7 @@ function ReviewRow({
       </div>
       {line ? (
         <div className={fin.fg}>
-          <b>{fmt.money(line.debit || line.credit)}</b>
+          <b>{fmt.money(line.debit || line.credit, currency)}</b>
         </div>
       ) : null}
     </div>

@@ -7,6 +7,7 @@
 import { blobChunkSource } from '@whombat/client';
 import {
   previewBody,
+  useFinanceBankAccounts,
   useFinanceChange,
   useFinanceDocument,
   useFinanceImport,
@@ -90,6 +91,11 @@ export function ImportTab({
   const [target, setTarget] = useState<Target>('books');
   const [chosenPeriod, setChosenPeriod] = useState<string | null>(null);
   const current = useFinanceImport(burrow, importId);
+  // A statement's figures are in its bank account's currency.
+  const banks = useFinanceBankAccounts({
+    params: { burrow },
+    query: admin ? { administrationId: admin.id } : {},
+  });
   const input = useRef<HTMLInputElement>(null);
   if (!admin) return <div className={fin.body} />;
   const periods = filedPeriods(admin, today());
@@ -281,6 +287,10 @@ export function ImportTab({
         <PreviewCard
           imp={imp}
           business={admins.find((a) => a.id === imp.administrationId)?.name ?? ''}
+          currency={
+            banks.data?.bankAccounts.find((b) => b.iban === imp.preview?.bank?.iban)?.currency ??
+            admins.find((a) => a.id === imp.administrationId)?.baseCurrency
+          }
           fmt={fmt}
           running={run.isPending}
           onRun={() => run.mutate({ params: { importId: imp.id } })}
@@ -328,6 +338,7 @@ function counts(preview: ImportPreview, kind: ImportKind, fmt: FinanceFormat) {
 function PreviewCard({
   imp,
   business,
+  currency,
   fmt,
   running,
   onRun,
@@ -335,6 +346,8 @@ function PreviewCard({
 }: {
   imp: FinanceImport;
   business: string;
+  /** What the file's amounts are in: the business's own currency, or a statement's bank account's. */
+  currency: string | undefined;
   fmt: FinanceFormat;
   running: boolean;
   onRun: () => void;
@@ -359,7 +372,7 @@ function PreviewCard({
         </div>
       </div>
       {p?.bank ? (
-        <BankFigures preview={p} bank={p.bank} business={business} fmt={fmt} />
+        <BankFigures preview={p} bank={p.bank} business={business} currency={currency} fmt={fmt} />
       ) : p ? (
         <>
           {p.from && p.to ? (
@@ -382,11 +395,11 @@ function PreviewCard({
               ))}
             <div className={fin.kpi}>
               <span className={fin.label}>{t('fin.imp.total.debit')}</span>
-              <b>{fmt.money(p.totals.debit)}</b>
+              <b>{fmt.money(p.totals.debit, currency)}</b>
             </div>
             <div className={fin.kpi}>
               <span className={fin.label}>{t('fin.imp.total.credit')}</span>
-              <b>{fmt.money(p.totals.credit)}</b>
+              <b>{fmt.money(p.totals.credit, currency)}</b>
               {addsUp ? (
                 <small>
                   <Dot tone="ok" /> {t('fin.imp.addsUp')}
@@ -466,11 +479,13 @@ function BankFigures({
   preview,
   bank,
   business,
+  currency,
   fmt,
 }: {
   preview: ImportPreview;
   bank: NonNullable<ImportPreview['bank']>;
   business: string;
+  currency: string | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -519,7 +534,7 @@ function BankFigures({
         {tiles.map((tile) => (
           <div key={tile.key} className={fin.kpi}>
             <span className={fin.label}>{t(`fin.imp.bank.${tile.key}` as never)}</span>
-            <b>{fmt.money(tile.amount)}</b>
+            <b>{fmt.money(tile.amount, currency)}</b>
             {tile.note ? <small>{tile.note}</small> : null}
           </div>
         ))}
