@@ -24,7 +24,7 @@ import { conflict, notFound } from '../../lib/errors';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
 import { type ProposalRow, toFinanceProposal } from '../views';
-import { problemFacts, proposalProblems } from './problems';
+import { isBankBooking, problemFacts, proposalProblems } from './problems';
 import { ledgerFor } from './whombat';
 
 export interface ApproveInput {
@@ -250,10 +250,11 @@ async function checkBankLine(db: Reader, row: ProposalRow, baseCurrency: string)
 /**
  * A payment's draft fixed how much of each open item it settles when it was made. Another payment or a credit note
  * may have settled the item since; posting would then settle it twice, so the owner drafts again from what is open
- * now. An item the journal doesn't know yet (paid before its invoice is booked) has nothing to check.
+ * now. An item the journal doesn't know yet (paid before its invoice is booked) has nothing to check. A payment is any
+ * booking of a bank line, whatever kind it was saved as.
  */
 async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
-  if (row.kind !== 'bank') return;
+  if (!isBankBooking(row, row.lines)) return;
   const withItem = row.lines.filter((l) => l.itemRef);
   if (withItem.length === 0) return;
   const accounts = await db

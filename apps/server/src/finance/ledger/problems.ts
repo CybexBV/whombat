@@ -45,6 +45,17 @@ export interface ProblemSource {
 
 const VAT_ROLES: ReadonlySet<string> = new Set(['vat_receivable', 'vat_payable', 'vat_reverse_charge']);
 
+/**
+ * Whether a booking is a bank line's: its proposal links a bank line or is of kind `bank`, or one of its lines names a
+ * bank line. Every check that treats a payment differently asks this, so a draft saved under another kind still counts.
+ */
+export function isBankBooking(
+  source: ProblemSource,
+  lines: readonly { bankLineId?: string | null | undefined }[],
+): boolean {
+  return source.kind === 'bank' || !!source.bankLineId || lines.some((l) => l.bankLineId);
+}
+
 /** Every problem of a booking, each once, in `ProposalProblem`'s order. None: it can be posted. */
 export function proposalProblems(
   lines: readonly CheckedLine[],
@@ -53,7 +64,7 @@ export function proposalProblems(
 ): ProposalProblem[] {
   const found = new Set<ProposalProblem>();
   if (lines.length < 2) found.add('too_few_lines');
-  const bank = source.kind === 'bank' || !!source.bankLineId || lines.some((l) => l.bankLineId);
+  const bank = isBankBooking(source, lines);
   let debit = 0;
   let credit = 0;
   for (const line of lines) {

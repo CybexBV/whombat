@@ -830,6 +830,69 @@ describe('a payment against what is open now', () => {
       open.json().items.find((i: { invoiceNumber: string }) => i.invoiceNumber === '2027-070'),
     ).toBeUndefined();
   });
+
+  /** An invoice of Acme's for 50.00, booked by hand, so it is open as a payable. */
+  const openPayable = async (invoiceNumber: string) => {
+    const ref = { counterpartyId: acme, itemRef: itemRefFor(acme, invoiceNumber) };
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'purchase',
+      entryDate: '2027-05-01',
+      description: 'Invoice',
+      counterpartyId: acme,
+      invoiceNumber,
+      lines: [line('4220', 5000, 0), line('1600', 0, 5000, ref)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    expect((await approve(made.json().proposal.id)).statusCode).toBe(200);
+    return ref;
+  };
+
+  /** The owner's draft for a bank line saved as a memorial entry, paying `amount` of an item. */
+  const memorialPayment = async (bankLineId: string, amount: number, ref: Partial<ProposalLine>) => {
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-05-10',
+      description: 'Payment',
+      bankLineId,
+      lines: [line('1100', 0, amount), line('1600', amount, 0, ref)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    return made.json().proposal.id as string;
+  };
+
+  it('refuses a bank line’s draft of another kind that pays more than is open', async () => {
+    const ref = await openPayable('2027-080');
+    const { bankLineId } = await seedBankLine('holding', {
+      amount: -8000,
+      bookingDate: '2027-05-10',
+      description: 'Factuur 2027-080',
+    });
+    const refused = await approve(await memorialPayment(bankLineId, 8000, ref));
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toMatchObject({ code: 'draft_outdated' });
+  });
+
+  it('counts a bank line’s draft of another kind as what is paid already when matching', async () => {
+    const ref = await openPayable('2027-081');
+    const first = await seedBankLine('holding', {
+      amount: -5000,
+      bookingDate: '2027-05-10',
+      description: 'Factuur 2027-081',
+    });
+    await memorialPayment(first.bankLineId, 5000, ref);
+    const second = await seedBankLine('holding', {
+      amount: -5000,
+      bookingDate: '2027-05-11',
+      description: 'Factuur 2027-081',
+    });
+    await matchStoredBankLines(t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [second.bankLineId] });
+    // The invoice is paid by the waiting draft: the second line doesn't settle it again.
+    const drafts = await proposalsOf({ bankLineId: second.bankLineId });
+    const settling = drafts.flatMap((d) => d.lines).filter((l) => l.itemRef === ref.itemRef && l.debit > 0);
+    expect(settling).toEqual([]);
+  });
 });
 
 describe('the list of proposals', () => {
