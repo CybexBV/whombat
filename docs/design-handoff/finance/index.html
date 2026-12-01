@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en" class="standalone" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whombat Finance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* The mock's own chrome (outside the app frame). */
+  :root { --page: #e9e3d9; --page-ink: #221d18; --page-mut: #6e655c; --page-line: rgba(34,29,24,.14); --page-card: #fbf9f5; }
+  :root[data-theme="dark"] { --page: #100e0c; --page-ink: #f1ebe3; --page-mut: #a0958a; --page-line: rgba(255,255,255,.14); --page-card: #1c1815; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--page-ink); padding: 0 16px; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  .mockbar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 12px 0; max-width: 1440px; margin: 0 auto; }
+  .mockbar h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; }
+  .mockbar h1 span { color: var(--page-mut); font-weight: 400; }
+  .seg { display: inline-flex; align-items: center; gap: 8px; font: 500 11px 'DM Mono', monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--page-mut); }
+  .seg div { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 11px; background: var(--page-line); }
+  .seg button { font: 500 13px 'Bricolage Grotesque', system-ui, sans-serif; color: var(--page-mut); border: 0; background: none; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--page-card); color: var(--page-ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .notes { max-width: 1120px; margin: 8px auto 40px; }
+  .notes h2 { font-size: 21px; letter-spacing: -.01em; margin: 28px 0 12px; }
+  .notes ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; counter-reset: n; }
+  .notes li { counter-increment: n; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px; padding: 14px 16px 15px; }
+  .notes li b { display: block; margin-bottom: 3px; }
+  .notes li b::before { content: counter(n) '  '; font: 500 12px 'DM Mono', monospace; color: var(--page-mut); white-space: pre; }
+  .notes li span { color: var(--page-mut); }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--brand, #7d6353); outline-offset: 2px; }
+  body.shot { padding: 0; }
+  body.shot .mockbar, body.shot .notes { display: none; }
+  body.shot .app { border: 0; border-radius: 0; box-shadow: none; margin: 0; }
+
+  /* The app: Whombat's tokens, light and dark (@whombat/tokens). */
+  .app {
+    --bg: #fbf9f5; --side: #f3eee6; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
+    --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
+    --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
+    --hi: rgba(84,145,196,.10); --chart1: #3a78bd; --ov: rgba(34,29,24,.32);
+    --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
+  }
+  .app[data-theme="dark"] {
+    --bg: #1c1815; --side: #171411; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
+    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
+    --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
+    --hi: rgba(84,145,196,.16); --chart1: #4a8ad0; --ov: rgba(0,0,0,.55);
+  }
+  .app { max-width: 1440px; height: 900px; margin: 0 auto; background: var(--bg); color: var(--ink); font-family: var(--sans); border-radius: 14px; overflow: hidden; border: 1px solid var(--page-line); box-shadow: 0 30px 80px -40px rgba(0,0,0,.45); }
+  .app[data-width="phone"] { max-width: 390px; height: 844px; }
+  .app a { color: inherit; text-decoration: none; }
+  .app button, .app input, .app select { font-family: var(--sans); color: inherit; }
+  .app svg { flex: none; }
+  .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); height: 100%; }
+  .app[data-width="phone"] .shell { display: flex; flex-direction: column; }
+  .work { min-width: 0; min-height: 0; display: flex; flex-direction: column; height: 100%; }
+  .main { flex: 1; min-height: 0; overflow: auto; }
+
+  /* Sidebar: the final shell's nine places, Finance among them when it is on. */
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 20px 12px 16px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+  .app[data-width="phone"] .side { display: none; }
+  .burrow { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 10px 18px; font-size: 20px; font-weight: 700; }
+  .burrow svg { width: 27px; height: 27px; }
+  .nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 10px; font-size: 15px; color: var(--ink2); }
+  .nav a:hover { background: var(--sel); }
+  .nav a[aria-current] { background: var(--sel); color: var(--ink); font-weight: 600; }
+  .badge { margin-left: auto; min-width: 21px; padding: 2px 6px; border-radius: 999px; text-align: center; font: 500 11px/16px var(--mono); }
+  .badge.bad { background: var(--bad); color: var(--btnfg); }
+  .badge.ink { background: var(--ink); color: var(--btnfg); }
+  .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 20px 10px 0; font-size: 14px; color: var(--ink2); }
+  .me i { width: 32px; height: 32px; border-radius: 50%; background: #d9c3a9; color: #221d18; display: grid; place-items: center; font: 600 11px var(--sans); font-style: normal; }
+
+  /* Phone-width bar (final shell): Places, Search, the Inbox cue. */
+  .phonebar { display: none; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg); flex: none; }
+  .app[data-width="phone"] .phonebar { display: flex; }
+  .phonebar button, .phonebar a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px; border: 0; background: none; font-size: 14px; border-radius: 10px; cursor: pointer; }
+  .phonebar .srch { color: var(--brand); }
+  .phonebar .cue { margin-left: auto; color: var(--bad); font-size: 13px; white-space: nowrap; }
+  .phonebar .cue b { font: 500 12px var(--mono); }
+
+  /* Status marks by shape (one scale across the app). */
+  .st { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .st.ok { background: var(--ok); }
+  .st.warn { background: var(--warn); }
+  .st.bad { width: 11px; height: 11px; border: 1.5px solid var(--bad); position: relative; }
+  .st.bad::after { content: ''; position: absolute; inset: 2px; border-radius: 50%; background: var(--bad); }
+  .st.off { border: 1.5px solid var(--mut); }
+
+  /* Page frame. */
+  .page { max-width: 1120px; padding: 28px 40px 48px; }
+  .app[data-width="phone"] .page { padding: 18px 16px 32px; }
+  .back { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--mut); margin: 0 0 10px; cursor: pointer; background: none; border: 0; padding: 0; min-height: 28px; }
+  .app[data-width="phone"] .back { min-height: 44px; margin: -8px 0 2px; }
+  .ptop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .ptop h1 { margin: 0; font-size: 36px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .ptop h1.sm { font-size: 26px; }
+  .app[data-width="phone"] .ptop h1 { font-size: 28px; }
+  .app[data-width="phone"] .ptop h1.sm { font-size: 22px; }
+  .sub { margin: 6px 0 0; font-size: 15px; color: var(--mut); }
+  .acts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .app[data-width="phone"] .acts { margin-left: 0; width: 100%; }
+  .btn { height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line2); background: none; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--sel); }
+  .btn.primary { background: var(--btn); color: var(--btnfg); border-color: var(--btn); }
+  .btn.sm { height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: 9px; }
+  .btn.ghost { border-color: transparent; color: var(--brand); padding: 0 8px; }
+  .btn[disabled] { opacity: .45; cursor: default; }
+  .app[data-width="phone"] .btn { height: 44px; }
+  .app[data-width="phone"] .btn.sm { height: 44px; }
+  .app .linkish { color: var(--brand); background: none; border: 0; padding: 0; font-size: 13.5px; cursor: pointer; }
+  .tabs { display: flex; gap: 22px; margin: 20px 0 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  .tabs a { padding: 10px 0 11px; font-size: 14.5px; color: var(--ink2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; cursor: pointer; }
+  .tabs a[aria-current] { color: var(--ink); font-weight: 600; border-color: var(--ink); }
+  .tabs a small { font: 400 11px var(--mono); color: var(--mut); margin-left: 4px; }
+  .tabs a small.warn { color: var(--warn-text); }
+  .app[data-width="phone"] .tabs { gap: 18px; margin-top: 14px; }
+  .app[data-width="phone"] .tabs a { padding: 12px 0; }
+  .body { display: grid; gap: 16px; margin-top: 20px; }
+  .label { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); }
+
+  /* Shadow-mode line: said once, quietly. */
+  .shadow { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--mut); line-height: 1.5; }
+  .shadow svg { margin-top: 1px; color: var(--mut); }
+
+  /* Cards. */
+  .card { background: var(--sf); border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+  .ch { display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; }
+  .ch h3 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .ch small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .ch .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ch .r > span { font-size: 13px; color: var(--mut); }
+  .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; flex: none; color: var(--ink2); }
+  .two { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  .app[data-width="phone"] .two { grid-template-columns: minmax(0, 1fr); }
+  .pad { padding: 0 20px 18px; }
+  .txt { font-size: 14.5px; color: var(--ink2); line-height: 1.55; margin: 0; }
+  .muted { color: var(--mut); }
+
+  /* Per-business card: what waits, last closed month, who files. */
+  .wr { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 20px; border-top: 1px solid var(--line); font-size: 14.5px; color: var(--ink2); cursor: pointer; }
+  .wr:hover { background: var(--sel); }
+  .wr b { margin-left: auto; font: 500 14px var(--mono); color: var(--ink); }
+  .wr b.warn { color: var(--warn-text); }
+  .wr .chev { color: var(--mut); }
+  .calm { padding: 12px 20px 14px; border-top: 1px solid var(--line); font-size: 14.5px; color: var(--ink2); display: flex; align-items: center; gap: 8px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+  .facts > div { padding: 12px 20px 14px; }
+  .facts > div + div { border-left: 1px solid var(--line); }
+  .facts b { display: block; font-size: 14.5px; font-weight: 600; margin-top: 3px; }
+
+  /* Rows inside cards. */
+  .lr { display: flex; align-items: center; gap: 12px; padding: 11px 20px; border-top: 1px solid var(--line); min-height: 56px; }
+  .lr.first { border-top: 0; }
+  .lr.click { cursor: pointer; }
+  .lr.click:hover { background: var(--sel); }
+  .lr .tx { min-width: 0; flex: 1; }
+  .lr .tx b { display: block; font-size: 14.5px; font-weight: 600; }
+  .lr .tx small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .lr .fg { margin-left: auto; text-align: right; white-space: nowrap; }
+  .lr .fg b { display: block; font: 500 14px var(--mono); }
+  .lr .fg small { display: block; font-size: 12px; color: var(--mut); margin-top: 2px; }
+  .lr .ic { width: 34px; height: 34px; border-radius: 9px; }
+
+  /* Tables. */
+  .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .tbl th { text-align: left; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .tbl th:first-child, .tbl td:first-child { padding-left: 20px; }
+  .tbl th:last-child, .tbl td:last-child { padding-right: 20px; }
+  .tbl td { padding: 11px 14px; border-top: 1px solid var(--line); vertical-align: middle; }
+  .tbl tbody tr:first-child td { border-top: 0; }
+  .tbl tr.click { cursor: pointer; }
+  .tbl tr.click:hover td { background: var(--sel); }
+  .tbl .num, .tbl th.num { text-align: right; }
+  .tbl td.num { font: 400 13.5px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tbl .code { font: 400 13px var(--mono); color: var(--mut); white-space: nowrap; width: 1%; }
+  .tbl .date { font-size: 13.5px; color: var(--ink2); white-space: nowrap; }
+  .tbl .nm b { font-weight: 600; }
+  .tbl .nm small { display: block; font-size: 12.5px; color: var(--mut); margin-top: 1px; }
+  .tbl tfoot td { border-top: 1px solid var(--line2); font-weight: 600; padding-top: 12px; padding-bottom: 14px; }
+  .tbl tfoot .num { font-weight: 500; }
+  .tbl tr.sub td { border-top: 0; padding-top: 4px; padding-bottom: 4px; color: var(--ink2); }
+  .tbl tr.sub td:first-child { padding-left: 20px; }
+  .tbl tr.ehead td { padding-top: 14px; }
+  .tbl tr.last td { padding-bottom: 14px; }
+  .tbl tr.open td { background: var(--sel); }
+  .tbl tr.drill td { background: var(--sel); border-top: 0; padding-top: 6px; padding-bottom: 6px; font-size: 13px; color: var(--ink2); }
+  .tbl .warn { color: var(--warn-text); }
+  .tbl .ok { color: var(--ok-text); }
+  .tbl .mutd { color: var(--mut); }
+  .neg { color: inherit; }
+
+  /* Status chips: dot and plain words (amber = for you, green = done, outline = set aside). */
+  .chip-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: 999px; background: var(--sf2); font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ink2); }
+  .chip-st.warn { color: var(--warn-text); }
+  .chip-st.ok { color: var(--ok-text); }
+  .chip-st.bad { color: var(--bad); }
+  .chip-st.off { color: var(--mut); font-weight: 500; }
+  .chip-st.plain { font-weight: 500; }
+
+  /* Filters. */
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .chip { height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line2); background: none; font-size: 13.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+  .chip small { font: 400 11.5px var(--mono); opacity: .7; }
+  .chip[aria-pressed="true"] { background: var(--btn); color: var(--btnfg); border-color: var(--btn); }
+  .app[data-width="phone"] .chip { height: 44px; }
+  .select { height: 34px; padding: 0 10px 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: var(--sf); font-size: 13.5px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; }
+  .select svg { color: var(--mut); }
+  .app[data-width="phone"] .select { height: 44px; }
+  .searchbox { height: 34px; flex: 1; min-width: 180px; max-width: 280px; margin-left: auto; border-radius: 10px; border: 1px solid var(--line2); background: var(--sf); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--mut); font-size: 13.5px; }
+  .app[data-width="phone"] .searchbox { max-width: none; margin-left: 0; height: 44px; }
+  .seg2 { display: inline-flex; padding: 3px; border-radius: 11px; border: 1px solid var(--line2); gap: 2px; }
+  .seg2 button { border: 0; background: none; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 13.5px; font-weight: 500; cursor: pointer; color: var(--ink2); white-space: nowrap; }
+  .seg2 button[aria-pressed="true"] { background: var(--btn); color: var(--btnfg); font-weight: 600; }
+  .app[data-width="phone"] .seg2 { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .app[data-width="phone"] .seg2 button { height: 38px; }
+
+  /* Drop zone. */
+  .drop { border: 1.5px dashed var(--line2); border-radius: 16px; padding: 18px 20px; display: flex; align-items: center; gap: 14px; background: none; }
+  .drop b { display: block; font-size: 15px; }
+  .drop small { display: block; color: var(--mut); font-size: 13px; margin-top: 2px; }
+  .drop .btn { margin-left: auto; }
+  .app[data-width="phone"] .drop { flex-wrap: wrap; }
+  .app[data-width="phone"] .drop .btn { margin-left: 0; width: 100%; }
+
+  /* Dossier: the original beside what was read from it. */
+  .dossier { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; align-items: start; margin-top: 18px; }
+  .app[data-width="phone"] .dossier { grid-template-columns: minmax(0, 1fr); }
+  .orig { position: sticky; top: 0; background: var(--sf2); border-radius: 16px; padding: 12px; }
+  .orig .bar { display: flex; align-items: center; gap: 8px; padding: 2px 4px 10px; font-size: 13px; color: var(--mut); }
+  .orig .bar .linkish { margin-left: auto; }
+  .app[data-width="phone"] .orig { position: static; }
+  .app[data-width="phone"] .orig .sheet { aspect-ratio: auto; height: 280px; padding: 20px; }
+  /* The document's own picture: drawn as the PDF renders, light in both themes. */
+  .sheet { background: #fffdf9; color: #221d18; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.18); aspect-ratio: 1 / 1.3; padding: 30px 30px 24px; font-size: 10.5px; line-height: 1.45; overflow: hidden; }
+  .sheet .lgo { font-weight: 700; font-size: 15px; letter-spacing: .04em; }
+  .sheet .hd { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  .sheet .from { text-align: right; color: #6e655c; }
+  .sheet h4 { margin: 0 0 10px; font-size: 17px; letter-spacing: .02em; }
+  .sheet .meta { display: grid; grid-template-columns: auto 1fr; gap: 1px 14px; margin-bottom: 18px; }
+  .sheet .meta span:nth-child(odd) { color: #6e655c; }
+  .sheet table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+  .sheet th { text-align: left; border-bottom: 1px solid rgba(34,29,24,.18); padding: 4px 0; font-weight: 600; }
+  .sheet td { padding: 4px 0; border-bottom: 1px solid rgba(34,29,24,.09); }
+  .sheet .r { text-align: right; }
+  .sheet .tot { margin-left: auto; width: 55%; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+  .sheet .tot b { font-weight: 700; }
+  .sheet .foot { margin-top: 26px; color: #6e655c; }
+  .sheet [data-f] { border-radius: 3px; transition: background .15s; }
+  .sheet .hl { background: rgba(84,145,196,.22); box-shadow: 0 0 0 2px rgba(84,145,196,.22); }
+  .sheet.blank { display: grid; place-items: center; color: #6e655c; font-size: 13px; }
+
+  .fields { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .fields td { padding: 8px 20px; border-top: 1px solid var(--line); }
+  .fields tr:first-child td { border-top: 0; }
+  .fields td:first-child { color: var(--mut); width: 38%; padding-right: 8px; }
+  .fields td:nth-child(2) { font-weight: 500; }
+  .fields td:last-child { text-align: right; width: 1%; white-space: nowrap; padding-left: 8px; }
+  .fields tr { cursor: pointer; }
+  .fields tr:hover td, .fields tr.on td { background: var(--hi); }
+  .fields td.num { font-family: var(--mono); font-weight: 400; font-size: 13.5px; }
+  .src { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; background: var(--sf2); font: 500 10.5px var(--mono); letter-spacing: .04em; color: var(--mut); }
+  .src.you { color: var(--ink2); }
+  .src.dusty { color: var(--brand); }
+  .checks { list-style: none; margin: 0; padding: 0 20px 14px; display: grid; gap: 8px; font-size: 14px; color: var(--ink2); }
+  .checks li { display: flex; gap: 10px; align-items: flex-start; }
+  .checks .ck { width: 18px; height: 18px; border-radius: 50%; flex: none; display: grid; place-items: center; margin-top: 1px; }
+  .checks .ck.ok { background: var(--ok); color: var(--btnfg); }
+  .checks .ck.warn { border: 1.5px solid var(--warn); color: var(--warn-text); font: 700 11px var(--sans); }
+  .why { margin: 0 20px 16px; padding: 12px 14px; border-radius: 12px; background: var(--sf2); font-size: 14px; color: var(--ink2); line-height: 1.5; }
+  .why .src { margin-left: 4px; }
+  .choose { display: grid; gap: 8px; padding: 0 20px 16px; }
+  .opt { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line2); cursor: pointer; font-size: 14.5px; }
+  .opt small { display: block; font-size: 12.5px; color: var(--mut); }
+  .opt .rad { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line2); flex: none; }
+  .opt[aria-checked="true"] { border-color: var(--ink); }
+  .opt[aria-checked="true"] .rad { border: 5px solid var(--ink); }
+  .actionbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .actionbar .note { font-size: 13px; color: var(--mut); margin-left: auto; }
+  .app[data-width="phone"] .actionbar .btn { flex: 1 1 100%; }
+  .app[data-width="phone"] .actionbar .note { margin-left: 0; }
+  .qcard { border-left: 3px solid var(--warn); }
+
+  /* Questions: grouped by business and reason. */
+  .grp { padding: 22px 2px 8px; display: flex; align-items: baseline; gap: 10px; }
+  .grp h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .grp span { font: 400 12px var(--mono); color: var(--mut); }
+  .reason { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 10px; }
+  .reason h3 { margin: 0; font-size: 16px; font-weight: 700; }
+  .reason p { margin: 2px 0 0; font-size: 13.5px; color: var(--mut); }
+  .reason .ic { width: 34px; height: 34px; border-radius: 9px; color: var(--warn-text); }
+
+  /* Bank. */
+  .acct { padding: 16px 20px 16px; display: grid; gap: 10px; }
+  .acct .top { display: flex; align-items: center; gap: 10px; }
+  .acct .iban { font: 400 13px var(--mono); color: var(--mut); }
+  .bal { display: grid; grid-template-columns: repeat(3, auto); gap: 2px 22px; justify-content: start; }
+  .bal b { font: 500 15px var(--mono); }
+  .match { font-size: 13.5px; }
+  .match b { font-weight: 600; display: block; }
+  .match small { color: var(--mut); font-size: 12.5px; }
+  .match.none b { color: var(--mut); font-weight: 500; }
+  .match small.warn { color: var(--warn-text); }
+
+  /* Journal: linked reversals. */
+  .link-tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--sf2); font: 500 11.5px var(--mono); color: var(--brand); margin-left: 8px; cursor: pointer; white-space: nowrap; vertical-align: 1px; }
+  .struck { color: var(--mut); }
+
+  /* VAT and comparison. */
+  .state-line { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink2); }
+  .diff { font-family: var(--mono); }
+
+  /* Import. */
+  .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; padding: 0 20px 18px; }
+  .kind { border: 1px solid var(--line2); border-radius: 12px; padding: 12px 14px; text-align: left; background: none; cursor: pointer; min-height: 92px; }
+  .kind b { display: block; font-size: 14.5px; }
+  .kind small { display: block; font-size: 12.5px; color: var(--mut); margin-top: 3px; line-height: 1.4; }
+  .kind .fmt { font: 500 10.5px var(--mono); color: var(--mut); letter-spacing: .04em; margin-top: 6px; display: block; }
+  .kind[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+  .kpi { padding: 12px 20px 14px; border-left: 1px solid var(--line); min-width: 0; }
+  .kpi:first-child { border-left: 0; }
+  .kpi b { display: block; font: 500 17px var(--mono); margin-top: 4px; white-space: nowrap; }
+  .kpi small { display: block; font-size: 12.5px; color: var(--mut); margin-top: 2px; }
+  .app[data-width="phone"] .kpis { grid-template-columns: 1fr 1fr; }
+  .app[data-width="phone"] .kpi { border-left: 0; border-top: 1px solid var(--line); }
+
+  /* Settings. */
+  .sgroup { margin-top: 26px; }
+  .sgroup > h2 { margin: 0 0 10px; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .sgroup > p { margin: -4px 0 10px; font-size: 13.5px; color: var(--mut); }
+  .toggle { width: 36px; height: 22px; border-radius: 999px; background: var(--line2); position: relative; flex: none; border: 0; cursor: pointer; }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fffdf9; transition: transform .15s; }
+  .toggle[aria-checked="true"] { background: var(--ok); }
+  .toggle[aria-checked="true"]::after { transform: translateX(14px); }
+  .quiet { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border-radius: 14px; background: var(--sf2); font-size: 13.5px; color: var(--ink2); line-height: 1.5; margin-top: 12px; }
+  .quiet svg { color: var(--mut); margin-top: 1px; }
+  .months { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 16px; }
+  .mo { height: 30px; padding: 0 10px; border-radius: 8px; background: var(--sf2); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); }
+  .mo.closed { color: var(--ok-text); }
+  .mo.reopened { color: var(--warn-text); }
+  .mo.open { background: none; border: 1px solid var(--line2); }
+
+  /* Form. */
+  .form { display: grid; gap: 16px; padding: 4px 20px 20px; grid-template-columns: 1fr 1fr; }
+  .app[data-width="phone"] .form { grid-template-columns: minmax(0, 1fr); }
+  .form .full { grid-column: 1 / -1; }
+  .fld label { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 6px; }
+  .inp { height: 42px; width: 100%; border-radius: 14px; border: 1px solid var(--line2); background: var(--sf); padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font-size: 15px; color: var(--ink); }
+  .inp.mono { font-family: var(--mono); font-size: 14px; }
+  .inp svg { color: var(--mut); }
+  .app[data-width="phone"] .inp { height: 48px; }
+  .hint { font-size: 12.5px; color: var(--mut); margin-top: 5px; line-height: 1.4; }
+  .radios { display: grid; gap: 8px; }
+
+  /* Inbox (final design's Inbox, with the Finance item in its usual place). */
+  .ibx { background: var(--sf); border: 1px solid var(--line); border-radius: 16px; }
+  .ibx .gh { display: flex; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--line); font: 500 12px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--mut); }
+  .irow { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; padding: 22px 24px; border-bottom: 1px solid var(--line); }
+  .irow:last-child { border-bottom: 0; }
+  .irow .mk { width: 32px; height: 32px; border-radius: 9px; background: var(--sf2); display: grid; place-items: center; color: var(--mut); font-weight: 700; font-size: 19px; }
+  .irow .mk.broken { color: var(--bad); }
+  .irow h3 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.012em; line-height: 1.3; }
+  .irow p { margin: 8px 0 0; font-size: 15.5px; color: var(--ink2); line-height: 1.55; }
+  .irow .meta { margin-top: 9px; font: 400 12px var(--mono); color: var(--mut); }
+  .irow .ctl { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+  .irow .ctl .btn { height: 44px; min-width: 140px; }
+  .irow .more { margin-left: auto; font-size: 13px; color: var(--mut); background: none; border: 0; cursor: pointer; min-height: 44px; }
+  .irow.new { box-shadow: inset 3px 0 0 var(--warn); }
+  .settled { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 10px 40px; border-top: 1px solid var(--line); background: var(--sf); font-size: 14px; font-weight: 600; flex: none; }
+  .app[data-width="phone"] .irow { grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 18px 16px; }
+  .app[data-width="phone"] .irow .mk { width: 24px; height: 26px; background: none; font-size: 17px; }
+  .app[data-width="phone"] .irow h3 { font-size: 19px; }
+  .app[data-width="phone"] .irow .ctl { margin-left: -34px; }
+  .app[data-width="phone"] .ibx .gh { padding: 14px 16px; }
+  .app[data-width="phone"] .settled { padding: 10px 20px; }
+</style>
+</head>
+<body>
+<div class="mockbar">
+  <h1>Whombat Finance <span>· mockup, 1 December 2026</span></h1>
+  <div class="seg">Screen <div id="seg-screen">
+    <button data-v="finance">Finance</button><button data-v="questions">Questions</button><button data-v="documents">Documents</button><button data-v="document">Document</button><button data-v="bank">Bank</button><button data-v="journal">Journal</button><button data-v="reports">Reports</button><button data-v="import">Import</button><button data-v="settings">Settings</button><button data-v="business">Business</button><button data-v="inbox">Inbox</button>
+  </div></div>
+  <div class="seg">Theme <div id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="seg">Width <div id="seg-width"><button data-v="desktop">1440</button><button data-v="phone">390</button></div></div>
+</div>
+
+<div class="app" id="app">
+  <div class="shell">
+    <aside class="side" aria-label="Places">
+      <div class="burrow" id="burrow"></div>
+      <nav class="nav" aria-label="Whombat" id="nav"></nav>
+      <div class="me"><i aria-hidden="true">MO</i>Mara Okafor</div>
+    </aside>
+    <div class="work">
+      <div class="phonebar" id="phonebar"></div>
+      <main class="main" id="main" tabindex="-1"></main>
+      <div id="foot"></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <h2>What this shows</h2>
+  <ol>
+    <li><b>Finance is a place only when it’s on</b><span>Turned on in Settings → Finance, it sits after Automations; Files · Vault · Usage stay together and Settings stays last. A box without Finance looks as today.</span></li>
+    <li><b>“Business”, not “administration”</b><span>The screens say business (bedrijf): what an owner calls it. The code and the decisions keep “administration”. One business is one set of books.</span></li>
+    <li><b>Shadow mode is said once</b><span>One quiet line on Finance’s first page: Whombat keeps these books next to the accountant’s and sends nothing anywhere. No banner, no colour, no repeat on every page.</span></li>
+    <li><b>Each business says what waits</b><span>Questions, documents to check, bank lines, draft bookings and differences, each a row that opens its tab filtered to that business. Rows with nothing are left out; when all are empty the card says “Nothing waits.”</span></li>
+    <li><b>Documents nobody can place wait in one card</b><span>“Waiting for a business” holds what routing couldn’t place. It opens Questions on that group, never a guess.</span></li>
+    <li><b>Where each field came from</b><span>On a document every field carries a small marker: UBL, PDF, You or the assistant’s name. Clicking a field lights up where it sits on the original.</span></li>
+    <li><b>Why this business</b><span>The dossier says in one sentence why Whombat chose the business, with the evidence. Weak evidence never decides: then the same card asks, with the businesses as choices.</span></li>
+    <li><b>Approve and book is the one primary button</b><span>It is there only when the checks pass and the booking balances. The other ways out (another business, not an invoice, same as another) are plain buttons beside it.</span></li>
+    <li><b>Questions group by business and reason</b><span>A backfill of a hundred invoices is one group with a count, not a hundred rows. The Inbox gets one item per group too.</span></li>
+    <li><b>The Inbox item is an ordinary one</b><span>“3 documents need a business”, one Open button and Settle under More, in the Needs you list where Inbox items always are. No amounts, suppliers or numbers in it, or in a push.</span></li>
+    <li><b>Bank: balanced or not, then what to book</b><span>Each account shows its last statement with opening and closing balance and a mark. Below, lines to book each carry one proposed match and why, or “No match yet”.</span></li>
+    <li><b>A reversal points both ways</b><span>The entry that was undone says “Reversed by 144”; the reversal says “Reverses 141” and why. Nothing is ever changed in place.</span></li>
+    <li><b>Reports are four views of one place</b><span>Trial balance, open invoices, the VAT return and the comparison with the accountant. The VAT return opens each rubric to its lines and lists what Whombat won’t decide (“to review”).</span></li>
+    <li><b>Differences stay until explained</b><span>The comparison lists each account and rubric that differs from the accountant’s, with Explain. An explanation is kept with its date; a changed amount opens it again.</span></li>
+    <li><b>Import shows before it changes anything</b><span>Pick the kind, drop the file, read the preview (period, counts, totals, problems), then Import. Lines already there are skipped and said so.</span></li>
+    <li><b>Amounts follow the language</b><span>English pages show €1,391.50, Dutch pages €1.391,50; a minus is always “−”, before the euro sign. VAT return figures are whole euros, everything else in cents.</span></li>
+    <li><b>The disk note is quiet</b><span>When the box’s disk isn’t encrypted, Settings → Finance says so once in a grey note. Nothing is refused and Finance shows no warning elsewhere.</span></li>
+    <li><b>Phone width</b><span>Finance is web first. At 390 px the shell is the final design’s phone bar; tables become rows and the original sits above the fields. The phone app gets only the Inbox item.</span></li>
+  </ol>
+</div>
+
+<script>
+/* Lucide line icons, 1.75 stroke. */
+const I = {
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 12h5"/><path d="M16 9.5a4 4 0 1 0 0 5.2"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  usage: '<path d="M5 20v-6M12 20V4M19 20v-10"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5M12 3v12"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  ext: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  bank: '<path d="M3 22h18"/><path d="M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 8 5H4Z"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4M10 10h4M10 14h4M10 18h4"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/>',
+  calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M16 14v4M16 10h.01M12 10h.01M8 10h.01M12 14h.01M8 14h.01M12 18h.01M8 18h.01"/>',
+  scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+  undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+  unread: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9.5 12.5 14.5 17.5M14.5 12.5 9.5 17.5"/>',
+  thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  logo: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+};
+const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const st = (l) => `<i class="st ${l}" aria-hidden="true"></i>`;
+const chip = (l, words) => `<span class="chip-st ${l}">${l === 'plain' ? '' : st(l)}${words}</span>`;
+const src = (s) => `<span class="src ${s === 'You' ? 'you' : s === 'Dusty' ? 'dusty' : ''}" title="${{ UBL: 'Read from the e-invoice', PDF: 'Read from the PDF text', You: 'Filled in by you', Dusty: 'Filled in by Dusty' }[s]}">${s}</span>`;
+
+/* Money in cents, written in the page's language: English €1,391.50, minus before the sign. */
+const eur = (c, whole = false) => (c < 0 ? '−' : '') + '€' + (Math.abs(c) / 100).toLocaleString('en-GB', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 });
+const amt = (c) => c == null ? '' : eur(c);
+
+/* The demo world: made-up businesses, suppliers and test IBANs. “Today” is Wednesday 14 April 2027. */
+const ASSISTANT = 'Dusty';
+const BIZ = {
+  hold: { name: 'Voorbeeld Holding B.V.', short: 'Voorbeeld Holding', kvk: '12345678', vat: 'NL000099998B57', tax: '0000.99.998.B.01', closed: 'February 2027', filer: 'Your accountant' },
+  trade: { name: 'Example Trading B.V.', short: 'Example Trading', kvk: '87654321', vat: 'NL000099987B12', tax: '0000.99.987.B.01', closed: 'March 2027', filer: 'Your accountant' },
+};
+const DOCS = [
+  { id: 'acme', sup: 'Acme Supplies B.V.', no: '2027-0412', date: '9 Apr 2027', amt: 139150, st: 'check', biz: 'hold' },
+  { id: 'cloud', sup: 'Acme Cloud B.V.', no: 'AC-55120', date: '8 Apr 2027', amt: 12100, st: 'business', biz: null },
+  { id: 'tel', sup: 'Voorbeeld Telecom B.V.', no: '7781-04', date: '6 Apr 2027', amt: 5445, st: 'business', biz: null },
+  { id: 'print', sup: 'Example Print B.V.', no: '2027-31', date: '5 Apr 2027', amt: 36300, st: 'business', biz: null },
+  { id: 'energy', sup: 'Voorbeeld Energie B.V.', no: '88123', date: '3 Apr 2027', amt: 24810, st: 'sums', biz: 'hold' },
+  { id: 'dup', sup: 'Acme Supplies B.V.', no: '2027-0398', date: '2 Apr 2027', amt: 48400, st: 'dup', biz: 'hold' },
+  { id: 'lease', sup: 'Example Lease B.V.', no: 'L-2027-04', date: '1 Apr 2027', amt: 72600, st: 'unread', biz: 'trade' },
+  { id: 'sale', sup: 'Example Customer B.V.', no: 'VH-2027-018', date: '31 Mar 2027', amt: 302500, st: 'booked', biz: 'hold', sale: true },
+  { id: 'credit', sup: 'Acme Supplies B.V.', no: 'CN-2027-007', date: '28 Mar 2027', amt: -24200, st: 'booked', biz: 'trade', credit: true },
+  { id: 'tel3', sup: 'Voorbeeld Telecom B.V.', no: '7781-03', date: '6 Mar 2027', amt: 5445, st: 'booked', biz: 'hold' },
+  { id: 'news', sup: 'Acme Supplies B.V.', no: '', date: '2 Mar 2027', amt: null, st: 'not', biz: null, what: 'Other' },
+];
+const DOC_ST = {
+  check: ['warn', 'To check'], business: ['warn', 'Needs a business'], sums: ['warn', 'Doesn’t add up'],
+  dup: ['warn', 'Maybe a duplicate'], unread: ['warn', 'Can’t be read'], booked: ['ok', 'Booked'], not: ['off', 'Not an invoice'],
+};
+const BANK_LINES = [
+  { date: '10 Apr', who: 'Acme Supplies B.V.', ref: '2027-0412', amt: -139150, biz: 'hold', match: ['Invoice 2027-0412 from Acme Supplies B.V.', 'Same amount and invoice number'], act: 'Book' },
+  { date: '9 Apr', who: 'Example Customer B.V.', ref: 'VH-2027-018', amt: 302500, biz: 'hold', match: ['Your invoice VH-2027-018', 'Same amount and invoice number'], act: 'Book' },
+  { date: '7 Apr', who: 'Example Trading B.V.', ref: 'Transfer', amt: -250000, biz: 'hold', match: null, act: 'Choose…' },
+  { date: '4 Apr', who: 'Voorbeeld Energie B.V.', ref: '88123', amt: -24810, biz: 'hold', match: ['Invoice 88123 from Voorbeeld Energie B.V.', 'Waits: that invoice has a question'], act: 'Open', wait: true },
+  { date: '2 Apr', who: 'Example Lease B.V.', ref: 'L-2027-04', amt: -72600, biz: 'trade', match: ['Invoice L-2027-04 from Example Lease B.V.', 'Waits: that invoice can’t be read'], act: 'Open', wait: true },
+  { date: '1 Apr', who: 'Bank costs', ref: 'March 2027', amt: -1240, biz: 'hold', match: ['Bank costs (4610)', 'Booked like this every month'], act: 'Book' },
+];
+
+const state = { screen: 'finance', theme: 'light', width: 'desktop', doc: 'acme', field: 'buyer', filter: 'all', report: 'trial', drill: '1a', kind: 'camt', choice: null };
+const P = () => state.width === 'phone';
+
+/* ----- Shell ----- */
+const NAV = [
+  ['search', 'Search'], ['chat', 'Chat', '<span class="badge ink" aria-hidden="true">1</span>'], ['inbox', 'Inbox', '<span class="badge bad" aria-hidden="true">3</span>', 'inbox'],
+  ['grid', 'Overview'], ['zap', 'Automations'], ['receipt', 'Finance', '', 'finance'], ['folder', 'Files'], ['lock', 'Vault'], ['usage', 'Usage'], ['gear', 'Settings', '', 'settings'],
+];
+const FIN = ['finance', 'questions', 'documents', 'document', 'bank', 'journal', 'reports', 'import'];
+const placeOf = (s) => FIN.includes(s) ? 'finance' : s === 'business' ? 'settings' : s;
+function navHtml() {
+  return NAV.map(([ic, label, extra = '', go]) => `<a href="#" ${go ? `data-go="${go}"` : ''} ${go && go === placeOf(state.screen) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra}</a>`).join('');
+}
+function phonebar() {
+  return `<button>${icon('menu')}Places</button><a href="#" class="srch">${icon('search')}Search</a>${state.screen === 'inbox' ? '' : `<a href="#" class="cue" data-go="inbox"><b>3</b> need you ›</a>`}`;
+}
+
+/* ----- Finance frame: title, tabs ----- */
+const TABS = [['finance', 'Overview'], ['questions', 'Questions', '6'], ['documents', 'Documents'], ['bank', 'Bank'], ['journal', 'Journal'], ['reports', 'Reports'], ['import', 'Import']];
+function finHead(opts = {}) {
+  const tab = state.screen === 'document' ? 'documents' : state.screen;
+  return `<div class="ptop"><h1>Finance</h1>
+      <div class="acts">${opts.picker === false ? '' : `<button class="select">${icon('building', 16)}All businesses${icon('down', 16)}</button>`}
+        <button class="btn primary" data-go="documents">${icon('upload', 16)}Add documents</button></div></div>
+    <nav class="tabs" aria-label="Finance">${TABS.map(([id, l, n]) => `<a data-go="${id}" ${id === tab ? 'aria-current="page"' : ''}>${l}${n ? `<small class="warn">${n}</small>` : ''}</a>`).join('')}</nav>`;
+}
+const chev = icon('right', 16).replace('<svg', '<svg class="chev"');
+
+/* 1. Finance place */
+function finance() {
+  const card = (k, w) => {
+    const b = BIZ[k];
+    const rows = w.filter(([, n]) => n);
+    return `<section class="card" aria-label="${b.name}">
+      <div class="ch"><span class="ic">${icon('building', 18)}</span><div><h3>${b.name}</h3><small>KVK ${b.kvk} · VAT per quarter</small></div></div>
+      ${rows.length ? rows.map(([l, n, go, warn]) => `<a class="wr" data-go="${go}"><span>${l}</span><b class="${warn ? 'warn' : ''}">${n}</b>${chev}</a>`).join('') : `<div class="calm">${st('ok')}Nothing waits.</div>`}
+      <div class="facts"><div><span class="label">Last closed month</span><b>${b.closed}</b></div><div><span class="label">Files officially</span><b>${b.filer}</b></div></div>
+    </section>`;
+  };
+  return `<div class="page">${finHead()}
+    <div class="body">
+      <p class="shadow">${icon('eye', 18)}<span>Whombat keeps these books next to your accountant’s. It sends nothing to your bank, the tax office or anyone else.</span></p>
+      <div class="two">
+        ${card('hold', [['Questions for you', 2, 'questions', true], ['Documents to check', 1, 'documents'], ['Bank lines to book', 5, 'bank'], ['Draft bookings', 1, 'journal'], ['Differences to explain', 2, 'reports']])}
+        ${card('trade', [['Questions for you', 1, 'questions', true], ['Documents to check', 0, 'documents'], ['Bank lines to book', 1, 'bank'], ['Draft bookings', 0, 'journal'], ['Differences to explain', 0, 'reports']])}
+      </div>
+      <div class="two">
+        <section class="card qcard"><div class="ch"><span class="ic">${icon('help', 18)}</span><div><h3>Waiting for a business</h3><small>3 documents</small></div></div>
+          <p class="txt pad">Whombat can’t tell which business these are for. Choose one for each and they carry on.</p>
+          <div class="pad" style="padding-top:0"><button class="btn" data-go="questions">Choose</button></div></section>
+        <section class="card"><div class="ch"><span class="ic">${icon('mail', 18)}</span><div><h3>Coming in</h3><small>Read only: Whombat never sends, moves or marks mail</small></div></div>
+          <div class="lr"><div class="tx"><b>invoices@example.com</b><small>Label Invoices · both businesses</small></div><div class="fg"><small>checked 10 min ago</small></div></div>
+          <div class="lr"><div class="tx"><b>Added by you</b><small>Upload or drop on Documents</small></div><div class="fg"><small>2 today</small></div></div></section>
+      </div>
+    </div></div>`;
+}
+
+/* 2. Documents */
+function documents() {
+  const counts = { all: 48, todo: 7, booked: 38, not: 3 };
+  const rows = DOCS;
+  const bizName = (d) => d.biz ? BIZ[d.biz].short : '<span class="muted">Not chosen yet</span>';
+  const kindLine = (d) => d.sale ? 'Sales invoice' : d.credit ? 'Credit note' : d.what || 'Purchase invoice';
+  const list = P()
+    ? `<section class="card">${rows.map((d, i) => `<div class="lr click ${i ? '' : 'first'}" data-doc="${d.id}"><div class="tx"><b>${d.sup}</b><small>${d.no ? d.no + ' · ' : ''}${d.date}</small><div style="margin-top:6px">${chip(...DOC_ST[d.st])}</div></div><div class="fg"><b>${amt(d.amt)}</b><small>${d.biz ? BIZ[d.biz].short : 'Not chosen yet'}</small></div></div>`).join('')}</section>`
+    : `<section class="card"><table class="tbl"><thead><tr><th>Supplier or customer</th><th>Number</th><th>Date</th><th class="num">Amount</th><th>Status</th><th>Business</th></tr></thead><tbody>
+      ${rows.map((d) => `<tr class="click" data-doc="${d.id}"><td class="nm"><b>${d.sup}</b><small>${kindLine(d)}</small></td><td class="code" style="color:var(--ink2)">${d.no || '—'}</td><td class="date">${d.date}</td><td class="num">${amt(d.amt) || '—'}</td><td>${chip(...DOC_ST[d.st])}</td><td>${bizName(d)}</td></tr>`).join('')}
+      </tbody></table><div class="lr" style="justify-content:center;min-height:48px"><button class="linkish">Show 37 more</button></div></section>`;
+  return `<div class="page">${finHead()}
+    <div class="body">
+      <div class="drop">${icon('upload', 22)}<div><b>Drop invoices and receipts here</b><small>PDF or e-invoice (UBL), up to 20 MB each. Whombat reads them and finds the business.</small></div><button class="btn">${icon('plus', 16)}Add documents</button></div>
+      <div class="filters">
+        ${[['all', 'All'], ['todo', 'To do'], ['booked', 'Booked'], ['not', 'Not an invoice']].map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filter === k}">${l}<small>${counts[k]}</small></button>`).join('')}
+        <button class="select">All businesses${icon('down', 16)}</button>
+        <div class="searchbox">${icon('search', 16)}Supplier, number or amount</div>
+      </div>
+      ${list}
+    </div></div>`;
+}
+
+/* 3. Document (dossier) */
+function invoiceSheet(d) {
+  const hl = (f) => `data-f="${f}"`;
+  if (d === 'cloud') return `<div class="sheet">
+      <div class="hd"><div class="lgo" ${hl('supplier')}>ACME CLOUD</div><div class="from" ${hl('supvat')}>Acme Cloud B.V.<br>Voorbeeldstraat 12, 1234 AB Utrecht<br>VAT NL000099975B01</div></div>
+      <h4>Invoice</h4>
+      <div class="meta"><span>To</span><span ${hl('buyer')}>Voorbeeld<br>billing@example.com</span><span>Invoice</span><span ${hl('number')}>AC-55120</span><span>Date</span><span ${hl('date')}>8 April 2027</span></div>
+      <table><thead><tr><th>Description</th><th class="r">Amount</th></tr></thead><tbody><tr><td>Cloud storage, April 2027</td><td class="r">€100.00</td></tr></tbody></table>
+      <div class="tot"><span>Subtotal</span><span class="r" ${hl('net')}>€100.00</span><span>VAT 21%</span><span class="r" ${hl('vat')}>€21.00</span><b>Total</b><b class="r" ${hl('total')}>€121.00</b></div>
+      <div class="foot">Paid by direct debit.</div></div>`;
+  return `<div class="sheet">
+      <div class="hd"><div class="lgo" ${hl('supplier')}>ACME SUPPLIES</div><div class="from"><span ${hl('supplier2')}>Acme Supplies B.V.</span><br>Voorbeeldstraat 1, 1234 AB Utrecht<br><span ${hl('supvat')}>VAT NL000099991B03</span></div></div>
+      <h4>Factuur</h4>
+      <div class="meta"><span>Aan</span><span ${hl('buyer')}>Voorbeeld Holding B.V.<br>Voorbeeldlaan 5, 1234 AB Utrecht<br>btw NL000099998B57</span>
+        <span>Factuurnummer</span><span ${hl('number')}>2027-0412</span><span>Datum</span><span ${hl('date')}>9 april 2027</span><span>Vervaldatum</span><span ${hl('due')}>9 mei 2027</span></div>
+      <table><thead><tr><th>Omschrijving</th><th class="r">Aantal</th><th class="r">Bedrag</th></tr></thead>
+        <tbody><tr><td ${hl('desc')}>Bureaustoel Ergo 2</td><td class="r">4</td><td class="r">€1.150,00</td></tr></tbody></table>
+      <div class="tot"><span>Subtotaal</span><span class="r" ${hl('net')}>€1.150,00</span><span>Btw 21%</span><span class="r" ${hl('vat')}>€241,50</span><b>Totaal</b><b class="r" ${hl('total')}>€1.391,50</b></div>
+      <div class="foot">Graag betalen voor 9 mei 2027 op <span ${hl('iban')}>NL69 INGB 0123 4567 89</span> o.v.v. 2027-0412.</div></div>`;
+}
+function document_() {
+  const cloud = state.doc === 'cloud';
+  const subLine = cloud ? 'Purchase invoice · came in by mail, 8 Apr' : 'Purchase invoice · e-invoice and PDF · came in by mail, 9 Apr';
+  const fields = cloud
+    ? [['supplier', 'Supplier', 'Acme Cloud B.V.', 'PDF'], ['supvat', 'Supplier’s VAT id', 'NL000099975B01', 'PDF', 1], ['buyer', 'Billed to', 'Voorbeeld · billing@example.com', 'PDF'], ['number', 'Invoice number', 'AC-55120', 'PDF', 1], ['date', 'Invoice date', '8 Apr 2027', 'PDF'], ['net', 'Amount without VAT', eur(10000), 'PDF', 1], ['vat', 'VAT 21 %', eur(2100), 'PDF', 1], ['total', 'Total', eur(12100), 'PDF', 1]]
+    : [['supplier', 'Supplier', 'Acme Supplies B.V.', 'UBL'], ['supvat', 'Supplier’s VAT id', 'NL000099991B03', 'UBL', 1], ['buyer', 'Billed to', 'Voorbeeld Holding B.V.', 'UBL'], ['number', 'Invoice number', '2027-0412', 'UBL', 1], ['date', 'Invoice date', '9 Apr 2027', 'UBL'], ['due', 'Pay by', '9 May 2027', 'PDF'], ['desc', 'What for', '4 office chairs', ASSISTANT], ['net', 'Amount without VAT', eur(115000), 'UBL', 1], ['vat', 'VAT 21 %', eur(24150), 'UBL', 1], ['total', 'Total', eur(139150), 'UBL', 1], ['iban', 'Pay to', 'NL69 INGB 0123 4567 89', 'You', 1]];
+  const checks = cloud
+    ? [['ok', `The lines add up to ${eur(10000)}`], ['ok', `VAT 21 % of ${eur(10000)} is ${eur(2100)}`], ['ok', `The total matches: ${eur(12100)}`], ['ok', 'Not seen before']]
+    : [['ok', `The lines add up to ${eur(115000)}`], ['ok', `VAT 21 % of ${eur(115000)} is ${eur(24150)}`], ['ok', `The total matches: ${eur(139150)}`], ['ok', 'Pay-by date is 30 days after the invoice date'], ['ok', 'The PDF and the e-invoice say the same'], ['ok', 'Not seen before from Acme Supplies']];
+  const lines = [['4120', 'Office costs', '4 office chairs', 115000, null, 'High 21 %'], ['1520', 'VAT to claim back', 'VAT 21 %', 24150, null, '—'], ['1600', 'Suppliers to pay', 'Acme Supplies B.V. · 2027-0412', null, 139150, '—']];
+  const booking = cloud
+    ? `<section class="card"><div class="ch"><h3>Booking</h3></div><p class="txt pad muted">Whombat proposes the booking once you’ve chosen the business.</p></section>`
+    : P()
+      ? `<section class="card"><div class="ch"><h3>Booking</h3><div class="r"><span>9 Apr 2027 · April is open</span></div></div>${lines.map(([c, a, d, dr, cr, v]) => `<div class="lr"><div class="tx"><b>${a} <span class="muted" style="font:400 12px var(--mono)">${c}</span></b><small>${d}${v !== '—' ? ' · ' + v : ''}</small></div><div class="fg"><b>${dr ? eur(dr) : eur(cr)}</b><small>${dr ? 'debit' : 'credit'}</small></div></div>`).join('')}<div class="lr"><div class="tx"><small>${st('ok')} Balanced: ${eur(139150)} on each side</small></div></div></section>`
+      : `<section class="card"><div class="ch"><h3>Booking</h3><div class="r"><span>9 Apr 2027 · April is open</span><button class="btn sm">Change</button></div></div>
+        <table class="tbl"><thead><tr><th>Account</th><th>Description</th><th class="num">Debit</th><th class="num">Credit</th><th>VAT</th></tr></thead><tbody>
+        ${lines.map(([c, a, d, dr, cr, v]) => `<tr><td class="nm"><b>${a}</b><small style="font-family:var(--mono)">${c}</small></td><td>${d}</td><td class="num">${dr ? eur(dr) : ''}</td><td class="num">${cr ? eur(cr) : ''}</td><td class="date">${v}</td></tr>`).join('')}
+        </tbody><tfoot><tr><td colspan="2"><span class="state-line" style="font-weight:500">${st('ok')}Balanced</span></td><td class="num">${eur(139150)}</td><td class="num">${eur(139150)}</td><td></td></tr></tfoot></table></section>`;
+  const biz = cloud
+    ? `<section class="card qcard"><div class="ch"><h3>Which business is this for?</h3></div>
+        <p class="txt pad" style="padding-bottom:12px">It’s billed to “Voorbeeld”, a name both businesses use. There’s no VAT id or KVK number on it.</p>
+        <div class="choose" role="radiogroup" aria-label="Business">${['hold', 'trade'].map((k) => `<div class="opt" role="radio" tabindex="0" data-choice="${k}" aria-checked="${state.choice === k}"><span class="rad"></span><span>${BIZ[k].name}<small>KVK ${BIZ[k].kvk}</small></span></div>`).join('')}</div>
+        <div class="actionbar"><button class="btn primary" ${state.choice ? '' : 'disabled'}>Choose</button></div></section>`
+    : `<section class="card"><div class="ch"><h3>Business</h3><div class="r"><button class="btn sm">Choose another</button></div></div>
+        <div class="lr first"><span class="ic">${icon('building', 17)}</span><div class="tx"><b>Voorbeeld Holding B.V.</b><small>KVK 12345678</small></div></div>
+        <div class="why">Why: the VAT id it’s billed to, NL000099998B57, is Voorbeeld Holding’s.${src('UBL')}</div></section>`;
+  return `<div class="page">${P() ? '' : finHead()}
+    <div style="margin-top:${P() ? 0 : 18}px"><button class="back" data-go="documents">${icon('back', 16)}Documents</button>
+      <div class="ptop"><h1 class="sm">${cloud ? 'Acme Cloud B.V. · AC-55120' : 'Acme Supplies B.V. · 2027-0412'}</h1>${chip(...DOC_ST[cloud ? 'business' : 'check'])}
+        ${P() ? `<p class="sub" style="width:100%;margin:0">${subLine}</p>` : ''}<div class="acts">${cloud ? '' : `<button class="btn primary" style="${P() ? 'flex:1' : ''}">${icon('check', 16)}Approve and book</button>`}${P() ? `<button class="btn" style="width:44px;padding:0" aria-label="More choices">${icon('more', 18)}</button>` : `<button class="btn">Not an invoice</button><button class="btn">${icon('copy', 16)}Same as another…</button>`}</div></div>
+      ${P() ? '' : `<p class="sub">${subLine}</p>`}</div>
+    <div class="dossier">
+      <div class="orig"><div class="bar">${icon('file', 16)}<span>${cloud ? 'AC-55120.pdf' : 'factuur-2027-0412.pdf'} · page 1 of 1</span><button class="linkish">Open original</button></div>${invoiceSheet(state.doc)}</div>
+      <div style="display:grid;gap:16px">
+        ${biz}
+        <section class="card"><div class="ch"><h3>Read from the document</h3><div class="r"><button class="btn sm">Edit</button></div></div>
+          <table class="fields">${fields.map(([f, l, v, s, n]) => `<tr data-field="${f}" class="${state.field === f ? 'on' : ''}"><td>${l}</td><td class="${n ? 'num' : ''}">${v}</td><td>${src(s)}</td></tr>`).join('')}</table></section>
+        <section class="card"><div class="ch"><h3>Checks</h3><div class="r"><span>${checks.length} of ${checks.length} fine</span></div></div>
+          <ul class="checks">${checks.map(([l, t]) => `<li><span class="ck ${l}">${l === 'ok' ? icon('check', 12) : '!'}</span>${t}</li>`).join('')}</ul></section>
+        ${booking}
+      </div>
+    </div></div>`;
+}
+
+/* 4. Questions */
+function questions() {
+  const item = (id, extra) => {
+    const d = DOCS.find((x) => x.id === id);
+    return `<div class="lr click" data-doc="${id}"><div class="tx"><b>${d.sup}</b><small>${d.no} · ${d.date}${extra ? ' · ' + extra : ''}</small></div><div class="fg"><b>${amt(d.amt)}</b></div><button class="btn sm" data-doc="${id}">Open</button></div>`;
+  };
+  const reason = (ic, title, line, items) => `<section class="card"><div class="reason"><span class="ic">${icon(ic, 18)}</span><div><h3>${title}</h3><p>${line}</p></div></div>${items}</section>`;
+  return `<div class="page">${finHead()}
+    <div class="body" style="gap:10px">
+      <div class="grp"><h2>Not chosen yet</h2><span>3</span></div>
+      ${reason('building', 'Which business is this for?', 'Whombat can’t tell from the invoice. Choose the business and it carries on.', item('cloud') + item('tel') + item('print'))}
+      <div class="grp"><h2>Voorbeeld Holding B.V.</h2><span>2</span></div>
+      ${reason('calc', 'The amounts don’t add up', 'The lines and the total on the invoice differ. Check the numbers and correct them.', item('energy', `lines ${eur(24805)}, total ${eur(24810)}`))}
+      ${reason('copy', 'Is this a duplicate?', 'Same supplier, number and amount as an invoice that’s already here.', item('dup', 'like one from 2 Apr'))}
+      <div class="grp"><h2>Example Trading B.V.</h2><span>1</span></div>
+      ${reason('unread', 'This document can’t be read', 'There’s no text in the PDF. Fill in the fields yourself, or ask ' + ASSISTANT + '.', item('lease'))}
+    </div></div>`;
+}
+
+/* 5. Bank */
+function bank() {
+  const acct = (k, iban, from, to, open, close, ok, n) => `<section class="card"><div class="acct">
+      <div class="top"><span class="ic">${icon('bank', 18)}</span><div style="min-width:0"><b style="font-size:15px">${BIZ[k].short} · Current account</b><div class="iban">${iban}</div></div></div>
+      <div class="label">Last statement · ${from} – ${to}</div>
+      <div class="bal"><span class="muted" style="font-size:12.5px">Opening</span><span class="muted" style="font-size:12.5px">Closing</span><span class="muted" style="font-size:12.5px">&nbsp;</span>
+        <b>${eur(open)}</b><b>${eur(close)}</b><span>${ok ? chip('ok', 'Balanced') : chip('warn', 'Not balanced')}</span></div>
+      ${ok ? '' : `<p class="txt" style="font-size:13.5px">${eur(4500)} is missing between 14 and 15 March. A statement may be missing: import it to fix this.</p>`}
+      <div style="display:flex;gap:8px;align-items:center"><button class="linkish" data-go="import">Add a statement</button><span class="muted" style="font-size:13px;margin-left:auto">${n} to book</span></div></div></section>`;
+  const rows = BANK_LINES;
+  const list = P()
+    ? `<section class="card"><div class="ch"><h3>Lines to book</h3><div class="r"><span>${rows.length}</span></div></div>${rows.map((l) => `<div class="lr"><div class="tx"><b>${l.who}</b><small>${l.date} · ${l.ref} · ${BIZ[l.biz].short}</small><div class="match ${l.match ? '' : 'none'}" style="margin-top:6px">${l.match ? `<b>${l.match[0]}</b><small>${l.match[1]}</small>` : '<b>No match yet</b>'}</div></div><div class="fg"><b>${eur(l.amt)}</b><button class="btn sm" style="margin-top:6px">${l.act}</button></div></div>`).join('')}</section>`
+    : `<section class="card"><div class="ch"><h3>Lines to book</h3><div class="r"><span>${rows.length}</span></div></div>
+      <table class="tbl"><thead><tr><th>Date</th><th>From or to</th><th class="num">Amount</th><th>Whombat proposes</th><th>Business</th><th></th></tr></thead><tbody>
+      ${rows.map((l) => `<tr><td class="date">${l.date}</td><td class="nm"><b>${l.who}</b><small>${l.ref}</small></td><td class="num">${eur(l.amt)}</td>
+        <td><div class="match ${l.match ? '' : 'none'}">${l.match ? `<b>${l.match[0]}</b><small class="${l.wait ? 'warn' : ''}">${l.match[1]}</small>` : '<b>No match yet</b>'}</div></td><td>${BIZ[l.biz].short}</td>
+        <td style="text-align:right"><button class="btn sm">${l.act}</button></td></tr>`).join('')}
+      </tbody></table></section>`;
+  return `<div class="page">${finHead()}
+    <div class="body">
+      <div class="two">${acct('hold', 'NL91 ABNA 0417 1643 00', '1 Apr', '10 Apr 2027', 931240, 818540, true, 5)}${acct('trade', 'NL02 RABO 0123 4567 89', '1 Mar', '5 Apr 2027', 421000, 693525, false, 1)}</div>
+      ${list}
+    </div></div>`;
+}
+
+/* 6. Journal */
+function journal() {
+  const E = [
+    { no: 145, date: '9 Apr 2027', desc: 'Example Customer B.V. paid VH-2027-018', lines: [['1100', 'Bank', 302500, null], ['1300', 'Customers to receive', null, 302500]] },
+    { no: 144, date: '8 Apr 2027', desc: 'Example Print B.V. · 2027-28', rev: 141, why: 'it was for Example Trading', lines: [['1600', 'Suppliers to pay', 36300, null], ['4500', 'Printing and paper', null, 30000], ['1520', 'VAT to claim back', null, 6300]] },
+    { no: 143, date: '5 Apr 2027', desc: 'Bank costs March 2027', lines: [['4610', 'Bank costs', 1240, null], ['1100', 'Bank', null, 1240]] },
+    { no: 142, date: '2 Apr 2027', desc: 'Acme Supplies B.V. · 2027-0398', lines: [['4120', 'Office costs', 40000, null], ['1520', 'VAT to claim back', 8400, null], ['1600', 'Suppliers to pay', null, 48400]] },
+    { no: 141, date: '1 Apr 2027', desc: 'Example Print B.V. · 2027-28', revBy: 144, lines: [['4500', 'Printing and paper', 30000, null], ['1520', 'VAT to claim back', 6300, null], ['1600', 'Suppliers to pay', null, 36300]] },
+  ];
+  const tag = (e) => e.rev ? `<span class="link-tag">${icon('undo', 12)}Reverses ${e.rev}</span>` : e.revBy ? `<span class="link-tag">Reversed by ${e.revBy}</span>` : '';
+  const body = P()
+    ? `<section class="card">${E.map((e, i) => `<div class="lr ${i ? '' : 'first'}" style="display:block"><div style="display:flex;gap:8px;align-items:baseline"><b style="font:500 13px var(--mono)">${e.no}</b><span class="muted" style="font-size:13px">${e.date}</span></div><b style="display:block;font-size:14.5px;margin-top:2px" class="${e.revBy ? 'struck' : ''}">${e.desc}</b>${tag(e) ? `<div style="margin:4px 0 0 -8px">${tag(e)}</div>` : ''}${e.why ? `<small class="muted" style="display:block;font-size:13px">Why: ${e.why}</small>` : ''}
+        ${e.lines.map(([c, a, d, cr]) => `<div style="display:flex;gap:8px;font-size:13.5px;margin-top:6px;color:var(--ink2)"><span style="font:400 12.5px var(--mono);color:var(--mut)">${c}</span>${a}<span style="margin-left:auto;font:400 13px var(--mono)">${d ? eur(d) + ' D' : eur(cr) + ' C'}</span></div>`).join('')}</div>`).join('')}</section>`
+    : `<section class="card"><table class="tbl"><thead><tr><th>No.</th><th>Date</th><th>Description and accounts</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
+      ${E.map((e) => `<tr class="ehead"><td class="code" style="color:var(--ink)">${e.no}</td><td class="date">${e.date}</td><td class="nm"><b class="${e.revBy ? 'struck' : ''}">${e.desc}</b>${tag(e)}${e.why ? `<small>Why: ${e.why}</small>` : ''}</td><td></td><td></td></tr>
+        ${e.lines.map(([c, a, d, cr], i) => `<tr class="sub ${i === e.lines.length - 1 ? 'last' : ''}"><td></td><td></td><td><span style="font:400 12.5px var(--mono);color:var(--mut);margin-right:10px">${c}</span>${a}</td><td class="num">${d ? eur(d) : ''}</td><td class="num">${cr ? eur(cr) : ''}</td></tr>`).join('')}`).join('')}
+      </tbody></table></section>`;
+  return `<div class="page">${finHead()}
+    <div class="body">
+      <div class="filters"><button class="select">Voorbeeld Holding B.V.${icon('down', 16)}</button><button class="select">April 2027${icon('down', 16)}</button>
+        <span class="muted" style="font-size:13.5px">5 entries · 1 draft waits</span><button class="btn sm" style="margin-left:auto">${icon('plus', 16)}New entry</button></div>
+      ${body}
+    </div></div>`;
+}
+
+/* 7. Reports */
+const RUBRICS = [
+  ['1a', 'Sales at 21 %', 1260000, 264600], ['1b', 'Sales at 9 %', 0, 0], ['1c', 'Sales at other rates', 0, 0], ['1d', 'Private use', 0, 0], ['1e', 'Sales at 0 % or not taxed here', 0, 0],
+  ['2a', 'VAT moved to you (reverse charge)', 0, 0], ['3a', 'Goods sold to countries outside the EU', 0, null], ['3b', 'Goods and services to EU countries', 0, null], ['3c', 'Distance and installation sales in the EU', 0, 0],
+  ['4a', 'From countries outside the EU', 0, 0], ['4b', 'From EU countries', 18000, 3800],
+  ['5a', 'VAT you owe', null, 268400], ['5b', 'VAT you can claim back', null, 132300], ['5c', 'Subtotal', null, 136100], ['5d', 'Small business reduction', null, 0], ['5e', 'Estimate from an earlier return', null, 0], ['5f', 'Estimate in this return', null, 0], ['5g', 'To pay', null, 136100],
+];
+function reports() {
+  const seg = `<div class="seg2" role="group" aria-label="Report">${[['trial', 'Trial balance'], ['open', 'Open invoices'], ['vat', 'VAT return'], ['compare', 'Compared with accountant']].map(([k, l]) => `<button data-report="${k}" aria-pressed="${state.report === k}">${l}</button>`).join('')}</div>`;
+  const filt = (period) => `<div class="filters">${seg}<button class="select" style="margin-left:${P() ? 0 : 'auto'}">Voorbeeld Holding B.V.${icon('down', 16)}</button><button class="select">${period}${icon('down', 16)}</button></div>`;
+  let inner = '';
+  if (state.report === 'trial') {
+    const A = [['0100', 'Shares in Example Trading B.V.', 1800000, 0], ['0500', 'Share capital', 0, 1800000], ['0600', 'Retained profit', 0, 313910], ['1100', 'Bank', 931240, 0], ['1300', 'Customers to receive', 302500, 0], ['1520', 'VAT to claim back', 128460, 0], ['1600', 'Suppliers to pay', 0, 215410], ['1700', 'VAT to pay', 0, 264600], ['1800', 'Current account Example Trading', 250000, 0], ['4120', 'Office costs', 342000, 0], ['4500', 'Printing and paper', 96000, 0], ['4610', 'Bank costs', 3720, 0], ['8000', 'Turnover', 0, 1260000]];
+    const td = A.reduce((s, a) => s + a[2], 0), tc = A.reduce((s, a) => s + a[3], 0);
+    inner = `${filt('1 Jan – 31 Mar 2027')}<section class="card"><table class="tbl"><thead><tr><th>Account</th><th></th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
+      ${A.map(([c, n, d, cr]) => `<tr class="click"><td class="code">${c}</td><td>${n}</td><td class="num">${d ? eur(d) : ''}</td><td class="num">${cr ? eur(cr) : ''}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td></td><td><span class="state-line" style="font-weight:600">${st('ok')}Balanced</span></td><td class="num">${eur(td)}</td><td class="num">${eur(tc)}</td></tr></tfoot></table></section>
+      <p class="shadow" style="margin:0">${icon('info', 16)}<span>Click an account to see its lines. Export as CSV from ⋯.</span></p>`;
+  } else if (state.report === 'open') {
+    const R = [['Example Customer B.V.', 'VH-2027-021', '12 Apr 2027', 'Due 12 May', 181500, false]];
+    const Y = [['Acme Supplies B.V.', '2027-0412', '9 Apr 2027', 'Due 9 May', 139150, false], ['Voorbeeld Energie B.V.', '88123', '3 Apr 2027', 'Due 17 Apr', 24810, false], ['Voorbeeld Telecom B.V.', '7781-03', '6 Mar 2027', '9 days late', 5445, true], ['Example Print B.V.', '2027-22', '2 Mar 2027', `Part paid · ${eur(10000)} of ${eur(36300)}`, 26300, false]];
+    const grp = (title, rows, total) => `<section class="card"><div class="ch"><h3>${title}</h3><div class="r"><span>${rows.length} · ${eur(total)}</span></div></div>
+      ${rows.map(([w, n, d, due, a, late]) => `<div class="lr"><div class="tx"><b>${w}</b><small>${n} · ${d}</small></div><div class="fg"><b>${eur(a)}</b><small class="${late ? 'warn' : ''}" style="${late ? 'color:var(--warn-text)' : ''}">${due}</small></div></div>`).join('')}</section>`;
+    inner = `${filt('On 14 Apr 2027')}<div class="two">${grp('Customers owe you', R, 181500)}${grp('You owe', Y, 195705)}</div>`;
+  } else if (state.report === 'vat') {
+    const drill = { '1a': [['31 Jan', 'VH-2027-005 · Example Customer B.V.', 420000, 88200], ['28 Feb', 'VH-2027-011 · Example Customer B.V.', 540000, 113400], ['31 Mar', 'VH-2027-018 · Example Customer B.V.', 300000, 63000]] };
+    const show = P() ? RUBRICS.filter((r) => r[2] || r[3] || ['5a', '5b', '5g'].includes(r[0])) : RUBRICS;
+    inner = `${filt('Q1 2027')}
+      <section class="card qcard"><div class="ch"><span class="ic" style="color:var(--warn-text)">${icon('list', 18)}</span><div><h3>2 lines to review</h3><small>The return isn’t complete until you’ve decided these</small></div></div>
+        <div class="lr"><div class="tx"><b>Voorbeeld Telecom B.V. · 7781-03</b><small>No VAT on the invoice. Is it exempt, or missing?</small></div><div class="fg"><b>${eur(5445)}</b></div><button class="btn sm">Choose VAT</button></div>
+        <div class="lr"><div class="tx"><b>Example Lease B.V. · L-2027-02</b><small>Car lease: part of it may be private use</small></div><div class="fg"><b>${eur(60000)}</b></div><button class="btn sm">Choose VAT</button></div></section>
+      <section class="card"><div class="ch"><h3>VAT return, Q1 2027</h3><div class="r"><span>Due 30 Apr · your accountant files it</span></div></div>
+      <table class="tbl"><thead><tr><th>Box</th><th>What</th><th class="num">Turnover</th><th class="num">VAT</th></tr></thead><tbody>
+      ${show.map(([r, w, b, v]) => {
+        const open = state.drill === r && drill[r];
+        const zero = !b && !v && !['5a', '5b', '5c', '5g'].includes(r);
+        return `<tr class="click ${open ? 'open' : ''}" data-drill="${r}"><td class="code" style="color:var(--ink)">${r}</td><td class="${zero ? 'mutd' : ''}" style="${r === '5g' ? 'font-weight:600' : ''}">${w}${drill[r] ? ` <span class="muted">${open ? '▾' : '▸'}</span>` : ''}</td><td class="num ${zero ? 'mutd' : ''}">${b == null ? '' : eur(b, true)}</td><td class="num ${zero ? 'mutd' : ''}" style="${r === '5g' ? 'font-weight:600' : ''}">${v == null ? '' : eur(v, true)}</td></tr>
+          ${open ? drill[r].map(([d, n, bb, vv]) => `<tr class="drill"><td></td><td>${d} · ${n}</td><td class="num">${eur(bb)}</td><td class="num">${eur(vv)}</td></tr>`).join('') : ''}`;
+      }).join('')}
+      </tbody></table></section>
+      <p class="shadow" style="margin:0">${icon('info', 16)}<span>Whole euros, as on the return: what you owe rounded down, what you claim back rounded up.</span></p>`;
+  } else {
+    const RB = [['1a', 'Sales at 21 %', 264600, 264600, 'same'], ['4b', 'From EU countries', 3800, 3800, 'same'], ['5b', 'VAT you can claim back', 132300, 136800, 'open'], ['5g', 'To pay', 136100, 131600, 'follows']];
+    const AC = [['1100', 'Bank', 931240, 931240, 'same'], ['1520', 'VAT to claim back', 128460, 132960, 'open'], ['1600', 'Suppliers to pay', 215410, 215410, 'same'], ['4610', 'Bank costs', 3720, 2480, 'explained']];
+    const status = (s, whole) => s === 'same' ? `<span class="ok">${icon('check', 14)}</span>` : s === 'open' ? '<button class="btn sm">Explain</button>' : s === 'follows' ? '<span class="muted" style="font-size:13px">Follows from 5b</span>' : '<span class="muted" style="font-size:13px">Explained</span>';
+    const tbl = (title, sub, rows, whole, keyHead) => P()
+      ? `<section class="card"><div class="ch"><div><h3>${title}</h3><small>${sub}</small></div></div>${rows.map(([k, n, o, t, s]) => `<div class="lr"><div class="tx"><b><span style="font:400 12.5px var(--mono);color:var(--mut)">${k}</span> ${n}</b><small>Whombat ${eur(o, whole)} · accountant ${eur(t, whole)}</small></div><div class="fg">${o - t ? `<b class="${s === 'open' ? 'warn' : ''}" style="${s === 'open' ? 'color:var(--warn-text)' : ''}">${eur(o - t, whole)}</b>` : ''}${status(s)}</div></div>`).join('')}</section>`
+      : `<section class="card"><div class="ch"><div><h3>${title}</h3><small>${sub}</small></div></div><table class="tbl"><thead><tr><th>${keyHead}</th><th></th><th class="num">Whombat</th><th class="num">Accountant</th><th class="num">Difference</th><th></th></tr></thead><tbody>
+        ${rows.map(([k, n, o, t, s]) => `<tr><td class="code" style="color:var(--ink)">${k}</td><td class="nm">${n}${s === 'explained' ? '<small>“March costs booked by the accountant in April.” · 11 Apr</small>' : ''}</td><td class="num">${eur(o, whole)}</td><td class="num">${eur(t, whole)}</td><td class="num ${s === 'open' ? 'warn' : 'mutd'}">${o - t ? eur(o - t, whole) : '—'}</td><td style="text-align:right">${status(s)}</td></tr>`).join('')}
+        </tbody></table></section>`;
+    inner = `${filt('Q1 2027')}
+      <p class="state-line" style="margin:0">${st('warn')}<span>2 differences to explain. The accountant’s figures came from <b style="font-weight:600">vat-q1-2027.csv</b>, imported 10 Apr.</span></p>
+      ${tbl('VAT return', 'Per box, whole euros', RB, true, 'Box')}
+      ${tbl('Accounts', 'Balance on 31 Mar 2027', AC, false, 'Account')}`;
+  }
+  return `<div class="page">${finHead({ picker: false })}<div class="body">${inner}</div></div>`;
+}
+
+/* 8. Import */
+function import_() {
+  const K = [['xaf', 'Audit file', 'Your accountant’s books: opening balance, open invoices and totals per month.', 'XAF'], ['opening', 'Opening balance', 'The balance of each account on your start date.', 'CSV'], ['camt', 'Bank statement', 'The statement file you download from your bank.', 'CAMT.053 · XML'], ['payroll', 'Payroll journal', 'The totals of each pay run, from your payroll provider.', 'CSV'], ['vat', 'Accountant’s VAT figures', 'The return as your accountant filed it, to compare.', 'CSV']];
+  return `<div class="page">${finHead({ picker: false })}
+    <div class="body">
+      <section class="card"><div class="ch"><h3>What are you bringing in?</h3></div>
+        <div class="kinds">${K.map(([k, t, d, f]) => `<button class="kind" data-kind="${k}" aria-pressed="${state.kind === k}"><b>${t}</b><small>${d}</small><span class="fmt">${f}</span></button>`).join('')}</div>
+        <div class="pad"><div class="drop" style="padding:14px 16px">${icon('file', 20)}<div><b>statement-trading-2027-04.xml</b><small>14 KB · for Example Trading B.V., found from the account number in the file</small></div><button class="btn sm">Choose another file</button></div></div></section>
+      <section class="card"><div class="ch"><h3>Before you import</h3><div class="r"><span>Nothing has changed yet</span></div></div>
+        <div class="lr first"><span class="ic">${icon('bank', 17)}</span><div class="tx"><b>NL02 RABO 0123 4567 89 · Example Trading</b><small>1 – 13 April 2027 · 23 lines, 21 new</small></div></div>
+        <div class="kpis"><div class="kpi"><span class="label">Opening</span><b>${eur(693525)}</b><small>same as the last statement</small></div><div class="kpi"><span class="label">Money in</span><b>${eur(121000)}</b><small>2 lines</small></div><div class="kpi"><span class="label">Money out</span><b>${eur(-209480)}</b><small>21 lines</small></div><div class="kpi"><span class="label">Closing</span><b>${eur(605045)}</b><small>${st('ok')} adds up</small></div></div>
+        <div class="lr"><span class="ic" style="color:var(--warn-text)">${icon('copy', 17)}</span><div class="tx"><b>2 lines were imported before</b><small>From statement-trading-2027-04-early.xml on 5 Apr. They’re skipped.</small></div></div>
+        <div class="actionbar"><button class="btn primary">Import 21 lines</button><button class="btn">Cancel</button></div></section>
+      <section class="card"><div class="ch"><h3>Earlier imports</h3></div>
+        ${[['vat-q1-2027.csv', 'Accountant’s VAT figures · Voorbeeld Holding', '10 Apr', '18 boxes'], ['statement-2027-03.xml', 'Bank statement · Voorbeeld Holding', '2 Apr', '47 lines'], ['audit-2026.xaf', 'Audit file · Voorbeeld Holding', '15 Jan', 'opening balance, 12 months']].map(([f, w, d, c], i) => `<div class="lr ${i ? '' : 'first'}"><span class="ic">${icon('file', 17)}</span><div class="tx"><b>${f}</b><small>${w}</small></div><div class="fg"><b style="font:400 13px var(--sans)">${c}</b><small>${d} · done</small></div></div>`).join('')}</section>
+    </div></div>`;
+}
+
+/* 9. Settings → Finance */
+function settings() {
+  const row = (ic, b, s, extra = '', first = false, go = '') => `<div class="lr ${first ? 'first' : ''} ${go ? 'click' : ''}" ${go ? `data-go="${go}"` : ''}><span class="ic">${icon(ic, 17)}</span><div class="tx"><b>${b}</b><small>${s}</small></div>${extra}${go ? chev : ''}</div>`;
+  return `<div class="page" style="max-width:860px">
+    <button class="back">${icon('back', 16)}Settings</button>
+    <div class="ptop"><h1>Finance</h1></div>
+    <p class="sub">Books for your businesses, next to your accountant’s. Only you see them.</p>
+    <section class="card" style="margin-top:20px"><div class="lr first"><div class="tx"><b>Keep books in Whombat</b><small>Turn it off to hide Finance. Nothing is deleted.</small></div><button class="toggle" role="switch" aria-checked="true" aria-label="Keep books in Whombat"></button></div></section>
+    <div class="quiet">${icon('info', 18)}<span>This Whombat’s disk isn’t encrypted. Your books and payroll files are stored on it as they are, so keep the box somewhere safe.</span></div>
+
+    <div class="sgroup"><h2>Businesses</h2>
+      <section class="card">${row('building', 'Voorbeeld Holding B.V.', 'B.V. · KVK 12345678 · VAT per quarter', '', true, 'business')}${row('building', 'Example Trading B.V.', 'B.V. · KVK 87654321 · VAT per quarter', '', false, 'business')}
+        <div class="lr"><button class="btn sm">${icon('plus', 16)}Add a business</button></div></section></div>
+
+    <div class="sgroup"><h2>Accounts</h2><p>The list of accounts each business books to.</p>
+      <section class="card">${row('book', 'Voorbeeld Holding B.V.', 'Small business (RGS) · 86 accounts · since 1 Jan 2027', '<button class="btn sm">Edit</button>', true)}${row('book', 'Example Trading B.V.', 'Small business (RGS) · 91 accounts · since 1 Jan 2027', '<button class="btn sm">Edit</button>')}</section></div>
+
+    <div class="sgroup"><h2>Bank accounts</h2>
+      <section class="card">${row('bank', 'NL91 ABNA 0417 1643 00', 'Voorbeeld Holding · Current account · books to 1100 Bank', '<button class="btn sm">Change</button>', true)}${row('bank', 'NL02 RABO 0123 4567 89', 'Example Trading · Current account · books to 1100 Bank', '<button class="btn sm">Change</button>')}
+        <div class="lr"><button class="btn sm">${icon('plus', 16)}Add a bank account</button></div></section></div>
+
+    <div class="sgroup"><h2>Mail</h2><p>Whombat only reads these. It never sends, moves or marks mail.</p>
+      <section class="card">${row('mail', 'invoices@example.com', 'Label Invoices · both businesses · from 1 Jan 2027', '<div class="fg"><small>checked 10 min ago</small></div>', true)}
+        <div class="lr"><button class="btn sm">${icon('plus', 16)}Add a mailbox</button></div></section></div>
+
+    <div class="sgroup"><h2>Months</h2><p>A closed month can’t change. Reopen one only with a reason.</p>
+      <section class="card">
+        <div class="ch"><div><h3>Voorbeeld Holding B.V.</h3><small>Closed up to February 2027</small></div><div class="r"><button class="btn sm">Close March</button></div></div>
+        <div class="months"><span class="mo reopened">${st('warn')}Jan · reopened</span><span class="mo closed">${icon('check', 14)}Feb</span><span class="mo open">Mar</span><span class="mo open">Apr</span></div>
+        <div class="lr"><div class="tx"><b>January 2027 is open again</b><small>Reopened 3 Apr: “Late invoice from Acme Supplies.”</small></div><button class="btn sm">Close again</button></div>
+        <div class="ch" style="border-top:1px solid var(--line)"><div><h3>Example Trading B.V.</h3><small>Closed up to March 2027</small></div><div class="r"><button class="btn sm">Reopen a month…</button></div></div>
+        <div class="months"><span class="mo closed">${icon('check', 14)}Jan</span><span class="mo closed">${icon('check', 14)}Feb</span><span class="mo closed">${icon('check', 14)}Mar</span><span class="mo open">Apr</span></div>
+      </section></div>
+  </div>`;
+}
+
+/* 9b. Settings → Finance → one business */
+function business() {
+  const f = (l, v, h = '', cls = '', sel = false, mono = false) => `<div class="fld ${cls}"><label>${l}</label><div class="inp ${mono ? 'mono' : ''}">${v}${sel ? icon('down', 16) : ''}</div>${h ? `<div class="hint">${h}</div>` : ''}</div>`;
+  const opt = (t, s, on) => `<div class="opt" role="radio" aria-checked="${on}"><span class="rad"></span><span>${t}${s ? `<small>${s}</small>` : ''}</span></div>`;
+  return `<div class="page" style="max-width:860px">
+    <button class="back" data-go="settings">${icon('back', 16)}Finance</button>
+    <div class="ptop"><h1 class="sm">Voorbeeld Holding B.V.</h1></div>
+    <section class="card" style="margin-top:20px"><div class="ch"><h3>The business</h3></div><div class="form">
+      ${f('Legal name', 'Voorbeeld Holding B.V.', 'As registered with the KVK.', 'full')}
+      ${f('Short name', 'Voorbeeld Holding', 'Shown in lists.')}
+      ${f('Legal form', 'B.V.', '', '', true)}
+      ${f('Country', 'Netherlands', '', '', true)}
+      ${f('KVK number', '12345678', '', '', false, true)}
+      <div class="fld full"><label>Former names</label><div class="lr first" style="padding:0;min-height:40px;border:0"><div class="tx"><b style="font-weight:500">Voorbeeld Beheer B.V.</b><small>Until 31 Dec 2025 · old invoices in this name still come here</small></div><button class="btn sm">Remove</button></div><button class="linkish" style="margin-top:6px">Add a former name</button></div>
+    </div></section>
+    <section class="card" style="margin-top:16px"><div class="ch"><h3>VAT</h3></div><div class="form">
+      ${f('VAT id', 'NL000099998B57', 'The one on your invoices.', '', false, true)}
+      ${f('VAT tax number', '0000.99.998.B.01', 'The one on letters from the tax office.', '', false, true)}
+      <div class="fld full"><label>VAT return every</label><div class="seg2" role="group" aria-label="VAT return every"><button aria-pressed="false">Month</button><button aria-pressed="true">Quarter</button><button aria-pressed="false">Year</button></div></div>
+    </div></section>
+    <section class="card" style="margin-top:16px"><div class="ch"><h3>Books</h3></div><div class="form">
+      ${f('Currency', 'Euro (EUR)', '', '', true)}
+      ${f('Year starts in', 'January', '', '', true)}
+      ${f('Books start on', '1 Jan 2027', 'Whombat books from this day. What came before is the opening balance.', 'full')}
+    </div></section>
+    <section class="card" style="margin-top:16px"><div class="ch"><div><h3>Who files officially</h3><small>Whombat never files anything itself.</small></div></div>
+      <div class="choose" role="radiogroup" aria-label="Who files officially">${opt('Your accountant', 'Their figures are the ones to compare with', true)}${opt('You, from these books', '', false)}${opt('Someone else', '', false)}</div></section>
+    <div style="display:flex;gap:8px;margin-top:18px"><button class="btn primary">Save</button><button class="btn" data-go="settings">Cancel</button></div>
+  </div>`;
+}
+
+/* 10. Inbox */
+function inbox() {
+  return `<div class="page" style="max-width:1080px">
+    <div class="ptop"><h1>Inbox</h1></div><p class="sub">What only you can decide, and what ${ASSISTANT} is on.</p>
+    <section class="ibx" style="margin-top:22px"><div class="gh"><span>Needs you</span><span>3</span></div>
+      <div class="irow"><span class="mk broken" aria-hidden="true">!</span><div><h3>blackbox’s disk array failed</h3><p>Your files have no protection now</p><div class="meta">blackbox · Opened 08:52</div><div class="ctl"><button class="btn primary">Look into it</button><button class="more">▸ More</button></div></div></div>
+      <div class="irow"><span class="mk" aria-hidden="true">${icon('receipt', 20)}</span><div><h3>3 documents need a business</h3><p>Whombat can’t tell which business they’re for.</p><div class="meta">Finance · Opened 09:12</div><div class="ctl"><button class="btn primary" data-go="questions">Open</button><button class="more">▸ More</button></div></div></div>
+      <div class="irow"><span class="mk" aria-hidden="true">${icon('thermo', 20)}</span><div><h3>Heat pump: what may I change?</h3><p>It reads fine already</p><div class="meta">Heat pump · Asked 07:41</div><div class="ctl"><button class="btn">Choose</button><button class="more">▸ More</button></div></div></div>
+    </section></div>`;
+}
+
+const SCREENS = { finance, questions, documents, document: document_, bank, journal, reports, import: import_, settings, business, inbox };
+function render() {
+  const app = document.getElementById('app');
+  document.documentElement.dataset.theme = state.theme;
+  app.dataset.theme = state.theme; app.dataset.width = state.width;
+  document.getElementById('burrow').innerHTML = `${icon('logo', 27)}Burrow HQ`;
+  document.getElementById('nav').innerHTML = navHtml();
+  document.getElementById('phonebar').innerHTML = phonebar();
+  document.getElementById('main').innerHTML = SCREENS[state.screen]();
+  for (const el of document.querySelectorAll('.sheet [data-f]')) el.classList.toggle('hl', el.dataset.f === state.field || (state.field === 'supplier' && el.dataset.f === 'supplier2'));
+  document.getElementById('foot').innerHTML = state.screen === 'inbox' ? `<div class="settled">Settled<span class="muted">⌃</span></div>` : '';
+  for (const [id, key] of [['seg-screen', 'screen'], ['seg-theme', 'theme'], ['seg-width', 'width']])
+    for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === state[key]));
+}
+function go(screen) { state.screen = screen; document.getElementById('main').scrollTop = 0; render(); }
+
+document.addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg button');
+  if (seg) { const key = seg.parentElement.id.slice(4); state[key] = seg.dataset.v; if (key === 'screen' && seg.dataset.v === 'document') state.doc = 'acme'; render(); return; }
+  const doc = e.target.closest('[data-doc]');
+  if (doc) { e.preventDefault(); state.doc = doc.dataset.doc === 'cloud' ? 'cloud' : 'acme'; state.field = state.doc === 'cloud' ? 'buyer' : 'buyer'; state.choice = null; go('document'); return; }
+  const g = e.target.closest('[data-go]');
+  if (g) { e.preventDefault(); go(g.dataset.go); return; }
+  const fld = e.target.closest('[data-field]');
+  if (fld) { state.field = fld.dataset.field; render(); return; }
+  const ch = e.target.closest('[data-choice]');
+  if (ch) { state.choice = ch.dataset.choice; render(); return; }
+  const f = e.target.closest('[data-filter]');
+  if (f) { state.filter = f.dataset.filter; render(); return; }
+  const r = e.target.closest('[data-report]');
+  if (r) { state.report = r.dataset.report; render(); return; }
+  const d = e.target.closest('[data-drill]');
+  if (d) { state.drill = state.drill === d.dataset.drill ? null : d.dataset.drill; render(); return; }
+  const k = e.target.closest('[data-kind]');
+  if (k) { state.kind = k.dataset.kind; render(); return; }
+  if (e.target.closest('.app a')) e.preventDefault();
+});
+
+/* Address: ?screen=…&theme=…&width=…&report=…&doc=…&shot=1 opens a state directly (the screenshots use it). */
+const q = new URLSearchParams(location.search);
+for (const k of ['screen', 'theme', 'width', 'report', 'doc', 'choice']) if (q.get(k)) state[k] = q.get(k);
+if (q.get('shot')) document.body.classList.add('shot');
+render();
+</script>
+</body>
+</html>
