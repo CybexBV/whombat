@@ -398,6 +398,21 @@ const messageMoreEndpoint = endpoint({
   response: z.object({ message: Message }),
 });
 
+/**
+ * “Ignore” under an agent's question: the person doesn't want to answer it. Its quick replies go and it waits for
+ * nobody any more (the Inbox, Chat's Waiting, the agent's status), and the agent isn't woken. Ignoring twice, or a
+ * message that asks nothing, changes nothing.
+ */
+const messageIgnoreEndpoint = endpoint({
+  id: 'messages.ignore',
+  method: 'POST',
+  path: '/burrows/:burrow/messages/:messageId/ignore',
+  summary:
+    'Ignore an agent’s question: its quick replies go and nothing waits on the answer. The agent isn’t woken.',
+  params: BM,
+  response: z.object({ message: Message }),
+});
+
 const messageEditEndpoint = endpoint({
   id: 'messages.edit',
   method: 'PATCH',
@@ -451,6 +466,7 @@ export interface MessageEndpoints {
   thread: typeof messageThreadEndpoint;
   react: typeof messageReactEndpoint;
   more: typeof messageMoreEndpoint;
+  ignore: typeof messageIgnoreEndpoint;
   edit: typeof messageEditEndpoint;
   jobAnswers: typeof messageJobAnswersEndpoint;
   delete: typeof messageDeleteEndpoint;
@@ -464,6 +480,7 @@ export const messageEndpoints: MessageEndpoints = {
   thread: messageThreadEndpoint,
   react: messageReactEndpoint,
   more: messageMoreEndpoint,
+  ignore: messageIgnoreEndpoint,
   edit: messageEditEndpoint,
   jobAnswers: messageJobAnswersEndpoint,
   delete: messageDeleteEndpoint,

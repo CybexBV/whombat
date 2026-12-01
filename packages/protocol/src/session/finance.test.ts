@@ -11,7 +11,7 @@ import { FINANCE_MINOR, SESSION_PROTOCOL } from './version.js';
 const finance = [...API_OPERATIONS.values()].filter((spec) => financeOp(spec.op));
 const safety = OPERATION_SAFETY as Record<string, OperationSafety>;
 
-describe('Whombat Finance over the session (minor 29)', () => {
+describe('Whombat Finance over the session (minor 30)', () => {
   it('is one op per Finance endpoint, at the current minor', () => {
     expect(finance.map((s) => s.op).sort()).toEqual(
       Object.keys(api.finance)

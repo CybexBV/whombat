@@ -240,7 +240,7 @@ export type ResourceRef =
    */
   | { kind: 'thing-image'; burrow: string; thing: string; ref: string }
   /**
-   * An original in the finance archive (session minor 29; Whombat finance.md): a `download` stream of `DownloadResource
+   * An original in the finance archive (session minor 30; Whombat finance.md): a `download` stream of `DownloadResource
    * {type: 'finance-document'}`, resumed by `range`. The box's owner only.
    */
   | { kind: 'finance-document'; burrow: string; documentId: string };
@@ -310,7 +310,7 @@ export type UploadTarget =
     }
   | {
       /**
-       * A document for the finance archive, reserved with `finance.documentsUpload` (session minor 29; Whombat
+       * A document for the finance archive, reserved with `finance.documentsUpload` (session minor 30; Whombat
        * finance.md): resumable, sent without the whole file's sha256 (the box works it out); `stream_done.output` is
        * `FinanceDocumentStored`.
        */

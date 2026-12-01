@@ -1,3 +1,6 @@
+import { useIgnoreQuestion } from '@whombat/client/react';
+import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './QuickReplies.module.css';
 
@@ -7,13 +10,15 @@ export interface QuickRepliesProps {
   /** Sends the reply; the chips go away once it is the newest message. */
   onPick: (text: string) => void;
   disabled?: boolean;
+  /** The agent's question waits for an answer (`asks`): “Ignore” after the chips lets the person leave it. */
+  ignore?: { burrow: string; messageId: string } | null;
 }
 
 /**
  * Quick replies under an agent's newest message (docs/decisions/rich-messages.md RM-05): the DM empty
- * state's suggestion chips, but a tap sends at once.
+ * state's suggestion chips, but a tap sends at once. Under a question, “Ignore” comes last.
  */
-export function QuickReplies({ suggestions, onPick, disabled }: QuickRepliesProps) {
+export function QuickReplies({ suggestions, onPick, disabled, ignore }: QuickRepliesProps) {
   const { t } = useWebI18n();
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of chips, not a form section with a legend
@@ -29,6 +34,34 @@ export function QuickReplies({ suggestions, onPick, disabled }: QuickRepliesProp
           {text}
         </button>
       ))}
+      {ignore && <IgnoreQuestion burrow={ignore.burrow} messageId={ignore.messageId} />}
     </div>
+  );
+}
+
+/**
+ * “Ignore” after a question's quick replies: the person doesn't want to answer. The chips go, nothing waits on the
+ * question any more and the agent isn't woken (`messages.ignore`).
+ */
+function IgnoreQuestion({ burrow, messageId }: { burrow: string; messageId: string }) {
+  const { t } = useWebI18n();
+  const toast = useToast();
+  const failed = () => toast.show(liveT('actionText.ignoreQuestionFailed'));
+  const ignore = useIgnoreQuestion(burrow, {
+    onSuccess: (result) => {
+      if (result.status !== 'ok') failed();
+    },
+    onError: failed,
+  });
+  return (
+    <button
+      type="button"
+      className={`${styles.reply} ${styles.ignore}`}
+      disabled={ignore.isPending}
+      aria-label={t('messages.ignoreQuestionLabel')}
+      onClick={() => ignore.mutate({ messageId })}
+    >
+      {t('messages.ignoreQuestion')}
+    </button>
   );
 }

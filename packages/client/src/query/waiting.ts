@@ -8,14 +8,14 @@ import { type CalmRefetches, invalidateCalmly } from './calm';
 const WAITING_CARDS: ReadonlySet<string> = new Set(['approval', 'guide', 'feature_request']);
 
 /**
- * Whether a message may change what its thread waits for: the agent asking something, a card the person answers, or a
- * reply in a thread a list shows waiting (it may answer it). Only the server knows its rules (a week unanswered, cards
- * elsewhere), so the lists read again rather than guess.
+ * Whether a message may change what its thread waits for: the agent asking something, a card the person answers, a
+ * reply in a thread a list shows waiting (it may answer it), or that thread's own first message. Only the server knows
+ * its rules (a week unanswered, cards elsewhere), so the lists read again rather than guess.
  */
 export function changesWaiting(qc: QueryClient, m: Message): boolean {
   if (m.asks || (m.card && WAITING_CARDS.has(m.card.kind))) return true;
-  if (!m.threadRootId) return false;
-  const root = m.threadRootId;
+  // A thread's first message that stopped asking (the person ignored its question) changes its own row.
+  const root = m.threadRootId ?? m.id;
   for (const id of ['chats.threads', 'channels.threads'])
     for (const { data } of cachedData<InfiniteData<{ threads: { rootId: string; waiting?: boolean }[] }>>(
       qc,

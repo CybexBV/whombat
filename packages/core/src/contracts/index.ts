@@ -367,7 +367,7 @@ export const api: Api = {
   things: thingEndpoints,
   /** Servers through the hosts service (ONE-11…ONE-15). */
   hosts: hostsEndpoints,
-  /** Whombat Finance: the owner's books, owner only (Whombat finance.md, session minor 29). */
+  /** Whombat Finance: the owner's books, owner only (Whombat finance.md, session minor 30). */
   finance: financeEndpoints,
 };
 

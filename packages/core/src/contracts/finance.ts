@@ -1,6 +1,6 @@
 /**
  * Whombat Finance (Whombat docs/decisions/finance.md, docs/architecture/finance.md): the owner's REST contract for the
- * books of their businesses, kept on the box beside the accountant's. Session ops too (`finance.*`, session minor 29),
+ * books of their businesses, kept on the box beside the accountant's. Session ops too (`finance.*`, session minor 30),
  * for the box's owner only: a member's or an admin's session doesn't have them, and every handler refuses anyone else.
  *
  * Ops are `finance.<part><Action>` (`finance.administrationsList` is the design's `administrations.list`). Changes to

@@ -21,6 +21,7 @@ import {
 } from '@whombat/core';
 import { type AnyEndpoint, api, type SendMessageResponse } from '@whombat/core/contracts';
 import type { VaultEntryDetail } from '@whombat/core/vault';
+import { IGNORE_QUESTION_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useRef } from 'react';
 import type { GuideActInput } from '../guides';
 import type { CallInput, CommitResult, ResponseData } from '../http/types';
@@ -54,7 +55,7 @@ import {
 import { markInboxRead } from '../query/reducers';
 import { applyPlan, invalidateWork } from '../query/supervision';
 import { OutcomeUnknownError, wentThrough } from '../session/types';
-import { useWhombat } from './context';
+import { useSessionProtocol, useWhombat } from './context';
 
 /** The request id of sending the message with this client id (≥ 16 characters, as the protocol wants). */
 export function sendRequestId(clientId: string): string {
@@ -274,6 +275,40 @@ export function useRequestMore(
     mutationFn: (v) => client.request(api.messages.more, { params: { burrow, messageId: v.messageId } }),
     onSuccess: (result, v, context, ctx) => {
       if (result.status === 'ok') upsertMessageEverywhere(qc, result.data.message);
+      return options?.onSuccess?.(result, v, context, ctx);
+    },
+  });
+}
+
+/**
+ * Whether the Whombat takes “Ignore” under an agent's question (session minor 29). Without a session the app talks to
+ * the server it was built with (development, fixtures), which does.
+ */
+export function useIgnoreQuestionOffered(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || protocolAtLeast(protocol, IGNORE_QUESTION_MINOR);
+}
+
+/**
+ * “Ignore” under an agent's question: its quick replies go at once (the server's copy, without them), and the thread
+ * lists read again, since nothing waits on that question any more.
+ */
+export function useIgnoreQuestion(
+  burrow: string,
+  options?: MutationOptions<CommitResult<ResponseData<typeof api.messages.ignore>>, { messageId: string }>,
+) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<CommitResult<ResponseData<typeof api.messages.ignore>>, Error, { messageId: string }>({
+    ...options,
+    mutationFn: (v) => client.request(api.messages.ignore, { params: { burrow, messageId: v.messageId } }),
+    onSuccess: (result, v, context, ctx) => {
+      if (result.status === 'ok') {
+        upsertMessageEverywhere(qc, result.data.message);
+        for (const id of ['chats.threads', 'channels.threads'])
+          void qc.invalidateQueries({ queryKey: queryKeys.scope(id) });
+      }
       return options?.onSuccess?.(result, v, context, ctx);
     },
   });

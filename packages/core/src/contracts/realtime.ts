@@ -309,7 +309,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     settled: ThreadSettle.nullable(),
   }),
   /**
-   * Something in Finance changed (session minor 29; Whombat finance.md): the switch, an administration, a document, a
+   * Something in Finance changed (session minor 30; Whombat finance.md): the switch, an administration, a document, a
    * booking, an import. Topic `me` of the owner only. It carries ids and which parts moved, never an amount or a name:
    * the client reads its Finance queries again.
    */

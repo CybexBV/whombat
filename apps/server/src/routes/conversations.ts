@@ -2,7 +2,7 @@ import { api, uploadContentUrl } from '@whombat/core';
 import { knowsChannels } from '../channels/view';
 import { updateConversation } from '../commands/conversations';
 import { deleteMessage, editMessage, pinMessage, pinnedMessages } from '../commands/message-edits';
-import { markRead, reactToMessage, requestMore, sendMessage } from '../commands/messages';
+import { ignoreQuestion, markRead, reactToMessage, requestMore, sendMessage } from '../commands/messages';
 import { discardUpload, reserveUpload } from '../files/commands';
 import { toAttachment } from '../files/service';
 import { forbidden, notFound } from '../lib/errors';
@@ -194,6 +194,10 @@ export const conversationRoutes = [
 
   route(api.messages.more, async (ctx) => ({
     message: await commitAs(ctx, requestMore, { messageId: ctx.params.messageId }),
+  })),
+
+  route(api.messages.ignore, async (ctx) => ({
+    message: await commitAs(ctx, ignoreQuestion, { messageId: ctx.params.messageId }),
   })),
 
   route(api.uploads.create, async (ctx) => {

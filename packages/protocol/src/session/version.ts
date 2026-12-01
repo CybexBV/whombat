@@ -119,11 +119,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 27 is pushes for what the person isn't looking at: `viewing.set`, a channel's own `notify` and
  * `channels.setNotify`, and the notification kind `message` (Whombat notifications.md); minor 28 is automations started
  * by a help desk: the `helpdesk` trigger and run trigger, which a box sends as they are only to a session at minor 28
- * or later (Whombat freshworks.md); minor 29 is Whombat Finance: the owner's books (`finance.*`), the
- * `finance-document` upload target and download resource, and the `finance.changed` event, which a box sends only to
- * the owner's session (Whombat finance.md).
+ * or later (Whombat freshworks.md); minor 29 is ignoring an agent's question (`messages.ignore`), which an app offers
+ * only on a box at minor 29 or later (Whombat dusty-replies.md); minor 30 is Whombat Finance: the owner's books
+ * (`finance.*`), the `finance-document` upload target and download resource, and the `finance.changed` event, which a
+ * box sends only to the owner's session (Whombat finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 29 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 30 };
+
+/**
+ * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
+ * quick replies only there.
+ */
+export const IGNORE_QUESTION_MINOR = 29;
 
 /**
  * Session protocol minor (major 5) that reads automations started by a help desk (Freshdesk, Freshservice): the
@@ -135,7 +142,7 @@ export const HELPDESK_MINOR = 28;
  * Whombat Finance (Whombat finance.md): an app offers the Finance place and its settings page only for a box at this
  * minor or later whose owner turned Finance on; an older box answers its ops with `unknown_op`.
  */
-export const FINANCE_MINOR = 29;
+export const FINANCE_MINOR = 30;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

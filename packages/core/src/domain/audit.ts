@@ -33,6 +33,7 @@ export const EVENT_TYPES = {
   'message.edited': 'Messages',
   'message.reacted': 'Messages',
   'message.more_requested': 'Messages',
+  'message.question_ignored': 'Messages',
   'answer.posted': 'Messages',
   'canvas.created': 'Messages',
   'canvas.edited': 'Messages',

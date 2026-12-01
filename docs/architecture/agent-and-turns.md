@@ -180,8 +180,8 @@ Automations. Code finds it by kind
   skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
   final answer still goes out after a progress message, and the same words again in the same place only add their
   buttons to the message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
-  (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered or
-  a week old. A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
+  (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered,
+  a week old or ignored (`messages.ignore` clears its `asks` and quick replies and wakes nobody). A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
   one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
   however long ago, while its schedule runs
   ([dusty-replies.md](../decisions/dusty-replies.md)).

@@ -1487,6 +1487,8 @@ export const NL = {
   'messages.previewUnavailable': 'Voorbeeld is niet beschikbaar.',
   'messages.loadingPreview': 'Voorbeeld laden…',
   'messages.quickReplies': 'Snelle antwoorden',
+  'messages.ignoreQuestion': 'Negeren',
+  'messages.ignoreQuestionLabel': 'Deze vraag negeren',
   'messages.openDrawing': 'Tekening openen',
   'messages.drawing': 'Tekening',
   'messages.replyInThread': 'Antwoorden in draad',

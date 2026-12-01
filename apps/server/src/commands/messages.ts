@@ -25,6 +25,7 @@ import { dropSvgCopies } from '../domain/svg-copies';
 import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
 import { askedFrom, personWake } from '../domain/wake';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
+import { publishHomeChanged } from '../home/notify';
 import { assertQuestionWaits } from '../home/question-answer';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
@@ -32,6 +33,7 @@ import { aggregateReactions, loadMessageRow, loadMessages, type MessageRow } fro
 import { loadPrincipalRow } from '../read/principals';
 import { outsidersWrote } from '../runtime/outsiders-marks';
 import type { Services } from '../services';
+import { settleAgentStatus } from './agent-status';
 
 export const sendMessage = defineCommand({
   name: 'send_message',
@@ -228,6 +230,61 @@ export const requestMore = defineCommand({
       requests: [{ agentId: author.id, trigger: 'expand' }],
       at,
       ...asked,
+    });
+    return message;
+  },
+});
+
+/**
+ * “Ignore” under an agent's question: the person doesn't want to answer it. The message keeps its words but loses its
+ * quick replies and stops asking, so nothing waits on it any more (the Inbox, Chat's Waiting, the agent's status), and
+ * the agent isn't woken. Ignoring a message that asks nothing and offers nothing changes nothing.
+ */
+export const ignoreQuestion = defineCommand({
+  name: 'ignore_question',
+  schema: z.object({ messageId: MessageId }),
+  async apply(tx, ctx, input) {
+    const row = await loadMessageRow(tx, input.messageId);
+    if (!row || row.burrowId !== ctx.burrow.id) throw notFound('Message');
+    if (ctx.actor.kind !== 'person') throw forbidden('Only a person can ignore a question.');
+    const load = async () => {
+      const [message] = await loadMessages(tx, [(await loadMessageRow(tx, row.id)) ?? row], ctx.actor.id);
+      if (!message) throw notFound('Message');
+      return message;
+    };
+    if (!row.asks && !row.suggestions.length) return load();
+    const author = await loadPrincipalRow(tx, row.authorId);
+    if (author?.kind !== 'agent') return load();
+    const conversation = await loadConversationRow(tx, row.conversationId);
+    if (!conversation) throw notFound('Message');
+
+    await tx.update(messages).set({ asks: false, suggestions: [] }).where(eq(messages.id, row.id));
+    const event = await ctx.emit({
+      type: 'message.question_ignored',
+      kind: 'Messages',
+      text: null,
+      where: null,
+      aboutId: author.id,
+      payload: { messageId: row.id },
+    });
+    const message = await load();
+    // The conversation's frame is everyone's: as the owner reads it, each member's copy is made from it on the way.
+    const [shared] = await loadMessages(tx, [(await loadMessageRow(tx, row.id)) ?? row], null);
+    ctx.publish(
+      topics.conversation(row.conversationId),
+      { type: 'message.updated', message: shared ?? message },
+      { eventId: event.id },
+    );
+    // The question leaves the Inbox, and the agent may not be waiting any more, as when the person answers it.
+    const people = [ctx.actor.id, conversation.dmPersonId].filter((id): id is string => !!id);
+    publishHomeChanged(ctx, people, ['needsYou', 'working']);
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    const agentId = author.id;
+    ctx.after(async () => {
+      const agent = await loadPrincipalRow(services.db, agentId);
+      if (agent?.status !== 'waiting') return;
+      await services.pipeline.commit(settleAgentStatus, {}, { burrowId, actorId: agentId });
     });
     return message;
   },

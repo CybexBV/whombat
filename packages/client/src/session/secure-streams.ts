@@ -156,7 +156,7 @@ export function createStreams(core: StreamsCore) {
             : ref.kind === 'finance-document'
               ? {
                   kind: 'download' as const,
-                  // An original in the finance archive (session minor 29; Whombat finance.md).
+                  // An original in the finance archive (session minor 30; Whombat finance.md).
                   resource: {
                     type: 'finance-document' as const,
                     burrow: ref.burrow,
@@ -223,7 +223,7 @@ export function createStreams(core: StreamsCore) {
     // A box at minor 7 or later takes a backup file without its whole sha256 (CT-1695): each chunk is checked as it
     // arrives and the box hashes the file once it is all there, so the file isn't read twice here.
     // Every box of session major 5 takes a backup file without its sha256 up front (it was minor 7 of major 4).
-    // A finance document goes the same way (session minor 29): the box works out its sha256 as it stores it.
+    // A finance document goes the same way (session minor 30): the box works out its sha256 as it stores it.
     const unhashed = target.type === 'backup-file' || target.type === 'finance-document';
     let whole: string | null = null;
     if (!unhashed) {

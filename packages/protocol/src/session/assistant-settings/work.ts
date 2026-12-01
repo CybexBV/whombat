@@ -232,6 +232,7 @@ export const WORK_SETTINGS = {
   'messages.list': NONE,
   'messages.jobAnswers': NONE,
   'messages.more': NONE,
+  'messages.ignore': NONE,
   'messages.pin': NONE,
   'messages.react': NONE,
   'messages.send': NONE,

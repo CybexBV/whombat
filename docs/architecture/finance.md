@@ -536,7 +536,7 @@ changed, for example `administrations`, `accounts`, `documents`, `dossiers` or `
 also refreshes the owner's Inbox. The client's handler invalidates every Finance
 query, so every open screen reads again. A resync of the `me` topic refetches the Finance reads too.
 
-Over the session, Finance ops arrive at minor 29. Every change is a secret op, never resent by itself. Reads that can
+Over the session, Finance ops arrive at minor 30. Every change is a secret op, never resent by itself. Reads that can
 be long go through an export stream.
 
 ## The web app

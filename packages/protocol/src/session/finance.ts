@@ -1,5 +1,5 @@
 /**
- * Whombat Finance over the session (session minor 29; Whombat finance.md): the owner's books. Every op is an `api` op of
+ * Whombat Finance over the session (session minor 30; Whombat finance.md): the owner's books. Every op is an `api` op of
  * `@whombat/core` `api.finance`; here is only what the session needs to know about them besides their contract.
  *
  * - Every change is a secret op: what it sends and what it answers (names, VAT ids, IBANs, amounts, words from an
