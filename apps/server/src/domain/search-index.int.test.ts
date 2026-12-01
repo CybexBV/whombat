@@ -170,6 +170,29 @@ describe('a message edited while its older words were being indexed', () => {
     const docs = await real.select().from(searchDocuments).where(eq(searchDocuments.id, id));
     expect(docs).toEqual([]);
   });
+  it('stays out of search when an index write landed while its delete was still open', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The shed code is mossgrave.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    const [doc] = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    if (!doc) throw new Error('not indexed');
+    // The delete, with the entry back after its own removal of it, as an index write of a message too new to have
+    // had one leaves it when it ran while the delete was still open.
+    const deleteDuringIndex = defineCommand({
+      name: 'test_delete_during_index',
+      schema: z.object({ messageId: z.string() }),
+      async apply(tx, ctx, input) {
+        const result = await deleteMessage.apply(tx, ctx, { messageId: input.messageId as never });
+        await tx.insert(searchDocuments).values(doc);
+        return result;
+      },
+    });
+    expect((await t.commit(IDS.mara, deleteDuringIndex, { messageId: id })).status).toBe('ok');
+    expect(await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id))).toEqual([]);
+  });
   it('loses its entry when an edit left it no words (an attachment kept)', async () => {
     const posted = await t.commit(IDS.mara, sendMessage, {
       conversationId: IDS.billing,

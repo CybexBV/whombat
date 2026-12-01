@@ -63,7 +63,12 @@ import { localModelDispatch } from '../local-model/check';
 import { localModelKeyOf } from '../local-model/store';
 import { lookContextOf } from '../looks/research';
 import { aheadContextOf } from '../looks-ahead/turn';
-import { approvalForMember, messageForMember, turnReadsAsMember } from '../members/approval-view';
+import {
+  approvalForMember,
+  messageForMember,
+  t3ThreadForMember,
+  turnReadsAsMember,
+} from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
@@ -92,7 +97,13 @@ import { notifyContextOf } from './job-notify';
 import { forOutsiders, forPersonTurn, hasOutsidersMessages } from './outsiders-view';
 import { dispatchPerson, outsidersTurn } from './person';
 import { dispatchReplyLanguage } from './reply-language';
-import { isEngineSessionId, sessionMatchesEngine, sessionSince, turnSession } from './sessions';
+import {
+  isEngineSessionId,
+  sessionMatchesEngine,
+  sessionSince,
+  turnSession,
+  withholdSession,
+} from './sessions';
 
 export type DispatchRow = typeof dispatches.$inferSelect;
 
@@ -178,6 +189,8 @@ export async function buildDispatchContext(
     gateway?: GatewayDispatchContext | null;
     gatewayFallback?: GatewayFallbackContext | null;
     diggerStage?: DiggerRouteStage;
+    /** The claim took the session from another turn (a thread's, a run's): withheld, it stays theirs. */
+    borrowedSession?: boolean;
   } = {},
 ): Promise<DispatchContextType> {
   const db = services.db;
@@ -264,7 +277,12 @@ export async function buildDispatchContext(
       row.providerSessionId !== null &&
       isEngineSessionId(row.providerSessionId) &&
       !sessionMatchesEngine(row.providerSessionId, row.engine);
-    if (fresh || wrongEngineSession) runnerRow = { ...row, providerSessionId: null };
+    if (fresh || wrongEngineSession) {
+      runnerRow = { ...row, providerSessionId: null };
+      // A session the claim took from another turn and the runner won't get stays that turn's: the one the runner
+      // starts instead doesn't make this turn leave (delete) it.
+      if (row.providerSessionId && route.borrowedSession) await withholdSession(services, row);
+    }
     const since = await sessionSince(db, runnerRow, trigger ? new Date(trigger.createdAt) : null);
     const shown = (m: MessageCandidate) =>
       m.id === trigger?.id ||
@@ -465,8 +483,14 @@ export async function buildDispatchContext(
     outside ? null : side(async () => retryOriginOf(db, row)),
     // The server tasks it started that ended, for it to tell the person how they went.
     outside ? null : side(async () => taskFinishedOf(db, row)),
-    // The T3 Code threads it handed work to that finished or ask something.
-    outside ? null : side(async () => t3ThreadsOf(db, row)),
+    // The T3 Code threads it handed work to that finished or ask something; for a member, without what only the owner
+    // reads (MC-24).
+    outside
+      ? null
+      : side(async () => {
+          const threads = await t3ThreadsOf(db, row);
+          return threads && (await turnReadsAsMember(db, row)) ? threads.map(t3ThreadForMember) : threads;
+        }),
     // The T3 Code threads this thread already handed work to: where a follow-up goes.
     t3HandoffsPart,
     outside ? null : side(async () => councilOfTurn(db, row)),

@@ -207,9 +207,11 @@ export const requestMore = defineCommand({
       payload: { messageId: row.id },
     });
     const message = await load();
+    // The conversation's frame is everyone's: as the owner reads it, each member's copy is made from it on the way.
+    const [shared] = await loadMessages(tx, [(await loadMessageRow(tx, row.id)) ?? row], null);
     ctx.publish(
       topics.conversation(row.conversationId),
-      { type: 'message.updated', message },
+      { type: 'message.updated', message: shared ?? message },
       { eventId: event.id },
     );
 

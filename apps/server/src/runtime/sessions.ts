@@ -55,6 +55,7 @@ import {
   sessionForgotten,
 } from '../hermes-home/housekeeping';
 import { turnReadsAsMember } from '../members/approval-view';
+import type { Services } from '../services';
 import type { DispatchRow } from './context';
 import { hasOutsidersMessages } from './outsiders-view';
 import { outsidersTurn } from './person';
@@ -336,6 +337,7 @@ export async function previousSessionForRun(
       state: dispatches.state,
       session: dispatches.providerSessionId,
       capped: dispatches.capped,
+      claimedAt: dispatches.claimedAt,
     })
     .from(dispatches)
     .where(
@@ -352,8 +354,10 @@ export async function previousSessionForRun(
       (engine === 'digger'
         ? sessionMatchesEngine(r.session, 'digger')
         : !isEngineSessionId(r.session) || sessionMatchesEngine(r.session, 'hermes')) &&
-      r.state !== 'claimed' &&
-      r.state !== 'running' &&
+      // A turn that ran and ended there (as `chooseSession` takes a thread's): not one at work or waiting to try again,
+      // nor one that failed or was refused before it ran.
+      (r.state === 'done' || r.state === 'cancelled') &&
+      r.claimedAt !== null &&
       r.capped === capped,
   );
   return found?.session ?? null;
@@ -368,9 +372,10 @@ export function servesNoMore(before: readonly string[] | null, served: readonly 
 
 /**
  * The last turn a session ran before this one (another dispatch), or null when the session is this dispatch's own.
- * By default only a turn that ran and ended as a session turn does (done or stopped): one that failed may never have
- * reached the session (a refusal at the gateway, a runner that never started it), so it says nothing about what the
- * session read. `ranOnly` false counts any turn that named it.
+ * By default only a turn that finished: one that failed or was stopped may never have reached the session (a refusal
+ * at the gateway, a stop before the AI got the request), so it says nothing about what the session read; the next
+ * window then repeats what such a turn may have read, rather than miss it. `ranOnly` false counts any turn that named
+ * it.
  */
 async function lastTurnOf(db: Queryable, row: DispatchRow, ranOnly = true) {
   if (!row.providerSessionId) return null;
@@ -393,7 +398,7 @@ async function lastTurnOf(db: Queryable, row: DispatchRow, ranOnly = true) {
         isNotNull(dispatches.finishedAt),
         // One queued again after an attempt and ended before its next claim doesn't say when that attempt ran.
         ranOnly ? isNotNull(dispatches.claimedAt) : undefined,
-        ranOnly ? inArray(dispatches.state, ['done', 'cancelled']) : undefined,
+        ranOnly ? eq(dispatches.state, 'done') : undefined,
       ),
     )
     .orderBy(desc(dispatches.finishedAt))
@@ -404,7 +409,8 @@ async function lastTurnOf(db: Queryable, row: DispatchRow, ranOnly = true) {
 /**
  * What a resumed session has seen already (HE-40): the messages up to its last turn's start, and the agent's own
  * messages until that turn ended (it wrote them there). A retry resuming the session its own first attempt began has
- * seen everything up to the turn's request. Null for a fresh session: it gets the window.
+ * seen everything up to the turn's request. Null for a fresh session, and for one whose last finished turn isn't known
+ * (its turns failed or were stopped): it gets the window.
  */
 export async function sessionSince(
   db: Queryable,
@@ -414,7 +420,7 @@ export async function sessionSince(
   if (!sessionMatchesEngine(row.providerSessionId, row.engine)) return null;
   const last = await lastTurnOf(db, row);
   if (last?.claimedAt) return { before: last.claimedAt, ownUntil: last.finishedAt };
-  return { before: triggerAt ?? row.createdAt, ownUntil: null };
+  return row.attempts > 1 ? { before: triggerAt ?? row.createdAt, ownUntil: null } : null;
 }
 
 /** A folder name for the session's turns without a working directory: the same for every turn of the thread. */
@@ -500,10 +506,45 @@ async function sessionsWhere(db: Queryable, where: ReturnType<typeof and>): Prom
   });
 }
 
+/** Takes a session the claim borrowed off the turn again, as long as the turn still holds that claim. */
+export async function withholdSession(
+  services: Services,
+  row: Pick<DispatchRow, 'id' | 'attempts' | 'providerSessionId'>,
+): Promise<void> {
+  if (!row.providerSessionId) return;
+  const session = row.providerSessionId;
+  await services.pipeline.transactAccount((tx) =>
+    tx
+      .update(dispatches)
+      .set({ providerSessionId: null })
+      .where(
+        and(
+          eq(dispatches.id, row.id),
+          eq(dispatches.attempts, row.attempts),
+          eq(dispatches.providerSessionId, session),
+        ),
+      ),
+  );
+}
+
+/**
+ * Marks the conversation's turns at work when an edit, a delete or a restore's repair forgets what the assistant read
+ * there: a session such a turn names only later began with the old words (`sessionReport`). Marked before the sessions
+ * are looked up (`sessionsSince`): a report racing the edit waits for the mark, or is committed before that lookup.
+ */
+export async function markTurnsAtWork(tx: Tx, conversationId: string, now: Date): Promise<void> {
+  await tx
+    .update(dispatches)
+    .set({ contextForgottenAt: now })
+    .where(
+      and(eq(dispatches.conversationId, conversationId), inArray(dispatches.state, ['claimed', 'running'])),
+    );
+}
+
 /**
  * The sessions of a conversation's turns that hadn't ended by `since`: what may hold a message from then on. A turn that
- * began after it read it in its window or thread (later threads too, CH-03); one at work then may have been handed it as
- * a follow-up or read it with its tools; one queued again after a failed attempt keeps its session for the next.
+ * began after it read it in its window or thread (later threads too); one at work then may have been handed it as a
+ * follow-up or read it with its tools; one queued again after a failed attempt keeps its session for the next.
  */
 export function sessionsSince(db: Queryable, conversationId: string, since: Date) {
   return sessionsWhere(
@@ -639,13 +680,26 @@ export async function turnEnded(
  */
 export async function sessionReport(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
-  row: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId' | 'engine' | 'providerSessionId'>,
+  row: Pick<
+    DispatchRow,
+    'id' | 'agentId' | 'onBehalfOfAccountId' | 'engine' | 'providerSessionId' | 'contextForgottenAt'
+  >,
   body: { providerSessionId?: string | undefined },
 ): Promise<{ providerSessionId?: string }> {
   if (!body.providerSessionId) return {};
   if (isEngineSessionId(body.providerSessionId) && !sessionMatchesEngine(body.providerSessionId, row.engine))
     return {};
   if (await sessionForgotten(ctx.tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
+  // A session the attempt names only after an edit, a delete or a repair forgot what it read (`markTurnsAtWork`) began
+  // with the old words: forgotten too, once the turn ended, and never named.
+  if (row.contextForgottenAt && body.providerSessionId !== row.providerSessionId) {
+    const key = sessionDropKey(body.providerSessionId);
+    if (key)
+      await dropSessions(ctx, [
+        { home: homeOf(row.onBehalfOfAccountId), session: key, dispatchIds: [row.id] },
+      ]);
+    return {};
+  }
   // The turn went on in another session than the one it named (the runner started afresh: it was gone, or another
   // provider's): the one it leaves may hold what it read, for whoever asked.
   if (row.providerSessionId && row.providerSessionId !== body.providerSessionId)

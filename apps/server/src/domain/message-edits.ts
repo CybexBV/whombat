@@ -14,7 +14,7 @@ import { and, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
 import { notifications } from '../db/schema/index';
-import { dropSessions, sessionsSince } from '../runtime/sessions';
+import { dropSessions, markTurnsAtWork, sessionsSince } from '../runtime/sessions';
 
 /** Inbox kinds that quote a message's words (the others are about approvals, plans and runs). */
 export const MESSAGE_NOTIFICATION_KINDS = ['mention', 'agent_update', 'reply'] as const;
@@ -47,11 +47,12 @@ export async function dropMessageNotifications(tx: Tx, messageIds: readonly stri
 /**
  * Keeps an edited or deleted message's old words out of the agent's sessions (HE-S118): every Hermes session of the
  * conversation whose turns began after the message was written is forgotten and deleted (`dropSessions`), so the next
- * turn starts fresh.
+ * turn starts fresh, and so is one a turn at work now names only later.
  */
 export async function forgetStaleContext(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
   args: { conversationId: string; createdAt: Date },
 ): Promise<void> {
+  await markTurnsAtWork(ctx.tx, args.conversationId, ctx.now);
   await dropSessions(ctx, await sessionsSince(ctx.tx, args.conversationId, args.createdAt));
 }

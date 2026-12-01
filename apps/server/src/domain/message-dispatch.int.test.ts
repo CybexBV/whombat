@@ -2,11 +2,14 @@
 import { AGENT_PROVIDERS } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { createChannel } from '../channels/commands';
+import { addTestMember } from '../channels/testing';
 import { requestMore, sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
 import { dispatches, events, messages, principals, runs } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import { loadMessage } from '../read/messages';
+import type { BusFrame } from '../realtime/bus';
 import { runInDispatchScope } from '../runtime/dispatch-scope';
 import { dispatchReplyLanguage } from '../runtime/reply-language';
 import { IDS } from '../seed/test-world';
@@ -75,6 +78,59 @@ describe('durable message dispatch', () => {
     const retried = await t.services.pipeline.commit(sendMessage, input('atomic-retry'), options);
     expect(retried).toMatchObject({ status: 'ok', result: { id: saved?.id } });
     expect(await jobs(saved?.id ?? '')).toHaveLength(1);
+  });
+
+  it('sends a member’s More detail to the conversation as the owner reads the message, never as the member does', async () => {
+    t.services.push.control = async () => {};
+    const kim = await addTestMember(t, 'Kim', 'work', IDS.mara);
+    const opened = await t.commit(IDS.mara, createChannel, { name: 'workshop' });
+    if (opened.status !== 'ok') throw new Error('no channel');
+    const posted = await t.commit(IDS.dusty, sendMessage, {
+      conversationId: opened.result.conversationId,
+      text: 'The tests pass now.',
+      more: 'What changed.',
+    });
+    if (posted.status !== 'ok') throw new Error(posted.status);
+    const messageId = posted.result.id;
+    const url = 'http://t3.example.com/env-1/thread-1';
+    await t.services.db
+      .update(messages)
+      .set({
+        jobResult: {
+          handoffId: 'thread-1',
+          outcome: 'completed',
+          endedAt: '2026-12-01T10:00:00.000Z',
+          tests: 'passed',
+          changes: null,
+          pullRequest: null,
+          durationMs: null,
+          program: null,
+          url,
+          cut: false,
+          sends: [],
+        },
+      })
+      .where(eq(messages.id, messageId));
+    const frames: BusFrame[] = [];
+    const publish = t.services.bus.publish.bind(t.services.bus);
+    t.services.bus.publish = (frame) => {
+      frames.push(frame);
+      publish(frame);
+    };
+    try {
+      const asked = await t.services.pipeline.commit(
+        requestMore,
+        { messageId },
+        { burrowId: t.burrowId, actorId: kim },
+      );
+      // Kim reads it without the page; the conversation's frame, which every reader's copy is made from, keeps it.
+      if (asked.status !== 'ok') throw new Error(asked.status);
+      expect(asked.result).toMatchObject({ jobResult: { url: null } });
+    } finally {
+      t.services.bus.publish = publish;
+    }
+    const updated = frames.find((f) => f.event.type === 'message.updated');
+    expect(updated?.event).toMatchObject({ message: { id: messageId, jobResult: { url } } });
   });
 
   it('keeps More detail’s marker and job together across interruption and retry', async () => {

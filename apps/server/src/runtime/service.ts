@@ -195,7 +195,9 @@ interface RunnerInfo {
 }
 
 const LIVE = ['claimed', 'running'] as const;
-type FinalizeGuard = { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean; unsent?: boolean };
+/** An attempt the runner never got; `borrowed`: its claim took another turn's session. */
+type Unsent = boolean | 'borrowed';
+type FinalizeGuard = { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean; unsent?: Unsent };
 /** How far back the sweep looks for the card of a schedule that already ended, which its ended turn never posted. */
 const ORPHAN_CARDS_WITHIN_MS = 24 * 3_600_000;
 const CLAIM_LOCK = 0x57484e52; // "WHNR": serializes claims so the in-flight invariant cannot race.
@@ -238,6 +240,8 @@ export class RunnerRuntime {
   private readonly startedAt = Date.now();
   /** Runners that claimed since this server started: it knows the providers they run. */
   private readonly claimers = new Set<string>();
+  /** Turns whose claim took another turn's session (a thread's, a run's): their context may still withhold it. */
+  private readonly borrowed = new Set<string>();
   private readonly waiters = new Set<() => void>();
   /**
    * The turn whose beat last showed “{name} is thinking”, per indicator. A run's turn may run beside the turn that
@@ -434,14 +438,15 @@ export class RunnerRuntime {
       if (this.closed || signal?.aborted) return null;
       const row = await this.claimOne(body.runnerId, body.providers, engines);
       if (row) {
+        const unsent = this.borrowed.delete(row.id) ? 'borrowed' : true;
         const outcome = await resolveClaimRouteAndEngine(this.services, row, body.providers, engines);
         if (outcome.kind === 'refused') {
-          await this.finalize(row.id, {
-            outcome: 'failed',
-            error: outcome.code,
-            refusal: outcome.text,
-            failure: { code: 'provider' },
-          });
+          // Refused before the runner got it: the turn didn't run, and its session is as it was.
+          await this.finalize(
+            row.id,
+            { outcome: 'failed', error: outcome.code, refusal: outcome.text, failure: { code: 'provider' } },
+            { unsent },
+          );
           continue;
         }
         const { gateway, gatewayFallback, diggerStage } = outcome;
@@ -451,6 +456,7 @@ export class RunnerRuntime {
             gateway,
             gatewayFallback,
             ...(diggerStage ? { diggerStage } : {}),
+            borrowedSession: unsent === 'borrowed',
           });
         } catch (err) {
           // A retried assessment turn whose assessment is already recorded: done, without a turn or a message.
@@ -477,7 +483,7 @@ export class RunnerRuntime {
             'could not build dispatch context',
           );
           const error = `context: ${String(err)}`;
-          await this.finalize(row.id, { outcome: 'failed', error }, { unsent: true });
+          await this.finalize(row.id, { outcome: 'failed', error }, { unsent });
           continue;
         }
       }
@@ -671,6 +677,7 @@ export class RunnerRuntime {
             providerSessionId: session,
             capped,
             hiddenChannels: hidden,
+            contextForgottenAt: null,
             // An assessment counts only the access its runner reports for this claim (feedback.md, review-2 F4).
             ...(d.trigger === 'feedback' ? { access: null } : {}),
           })
@@ -689,7 +696,12 @@ export class RunnerRuntime {
       return null;
     });
     if (!picked) return null;
-    return picked.choose ? await this.chooseClaimedSession(picked.claimed, picked.queued) : picked.claimed;
+    const claimed = picked.choose
+      ? await this.chooseClaimedSession(picked.claimed, picked.queued)
+      : picked.claimed;
+    if (claimed.providerSessionId && claimed.providerSessionId !== picked.queued.providerSessionId)
+      this.borrowed.add(claimed.id);
+    return claimed;
   }
 
   /**
@@ -820,7 +832,7 @@ export class RunnerRuntime {
       // so only its owner publishes "running"; every beat still renews the lease
       // and records its activity under the existing runner/attempt fence.
       const [before] = await tx
-        .select({ state: dispatches.state, providerSessionId: dispatches.providerSessionId })
+        .select()
         .from(dispatches)
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
         .for('update');
@@ -833,7 +845,7 @@ export class RunnerRuntime {
           leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
           // A live turn keeps its Whombat tools however long it runs, within its wall time (EA-04).
           tokenExpiresAt: slidTokenExpiry(this.services, now),
-          ...(await sessionReport(ctx, { ...row, providerSessionId: before.providerSessionId }, body)),
+          ...(await sessionReport(ctx, before, body)),
           ...(reason ? { cancelReason: reason } : {}),
         })
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
@@ -1065,8 +1077,11 @@ export class RunnerRuntime {
         : undefined;
       const base = {
         leaseExpiresAt: null,
-        // An attempt the runner never got didn't run: its claim time would say a session holds what it never read.
-        ...(guard.unsent ? { claimedAt: null } : {}),
+        // An attempt the runner never got didn't run: its claim time would say a session holds what it never read,
+        // and a session its claim took from another turn stays that turn's.
+        ...(guard.unsent
+          ? { claimedAt: null, ...(guard.unsent === 'borrowed' ? { providerSessionId: null } : {}) }
+          : {}),
         ...(await sessionReport(ctx, row, body)),
         ...(usage ? { usage } : {}),
       };

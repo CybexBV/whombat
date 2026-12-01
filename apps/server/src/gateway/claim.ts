@@ -15,7 +15,7 @@ import {
   type GatewayRefusalCode,
   gatewayRefusalText,
 } from '@whombat/core';
-import { and, desc, eq, isNotNull, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { burrows, dispatches, principals } from '../db/schema/index';
 import { providerLogins } from '../managed/providers/service';
@@ -156,6 +156,9 @@ export async function sessionOnOtherRoute(
         eq(dispatches.agentId, row.agentId),
         ne(dispatches.id, row.id),
         isNotNull(dispatches.finishedAt),
+        // A turn that ran in it: one refused before its route was recorded says nothing about the session's route.
+        isNotNull(dispatches.claimedAt),
+        inArray(dispatches.state, ['done', 'cancelled']),
       ),
     )
     .orderBy(desc(dispatches.finishedAt))
