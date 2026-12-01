@@ -117,7 +117,11 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   synthesis fails ([desk-display-talk.md](../decisions/desk-display-talk.md), appliance `nixos.md` NX-529).
   `WHOMBAT_VOICE=fake` brings a fake speech service and a fake fetcher whose downloads take a few seconds.
 - **Notifications** (`domain/message-notify.ts`): one rule decides what notifies the person, at their level for the
-  room; the agent and Whombat's signers are never notified. Do not disturb and quiet hours hold push back.
+  room (in a channel each person's own, `channel_notify`, every new message and reply unless they chose less); the
+  agent and Whombat's signers are never notified. Do not disturb and quiet hours hold push back, and so does the
+  conversation or thread being on one of the person's screens: each app says what is in front of the person
+  (`viewing.set`), which the box keeps in memory per device (`realtime/presence-tracker.ts`,
+  [notifications.md](../decisions/notifications.md) NT-20).
 - **Home** (`apps/server/src/home/`): `home.overview` (the things, Done recently with Undo, widgets, health, and the
   finished tasks of today, `doneToday`: `done_tasks` since the start of their day, each with its thread, whether a
   look's research there ended fixed, and Undo when the task made exactly one change that can still be undone;

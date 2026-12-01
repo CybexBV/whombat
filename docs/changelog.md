@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- A new message or reply now reaches your phone or browser with its text when you aren't looking at that
+  conversation, and stays quiet while you have it open.
+- Channels tell you about every new message and reply. Choose All, Mentions or Nothing for each channel in its menu.
 - On Beta, Digger answers on the Claude model your plan picks, the same one your assistant used before, so its
   replies read as well.
 - On Beta, Digger keeps going through a short Claude outage, finishes long jobs and replies that stopped halfway, and
