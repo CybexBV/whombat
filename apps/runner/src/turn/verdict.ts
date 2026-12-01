@@ -95,7 +95,11 @@ export class TurnVerdict {
       if (hit.length) this.managedOutcome ??= hit[0] as ManagedOutcome;
     }
     if (this.failure && !this.refusal && !this.managedOutcome) {
-      const classified = classifyProviderFailure(this.failure);
+      // A plan the provider itself reports used up is one, whatever its words: they may only say “rate limited”, which
+      // alone is a short wait.
+      const classified =
+        classifyProviderFailure(this.failure) ??
+        (this.credentialState === 'quota_exhausted' ? 'quota_exhausted' : null);
       // A gateway turn's failure is no sign-in's (AIG-10): what reads like one (a 401, a used-up pool) stays an ordinary
       // failure, which the server words for the gateway, instead of the copy about the agent's own sign-in.
       if (classified && !(turn.viaGateway && SIGN_IN_OUTCOMES.has(classified)))

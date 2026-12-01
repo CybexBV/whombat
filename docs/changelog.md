@@ -20,6 +20,8 @@ them once they have been tried on Beta.
   or a local model is no longer cut off after three minutes.
 - On Beta, when your own Claude plan is signed out, Digger asks you to sign in again instead of saying it couldn't
   check extra usage.
+- A short rate limit from ChatGPT or an API key no longer says your sign-in has hit its usage limit: the turn is
+  tried again, and if it still fails it says the provider isn't available right now.
 - While T3 Code works on a job, your phone buzzes again when it finishes or asks you something.
 - Chat no longer reloads itself every few seconds while T3 Code works on a job.
 - The Servers page follows your servers live again instead of waiting for a refresh, and picks up again by itself

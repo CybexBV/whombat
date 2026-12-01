@@ -60,6 +60,11 @@ describe('classifyTurnFailure (essentials-agents.md EA-08)', () => {
     ['Invalid API key · Please run /login (HTTP 401)', 'signin'],
     ['Your access token could not be refreshed because your refresh token was already used.', 'signin'],
     ['API Error: 529 Overloaded', 'provider'],
+    // OpenAI's short limit says “Rate limit reached”: a passing limit, not the plan's.
+    [
+      'Rate limit reached for gpt-6 in organization org-example on tokens per min (TPM): Limit 30000, Used 29800, Requested 900. Please try again in 1.4s.',
+      'provider',
+    ],
     ['stream disconnected before completion: error sending request', 'provider'],
     ['spawn codex ENOENT', 'provider'],
     // Fusebox 0.14's 503 when a stalled upstream is all that keeps the model away: a hiccup, not a pool without room.

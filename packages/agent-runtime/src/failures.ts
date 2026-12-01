@@ -150,7 +150,8 @@ const TEXT_RULES: [TurnFailureCode, RegExp][] = [
   ],
   [
     'usage_limit',
-    /usage[_ ]limit|hit your (usage )?limit|limit (has been )?reached|insufficient[_ ]quota|quota (exceeded|exhausted)|credit balance is too low|usageLimitExceeded/i,
+    // “Rate limit reached” is OpenAI's wording for a short limit, not the plan's: it reads as a provider hiccup below.
+    /usage[_ ]limit|hit your (usage )?limit|(?<!rate )limit (has been )?reached|insufficient[_ ]quota|quota (exceeded|exhausted)|credit balance is too low|usageLimitExceeded/i,
   ],
   [
     'signin',
