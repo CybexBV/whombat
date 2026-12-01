@@ -13,6 +13,7 @@ import {
 } from '../../db/schema/index';
 import type { Services } from '../../services';
 import type { FinanceDocumentStoredEvent } from '../archive';
+import { loggedError } from '../log';
 import { financeEnabled } from '../module';
 import { financePrincipal } from '../principal';
 import { financeStoreExtraction, meantForDossier } from './intake';
@@ -58,7 +59,7 @@ export async function readIntoDossier(
     if (!extraction.fields) throw err;
     // What was read couldn't be stored (something in the file the contract doesn't take): the document still gets
     // its dossier, as one to fill in by hand, so it never waits in every later round.
-    services.log.warn({ err: String(err), documentId }, 'finance: what was read could not be stored');
+    services.log.warn({ err: loggedError(err), documentId }, 'finance: what was read could not be stored');
     result = await store({ ...extraction, fields: null, evidence: {}, problem: 'unsupported_type' });
   }
   if (result.status !== 'ok') return 'failed';
@@ -126,7 +127,10 @@ export async function readWaitingDocuments(
       if (outcome === 'failed') failed++;
     } catch (err) {
       failed++;
-      services.log.warn({ err: String(err), documentId: doc.id }, 'finance: a document could not be read');
+      services.log.warn(
+        { err: loggedError(err), documentId: doc.id },
+        'finance: a document could not be read',
+      );
     }
   }
   return { read, failed };

@@ -13,6 +13,7 @@ import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import type { Services } from '../../services';
 import { financeMailBackfill, financeMailSourceRemove, financeMailSourceUpsert } from '../commands/mail';
+import { loggedError } from '../log';
 import { financeMailIntakeFor } from '../mail/intake';
 import { type ConnectionRow, listMailSources, mailSourceOf, ownerMailConnection } from '../mail/sources';
 import { financeError, financeRoute } from '../module';
@@ -35,7 +36,7 @@ async function foldersOf(services: Services, conn: ConnectionRow): Promise<MailF
         details: { reason: err.reason },
       });
     if (err instanceof ApiError) throw err;
-    services.log.warn({ err: String(err) }, 'finance mail: folders unread');
+    services.log.warn({ err: loggedError(err) }, 'finance mail: folders unread');
     throw new ApiError(
       'unavailable',
       'This mailbox’s folders can’t be read right now. Try again in a moment.',
