@@ -30,6 +30,7 @@ import {
 } from '../../db/schema/index';
 import { badRequest, notFound } from '../../lib/errors';
 import { askDossierAct, askRoute } from '../assistant/cards';
+import { draftAtOwnersRate } from '../booking/dossiers';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
@@ -393,7 +394,8 @@ export const financeActOnDossier = financeCommand({
           fieldsKey: fieldsKey(row.fields),
         });
         const saved = await save({ ...bumped, problem: null }, { promote: true }, null);
-        return toFinanceDossier(tx, saved.row);
+        if (!input.fxRate) return toFinanceDossier(tx, saved.row);
+        return toFinanceDossier(tx, await draftAtOwnersRate(tx, ctx, saved.row, input.fxRate, ownerId));
       }
       case 'not_invoice': {
         refuseBooking(row);

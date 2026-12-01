@@ -730,6 +730,40 @@ describe('a draft and its dossier', () => {
     expect((await dossier(moved)).status).toBe('proposed');
   });
 
+  it('drafts an invoice in another currency at the rate the owner gives', async () => {
+    const { dossierId } = await seedDossier('purchase_invoice', acme, {
+      ...march('2027-062'),
+      currency: 'USD',
+    });
+    // Booking can't draft it on its own: it has no rate.
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    expect(await liveDrafts(dossierId)).toEqual([]);
+    const out = await t.services.pipeline.commit(
+      financeActOnDossier,
+      {
+        dossierId,
+        act: { action: 'ready', expectedVersion: (await dossier(dossierId)).version, fxRate: '0.9' },
+      },
+      asOwner,
+    );
+    expect(out.status).toBe('ok');
+    expect(out.status === 'ok' && out.result.status).toBe('proposed');
+    const [draft] = await liveDrafts(dossierId);
+    if (!draft) throw new Error('no draft');
+    expect(draft.madeBy).toBe('person');
+    // $24.20 at 0.9 is €21.78, every line keeping its dollars and the owner's rate.
+    expect(draft.lines.find((l) => l.accountCode === '1600')).toMatchObject({
+      credit: 2178,
+      sourceAmount: 2420,
+    });
+    expect(draft.lines.map((l) => [l.sourceCurrency, l.fxRate, l.fxSource])).toEqual(
+      draft.lines.map(() => ['USD', '0.9', 'manual']),
+    );
+    // Booking's own run afterwards leaves the owner's draft alone.
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    expect((await liveDrafts(dossierId)).map((p) => p.id)).toEqual([draft.id]);
+  });
+
   it('asks whom a sales invoice is for when it names no customer', async () => {
     const { dossierId } = await seedDossier('sales_invoice', customer, {
       ...march('V-2027-061'),
