@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- On Beta, Digger answers on the Claude model your plan picks, the same one your assistant used before, so its
+  replies read as well.
+- On Beta, Digger keeps going through a short Claude outage, finishes long jobs and replies that stopped halfway, and
+  a long chat no longer gets stuck.
+- On Beta, Digger remembers more of a long chat and offers the same skills you see in Settings.
 - On the web, a message that may have gone through when the connection dropped no longer comes back into the box
   saying it couldn’t be sent, so you don’t send it twice.
 - On the phone, a message waiting to send keeps trying by itself while you’re connected, instead of waiting until
