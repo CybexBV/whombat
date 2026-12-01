@@ -13,6 +13,7 @@ import {
   type AutomationRecipe,
   AutomationRunId,
   AutomationStepId,
+  type AutomationStepState,
   buildRecipe,
   buildTemplate,
   clampTier,
@@ -1281,6 +1282,21 @@ export async function cancelRunDispatches(
 }
 
 /**
+ * A stopped run's steps in `states` are cancelled: nothing goes on waiting on them, and no card under them stays live.
+ */
+export async function cancelOpenSteps(
+  tx: Tx,
+  runId: string,
+  now: Date,
+  states: readonly AutomationStepState[],
+): Promise<void> {
+  await tx
+    .update(automationRunSteps)
+    .set({ state: 'cancelled', finishedAt: now, updatedAt: now })
+    .where(and(eq(automationRunSteps.runId, runId), inArray(automationRunSteps.state, [...states])));
+}
+
+/**
  * What cancelling a run does after its status: its agent turns stop, its unfinished steps are cancelled, and the thread
  * it started from hears it stopped (BP-C28), from the automation itself, in this commit.
  */
@@ -1289,15 +1305,7 @@ async function stopRunTail(ctx: ApplyContext, run: AutomationRunRow, reason: str
   await cancelRunDispatches(tx, run.id, ctx.now, ctx);
   // A feature request it waited on no longer waits (report-trackers.md TA-44).
   await stopRunRequests(ctx, run.id);
-  await tx
-    .update(automationRunSteps)
-    .set({ state: 'cancelled', finishedAt: ctx.now, updatedAt: ctx.now })
-    .where(
-      and(
-        eq(automationRunSteps.runId, run.id),
-        sql`${automationRunSteps.state} in ('pending', 'running', 'waiting', 'uncertain')`,
-      ),
-    );
+  await cancelOpenSteps(tx, run.id, ctx.now, ['pending', 'running', 'waiting', 'uncertain']);
   const [automation] = await tx.select().from(automations).where(eq(automations.id, run.automationId));
   const principal = automation ? await loadPrincipalRow(tx, automation.principalId) : undefined;
   if (automation && principal)

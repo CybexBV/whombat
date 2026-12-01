@@ -770,6 +770,52 @@ describe('calls to a URL', () => {
 });
 
 describe('limits and visibility', () => {
+  const shortLimit = { runTimeoutMinutes: 5, maxConcurrentRuns: 1, maxRunsPerDay: 10 };
+
+  it('a run out of time settles the step it waited on: no yes is asked any more', async () => {
+    w.setNow('2026-10-04T09:00:00.000Z');
+    const id = await w.publish(
+      def(
+        [
+          { id: 'approve', kind: 'request_approval', title: 'Go ahead?', details: 'It posts a note.' },
+          { id: 'note', kind: 'post_message', text: 'Approved, going on.' },
+        ],
+        { limits: shortLimit },
+      ),
+      { name: 'Out of time while asking' },
+    );
+    const runId = await start(id);
+    expect((await w.run(runId)).steps[0]?.state).toBe('waiting');
+    w.advance(10 * 60_000);
+    await w.settle();
+    const run = await w.run(runId);
+    expect(run.status).toBe('failed');
+    expect(run.steps.map((s) => s.state)).toEqual(['cancelled', 'pending']);
+  });
+
+  it('a run out of time with a step a stopped process left running needs a person to say what happened', async () => {
+    w.setNow('2026-10-04T10:00:00.000Z');
+    const id = await w.publish(
+      def([{ id: 'call', kind: 'http_callback', url: 'https://hooks.example.com/whombat', body: '{}' }], {
+        limits: shortLimit,
+      }),
+      { name: 'Out of time mid-call', grants: [{ keyId: 'messages.external', tier: 'can' }] },
+    );
+    const { runId } = await w.ok(IDS.mara, runAutomationNow, { automationId: id, test: false });
+    // Another process marked the call running, then stopped before the answer was recorded.
+    await w.services.db.execute(
+      sql`update automation_runs set status = 'running', started_at = ${w.now().toISOString()} where id = ${runId as string}`,
+    );
+    await w.services.db.execute(
+      sql`update automation_run_steps set state = 'running', attempt = 0, started_at = ${w.now().toISOString()}, idempotency_key = ${`${runId}:call`} where run_id = ${runId as string}`,
+    );
+    w.advance(10 * 60_000);
+    await w.settle();
+    const run = await w.run(runId as string);
+    expect(run.status).toBe('needs_review');
+    expect(run.steps[0]?.state).toBe('uncertain');
+  });
+
   it('a run over its token budget stops before asking an agent again', async () => {
     const id = await w.publish(
       def(
