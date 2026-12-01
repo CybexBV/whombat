@@ -9,6 +9,7 @@ import {
   useFinanceComparison,
   useFinanceCsv,
   useFinanceDocument,
+  useFinanceEntry,
   useFinanceImports,
   useFinanceLedger,
   useFinanceOpenItems,
@@ -18,7 +19,7 @@ import {
 import type { ComparisonRow, FinanceAdministration, OpenItem, VatPeriod } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { addDays, periodRange, vatPeriodOf } from '@whombat/core/finance';
-import { Ellipsis, Info, ListChecks } from 'lucide-react';
+import { Check, Ellipsis, Info, List } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -62,10 +63,16 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
   const period =
     search.period && report !== 'open' ? search.period : (periods[1] ?? periods[0] ?? day.slice(0, 4));
   const range = periodRange(period);
+  // The trial balance's picker says the days it covers; the others name the VAT period.
+  const periodLabel = (p: string) => {
+    if (report !== 'trial') return fmt.period(p);
+    const r = periodRange(p);
+    return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
+  };
   const choices =
     report === 'trial'
-      ? [...periods, day.slice(0, 4)].map((p) => ({ value: p, label: fmt.period(p) }))
-      : periods.map((p) => ({ value: p, label: fmt.period(p) }));
+      ? [...periods, day.slice(0, 4)].map((p) => ({ value: p, label: periodLabel(p) }))
+      : periods.map((p) => ({ value: p, label: periodLabel(p) }));
 
   const exportCsv = async () => {
     setMenu(false);
@@ -129,7 +136,7 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
             options={
               choices.some((c) => c.value === period)
                 ? choices
-                : [{ value: period, label: fmt.period(period) }, ...choices]
+                : [{ value: period, label: periodLabel(period) }, ...choices]
             }
           />
         )}
@@ -418,7 +425,7 @@ function Vat({
         <section className={cx(fin.card, fin.qcard)} data-vat-review={review.length}>
           <div className={fin.ch}>
             <span className={cx(fin.ic, fin.icWarn)}>
-              <Icon icon={ListChecks} size={18} />
+              <Icon icon={List} size={18} />
             </span>
             <div>
               <h3>{fmt.tp('fin.rep.toReview', review.length)}</h3>
@@ -426,12 +433,14 @@ function Vat({
             </div>
           </div>
           {review.map((r) => (
-            <div key={r.lineId} className={fin.row}>
-              <div className={fin.tx}>
-                <b>{t(reasonKey(r.reason))}</b>
-                <small>{t('fin.rep.reviewEntry')}</small>
-              </div>
-            </div>
+            <ReviewRow
+              key={r.lineId}
+              burrow={burrow}
+              entryId={r.entryId}
+              lineId={r.lineId}
+              reason={t(reasonKey(r.reason))}
+              fmt={fmt}
+            />
           ))}
         </section>
       ) : null}
@@ -585,7 +594,8 @@ function CompareTable({
   onExplain: (row: ComparisonRow) => void;
 }) {
   const { t } = fmt;
-  const amount = (n: number) => (whole ? fmt.whole(n) : fmt.money(n, currency));
+  // The VAT return's boxes are whole euros; the amounts still come in cents.
+  const amount = (n: number) => (whole ? fmt.whole(Math.trunc(n / 100)) : fmt.money(n, currency));
   return (
     <section className={fin.card}>
       <div className={fin.ch}>
@@ -620,8 +630,9 @@ function CompareTable({
                 </td>
                 <td className={fin.right}>
                   {r.status === 'same' ? (
-                    <span className={fin.okText} title={t('fin.cmp.same')}>
-                      <Dot tone="ok" />
+                    <span className={fin.okText}>
+                      <Icon icon={Check} size={16} />
+                      <span className={fin.srOnly}>{t('fin.cmp.same')}</span>
                     </span>
                   ) : r.status === 'open' && r.differenceId ? (
                     <button type="button" className={cx(fin.btn, fin.small)} onClick={() => onExplain(r)}>
@@ -658,7 +669,7 @@ function Explain({
   const { t } = fmt;
   const explain = useFinanceChange(burrow, api.finance.differencesExplain);
   const [text, setText] = useState('');
-  const amount = (n: number) => (whole ? fmt.whole(n) : fmt.money(n));
+  const amount = (n: number) => (whole ? fmt.whole(Math.trunc(n / 100)) : fmt.money(n));
   return (
     <FinanceModal onClose={onClose} title={t('fin.cmp.explainTitle', { key: row.key })}>
       <form
@@ -707,5 +718,37 @@ function Explain({
         </div>
       </form>
     </FinanceModal>
+  );
+}
+
+/** A line the VAT return waits on: its entry and amount once they are read, the reason under it. */
+function ReviewRow({
+  burrow,
+  entryId,
+  lineId,
+  reason,
+  fmt,
+}: {
+  burrow: string;
+  entryId: string;
+  lineId: string;
+  reason: string;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const entry = useFinanceEntry({ params: { burrow, entryId } }).data?.entry;
+  const line = entry?.lines.find((l) => l.id === lineId);
+  return (
+    <div className={fin.row} data-review-line={lineId}>
+      <div className={fin.tx}>
+        <b>{entry ? entry.description : reason}</b>
+        <small>{entry ? reason : t('fin.rep.reviewEntry')}</small>
+      </div>
+      {line ? (
+        <div className={fin.fg}>
+          <b>{fmt.money(line.debit || line.credit)}</b>
+        </div>
+      ) : null}
+    </div>
   );
 }

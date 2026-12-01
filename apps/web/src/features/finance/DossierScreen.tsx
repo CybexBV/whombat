@@ -27,7 +27,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { monthOf, parseAmount } from '@whombat/core/finance';
-import { ArrowLeft, Building2, Check, Copy, Ellipsis } from 'lucide-react';
+import { Building2, Check, ChevronLeft, Copy, Ellipsis } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -140,7 +140,7 @@ export function DossierScreen({
                   {t('fin.dos.notInvoice')}
                 </button>
               ) : null}
-              {dossier.administrationId && dossier.status !== 'booked' ? (
+              {dossier.status !== 'booked' ? (
                 <button type="button" className={fin.btn} onClick={() => setSameAs(true)}>
                   <Icon icon={Copy} size={16} />
                   {t('fin.dos.sameAs')}
@@ -277,7 +277,7 @@ function BackLink() {
   const { t } = useFinanceFormat();
   return (
     <Link to={'/finance/$tab' as never} params={{ tab: 'documents' } as never} className={fin.back}>
-      <Icon icon={ArrowLeft} size={16} />
+      <Icon icon={ChevronLeft} size={16} />
       {t('fin.dos.back')}
     </Link>
   );

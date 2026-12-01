@@ -735,10 +735,16 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           from: range.from,
           to: range.to,
           rubrics,
-          toReview: [
-            { lineId: 'fln_fxreview1', entryId: world.entries[0]?.id ?? 'fen_fx1', reason: 'no_code' },
-            { lineId: 'fln_fxreview2', entryId: world.entries[0]?.id ?? 'fen_fx1', reason: 'review_code' },
-          ],
+          // Two of the business's purchase lines, as the mock's review card has them.
+          toReview: world.entries
+            .filter((e) => e.administrationId === q('administrationId') && !e.reversesEntryId)
+            .flatMap((e) => (e.lines[0] ? [{ entry: e, line: e.lines[0] }] : []))
+            .slice(-2)
+            .map(({ entry, line }, i) => ({
+              lineId: line.id,
+              entryId: entry.id,
+              reason: i === 0 ? ('no_code' as const) : ('review_code' as const),
+            })),
           closed: closed !== undefined && closed !== null && monthOf(range.to) <= closed,
         });
       }

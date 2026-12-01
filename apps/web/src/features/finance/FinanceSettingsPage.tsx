@@ -22,7 +22,7 @@ import type {
   FinancePeriod,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { BookOpen, Building2, Check, Landmark, Mail, Plus } from 'lucide-react';
+import { Book, Building2, Check, Landmark, Mail, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -69,7 +69,11 @@ function FinanceSettings({ burrow }: { burrow: string }) {
         </div>
       </section>
       <Refusal error={toggle.error} />
-      {status.data?.diskEncrypted === false ? <Notice>{t('fin.set.disk')}</Notice> : null}
+      {status.data?.diskEncrypted === false ? (
+        <div className={fin.settingsNote}>
+          <Notice>{t('fin.set.disk')}</Notice>
+        </div>
+      ) : null}
       {enabled ? (
         <>
           <Businesses admins={list} fmt={fmt} />
@@ -206,7 +210,7 @@ function AccountsRow({
   return (
     <div className={cx(fin.row, first && fin.first)}>
       <span className={fin.ic}>
-        <Icon icon={BookOpen} size={17} />
+        <Icon icon={Book} size={17} />
       </span>
       <div className={fin.tx}>
         <b>{admin.legalName}</b>
@@ -301,7 +305,7 @@ function BankRow({
         <Icon icon={Landmark} size={17} />
       </span>
       <div className={fin.tx}>
-        <b className={fin.mono}>{ibanGroups(bank.iban)}</b>
+        <b>{ibanGroups(bank.iban)}</b>
         <small>
           {t('fin.set.bankLine', {
             business: admin?.name ?? '',

@@ -15,6 +15,9 @@
   box-sizing: border-box;
   max-width: 1120px;
   padding: 28px 40px 48px;
+  /* The mocks' page text: the rows' heights follow from it. */
+  font-size: 15px;
+  line-height: 1.45;
 }
 
 .top {
@@ -142,6 +145,8 @@
 
 .selectWrap select {
   appearance: none;
+  /* As wide as the chosen words, as the mocks draw it, where the browser can. */
+  field-sizing: content;
   border: 0;
   background: none;
   color: inherit;
@@ -205,7 +210,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  margin: 0;
+  margin: 1em 0;
   color: var(--mut);
   font-size: 13.5px;
   line-height: 1.5;
@@ -281,11 +286,6 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
-  align-items: start;
-}
-
-.twoStretch {
-  align-items: stretch;
 }
 
 .pad {
@@ -335,6 +335,7 @@
 }
 
 .chev {
+  display: flex;
   color: var(--mut);
   flex: none;
 }
@@ -676,6 +677,11 @@
   font: 500 13.5px var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
+}
+
+.chipCount {
+  font: 400 11.5px var(--font-mono);
+  opacity: 0.7;
 }
 
 .chip[aria-pressed="true"] {
@@ -1051,7 +1057,9 @@
   border-radius: var(--radius-button-large);
   background: none;
   color: var(--ink);
-  font: 400 14.5px var(--font-sans);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
 }
@@ -1303,6 +1311,18 @@
 .reverse {
   margin-left: 10px;
   font-size: 12.5px;
+}
+
+/* Reverse is there for the entry under the pointer or the keyboard; a touch screen always shows it. */
+@media (hover: hover) {
+  .reverse {
+    opacity: 0;
+  }
+
+  .ehead:hover .reverse,
+  .ehead:focus-within .reverse {
+    opacity: 1;
+  }
 }
 
 .small13 {

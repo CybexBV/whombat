@@ -226,7 +226,11 @@ function BankRow({
         ) : proposal ? (
           <div className={fin.match}>
             <b>{proposal.description}</b>
-            {proposal.problems.length ? <small className={fin.warnText}>{t('fin.bank.waits')}</small> : null}
+            {proposal.problems.length ? (
+              <small className={fin.warnText}>{t('fin.bank.waits')}</small>
+            ) : proposal.madeBy === 'rule' ? (
+              <small>{t('fin.bank.byRule')}</small>
+            ) : null}
           </div>
         ) : (
           <div className={cx(fin.match, fin.matchNone)}>

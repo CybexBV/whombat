@@ -112,7 +112,8 @@ export function BusinessSelect({
   const { t } = useWebI18n();
   return (
     <span className={cx(styles.selectWrap, big && styles.selectBig)}>
-      <Icon icon={Building2} size={16} />
+      {/* The header's picker wears the building; the ones in a tab's own row don't, as in the mocks. */}
+      {big ? <Icon icon={Building2} size={16} /> : null}
       <select
         aria-label={label}
         value={value ?? ''}
@@ -179,6 +180,8 @@ export function TabLink({
       to={to as never}
       params={(tab === 'overview' ? {} : { tab }) as never}
       search={(search ?? {}) as never}
+      // The router marks a link current by its path; the overview's would also match every tab below it.
+      activeOptions={{ exact: tab === 'overview', includeSearch: false }}
       className={className}
       {...rest}
     >

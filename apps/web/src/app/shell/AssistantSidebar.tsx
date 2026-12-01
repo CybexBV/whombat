@@ -16,7 +16,7 @@ import {
   Moon,
   Plug,
   Plus,
-  Receipt,
+  ReceiptEuro,
   Server,
   Settings2,
   Smartphone,
@@ -60,7 +60,7 @@ const NAV_ICONS: Record<AssistantNavId, LucideIcon> = {
   servers: Server,
   connections: Plug,
   automations: Zap,
-  finance: Receipt,
+  finance: ReceiptEuro,
   files: Folder,
   vault: Lock,
 };

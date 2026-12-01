@@ -8,6 +8,12 @@
 .settings {
   display: grid;
   gap: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.settingsNote {
+  margin-top: 12px;
 }
 
 .sgroup {
@@ -109,7 +115,28 @@
 
 select.inp {
   appearance: none;
-  background-image: none;
+  padding-right: 36px;
+  /* The mocks' chevron in the token colour: two short strokes meeting in a V. */
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.75px),
+      var(--mut) calc(50% - 0.75px),
+      var(--mut) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 0.75px),
+      var(--mut) calc(50% - 0.75px),
+      var(--mut) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    );
+  background-position:
+    calc(100% - 20px) 50%,
+    calc(100% - 15px) 50%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
   cursor: pointer;
 }
 

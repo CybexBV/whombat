@@ -218,7 +218,6 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
       gross: 139150,
       rate: '21',
       admin: HOLD,
-      ask: 'check_fields',
       status: 'needs_review',
       account: '4120',
     },
@@ -877,15 +876,11 @@ export function statusOf(world: World) {
       closedThrough: world.closed[a.id] ?? null,
       counts: {
         openQuestions: questions.filter((q) => q.administrationId === a.id).length,
+        // Counted as the server counts them.
         dossiersToReview: world.dossiers.filter(
-          (d) =>
-            d.administrationId === a.id &&
-            d.status === 'needs_review' &&
-            d.questions.every((q) => q.status !== 'open'),
+          (d) => d.administrationId === a.id && (d.status === 'new' || d.status === 'needs_review'),
         ).length,
-        bankLinesToBook: world.lines.filter(
-          (l) => l.administrationId === a.id && (l.status === 'new' || l.status === 'proposed'),
-        ).length,
+        bankLinesToBook: world.lines.filter((l) => l.administrationId === a.id && l.status === 'new').length,
         draftProposals: world.proposals.filter((p) => p.administrationId === a.id && p.status === 'draft')
           .length,
         openDifferences: comparisonRows(world, a.id).filter((r) => r.status === 'open').length,

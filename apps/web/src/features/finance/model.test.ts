@@ -11,6 +11,7 @@ import {
   amountOf,
   bookingTotals,
   checkLines,
+  documentCounts,
   dossierChip,
   filterDocuments,
   groupQuestions,
@@ -146,6 +147,10 @@ describe('the Documents filter and search', () => {
   it('keeps only what is to do under To do', () => {
     expect(filterDocuments(rows, 'todo', undefined).map((d) => d.id)).toEqual(['fds_1']);
     expect(filterDocuments(rows, 'all', '').length).toBe(3);
+  });
+
+  it('counts each chip from the whole list', () => {
+    expect(documentCounts(rows)).toEqual({ all: 3, todo: 1, booked: 1, not: 1 });
   });
 
   it('finds a supplier, a number or an amount typed either way', () => {

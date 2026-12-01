@@ -55,7 +55,6 @@ export type ChipKey =
   | 'fin.st.dup'
   | 'fin.st.unread'
   | 'fin.st.vat'
-  | 'fin.st.fields'
   | 'fin.st.paid'
   | 'fin.st.reading'
   | 'fin.st.ready'
@@ -69,7 +68,7 @@ const REASON_CHIP: Record<QuestionReason, ChipKey> = {
   possible_duplicate: 'fin.st.dup',
   unreadable: 'fin.st.unread',
   unknown_vat: 'fin.st.vat',
-  check_fields: 'fin.st.fields',
+  check_fields: 'fin.st.check',
   paid_by_other: 'fin.st.paid',
 };
 
@@ -104,6 +103,16 @@ export function dossierChip(
 /** Whether a document still asks something of the person (To do). */
 export function isToDo(d: { status: DossierStatus }): boolean {
   return d.status !== 'booked' && d.status !== 'not_invoice' && d.status !== 'duplicate';
+}
+
+/** How many documents each filter chip holds, counted from the whole unfiltered list. */
+export function documentCounts(rows: readonly { status: DossierStatus }[]): Record<DocumentFilter, number> {
+  return {
+    all: rows.length,
+    todo: rows.filter(isToDo).length,
+    booked: rows.filter((d) => d.status === 'booked').length,
+    not: rows.filter((d) => d.status === 'not_invoice').length,
+  };
 }
 
 /** The status the box filters on for a chip (To do is filtered here: it is several statuses). */

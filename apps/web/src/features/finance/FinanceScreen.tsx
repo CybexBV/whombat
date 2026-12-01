@@ -94,7 +94,7 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
   const openQuestions = data
     ? data.staging.openQuestions + data.administrations.reduce((n, a) => n + a.counts.openQuestions, 0)
     : 0;
-  const picker = !OWN_PICKER.includes(tab) && !dossierId;
+  const picker = !OWN_PICKER.includes(tab);
   const shownTab: FinanceTab = dossierId ? 'documents' : tab;
   const keep: FinanceSearch = search.admin ? { admin: search.admin } : {};
 
@@ -111,7 +111,16 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
               staging={tab === 'questions' || tab === 'documents'}
               label={t('fin.businessFilter')}
               big
-              onChange={(admin) => onSearch({ ...search, admin, reason: undefined })}
+              onChange={(admin) =>
+                // On a document's page the choice filters the list it came from.
+                dossierId
+                  ? void navigate({
+                      to: '/finance/$tab',
+                      params: { tab: 'documents' },
+                      search: admin ? { admin } : {},
+                    } as never)
+                  : onSearch({ ...search, admin, reason: undefined })
+              }
             />
           ) : null}
           <button
@@ -245,7 +254,7 @@ function Overview({
         <Icon icon={Eye} size={18} />
         <span>{t('fin.ov.shadow')}</span>
       </p>
-      <div className={cx(fin.two, fin.twoStretch)}>
+      <div className={fin.two}>
         {summaries.map((s) => (
           <BusinessCard key={s.id} summary={s} admin={byId.get(s.id)} fmt={fmt} />
         ))}
@@ -310,7 +319,7 @@ function BusinessCard({
         rows.map((r) => (
           <TabLink key={r.key} tab={r.tab} search={{ admin: summary.id }} className={fin.wr}>
             <span>{t(r.key)}</span>
-            <b className={r.warn ? fin.warnText : undefined}>{r.count}</b>
+            <b className={r.warn ? fin.warn : undefined}>{r.count}</b>
             <Chevron />
           </TabLink>
         ))
@@ -348,8 +357,9 @@ function ComingIn({
   const now = useNow(60_000);
   const sources = useFinanceMailSources({ params: { burrow } });
   const connectors = useConnectors({}, { retry: false, staleTime: 60_000 });
-  const mailbox = (connectionId: string) =>
-    connectors.data?.connections.find((c) => c.id === connectionId)?.email ?? connectionId;
+  // The connection's address; while it isn't known (or the connection went), the folder Finance reads names it.
+  const mailbox = (connectionId: string, folder: string) =>
+    connectors.data?.connections.find((c) => c.id === connectionId)?.email ?? folder;
   return (
     <section className={fin.card} data-finance-coming="">
       <div className={fin.ch}>
@@ -366,7 +376,7 @@ function ComingIn({
         .map((s) => (
           <div key={s.id} className={fin.row}>
             <div className={fin.tx}>
-              <b>{mailbox(s.connectionId)}</b>
+              <b>{mailbox(s.connectionId, s.folderName)}</b>
               <small>
                 {t('fin.ov.mailLabel', {
                   label: s.folderName,

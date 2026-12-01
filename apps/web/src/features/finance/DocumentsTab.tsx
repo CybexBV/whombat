@@ -13,7 +13,7 @@ import { type DragEvent, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
-import { dossierChip, filterDocuments, filterStatus, reasonsByDossier } from './model';
+import { documentCounts, dossierChip, filterDocuments, filterStatus, reasonsByDossier } from './model';
 import { BusinessSelect, DossierLink, EmptyCard, fin, StatusChip, useRefusalWords } from './parts';
 import { type DocumentFilter, type FinanceSearch, STAGING } from './search';
 
@@ -43,12 +43,15 @@ export function DocumentsTab({
   const [limit, setLimit] = useState(PAGE);
   const filter: DocumentFilter = search.filter ?? 'all';
   const admin = search.admin;
-  const query = {
-    limit,
-    ...(admin === STAGING ? { staging: true } : admin ? { administrationId: admin } : {}),
-    ...(filterStatus(filter) ? { status: filterStatus(filter) } : {}),
-  };
+  const where = admin === STAGING ? { staging: true } : admin ? { administrationId: admin } : {};
+  const query = { limit, ...where, ...(filterStatus(filter) ? { status: filterStatus(filter) } : {}) };
   const list = useFinanceDossiers({ params: { burrow }, query });
+  // The chips' counts come from the whole list (the same query as All and To do), and only once it all came in.
+  const whole = useFinanceDossiers({
+    params: { burrow },
+    query: { limit, ...where },
+  });
+  const counts = whole.data && whole.data.nextCursor === null ? documentCounts(whole.data.dossiers) : null;
   const questions = useFinanceQuestions({ params: { burrow }, query: { status: 'open', limit: 200 } });
   const reasons = reasonsByDossier(questions.data?.questions ?? []);
   const rows = filterDocuments(list.data?.dossiers ?? [], filter, search.q);
@@ -71,6 +74,7 @@ export function DocumentsTab({
             onClick={() => onSearch({ ...search, filter: f === 'all' ? undefined : f })}
           >
             {t(`fin.docs.filter.${f}`)}
+            {counts ? <small className={fin.chipCount}>{counts[f]}</small> : null}
           </button>
         ))}
         <BusinessSelect

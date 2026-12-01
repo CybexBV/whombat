@@ -16,7 +16,7 @@ import type {
 } from '@whombat/core';
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
-import { ArrowLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -28,7 +28,7 @@ const f = api.finance;
 type Draft = FinanceAdministrationInput;
 type Chart = 'nl_small_business' | 'empty';
 
-/** The legal forms offered first; any other can be typed. */
+/** The legal forms offered. */
 const LEGAL_FORMS = [
   'B.V.',
   'N.V.',
@@ -98,10 +98,10 @@ export function BusinessForm({ burrow, adminId }: { burrow: string; adminId: str
   return (
     <div className={fin.settings} data-finance-business={adminId}>
       <Link to="/settings" search={{ tab: 'finance' } as never} className={fin.back}>
-        <Icon icon={ArrowLeft} size={16} />
+        <Icon icon={ChevronLeft} size={16} />
         {t('fin.biz.back')}
       </Link>
-      <h2 className={fin.titleSmall}>{fresh ? t('fin.biz.new') : (admin?.legalName ?? '')}</h2>
+      <h2 className={cx(fin.title, fin.titleSmall)}>{fresh ? t('fin.biz.new') : (admin?.legalName ?? '')}</h2>
       {stale ? <Notice warn>{t('fin.err.stale')}</Notice> : null}
       {fresh ? (
         <Form burrow={burrow} admin={null} fmt={fmt} onStale={() => setStale(true)} />
@@ -210,21 +210,23 @@ function Form({
         </Field>
         <Field label={t('fin.biz.legalForm')}>
           {(id) => (
-            <>
-              <input
-                id={id}
-                className={fin.inp}
-                list={`${id}-forms`}
-                value={draft.legalForm ?? ''}
-                maxLength={60}
-                onChange={(e) => set('legalForm', orNull(e.target.value))}
-              />
-              <datalist id={`${id}-forms`}>
-                {LEGAL_FORMS.map((x) => (
-                  <option key={x} value={x} />
-                ))}
-              </datalist>
-            </>
+            <select
+              id={id}
+              className={fin.inp}
+              value={draft.legalForm ?? ''}
+              onChange={(e) => set('legalForm', orNull(e.target.value))}
+            >
+              {draft.legalForm === null ? <option value="">—</option> : null}
+              {LEGAL_FORMS.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+              {/* A form saved before, or by another app, that isn't in the list stays choosable. */}
+              {draft.legalForm !== null && !LEGAL_FORMS.includes(draft.legalForm) ? (
+                <option value={draft.legalForm}>{draft.legalForm}</option>
+              ) : null}
+            </select>
           )}
         </Field>
         <Field label={t('fin.biz.country')}>
