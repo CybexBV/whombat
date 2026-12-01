@@ -72,9 +72,13 @@ export function readXaf(bytes: Uint8Array): { file: XafFile | null; problems: Im
   }
 }
 
-/** The business an audit file goes into, as `companyProblems` checks it: with the VAT ids it had before. A read. */
+/**
+ * The business an audit file goes into, as `companyProblems` checks it: with the VAT ids it had before and the days it
+ * had them, and the VAT ids the box's other businesses have or had. A read.
+ */
 export async function businessIdentity(db: Db, admin: AdministrationRow): Promise<BusinessIdentity> {
-  const routing = (await routingAdministrations(db, admin.burrowId)).find((a) => a.id === admin.id);
+  const all = await routingAdministrations(db, admin.burrowId);
+  const routing = all.find((a) => a.id === admin.id);
   return {
     name: admin.name,
     legalName: admin.legalName,
@@ -84,7 +88,10 @@ export async function businessIdentity(db: Db, admin: AdministrationRow): Promis
     vatId: admin.vatId,
     vatTaxNumber: admin.vatTaxNumber,
     baseCurrency: admin.baseCurrency,
-    earlierVatIds: routing?.earlierVatIds?.map((c) => c.vatId) ?? [],
+    earlierVatIds: routing?.earlierVatIds ?? [],
+    othersVatIds: all
+      .filter((a) => a.id !== admin.id)
+      .flatMap((a) => [a.vatId, ...(a.earlierVatIds ?? []).map((c) => c.vatId)]),
   };
 }
 
