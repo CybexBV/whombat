@@ -472,7 +472,7 @@ export const MANAGED_COPY_WORDS = treeCatalogs(
       title: 'Set up this device',
       sub: 'This device doesn’t know this Whombat yet. So that it connects to your Whombat and nothing else, set it up with something you already trust:',
       ways: {
-        one: 'A link from a device that’s already set up: there, open Settings → Sign-in and security and choose “Add a device”.',
+        one: 'A link from a device that’s already set up: there, open Settings → Sign-in and security, choose “Add a computer” or “Show QR code” (on a phone, “Add a device”), and copy the link.',
         two: 'A recovery kit, if you made one.',
       },
       tip: 'Whombat’s servers only pass your connection along. This device checks that it reaches your Whombat with a link or a kit you trust.',
@@ -1041,7 +1041,7 @@ export const MANAGED_COPY_WORDS = treeCatalogs(
       title: 'Stel dit apparaat in',
       sub: 'Dit apparaat kent deze Whombat nog niet. Stel het in met iets wat je al vertrouwt, zodat het met je Whombat verbindt en met niets anders:',
       ways: {
-        one: 'Een link van een apparaat dat al is ingesteld: open daar Instellingen → Inloggen en beveiliging en kies “Apparaat toevoegen”.',
+        one: 'Een link van een apparaat dat al is ingesteld: open daar Instellingen → Inloggen en beveiliging, kies “Een computer toevoegen” of “QR-code tonen” (op een telefoon “Apparaat toevoegen”) en kopieer de link.',
         two: 'Een herstelpakket, als je er een hebt gemaakt.',
       },
       tip: 'De servers van Whombat geven je verbinding alleen door. Dit apparaat controleert met een link of pakket dat je vertrouwt dat het je Whombat bereikt.',

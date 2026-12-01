@@ -269,7 +269,7 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'enroll.claim.begin': (c, i) => c.trust.claimBegin(identityOf(c.principal), c.session, i),
   'enroll.claim': (c, i) => c.trust.claim(identityOf(c.principal), c.session, i),
   // Sign in at the box (signin-at-box BX-02…BX-07): the code on its screen, then the claim's CPace.
-  'enroll.screen.request': (c, i) => c.trust.screen.request(identityOf(c.principal), i),
+  'enroll.screen.request': (c, i) => c.trust.screen.request(identityOf(c.principal), i, c.session?.transport),
   'enroll.screen.begin': (c, i) => c.trust.screen.begin(identityOf(c.principal), c.session, i),
   'enroll.screen': (c, i) => c.trust.screen.confirm(identityOf(c.principal), c.session, i),
   'enroll.pair.request': (c, i) => c.trust.pairRequest(identityOf(c.principal), i, c.session?.transport),
