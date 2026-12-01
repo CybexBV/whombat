@@ -961,8 +961,10 @@ export class RunnerRuntime {
         // What the turn was still doing is interrupted, never done (WS-15); a new state is a lifecycle frame.
         await interruptActivity(tx, session, [id], now);
         if (outcome.changed) await publishDispatches(tx, session, [id]);
-        // Its replies in Chat say what really ran (chat-runtime.md CR-07, CR-08; chat-runtime-server.md CR-S09).
-        await correctRanOn(session, id, body);
+        // Its replies say what really ran, once this commits: an edit or a delete locks a reply before the turn.
+        session.after(() =>
+          this.services.pipeline.transactAccount((_, s) => correctRanOn(s, id, body)).then(() => {}),
+        );
       }
       return outcome;
     });

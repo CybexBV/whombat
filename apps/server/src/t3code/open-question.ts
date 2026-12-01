@@ -9,11 +9,15 @@ import { t3Watches } from '../db/schema/index';
 import type { Services } from '../services';
 import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../things/kinds/business/t3code';
 
-/** Why a message can't go to the thread now, with how to answer its question; null when nothing waits. */
+/**
+ * Why a message can't go to the thread now, with how to answer its question; null when nothing waits. In a turn a
+ * member asked for, only that the owner answers it: T3 Code's question is the owner's, as on the member's card.
+ */
 export async function openQuestionRefusal(
   services: Services,
   connection: CatalogConnectionRow,
   args: Record<string, unknown>,
+  asMember = false,
 ): Promise<string | null> {
   if (typeof args.threadId !== 'string') return null;
   const threadId = args.threadId;
@@ -38,8 +42,13 @@ export async function openQuestionRefusal(
     });
   const [requestId] = requestIdsOf(await ask({ action: 'list' }));
   if (!requestId) return null;
+  if (asMember) return OWNERS_QUESTION;
   return openQuestionText(threadId, requestId, requestOf(await ask({ action: 'read', requestId }), threadId));
 }
+
+export const OWNERS_QUESTION =
+  'Not sent: that thread waits for the owner to answer its question, and T3 Code holds every message until then. ' +
+  'Tell the person the owner needs to answer it first.';
 
 /** The refusal, for the agent: the call that answers the question and the choices it takes. */
 export function openQuestionText(threadId: string, requestId: string, request: T3Request | null): string {

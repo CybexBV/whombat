@@ -408,19 +408,21 @@ async function lastTurnOf(db: Queryable, row: DispatchRow, ranOnly = true) {
 
 /**
  * What a resumed session has seen already (HE-40): the messages up to its last turn's start, and the agent's own
- * messages until that turn ended (it wrote them there). A retry resuming the session its own first attempt began has
- * seen everything up to the turn's request. Null for a fresh session, and for one whose last finished turn isn't known
- * (its turns failed or were stopped): it gets the window.
+ * messages until that turn ended (it wrote them there). A retry resuming the session its own earlier attempt ran in has
+ * seen everything up to the turn's request; one whose claim took the session from another turn (`borrowed`) hasn't.
+ * Null for a fresh session, and for one whose last finished turn isn't known (its turns failed or were stopped): it
+ * gets the window.
  */
 export async function sessionSince(
   db: Queryable,
   row: DispatchRow,
   triggerAt: Date | null,
+  borrowed = false,
 ): Promise<{ before: Date; ownUntil: Date | null } | null> {
   if (!sessionMatchesEngine(row.providerSessionId, row.engine)) return null;
   const last = await lastTurnOf(db, row);
   if (last?.claimedAt) return { before: last.claimedAt, ownUntil: last.finishedAt };
-  return row.attempts > 1 ? { before: triggerAt ?? row.createdAt, ownUntil: null } : null;
+  return row.attempts > 1 && !borrowed ? { before: triggerAt ?? row.createdAt, ownUntil: null } : null;
 }
 
 /** A folder name for the session's turns without a working directory: the same for every turn of the thread. */
@@ -531,13 +533,20 @@ export async function withholdSession(
  * Marks the conversation's turns at work when an edit, a delete or a restore's repair forgets what the assistant read
  * there: a session such a turn names only later began with the old words (`sessionReport`). Marked before the sessions
  * are looked up (`sessionsSince`): a report racing the edit waits for the mark, or is committed before that lookup.
+ * A turn someone stopped whose runner hasn't let go yet still reports its session when it does: marked too.
  */
 export async function markTurnsAtWork(tx: Tx, conversationId: string, now: Date): Promise<void> {
   await tx
     .update(dispatches)
     .set({ contextForgottenAt: now })
     .where(
-      and(eq(dispatches.conversationId, conversationId), inArray(dispatches.state, ['claimed', 'running'])),
+      and(
+        eq(dispatches.conversationId, conversationId),
+        or(
+          inArray(dispatches.state, ['claimed', 'running']),
+          and(eq(dispatches.state, 'cancelled'), isNotNull(dispatches.leaseExpiresAt)),
+        ),
+      ),
     );
 }
 

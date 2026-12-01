@@ -31,6 +31,7 @@ import { limitWordsFor } from '../devices/store';
 import { AppBindError, bindAppUpdateArgs } from '../hosts/tools-apps';
 import { withImage } from '../mcp/image';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
+import { turnReadsAsMember } from '../members/approval-view';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, shortName } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
@@ -291,7 +292,8 @@ export const CONNECTION_TOOL_HANDLERS: {
     }
     // A message to a thread that waits for its question's answer would wait with it; the question is answered instead.
     if (c.row.catalogId === 't3code' && tool.name === 't3_thread_send') {
-      const asks = await openQuestionRefusal(services, c.row, args);
+      const asMember = await turnReadsAsMember(services.db, ctx.dispatch);
+      const asks = await openQuestionRefusal(services, c.row, args, asMember);
       if (asks) return { status: 'blocked', eventId: null, message: asks };
     }
     // Off refuses before anything is signed (CX-20): a write on a connection that looks only (CS-10), the tool is off,
