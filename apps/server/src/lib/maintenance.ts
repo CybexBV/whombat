@@ -8,6 +8,9 @@
  * - scope `writes` (a backup checkpoint): a write barrier. New writes wait, in the commit pipeline and outside it
  *   (`db/writes.ts` `dbWrite`), the ones in flight finish, file-moving workers pause; running turns continue (their
  *   writes wait too).
+ * - a backup's scope `all` (the copy fallback on a filesystem without snapshots): the drain first, and once the
+ *   running work it waits for has finished, the write barrier too (`holdWritesOnceDrained`), so the database dump and
+ *   the copied files agree. Writes flow while work drains: a running turn that has to write must be able to finish.
  *
  * The caller holds it with a lease: without a renewal (the same request id) the gate opens again by itself, so a
  * crashed manager or backup service never leaves the runtime drained.
@@ -35,6 +38,8 @@ export class MaintenanceGate {
   quarantined = false;
   #leaseTimer: NodeJS.Timeout | null = null;
   #barrierWaiters: (() => void)[] = [];
+  /** A backup's scope `all` holds writes too, from the moment its running work had drained. */
+  #writesLatched = false;
   /** Writes in flight (`dbWrite` counts them, the commit pipeline's among them). */
   activeWrites = 0;
   /**
@@ -70,11 +75,19 @@ export class MaintenanceGate {
   }
 
   /**
-   * A backup holds writes now (scope `writes`). Synchronous, so a write can see the barrier open and count itself in
-   * one step, with no moment between them for a backup to take its hold (`db/writes.ts`).
+   * A backup holds writes now (scope `writes`, or its drained scope `all`). Synchronous, so a write can see the barrier
+   * open and count itself in one step, with no moment between them for a backup to take its hold (`db/writes.ts`).
    */
   get writesHeld(): boolean {
-    return this.#hold?.scope === 'writes';
+    return this.#hold?.scope === 'writes' || (this.#hold?.scope === 'all' && this.#writesLatched);
+  }
+
+  /**
+   * A backup's scope `all` found no running work left: from now on writes wait as well, until it resumes. Holds of
+   * other reasons (an update, a network change) never hold writes: the runtime stops or carries on after them.
+   */
+  holdWritesOnceDrained(): void {
+    if (this.#hold?.scope === 'all' && this.#hold.reason === 'backup') this.#writesLatched = true;
   }
 
   /** Any drain (either scope) is held. */
@@ -108,8 +121,9 @@ export class MaintenanceGate {
   }
 
   /**
-   * New writes wait here while a `writes` barrier is held. A drain of scope `all` doesn't hold them: it stops the work
-   * that starts most of them instead (turns, automation steps, session commands).
+   * New writes wait here while a write barrier is held. A drain of scope `all` holds them only for a backup and only
+   * once its running work has drained; before that, and for an update, it stops the work that starts most of them
+   * instead (turns, automation steps, session commands).
    */
   async writeBarrier(): Promise<void> {
     while (this.writesHeld) await new Promise<void>((resolve) => this.#barrierWaiters.push(resolve));
@@ -128,13 +142,18 @@ export class MaintenanceGate {
     if (this.#hold && this.#hold.requestId !== requestId) return 'busy';
     const leaseMs = options.leaseMs ?? 24 * 3600_000;
     const wasDraining = this.draining;
+    const scope = options.scope ?? this.#hold?.scope ?? 'all';
+    // A renewal keeps the latch; a new hold, or another scope or reason, starts without it.
+    if (!this.#hold || this.#hold.scope !== scope || this.#hold.reason !== reason) this.#writesLatched = false;
     this.#hold = {
       requestId,
-      scope: options.scope ?? this.#hold?.scope ?? 'all',
+      scope,
       reason,
       since: this.#hold?.since ?? now,
       leaseUntil: new Date(now.getTime() + leaseMs),
     };
+    // Writes that waited at a barrier this hold no longer has go on now, not only at the resume.
+    if (!this.writesHeld) for (const w of this.#barrierWaiters.splice(0)) w();
     if (this.#leaseTimer) clearTimeout(this.#leaseTimer);
     this.#leaseTimer = setTimeout(() => this.resume(), leaseMs);
     this.#leaseTimer.unref?.();
@@ -149,6 +168,7 @@ export class MaintenanceGate {
       return 'busy';
     const wasDraining = this.draining;
     this.#hold = null;
+    this.#writesLatched = false;
     if (this.#leaseTimer) clearTimeout(this.#leaseTimer);
     this.#leaseTimer = null;
     for (const w of this.#barrierWaiters.splice(0)) w();

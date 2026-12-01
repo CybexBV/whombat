@@ -404,6 +404,9 @@ export class AdminSocket {
           estimatedMs: 5_000,
         });
     }
+    // A backup's copy needs the files and the database still: once its running work has drained, writes wait too, and
+    // the write transactions still in flight below are what it waits for next.
+    if (scope === 'all' && blockers.length === 0) services.maintenance.holdWritesOnceDrained();
     // A write to 1Password going on finishes; the sync starts none while the drain holds.
     if (onePasswordSyncFor(services).writing)
       blockers.push({

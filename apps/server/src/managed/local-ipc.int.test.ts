@@ -157,6 +157,26 @@ describe('admin socket', () => {
     expect(wrote).toBe(true);
   });
 
+  it('holds writes under a backup’s scope `all` once it is safe, and never under an update’s', async () => {
+    const backup = { v: 1, requestId: 'bk-copy', reason: 'backup', scope: 'all', leaseMs: 60_000 } as const;
+    const first = await call('/drain', backup);
+    expect(DrainStatus.parse(first.body)).toMatchObject({ safe: true });
+    expect(m.t.services.maintenance.writesHeld).toBe(true);
+    let wrote = false;
+    const writing = m.t.services.pipeline.transactAccount(async () => {
+      wrote = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(wrote).toBe(false);
+    await call('/resume', { v: 1, requestId: 'bk-copy' });
+    await writing;
+    expect(wrote).toBe(true);
+
+    await call('/drain', { ...backup, requestId: 'upd-2', reason: 'update' });
+    expect(m.t.services.maintenance.writesHeld).toBe(false);
+    await call('/resume', { v: 1, requestId: 'upd-2' });
+  });
+
   it('sets the claim window and the facts (appliance.status reads them)', async () => {
     expect(
       (
