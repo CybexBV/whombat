@@ -296,6 +296,8 @@ const handlers: Handlers = {
     applyApproval(ctx.qc, approval);
     invalidateWork(ctx.qc);
     refreshNeedsYouCount(ctx.qc);
+    // A decided card no longer keeps its thread waiting.
+    invalidateWaiting(ctx);
     return true;
   },
 
@@ -942,7 +944,36 @@ function applyMessage(ctx: Ctx, m: Message, created: boolean): boolean {
   // A council's or checklist's card moved on: its thread's row says how far it is.
   if (m.card?.kind === 'council' || m.card?.kind === 'delegation')
     void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') });
+  else if (changesWaiting(qc, m)) invalidateWaiting(ctx);
   return true;
+}
+
+/** Cards that make their thread wait for the person while they are open (the server's `waitingThreads`). */
+const WAITING_CARDS: ReadonlySet<string> = new Set(['approval', 'guide', 'feature_request']);
+
+/**
+ * Whether a message may change what its thread waits for: the agent asking something, a card the person answers, or a
+ * reply in a thread a list shows waiting (it may answer it). Only the server knows its rules (a week unanswered, cards
+ * elsewhere), so the lists read again rather than guess.
+ */
+function changesWaiting(qc: QueryClient, m: Message): boolean {
+  if (m.asks || (m.card && WAITING_CARDS.has(m.card.kind))) return true;
+  if (!m.threadRootId) return false;
+  const root = m.threadRootId;
+  for (const id of ['chats.threads', 'channels.threads'])
+    for (const { data } of cachedData<InfiniteData<{ threads: { rootId: string; waiting?: boolean }[] }>>(
+      qc,
+      id,
+    ))
+      if ('pages' in data && data.pages.some((p) => p.threads.some((t) => t.rootId === root && t.waiting)))
+        return true;
+  return false;
+}
+
+/** The threads lists read again, at most once a window, for what waits in them. */
+function invalidateWaiting(ctx: Ctx): void {
+  invalidateCalmly(ctx.qc, ctx.state.calm, 'chats.threads');
+  invalidateCalmly(ctx.qc, ctx.state.calm, 'channels.threads');
 }
 
 /**
