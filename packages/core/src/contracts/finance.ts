@@ -20,6 +20,7 @@ import {
   AccountRole,
   AccountType,
   BankLineStatus,
+  CurrencyCode,
   DossierKind,
   DossierStatus,
   FINANCE_ADMINISTRATIONS_MAX,
