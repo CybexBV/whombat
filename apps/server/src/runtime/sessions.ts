@@ -337,6 +337,7 @@ export async function previousSessionForRun(
       state: dispatches.state,
       session: dispatches.providerSessionId,
       capped: dispatches.capped,
+      claimedAt: dispatches.claimedAt,
     })
     .from(dispatches)
     .where(
@@ -353,8 +354,10 @@ export async function previousSessionForRun(
       (engine === 'digger'
         ? sessionMatchesEngine(r.session, 'digger')
         : !isEngineSessionId(r.session) || sessionMatchesEngine(r.session, 'hermes')) &&
-      r.state !== 'claimed' &&
-      r.state !== 'running' &&
+      // A turn that ran and ended there (as `chooseSession` takes a thread's): not one at work or waiting to try again,
+      // nor one that failed or was refused before it ran.
+      (r.state === 'done' || r.state === 'cancelled') &&
+      r.claimedAt !== null &&
       r.capped === capped,
   );
   return found?.session ?? null;
@@ -406,7 +409,8 @@ async function lastTurnOf(db: Queryable, row: DispatchRow, ranOnly = true) {
 /**
  * What a resumed session has seen already (HE-40): the messages up to its last turn's start, and the agent's own
  * messages until that turn ended (it wrote them there). A retry resuming the session its own first attempt began has
- * seen everything up to the turn's request. Null for a fresh session: it gets the window.
+ * seen everything up to the turn's request. Null for a fresh session, and for one whose last finished turn isn't known
+ * (its turns failed or were stopped): it gets the window.
  */
 export async function sessionSince(
   db: Queryable,
@@ -416,7 +420,7 @@ export async function sessionSince(
   if (!sessionMatchesEngine(row.providerSessionId, row.engine)) return null;
   const last = await lastTurnOf(db, row);
   if (last?.claimedAt) return { before: last.claimedAt, ownUntil: last.finishedAt };
-  return { before: triggerAt ?? row.createdAt, ownUntil: null };
+  return row.attempts > 1 ? { before: triggerAt ?? row.createdAt, ownUntil: null } : null;
 }
 
 /** A folder name for the session's turns without a working directory: the same for every turn of the thread. */
@@ -502,11 +506,6 @@ async function sessionsWhere(db: Queryable, where: ReturnType<typeof and>): Prom
   });
 }
 
-/**
- * The sessions of a conversation's turns that hadn't ended by `since`: what may hold a message from then on. A turn that
- * began after it read it in its window or thread (later threads too, CH-03); one at work then may have been handed it as
- * a follow-up or read it with its tools; one queued again after a failed attempt keeps its session for the next.
- */
 /** Takes a session the claim borrowed off the turn again, as long as the turn still holds that claim. */
 export async function withholdSession(
   services: Services,
@@ -542,6 +541,11 @@ export async function markTurnsAtWork(tx: Tx, conversationId: string, now: Date)
     );
 }
 
+/**
+ * The sessions of a conversation's turns that hadn't ended by `since`: what may hold a message from then on. A turn that
+ * began after it read it in its window or thread (later threads too); one at work then may have been handed it as a
+ * follow-up or read it with its tools; one queued again after a failed attempt keeps its session for the next.
+ */
 export function sessionsSince(db: Queryable, conversationId: string, since: Date) {
   return sessionsWhere(
     db,

@@ -205,6 +205,42 @@ describe('a Chat thread’s Hermes session', () => {
     await complete(retry, { outcome: 'done', providerSessionId: 'hermes:local-printer' });
   });
 
+  it('a turn the server couldn’t hand to the runner gives a session its claim took back to the turn it came from', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Look at the boiler later.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-boiler' });
+    await say(IDS.mara, IDS.dmDusty, 'And the radiators.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:local-boiler');
+    const error = 'context: the agent’s grants could not be read';
+    await t.services.runtime.finalize(
+      second.dispatch.id,
+      { outcome: 'failed', error },
+      { unsent: 'borrowed' },
+    );
+    const [requeued] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, second.dispatch.id));
+    expect(requeued).toMatchObject({ state: 'queued', providerSessionId: null, claimedAt: null });
+    // Outsiders write meanwhile: the retry starts fresh, and the session stays with the turn that ran in it.
+    await t.services.db.update(messages).set({ outsidersRun: true }).where(eq(messages.id, root));
+    await t.services.db
+      .update(dispatches)
+      .set({ notBefore: null })
+      .where(eq(dispatches.id, second.dispatch.id));
+    const retry = await claim();
+    expect(retry.dispatch).toMatchObject({ id: second.dispatch.id, providerSessionId: null });
+    await complete(retry, { outcome: 'done', providerSessionId: 'hermes:local-boiler-2' });
+    const [kept] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, first.dispatch.id));
+    expect(kept?.providerSessionId).toBe('hermes:local-boiler');
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-boiler'));
+    expect(drops).toHaveLength(0);
+  });
+
   it('a turn the server never handed to the runner doesn’t hide from the next one what came after the session ran', async () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'Look at the garage.');
     const first = await claim();
@@ -257,6 +293,71 @@ describe('a Chat thread’s Hermes session', () => {
     expect(fifth.dispatch.providerSessionId).toBe('hermes:local-shed');
     expect(shown(fifth)).toEqual(expect.arrayContaining(['Fix the gutter.', 'And the roof.']));
     await complete(fifth, { outcome: 'done', providerSessionId: 'hermes:local-shed' });
+  });
+
+  it('a session whose only turn was stopped is resumed with the whole window, not only the request', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Plan the party.');
+    const first = await claim();
+    await beat(first, 'hermes:local-party');
+    await say(IDS.dusty, IDS.dmDusty, 'I’ll start with the guest list.', root);
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', finishedAt: new Date(), cancelReason: 'cancelled' })
+      .where(eq(dispatches.id, first.dispatch.id));
+    await say(IDS.mara, IDS.dmDusty, 'Add Noor.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:local-party');
+    expect(shown(second)).toEqual(expect.arrayContaining(['I’ll start with the guest list.', 'Add Noor.']));
+    await complete(second, { outcome: 'done', providerSessionId: 'hermes:local-party' });
+  });
+
+  it('a run’s next turn doesn’t carry on the session of a run turn that failed', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Start the invoice run.');
+    const started = await claim();
+    await complete(started, { outcome: 'done', providerSessionId: 'hermes:local-invoices' });
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'failed', error: 'boom' })
+      .where(eq(dispatches.id, started.dispatch.id));
+    const [turn] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, started.dispatch.id));
+    const runId = newId('run');
+    await t.services.db.insert(runs).values({
+      id: runId,
+      burrowId: t.burrowId,
+      number: 9103,
+      agentId: IDS.dusty,
+      title: 'send the invoices',
+      branch: 'feat/invoices',
+      status: 'live',
+      askedById: IDS.mara,
+      conversationId: IDS.dmDusty,
+      dispatchId: started.dispatch.id,
+      startedAt: t.services.clock(),
+    });
+    const id = newId('dispatch');
+    await t.services.db.insert(dispatches).values({
+      id,
+      burrowId: t.burrowId,
+      agentId: IDS.dusty,
+      trigger: 'run_control',
+      mode: 'run',
+      conversationId: IDS.dmDusty,
+      threadRootId: root,
+      runId,
+      state: 'queued',
+      onBehalfOfAccountId: turn?.onBehalfOfAccountId ?? null,
+      createdAt: t.services.clock(),
+    });
+    const claimed = await t.services.runtime.claimOne('rnr_sessions', ['claude']);
+    expect(claimed).toMatchObject({ id, providerSessionId: null });
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.id, id));
+    await t.services.db.update(runs).set({ status: 'done' }).where(eq(runs.id, runId));
   });
 
   it('a thread with outsiders’ messages starts each turn afresh and keeps the sessions its turns ran in', async () => {

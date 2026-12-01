@@ -12,6 +12,7 @@ them once they have been tried on Beta.
 - When an answer from your assistant fails or you stop it, its next answer no longer misses what you wrote before it.
 - Words you edit out of a message right after sending it no longer stay in your assistant’s conversation.
 - A moment when the AI gateway can’t be reached no longer makes your assistant lose the conversation it was having.
+- When someone you invited asks for more detail on a message, your own view of it keeps its links to T3 Code.
 - Search no longer finds a message by words you edited out or deleted.
 - A restored backup no longer shows what a request for your OK would have run: its message says such a request was
   there. Restoring a backup again also fixes messages an earlier restore brought back with those words.

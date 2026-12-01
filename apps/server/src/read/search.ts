@@ -30,13 +30,11 @@ import {
   and,
   desc,
   eq,
-  exists,
   gte,
   inArray,
   isNull,
   lt,
   notExists,
-  notInArray,
   or,
   type SQL,
   sql,
@@ -490,11 +488,6 @@ async function searchScope(
           ),
         ),
     ),
-    // A message's entry only while the message is there: an index write racing its delete can leave one behind.
-    or(
-      notInArray(searchDocuments.type, ['MESSAGE', 'THREAD']),
-      exists(db.select({ id: messages.id }).from(messages).where(eq(messages.id, searchDocuments.id))),
-    ) as SQL,
   ];
   if (tsq) where.push(sql`${searchDocuments.tsv} @@ ${tsq}::tsquery`);
   if (input.from) {

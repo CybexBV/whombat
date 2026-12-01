@@ -56,7 +56,7 @@ import {
 import { notifyForMessage } from '../domain/message-notify';
 import { mentionTargets, publishUnread, unreadKey } from '../domain/messages';
 import { standingIn } from '../domain/people-on-whombat';
-import { indexMessage } from '../domain/search-index';
+import { dropEntriesAfterCommit, indexMessage } from '../domain/search-index';
 import { NOT_ASKED, personWake } from '../domain/wake';
 import { publishFilesChanged } from '../files/space-commands';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
@@ -291,6 +291,7 @@ async function recountThread(tx: Tx, rootId: string) {
 async function removeRow(ctx: ApplyContext, row: MessageRow) {
   await ctx.tx.delete(reactions).where(eq(reactions.messageId, row.id));
   await ctx.tx.delete(searchDocuments).where(eq(searchDocuments.id, row.id));
+  dropEntriesAfterCommit(ctx, [row.id]);
   await ctx.tx.delete(messages).where(eq(messages.id, row.id));
 }
 
@@ -570,6 +571,7 @@ export async function removeMessages(
   const filesChanged = await dropFiles(ctx, ids);
   await tx.delete(reactions).where(inArray(reactions.messageId, ids));
   await tx.delete(searchDocuments).where(inArray(searchDocuments.id, ids));
+  dropEntriesAfterCommit(ctx, ids);
   await tx.delete(messages).where(inArray(messages.id, ids));
   await dropMessageNotifications(tx, ids);
   // The conversation's last activity is what is left of it (nothing: as a new one).

@@ -19,6 +19,7 @@ import {
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { outsidersRun } from '../automations/runs';
 import { markdownPlainText } from '../collab/document';
+import type { ApplyContext } from '../commit/types';
 import type { Db } from '../db/client';
 import {
   approvals,
@@ -171,6 +172,23 @@ export async function indexMessage(db: Db, messageId: string): Promise<void> {
     }
     if (sameParts(now, indexed)) return;
   }
+}
+
+/**
+ * Takes deleted messages' entries out once more after the delete's commit: an index write that ran while the delete was
+ * open still found the message, and its entry, written after the delete's own, would stay. Writes that come after the
+ * commit find no message and take their entry out themselves (`indexMessage`).
+ */
+export function dropEntriesAfterCommit(
+  ctx: Pick<ApplyContext, 'after' | 'services'>,
+  ids: readonly string[],
+): void {
+  if (ids.length === 0) return;
+  const db = ctx.services.db;
+  const gone = [...ids];
+  ctx.after(async () => {
+    await dbWrite(db, (w) => w.delete(searchDocuments).where(inArray(searchDocuments.id, gone)));
+  });
 }
 
 /** Indexes the message as it reads now; what it read, or null when there is nothing to index it in. */
