@@ -317,3 +317,15 @@ textarea.inp {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* A quiet card's words: nothing here yet, or a read that failed. */
+.empty {
+  margin: 0;
+  padding: 18px;
+  font-size: 14px;
+  color: var(--mut);
+}
+
+.empty p {
+  margin: 4px 0 0;
+}

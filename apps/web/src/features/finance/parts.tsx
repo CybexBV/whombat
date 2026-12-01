@@ -220,7 +220,7 @@ export function DossierLink({
 export function EmptyCard({ title, line, children }: { title: string; line?: string; children?: ReactNode }) {
   return (
     <section className={styles.card}>
-      <div className={styles.empty} role="status">
+      <div className={forms.empty} role="status">
         <b>{title}</b>
         {line ? <p>{line}</p> : null}
         {children}
@@ -253,7 +253,7 @@ export function Refusal({ error, problems }: { error: unknown; problems?: boolea
   const refusal = financeRefusal(error);
   return (
     <div role="alert" data-refusal={refusal?.code ?? 'failed'}>
-      <p className={styles.formError}>{words(error)}</p>
+      <p className={forms.formError}>{words(error)}</p>
       {problems && refusal?.problems?.length ? (
         <ul className={styles.problems}>
           {refusal.problems.map((p) => (
