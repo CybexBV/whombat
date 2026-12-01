@@ -527,9 +527,16 @@ async function dispatchSandboxToolViaRegistry(
       ...(args.replace_all !== undefined ? { replace_all: Boolean(args.replace_all) } : {}),
     };
   } else if (targetName === 'Glob') {
+    const glob =
+      typeof args.file_glob === 'string' && args.file_glob.trim()
+        ? args.file_glob.trim()
+        : typeof args.pattern === 'string' && args.pattern.trim()
+          ? args.pattern.trim()
+          : '**/*';
     mappedInput = {
-      pattern:
-        typeof args.file_glob === 'string' && args.file_glob ? args.file_glob : (args.pattern ?? '**/*'),
+      // Hermes finds files with ripgrep's `--files -g`, where a pattern without a folder (`*.py`) matches at any
+      // depth; `Glob` matches from the search folder down, so such a pattern gets the `**/` ripgrep implies.
+      pattern: glob.includes('/') ? glob : `**/${glob}`,
       ...(typeof args.path === 'string' && args.path ? { path: args.path } : {}),
       ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
     };
@@ -621,6 +628,9 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
     category: 'command',
     readOnly: false,
     parallelSafe: false,
+    // On Stop the script gets SIGTERM, then SIGKILL after the grace, while its own running tool call (a command) is
+    // stopped the same way; Stop waits for that clean-up, as it does for `Bash`.
+    abortGraceMs: killGraceMs + 1000,
     inputSchema: {
       type: 'object',
       properties: {
@@ -838,6 +848,12 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
           return;
         }
 
+        // A call still queued when the script ended, timed out or was stopped has nobody waiting for its result.
+        if (nestedAbort.signal.aborted) {
+          respond({ error: 'The script ended before this tool call ran.' });
+          return;
+        }
+
         const toolName = typeof frame.tool === 'string' ? frame.tool : '';
         if (!SANDBOX_ALLOWED_SET.has(toolName) || !enabledSet.has(toolName)) {
           const available = enabledTools.length ? enabledTools.join(', ') : 'none';
@@ -953,6 +969,9 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
           if (settled) return;
           settled = true;
           exited = true;
+          // However the script's process ended (finished, killed by the system, out of memory), a tool call it
+          // started has nobody left to answer: stop it rather than wait for its own, longer timeout.
+          nestedAbort.abort();
           if (timeoutTimer) clearTimeout(timeoutTimer);
           if (forceKillTimer) clearTimeout(forceKillTimer);
           ctx.signal.removeEventListener('abort', onAbort);

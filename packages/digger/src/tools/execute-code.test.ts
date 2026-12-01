@@ -8,6 +8,7 @@ import {
   COMMANDS_CGROUP_ENV,
   COMMANDS_LAUNCHER_ENV,
   COMMANDS_NODE_ENV,
+  createCommandTool,
   TURN_SESSION_ENV,
 } from './commands';
 import {
@@ -258,6 +259,39 @@ print(json.dumps([search_files("*.none", target="files", path=".")["files"], sea
     expect(plans).toEqual(['[draft] plan.md']);
   });
 
+  it('finds files at any depth for a bare file pattern, and keeps a pattern with a folder to that folder', async () => {
+    await mkdir(join(work, 'src', 'deep'), { recursive: true });
+    await writeFile(join(work, 'top.py'), 'x', 'utf8');
+    await writeFile(join(work, 'src', 'mid.py'), 'x', 'utf8');
+    await writeFile(join(work, 'src', 'deep', 'low.py'), 'x', 'utf8');
+    const ctx = makeCtx();
+    let registry: ToolRegistry | null = null;
+    const execTool = createExecuteCodeTool({ registry: () => registry });
+    registry = createTurnRegistry({
+      policy: ctx.policy,
+      sandbox: ctx.sandbox,
+      hermesHome,
+      extra: [execTool],
+    });
+
+    const script = `
+from hermes_tools import search_files
+import json
+print(json.dumps([
+    sorted(search_files("*.py", target="files", path=".")["files"]),
+    sorted(search_files("src/*.py", target="files", path=".")["files"]),
+    sorted(search_files("ignored", target="files", path=".", file_glob="low.*")["files"]),
+]))
+`;
+    const res = await registry.execute({ name: EXECUTE_CODE_TOOL_NAME, input: { code: script } }, ctx);
+    const body = JSON.parse(res.output) as { status: string; output: string };
+    expect(body.status).toBe('success');
+    const [bare, inFolder, byFileGlob] = JSON.parse(body.output.trim()) as string[][];
+    expect(bare).toEqual(['src/deep/low.py', 'src/mid.py', 'top.py']);
+    expect(inFolder).toEqual(['src/mid.py']);
+    expect(byFileGlob).toEqual(['src/deep/low.py']);
+  });
+
   it('excludes web_extract, adapts description to enabled tools, and enforces read-only sandbox, keyed asks, path guards and policy', async () => {
     expect(SANDBOX_ALLOWED_TOOLS).not.toContain('web_extract');
 
@@ -428,6 +462,45 @@ print(json.dumps({
     );
     expect(nestedStopped).toBe(true);
     expect((JSON.parse(res.output) as { status: string }).status).toBe('timeout');
+  });
+
+  it('stops a tool call the script started when the script’s process dies by itself', async () => {
+    const pidFile = join(root, 'script.pid');
+    let nestedStopped = false;
+    const tool = createExecuteCodeTool({
+      allowedTools: ['terminal'],
+      killGraceMs: 50,
+      // The script's process is killed from outside while this call runs, as the kernel's OOM killer would.
+      dispatchTool: async (_name, _args, nestedCtx) => {
+        process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL');
+        return new Promise((resolve) => {
+          nestedCtx.signal.addEventListener(
+            'abort',
+            () => {
+              nestedStopped = true;
+              resolve({ error: 'stopped' });
+            },
+            { once: true },
+          );
+        });
+      },
+    });
+
+    const res = await tool.run(
+      {
+        code: `import os\nopen(${JSON.stringify(pidFile)}, "w").write(str(os.getpid()))\nfrom hermes_tools import terminal\nterminal("sleep 600")`,
+      },
+      makeCtx(),
+    );
+    expect(nestedStopped).toBe(true);
+    expect((JSON.parse(res.output) as { status: string }).status).toBe('error');
+  });
+
+  it('gives Stop time for the script’s clean-up, as long as a command gets', () => {
+    expect(createExecuteCodeTool().abortGraceMs ?? 0).toBeGreaterThanOrEqual(
+      createCommandTool().abortGraceMs ?? 1,
+    );
+    expect(createExecuteCodeTool({ killGraceMs: 2000 }).abortGraceMs ?? 0).toBeGreaterThan(2000);
   });
 
   it('enforces maxToolCalls budget, redacts secrets before head/tail truncation, and emits actionable failure hints', async () => {
