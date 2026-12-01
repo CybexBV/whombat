@@ -201,6 +201,8 @@ export const AccountRole = z.enum([
   'current_account',
   'payroll_payable',
   'retained_earnings',
+  // Where the bank's own costs go when Whombat books a bank line by itself.
+  'bank_costs',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 
@@ -827,6 +829,11 @@ export const VatRubricRow = z.object({
   baseWhole: z.number().int().nullable(),
   vatWhole: z.number().int().nullable(),
   lineCount: z.number().int().min(0),
+  /**
+   * How much of the rubric Whombat works out from the books: `computed` (every case of it), `partial` (the common
+   * cases; the rest shows up as lines to review), `not_covered` (Whombat leaves it to the owner and the accountant).
+   */
+  coverage: z.enum(['computed', 'partial', 'not_covered']).optional(),
 });
 export type VatRubricRow = z.infer<typeof VatRubricRow>;
 
