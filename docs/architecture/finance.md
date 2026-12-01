@@ -11,18 +11,23 @@ are stored on it. One box holds up to 50 administrations.
 Built so far: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake,
 dossiers with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements,
 payroll runs, the accountant's VAT return), the ledger and the database's guards, booking proposals and bank matching,
-the journal's trail, and the reports with the VAT return and the comparison with the accountant. The web screens and
-the assistant's tools are still to come.
+the journal's trail, the reports with the VAT return and the comparison with the accountant, and the assistant's
+tools. The web screens are still to come.
 
 ## Where it lives
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits) and `packages/core/src/contracts/finance.ts`
   (`api.finance`, one endpoint per operation, and `FINANCE_ERROR_CODES`). Pure helpers are in
-  `packages/core/src/finance/`, including the chart template `chart-template.ts`.
+  `packages/core/src/finance/`, including the chart template `chart-template.ts`. The assistant's tools are in
+  `packages/core/src/contracts/mcp-finance.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
 - The server: `apps/server/src/finance/`. It holds:
-  - `module.ts`: the switch, the owner checks, `financeRoute`, `financeCommand` and `financeError`;
+  - `module.ts`: the switch, the owner checks, the owner's own turn, the owner's card, `financeRoute`,
+    `financeCommand` and `financeError`;
+  - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
+    accounts, months, the ledger, open items);
+  - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
@@ -49,8 +54,10 @@ neither a member nor an admin. It then refuses everything except `finance.status
 module is off (`finance_off`).
 
 Every Finance command is written with `financeCommand`. It checks the actor again with `financeActor`. The owner may
-act. Whombat's own signers may act for Finance's background work. An agent may act only in the owner's own turn,
-acting for the owner with no one else asking. The command also re-checks the switch inside the transaction.
+act. Whombat's own signers may act for Finance's background work. An agent may act only when the command's `assistant`
+option lets it: `direct` in the owner's own turn, acting for the owner with no one else asking, or a card the owner
+said yes to (see [The assistant](#the-assistant)). A command without that option refuses every agent; the switch and
+the chart template are such commands. The command also re-checks the switch inside the transaction.
 
 Members' and admins' sessions don't list any Finance op, so an op from them resolves to `unknown_op` before it
 reaches a route. The finance-document upload and download streams run the same owner and switch checks.
@@ -396,7 +403,8 @@ A drafted line becomes `proposed` with its proposal. A line that has a live draf
 **Proposals** (`booking/proposals.ts`, `commands/booking.ts`). The owner lists, reads, makes, changes and rejects
 proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and the start date. A
 proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A change needs
-`expectedVersion` and keeps the draft a draft. After a posting:
+`expectedVersion` and keeps the draft a draft; a changed draft becomes the changer's, so a later draft run leaves it
+alone. After a posting:
 
 - the dossier and the bank line become `booked`;
 - the main line's account and VAT code of an invoice become the counterparty's defaults in that administration.
@@ -449,6 +457,54 @@ with the difference as it is now. `finance.referenceSetVat` replaces the account
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised.
 
+## The assistant
+
+The assistant gets Finance tools (`packages/core/src/contracts/mcp-finance.ts`, handlers in
+`apps/server/src/finance/assistant/tools.ts`) only in the owner's own turns while Finance is on. A turn is the owner's
+own (`ownersOwnTurn` in `module.ts`) when:
+
+- its trigger is one of the owner's conversation: the owner wrote (`dm`, `mention`, `expand`, `retry`), a card was
+  answered, a reminder or notice came, or a task finished;
+- it acts for the owner, nobody else asked it, and it isn't capped;
+- its conversation isn't a channel, where members read along.
+
+Turns a member asked for, outsiders' turns, Looks ahead, triage, search answers, update notes, automation steps,
+councils and T3 Code reports never get them. `served.ts` leaves them out of the tool list (the `finance` selection,
+loaded with `financeServedIn`), every handler checks the turn again, and every command checks it a third time.
+
+| Kind | Tools | What happens |
+|---|---|---|
+| Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. |
+| Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
+| Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
+
+`finance_set_fields` never changes a field the owner set themselves, and a value may only come from the dossier's own
+documents. A comparison the assistant reads keeps the differences up to date as the route does.
+
+**The owner's card.** An act command names a card builder in its `assistant` option (`assistant/cards.ts`). Its
+`requiredKey` refuses outside the owner's turn or while Finance is off, then returns the key `billing.write` forced to
+Ask, whatever the assistant holds, so the card never offers “Always allow”. The approvals engine makes the card in the
+turn's conversation. Its words are in the owner's language (EN or NL): a generic title with at most the business's
+short name, and in “What happens” the exact payload: each line's account, side and amount (`formatEuro`), the date,
+the business, the dossier's party and number. The action the log signs keeps only which act it is
+(`data.finance`), and the event text says only “Asked to post a booking in Finance” and the like.
+
+On the owner's yes the engine runs the command again as the assistant. `financeActor` lets that run through only when
+the owner decided the card, it was asked for them, and the turn that asked was neither capped nor a member's. The
+command checks the version it was asked with, so a draft changed since then is refused as `stale`. A posting records
+the card as its `decisionRef`, and the journal's trail shows it. `finance_post` derives its key from the proposal and
+its version, `finance_reverse` from the entry, so two cards for the same draft or entry book it once.
+
+**Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
+adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
+Finance on or off, the chart template, addresses, trade and former names, account roles, mail folders and imports stay
+the owner's own, in Settings → Finance. The session's settings map keeps every Finance op at `NONE` for the assistant;
+its settings skill points to `finance_settings` instead.
+
+The tools' descriptions say amounts are in cents and are shown with `formatEuro`, and that Finance figures never go
+into memory notes. Finance adds no events of its own for the assistant: its commands write the same events as the
+owner's, and the approval events carry no amounts or names.
+
 ## Events and the apps
 
 Finance's audit events are `finance.*`. They carry ids, counts and versions only.
@@ -497,6 +553,12 @@ item until the owner answers, stale changes, the round after a restart, abandone
 `sessions.int.test.ts` drives Finance over a real session: members and admins have no op and no stream, and the owner
 uploads twice and downloads. The pure parts have unit tests beside them, and `routes/routes.test.ts` checks that
 every endpoint has exactly one route.
+
+`assistant/tools.int.test.ts` drives the assistant's tools in the owner's turn: the overview and a document's text,
+fields with their source, a memorial draft, and a posting asked on a card, checked for its words, and approved by the
+owner. It also checks the tools are missing and refused in a member's, a capped, a channel's and an automation's turn
+and while Finance is off, and that the events carry no figures or names. `mcp/served.test.ts` checks where the tools
+are served.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
 

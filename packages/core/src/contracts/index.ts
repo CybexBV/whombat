@@ -120,6 +120,7 @@ export * from './mcp-council.js';
 export * from './mcp-delegate.js';
 export * from './mcp-deploy.js';
 export * from './mcp-feedback.js';
+export * from './mcp-finance.js';
 export * from './mcp-guides.js';
 export * from './mcp-news.js';
 export * from './mcp-one.js';

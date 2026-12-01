@@ -4,16 +4,8 @@
  * (`financeRoute`); every change goes through a command (`../commands/settings`).
  */
 import { api, FINANCE_LIST_MAX, type FinanceAdministrationChange, type JsonValue } from '@whombat/core';
-import { and, asc, desc, eq, gt, gte, isNull, lte, not, or, type SQL } from 'drizzle-orm';
-import type { Db } from '../../db/client';
-import {
-  financeAccounts,
-  financeAdminChanges,
-  financeAdministrations,
-  financeBankAccounts,
-  financePeriods,
-} from '../../db/schema/index';
-import { notFound } from '../../lib/errors';
+import { asc, desc, eq } from 'drizzle-orm';
+import { financeAdminChanges, financeAdministrations } from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import {
@@ -26,28 +18,13 @@ import {
   financeUpsertAccounts,
   financeUpsertBankAccount,
 } from '../commands/settings';
-import { dayIn, fiscalYearMonths, fiscalYearOf, monthRange } from '../dates';
+import { dayIn, monthRange } from '../dates';
 import { financeRoute } from '../module';
+import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '../reads';
 import { financeStatus } from '../status';
-import {
-  type AdministrationRow,
-  toFinanceAccount,
-  toFinanceAdministration,
-  toFinanceBankAccount,
-  toFinancePeriod,
-} from '../views';
+import { toFinanceAccount, toFinanceAdministration, toFinanceBankAccount, toFinancePeriod } from '../views';
 
 const F = api.finance;
-
-/** An administration of the burrow, or `not_found`. */
-export async function administrationOf(db: Db, burrowId: string, id: string): Promise<AdministrationRow> {
-  const [row] = await db
-    .select()
-    .from(financeAdministrations)
-    .where(and(eq(financeAdministrations.id, id), eq(financeAdministrations.burrowId, burrowId)));
-  if (!row) throw notFound('Administration');
-  return row;
-}
 
 export const financeSettingsRoutes: RouteDef[] = [
   financeRoute(F.status, async ({ access, services }) => financeStatus(services, access.burrow.id), {
@@ -111,27 +88,9 @@ export const financeSettingsRoutes: RouteDef[] = [
   financeRoute(F.accountsList, async ({ access, services, params, query }) => {
     const admin = await administrationOf(services.db, access.burrow.id, params.administrationId);
     const today = dayIn(services.clock(), access.burrow.timeZone);
-    const open = and(
-      or(isNull(financeAccounts.activeFrom), lte(financeAccounts.activeFrom, today)),
-      or(isNull(financeAccounts.activeUntil), gte(financeAccounts.activeUntil, today)),
-    ) as SQL;
-    const rows = await services.db
-      .select()
-      .from(financeAccounts)
-      .where(
-        and(
-          eq(financeAccounts.adminId, admin.id),
-          ...(query.cursor ? [gt(financeAccounts.code, query.cursor)] : []),
-          ...(query.active === true ? [open] : query.active === false ? [not(open)] : []),
-        ),
-      )
-      .orderBy(asc(financeAccounts.code))
-      .limit(query.limit + 1);
-    const page = rows.slice(0, query.limit);
     return {
       administrationVersion: admin.version,
-      accounts: page.map(toFinanceAccount),
-      nextCursor: rows.length > query.limit ? (page.at(-1)?.code ?? null) : null,
+      ...(await listAccounts(services.db, admin, today, query)),
     };
   }),
 
@@ -157,21 +116,9 @@ export const financeSettingsRoutes: RouteDef[] = [
     };
   }),
 
-  financeRoute(F.bankAccountsList, async ({ access, services, query }) => {
-    const rows = await services.db
-      .select({ bank: financeBankAccounts, code: financeAccounts.code })
-      .from(financeBankAccounts)
-      .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
-      .where(
-        and(
-          eq(financeBankAccounts.burrowId, access.burrow.id),
-          ...(query.administrationId ? [eq(financeBankAccounts.adminId, query.administrationId)] : []),
-        ),
-      )
-      .orderBy(asc(financeBankAccounts.name), asc(financeBankAccounts.id))
-      .limit(FINANCE_LIST_MAX);
-    return { bankAccounts: rows.map((r) => toFinanceBankAccount(r.bank, r.code)) };
-  }),
+  financeRoute(F.bankAccountsList, async ({ access, services, query }) => ({
+    bankAccounts: await listBankAccounts(services.db, access.burrow.id, query.administrationId),
+  })),
 
   financeRoute(F.bankAccountsUpsert, async (ctx) => {
     const out = await commitAs(ctx, financeUpsertBankAccount, {
@@ -184,24 +131,7 @@ export const financeSettingsRoutes: RouteDef[] = [
   financeRoute(F.periodsList, async ({ access, services, params, query }) => {
     const admin = await administrationOf(services.db, access.burrow.id, params.administrationId);
     const today = dayIn(services.clock(), access.burrow.timeZone);
-    const year = query.year ?? fiscalYearOf(today, admin.fiscalYearStartMonth);
-    const months = fiscalYearMonths(year, admin.fiscalYearStartMonth);
-    const rows = await services.db
-      .select()
-      .from(financePeriods)
-      .where(
-        and(
-          eq(financePeriods.adminId, admin.id),
-          gte(financePeriods.startsOn, months[0]?.startsOn as string),
-          lte(financePeriods.startsOn, months.at(-1)?.startsOn as string),
-        ),
-      );
-    const byStart = new Map(rows.map((r) => [r.startsOn, r]));
-    return {
-      administrationId: admin.id,
-      year,
-      periods: months.map((m) => toFinancePeriod(admin.id, m, byStart.get(m.startsOn) ?? null)),
-    };
+    return { administrationId: admin.id, ...(await listPeriods(services.db, admin, today, query.year)) };
   }),
 
   financeRoute(F.periodsClose, async (ctx) => {

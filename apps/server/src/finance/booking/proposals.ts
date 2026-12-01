@@ -207,11 +207,15 @@ async function emitSaved(ctx: ApplyContext, row: ProposalRow): Promise<void> {
   });
 }
 
-/** Changes a draft made against `expectedVersion`. */
+/**
+ * Changes a draft made against `expectedVersion`. The draft becomes the changer's (`madeBy`): a draft the owner or the
+ * assistant changed is no longer Whombat's own, so a later run of the rules keeps it.
+ */
 export async function updateProposal(
   tx: Tx,
   ctx: ApplyContext,
   input: FinanceProposalUpdateBody & { proposalId: string },
+  madeBy: 'person' | 'assistant',
   ownerId: string,
 ): Promise<ProposalRow> {
   const row = await lockedProposal(tx, ctx.burrow.id, input.proposalId);
@@ -226,6 +230,7 @@ export async function updateProposal(
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
       ...(input.lines !== undefined ? { lines: input.lines } : {}),
+      madeBy,
       version: row.version + 1,
       updatedAt: ctx.now,
     })

@@ -61,6 +61,7 @@ import { internetExposureTool } from '../exposure/agent';
 import { assessorReplyTool, similarReportsTool, submitAssessmentTool } from '../feedback/tools';
 import { outsidersFileIds } from '../files/access';
 import { ATTACHMENT_TOOL_HANDLERS } from '../files/tools';
+import { FINANCE_TOOL_HANDLERS } from '../finance/assistant/tools';
 import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
 import { reportChange } from '../home/reports';
@@ -778,6 +779,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // Tasks the agent hands to T3 Code from a checklist card (delegate.md).
   ...DELEGATE_TOOL_HANDLERS,
   ...SETTINGS_TOOL_HANDLERS,
+  // Whombat Finance (docs/architecture/finance.md “Assistant”): the owner's own turns while Finance is on.
+  ...FINANCE_TOOL_HANDLERS,
   tailnet_devices: (ctx, input) => tailnetDevicesTool(ctx, input),
   // The weather where this Whombat is and the person's news sites' headlines (weather-news.md): read-only.
   weather_forecast: (ctx, input) => weatherForecastTool(ctx, input),

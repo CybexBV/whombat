@@ -46,6 +46,7 @@ import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
 import { dispatches, repos, runs } from '../db/schema/index';
+import { financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
 import { ApiError, zodFields } from '../lib/errors';
@@ -284,6 +285,12 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     teamReports: once(async () => {
       const agentRow = await agent();
       return !!agentRow && (await teamReportsOffered(services, agentRow.burrowId));
+    }),
+    finance: once(async () => {
+      const [row, agentRow] = await Promise.all([dispatch(), agent()]);
+      return (
+        !!row && !!agentRow && row.agentId === agentId && (await financeServedIn(db, agentRow.burrowId, row))
+      );
     }),
     unlandedFix: once(async () => {
       const row = await dispatch();

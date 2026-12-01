@@ -11,6 +11,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { sendMessage } from '../commands/messages';
 import { automationRunSteps, automationRuns, automations, dispatches, messages } from '../db/schema/index';
+import { financeSetEnabled } from '../finance/commands/settings';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { upload } from '../test/files';
@@ -37,6 +38,8 @@ async function post(text: string, extra: { threadRootId?: string; attachmentIds?
 }
 
 beforeAll(async () => {
+  // Finance on, so the walks below prove its tools are refused in every turn that isn't the owner's own.
+  await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
   const mara = { cookie: (await sessionFor(t.services, IDS.mara)).cookie };
   // The person's own things in their Chat: a file on a top-level message (in the Chat's Files too), another thread.
   chatFile = (await upload(t.api, mara, CHAT, 'payroll.txt', Buffer.from(`salaries ${SECRET}`))).id;
@@ -200,7 +203,7 @@ describe('what each kind of outsiders’ turn is served (OT-01)', () => {
   it('the person’s turn still has its tools, and a tool it isn’t served is refused too (OT-07)', async () => {
     const mine = await turn({ trigger: 'dm' });
     const list = await served(mine);
-    expect(list).toEqual(expect.arrayContaining(['post_message', 'schedule', 'search']));
+    expect(list).toEqual(expect.arrayContaining(['post_message', 'schedule', 'search', 'finance_overview']));
     for (const name of ['post_answer', 'run_step', 'finish_run', 'submit_assessment']) {
       expect(list).not.toContain(name);
       expect((await call(mine, name, {})).body.error?.code, name).toBe('forbidden');

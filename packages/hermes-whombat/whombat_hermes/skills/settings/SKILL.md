@@ -56,6 +56,11 @@ exactly as their own tap would. Four tools:
 ### Notifications, the screen
 `settings_find` with their words, `settings_read` what it is now, `settings_change` what they asked. Name what changed.
 
+### Finance (the owner's books)
+Not settings ops: Finance has its own tools, served in the owner's own conversation while Finance is on. A business,
+its facts, accounts or a bank account, closing or reopening a month: `finance_settings`, which always asks them on a
+card. Turning Finance on or off stays theirs, in Settings → Finance.
+
 ### A page on a screen (“make me a page for the media server”)
 1. `settings_read` `desk.screens` for the screen, then `desk.widgets` with `{screen}` (`thing` for one connection's
    widgets only). Use its widgets as listed: `type`, `ref`, `opts`.

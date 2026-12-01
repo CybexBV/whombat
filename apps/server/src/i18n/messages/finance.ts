@@ -1,6 +1,10 @@
 /**
  * Finance's Inbox items: one per business (or none chosen yet) and reason, in fixed words. Never an amount, a supplier,
  * an invoice number or an account number: only how many, why, and the owner's own business's short name.
+ *
+ * The assistant's Finance cards (`finance.card.*`, `finance/assistant/cards.ts`): what the owner says yes to, with the
+ * exact lines, accounts, amounts and dates in its list. Only the owner reads a card; its title and the assistant's line
+ * above it carry no amounts or names besides the owner's own business.
  */
 import { splitPairs } from './pairs';
 
@@ -49,5 +53,190 @@ export const FINANCE = splitPairs({
   'finance.inbox.olderApp': [
     'Update the Whombat app to answer this, or open Whombat in a browser.',
     'Werk de Whombat-app bij om dit te beantwoorden, of open Whombat in een browser.',
+  ],
+  'finance.card.explainer': [
+    '{agent} always asks before changing your books. Only your yes does this, exactly as shown.',
+    '{agent} vraagt het altijd voordat je boekhouding verandert. Alleen jouw ja doet dit, precies zoals hier staat.',
+  ],
+  'finance.card.finance': ['Finance', 'Financiën'],
+  'finance.card.why': ['Why: {reason}', 'Waarom: {reason}'],
+  'finance.card.more': [
+    { one: 'And {count} more line', other: 'And {count} more lines' },
+    { one: 'En nog {count} regel', other: 'En nog {count} regels' },
+  ],
+  'finance.card.debit': ['{account}: debit {amount}', '{account}: debet {amount}'],
+  'finance.card.credit': ['{account}: credit {amount}', '{account}: credit {amount}'],
+  'finance.card.vat': ['{line} · VAT {code}', '{line} · btw {code}'],
+  'finance.card.booking': ['{date} · {description}', '{date} · {description}'],
+  'finance.card.noDescription': ['No description', 'Geen omschrijving'],
+  'finance.card.document.none': ['A document without details yet', 'Een document nog zonder gegevens'],
+  'finance.card.post.title': ['Post a booking for {business}', 'Een boeking voor {business} boeken'],
+  'finance.card.post.question': ['Post this booking?', 'Deze boeking boeken?'],
+  'finance.card.post.after': [
+    'It goes into the journal. Only a reversal undoes it.',
+    'Hij gaat in het journaal. Alleen een tegenboeking maakt hem ongedaan.',
+  ],
+  'finance.card.post.ask': [
+    'Can I post this booking? It waits for your yes.',
+    'Mag ik deze boeking boeken? Hij wacht op je ja.',
+  ],
+  'finance.card.reject.title': [
+    'Reject a draft booking for {business}',
+    'Een conceptboeking voor {business} afwijzen',
+  ],
+  'finance.card.reject.question': ['Reject this draft?', 'Dit concept afwijzen?'],
+  'finance.card.reject.after': [
+    'Nothing is booked, and its document or bank line can get a new booking.',
+    'Er wordt niets geboekt, en het document of de bankregel kan een nieuwe boeking krijgen.',
+  ],
+  'finance.card.reject.ask': [
+    'Can I reject this draft booking? It waits for your yes.',
+    'Mag ik deze conceptboeking afwijzen? Hij wacht op je ja.',
+  ],
+  'finance.card.route.title': ['Put a document in {business}', 'Een document in {business} zetten'],
+  'finance.card.route.question': ['Put this document in {business}?', 'Dit document in {business} zetten?'],
+  'finance.card.route.after': [
+    'It moves to {business}’s books and carries on there.',
+    'Het gaat naar de boekhouding van {business} en gaat daar verder.',
+  ],
+  'finance.card.document.ask': [
+    'Can I do this with the document? It waits for your yes.',
+    'Mag ik dit met het document doen? Het wacht op je ja.',
+  ],
+  'finance.card.ready.title': ['Mark a document ready to book', 'Een document klaarzetten om te boeken'],
+  'finance.card.ready.after': [
+    'Whombat drafts its booking for you to post.',
+    'Whombat maakt er een conceptboeking van, die jij boekt.',
+  ],
+  'finance.card.not_invoice.title': [
+    'Mark a document as not an invoice',
+    'Een document markeren als geen factuur',
+  ],
+  'finance.card.not_invoice.after': ['It isn’t booked.', 'Het wordt niet geboekt.'],
+  'finance.card.duplicate.title': ['Mark a document as a duplicate', 'Een document markeren als dubbel'],
+  'finance.card.duplicate.of': ['A duplicate of: {document}', 'Dubbel van: {document}'],
+  'finance.card.not_duplicate.title': [
+    'Mark a document as not a duplicate',
+    'Een document markeren als niet dubbel',
+  ],
+  'finance.card.link.title': [
+    'Link a credit note to its invoice',
+    'Een creditnota aan zijn factuur koppelen',
+  ],
+  'finance.card.link.to': ['Its invoice: {document}', 'De factuur: {document}'],
+  'finance.card.unlink.title': [
+    'Unlink a credit note from its invoice',
+    'Een creditnota loskoppelen van zijn factuur',
+  ],
+  'finance.card.reopen.title': ['Reopen a document', 'Een document heropenen'],
+  'finance.card.reopen.after': [
+    'It can be checked and booked again.',
+    'Het kan weer gecontroleerd en geboekt worden.',
+  ],
+  'finance.card.bankLine': ['{date} · {party} · {amount}', '{date} · {party} · {amount}'],
+  'finance.card.bankLine.noParty': ['No name', 'Geen naam'],
+  'finance.card.ignore.title': ['Set a bank line aside', 'Een bankregel opzij zetten'],
+  'finance.card.ignore.after': [
+    'It won’t be booked, and its draft booking is rejected.',
+    'Hij wordt niet geboekt, en zijn conceptboeking wordt afgewezen.',
+  ],
+  'finance.card.restore.title': ['Bring a bank line back', 'Een bankregel terugzetten'],
+  'finance.card.restore.after': ['It can be booked again.', 'Hij kan weer geboekt worden.'],
+  'finance.card.bank.ask': [
+    'Can I do this with the bank line? It waits for your yes.',
+    'Mag ik dit met de bankregel doen? Het wacht op je ja.',
+  ],
+  'finance.card.reverse.title': ['Reverse a booking of {business}', 'Een boeking van {business} terugboeken'],
+  'finance.card.reverse.question': ['Reverse this booking?', 'Deze boeking terugboeken?'],
+  'finance.card.reverse.entry': [
+    'Entry {number} · {date} · {description}',
+    'Boeking {number} · {date} · {description}',
+  ],
+  'finance.card.reverse.on': [
+    'A new entry on {date} swaps its sides.',
+    'Een nieuwe boeking op {date} draait de kanten om.',
+  ],
+  'finance.card.reverse.after': [
+    'Its document and bank line can be booked again.',
+    'Het document en de bankregel kunnen weer geboekt worden.',
+  ],
+  'finance.card.reverse.ask': [
+    'Can I reverse this booking? It waits for your yes.',
+    'Mag ik deze boeking terugboeken? Hij wacht op je ja.',
+  ],
+  'finance.card.explain.title': [
+    'Mark a difference with your accountant as explained',
+    'Een verschil met je boekhouder als verklaard markeren',
+  ],
+  'finance.card.explain.question': [
+    'Mark this difference as explained?',
+    'Dit verschil als verklaard markeren?',
+  ],
+  'finance.card.explain.account': ['Account {key} in {period}', 'Rekening {key} in {period}'],
+  'finance.card.explain.vat': ['VAT rubric {key} in {period}', 'Btw-rubriek {key} in {period}'],
+  'finance.card.explain.amounts': [
+    'Whombat {ours} · your accountant {theirs}',
+    'Whombat {ours} · je boekhouder {theirs}',
+  ],
+  'finance.card.explain.text': ['Explanation: {text}', 'Uitleg: {text}'],
+  'finance.card.explain.ask': [
+    'Can I mark this difference as explained? It waits for your yes.',
+    'Mag ik dit verschil als verklaard markeren? Het wacht op je ja.',
+  ],
+  'finance.card.settings.ask': [
+    'Can I change this in Finance? It waits for your yes.',
+    'Mag ik dit in Financiën veranderen? Het wacht op je ja.',
+  ],
+  'finance.card.add.title': ['Add {business} to Finance', '{business} toevoegen aan Financiën'],
+  'finance.card.add.question': ['Add {business} to Finance?', '{business} toevoegen aan Financiën?'],
+  'finance.card.add.chart': [
+    'It starts with the Dutch chart of accounts.',
+    'Het begint met het Nederlandse rekeningschema.',
+  ],
+  'finance.card.add.empty': ['It starts without accounts.', 'Het begint zonder rekeningen.'],
+  'finance.card.update.title': ['Change the details of {business}', 'De gegevens van {business} wijzigen'],
+  'finance.card.update.question': ['Change these details?', 'Deze gegevens wijzigen?'],
+  'finance.card.update.from': ['From {date}', 'Vanaf {date}'],
+  'finance.card.field': ['{label}: {value}', '{label}: {value}'],
+  'finance.card.field.name': ['Short name', 'Korte naam'],
+  'finance.card.field.legalName': ['Legal name', 'Statutaire naam'],
+  'finance.card.field.legalForm': ['Legal form', 'Rechtsvorm'],
+  'finance.card.field.country': ['Country', 'Land'],
+  'finance.card.field.registrationId': ['Chamber of Commerce number', 'KvK-nummer'],
+  'finance.card.field.vatId': ['VAT number', 'Btw-id'],
+  'finance.card.field.vatTaxNumber': ['VAT tax number', 'Omzetbelastingnummer'],
+  'finance.card.field.tradeNames': ['Trade names', 'Handelsnamen'],
+  'finance.card.field.addresses': ['Addresses', 'Adressen'],
+  'finance.card.field.formerNames': ['Former names', 'Eerdere namen'],
+  'finance.card.field.baseCurrency': ['Currency', 'Valuta'],
+  'finance.card.field.fiscalYearStartMonth': ['Fiscal year starts in month', 'Boekjaar begint in maand'],
+  'finance.card.field.startDate': ['Books start on', 'Boekhouding begint op'],
+  'finance.card.field.vatPeriod': ['VAT return', 'Btw-aangifte'],
+  'finance.card.field.officialFiler': ['Who files', 'Wie aangifte doet'],
+  'finance.card.field.officialFilerNote': ['Filing note', 'Notitie bij de aangifte'],
+  'finance.card.field.empty': ['empty', 'leeg'],
+  'finance.card.accounts.title': ['Change accounts of {business}', 'Rekeningen van {business} wijzigen'],
+  'finance.card.accounts.question': ['Change these accounts?', 'Deze rekeningen wijzigen?'],
+  'finance.card.account': ['{code} {name}', '{code} {name}'],
+  'finance.card.bankAccount.title': [
+    'Add or change a bank account of {business}',
+    'Een bankrekening van {business} toevoegen of wijzigen',
+  ],
+  'finance.card.bankAccount.question': ['Save this bank account?', 'Deze bankrekening opslaan?'],
+  'finance.card.bankAccount.line': [
+    '{name} · {iban} · booked on {account}',
+    '{name} · {iban} · geboekt op {account}',
+  ],
+  'finance.card.close.title': ['Close {month} for {business}', '{month} afsluiten voor {business}'],
+  'finance.card.close.question': ['Close {month}?', '{month} afsluiten?'],
+  'finance.card.close.after': [
+    'Nothing can be booked in {month} until it’s reopened.',
+    'In {month} kan niets meer geboekt worden tot je hem heropent.',
+  ],
+  'finance.card.reopen_month.title': ['Reopen {month} for {business}', '{month} heropenen voor {business}'],
+  'finance.card.reopen_month.question': ['Reopen {month}?', '{month} heropenen?'],
+  'finance.card.reopen_month.after': [
+    'Bookings in {month} can change again.',
+    'Boekingen in {month} kunnen weer veranderen.',
   ],
 });

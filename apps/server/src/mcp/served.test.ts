@@ -1,6 +1,7 @@
 /** What the MCP server serves (prompt-efficiency.md PE-05): lean schemas, narrowed actions, the tools a turn can use. */
 import {
   CONNECTOR_SERVICES,
+  FINANCE_TOOL_NAMES,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -644,6 +645,7 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     teamReports: true,
     aheadWatch: true,
     unlandedFix: true,
+    finance: true,
   };
 
   it('holds only reviewed tools, and every looking one is read-only', () => {
@@ -677,6 +679,7 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
       'browser_preview',
       'page_preview',
       'show_pages',
+      ...FINANCE_TOOL_NAMES,
     ] as const) {
       expect(names, name).not.toContain(name);
       expect(servesTool(name, everything), name).toBe(false);
@@ -714,6 +717,7 @@ describe('whether a called tool is served', () => {
                     tracker: { report: extra !== 0, read: extra === 2 },
                     automationStep: extra === 1,
                     council: extra !== 1,
+                    finance: extra !== 0,
                   });
     return out;
   }
@@ -840,5 +844,57 @@ describe('the tools for reports to the Whombat Team (team-reports.md)', () => {
     expect(served({ ...person, teamReports: true, automationStep: true })).toEqual([]);
     expect(served({ ...person, teamReports: true, turn: { ...person.turn, personal: false } })).toEqual([]);
     expect(served({ ...person, teamReports: true, turn: { ...person.turn, outside: true } })).toEqual([]);
+  });
+});
+
+describe('the Finance tools (finance.md “Assistant”)', () => {
+  const owner: ServedSelection = {
+    turn: { personal: true, answer: false, run: false, teamWork: true, code: false },
+    usable: [],
+    browser: 'preview',
+    connections: true,
+  };
+  const served = (sel: ServedSelection) => FINANCE_TOOL_NAMES.filter((n) => servedToolNames(sel).includes(n));
+
+  it('are all served in the owner’s own turn while Finance is on', () => {
+    expect(served({ ...owner, finance: true })).toEqual(FINANCE_TOOL_NAMES);
+    for (const name of FINANCE_TOOL_NAMES)
+      expect(servesTool(name, { ...owner, finance: true }), name).toBe(true);
+  });
+
+  it('are served nowhere else', () => {
+    const elsewhere: ServedSelection[] = [
+      owner,
+      { ...owner, finance: true, automationStep: true },
+      { ...owner, finance: true, memberAsked: true },
+      { ...owner, finance: true, turn: { ...owner.turn, capped: true } },
+      { ...owner, finance: true, turn: { ...owner.turn, outside: true } },
+      { ...owner, finance: true, turn: { ...owner.turn, ahead: true } },
+      { ...owner, finance: true, turn: { ...owner.turn, ahead: true, aheadTriage: true } },
+      { ...owner, finance: true, turn: { ...owner.turn, updateNote: true } },
+      { ...owner, finance: true, turn: { ...owner.turn, answer: true } },
+      { ...owner, finance: true, turn: { ...owner.turn, personal: false } },
+    ];
+    for (const sel of elsewhere) {
+      expect(served(sel)).toEqual([]);
+      for (const name of FINANCE_TOOL_NAMES) expect(servesTool(name, sel), name).toBe(false);
+    }
+  });
+
+  it('say that figures stay out of memory notes, and the acts that the owner’s card comes first', () => {
+    for (const name of FINANCE_TOOL_NAMES) {
+      const def = MCP_TOOLS[name];
+      if (def.readOnly) expect(def.description, name).toContain('memory notes');
+    }
+    for (const name of [
+      'finance_post',
+      'finance_route',
+      'finance_dossier_act',
+      'finance_bank_act',
+      'finance_reverse',
+      'finance_explain_difference',
+      'finance_settings',
+    ] as const)
+      expect(MCP_TOOLS[name].description, name).toContain('pending_approval');
   });
 });
