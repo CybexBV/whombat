@@ -5,7 +5,7 @@
  * durable forget (dropping the warm copy, removing the file, and ignoring late appends).
  */
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DIGGER_SESSION_PREFIX, isDiggerSessionId } from '@whombat/core';
 import type { ModelMessage } from '../model/types.js';
@@ -176,6 +176,24 @@ function parseSessionLine(raw: string): SessionLogEntry | null {
   }
 
   return null;
+}
+
+/**
+ * Appends whole lines or nothing. A failed append (a full disk) can leave part of a line behind; the next append would
+ * be glued onto it, losing that line too and, once more follow, leaving a file that no longer opens. So a failed
+ * append puts the file back to the length it had.
+ */
+async function appendWhole(filePath: string, payload: string): Promise<void> {
+  const before = await stat(filePath).then(
+    (st) => st.size,
+    () => 0,
+  );
+  try {
+    await appendFile(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+  } catch (err) {
+    await truncate(filePath, before).catch(() => {});
+    throw err;
+  }
 }
 
 export class SessionCorruptError extends Error {
@@ -554,7 +572,7 @@ export class SessionStore {
     await this.#enqueueFileOp(state.id, async () => {
       if (this.#forgotten.has(state.id)) return;
       await this.#ensureDir(dirname(filePath));
-      await appendFile(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+      await appendWhole(filePath, payload);
     });
 
     if (this.#forgotten.has(state.id)) {
@@ -603,7 +621,7 @@ export class SessionStore {
         return;
       }
       await this.#ensureDir(dirname(filePath));
-      await appendFile(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+      await appendWhole(filePath, payload);
       state.messages.length = 0;
       state.messages.push(...entry.messages);
       state.revision += 1;
@@ -634,7 +652,7 @@ export class SessionStore {
     await this.#enqueueFileOp(sessionId, async () => {
       if (this.#forgotten.has(sessionId)) return;
       await this.#ensureDir(dirname(filePath));
-      await appendFile(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+      await appendWhole(filePath, payload);
     });
   }
 
