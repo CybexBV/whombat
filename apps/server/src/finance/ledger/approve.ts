@@ -9,7 +9,7 @@ import type { JsonObject, ProposalLine } from '@whombat/core';
 import { settlesPastOpen, signedAmount, sumMinor } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
-import type { Tx } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
@@ -22,6 +22,7 @@ import {
 } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
 import { financeError, publishFinanceChanged, staleError } from '../module';
+import { exactCents } from '../reports/balances';
 import { type ProposalRow, toFinanceProposal } from '../views';
 import { problemFacts, proposalProblems } from './problems';
 import { ledgerFor } from './whombat';
@@ -110,9 +111,7 @@ export async function approveAndPost(
     );
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
-  await checkDossier(tx, row);
-  await checkBankLine(tx, row, admin.baseCurrency);
-  await checkOpenItems(tx, row);
+  await checkDraftFits(tx, row, admin.baseCurrency, true);
   const snapshot: ApprovedSnapshot = {
     version: row.version,
     kind: row.kind,
@@ -176,17 +175,35 @@ export async function approveAndPost(
 const OUTDATED =
   'This draft no longer fits: its invoice or what is still open changed since. Make the draft again.';
 
+type Reader = Db | Tx;
+
+/**
+ * Whether a draft still fits what it books: its dossier, its bank line and what is open of the items it pays
+ * (`draft_outdated`, `bank_line_mismatch` otherwise). Approving checks it with the dossier locked; the assistant's
+ * card checks it first, so the owner is never asked a yes that would only fail.
+ */
+export async function checkDraftFits(
+  db: Reader,
+  row: ProposalRow,
+  baseCurrency: string,
+  lock = false,
+): Promise<void> {
+  await checkDossier(db, row, lock);
+  await checkBankLine(db, row, baseCurrency);
+  await checkOpenItems(db, row);
+}
+
 /**
  * A draft for a dossier books it only while the dossier waits on it (`proposed`) in the draft's own business:
  * otherwise the dossier moved or changed after the draft was made, and posting would book the wrong thing.
  */
-async function checkDossier(tx: Tx, row: ProposalRow): Promise<void> {
+async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promise<void> {
   if (!row.dossierId) return;
-  const [dossier] = await tx
+  const read = db
     .select({ adminId: financeDossiers.adminId, status: financeDossiers.status })
     .from(financeDossiers)
-    .where(eq(financeDossiers.id, row.dossierId))
-    .for('update');
+    .where(eq(financeDossiers.id, row.dossierId));
+  const [dossier] = lock ? await read.for('update') : await read;
   if (dossier?.adminId !== row.adminId || dossier.status !== 'proposed')
     throw financeError('draft_outdated', OUTDATED);
 }
@@ -197,9 +214,9 @@ async function checkDossier(tx: Tx, row: ProposalRow): Promise<void> {
  * statement line booked, so a draft changed to another amount, or off the bank account, would mark it booked for money
  * that never moved.
  */
-async function checkBankLine(tx: Tx, row: ProposalRow, baseCurrency: string): Promise<void> {
+async function checkBankLine(db: Reader, row: ProposalRow, baseCurrency: string): Promise<void> {
   if (!row.bankLineId) return;
-  const [statement] = await tx
+  const [statement] = await db
     .select({
       amount: financeBankLines.amount,
       currency: financeBankLines.currency,
@@ -235,11 +252,11 @@ async function checkBankLine(tx: Tx, row: ProposalRow, baseCurrency: string): Pr
  * may have settled the item since; posting would then settle it twice, so the owner drafts again from what is open
  * now. An item the journal doesn't know yet (paid before its invoice is booked) has nothing to check.
  */
-async function checkOpenItems(tx: Tx, row: ProposalRow): Promise<void> {
+async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
   if (row.kind !== 'bank') return;
   const withItem = row.lines.filter((l) => l.itemRef);
   if (withItem.length === 0) return;
-  const accounts = await tx
+  const accounts = await db
     .select({ code: financeAccounts.code, role: financeAccounts.role })
     .from(financeAccounts)
     .where(
@@ -259,12 +276,13 @@ async function checkOpenItems(tx: Tx, row: ProposalRow): Promise<void> {
     settles.set(key, sumMinor([settles.get(key) ?? 0, by]));
   }
   if (settles.size === 0) return;
-  const items = await tx
+  const items = await db
     .select({
       itemRef: sql<string>`${financeLines.itemRef}`,
       role: sql<string>`${financeAccounts.role}`,
-      balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::bigint`.mapWith(
-        Number,
+      // Exact or refused (`too_large`): a rounded sum could let a payment settle more than is open.
+      balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)`.mapWith(
+        exactCents,
       ),
     })
     .from(financeLines)

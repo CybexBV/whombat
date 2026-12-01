@@ -26,6 +26,7 @@ import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
 import { conflict, notFound } from '../../lib/errors';
 import { proposalView } from '../booking/proposals';
 import { toFinanceDossierSummary } from '../documents/views';
+import { checkDraftFits } from '../ledger/approve';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
 
@@ -168,6 +169,8 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
   if (problems.length)
     throw financeError('proposal_problems', 'This booking can’t be posted yet.', { problems });
   const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
+  // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
+  await checkDraftFits(ask.db, row, admin?.currency ?? 'EUR');
   const business = admin?.name ?? null;
   return card(ask, t, {
     attempt: 'post a booking in Finance',

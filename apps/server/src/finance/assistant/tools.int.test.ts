@@ -360,6 +360,47 @@ describe('in the owner’s own turn', () => {
     expect((await db().select({ id: approvals.id }).from(approvals)).length).toBe(cardsBefore);
   });
 
+  it('asks no yes for a draft that no longer fits what it books', async () => {
+    const moved = newId('financeDossier');
+    await db()
+      .insert(financeDossiers)
+      .values({
+        id: moved,
+        burrowId: TEST_BURROW_ID,
+        adminId: holding,
+        kind: 'purchase_invoice',
+        status: 'ready',
+        fields: { ...emptyInvoiceFields(), documentType: 'invoice', currency: 'EUR' },
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    const mine = await turn();
+    const drafted = await call(mine, 'finance_propose', {
+      administrationId: holding,
+      kind: 'purchase',
+      entryDate: '2027-01-28',
+      description: 'Paper',
+      dossierId: moved,
+      lines: [
+        { accountCode: expense, debit: 5000, description: 'Paper' },
+        { accountCode: liability, credit: 5000, description: 'Paper' },
+      ],
+    });
+    expect(drafted.isError, JSON.stringify(drafted.body)).toBe(false);
+    const proposal = drafted.body.proposal;
+    expect(proposal.problems).toEqual([]);
+    // The document went back to be checked after the draft was made: posting would book what it no longer says.
+    await db().update(financeDossiers).set({ status: 'needs_review' }).where(eq(financeDossiers.id, moved));
+    const cardsBefore = (await db().select({ id: approvals.id }).from(approvals)).length;
+    const asked = await call(mine, 'finance_post', {
+      proposalId: proposal.id,
+      expectedVersion: proposal.version,
+    });
+    expect(asked.isError).toBe(true);
+    expect(asked.body.error.details).toMatchObject({ code: 'draft_outdated' });
+    expect((await db().select({ id: approvals.id }).from(approvals)).length).toBe(cardsBefore);
+  });
+
   it('keeps the amounts, names and numbers out of the signed log', async () => {
     const rows = await db()
       .select()

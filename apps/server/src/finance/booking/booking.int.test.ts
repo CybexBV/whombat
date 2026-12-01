@@ -1245,4 +1245,37 @@ describe('open items', () => {
     expect(open.statusCode, open.body).toBe(413);
     expect(open.json().error.details.code).toBe('too_large');
   });
+
+  it('refuses to post a payment against an item past what a number holds to the cent', async () => {
+    const huge = (
+      await call('POST', '/administrations', {
+        ...ADMINISTRATION,
+        name: 'Huger',
+        legalName: 'Huger Example B.V.',
+      })
+    ).json().administration.id as string;
+    // Two invoices on one item, an odd sum past the exact range: a rounded sum would look like any other.
+    const ref = { counterpartyId: acme, itemRef: itemRefFor(acme, '98') };
+    await postItem(
+      'G-1',
+      [line('4220', 5_000_000_000_000_001, 0), line('1600', 0, 5_000_000_000_000_001, ref)],
+      huge,
+    );
+    await postItem(
+      'G-2',
+      [line('4220', 5_000_000_000_000_002, 0), line('1600', 0, 5_000_000_000_000_002, ref)],
+      huge,
+    );
+    const made = await call('POST', '/proposals', {
+      administrationId: huge,
+      kind: 'bank',
+      entryDate: '2027-03-07',
+      description: 'Part payment',
+      lines: [line('1100', 0, 100), line('1600', 100, 0, ref)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const refused = await approve(made.json().proposal.id);
+    expect(refused.statusCode, refused.body).toBe(413);
+    expect(refused.json().error.details.code).toBe('too_large');
+  });
 });
