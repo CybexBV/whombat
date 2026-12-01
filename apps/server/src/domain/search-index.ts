@@ -155,15 +155,21 @@ const sameParts = (a: IndexedParts, b: IndexedParts) =>
 
 /**
  * Messages index as MESSAGE, thread roots with replies as THREAD. The message is read again once its document is
- * written, and indexed again when it changed meanwhile: an edit (or a restore's repair) that landed after this read
- * may have indexed its own words before this write, which would put the old words back.
+ * written, and indexed again when it changed meanwhile (or its entry taken out when it was deleted): an edit, a
+ * restore's repair or a delete that landed after this read may have indexed its own words or removed the entry before
+ * this write, which would put the old words back.
  */
 export async function indexMessage(db: Db, messageId: string): Promise<void> {
   for (let tries = 0; tries < 3; tries++) {
     const indexed = await indexMessageAsRead(db, messageId);
     if (!indexed) return;
     const [now] = await db.select(indexedParts).from(messages).where(eq(messages.id, messageId));
-    if (!now || sameParts(now, indexed)) return;
+    if (!now) {
+      // Deleted meanwhile: the delete took its entry out, and this write may have put it back.
+      await dbWrite(db, (w) => w.delete(searchDocuments).where(eq(searchDocuments.id, messageId)));
+      return;
+    }
+    if (sameParts(now, indexed)) return;
   }
 }
 

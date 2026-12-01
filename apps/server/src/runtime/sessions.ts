@@ -156,10 +156,7 @@ export async function chooseSession(
   d: DispatchRow,
   served: readonly string[] | null,
 ): Promise<string | null> {
-  if (!usesSessions(d)) return null;
-  // Where outsiders' messages are, the person's turns start afresh every time (`buildDispatchContext`): naming the
-  // session the runner won't get would make the turn leave it, and its own turn still names it.
-  if (!outsidersTurn(d) && (await hasOutsidersMessages(tx, d.conversationId, d.threadRootId))) return null;
+  if (!usesSessions(d) || (await startsAfresh(tx, d))) return null;
   const [last] = await tx
     .select({ session: dispatches.providerSessionId, servedTools: dispatches.servedTools })
     .from(dispatches)
@@ -184,6 +181,18 @@ export async function chooseSession(
   if (!(await mayCarryOn(tx, d, last.session, hidden))) return null;
   if (d.engine === 'digger') return last.session;
   return !served || servesNoMore(last.servedTools, served) ? last.session : null;
+}
+
+/**
+ * Where outsiders' messages are, the person's turns start afresh every time (`buildDispatchContext`): a session another
+ * turn ran in (the thread's, a run's) would never reach the runner, and the turn would then leave it, deleting a session
+ * its own turn still names.
+ */
+async function startsAfresh(
+  tx: Queryable,
+  d: Pick<DispatchRow, 'onBehalfOfAccountId' | 'conversationId' | 'threadRootId'>,
+): Promise<boolean> {
+  return !outsidersTurn(d) && (await hasOutsidersMessages(tx, d.conversationId, d.threadRootId));
 }
 
 /**
@@ -298,7 +307,10 @@ async function carriedSession(
       ? d.providerSessionId
       : null;
   const carried =
-    kept ?? (d.runId ? await previousSessionForRun(tx, d.runId, d.id, claim.capped, claim.engine) : null);
+    kept ??
+    (d.runId && !(await startsAfresh(tx, d))
+      ? await previousSessionForRun(tx, d.runId, d.id, claim.capped, claim.engine)
+      : null);
   return carried && (await mayCarryOn(tx, { ...d, capped: claim.capped }, carried, claim.hidden))
     ? carried
     : null;
