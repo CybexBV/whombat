@@ -26,6 +26,9 @@ them once they have been tried on Beta.
 - On Dutch pages, short words such as Copy, Loading, Someone, Pause and Resume, and what a screen reader says for a
   message, are in Dutch too, and so are the answers of Check for updates and Ask before updating.
 - The licence link and the Looks ahead rules show a focus ring when you move to them with the keyboard.
+- Your assistant no longer offers to arrange the Overview, which is gone, and calls that part of its settings
+  Servers and Connections.
+- A notification about several problems at once names the Inbox it opens, not the Overview.
 - On the web, a message that may have gone through when the connection dropped no longer comes back into the box
   saying it couldn’t be sent, so you don’t send it twice.
 - On the phone, a message waiting to send keeps trying by itself while you’re connected, instead of waiting until
