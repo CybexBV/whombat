@@ -15,6 +15,7 @@ import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { SectionLabel } from '../../components/SectionLabel';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './RunView.module.css';
 import {
@@ -148,7 +149,9 @@ export function RunView({
                 aria-busy={pending === controls.toggle || undefined}
                 onClick={() => controls.toggle && onAction?.(controls.toggle)}
               >
-                {controls.toggle === 'pause' ? 'Pause' : 'Resume'}
+                {controls.toggle === 'pause'
+                  ? liveT('automations.run.pause')
+                  : liveT('automations.run.resume')}
               </Button>
             )}
             {controls.retry && (

@@ -174,7 +174,7 @@ export function ApprovalModal({ burrow, number, open, onOpenChange }: ApprovalMo
         approval={approval}
         view={view}
         requester={{
-          name: requester?.name ?? 'Someone',
+          name: requester?.name ?? liveT('chat.message.someone'),
           face: requester?.kind === 'agent' ? requester.face : null,
         }}
         asker={asker}

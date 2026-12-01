@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { anchorPosition, anchorRange, blockTop, type SelectionAnchor } from '../editor/anchors';
 import { commentFocusKey, type FocusRange } from '../editor/commentFocus';
@@ -276,7 +277,7 @@ export function CommentsColumn({
               className={styles.textButton}
               onClick={() => handleResolve(thread.id, !thread.resolved)}
             >
-              {thread.resolved ? 'Reopen' : 'Resolve'}
+              {thread.resolved ? liveT('canvas.comments.reopen') : liveT('canvas.comments.resolve')}
             </button>
           </div>
           <form className={styles.replyForm} onSubmit={(e) => handleReply(thread.id, e)}>

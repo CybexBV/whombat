@@ -16,6 +16,7 @@ import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
 import { GITHUB_SIGNIN_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { GitHubSignInRow, useGitHubRefresh, useSignInsStatus } from '../ai';
 import { GitHubNotice } from '../github/GitHubNotice';
@@ -99,7 +100,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
     setFresh(repo.id);
     window.setTimeout(() => setFresh((id) => (id === repo.id ? null : id)), FRESH_MS);
     void qc.invalidateQueries({ queryKey: reposKey });
-    toast.show(`Created ${repoDisplayName(repo)}. ${words.Name} can work in it now.`);
+    toast.show(liveT('repos.created', { repo: repoDisplayName(repo), Name: words.Name }));
   }
 
   const mayCreate = create?.allowed === true;

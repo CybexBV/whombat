@@ -6,6 +6,7 @@ import type { MouseEvent } from 'react';
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { useBurrowContext, useNow } from '../messaging/useRoom';
@@ -112,7 +113,7 @@ export function SettledPane({
                 disabled={shelf.loadingMore}
                 onClick={shelf.loadMore}
               >
-                {shelf.loadingMore ? 'Loading…' : SETTLE_WORDS.showMore}
+                {shelf.loadingMore ? liveT('common.loading') : SETTLE_WORDS.showMore}
               </button>
             )}
           </>
