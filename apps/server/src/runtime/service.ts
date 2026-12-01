@@ -98,8 +98,10 @@ import {
   runnerEnginesOf,
 } from './engine-claim';
 import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
+import { holding, LIVE, lostLease, stillHeld } from './leases';
 import { noteModelFallback } from './model-fallback';
 import { outsidersWrote } from './outsiders-marks';
+
 import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
 import { attemptsAfterRequeue, waitedForProfile } from './requeue';
 import { afterRunTurn, reconcileLiveRuns } from './run-recovery';
@@ -197,42 +199,12 @@ interface RunnerInfo {
   status: RunnerStatus | null;
 }
 
-const LIVE = ['claimed', 'running'] as const;
 /** An attempt the runner never got; `borrowed`: its claim took another turn's session. */
 type Unsent = boolean | 'borrowed';
 type FinalizeGuard = { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean; unsent?: Unsent };
 /** How far back the sweep looks for the card of a schedule that already ended, which its ended turn never posted. */
 const ORPHAN_CARDS_WITHIN_MS = 24 * 3_600_000;
 const CLAIM_LOCK = 0x57484e52; // "WHNR": serializes claims so the in-flight invariant cannot race.
-
-/**
- * Whether the lease a runner names (runner + claim) is no longer the dispatch's: it was requeued after the
- * lease expired, or claimed again (by another runner, or by the same one as a new attempt). A body without
- * a lease (an older runner) is taken at its word.
- */
-export function lostLease(
-  row: Pick<DispatchRow, 'runnerId' | 'attempts'>,
-  lease: RunnerLease,
-  /**
-   * Managed mode (docs/decisions/managed-sandbox.md MSB-10): the lease is a fencing token every call must carry
-   * whole — a call without the runner (and its generation, in its id) or the attempt is a stale or foreign
-   * writer, refused like one.
-   */
-  strict = false,
-): boolean {
-  if (strict && (lease.runnerId === undefined || lease.attempt === undefined)) return true;
-  if (lease.runnerId === undefined) return false;
-  return row.runnerId !== lease.runnerId || (lease.attempt !== undefined && row.attempts !== lease.attempt);
-}
-
-/** Row conditions for "still held by this lease" (none for a body without one). */
-function holding(lease: RunnerLease) {
-  if (lease.runnerId === undefined) return [];
-  return [
-    eq(dispatches.runnerId, lease.runnerId),
-    ...(lease.attempt !== undefined ? [eq(dispatches.attempts, lease.attempt)] : []),
-  ];
-}
 
 export class RunnerRuntime {
   readonly options: RuntimeOptions;
@@ -1377,21 +1349,7 @@ export class RunnerRuntime {
             leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
             tokenExpiresAt: slidTokenExpiry(this.services, now),
           })
-          // Only the leases read above: a turn requeued and claimed again since (by another runner, or as a new attempt)
-          // keeps the lease its new claim holds.
-          .where(
-            and(
-              inArray(dispatches.state, [...LIVE]),
-              or(
-                ...renew.map((row) =>
-                  and(
-                    eq(dispatches.id, row.id),
-                    ...holding({ runnerId: body.runnerId, attempt: row.attempts }),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          .where(stillHeld(body.runnerId, renew)),
       );
     }
     return { cancel: [...cancel], ...recheck, ...gateway };
