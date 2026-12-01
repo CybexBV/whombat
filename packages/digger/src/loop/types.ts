@@ -34,8 +34,12 @@ export const LOOP_TIMING_PHASES = {
 
 export type LoopTimingPhase = (typeof LOOP_TIMING_PHASES)[keyof typeof LOOP_TIMING_PHASES];
 
-/** Default cap on model calls in a single turn. */
-export const DEFAULT_MAX_MODEL_CALLS = 50;
+/**
+ * Model calls one turn may make before it wraps up with a summary. Long jobs (a large change, a CI wait) take 100–150
+ * calls in Claude Code and Hermes, which has no cap at all; 250 leaves room for the longest real ones while a loop the
+ * repeat guard misses still ends within the hour, with an answer.
+ */
+export const DEFAULT_STEP_LIMIT = 250;
 
 /** Longest tool output tail attached to a `tool_result` event outcome. */
 export const TOOL_OUTPUT_TAIL = 8000;
@@ -208,20 +212,30 @@ export interface QueuedMessage {
 export type QueueDrainMode = 'all' | 'one-at-a-time';
 
 export interface RepeatGuardConfig {
-  /** Consecutive identical calls before appending a redirect note (default 3). */
+  /**
+   * Identical calls in a row (same arguments and same result), or laps of the same cycle of calls, after which the
+   * model gets a note to change course (default 3).
+   */
   warnAt?: number;
-  /** Consecutive identical calls before blocking the call and stopping a stuck batch (default 5). */
+  /** The repeat that is blocked instead of run, with a note saying why (default 5). The turn carries on. */
   stopAt?: number;
+  /** Blocked calls in a row after which the turn wraps up with a summary instead of spending more calls (default 3). */
+  wrapUpAfter?: number;
 }
 
-/** Backoff and retry limits for transient retryable 429/529 model responses inside one turn. */
+/** How the loop retries a model call that failed for a passing reason (overload, rate limit, outage, network). */
 export interface LoopRetryOptions {
-  /** Maximum retries per model call after the initial attempt (default 0). */
+  /**
+   * Retries per model call after the first try. Unset: 2 quick retries with backoff, then up to 5 waiting rounds while
+   * the provider has an outage. Set: the whole budget, quick retries only, unless `outageWaitsMs` is set too.
+   */
   maxRetries?: number;
-  /** Initial exponential backoff delay in milliseconds (default 1000). */
+  /** First quick backoff delay in milliseconds, doubling each retry (default 2000). */
   baseDelayMs?: number;
-  /** Upper bound on any single backoff delay in milliseconds (default 30_000). */
+  /** Longest quick backoff, and the longest wait a rate limit may name and still be retried here (default 60_000). */
   maxDelayMs?: number;
+  /** Waits before each further try during an outage, once quick retries are spent (default 15 s, 30 s, 60 s, 60 s, 60 s). */
+  outageWaitsMs?: readonly number[];
   /** Injectable abortable sleep for deterministic backoff testing without real timers. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -307,7 +321,15 @@ export interface RunDiggerLoopOptions {
   responseFormat?: ModelResponseFormat;
   cache?: LoopCacheOptions;
   timeoutMs?: number;
-  /** Maximum model calls allowed in this turn (default 50). */
+  /**
+   * Model calls this turn may make before one last call without tools sums up what was done and what is left, and the
+   * turn ends answered (default `DEFAULT_STEP_LIMIT`).
+   */
+  stepLimit?: number;
+  /**
+   * Hard cap on model calls with no summary: the turn ends as `max_model_calls`. Unset by default; delegated children
+   * set their own so the parent hears that the helper ran out of steps.
+   */
   maxModelCalls?: number;
   repeatGuard?: RepeatGuardConfig;
   /** Live steering and follow-up queue for this turn. */
@@ -319,7 +341,7 @@ export interface RunDiggerLoopOptions {
   beforeModelCall?: BeforeModelCallHook;
   /** Optional custom model error mapper (defaults to `mapModelErrorInfo` from `usage/failures.ts`). */
   mapModelError?: (error: ModelErrorInfo) => DiggerTurnErrorEvent;
-  /** Optional retry/backoff policy for transient retryable 429 and 529 model errors (default: no retries). */
+  /** Retry policy for model calls that fail for a passing reason (default: on, see `LoopRetryOptions`). */
   retry?: LoopRetryOptions;
   /** Cancels the turn immediately, aborting any in-flight model request and running tools. */
   signal?: AbortSignal;
@@ -328,13 +350,7 @@ export interface RunDiggerLoopOptions {
   emit: LoopEventSink;
 }
 
-export type DiggerLoopStatus =
-  | 'done'
-  | 'cancelled'
-  | 'error'
-  | 'uncertain_write'
-  | 'max_model_calls'
-  | 'repeat_limit';
+export type DiggerLoopStatus = 'done' | 'cancelled' | 'error' | 'uncertain_write' | 'max_model_calls';
 
 export interface DiggerLoopResult {
   status: DiggerLoopStatus;

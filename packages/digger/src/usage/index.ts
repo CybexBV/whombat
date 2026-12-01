@@ -1,10 +1,15 @@
 export {
+  CONTEXT_OVERFLOW_ERROR_CODE,
+  CONTEXT_OVERFLOW_MESSAGE,
+  contextOverflowOf,
   type DiggerCredentialState,
   type DiggerTurnErrorEvent,
   formatResetTimestampUtc,
+  isContextOverflowText,
   type ModelFailure,
   mapModelErrorInfo,
   mapModelFailure,
+  parseContextLimitTokens,
   type RawModelError,
   toTurnErrorEvent,
 } from './failures.ts';

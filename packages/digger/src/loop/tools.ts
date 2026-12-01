@@ -1,6 +1,6 @@
 /**
  * Tool-call validation, segmented batch scheduling (parallel read-only allowlist vs sequential
- * writes/asks/edits), per-dispatch write recording, repeat-guard enforcement, and ordered result assembly.
+ * writes/asks/edits), per-dispatch write recording, the repeated-call guard, and ordered result assembly.
  */
 import type {
   ModelContentBlock,
@@ -10,14 +10,16 @@ import type {
   ModelToolResultMessage,
 } from '../model/types.js';
 import { digestToolInput } from '../writes/digest.js';
+import { writeEffectOf } from '../writes/effects.js';
 import type { WriteRecordStore } from '../writes/store.js';
 import type { CompletedWrite } from '../writes/types.js';
 import {
   appendRepeatRedirectNote,
+  checkToolRepeat,
   formatRepeatBlockedToolResult,
-  observeToolRepeat,
+  noteBlockedRepeat,
+  observeToolResult,
   type RepeatGuardState,
-  type RepeatVerdict,
   type ResolvedRepeatGuardConfig,
 } from './repeat-guard.js';
 import {
@@ -52,9 +54,18 @@ export function canRunToolInParallel(
   return isToolReadOnly(tool, readOnlyAllowlist) && tool?.asks !== true;
 }
 
-/** Anything not explicitly read-only fails closed as write-capable and is recorded per dispatch. */
-export function isWriteTool(tool: LoopTool | undefined, readOnlyAllowlist?: ReadonlySet<string>): boolean {
-  return !isToolReadOnly(tool, readOnlyAllowlist);
+/**
+ * Anything not explicitly read-only fails closed as write-capable and is recorded per dispatch. A `Bash` command that
+ * only reads (see `writeEffectOf`) changes nothing, so it is not recorded and never blocks a retry.
+ */
+export function isWriteTool(
+  tool: LoopTool | undefined,
+  readOnlyAllowlist?: ReadonlySet<string>,
+  input?: Record<string, unknown>,
+): boolean {
+  if (isToolReadOnly(tool, readOnlyAllowlist)) return false;
+  if (tool && input && writeEffectOf(tool.name, input) === 'none') return false;
+  return true;
 }
 
 export interface IndexedToolCall {
@@ -256,8 +267,8 @@ export interface ExecutedToolBatch {
   /** Tool result messages in the exact order the model requested. */
   messages: ModelToolResultMessage[];
   aborted: boolean;
-  /** Set when every call in the batch was blocked by the repeated-call guard. */
-  repeatHalted: RepeatVerdict | null;
+  /** Set when the model kept making calls the repeated-call guard blocked, so the turn should wrap up. */
+  repeatStuck: boolean;
   /** True when every call in the batch asked to terminate the tool loop early. */
   terminate: boolean;
   /** Nested model usage reported by tools in this batch (for example delegated subagent runs). */
@@ -266,8 +277,8 @@ export interface ExecutedToolBatch {
 
 interface SlotOutcome {
   message: ModelToolResultMessage;
+  /** Blocked by the repeated-call guard, or cancelled: not a call that ran, so the guard doesn't record it. */
   repeatBlocked: boolean;
-  repeatStopVerdict: RepeatVerdict | null;
   terminate: boolean;
   aborted: boolean;
   usage?: LoopTurnUsage;
@@ -279,7 +290,6 @@ interface PreparedCall {
   tool: LoopTool;
   input: Record<string, unknown>;
   ctx: LoopToolContext;
-  repeatVerdict: RepeatVerdict | undefined;
   isWrite: boolean;
 }
 
@@ -337,7 +347,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         input: call.input,
         ...(tool?.category ? { category: tool.category } : {}),
       });
-      const text = `Tool call "${call.name}" was not executed because the response hit the output token limit and its arguments may be truncated. Re-issue the call with complete arguments.`;
+      const text = `Tool call "${call.name}" was not run: your reply hit the output limit, so its arguments may be cut off. Send the call again with complete arguments; if they are long (a whole file, say), split the work into smaller calls.`;
       await emit({
         type: 'tool_result',
         id: call.id,
@@ -347,11 +357,12 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       });
       messages.push({ role: 'tool', toolCallId: call.id, content: text, isError: true });
     }
-    return { messages, aborted: signal.aborted, repeatHalted: null, terminate: false, usages: [] };
+    return { messages, aborted: signal.aborted, repeatStuck: false, terminate: false, usages: [] };
   }
 
   const slots = new Array<SlotOutcome | undefined>(toolCalls.length);
   const segments = planToolSegments(toolCalls, toolMap, readOnlyAllowlist);
+  let repeatStuck = false;
 
   const checkOne = async (item: IndexedToolCall): Promise<PreparedCall | ImmediateCall> => {
     const { call, tool } = item;
@@ -363,7 +374,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         outcome: {
           message: cancelledMessage(call.id),
           repeatBlocked: false,
-          repeatStopVerdict: null,
           terminate: false,
           aborted: true,
         },
@@ -396,17 +406,17 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         outcome: {
           message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
           repeatBlocked: false,
-          repeatStopVerdict: null,
           terminate: false,
           aborted: false,
         },
       };
     }
 
-    // Observe the repeat guard in exact assistant order before executing.
-    const repeatVerdict = observeToolRepeat(repeatState, call, tool, repeatConfig);
-    if (repeatVerdict?.kind === 'stop') {
-      const text = formatRepeatBlockedToolResult(repeatVerdict);
+    // A call that would repeat once too often is blocked, not run; the turn carries on and the model is told why.
+    const blocked = checkToolRepeat(repeatState, call, tool, repeatConfig);
+    if (blocked) {
+      if (noteBlockedRepeat(repeatState, repeatConfig)) repeatStuck = true;
+      const text = formatRepeatBlockedToolResult(blocked);
       await emit({
         type: 'tool_result',
         id: call.id,
@@ -420,8 +430,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         outcome: {
           message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
           repeatBlocked: true,
-          repeatStopVerdict: repeatVerdict,
-          terminate: true,
+          terminate: false,
           aborted: false,
         },
       };
@@ -461,7 +470,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
             outcome: {
               message: { role: 'tool', toolCallId: call.id, content: decision.reason, isError: true },
               repeatBlocked: false,
-              repeatStopVerdict: null,
               terminate: decision.terminate === true,
               aborted: false,
             },
@@ -482,7 +490,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         outcome: {
           message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
           repeatBlocked: false,
-          repeatStopVerdict: null,
           terminate: false,
           aborted: false,
         },
@@ -504,7 +511,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         outcome: {
           message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
           repeatBlocked: false,
-          repeatStopVerdict: null,
           terminate: false,
           aborted: false,
         },
@@ -526,7 +532,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         outcome: {
           message: { role: 'tool', toolCallId: call.id, content: validationError, isError: true },
           repeatBlocked: false,
-          repeatStopVerdict: null,
           terminate: false,
           aborted: false,
         },
@@ -561,7 +566,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
             outcome: {
               message: cancelledMessage(call.id),
               repeatBlocked: false,
-              repeatStopVerdict: null,
               terminate: false,
               aborted: true,
             },
@@ -581,7 +585,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
           outcome: {
             message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
             repeatBlocked: false,
-            repeatStopVerdict: null,
             terminate: false,
             aborted: false,
           },
@@ -602,7 +605,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
           outcome: {
             message: cancelledMessage(call.id),
             repeatBlocked: false,
-            repeatStopVerdict: null,
             terminate: false,
             aborted: true,
           },
@@ -633,7 +635,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
           outcome: {
             message: { role: 'tool', toolCallId: call.id, content: decision.reason, isError: true },
             repeatBlocked: false,
-            repeatStopVerdict: null,
             terminate: decision.terminate === true,
             aborted: false,
           },
@@ -659,13 +660,12 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       tool,
       input: effectiveInput,
       ctx,
-      repeatVerdict,
-      isWrite: isWriteTool(tool, readOnlyAllowlist),
+      isWrite: isWriteTool(tool, readOnlyAllowlist, effectiveInput),
     };
   };
 
   const executePrepared = async (prepared: PreparedCall): Promise<SlotOutcome> => {
-    const { item, tool, input, ctx, repeatVerdict, isWrite } = prepared;
+    const { item, tool, input, ctx, isWrite } = prepared;
     const { call } = item;
     const eventName = tool.eventName ?? call.name;
     const loopOwnsWriteRecord = isWrite && tool.managesWriteRecord !== true;
@@ -681,7 +681,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       return {
         message: cancelledMessage(call.id),
         repeatBlocked: false,
-        repeatStopVerdict: null,
         terminate: false,
         aborted: true,
       };
@@ -694,10 +693,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       const dedupeKey = `${tool.name}\0${inputDigest}`;
       const prior = priorSucceededWrites.get(dedupeKey);
       if (prior) {
-        const content =
-          repeatVerdict?.kind === 'warn'
-            ? appendRepeatRedirectNote(prior.content, repeatVerdict, repeatConfig.stopAt)
-            : prior.content;
+        const content = prior.content;
         const output = contentToOutputTail(content);
         await emit({
           type: 'tool_result',
@@ -714,7 +710,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
             ...(prior.isError ? { isError: true } : {}),
           },
           repeatBlocked: false,
-          repeatStopVerdict: null,
           terminate: false,
           aborted: false,
         };
@@ -747,7 +742,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       return {
         message: cancelledMessage(call.id),
         repeatBlocked: false,
-        repeatStopVerdict: null,
         terminate: false,
         aborted: true,
       };
@@ -774,7 +768,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       return {
         message: { role: 'tool', toolCallId: call.id, content: ran.message, isError: true },
         repeatBlocked: false,
-        repeatStopVerdict: null,
         terminate: false,
         aborted: false,
       };
@@ -795,12 +788,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       });
     }
 
-    const finalContent =
-      repeatVerdict?.kind === 'warn'
-        ? appendRepeatRedirectNote(rawContent, repeatVerdict, repeatConfig.stopAt)
-        : rawContent;
-
-    const outputTail = contentToOutputTail(finalContent);
+    const outputTail = contentToOutputTail(rawContent);
     const outcome: LoopToolOutcome | undefined =
       toolResult.outcome || isError || outputTail !== undefined
         ? {
@@ -824,15 +812,28 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       message: {
         role: 'tool',
         toolCallId: call.id,
-        content: finalContent,
+        content: rawContent,
         ...(isError ? { isError: true } : {}),
       },
       repeatBlocked: false,
-      repeatStopVerdict: null,
       terminate: toolResult.terminate === true,
       aborted: false,
       ...(toolResult.usage ? { usage: toolResult.usage } : {}),
     };
+  };
+
+  // Records a finished call with its result for the repeated-call guard, in model order, and adds the guard's
+  // warning to what the model reads (the person's tool card keeps the plain result).
+  const observe = (item: IndexedToolCall) => {
+    const slot = slots[item.index];
+    if (!slot || slot.repeatBlocked || slot.aborted) return;
+    const verdict = observeToolResult(repeatState, item.call, item.tool, slot.message.content, repeatConfig);
+    if (verdict) {
+      slot.message = {
+        ...slot.message,
+        content: appendRepeatRedirectNote(slot.message.content, verdict, repeatConfig.stopAt),
+      };
+    }
   };
 
   for (const segment of segments) {
@@ -855,6 +856,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
           if (item && outcome) slots[item.item.index] = outcome;
         }
       }
+      for (const item of segment.items) observe(item);
     } else {
       for (const item of segment.items) {
         const checked = await checkOne(item);
@@ -863,6 +865,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         } else {
           slots[item.index] = await executePrepared(checked);
         }
+        observe(item);
       }
     }
   }
@@ -871,8 +874,6 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
   const messages: ModelToolResultMessage[] = [];
   const usages: LoopTurnUsage[] = [];
   let aborted = signal.aborted;
-  let allRepeatBlocked = toolCalls.length > 0;
-  let lastRepeatStop: RepeatVerdict | null = null;
   let allTerminate = toolCalls.length > 0;
 
   for (let i = 0; i < toolCalls.length; i++) {
@@ -882,22 +883,19 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     if (!slot) {
       messages.push(cancelledMessage(call.id));
       aborted = true;
-      allRepeatBlocked = false;
       allTerminate = false;
       continue;
     }
     messages.push(slot.message);
     if (slot.usage) usages.push(slot.usage);
     if (slot.aborted) aborted = true;
-    if (!slot.repeatBlocked) allRepeatBlocked = false;
-    if (slot.repeatStopVerdict) lastRepeatStop = slot.repeatStopVerdict;
     if (!slot.terminate) allTerminate = false;
   }
 
   return {
     messages,
     aborted,
-    repeatHalted: allRepeatBlocked ? lastRepeatStop : null,
+    repeatStuck,
     terminate: allTerminate,
     usages,
   };

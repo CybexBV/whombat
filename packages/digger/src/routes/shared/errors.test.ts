@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ModelTransportError } from '../../model/types.js';
-import { classifyRouteException, classifyRouteHttpError } from './errors.js';
+import { classifyRouteException, classifyRouteHttpError, inferStreamErrorStatus } from './errors.js';
 import {
   parseAnthropicRateLimitHeaders,
   parseCodexRateLimitEvent,
@@ -274,5 +274,47 @@ describe('shared route error classification and rate-limit parsing', () => {
     );
     expect(openai?.utilization).toBeCloseTo(0.1);
     expect(openai?.resetsAt).toBe('2026-11-30T18:00:12Z');
+  });
+
+  it('marks every route’s “too long for the context window” error as an overflow, not a retry or a refusal', () => {
+    const anthropic = classifyRouteHttpError({
+      providerLabel: 'Anthropic API',
+      routeKind: 'anthropic-api',
+      status: 400,
+      bodyText: JSON.stringify({
+        error: {
+          type: 'invalid_request_error',
+          message: 'prompt is too long: 212000 tokens > 200000 maximum',
+        },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(anthropic).toMatchObject({ code: 'context_overflow', retryable: false, statusCode: 400 });
+
+    const openai = classifyRouteHttpError({
+      providerLabel: 'OpenAI API',
+      routeKind: 'openai-api',
+      status: 400,
+      bodyText: JSON.stringify({
+        error: {
+          code: 'context_length_exceeded',
+          message: 'Your input exceeds the context window of this model.',
+        },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(openai.code).toBe('context_overflow');
+
+    // A rate limit that happens to mention the context stays a rate limit.
+    const limited = classifyRouteHttpError({
+      providerLabel: 'OpenAI API',
+      routeKind: 'openai-api',
+      status: 429,
+      bodyText: JSON.stringify({ error: { message: 'maximum context length is 8192 tokens; slow down' } }),
+      nowMs: NOW_MS,
+    });
+    expect(limited.code).not.toBe('context_overflow');
+
+    expect(inferStreamErrorStatus('invalid_request_error', 'prompt is too long')).toBe(400);
   });
 });

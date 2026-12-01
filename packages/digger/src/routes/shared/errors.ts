@@ -9,6 +9,7 @@ import {
   type ModelErrorInfo,
   ModelTransportError,
 } from '../../model/types.js';
+import { isContextOverflowText } from '../../usage/failures.js';
 import { getHeader, type HeaderLookup, parseResetValue, toIsoUtc } from './rate-limits.js';
 
 export type RouteErrorKind =
@@ -157,6 +158,7 @@ export function inferStreamErrorStatus(errorTag: string, message: string): numbe
   const combined = `${errorTag} ${message}`;
   if (THIRD_PARTY_EXTRA_USAGE.test(combined)) return 400;
   if (GATEWAY_NO_ROOM.test(combined)) return 429;
+  if (isContextOverflowText(combined)) return 400;
   if (/overloaded/i.test(combined)) return 529;
   if (/rate[_ ]limit|usage[_ ]limit|insufficient[_ ]quota|quota/i.test(combined)) return 429;
   if (/credit balance is too low|billing_hard_limit|payment[_ ]required/i.test(combined)) return 402;
@@ -258,6 +260,22 @@ export function classifyRouteHttpError(options: {
       retryable: false,
       credentialState: 'quota_exhausted',
       credentialUntil: resetIso,
+      requestId,
+    };
+  }
+
+  // The conversation no longer fits the model's context window: the loop compacts and tries again, so it keeps the
+  // provider's own words, which may name the limit.
+  if (status !== 429 && status < 500 && isContextOverflowText(`${errorTag} ${upstreamDetail}`)) {
+    return {
+      message: withRequestId(
+        `${options.providerLabel} context window exceeded (${status}): ${upstreamDetail}`,
+      ),
+      code: 'context_overflow',
+      statusCode: status,
+      retryable: false,
+      credentialState: null,
+      credentialUntil: null,
       requestId,
     };
   }

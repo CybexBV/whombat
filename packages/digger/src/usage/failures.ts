@@ -93,6 +93,10 @@ export type ModelFailure =
       code?: string;
     }
   | {
+      kind: 'context_overflow';
+      code?: string;
+    }
+  | {
       kind: 'unknown';
       detail: string;
       retryable?: boolean;
@@ -130,6 +134,83 @@ const NETWORK_RE =
   /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|fetch failed|connection (?:error|refused|reset)|stream disconnected|error sending request|timed out/i;
 const MISSING_BIN_RE = /\bENOENT\b|executable not found|command not found/i;
 const WALL_TIME_RE = /wall[_ ]time|ran longer than a turn may/i;
+
+/**
+ * How providers say a request no longer fits the model's context window: Anthropic ("prompt is too long: 210000
+ * tokens > 200000 maximum"), OpenAI (`context_length_exceeded`, "maximum context length is 128000 tokens", "exceeds
+ * the context window"), vLLM (`max_model_len`), Together ("maximum allowed input length of …") and llama.cpp ("exceeds
+ * the available context size"). Kept narrow on purpose: a rate limit that mentions tokens per minute is not one.
+ */
+const CONTEXT_OVERFLOW_RE =
+  /prompt is too long|context[_ ]length[_ ]exceeded|maximum context length|exceeds? the (?:model'?s? )?(?:maximum )?context (?:window|length)|input exceeds the context window|max_model_len|maximum allowed input length|exceeds the available context size|input is too long for (?:the|this) model/i;
+
+/** Where a provider names the window it refused against, so compaction can aim below it. */
+const CONTEXT_LIMIT_RES: readonly RegExp[] = [
+  /\d[\d,]*\s*tokens?\s*>\s*(\d[\d,]*)\s*maximum/i,
+  /maximum context length is (\d[\d,]*)/i,
+  /maximum allowed input length of (\d[\d,]*)/i,
+  /\bn_ctx(?:_slot)?\s*[:=]\s*(\d+)/i,
+];
+
+/** The smallest context window a real model has; a smaller number parsed from an error is not a window. */
+const MIN_CONTEXT_LIMIT_TOKENS = 1000;
+
+/** Error codes that can never mean "the conversation is too long", whatever their text says. */
+const NOT_OVERFLOW_CODES: ReadonlySet<string> = new Set([
+  'rate_limit',
+  'overloaded',
+  'server_error',
+  'authentication_failed',
+  'logged_out',
+  'billing_error',
+  'extra_usage_blocked',
+  'extra_usage_unknown',
+  'cancelled',
+  'cli_missing',
+  'gateway_config',
+]);
+
+/** True when an error's text says the request no longer fits the model's context window. */
+export function isContextOverflowText(text: string): boolean {
+  return CONTEXT_OVERFLOW_RE.test(text);
+}
+
+/** The context window a provider named in an overflow error, in tokens, when it named one. */
+export function parseContextLimitTokens(text: string): number | undefined {
+  for (const re of CONTEXT_LIMIT_RES) {
+    const raw = re.exec(text)?.[1];
+    if (!raw) continue;
+    const value = Number.parseInt(raw.replace(/,/g, ''), 10);
+    if (Number.isFinite(value) && value >= MIN_CONTEXT_LIMIT_TOKENS) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a model error means the conversation no longer fits the model's context window, from any route: the API
+ * routes already say `context_overflow`, while Claude Code reports it only in its result or assistant error text.
+ * Returns the limit the provider named when it named one.
+ */
+export function contextOverflowOf(error: ModelErrorInfo): { limitTokens?: number } | null {
+  if (error.code !== 'context_overflow') {
+    if (NOT_OVERFLOW_CODES.has(error.code) || error.credentialState) return null;
+    if (error.statusCode === 429 || (typeof error.statusCode === 'number' && error.statusCode >= 500))
+      return null;
+    if (!isContextOverflowText(error.message)) return null;
+  }
+  const limitTokens = parseContextLimitTokens(error.message);
+  return limitTokens !== undefined ? { limitTokens } : {};
+}
+
+/**
+ * The turn's error code when the conversation stays too long even after Digger shortened it: a final refusal, since
+ * trying the same thread again would only overflow again.
+ */
+export const CONTEXT_OVERFLOW_ERROR_CODE = 'provider.context_overflow';
+
+/** What the person reads when the conversation stays too long even after Digger shortened it. */
+export const CONTEXT_OVERFLOW_MESSAGE =
+  'This conversation has grown too long for me to take in, even after I shortened it. Start a fresh chat and I can carry on from there.';
 
 function trimMessage(text: string): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
@@ -368,6 +449,14 @@ export function mapModelFailure(failure: ModelFailure): DiggerTurnErrorEvent {
       );
     }
 
+    case 'context_overflow': {
+      // Trying the same conversation again can't fit it either, so the runner must not retry it on its own.
+      return withCode(
+        { type: 'error', message: CONTEXT_OVERFLOW_MESSAGE, retryable: false },
+        failure.code ?? 'context_overflow',
+      );
+    }
+
     case 'unknown': {
       return withCode(
         {
@@ -448,6 +537,13 @@ export function toTurnErrorEvent(raw: RawModelError, options: { now?: Date } = {
     });
   }
 
+  if (
+    codeLower === 'context_overflow' ||
+    (status !== 429 && (status === undefined || status < 500) && isContextOverflowText(text))
+  ) {
+    return mapModelFailure({ kind: 'context_overflow', code: 'context_overflow' });
+  }
+
   if (MISSING_BIN_RE.test(text) || codeLower === 'enoent') {
     return mapModelFailure({ kind: 'client_missing', detail: text || undefined, code });
   }
@@ -510,6 +606,11 @@ export function mapModelErrorInfo(
 ): DiggerTurnErrorEvent {
   const detail = error.message.trim() || undefined;
   const code = error.code;
+
+  // Claude Code reports an overflow only in its error text, under whatever code its exit gets.
+  if (contextOverflowOf(error)) {
+    return mapModelFailure({ kind: 'context_overflow', code: 'context_overflow' });
+  }
 
   switch (error.code) {
     case 'extra_usage_blocked':

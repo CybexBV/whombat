@@ -58,6 +58,8 @@ export interface UncertainWrite {
   callId: string;
   tool: string;
   inputDigest: string;
+  /** The recorded input, so a retry can tell a read-only command or a local file edit from an outside change. */
+  input?: Record<string, unknown>;
   label?: string;
   attempt: number;
   startedAtMs: number;

@@ -1,6 +1,8 @@
 /**
  * Digger's agent turn loop, modelled on Pi's `pi-agent-core` with Whombat's crash-safety,
- * timing, prompt-cache, steering, and per-request tool/effort semantics.
+ * timing, prompt-cache, steering, and per-request tool/effort semantics, and Hermes's robustness: failed model calls
+ * are retried, half-done answers get the model going again, a conversation that outgrew the context window is
+ * compacted and retried, and a turn that runs out of steps or keeps repeating itself ends with a summary.
  */
 import { planModelRequestCache } from '../context/cache.js';
 import {
@@ -20,26 +22,47 @@ import {
   type ModelUsage,
 } from '../model/types.js';
 import type { DiggerSession } from '../session/store.js';
-import { mapModelErrorInfo, mapModelFailure, TurnUsageAccumulator } from '../usage/index.js';
+import {
+  CONTEXT_OVERFLOW_ERROR_CODE,
+  CONTEXT_OVERFLOW_MESSAGE,
+  contextOverflowOf,
+  mapModelErrorInfo,
+  mapModelFailure,
+  TurnUsageAccumulator,
+} from '../usage/index.js';
+import { editedFileOf, writeEffectOf } from '../writes/effects.js';
 import {
   type CompletedWrite,
   formatUncertainWriteRefusal,
   UNCERTAIN_WRITE_ERROR_CODE,
+  type UncertainWrite,
 } from '../writes/types.js';
 import {
-  createRepeatGuardState,
-  formatRepeatStopMessage,
-  resetRepeatGuardState,
-  resolveRepeatGuardConfig,
-  TOOL_REPEAT_LIMIT_CODE,
-} from './repeat-guard.js';
+  ACT_NOW_NOTE,
+  announcesActionWithoutDoingIt,
+  boostedOutputLimit,
+  CONTINUE_NOTE,
+  EMPTY_AFTER_TOOLS_NOTE,
+  EMPTY_REPLY_NOTE,
+  joinAnswerTexts,
+  MAX_ACT_NUDGES,
+  MAX_CONTINUATIONS,
+  MAX_CUT_OFF_TOOL_RETRIES,
+  MAX_EMPTY_RETRIES,
+  MAX_OVERFLOW_RECOVERIES,
+  runtimeNote,
+  type WrapUpReason,
+  wrapUpFallbackText,
+  wrapUpNote,
+} from './answers.js';
+import { createRepeatGuardState, resetRepeatGuardState, resolveRepeatGuardConfig } from './repeat-guard.js';
+import { nextRetryDelayMs, resolveRetryPolicy } from './retry.js';
 import { executeToolBatch } from './tools.js';
 import {
-  DEFAULT_MAX_MODEL_CALLS,
+  DEFAULT_STEP_LIMIT,
   type DiggerLoopResult,
   LOOP_TIMING_PHASES,
   type LoopEventSink,
-  type LoopRetryOptions,
   type LoopTool,
   type QueuedMessage,
   type RunDiggerLoopOptions,
@@ -47,8 +70,8 @@ import {
 
 const MAX_MODEL_CALLS_ERROR_CODE = 'max_model_calls';
 const DEFAULT_STREAM_CANCEL_GRACE_MS = 3000;
-const DEFAULT_RETRY_BASE_MS = 1000;
-const DEFAULT_RETRY_MAX_MS = 30_000;
+/** While waiting to retry, the loop says it is still busy at least this often, so nothing takes it for stalled. */
+const RETRY_HEARTBEAT_MS = 15_000;
 
 async function closeIteratorWithGrace(
   iterator: AsyncIterator<ModelEvent> | null,
@@ -82,49 +105,6 @@ async function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
     timer.unref?.();
     signal.addEventListener('abort', done, { once: true });
   });
-}
-
-function isRetryableTransientModelError(error: ModelErrorInfo): boolean {
-  if (!error.retryable) return false;
-  if (
-    error.credentialState === 'quota_exhausted' ||
-    error.credentialState === 'auth_revoked' ||
-    error.credentialState === 'auth_expired'
-  ) {
-    return false;
-  }
-  return (
-    error.code === 'overloaded' ||
-    error.code === 'rate_limit' ||
-    error.statusCode === 429 ||
-    error.statusCode === 529
-  );
-}
-
-function computeRetryDelayMs(
-  error: ModelErrorInfo,
-  retryIndex: number,
-  retryOpts: Required<Pick<LoopRetryOptions, 'baseDelayMs' | 'maxDelayMs'>>,
-  nowMs: number,
-): number {
-  const exp = Math.min(retryOpts.maxDelayMs, Math.round(retryOpts.baseDelayMs * 2 ** retryIndex));
-  let hintMs = 0;
-  if (
-    typeof error.retryAfterMs === 'number' &&
-    Number.isFinite(error.retryAfterMs) &&
-    error.retryAfterMs > 0
-  ) {
-    hintMs = Math.round(error.retryAfterMs);
-  } else if (error.credentialUntil) {
-    const until = Date.parse(error.credentialUntil);
-    if (!Number.isNaN(until) && until > nowMs) {
-      hintMs = Math.round(until - nowMs);
-    }
-  }
-  if (hintMs > 0) {
-    return Math.min(retryOpts.maxDelayMs, Math.max(exp, hintMs));
-  }
-  return exp;
 }
 
 function extractAssistantText(message: ModelAssistantMessage, fallback: string): string {
@@ -331,10 +311,18 @@ function findDanglingToolCalls(messages: readonly ModelMessage[]): ModelToolCall
   return msg.toolCalls.filter((tc) => !answeredIds.has(tc.id));
 }
 
+/** What the resumed turn reads about a file change that a crash cut off part-way. */
+function interruptedEditText(write: UncertainWrite): string {
+  const file = editedFileOf(write.input);
+  const what = file ? `the change to ${file}` : 'a file change';
+  return `The previous attempt was interrupted during ${what}. It may or may not have been made: check the file before doing it again.`;
+}
+
 /**
  * Ensures any dangling `tool_use` calls left by a prior crash are closed with tool results,
  * and on a retry reconciles completed writes from the per-dispatch write record into session history
- * before calling the model so completed writes are known as done and never re-run.
+ * before calling the model so completed writes are known as done and never re-run. A file edit the crash cut off is
+ * named in a note, so the model checks the file instead of the whole turn being refused.
  */
 async function prepareSessionHistoryForTurn(
   session: DiggerSession,
@@ -342,6 +330,7 @@ async function prepareSessionHistoryForTurn(
   dispatchId: string,
   attempt: number,
   completedWrites: readonly CompletedWrite[],
+  interruptedEdits: readonly UncertainWrite[] = [],
 ): Promise<void> {
   if (attempt <= 1) {
     // Defensively close any dangling tool_use from a previous turn that crashed before closing.
@@ -385,6 +374,8 @@ async function prepareSessionHistoryForTurn(
 
   const completedById = new Map<string, CompletedWrite>();
   for (const write of completedWrites) completedById.set(write.callId, write);
+  const interruptedById = new Map<string, UncertainWrite>();
+  for (const write of interruptedEdits) interruptedById.set(write.callId, write);
 
   // Pair any dangling tool_use on the trailing assistant message with recorded write results (or interrupted error).
   const dangling = findDanglingToolCalls(session.messages);
@@ -399,10 +390,13 @@ async function prepareSessionHistoryForTurn(
           ...(done.isError ? { isError: true } : {}),
         };
       }
+      const interrupted = interruptedById.get(tc.id);
       return {
         role: 'tool',
         toolCallId: tc.id,
-        content: 'This tool call did not finish because the previous attempt was interrupted.',
+        content: interrupted
+          ? interruptedEditText(interrupted)
+          : 'This tool call did not finish because the previous attempt was interrupted.',
         isError: true,
       };
     });
@@ -435,6 +429,23 @@ async function prepareSessionHistoryForTurn(
     await session.appendMany([syntheticAssistant, ...syntheticResults], { dispatchId });
   }
 
+  // A cut-off edit whose call isn't in the history (or was already closed without saying so) still gets its note,
+  // once: a later retry of the same dispatch finds it already there.
+  const answeredIds = new Set<string>();
+  for (const msg of session.messages) {
+    if (msg.role === 'tool') answeredIds.add(msg.toolCallId);
+  }
+  const notes = interruptedEdits
+    .filter((write) => !answeredIds.has(write.callId))
+    .map((write) => runtimeNote(interruptedEditText(write)))
+    .filter((note) => !session.messages.some((msg) => msg.role === 'user' && msg.content === note));
+  if (notes.length > 0) {
+    await session.appendMany(
+      notes.map((note) => ({ role: 'user' as const, content: note })),
+      { dispatchId },
+    );
+  }
+
   // Anthropic rejects histories ending in an assistant message: guarantee a trailing user or tool message.
   const last = session.messages[session.messages.length - 1];
   if (!last || last.role === 'assistant') {
@@ -442,10 +453,18 @@ async function prepareSessionHistoryForTurn(
   }
 }
 
+/** The request for one model call, and what it was built from. */
+interface PreparedModelCall {
+  request: ModelRequest;
+  tools: readonly LoopTool[];
+  toolDefs: readonly ModelToolDefinition[];
+  measuredMessageCount: number;
+}
+
 /**
  * Runs one complete Digger agent turn against `ModelTransport`, managing session persistence,
  * per-dispatch write safety, parallel read-only / sequential write tool batches, steering & follow-up
- * queues, repeat guard, call cap, Stop via AbortSignal, timing phases, and cumulative token usage.
+ * queues, repeat guard, step limit, Stop via AbortSignal, timing phases, and cumulative token usage.
  */
 export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<DiggerLoopResult> {
   const {
@@ -461,8 +480,16 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   } = options;
 
   const attempt = Math.max(1, Math.floor(options.attempt ?? 1));
-  const maxModelCalls = Math.max(1, Math.floor(options.maxModelCalls ?? DEFAULT_MAX_MODEL_CALLS));
+  const hardCap =
+    options.maxModelCalls !== undefined
+      ? Math.max(1, Math.floor(options.maxModelCalls))
+      : Number.POSITIVE_INFINITY;
+  const stepLimit = Math.max(1, Math.floor(options.stepLimit ?? DEFAULT_STEP_LIMIT));
+  // Steers and follow-ups join this turn only while another ordinary model call still fits.
+  const callBudget = Math.min(hardCap, stepLimit);
   const repeatConfig = resolveRepeatGuardConfig(options.repeatGuard);
+  const retryPolicy = resolveRetryPolicy(options.retry);
+  const retrySleep = options.retry?.sleep ?? abortableSleep;
   const now = options.now ?? Date.now;
   const signal = options.signal ?? new AbortController().signal;
 
@@ -555,12 +582,17 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   // 2. On retry (attempt > 1), inspect the per-dispatch write record BEFORE calling the model.
   let priorCompletedWrites: readonly CompletedWrite[] = [];
   const priorSucceededWrites = new Map<string, CompletedWrite>();
+  let interruptedEdits: UncertainWrite[] = [];
 
   if (attempt > 1) {
     const inspection = await writeStore.inspect(dispatchId);
-    if (inspection.uncertain.length > 0) {
+    // A command that only read changed nothing, and a file edit cut off part-way is the resumed turn's to check:
+    // only a change outside the workspace that may or may not have happened stops the retry.
+    const outside = inspection.uncertain.filter((w) => writeEffectOf(w.tool, w.input) === 'outside');
+    interruptedEdits = inspection.uncertain.filter((w) => writeEffectOf(w.tool, w.input) === 'local_file');
+    if (outside.length > 0) {
       queue?.close();
-      const refusal = formatUncertainWriteRefusal(inspection.uncertain);
+      const refusal = formatUncertainWriteRefusal(outside);
       const err = {
         message: refusal,
         code: UNCERTAIN_WRITE_ERROR_CODE,
@@ -579,7 +611,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         modelCalls: 0,
         usage: usageAcc.snapshotOrZero(),
         error: err,
-        uncertainWrites: inspection.uncertain,
+        uncertainWrites: outside,
       };
     }
 
@@ -592,7 +624,14 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   }
 
   // 3. Reconcile history & append this turn's prompt.
-  await prepareSessionHistoryForTurn(session, options.prompt, dispatchId, attempt, priorCompletedWrites);
+  await prepareSessionHistoryForTurn(
+    session,
+    options.prompt,
+    dispatchId,
+    attempt,
+    priorCompletedWrites,
+    interruptedEdits,
+  );
 
   const repeatState = createRepeatGuardState();
 
@@ -623,6 +662,181 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     }
   };
 
+  // The output limit asked for; raised for the rest of the turn after a tool call was cut off at it.
+  let outputLimit = options.maxTokens;
+
+  /**
+   * Builds the next request. `note` is a runtime note for this call only: it follows the history and is never saved.
+   * `overflow` asks `beforeModelCall` to compact now because the last request no longer fitted.
+   */
+  const prepareModelCall = async (
+    note: string | null,
+    overflow: { limitTokens?: number } | null,
+  ): Promise<PreparedModelCall | null> => {
+    const currentTools = resolveTools();
+    let currentSystem = resolveSystem();
+    let toolDefs: readonly ModelToolDefinition[] = currentTools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema,
+    }));
+    let messagesSnapshot: readonly ModelMessage[] = session.messages;
+
+    if (options.beforeModelCall) {
+      const patch = await options.beforeModelCall({
+        session,
+        messages: messagesSnapshot,
+        system: currentSystem,
+        tools: toolDefs,
+        model: options.model,
+        modelCalls,
+        usage: usageAcc.snapshotOrZero(),
+        lastCallUsage,
+        signal,
+        ...(overflow ? { forceCompaction: true } : {}),
+        ...(overflow?.limitTokens !== undefined ? { overflowLimitTokens: overflow.limitTokens } : {}),
+      });
+      if (signal.aborted) return null;
+      if (patch?.usage) {
+        usageAcc.recordSubRun(patch.usage);
+      }
+      if (patch?.messages) {
+        if (patch.messages !== messagesSnapshot) lastCallUsage = null;
+        messagesSnapshot = patch.messages;
+      }
+      if (patch?.system !== undefined) currentSystem = patch.system;
+      if (patch?.tools) toolDefs = patch.tools;
+    }
+
+    const requestMessages: readonly ModelMessage[] = note
+      ? [...messagesSnapshot, { role: 'user', content: note }]
+      : messagesSnapshot;
+    const plannedCache = planModelRequestCache({
+      system: currentSystem,
+      tools: toolDefs,
+      messages: requestMessages,
+      ttl: options.cache?.ttl,
+      oneShot: options.cache?.oneShot,
+      lateBlock: options.cache?.lateBlock,
+    });
+
+    const request: ModelRequest = {
+      model: options.model,
+      ...(currentSystem !== undefined ? { system: currentSystem } : {}),
+      messages: plannedCache.messages,
+      ...(toolDefs.length > 0 ? { tools: toolDefs } : {}),
+      ...(options.effort !== undefined ? { effort: options.effort } : {}),
+      ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
+      ...(outputLimit !== undefined ? { maxTokens: outputLimit } : {}),
+      ...(options.stopSequences !== undefined ? { stopSequences: options.stopSequences } : {}),
+      ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+      ...(options.topP !== undefined ? { topP: options.topP } : {}),
+      ...(options.responseFormat !== undefined ? { responseFormat: options.responseFormat } : {}),
+      cache: plannedCache.cache,
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      signal,
+    };
+    return { request, tools: currentTools, toolDefs, measuredMessageCount: messagesSnapshot.length };
+  };
+
+  /** Waits before a retry in short steps, saying the turn is still busy; false when Stop came first. */
+  const waitBeforeRetry = async (ms: number): Promise<boolean> => {
+    let left = Math.max(0, ms);
+    do {
+      await emit({ type: 'thinking' });
+      const step = Math.min(left, RETRY_HEARTBEAT_MS);
+      await retrySleep(step, signal);
+      if (signal.aborted) return false;
+      left -= step;
+    } while (left > 0);
+    return true;
+  };
+
+  /**
+   * One model call with its retries. A failure is tried again only while nothing of the reply has reached the person:
+   * once text has streamed, a second try would repeat it.
+   */
+  const callModel = async (request: ModelRequest): Promise<StreamConsumeResult> => {
+    let result = await consumeModelStream(transport, request, signal, emit, now);
+    const progress = { quick: 0, outageRounds: 0 };
+    while (result.kind === 'error' && !result.emittedText && !signal.aborted) {
+      const next = nextRetryDelayMs(result.error, progress, retryPolicy, now());
+      if (!next) break;
+      if (next.kind === 'quick') progress.quick += 1;
+      else progress.outageRounds += 1;
+      if (!(await waitBeforeRetry(next.ms))) return { kind: 'cancelled' };
+      result = await consumeModelStream(transport, request, signal, emit, now);
+    }
+    return result;
+  };
+
+  const emitModelRequestTiming = async () => {
+    await emit({
+      type: 'timing',
+      phase: modelCalls === 1 ? LOOP_TIMING_PHASES.firstModelRequest : LOOP_TIMING_PHASES.modelRequest,
+      atMs: now(),
+    });
+  };
+
+  // What the answer being worked on has said so far: when its last reply is empty, these are the answer.
+  let answerTexts: string[] = [];
+  // Pieces of a reply cut off at the output limit, joined into one answer when it is finished.
+  let cutOffParts: string[] = [];
+  let didToolWork = false;
+  let emptyRetries = 0;
+  let actNudges = 0;
+  let cutOffToolRetries = 0;
+  let overflowRecoveries = 0;
+  let pendingNote: string | null = null;
+  let pendingOverflow: { limitTokens?: number } | null = null;
+
+  const startNewAnswer = () => {
+    answerTexts = [];
+    cutOffParts = [];
+    didToolWork = false;
+    emptyRetries = 0;
+  };
+
+  /**
+   * Ends a turn that ran out of steps or kept repeating a blocked call: one last call, told not to use tools, sums up
+   * what was done and what is left. The turn ends answered, so the person can ask to carry on.
+   */
+  const wrapUp = async (reason: WrapUpReason): Promise<DiggerLoopResult> => {
+    const note = wrapUpNote(reason);
+    const prepared = await prepareModelCall(note, null);
+    if (!prepared) return finishCancelled();
+    modelCalls += 1;
+    await emitModelRequestTiming();
+    const result = await callModel(prepared.request);
+    if (result.kind === 'cancelled') return finishCancelled();
+    let summary = '';
+    if (result.kind === 'complete') {
+      usageAcc.recordCall(result.usage);
+      // Tool calls in this reply are not run: only its words count.
+      if (result.stopReason !== 'refusal') summary = result.text.trim();
+    }
+    if (summary) {
+      await session.appendMany(
+        [
+          { role: 'user', content: note },
+          { role: 'assistant', content: summary },
+        ],
+        { dispatchId },
+      );
+    }
+    lastFinalText = summary || joinAnswerTexts(answerTexts) || wrapUpFallbackText(reason);
+    await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
+    queue?.close();
+    await emit({ type: 'answered' });
+    return {
+      status: 'done',
+      sessionId: session.id,
+      finalText: lastFinalText,
+      modelCalls,
+      usage: usageAcc.snapshotOrZero(),
+    };
+  };
+
   // Pick up any steering messages queued before the first model call.
   if (queue) {
     const earlySteers = queue.drainSteer(queueMode);
@@ -641,7 +855,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         return finishCancelled();
       }
 
-      if (modelCalls >= maxModelCalls) {
+      if (modelCalls >= hardCap) {
         return await finishError(
           {
             message:
@@ -652,107 +866,44 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           'max_model_calls',
         );
       }
-
-      const currentTools = resolveTools();
-      let currentSystem = resolveSystem();
-      let toolDefs: readonly ModelToolDefinition[] = currentTools.map((t) => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: t.inputSchema,
-      }));
-      let messagesSnapshot: readonly ModelMessage[] = session.messages;
-
-      if (options.beforeModelCall) {
-        const patch = await options.beforeModelCall({
-          session,
-          messages: messagesSnapshot,
-          system: currentSystem,
-          tools: toolDefs,
-          model: options.model,
-          modelCalls,
-          usage: usageAcc.snapshotOrZero(),
-          lastCallUsage,
-          signal,
-        });
-        if (signal.aborted) {
-          return finishCancelled();
-        }
-        if (patch?.usage) {
-          usageAcc.recordSubRun(patch.usage);
-        }
-        if (patch?.messages) {
-          if (patch.messages !== messagesSnapshot) lastCallUsage = null;
-          messagesSnapshot = patch.messages;
-        }
-        if (patch?.system !== undefined) currentSystem = patch.system;
-        if (patch?.tools) toolDefs = patch.tools;
+      if (modelCalls >= stepLimit) {
+        return await wrapUp('step_limit');
       }
 
-      const plannedCache = planModelRequestCache({
-        system: currentSystem,
-        tools: toolDefs,
-        messages: messagesSnapshot,
-        ttl: options.cache?.ttl,
-        oneShot: options.cache?.oneShot,
-        lateBlock: options.cache?.lateBlock,
-      });
-
-      const request: ModelRequest = {
-        model: options.model,
-        ...(currentSystem !== undefined ? { system: currentSystem } : {}),
-        messages: plannedCache.messages,
-        ...(toolDefs.length > 0 ? { tools: toolDefs } : {}),
-        ...(options.effort !== undefined ? { effort: options.effort } : {}),
-        ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
-        ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
-        ...(options.stopSequences !== undefined ? { stopSequences: options.stopSequences } : {}),
-        ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-        ...(options.topP !== undefined ? { topP: options.topP } : {}),
-        ...(options.responseFormat !== undefined ? { responseFormat: options.responseFormat } : {}),
-        cache: plannedCache.cache,
-        ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-        signal,
-      };
-
-      const maxRetries = Math.max(0, Math.floor(options.retry?.maxRetries ?? 0));
-      const baseDelayMs = Math.max(0, Math.floor(options.retry?.baseDelayMs ?? DEFAULT_RETRY_BASE_MS));
-      const maxDelayMs = Math.max(baseDelayMs, Math.floor(options.retry?.maxDelayMs ?? DEFAULT_RETRY_MAX_MS));
-      const retrySleep = options.retry?.sleep ?? abortableSleep;
+      const note: string | null = pendingNote;
+      const overflow: { limitTokens?: number } | null = pendingOverflow;
+      pendingNote = null;
+      pendingOverflow = null;
+      const prepared = await prepareModelCall(note, overflow);
+      if (!prepared) {
+        return finishCancelled();
+      }
+      const { request, tools: currentTools, toolDefs } = prepared;
 
       modelCalls += 1;
-      await emit({
-        type: 'timing',
-        phase: modelCalls === 1 ? LOOP_TIMING_PHASES.firstModelRequest : LOOP_TIMING_PHASES.modelRequest,
-        atMs: now(),
-      });
+      await emitModelRequestTiming();
 
-      let streamResult = await consumeModelStream(transport, request, signal, emit, now);
-      let retryIndex = 0;
-      while (
-        streamResult.kind === 'error' &&
-        !streamResult.emittedText &&
-        retryIndex < maxRetries &&
-        isRetryableTransientModelError(streamResult.error) &&
-        !signal.aborted
-      ) {
-        const delayMs = computeRetryDelayMs(
-          streamResult.error,
-          retryIndex,
-          { baseDelayMs, maxDelayMs },
-          now(),
-        );
-        await retrySleep(delayMs, signal);
-        if (signal.aborted) {
-          return finishCancelled();
-        }
-        retryIndex += 1;
-        streamResult = await consumeModelStream(transport, request, signal, emit, now);
-      }
+      const streamResult = await callModel(request);
 
       if (streamResult.kind === 'cancelled') {
         return finishCancelled();
       }
       if (streamResult.kind === 'error') {
+        const overflowed = contextOverflowOf(streamResult.error);
+        if (overflowed) {
+          // The conversation no longer fits: compact it (the hook decides how) and try again, a couple of times.
+          if (options.beforeModelCall && overflowRecoveries < MAX_OVERFLOW_RECOVERIES) {
+            overflowRecoveries += 1;
+            pendingOverflow = overflowed;
+            pendingNote = note;
+            continue;
+          }
+          return await finishError({
+            message: CONTEXT_OVERFLOW_MESSAGE,
+            code: CONTEXT_OVERFLOW_ERROR_CODE,
+            retryable: false,
+          });
+        }
         const mapped = options.mapModelError
           ? options.mapModelError(streamResult.error)
           : mapModelErrorInfo(streamResult.error, { model: options.model, now: new Date(now()) });
@@ -763,7 +914,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       lastCallUsage = {
         inputTokens: streamResult.usage.inputTokens,
         outputTokens: streamResult.usage.outputTokens,
-        measuredMessageCount: messagesSnapshot.length,
+        measuredMessageCount: prepared.measuredMessageCount,
       };
 
       if (streamResult.stopReason === 'refusal') {
@@ -775,13 +926,36 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         return await finishError(mapped, 'error');
       }
 
-      // Persist the assistant message BEFORE executing any tool (crash durability invariant).
-      await session.append(streamResult.message, { dispatchId });
+      const { text, toolCalls, stopReason } = streamResult;
 
-      if (streamResult.toolCalls.length > 0) {
+      if (toolCalls.length > 0) {
+        // A tool call cut off at the output limit can't be trusted; when the request names a limit, ask again with
+        // more room instead of running it or keeping the cut-off reply.
+        if (
+          stopReason === 'max_tokens' &&
+          options.maxTokens !== undefined &&
+          outputLimit !== undefined &&
+          cutOffToolRetries < MAX_CUT_OFF_TOOL_RETRIES
+        ) {
+          const boosted = boostedOutputLimit(options.maxTokens, cutOffToolRetries + 1);
+          if (boosted > outputLimit) {
+            cutOffToolRetries += 1;
+            outputLimit = boosted;
+            pendingNote = note;
+            continue;
+          }
+        }
+
+        emptyRetries = 0;
+        didToolWork = true;
+        if (text.trim()) answerTexts.push(text);
+
+        // Persist the assistant message BEFORE executing any tool (crash durability invariant).
+        await session.append(streamResult.message, { dispatchId });
+
         // Never start tools when no model call remains to observe their results.
-        if (modelCalls >= maxModelCalls) {
-          const capResults: ModelToolResultMessage[] = streamResult.toolCalls.map((tc) => ({
+        if (modelCalls >= hardCap) {
+          const capResults: ModelToolResultMessage[] = toolCalls.map((tc) => ({
             role: 'tool',
             toolCallId: tc.id,
             content: 'Turn step limit reached; tool was not executed.',
@@ -800,8 +974,8 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         }
 
         const batch = await executeToolBatch({
-          toolCalls: streamResult.toolCalls,
-          stopReason: streamResult.stopReason,
+          toolCalls,
+          stopReason,
           tools: currentTools,
           readOnlyAllowlist: options.readOnlyAllowlist,
           beforeToolCall: options.beforeToolCall,
@@ -828,19 +1002,13 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           return finishCancelled();
         }
 
-        if (batch.repeatHalted) {
-          return await finishError(
-            {
-              message: formatRepeatStopMessage(),
-              code: TOOL_REPEAT_LIMIT_CODE,
-              retryable: false,
-            },
-            'repeat_limit',
-          );
+        if (batch.repeatStuck) {
+          return await wrapUp('stuck');
         }
 
         if (batch.terminate) {
-          lastFinalText = streamResult.text;
+          lastFinalText = text;
+          startNewAnswer();
           await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
           continueInner = false;
         } else {
@@ -853,23 +1021,57 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           }
           continueInner = true;
         }
-      } else {
-        // Model answered without tool calls: emit `final` with the answer so far and cumulative usage.
-        lastFinalText = streamResult.text;
-        await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
-
-        // Only absorb a steer after `final` if another model call fits inside the turn's call cap;
-        // otherwise close and let the answer stand so the steer runs as its own turn.
-        if (queue && modelCalls < maxModelCalls) {
-          const steers = queue.drainSteer(queueMode);
-          if (steers.length > 0) {
-            await injectQueuedMessages(steers);
-            continueInner = true;
-            continue;
-          }
-        }
-        continueInner = false;
+        continue;
       }
+
+      // No tool calls: this is the answer, unless it was cut off, is empty, or only says what it is about to do.
+      if (stopReason === 'max_tokens' && text.trim() && cutOffParts.length < MAX_CONTINUATIONS) {
+        cutOffParts.push(text);
+        await session.appendMany([streamResult.message, { role: 'user', content: CONTINUE_NOTE }], {
+          dispatchId,
+        });
+        continue;
+      }
+
+      const answer = cutOffParts.join('') + text;
+
+      if (!answer.trim() && emptyRetries < MAX_EMPTY_RETRIES) {
+        emptyRetries += 1;
+        pendingNote = didToolWork ? EMPTY_AFTER_TOOLS_NOTE : EMPTY_REPLY_NOTE;
+        continue;
+      }
+
+      if (
+        cutOffParts.length === 0 &&
+        actNudges < MAX_ACT_NUDGES &&
+        toolDefs.length > 0 &&
+        announcesActionWithoutDoingIt(text)
+      ) {
+        actNudges += 1;
+        answerTexts.push(text);
+        await session.appendMany([streamResult.message, { role: 'user', content: ACT_NOW_NOTE }], {
+          dispatchId,
+        });
+        continue;
+      }
+
+      // An empty reply is not kept: providers refuse an empty assistant message in the history.
+      if (text.trim()) await session.append(streamResult.message, { dispatchId });
+      lastFinalText = answer.trim() ? answer : joinAnswerTexts(answerTexts);
+      startNewAnswer();
+      await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
+
+      // Only absorb a steer after `final` if another model call fits inside the turn's call cap;
+      // otherwise close and let the answer stand so the steer runs as its own turn.
+      if (queue && modelCalls < callBudget) {
+        const steers = queue.drainSteer(queueMode);
+        if (steers.length > 0) {
+          await injectQueuedMessages(steers);
+          continueInner = true;
+          continue;
+        }
+      }
+      continueInner = false;
     }
 
     if (signal.aborted) {
@@ -877,7 +1079,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     }
 
     // Agent has no more tool calls and no steering messages: check the follow-up queue.
-    if (queue && modelCalls < maxModelCalls) {
+    if (queue && modelCalls < callBudget) {
       const followUps = queue.drainFollowUp(queueMode);
       if (followUps.length > 0) {
         await injectQueuedMessages(followUps);

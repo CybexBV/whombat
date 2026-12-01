@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { announcesActionWithoutDoingIt, boostedOutputLimit, joinAnswerTexts } from './answers.js';
+import { nextRetryDelayMs, resolveRetryPolicy, retryKindOf } from './retry.js';
+
+describe('half-done answers', () => {
+  it('spots a short reply that only announces what it will do', () => {
+    for (const text of [
+      'Let me check the logs.',
+      'I found the config. Now I’ll update the port.',
+      "OK, I'll run the tests now.",
+      'Ik ga nu de logs bekijken.',
+      'Laat me dat even controleren.',
+    ]) {
+      expect(announcesActionWithoutDoingIt(text), text).toBe(true);
+    }
+  });
+
+  it('leaves real answers, questions and offers alone', () => {
+    for (const text of [
+      'The server is up and the backup ran at 03:00.',
+      'Shall I restart it?',
+      'I’ll update it if you want.',
+      'Let me know if you need anything else.',
+      'Done: the port is 8080 now.',
+      `${'The report lists every change in detail. '.repeat(12)}Let me check the logs.`,
+      '',
+    ]) {
+      expect(announcesActionWithoutDoingIt(text), text).toBe(false);
+    }
+  });
+
+  it('joins every text of an answer with blank lines, skipping empty ones', () => {
+    expect(joinAnswerTexts(['First part.', '  ', 'Second part. '])).toBe('First part.\n\nSecond part.');
+    expect(joinAnswerTexts([])).toBe('');
+  });
+
+  it('doubles a cut-off output limit up to 32k or twice the limit', () => {
+    expect(boostedOutputLimit(4096, 1)).toBe(8192);
+    expect(boostedOutputLimit(4096, 3)).toBe(32_768);
+    expect(boostedOutputLimit(4096, 4)).toBe(32_768);
+    expect(boostedOutputLimit(16_384, 1)).toBe(32_768);
+    expect(boostedOutputLimit(64_000, 1)).toBe(128_000);
+    expect(boostedOutputLimit(64_000, 2)).toBe(128_000);
+  });
+});
+
+describe('model call retries', () => {
+  const policy = resolveRetryPolicy();
+  const now = Date.parse('2026-12-01T10:00:00Z');
+
+  it('retries passing failures and never credential, usage or overflow problems', () => {
+    expect(retryKindOf({ message: 'Overloaded', code: 'overloaded', retryable: true }, now, policy)).toBe(
+      'outage',
+    );
+    expect(retryKindOf({ message: 'timed out', code: 'timeout', retryable: true }, now, policy)).toBe(
+      'outage',
+    );
+    expect(
+      retryKindOf({ message: 'stream ended', code: 'upstream_incomplete', retryable: true }, now, policy),
+    ).toBe('outage');
+    expect(
+      retryKindOf({ message: '429', code: 'rate_limit', retryable: true, retryAfterMs: 5000 }, now, policy),
+    ).toBe('quick');
+    // A limit that lifts in an hour is reported, not waited out.
+    expect(
+      retryKindOf(
+        { message: '429', code: 'rate_limit', retryable: true, credentialUntil: '2026-12-01T11:00:00Z' },
+        now,
+        policy,
+      ),
+    ).toBe('none');
+    expect(
+      retryKindOf({ message: 'expired', code: 'authentication_failed', retryable: true }, now, policy),
+    ).toBe('none');
+    expect(
+      retryKindOf(
+        { message: 'limit', code: 'rate_limit', retryable: true, credentialState: 'quota_exhausted' },
+        now,
+        policy,
+      ),
+    ).toBe('none');
+    expect(
+      retryKindOf(
+        { message: 'prompt is too long', code: 'native_error', retryable: true, statusCode: 400 },
+        now,
+        policy,
+      ),
+    ).toBe('none');
+  });
+
+  it('backs off twice, then waits out an outage in rounds of 15, 30 and 60 seconds', () => {
+    const error = { message: 'Overloaded', code: 'overloaded' as const, retryable: true };
+    const delays: number[] = [];
+    const progress = { quick: 0, outageRounds: 0 };
+    for (;;) {
+      const next = nextRetryDelayMs(error, progress, policy, now);
+      if (!next) break;
+      delays.push(next.ms);
+      if (next.kind === 'quick') progress.quick += 1;
+      else progress.outageRounds += 1;
+    }
+    expect(delays).toEqual([2000, 4000, 15_000, 30_000, 60_000, 60_000, 60_000]);
+  });
+
+  it('keeps an explicit retry budget to quick retries only', () => {
+    const tight = resolveRetryPolicy({ maxRetries: 1 });
+    const error = { message: 'Overloaded', code: 'overloaded' as const, retryable: true };
+    expect(nextRetryDelayMs(error, { quick: 0, outageRounds: 0 }, tight, now)).not.toBeNull();
+    expect(nextRetryDelayMs(error, { quick: 1, outageRounds: 0 }, tight, now)).toBeNull();
+  });
+});

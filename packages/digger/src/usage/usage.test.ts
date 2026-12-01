@@ -8,11 +8,15 @@ import {
 } from '../../../agent-runtime/src/failures.ts';
 import {
   addTurnUsage,
+  CONTEXT_OVERFLOW_MESSAGE,
   cacheHitRate,
+  contextOverflowOf,
   foldTurnUsage,
   formatResetTimestampUtc,
+  mapModelErrorInfo,
   mapModelFailure,
   normalizeAnthropicUsage,
+  parseContextLimitTokens,
   TurnUsageAccumulator,
   toTurnErrorEvent,
 } from './index.ts';
@@ -266,5 +270,65 @@ describe('Model failure mapping compatibility with classifyTurnFailure', () => {
         credentialUntil: planWithReset.credentialUntil,
       }),
     ).toEqual({ code: 'usage_limit', resetsAt: '2026-12-01T08:00:00.000Z' });
+  });
+});
+
+describe('a conversation too long for the context window', () => {
+  it('recognises each provider’s wording and the limit it names', () => {
+    const cases: [string, number | undefined][] = [
+      ['prompt is too long: 212345 tokens > 200000 maximum', 200_000],
+      [
+        "This model's maximum context length is 128,000 tokens. However, you requested 130,512 tokens",
+        128_000,
+      ],
+      ['Your input exceeds the context window of this model.', undefined],
+      ['context_length_exceeded', undefined],
+      ['the request exceeds the available context size (n_ctx_slot = 8192)', 8192],
+      ['Prompt is too long', undefined],
+    ];
+    for (const [message, limit] of cases) {
+      expect(contextOverflowOf({ message, code: 'native_error', retryable: false }), message).toEqual(
+        limit === undefined ? {} : { limitTokens: limit },
+      );
+      expect(parseContextLimitTokens(message), message).toBe(limit);
+    }
+  });
+
+  it('never takes a rate limit, an outage or a sign-in problem for an overflow', () => {
+    const tooLong = 'prompt is too long';
+    expect(
+      contextOverflowOf({ message: tooLong, code: 'rate_limit', statusCode: 429, retryable: true }),
+    ).toBeNull();
+    expect(
+      contextOverflowOf({ message: tooLong, code: 'server_error', statusCode: 500, retryable: true }),
+    ).toBeNull();
+    expect(
+      contextOverflowOf({
+        message: tooLong,
+        code: 'native_error',
+        retryable: false,
+        credentialState: 'auth_expired',
+      }),
+    ).toBeNull();
+    expect(contextOverflowOf({ message: 'Overloaded', code: 'overloaded', retryable: true })).toBeNull();
+  });
+
+  it('tells the person in plain words that a fresh chat helps', () => {
+    const mapped = mapModelErrorInfo({
+      message: 'prompt is too long',
+      code: 'request_rejected',
+      retryable: false,
+    });
+    expect(mapped).toMatchObject({
+      code: 'context_overflow',
+      message: CONTEXT_OVERFLOW_MESSAGE,
+      retryable: false,
+    });
+    expect(toTurnErrorEvent({ message: 'maximum context length is 8192 tokens', status: 400 })).toMatchObject(
+      {
+        code: 'context_overflow',
+      },
+    );
+    expect(toTurnErrorEvent({ message: 'Too many requests', status: 429 }).code).not.toBe('context_overflow');
   });
 });
