@@ -712,6 +712,15 @@ describe('memorial entries and problems', () => {
     ];
     expect(check(refund(null))).toEqual(['vat_review']);
     expect(check(refund('none'))).toEqual([]);
+    // Lines without a link of their own: the proposal's bank line or kind still makes it a bank line's booking.
+    const bare = [proposalLine('1100', 3000), proposalLine('1520', -3000)];
+    expect(check(bare)).toEqual([]);
+    expect(
+      proposalProblems({ lines: bare, entryDate: '2027-01-12', accounts, bankLineId: 'fbn_refund' }),
+    ).toEqual(['vat_review']);
+    expect(proposalProblems({ lines: bare, entryDate: '2027-01-12', accounts, kind: 'bank' })).toEqual([
+      'vat_review',
+    ]);
   });
 });
 

@@ -72,6 +72,16 @@ describe('what keeps a booking from being posted', () => {
     expect(proposalProblems([line('1100', 0, 3000), line('1520', 3000, 0)], facts())).toEqual([]);
   });
 
+  it('takes a bank line’s booking from the proposal, whatever its lines say', () => {
+    // The owner's or the assistant's lines carry no link of their own: the proposal's bank line and kind decide.
+    const bare = [line('1100', 3000, 0), line('1520', 0, 3000)];
+    expect(proposalProblems(bare, facts(), { kind: 'memorial', bankLineId: 'fbn_refund' })).toEqual([
+      'vat_review',
+    ]);
+    expect(proposalProblems(bare, facts(), { kind: 'bank', bankLineId: null })).toEqual(['vat_review']);
+    expect(proposalProblems(bare, facts(), { kind: 'memorial', bankLineId: null })).toEqual([]);
+  });
+
   it('refuses sums past what a number holds exactly', () => {
     const big = Number.MAX_SAFE_INTEGER;
     expect(

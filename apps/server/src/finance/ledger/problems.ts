@@ -4,7 +4,9 @@
  * ones only Whombat knows (accounts that exist and are open on the day, the books' first day, VAT still to review, a
  * line Whombat put on the suspense account that still waits for an account). In a booking of a bank line, a line on a
  * VAT account without a VAT code is VAT to review too: money between the bank and a VAT account is mostly a return paid
- * or refunded (`none`, outside the return), sometimes input VAT paid at customs, and only the owner knows which.
+ * or refunded (`none`, outside the return), sometimes input VAT paid at customs, and only the owner knows which. What
+ * makes it a bank line's booking is the proposal itself (its bank line, its kind), not its lines: those are whatever the
+ * owner or the assistant wrote.
  * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
  */
 import type { ProposalLine, ProposalProblem } from '@whombat/core';
@@ -33,13 +35,23 @@ export interface ProblemFacts {
 type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'> &
   Partial<Pick<ProposalLine, 'bankLineId'>>;
 
+/** What a booking is of, as its proposal says: a bank line's booking by its link or its kind. */
+export interface ProblemSource {
+  kind?: string | null;
+  bankLineId?: string | null;
+}
+
 const VAT_ROLES: ReadonlySet<string> = new Set(['vat_receivable', 'vat_payable', 'vat_reverse_charge']);
 
 /** Every problem of a booking, each once, in `ProposalProblem`'s order. None: it can be posted. */
-export function proposalProblems(lines: readonly CheckedLine[], facts: ProblemFacts): ProposalProblem[] {
+export function proposalProblems(
+  lines: readonly CheckedLine[],
+  facts: ProblemFacts,
+  source: ProblemSource = {},
+): ProposalProblem[] {
   const found = new Set<ProposalProblem>();
   if (lines.length < 2) found.add('too_few_lines');
-  const bank = lines.some((l) => l.bankLineId);
+  const bank = source.kind === 'bank' || !!source.bankLineId || lines.some((l) => l.bankLineId);
   let debit = 0;
   let credit = 0;
   for (const line of lines) {

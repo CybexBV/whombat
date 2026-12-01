@@ -908,6 +908,9 @@ export interface ProposalCheckInput {
   startDate?: FinanceDate | null;
   /** The closed months (`2027-01`). */
   closedMonths?: Iterable<string>;
+  /** The proposal's kind and bank line: what makes it a bank line's booking, whatever its lines say. */
+  kind?: ProposalKind | null;
+  bankLineId?: string | null;
 }
 
 const PROBLEM_ORDER: readonly ProposalProblem[] = [
@@ -926,13 +929,14 @@ const PROBLEM_ORDER: readonly ProposalProblem[] = [
 /**
  * What keeps a proposal from being approved, in a fixed order; empty when nothing does. In a booking of a bank line, a
  * line on a VAT account without a code waits for the owner: a return paid or refunded counts nowhere (`none`), input VAT
- * paid at customs does, and nothing tells them apart but the owner.
+ * paid at customs does, and nothing tells them apart but the owner. The proposal says it is a bank line's booking (its
+ * bank line, its kind): its lines' own links are whatever the owner or the assistant wrote.
  */
 export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
   const found = new Set<ProposalProblem>();
   const { lines, entryDate } = input;
   const byCode = new Map(input.accounts.map((a) => [a.code, a]));
-  const bank = lines.some((l) => l.bankLineId);
+  const bank = input.kind === 'bank' || !!input.bankLineId || lines.some((l) => l.bankLineId);
   if (lines.length < 2) found.add('too_few_lines');
   let debit = 0;
   let credit = 0;

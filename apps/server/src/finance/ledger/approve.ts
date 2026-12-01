@@ -105,7 +105,9 @@ export async function approveAndPost(
       row.entryDate,
       row.lines.map((l) => l.accountCode),
     );
-    throw staleError(toFinanceProposal(row, proposalProblems(row.lines, facts)) as unknown as JsonObject);
+    throw staleError(
+      toFinanceProposal(row, proposalProblems(row.lines, facts, row)) as unknown as JsonObject,
+    );
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDossier(tx, row);
@@ -125,6 +127,7 @@ export async function approveAndPost(
     proposalId: row.id,
     proposalVersion: row.version,
     kind: snapshot.kind,
+    bankLineId: row.bankLineId,
     entryDate: snapshot.entryDate,
     description: snapshot.description,
     lines: snapshot.lines,
