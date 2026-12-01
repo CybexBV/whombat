@@ -88,7 +88,9 @@ const RULES: [ManagedOutcome, RegExp][] = [
   ],
   [
     'quota_exhausted',
-    /usage[_ ]limit|limit reached|hit your (usage )?limit|insufficient[_ ]quota|quota (exceeded|exhausted)|credit balance is too low|rate[_ ]limit|\b429\b|too many requests/i,
+    // Only a used-up plan or credit. A rate limit (a bare 429, “too many requests”, OpenAI's “Rate limit reached”)
+    // is a short wait: an ordinary failure the server tries again, not a sign-in that has to wait for its reset.
+    /usage[_ ]limit|(?<!rate )limit reached|hit your (usage )?limit|insufficient[_ ]quota|quota (exceeded|exhausted)|credit balance is too low/i,
   ],
   [
     'provider_outage',

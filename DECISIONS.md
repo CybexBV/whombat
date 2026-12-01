@@ -59,6 +59,7 @@ decision gets a row in the section it belongs to.
 | DGR-59, DGR-60 | Digger fits every turn event to the runner's limits as it sends it, and an error nothing caught ends the engine cleanly. (`digger.md`) |
 | DGR-61…DGR-65 | Digger ends a turn with no model where a route needs one, finishes a sent token refresh, checks every page it loads, waits out short limits and reuses an earlier write once. (`digger.md`) |
 | DGR-66 | A Digger turn on a signed-out own Claude plan ends as a sign-in error, only when Claude Code's own status confirms no login. (`digger.md`) |
+| EA-13 | A rate limit ends a turn as a passing failure that is tried again, never as a used-up plan, for Hermes and Digger alike. (`essentials-agents.md`) |
 | HU-01…HU-07, HU-09, HU-10 | Hermes updates only to versions Whombat tested, inside a release; there is no update button. (`hermes-updates.md`) |
 | CDS-01…CDS-03 | Claude subscriptions use Nous's DirectSDK on unpatched Hermes, or Digger's TypeScript port on both Claude forms behind `diggerNewChats`. (`claude-directsdk.md`, `digger.md`) |
 | CDS-05, HU-11 | DirectSDK is the version the pinned Hermes release names; the Hermes job moves both together. (`claude-directsdk.md`) |
