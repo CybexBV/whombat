@@ -188,7 +188,11 @@ function rateOfTotals(net: number, vat: number): string | null {
   return ['21', '9'].find((rate) => percentOf(net, rate) === vat) ?? null;
 }
 
-/** The VAT code a group gets: as read, else the counterparty's default, else the Dutch rate it names, else review. */
+/**
+ * The VAT code a group gets: as read, else the Dutch rate the invoice names, else the counterparty's default, else
+ * review. The invoice's own rate wins over what the counterparty's last invoice taught, and where the two disagree (a
+ * 9% invoice from a supplier last booked at 21%) the owner decides.
+ */
 function resolveCode(
   group: { vatCode: VatCode | null; rate: string | null; vat: number },
   side: 'sale' | 'purchase',
@@ -198,11 +202,10 @@ function resolveCode(
   const other = side === 'purchase' ? fields.supplier : fields.buyer;
   const otherCountry = other.address?.country ?? other.vatId?.slice(0, 2) ?? null;
   const dutch = !otherCountry || otherCountry.toUpperCase() === 'NL';
+  const byRate = dutch && fields.currency === 'EUR' ? dutchRateCode(group.rate) : null;
+  const learned = counterparty?.defaultVatCode ?? null;
   const code =
-    group.vatCode ??
-    counterparty?.defaultVatCode ??
-    (dutch && fields.currency === 'EUR' ? dutchRateCode(group.rate) : null) ??
-    'review';
+    group.vatCode ?? (byRate && learned && learned !== byRate ? 'review' : (byRate ?? learned)) ?? 'review';
   const treatment = vatTreatment(code, side);
   if (treatment.review) return 'review';
   // VAT on the invoice where the code says there is none (a foreign supplier's own VAT, a reverse-charge invoice that
@@ -749,14 +752,64 @@ export function buildMemorialLines(lines: readonly MemorialLineInput[], descript
 export type ReverseChargeMissing = 'rate' | 'role:vat_receivable' | 'role:vat_reverse_charge';
 
 const VAT_ROLES: readonly (AccountRole | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
+/** Where the VAT a buyer owes under reverse charge is booked: its own account, else the VAT payable. */
+const DUE_ROLES: readonly (AccountRole | null)[] = ['vat_reverse_charge', 'vat_payable'];
 /** Accounts whose lines are never the purchase itself, even on the asset side. */
 const NOT_A_PURCHASE: readonly (AccountRole | null)[] = [...VAT_ROLES, 'bank', 'receivables', 'payables'];
+
+/** A line's base: the one it keeps, else its own amount. */
+const baseOf = (line: ProposalLine): number => Math.abs(line.vatBase ?? signedAmount(line));
+
+/**
+ * The self-charged VAT pairs of the lines with one reverse-charge code and base: an input VAT line and a VAT due line
+ * of that code and base, for the same amount the other way round. The purchase lines with that code and base (`mains`)
+ * share them in order, so a second such line never counts the first one's pair as its own.
+ */
+function reverseChargePairs(
+  lines: readonly ProposalLine[],
+  code: VatCode | null,
+  base: number,
+  role: ReadonlyMap<string, AccountRole | null>,
+): { mains: number[]; pairs: { input: number; due: number }[] } {
+  const roleOf = (l: ProposalLine) => role.get(l.accountCode) ?? null;
+  const vatOf = (l: ProposalLine) => l.vatCode === code && l.vatBase !== null && Math.abs(l.vatBase) === base;
+  const at = (keep: (l: ProposalLine) => boolean) => lines.flatMap((l, i) => (keep(l) ? [i] : []));
+  const mains = at((l) => !NOT_A_PURCHASE.includes(roleOf(l)) && l.vatCode === code && baseOf(l) === base);
+  const dues = at((l) => DUE_ROLES.includes(roleOf(l)) && vatOf(l));
+  const pairs: { input: number; due: number }[] = [];
+  for (const input of at((l) => roleOf(l) === 'vat_receivable' && vatOf(l))) {
+    const amount = signedAmount(lines[input] as ProposalLine);
+    const due = dues.findIndex((d) => signedAmount(lines[d] as ProposalLine) === -amount);
+    if (amount === 0 || due < 0) continue;
+    pairs.push({ input, due: dues[due] as number });
+    dues.splice(due, 1);
+  }
+  return { mains, pairs };
+}
+
+/**
+ * The input VAT and VAT due lines that carry line `index`'s self-charged VAT under its reverse-charge code, when both
+ * are there; null otherwise.
+ */
+export function reverseChargePair(
+  lines: readonly ProposalLine[],
+  index: number,
+  accounts: readonly Pick<BookingAccount, 'code' | 'role'>[],
+): { input: number; due: number } | null {
+  const target = lines[index];
+  if (!target || !isReverseCharge(target.vatCode)) return null;
+  const role = new Map(accounts.map((a) => [a.code, a.role]));
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, baseOf(target), role);
+  return pairs[mains.indexOf(index)] ?? null;
+}
 
 /**
  * A draft's lines once the owner gave line `index` a VAT code. Under reverse charge on a purchase the buyer owes the
  * VAT, booked as VAT due and as input VAT at once, as `buildInvoiceProposal` books it: without those two lines the
- * return would show the purchase and no VAT. So when no VAT line with the same base is beside it yet, they are added at
- * the line's own rate, or `rate` when the line has none above 0% (an invoice under reverse charge shows 0%). Any other
+ * return would show the purchase and no VAT. So unless an input VAT line and a VAT due line of the same code and base
+ * are beside it already (`reverseChargePair`), they are added at the line's own rate, or `rate` when the line has none
+ * above 0% (an invoice under reverse charge shows 0%). Input VAT of the same base outside such a pair is VAT the
+ * supplier charged, which the buyer can't deduct under reverse charge: it goes to `review` for the owner. Any other
  * code, or a sale, leaves the lines as they are.
  *
  * A purchase is a line on an expense account, or on an asset or the suspense account in a booking with a payable, or,
@@ -778,16 +831,35 @@ export function withReverseChargeVat(
     (account.type === 'expense' ||
       ((account.type === 'asset' || account.role === 'suspense') &&
         (has('payables') || (!has('receivables') && signed > 0))));
-  if (!target || !isReverseCharge(target.vatCode) || !purchase) return { ok: true, lines: [...lines] };
+  if (!target || !isReverseCharge(target.vatCode) || !purchase || signed === 0)
+    return { ok: true, lines: [...lines] };
   const base = target.vatBase ?? signed;
-  const beside = lines.some(
-    (l, i) =>
-      i !== index &&
-      VAT_ROLES.includes(role.get(l.accountCode) ?? null) &&
-      l.vatBase !== null &&
-      Math.abs(l.vatBase) === Math.abs(base),
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, Math.abs(base), role);
+  // Input VAT of this base belongs to a pair of its own code, or to another purchase line of its (domestic) code;
+  // anything else is VAT the supplier charged.
+  const accounted = (l: ProposalLine, i: number) =>
+    isReverseCharge(l.vatCode)
+      ? reverseChargePairs(lines, l.vatCode, Math.abs(base), role).pairs.some((p) => p.input === i)
+      : l.vatCode !== null &&
+        lines.some(
+          (m, j) =>
+            j !== index &&
+            !NOT_A_PURCHASE.includes(role.get(m.accountCode) ?? null) &&
+            m.vatCode === l.vatCode &&
+            baseOf(m) === Math.abs(base),
+        );
+  const checked = lines.map((l, i) =>
+    i !== index &&
+    role.get(l.accountCode) === 'vat_receivable' &&
+    l.vatBase !== null &&
+    Math.abs(l.vatBase) === Math.abs(base) &&
+    l.vatCode !== 'none' &&
+    l.vatCode !== 'review' &&
+    !accounted(l, i)
+      ? { ...l, vatCode: 'review' as const }
+      : l,
   );
-  if (beside || signed === 0) return { ok: true, lines: [...lines] };
+  if (pairs[mains.indexOf(index)]) return { ok: true, lines: checked };
   const rate = positiveRate(target.vatRate)
     ? target.vatRate
     : positiveRate(options.rate)
@@ -813,7 +885,7 @@ export function withReverseChargeVat(
     counterpartyId: target.counterpartyId,
     documentId: target.documentId,
   };
-  const out = lines.map((l, i) => (i === index ? { ...l, vatRate: rate, vatBase: base } : l));
+  const out = checked.map((l, i) => (i === index ? { ...l, vatRate: rate, vatBase: base } : l));
   if (vat === 0) return { ok: true, lines: out };
   out.splice(
     index + 1,
@@ -851,11 +923,16 @@ const PROBLEM_ORDER: readonly ProposalProblem[] = [
   'zero_line',
 ];
 
-/** What keeps a proposal from being approved, in a fixed order; empty when nothing does. */
+/**
+ * What keeps a proposal from being approved, in a fixed order; empty when nothing does. In a booking of a bank line, a
+ * line on a VAT account without a code waits for the owner: a return paid or refunded counts nowhere (`none`), input VAT
+ * paid at customs does, and nothing tells them apart but the owner.
+ */
 export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
   const found = new Set<ProposalProblem>();
   const { lines, entryDate } = input;
   const byCode = new Map(input.accounts.map((a) => [a.code, a]));
+  const bank = lines.some((l) => l.bankLineId);
   if (lines.length < 2) found.add('too_few_lines');
   let debit = 0;
   let credit = 0;
@@ -875,6 +952,7 @@ export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
     if (line.debit === 0 && line.credit === 0) found.add('zero_line');
     if (line.vatCode === 'review') found.add('vat_review');
     const account = byCode.get(line.accountCode);
+    if (bank && line.vatCode === null && VAT_ROLES.includes(account?.role ?? null)) found.add('vat_review');
     if (!account) found.add('unknown_account');
     else if (
       (account.activeFrom && entryDate < account.activeFrom) ||

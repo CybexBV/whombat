@@ -8,16 +8,34 @@
  * on the VAT accounts marked `none`) carry VAT an earlier return counted, so they stay out.
  */
 import type { AccountRole, PeriodKey, VatReport } from '@whombat/core';
-import { monthsOfPeriod, periodRange, vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
+import {
+  MoneyRangeError,
+  monthsOfPeriod,
+  periodRange,
+  vatItemFromLedgerLine,
+  vatReturn,
+} from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
+import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 
 type Reader = Db | Tx;
 
 /** The most lines the report lists to review; the count beyond that shows in the rubrics' figures staying open. */
 const REVIEW_MAX = 500;
+
+/** The return, refused rather than rounded when its sums pass what a number holds to the cent. */
+function exactReturn<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (err) {
+    if (err instanceof MoneyRangeError)
+      throw financeError('too_large', 'These figures add up past what Whombat counts to the cent.');
+    throw err;
+  }
+}
 
 export async function vatReport(
   db: Reader,
@@ -55,7 +73,7 @@ export async function vatReport(
     );
     return item ? [item] : [];
   });
-  const result = vatReturn(items);
+  const result = exactReturn(() => vatReturn(items));
   const months = monthsOfPeriod(period);
   const closed = await db
     .select({ startsOn: financePeriods.startsOn })

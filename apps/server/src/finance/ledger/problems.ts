@@ -2,7 +2,9 @@
  * What keeps a booking from being posted (`ProposalProblem`), checked before anything is written: the same rules the
  * database holds the journal to (balanced, at least two lines, one side per line, nothing in a closed month), plus the
  * ones only Whombat knows (accounts that exist and are open on the day, the books' first day, VAT still to review, a
- * line Whombat put on the suspense account that still waits for an account).
+ * line Whombat put on the suspense account that still waits for an account). In a booking of a bank line, a line on a
+ * VAT account without a VAT code is VAT to review too: money between the bank and a VAT account is mostly a return paid
+ * or refunded (`none`, outside the return), sometimes input VAT paid at customs, and only the owner knows which.
  * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
  */
 import type { ProposalLine, ProposalProblem } from '@whombat/core';
@@ -28,12 +30,16 @@ export interface ProblemFacts {
   closed: boolean;
 }
 
-type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'>;
+type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'> &
+  Partial<Pick<ProposalLine, 'bankLineId'>>;
+
+const VAT_ROLES: ReadonlySet<string> = new Set(['vat_receivable', 'vat_payable', 'vat_reverse_charge']);
 
 /** Every problem of a booking, each once, in `ProposalProblem`'s order. None: it can be posted. */
 export function proposalProblems(lines: readonly CheckedLine[], facts: ProblemFacts): ProposalProblem[] {
   const found = new Set<ProposalProblem>();
   if (lines.length < 2) found.add('too_few_lines');
+  const bank = lines.some((l) => l.bankLineId);
   let debit = 0;
   let credit = 0;
   for (const line of lines) {
@@ -51,6 +57,8 @@ export function proposalProblems(lines: readonly CheckedLine[], facts: ProblemFa
     // Whombat's own guess, still where it put it: a person chooses the account (suspense too) first.
     if (line.placeholder && account?.role === 'suspense') found.add('choose_account');
     if (line.vatCode === 'review') found.add('vat_review');
+    if (bank && line.vatCode === null && account?.role && VAT_ROLES.has(account.role))
+      found.add('vat_review');
   }
   // A sum past what a number holds exactly can't be checked, so it can't be posted either.
   if (debit !== credit || !Number.isSafeInteger(debit) || !Number.isSafeInteger(credit))

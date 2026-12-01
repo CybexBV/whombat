@@ -126,6 +126,8 @@ export const FINANCE_ERROR_CODES = [
   'proposal_problems',
   // A draft that no longer fits: its dossier moved or changed, or what it pays is no longer open. Make it again.
   'draft_outdated',
+  // A bank line's draft whose lines on the bank account don't add up to the statement line's amount.
+  'bank_line_mismatch',
   // An entry dated in a closed month.
   'closed_period',
   // An IBAN that belongs to another administration.

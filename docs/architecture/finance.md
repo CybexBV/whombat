@@ -76,7 +76,7 @@ A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERRO
 
 | Status | Codes |
 |---|---|
-| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings` |
+| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings` |
 | 403 | `owner_only` |
 | 413 | `too_large` |
 | 400 | `upload_mismatch` |
@@ -311,11 +311,12 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   another proposal. It checks the lines with `proposalProblems` (`ledger/problems.ts`). That check is pure, and its
   facts (accounts with their roles, closed month, start date) are read in the transaction. Besides the journal's own
   rules it refuses a line Whombat marked as its guess (`placeholder`) while that line is still on the suspense account
-  (`choose_account`). It then takes the administration's journal
+  (`choose_account`), and, in a booking of a bank line, a line on a VAT account without a VAT code (`vat_review`: a
+  return paid or refunded is `none`, input VAT paid at customs has a code). It then takes the administration's journal
   lock, numbers the entry (highest plus one), and writes the posting, the entry and its lines.
 - **`reverse`** writes a new entry with each line's sides swapped; its VAT base and source amount stay as the original
   has them. Its description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
-  the original; that column is unique.
+  the original; that column is unique. A reversal itself can't be reversed (`conflict`): the original is booked again.
 
 `ledger/approve.ts` approves a proposal and posts it in one command (`finance.proposalsApprove`):
 
@@ -324,7 +325,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 3. A draft for a dossier posts only while that dossier is `proposed` in the draft's administration. A payment's draft
    posts only while what it settles of each open item is still open: an item that is settled, or has less left than
    the draft takes, refuses it. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
-   doesn't know yet (paid before its invoice is booked) isn't checked.
+   doesn't know yet (paid before its invoice is booked) isn't checked. A bank line's draft posts only while its lines
+   on the bank account's ledger account add up to the statement line's signed amount (in another currency, their
+   amounts in it); otherwise `bank_line_mismatch`.
 4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
 5. It marks the proposal posted with its entry.
 
@@ -419,7 +422,9 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 `buildInvoiceProposal`:
 
 - the account is the counterparty's default in that administration;
-- the VAT code is the counterparty's default there, else that account's own;
+- the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
+  the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
+  default is `review`;
 - without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
   Whombat's guess (`placeholder`), so the draft can't be approved until the owner chooses an account and the VAT. A
   difference between the totals too big for rounding goes to suspense marked the same way;
@@ -452,7 +457,8 @@ A drafted line becomes `proposed` with its proposal. A line that has a live draf
 proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and the start date. A
 proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A change needs
 `expectedVersion` and keeps the draft a draft; it may carry the whole set of lines. A changed draft becomes the
-changer's, so a later draft run leaves it alone. The list pages by `createdAt|id` and refuses a cursor it never gave.
+changer's, so a later draft run leaves it alone. The assistant's lines carry no placeholder mark, so a line it leaves on
+the account Whombat parked money on keeps the mark; only the owner's save drops it. The list pages by `createdAt|id` and refuses a cursor it never gave.
 After a posting:
 
 - the dossier and the bank line become `booked`;
@@ -489,13 +495,14 @@ the list. One entry comes with its trail:
   numerics and become numbers only while they hold every cent; past that a report is refused (`too_large`).
 - **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
   (cursor `date|number|line`). Each row names its document, dossier and bank line.
-- **Open items**: what is open on a day per `item_ref`, with the invoice's number, date, due date (from its dossier's
-  fields), original amount (reversals come off it) and dossier.
+- **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
+  dossier's fields), original amount (reversals come off it) and dossier, each from that side's own first booking. Sums
+  are exact or refused (`too_large`).
 - **VAT return** (`vat.ts`): every line of the period counted by core's Dutch rules (`vat-nl.ts`), except opening
   entries and lines on the VAT accounts marked `none` (a settlement with the tax office, a transfer between the VAT
   accounts), which carry VAT an earlier return counted. Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
-  rubrics. Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
+  rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
   line Whombat can't place is listed to review (the first 500) and counts nowhere. The return is `closed` when every
   month of the period is.
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
@@ -627,11 +634,14 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   (`problem`) and why the last draft was rejected, and a line whose VAT is `review` has *Choose VAT*, which changes the
   draft against its version (and the VAT line of the same base and rate with it). Reverse charge on a purchase line
   adds the input VAT and VAT due beside it, at the invoice's rate or the one the owner picks (core's
-  `withReverseChargeVat`). *Change* opens the draft's form (`EditDraft.tsx`): its day, words and lines, each line's
-  account, debit or credit and VAT, lines added and taken out. A line Whombat parked on suspense shows “Choose an
-  account” until the owner picks one. The form and *Choose VAT* keep the draft as they opened it and save against
-  that version, so a draft changed meanwhile is refused as stale. The booking says whether its month is open or
-  closed by the business's fiscal year.
+  `withReverseChargeVat`), unless an input VAT and a VAT due line of the line's code and base are there already; input
+  VAT of that base the supplier charged goes to `review`. *Change* opens the draft's form (`EditDraft.tsx`): its day,
+  words and lines, each line's account, debit or credit and VAT, lines added and taken out. A line Whombat parked on
+  suspense shows “Choose an account” until the owner picks one. A line's reverse-charge VAT rows follow it: a changed
+  amount drops the VAT base that was its own amount, another reverse-charge code makes the rows again, any other code
+  takes them out, and a row not yet readable takes no part. The form and *Choose VAT* keep the draft as they opened it
+  and save against that version, so a draft changed meanwhile is refused as stale. The booking says whether its month
+  is open or closed by the business's fiscal year.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. A line whose draft
   waits has *Change the booking*, *Reject the booking* and *Not something to book* under *Choose…*; a ready line has
@@ -686,8 +696,9 @@ imports and a mailbox, its dates following today.
 - events without names or amounts.
 
 `booking/booking.int.test.ts` covers drafts from dossiers (once only, the suspense account, defaults learned), bank
-matching (a part payment, bank costs, `paid_by_other`, `bankAct`), each entry's trail, and a closed month refusing an
-approval. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return against figures worked out
+matching (a part payment, bank costs, `paid_by_other`, `bankAct`), each entry's trail, a closed month refusing an
+approval, a bank line's draft that no longer books its statement line, a refund on a VAT account, the assistant's edit
+keeping a placeholder, a reversal that can't be reversed, and open items by side and past the exact range. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return against figures worked out
 by hand, the balances and ledger, the comparison's differences, the accountant's return and the CSV files.
 
 `documents/documents.int.test.ts` drives documents into dossiers: broken files and scans, a PDF and its UBL file as

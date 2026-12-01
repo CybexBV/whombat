@@ -32,6 +32,7 @@ import {
   parseAmount,
   proposalLine,
   type ReverseChargeMissing,
+  reverseChargePair,
   withReverseChargeVat,
 } from '@whombat/core/finance';
 import type { DocumentFilter } from './search';
@@ -522,7 +523,8 @@ const cents = (text: string): number | null => {
 /**
  * One row as the line to save, or null while an amount can't be read or a new line has no account. A placeholder the
  * owner left without an account stays where Whombat put it, still a placeholder; one given an account (suspense too)
- * is the owner's. A changed amount no longer matches the foreign amount it came from, so that is let go.
+ * is the owner's. A changed amount no longer matches the foreign amount it came from, so that is let go, and a line
+ * whose VAT base was its own amount no longer has that base (a VAT line keeps the base of the purchase it is on).
  */
 function rowLine(row: DraftRow, description: string): ProposalLine | null {
   const debit = cents(row.debit);
@@ -531,6 +533,7 @@ function rowLine(row: DraftRow, description: string): ProposalLine | null {
   const { placeholder, ...base } = row.line ?? proposalLine('', 0, { description });
   const code = row.vatCode || null;
   const moved = debit !== base.debit || credit !== base.credit;
+  const ownBase = base.vatBase !== null && Math.abs(base.vatBase) === base.debit + base.credit;
   return {
     ...base,
     accountCode: row.account || base.accountCode,
@@ -539,6 +542,7 @@ function rowLine(row: DraftRow, description: string): ProposalLine | null {
     vatCode: code,
     vatRate: code === base.vatCode ? base.vatRate : code ? rateFor(code, base.vatRate) : null,
     ...(moved ? { sourceCurrency: null, sourceAmount: null, fxRate: null, fxSource: null } : {}),
+    ...(moved && ownBase ? { vatBase: null } : {}),
     ...(placeholder && !row.account ? { placeholder: true } : {}),
   };
 }
@@ -552,8 +556,24 @@ export function rowsToLines(rows: readonly DraftRow[], description: string): Pro
 }
 
 /**
+ * The rows that carry a row's self-charged VAT under its reverse-charge code: found among the lines as saved or as
+ * added here, so a changed amount doesn't hide them.
+ */
+function vatPairKeys(rows: readonly DraftRow[], key: number, accounts: readonly FinanceAccount[]): number[] {
+  const known = rows.filter((r): r is DraftRow & { line: ProposalLine } => r.line !== null);
+  const index = known.findIndex((r) => r.key === key);
+  if (index < 0) return [];
+  const lines = known.map((r) => ({ ...r.line, vatCode: r.vatCode || null }));
+  const pair = reverseChargePair(lines, index, accounts);
+  return pair ? [known[pair.input]?.key ?? -1, known[pair.due]?.key ?? -1] : [];
+}
+
+/**
  * The rows once the owner gave one a VAT code. Under reverse charge on a purchase, the VAT due and input VAT come in
- * as rows right after it, at the line's rate or else the general 21%, for the owner to see and change.
+ * as rows right after it, at the line's rate or else the general 21%, for the owner to see and change; the VAT the
+ * supplier charged on it goes to review. The rows of an earlier reverse-charge code go: another such code makes them
+ * again from the line as it is now, any other code leaves them out. A row that can't be read yet (a blank one, an
+ * amount half typed) takes no part and keeps nothing out.
  */
 export function rowsWithVat(
   rows: readonly DraftRow[],
@@ -562,16 +582,27 @@ export function rowsWithVat(
   accounts: readonly FinanceAccount[],
   locale: string,
 ): DraftRow[] {
-  const next = rows.map((r) => (r.key === key ? { ...r, vatCode: code } : r));
-  const index = next.findIndex((r) => r.key === key);
-  if (!code || !isReverseCharge(code) || index < 0) return next;
-  const lines = next.map((r) => rowLine(r, ''));
-  if (lines.some((l) => l === null)) return next;
-  const out = withReverseChargeVat(lines as ProposalLine[], index, { accounts, rate: '21' });
-  if (!out.ok || out.lines.length === lines.length) return next;
+  const pair = vatPairKeys(rows, key, accounts);
+  const next = rows
+    .filter((r) => !pair.includes(r.key))
+    .map((r) => (r.key === key ? { ...r, vatCode: code } : r));
+  if (!code || !isReverseCharge(code)) return next;
+  const readable = next.flatMap((row) => {
+    const line = rowLine(row, '');
+    return line ? [{ row, line }] : [];
+  });
+  const index = readable.findIndex((x) => x.row.key === key);
+  if (index < 0) return next;
+  const out = withReverseChargeVat(
+    readable.map((x) => x.line),
+    index,
+    { accounts, rate: '21' },
+  );
+  if (!out.ok) return next;
+  const added = out.lines.length - readable.length;
   const target = out.lines[index] as ProposalLine;
-  let last = Math.max(...next.map((r) => r.key));
-  const added = out.lines.slice(index + 1, index + 3).map(
+  let last = Math.max(...rows.map((r) => r.key));
+  const vatRows = out.lines.slice(index + 1, index + 1 + added).map(
     (line): DraftRow => ({
       key: ++last,
       line,
@@ -581,13 +612,14 @@ export function rowsWithVat(
       vatCode: line.vatCode ?? '',
     }),
   );
-  // The rate the VAT was worked out at goes with the line, so it is saved with it.
-  const row = next[index] as DraftRow;
-  const updated = {
-    ...row,
-    line: { ...(row.line ?? target), vatRate: target.vatRate, vatBase: target.vatBase },
-  };
-  return [...next.slice(0, index), updated, ...added, ...next.slice(index + 1)];
+  // What the VAT changed on the other readable rows: only a code sent to review.
+  const after = new Map(readable.map((x, i) => [x.row.key, out.lines[i > index ? i + added : i]]));
+  return next.flatMap((r): DraftRow[] => {
+    // The line goes with the rate and base its VAT was worked out at, so they are saved with it.
+    if (r.key === key) return added > 0 ? [{ ...r, line: target }, ...vatRows] : [r];
+    const line = after.get(r.key);
+    return [line && line.vatCode === 'review' && r.vatCode !== 'review' ? { ...r, vatCode: 'review' } : r];
+  });
 }
 
 /* Reports --------------------------------------------------------------------------------------------------------- */

@@ -8,6 +8,7 @@ import type {
   QuestionReason,
   VatRubricRow,
 } from '@whombat/core';
+import { vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   amountOf,
@@ -429,6 +430,83 @@ describe('a draft the owner changes', () => {
       ['1600', 0, 10000, null, false],
     ]);
     expect(chooseVatLines(draft, 0, 'eu_services', CHART, null)).toEqual({ ok: false, missing: ['rate'] });
+  });
+
+  /** The return's boxes the saved lines fill, in cents, as the report counts them. */
+  const boxes = (rows: readonly DraftRow[]) => {
+    const byCode = new Map(CHART.map((a) => [a.code, a]));
+    const items = (rowsToLines(rows, 'x') ?? []).flatMap((l, i) => {
+      const a = byCode.get(l.accountCode);
+      const item = a ? vatItemFromLedgerLine({ ref: `l${i}`, ...l }, a) : null;
+      return item ? [item] : [];
+    });
+    const out = vatReturn(items);
+    const row = (r: string) => out.rubrics.find((x) => x.rubric === r);
+    return {
+      '4a': [row('4a')?.base, row('4a')?.vat],
+      '4b': [row('4b')?.base, row('4b')?.vat],
+      '5b': row('5b')?.vat,
+      toReview: out.toReview.length,
+    };
+  };
+  const onExpense = () =>
+    draftRows(draft, '1990', 'en-GB').map((r) => (r.key === 1 ? { ...r, account: '4500' } : r));
+
+  it('works the VAT out from the amount as typed, not the one the line came with', () => {
+    const typed = onExpense().map((r) =>
+      r.key === 1 ? { ...r, debit: '200.00' } : { ...r, credit: '200.00' },
+    );
+    expect(rowsToLines(typed, 'x')?.[0]?.vatBase).toBeNull();
+    const withVat = rowsWithVat(typed, 1, 'eu_services', CHART, 'en-GB');
+    expect(boxes(withVat)).toEqual({ '4a': [0, 0], '4b': [20000, 4200], '5b': 4200, toReview: 0 });
+  });
+
+  it('moves the VAT rows along to another reverse-charge code, and takes them out for any other', () => {
+    const eu = rowsWithVat(onExpense(), 1, 'eu_services', CHART, 'en-GB');
+    expect(boxes(eu)).toEqual({ '4a': [0, 0], '4b': [10000, 2100], '5b': 2100, toReview: 0 });
+    const outside = rowsWithVat(eu, 1, 'non_eu_services', CHART, 'en-GB');
+    expect(outside).toHaveLength(4);
+    expect(boxes(outside)).toEqual({ '4a': [10000, 2100], '4b': [0, 0], '5b': 2100, toReview: 0 });
+    const exempt = rowsWithVat(outside, 1, 'nl_exempt', CHART, 'en-GB');
+    expect(brief(rowsToLines(exempt, 'x'))).toEqual([
+      ['4500', 10000, 0, 'nl_exempt', false],
+      ['1600', 0, 10000, null, false],
+    ]);
+    expect(boxes(exempt)).toEqual({ '4a': [0, 0], '4b': [0, 0], '5b': 0, toReview: 0 });
+    // The same for a draft that came with its VAT rows already.
+    const saved = draftRows(rowsToLines(eu, 'x') ?? [], '1990', 'en-GB');
+    expect(rowsWithVat(saved, 1, '', CHART, 'en-GB')).toHaveLength(2);
+  });
+
+  it('adds the VAT rows with a blank row elsewhere, and sends the supplier’s VAT to review', () => {
+    const blank = [...onExpense(), newDraftRow(onExpense())];
+    const withVat = rowsWithVat(blank, 1, 'eu_services', CHART, 'en-GB');
+    expect(withVat).toHaveLength(5);
+    expect(boxes(withVat.filter((r) => r.account))).toEqual({
+      '4a': [0, 0],
+      '4b': [10000, 2100],
+      '5b': 2100,
+      toReview: 0,
+    });
+    // A Dutch invoice at 21% changed to reverse charge: its own VAT line is no longer input VAT to deduct.
+    const dutch = draftRows(
+      [
+        full('4500', 10000, 0, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+        full('1520', 2100, 0, { vatCode: 'nl_high', vatRate: '21', vatBase: 10000 }),
+        full('1600', 0, 12100, { itemRef: 'fcp_acme:2027001' }),
+      ],
+      '1990',
+      'en-GB',
+    );
+    const shifted = rowsWithVat(dutch, 1, 'nl_reverse_charge', CHART, 'en-GB');
+    expect(shifted.map((r) => r.vatCode)).toEqual([
+      'nl_reverse_charge',
+      'nl_reverse_charge',
+      'nl_reverse_charge',
+      'review',
+      '',
+    ]);
+    expect(boxes(shifted)).toMatchObject({ '5b': 2100, toReview: 1 });
   });
 });
 

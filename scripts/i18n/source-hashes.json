@@ -16134,6 +16134,7 @@
   "web:fin.edit": "c289de8ec5a30f29",
   "web:fin.editDraft": "72b00b4b7c69ee9d",
   "web:fin.err.account_in_closed_month": "76b53cdc246c54d9",
+  "web:fin.err.bank_line_mismatch": "1d88de3f174e6060",
   "web:fin.err.closed_period": "4f2614e20e5d8524",
   "web:fin.err.draft_outdated": "ab23af95e42dfaea",
   "web:fin.err.duplicate_number": "17e6af69287207f1",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VatCode, type VatRubric } from '../domain/finance.js';
+import { MoneyRangeError } from './money.js';
 import {
   isEuCountry,
   rubricColumns,
@@ -235,6 +236,26 @@ describe('the return', () => {
     const estimated = vatReturn(items, { '5e': 1000 });
     expect(estimated.rubrics.find((r) => r.rubric === '5g')).toMatchObject({ vat: null, vatWhole: null });
     expect(estimated.toReview).toEqual([{ ref: null, reason: 'estimate' }]);
+  });
+
+  it('refuses totals past what a number holds to the cent, rather than rounding them', () => {
+    const due: VatReturnItem = {
+      ref: 'sale',
+      vatCode: 'nl_high',
+      side: 'sale',
+      part: 'vat_due',
+      amount: Number.MAX_SAFE_INTEGER - 100,
+    };
+    // Input VAT below zero (a credit note's) adds to what is owed.
+    const credited: VatReturnItem = {
+      ref: 'credit',
+      vatCode: 'nl_high',
+      side: 'purchase',
+      part: 'input_vat',
+      amount: -10000,
+    };
+    expect(() => vatReturn([due, credited])).toThrow(MoneyRangeError);
+    expect(() => vatReturn([due], { '5d': -10000 })).toThrow(MoneyRangeError);
   });
 
   it('reads booked lines by their account', () => {

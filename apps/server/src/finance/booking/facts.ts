@@ -20,6 +20,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
+import { exactCents } from '../reports/balances';
 import type { AccountRow, AdministrationRow } from '../views';
 
 type Reader = Db | Tx;
@@ -134,14 +135,15 @@ export async function openItems(
       adminId: financeLines.adminId,
       itemRef: sql<string>`${financeLines.itemRef}`,
       role: sql<string>`${financeAccounts.role}`,
-      balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::bigint`.mapWith(
-        Number,
+      // Sums are exact or refused (`too_large`), never rounded to the nearest number.
+      balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)`.mapWith(
+        exactCents,
       ),
       // A reversal's lines take back the side of what they undo, so they come off the original rather than add to it.
       debits: sql<number>`coalesce(sum(case when ${financeEntries.reversesEntryId} is null
-        then ${financeLines.debit} else -${financeLines.credit} end), 0)::bigint`.mapWith(Number),
+        then ${financeLines.debit} else -${financeLines.credit} end), 0)`.mapWith(exactCents),
       credits: sql<number>`coalesce(sum(case when ${financeEntries.reversesEntryId} is null
-        then ${financeLines.credit} else -${financeLines.debit} end), 0)::bigint`.mapWith(Number),
+        then ${financeLines.credit} else -${financeLines.debit} end), 0)`.mapWith(exactCents),
       firstDate: sql<string>`min(${financeEntries.entryDate})::text`,
       counterpartyId: sql<string | null>`max(${financeLines.counterpartyId})`,
     })
@@ -153,30 +155,40 @@ export async function openItems(
     .having(sql`sum(${financeLines.debit} - ${financeLines.credit}) <> 0`);
   if (sums.length === 0) return [];
 
-  // The first booking of each item: its invoice number as written and the dossier it came from.
+  // The first booking of each item on its own side: its invoice number as written and the dossier it came from. A
+  // supplier who is also a customer can have the same number on both sides, and each keeps its own invoice.
   const refs = [...new Set(sums.map((s) => s.itemRef))];
   const firsts = await db
-    .selectDistinctOn([financeLines.adminId, financeLines.itemRef], {
+    .selectDistinctOn([financeLines.adminId, financeLines.itemRef, financeAccounts.role], {
       adminId: financeLines.adminId,
       itemRef: sql<string>`${financeLines.itemRef}`,
+      role: sql<string>`${financeAccounts.role}`,
       invoiceNumber: financeProposals.invoiceNumber,
       dossierId: financeProposals.dossierId,
       paymentReference: sql<string | null>`${financeDossiers.fields} ->> 'paymentReference'`,
       dueDate: sql<string | null>`${financeDossiers.fields} ->> 'dueDate'`,
     })
     .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
     .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
     .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
     .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
     .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
-    .where(and(inArray(financeLines.adminId, [...adminIds]), inArray(financeLines.itemRef, refs)))
+    .where(
+      and(
+        inArray(financeLines.adminId, [...adminIds]),
+        inArray(financeLines.itemRef, refs),
+        inArray(financeAccounts.role, roles),
+      ),
+    )
     .orderBy(
       financeLines.adminId,
       financeLines.itemRef,
+      financeAccounts.role,
       asc(financeEntries.entryDate),
       asc(financeEntries.number),
     );
-  const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef}`, f]));
+  const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef} ${f.role}`, f]));
   const partyIds = [...new Set(sums.flatMap((s) => (s.counterpartyId ? [s.counterpartyId] : [])))];
   const parties =
     partyIds.length === 0
@@ -194,7 +206,7 @@ export async function openItems(
   return sums
     .map((s): OpenItemRow => {
       const side = s.role === 'receivables' ? 'receivable' : 'payable';
-      const f = first.get(`${s.adminId} ${s.itemRef}`);
+      const f = first.get(`${s.adminId} ${s.itemRef} ${s.role}`);
       const p = s.counterpartyId ? party.get(s.counterpartyId) : undefined;
       return {
         administrationId: s.adminId,
