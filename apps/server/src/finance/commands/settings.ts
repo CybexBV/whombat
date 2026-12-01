@@ -50,7 +50,13 @@ import { draftStrandedDossiers } from '../booking/dossiers';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
 import { resumeImportsWhenOn } from '../imports/runner';
-import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
+import {
+  financeCommand,
+  financeError,
+  publishFinanceChanged,
+  staleError,
+  stopFinanceDownloads,
+} from '../module';
 import { fiscalYearStart } from '../reports/balances';
 import {
   type AccountRow,
@@ -240,6 +246,12 @@ export const financeSetEnabled = financeCommand({
       payload: { enabled: input.enabled },
     });
     publishFinanceChanged(ctx, ownerId, null, ['module']);
+    if (!input.enabled) {
+      // A document still downloading stops: from the switch-off on, nothing of Finance leaves the box.
+      const services = ctx.services;
+      const burrowId = ctx.burrow.id;
+      ctx.after(async () => stopFinanceDownloads(services, burrowId));
+    }
     if (input.enabled) {
       resumeImportsWhenOn(ctx, ctx.burrow.id);
       // A dossier that became ready while the switch refused its draft gets it now.

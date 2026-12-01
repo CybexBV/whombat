@@ -9,10 +9,11 @@
 import { newId } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { drizzleFor, type Sql } from '../../db/client';
+import { drizzleFor } from '../../db/client';
 import { burrows, financeAccounts, financeAdministrations, principals } from '../../db/schema/index';
 import type { HandlerContext } from '../../routes/define';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { afterFirst } from '../../test/after-first';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
 import { financeRoutes } from '../routes/index';
@@ -268,44 +269,3 @@ describe('a ledger file', () => {
     ).rejects.toMatchObject({ extra: { details: { code: 'too_large' } } });
   });
 });
-
-/**
- * The database as `sql` reaches it, except that the first query `matches` accepts waits for `then` once it has its
- * answer: a write that lands between two reads, without a sleep. A transaction's queries wait the same way.
- */
-function afterFirst(sql: Sql, matches: (query: string) => boolean, then: () => Promise<void>): Sql {
-  let fired = false;
-  const waitAfter = async <T>(answer: PromiseLike<T>): Promise<T> => {
-    const value = await answer;
-    await then();
-    return value;
-  };
-  const wrap = <C extends object>(client: C): C =>
-    new Proxy(client, {
-      get(target, prop, receiver) {
-        const real = Reflect.get(target, prop, receiver);
-        if (prop === 'unsafe')
-          return (query: string, params?: unknown[]) => {
-            const pending = (target as unknown as Sql).unsafe(query, params as never);
-            if (fired || !matches(query)) return pending;
-            fired = true;
-            return {
-              values: () => waitAfter(pending.values()),
-              // biome-ignore lint/suspicious/noThenProperty: drizzle awaits the query itself
-              then: (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) =>
-                waitAfter(pending).then(ok, no),
-            };
-          };
-        if (prop === 'begin')
-          return (...args: unknown[]) => {
-            const body = args.at(-1) as (tx: object) => unknown;
-            return (target as unknown as { begin: (...a: unknown[]) => unknown }).begin(
-              ...args.slice(0, -1),
-              (tx: object) => body(wrap(tx)),
-            );
-          };
-        return real;
-      },
-    });
-  return wrap(sql);
-}

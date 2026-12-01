@@ -47,6 +47,7 @@ import { filesDir, toAttachment } from '../files/service';
 import { Sniffer } from '../files/sniff';
 import { makeThumbnail } from '../files/thumbnails';
 import { financeArchive } from '../finance/archive';
+import { financeEnabled, whenFinanceOff } from '../finance/module';
 import { financeDownloadable, financeUploadTarget } from '../finance/uploads';
 import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
@@ -201,7 +202,7 @@ async function openBackupDownload(
 
 /**
  * An original in Finance's archive (`DownloadResource {type: 'finance-document'}`, docs/architecture/finance.md): the
- * owner's, while Finance is on, resumable by range.
+ * owner's, while Finance is on, resumable by range. Switching Finance off stops it where it is (`forbidden`).
  */
 async function openFinanceDocument(
   ctx: StreamContext,
@@ -224,13 +225,29 @@ async function openFinanceDocument(
       sha256: file.sha256,
     },
     run: async () => {
-      if (end === start) return pump(ctx, []);
-      const readable = await financeArchive(ctx.services).open(file.path, { start, end: end - 1 });
-      if (!readable) return ctx.stream.reset(STREAM_RESET.notFound);
+      const burrowId = caller.burrow.id;
+      // Registered before the switch is read again, so a switch-off since the open either shows here or stops it.
+      let stopped = false;
+      const forget = whenFinanceOff(ctx.services, burrowId, () => {
+        stopped = true;
+        void ctx.stream.reset(STREAM_RESET.forbidden);
+      });
       try {
-        await pump(ctx, readable as AsyncIterable<Uint8Array>);
+        if (!(await financeEnabled(ctx.services.db, burrowId)))
+          return ctx.stream.reset(STREAM_RESET.forbidden);
+        if (end === start) return pump(ctx, []);
+        const readable = await financeArchive(ctx.services).open(file.path, { start, end: end - 1 });
+        if (!readable) return ctx.stream.reset(STREAM_RESET.notFound);
+        try {
+          await pump(ctx, readable as AsyncIterable<Uint8Array>);
+        } finally {
+          readable.destroy();
+        }
+      } catch (err) {
+        // Stopped by the switch: the reset already told the app, so it isn't a failure.
+        if (!stopped) throw err;
       } finally {
-        readable.destroy();
+        forget();
       }
     },
   };
