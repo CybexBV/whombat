@@ -19,7 +19,7 @@ import type { InProcessApi } from '../test/api';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { postMessage } from './messages';
-import { indexMessage } from './search-index';
+import { dropEntriesOfGoneMessages, indexMessage } from './search-index';
 
 const t = useTestServer({ seed: true });
 
@@ -193,6 +193,28 @@ describe('a message edited while its older words were being indexed', () => {
     expect((await t.commit(IDS.mara, deleteDuringIndex, { messageId: id })).status).toBe('ok');
     expect(await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id))).toEqual([]);
   });
+
+  it('loses an entry the take-out after its delete missed on the hourly round; others stay', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The barn code is willowmere.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const kept = posted.result.id as string;
+    const [doc] = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, kept));
+    if (!doc) throw new Error('not indexed');
+    // Left behind by a server that stopped right after the delete's commit.
+    const left = { ...doc, id: 'msg_gone-barn', text: 'The barn code was oakhurst.' };
+    const history = { ...doc, id: 'sr_barn-history', conversationId: null, text: 'Barn codes from March.' };
+    await t.services.db.insert(searchDocuments).values([left, history]);
+    expect(await dropEntriesOfGoneMessages(t.services.db)).toBeGreaterThanOrEqual(1);
+    const ids = (await t.services.db.select({ id: searchDocuments.id }).from(searchDocuments)).map(
+      (d) => d.id,
+    );
+    expect(ids).not.toContain(left.id);
+    expect(ids).toEqual(expect.arrayContaining([kept, history.id]));
+  });
+
   it('loses its entry when an edit left it no words (an attachment kept)', async () => {
     const posted = await t.commit(IDS.mara, sendMessage, {
       conversationId: IDS.billing,

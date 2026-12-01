@@ -11,6 +11,7 @@ import { createDb } from './db/client';
 import { migrationAuthority, prepareSchema, type SchemaStartup, StartupRefused } from './db/startup';
 import { startDeviceReader } from './devices/index';
 import { reconcilePlans } from './domain/plan-follow';
+import { dropEntriesOfGoneMessages } from './domain/search-index';
 import { recoverMergeIntents } from './github/merge-intents';
 import { hermesHousekeeping } from './hermes-home/housekeeping';
 import { closeHermesHome } from './hermes-home/service';
@@ -75,6 +76,9 @@ else {
   const drained = await services.pipeline.drainOutbox();
   if (drained.deleted) app.log.info(drained, 'outbox rows older than a day removed');
   services.housekeeping.add('outbox prune', 3_600_000, () => services.pipeline.drainOutbox());
+  services.housekeeping.add('search entries of deleted messages', 3_600_000, () =>
+    dropEntriesOfGoneMessages(services.db),
+  );
   // What outsiders' input wrote that the previous release or an earlier build left unmarked gets the mark, before any
   // device, runner or automation reads it (docs/decisions/outsiders-turns.md).
   const marked = await reconcileOutsidersMarks(services).catch((err: unknown) => {
