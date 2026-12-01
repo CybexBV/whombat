@@ -78,14 +78,29 @@ export function extractRequestId(headers: HeaderLookup | null | undefined): stri
   return id;
 }
 
-/** Extracts the best available reset timestamp from response headers and error body, as ISO-8601 UTC. */
+/**
+ * Headers naming when a plan's whole usage window (five hours, a week) starts over. Codex sends its window headers on
+ * ordinary replies too, so on a short rate limit they say nothing about how long to wait.
+ */
+const PLAN_WINDOW_RESET_HEADERS: ReadonlySet<string> = new Set([
+  'anthropic-ratelimit-unified-reset',
+  'x-codex-primary-reset-at',
+  'x-codex-secondary-reset-at',
+]);
+
+/**
+ * Extracts the best available reset timestamp from response headers and error body, as ISO-8601 UTC. With
+ * `planWindows: false` a plan window's reset is left out, for a short rate limit that lifts long before it.
+ */
 export function extractResetIso(options: {
   headers?: HeaderLookup | null;
   bodyText?: string;
   parsedBody?: unknown;
   nowMs?: number;
+  planWindows?: boolean;
 }): string | null {
   const nowMs = options.nowMs ?? Date.now();
+  const planWindows = options.planWindows ?? true;
   const bodyText = options.bodyText ?? '';
 
   // 1. Fusebox pool exhaustion ("next available in 2949s").
@@ -128,12 +143,48 @@ export function extractResetIso(options: {
   ];
 
   for (const spec of orderedHeaders) {
+    if (!planWindows && PLAN_WINDOW_RESET_HEADERS.has(spec.name)) continue;
     const val = getHeader(headers, spec.name);
     if (!val) continue;
     const iso = parseResetValue(val, { nowMs, numericIsDelta: spec.numericIsDelta });
     if (iso) return iso;
   }
 
+  return null;
+}
+
+/** OpenAI's and Codex's wording for a short wait inside the error text: "Please try again in 1.2s" (or 28ms). */
+const TRY_AGAIN_IN = /try again in\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?)\b/i;
+
+/**
+ * How long a short rate limit asks to wait, in milliseconds: `retry-after-ms`, `Retry-After` (seconds or an HTTP
+ * date), else the "try again in …" the error text names. Null when none says.
+ */
+export function extractRetryAfterMs(options: {
+  headers?: HeaderLookup | null;
+  bodyText?: string;
+  nowMs?: number;
+}): number | null {
+  const nowMs = options.nowMs ?? Date.now();
+  const positive = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 ? Math.ceil(ms) : null);
+
+  const retryAfterMs = getHeader(options.headers, 'retry-after-ms');
+  if (retryAfterMs !== null && /^\d+(?:\.\d+)?$/.test(retryAfterMs)) {
+    const ms = positive(Number(retryAfterMs));
+    if (ms !== null) return ms;
+  }
+  const retryAfter = getHeader(options.headers, 'retry-after');
+  if (retryAfter !== null) {
+    const ms = /^\d+(?:\.\d+)?$/.test(retryAfter)
+      ? positive(Number(retryAfter) * 1000)
+      : positive(Date.parse(retryAfter) - nowMs);
+    if (ms !== null) return ms;
+  }
+  const said = TRY_AGAIN_IN.exec(options.bodyText ?? '');
+  if (said?.[1] && said[2]) {
+    const value = Number(said[1]);
+    return positive(/^m/i.test(said[2]) ? value : value * 1000);
+  }
   return null;
 }
 
@@ -286,17 +337,25 @@ export function classifyRouteHttpError(options: {
 
   // Rate limits and subscription usage limits (429).
   if (status === 429) {
+    const tags = [payload.code, payload.type].filter((tag): tag is string => Boolean(tag));
     const unifiedRejected =
       getHeader(options.headers, 'anthropic-ratelimit-unified-status')?.toLowerCase() === 'rejected';
+    // As Codex reads it: only the two limit codes, a reset time in the error itself or the header naming the window
+    // that ran out mean the plan's limit. `rate_limit_exceeded` and the window headers every reply carries don't;
+    // Codex waits those out and tries again.
     const codexLimitReached =
       options.routeKind === 'chatgpt-subscription' &&
       (payload.resetsAt !== null ||
         payload.resetsInSeconds !== null ||
         getHeader(options.headers, 'x-codex-rate-limit-reached-type') !== null ||
-        getHeader(options.headers, 'x-codex-primary-reset-at') !== null ||
-        /usage_limit_reached|usage_not_included|rate_limit_exceeded/i.test(errorTag));
+        tags.some((tag) => /^(?:usage_limit_reached|usage_not_included)$/i.test(tag)));
+    // A short limit the provider names as one ("Rate limit reached for … Please try again in 1.2s") isn't a quota,
+    // whatever its words say.
+    const saysShortLimit = tags.some((tag) => /^rate_limit_exceeded$/i.test(tag));
     const isQuota =
-      unifiedRejected || codexLimitReached || QUOTA_PATTERN.test(`${errorTag} ${upstreamDetail}`);
+      unifiedRejected ||
+      codexLimitReached ||
+      (!saysShortLimit && QUOTA_PATTERN.test(`${errorTag} ${upstreamDetail}`));
 
     if (isQuota) {
       const msg =
@@ -314,13 +373,31 @@ export function classifyRouteHttpError(options: {
       };
     }
 
+    // The wait comes from the limit itself, never from a plan window's reset hours away, which would end the turn
+    // instead of waiting a second or two.
+    const retryAfterMs = extractRetryAfterMs({
+      headers: options.headers,
+      bodyText: `${upstreamDetail} ${rawText}`,
+      nowMs,
+    });
+    const shortReset =
+      retryAfterMs !== null
+        ? toIsoUtc(nowMs + retryAfterMs)
+        : extractResetIso({
+            headers: options.headers,
+            bodyText: `${upstreamDetail} ${rawText}`,
+            parsedBody,
+            nowMs,
+            planWindows: false,
+          });
     return {
       message: withRequestId(`${options.providerLabel} rate limit (429): ${upstreamDetail}`),
       code: 'rate_limit',
       statusCode: 429,
       retryable: true,
       credentialState: null,
-      credentialUntil: resetIso,
+      credentialUntil: shortReset,
+      ...(retryAfterMs !== null ? { retryAfterMs } : {}),
       requestId,
     };
   }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { nextRetryDelayMs, resolveRetryPolicy } from '../../loop/retry.js';
 import { ModelTransportError } from '../../model/types.js';
 import {
   classifyRouteException,
@@ -408,5 +409,127 @@ describe('shared route error classification and rate-limit parsing', () => {
       expect(midStream.code, routeKind).toBe('context_overflow');
     }
     expect(inferStreamErrorStatus('request_too_large', 'Request exceeds the maximum size')).toBe(413);
+  });
+
+  describe('a ChatGPT 429', () => {
+    const fiveHoursOn = String(Math.floor(Date.parse('2026-11-30T23:00:00Z') / 1000));
+    // Codex sends its window headers on every reply, the short limit's too.
+    const windowHeaders = {
+      'x-codex-primary-used-percent': '41',
+      'x-codex-primary-window-minutes': '300',
+      'x-codex-primary-reset-at': fiveHoursOn,
+      'x-codex-secondary-reset-at': String(Math.floor(Date.parse('2026-12-07T00:00:00Z') / 1000)),
+    };
+    const policy = resolveRetryPolicy();
+
+    it('waits out a short rate_limit_exceeded for the time it names, not the plan window', () => {
+      const info = classifyRouteHttpError({
+        providerLabel: 'ChatGPT',
+        routeKind: 'chatgpt-subscription',
+        status: 429,
+        headers: windowHeaders,
+        bodyText: JSON.stringify({
+          error: {
+            code: 'rate_limit_exceeded',
+            message: 'Rate limit reached for gpt-6-sol on tokens per min. Please try again in 1.2s.',
+          },
+        }),
+        nowMs: NOW_MS,
+      });
+      expect(info).toMatchObject({ code: 'rate_limit', retryable: true, credentialState: null });
+      expect(info.retryAfterMs).toBe(1200);
+      expect(info.credentialUntil).not.toBe('2026-11-30T23:00:00Z');
+      const next = nextRetryDelayMs(info, { quick: 0, outageRounds: 0 }, policy, NOW_MS);
+      expect(next?.kind).toBe('quick');
+      expect(next?.ms).toBeLessThanOrEqual(policy.baseDelayMs);
+    });
+
+    it('takes the wait from Retry-After when the text names none', () => {
+      const info = classifyRouteHttpError({
+        providerLabel: 'ChatGPT',
+        routeKind: 'chatgpt-subscription',
+        status: 429,
+        headers: { ...windowHeaders, 'retry-after': '3' },
+        bodyText: JSON.stringify({ error: { code: 'rate_limit_exceeded', message: 'Slow down.' } }),
+        nowMs: NOW_MS,
+      });
+      expect(info).toMatchObject({ retryable: true, credentialState: null, retryAfterMs: 3000 });
+      expect(info.credentialUntil).toBe('2026-11-30T18:00:03Z');
+      expect(nextRetryDelayMs(info, { quick: 0, outageRounds: 0 }, policy, NOW_MS)).toEqual({
+        ms: 3000,
+        kind: 'quick',
+      });
+    });
+
+    it('takes a bare 429 with only the window headers as a passing limit', () => {
+      const info = classifyRouteHttpError({
+        providerLabel: 'ChatGPT',
+        routeKind: 'chatgpt-subscription',
+        status: 429,
+        headers: windowHeaders,
+        bodyText: JSON.stringify({ error: { message: 'Too many requests' } }),
+        nowMs: NOW_MS,
+      });
+      expect(info).toMatchObject({ retryable: true, credentialState: null, credentialUntil: null });
+      expect(nextRetryDelayMs(info, { quick: 0, outageRounds: 0 }, policy, NOW_MS)?.kind).toBe('quick');
+    });
+
+    it('waits out a short limit that ends the stream (no headers, delay in the text)', () => {
+      const info = classifyRouteHttpError({
+        providerLabel: 'ChatGPT',
+        routeKind: 'chatgpt-subscription',
+        status: inferStreamErrorStatus(
+          'rate_limit_exceeded',
+          'Rate limit reached. Please try again in 28ms.',
+        ),
+        bodyText: 'Rate limit reached. Please try again in 28ms.',
+        parsedBody: { code: 'rate_limit_exceeded', message: 'Rate limit reached. Please try again in 28ms.' },
+        nowMs: NOW_MS,
+      });
+      expect(info).toMatchObject({ retryable: true, credentialState: null, retryAfterMs: 28 });
+    });
+
+    it('still reads usage_limit_reached as the plan’s usage limit, resetting with the window', () => {
+      const info = classifyRouteHttpError({
+        providerLabel: 'ChatGPT',
+        routeKind: 'chatgpt-subscription',
+        status: 429,
+        headers: windowHeaders,
+        bodyText: JSON.stringify({
+          error: { type: 'usage_limit_reached', message: 'The usage limit has been reached' },
+        }),
+        nowMs: NOW_MS,
+      });
+      expect(info).toMatchObject({
+        retryable: false,
+        credentialState: 'quota_exhausted',
+        credentialUntil: '2026-11-30T23:00:00Z',
+      });
+      expect(nextRetryDelayMs(info, { quick: 0, outageRounds: 0 }, policy, NOW_MS)).toBeNull();
+    });
+
+    it('still reads usage_not_included and the window-reached header as the plan’s usage limit', () => {
+      const notIncluded = classifyRouteHttpError({
+        providerLabel: 'ChatGPT',
+        routeKind: 'chatgpt-subscription',
+        status: 429,
+        bodyText: JSON.stringify({ error: { code: 'usage_not_included', message: 'Not in your plan' } }),
+        nowMs: NOW_MS,
+      });
+      expect(notIncluded).toMatchObject({ retryable: false, credentialState: 'quota_exhausted' });
+      const reached = classifyRouteHttpError({
+        providerLabel: 'ChatGPT',
+        routeKind: 'chatgpt-subscription',
+        status: 429,
+        headers: { ...windowHeaders, 'x-codex-rate-limit-reached-type': 'primary' },
+        bodyText: JSON.stringify({ error: { message: 'Too many requests' } }),
+        nowMs: NOW_MS,
+      });
+      expect(reached).toMatchObject({
+        retryable: false,
+        credentialState: 'quota_exhausted',
+        credentialUntil: '2026-11-30T23:00:00Z',
+      });
+    });
   });
 });
