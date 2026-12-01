@@ -20,6 +20,8 @@ export interface ToolOutcome {
   output?: string;
   /** A Whombat MCP tool's structured result (for example: ok, pending_approval, blocked). */
   structured?: Record<string, unknown>;
+  /** Whombat's tool said the owner's books are in view from this answer on (`FINANCE_TURN_META`). */
+  financeTurn?: true;
 }
 
 /** Keys that can pause a tool call to ask a person first. */
@@ -157,6 +159,11 @@ export interface CompiledToolPolicy {
   canAllowTool(toolName: string): boolean;
   /** Static check: whether any rule could require a keyed ask (`approve`) for `toolName`. */
   canAskTool?(toolName: string): boolean;
+  /**
+   * Whombat's tool said its answer holds private results (`FINANCE_TURN_META`): from now on as after a private tool ran
+   * (`ToolPolicyInput.privateTools`). Absent: the policy has no private tools.
+   */
+  markPrivate?(): void;
 }
 
 /** Contextual paths needed to evaluate path-scoped policy rules. */

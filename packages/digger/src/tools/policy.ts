@@ -101,7 +101,8 @@ async function writesMemory(
 
 /**
  * The turn's policy with its private tools (Finance's: `ToolPolicyInput.privateTools`): once a call to one is let
- * through, memory and skill writes (skill files included) are refused with its message for the rest of the turn, and
+ * through, or Whombat's answer to any call says it holds private results (`markPrivate`: a conversation read that showed
+ * the books), memory and skill writes (skill files included) are refused with its message for the rest of the turn, and
  * `review` turns false so the post-answer review doesn't read what it gave back. With a short list (`allow`: the owner's
  * books are open), every tool off it is refused too and no longer offered to the model. Delegated helpers share the
  * parent's policy, so a helper's call counts too, and a helper's calls keep to the list.
@@ -140,6 +141,9 @@ function withPrivateTools(
     ...(base.canAskTool
       ? { canAskTool: (toolName: string) => !offList(toolName) && (base.canAskTool?.(toolName) ?? false) }
       : {}),
+    markPrivate() {
+      ran = true;
+    },
   };
 }
 

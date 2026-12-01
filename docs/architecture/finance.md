@@ -847,16 +847,22 @@ turn that calls no Finance tool and has no Finance answer in view keeps memory, 
 served.
 
 **Finance answers.** A turn has what Finance gave back in view (`financeInView` in `runtime/finance-view.ts`) when it
+may read it at all and holds it. One check decides the first (`financeReader` in `module.ts`): a turn for the owner, in
+their private Chat with this assistant, not asked at the desk (a retry by its first try), not a search answer and not
+asked by a member. Its prompt, `read_conversation`, the files on messages and whether its posts are marked all ask it, so
+any other turn reads a Finance answer as the fixed line and gets none of its files. It holds it when it
 is marked already, when a Finance tool ran in it, when the session it continues holds it (`financeHeldIn`), when it
 carries on after a yes to a Finance card, or when its request, its whole thread, or without a thread the room's latest
 30 messages as of the turn's start, and every message since, hold a Finance answer or a Finance card (so what its window
 showed stays in view until the turn ends). Such a turn is marked (`markFinanceTurn` in `runtime/finance-mark.ts`) as its
-context is built, with the activity row of its first Finance call, or when `read_conversation` shows it an answer in
-full (`financeTurnNow`). It gets `memoryWrites: false` and `financeTurn: true` in its dispatch context, and its policy
-closes memory, skill files and the review from the start. The prompt itself shows Finance answers as
+context is built, with the activity row of its first Finance call, or when `read_conversation`, `read_attachment` or the
+runner's file fetch shows it an answer or a file on one in full (`financeTurnNow`). It gets `memoryWrites: false` and
+`financeTurn: true` in its dispatch context, and its policy closes memory, skill files and the review from the start. A
+turn marked already gets them too, also one that may not read the books in full (a desk question that called a Finance
+tool by name): the mark closes, it never opens a read. The prompt itself shows Finance answers as
 `read_conversation` does (below): a turn in a thread of a flat room reads the room's top-level answers as one line.
-What the assistant posts in such a turn is a Finance answer: `postMessage` stores `messages.finance` (migration 0066),
-asking the same question as it posts, so a reply before the first Finance call isn't one and every reply after is. The
+What the assistant posts in such a turn, or in any turn marked already, is a Finance answer: `postMessage` stores
+`messages.finance` (migration 0066), asking the same question as it posts (`postedWithFinance`), so a reply before the first Finance call isn't one and every reply after is. The
 view is told by the place, not the session id, so a fresh session in that thread (a reminder, a task report, Finance
 switched off, a yes to a card) and an engine's shortened session under a new id are covered alike. A box that never had
 Finance is asked one read. A Finance tool's call is known by its activity row, written before the call runs
@@ -882,9 +888,10 @@ keeps the chat's title (`mcp/tools.ts`).
 in `packages/core/src/contracts/runner-finance.ts`): the 17 Finance tools, `post_message`, `reply_in_thread` and
 `post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
 `report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
-`mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call
-and a `read_conversation` that shows an answer in full each mark the turn before the agent sees anything, so the check
-reads nothing more. Any other tool is refused as `forbidden` before its arguments are read, and a post to another
+`mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call,
+a `read_conversation` that shows an answer in full and a read of a file on one each mark the turn before the agent sees
+anything, so the check reads nothing more. Every answer of Whombat's tools in a marked turn says so in its `_meta`
+(`FINANCE_TURN_META`, `whombat/financeTurn`), the answer of the call that marked it included. Any other tool is refused as `forbidden` before its arguments are read, and a post to another
 conversation is refused too. The agent reads that the owner's books are open
 and that anything else needs a new chat. A turn that starts without Finance in view becomes one at its first Finance
 call. The engines keep their own tools to the same list (`hermes/policy.ts`): from the start when the dispatch context
@@ -892,11 +899,19 @@ says `financeTurn`, only Whombat's short list and the local reads (`read_file`, 
 `Glob`, `Grep`, `LS`, the skills' list and pages, `clarify`) run; otherwise the policy's `privateTools.allow` and
 `refused` switch them to it at the first Finance call, per call in Hermes's plugin (`whombat_hermes/policy.py`) and in
 Digger (`withPrivateTools`, which also drops the rest from the model's tool list; helpers share its policy). Commands,
-file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused.
+file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused. A turn that becomes
+one through a read switches the same way before its model reads that answer, from the `_meta` mark: Digger's MCP tool
+(`digger/src/tools/mcp.ts`) marks the shared policy (`markPrivate`) and flags the result (`outcome.financeTurn`);
+Hermes's MCP bridge (`hermes/mcp-bridge.mjs`) first leaves a file in the profile (`whombat-finance/<dispatch>`,
+`hermesFinanceMark` in `hermes/config.ts`), which the policy names as `privateTools.seen` and the plugin reads before each
+call and before the review. An answer the bridge can't mark is held back. The Hermes provider flags every tool result
+once the file is there and removes it when the turn ends; the plugin keeps the switch for the session.
 
 What such a turn leaves behind keeps no words. Its activity rows from the server keep the tool, the state, their ids and
 an error code (`failureCodeOf` in `runtime/activity-mcp.ts`), never an object or a reason; the runner's rows of its
-engine's tools keep kind and state only (`ActivityRecorder` with `finance`, or from the first Finance call it sees). Its
+engine's tools keep kind and state only (`ActivityRecorder` with `finance`, from the first Finance call it sees, or from
+the first result flagged `financeTurn`), and the server keeps a marked turn's runner rows to that too, whatever a runner
+sends (`recordActivity` in `runtime/activity.ts`; a Whombat row keeps its error code). Its
 failure keeps no detail and posts only Whombat's own sentence (`runtime/failure.ts`), its stored error and the log keep
 the failure's kind (`keptError`), any error of one of its tool calls is logged by kind (`toolFailureLog`), and an MCP
 request that fails on a box where Finance ever was is logged by kind too.
@@ -904,14 +919,16 @@ request that fails on a box where Finance ever was is logged by kind too.
 The desk never runs Finance: a question asked at the desk screen (its client id `desk:…`) is not the owner's own turn
 (`ownersOwnTurn` in `module.ts`), so it is served no Finance tools and carries on no Finance session. A Finance answer
 or card that still reaches a desk conversation (a phone turn in the desk thread) is shown, said and listed there as
-the fixed line in the owner's language, with nothing of its own, and the screen shows no step of a turn with Finance
+the fixed line in the owner's language, with nothing of its own. A turn answering a desk question (a follow-up included)
+reads it as the line in its prompt and its `read_conversation`, and gets none of its files (`financeReader`), and the screen shows no step of a turn with Finance
 in view (`desk/finance-line.ts`, used by the desk's live answer, its follow and its conversation read in
 `desk/talk.ts`). A shared link shows such a message as the same line, without its pictures, pages or card, and takes
 neither its title nor its warnings from it (`shares/snapshot.ts`, for the Share sheet and `share_link` alike). When a
 turn says its last message's words again after Finance came into view and that message isn't a Finance answer, the
 words are posted as a new Finance answer rather than adding their buttons to it (`joinRepeatedPost` in
 `domain/turn-post.ts`). A file on a Finance answer or card is read only by the owner, and by a turn only with Finance in
-view on a message in its own place (`files/access.ts`); it is in no agent's Files (`notOnFinanceAnswer` in
+view on a message in its own place (`files/access.ts`); a turn that reads one in the middle of its run (`read_attachment`,
+the runner's fetch) is marked as for its words; it is in no agent's Files (`notOnFinanceAnswer` in
 `files/space.ts`). A reaction to one is signed without its words (the `react` command), and neither the message nor a
 reaction to it starts an automation (`eventFacts`).
 
@@ -1126,12 +1143,16 @@ a Finance answer is never indexed, reads as one line from another thread or a ch
 that an answer at the edge of a flat room's window stays in view when a newer message pushes it out, and that such a
 turn reports no change and keeps its chat's title. `mcp/finance-turn.int.test.ts` checks that from a turn's first Finance
 call every other tool of Whombat's is refused before it does anything and leaves rows without words, that such a turn
-posts only in its own Chat, that one becomes so when it reads an answer that came into its thread after it started, that
-a turn with an answer in its window is one from its start and its session stays one
+posts only in its own Chat, that one becomes so when it reads an answer or a file on one that came into its thread after
+it started, and that answer and every later one say so in `_meta`, that the server keeps a runner's rows of such a turn
+without words, that a turn with an answer in its window is one from its start and its session stays one
 after the window moved on (carried on only by a turn served Finance), that its prompt reads a room's answer as one
-line, and that its failure keeps no detail and posts no words; `mcp/finance-turn.test.ts` checks the list, the code a
-row keeps, the logs and the stored error. The engines' policy tests and the plugin's check the short list from the start
-and from the first Finance call, and the runner's `activity.test.ts` its bare rows. `backups/look/look.int.test.ts` brings a chat back from a backup
+line, that a desk follow-up reads a phone's Finance answer in its thread as the line in its prompt and its reads, without
+its file, marked or not, and that its failure keeps no detail and posts no words; `mcp/finance-turn.test.ts` checks the
+list, the code a row keeps, the logs and the stored error. The engines' policy tests and the plugin's check the short
+list from the start, from the first Finance call and from the `_meta` mark (Digger's `tools/mcp.test.ts`, the bridge's
+`hermes/mcp-bridge.test.ts`, the provider's `hermes/hermes.test.ts`, the plugin's `privateTools.seen`), and the
+runner's `activity.test.ts` its bare rows, from a flagged result too. `backups/look/look.int.test.ts` brings a chat back from a backup
 whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9.
 `backups/finance-homes.int.test.ts` checks that a home packed after Finance came on carries the mark and that a restore
 has committed the switch's row before the runner puts the home back. `desk/desk.int.test.ts` checks that the Desk

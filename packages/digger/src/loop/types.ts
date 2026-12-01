@@ -60,6 +60,8 @@ export interface LoopToolOutcome {
   error?: 'error' | 'denied' | 'cancelled';
   output?: string;
   structured?: Record<string, unknown>;
+  /** Whombat's tool said the owner's books are in view from this answer on (`FINANCE_TURN_META`). */
+  financeTurn?: true;
 }
 
 /** Cumulative token usage for a turn, unified with `usage/usage.ts` (`DiggerTurnUsage`). */

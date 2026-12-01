@@ -7,7 +7,7 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { MCP_SERVER_NAME } from '@whombat/core';
+import { FINANCE_TURN_META, MCP_SERVER_NAME } from '@whombat/core';
 import { contentText, jsonObject, makeToolResult } from './output';
 import type { DiggerTool, JsonSchema, ToolResult } from './types';
 
@@ -49,6 +49,8 @@ export interface McpCallOutcome {
   isError: boolean;
   text: string;
   structured?: Record<string, unknown>;
+  /** The answer's `_meta` says the turn has the owner's books in view (`FINANCE_TURN_META`). */
+  financeTurn?: true;
 }
 
 /** A single-turn MCP client whose credentials, transport and served tool list belong only to that turn. */
@@ -172,11 +174,13 @@ export async function connectTurnMcp(
       const text = extractedText ?? (rawStructured !== undefined ? JSON.stringify(rawStructured) : '');
       const structured = rawStructured ?? jsonObject(text);
       const ok = !isError && structured?.status !== 'blocked';
+      const meta = res._meta as Record<string, unknown> | undefined;
       return {
         ok,
         isError,
         text,
         ...(structured ? { structured } : {}),
+        ...(meta?.[FINANCE_TURN_META] === true ? { financeTurn: true as const } : {}),
       };
     },
 
@@ -241,13 +245,18 @@ export function mcpToolsFromClient(client: TurnMcpClient, options: McpToolsOptio
             : {};
         try {
           const res = await client.call(tool.name, args, ctx.signal);
+          // Whombat says the answer holds the owner's books (a conversation read that showed a Finance answer): the turn
+          // keeps to Finance's short list from here, before the model reads it, and its activity to kind and state.
+          const financeTurn = isWhombatServer && res.financeTurn === true;
+          if (financeTurn) ctx.policy.markPrivate?.();
           const errorKind = !res.ok ? (res.structured?.status === 'blocked' ? 'denied' : 'error') : undefined;
-          return makeToolResult({
+          const result = makeToolResult({
             ok: res.ok,
             output: res.text || (res.ok ? 'ok' : 'MCP tool failed.'),
             ...(errorKind ? { error: errorKind } : {}),
             ...(res.structured ? { structured: res.structured } : {}),
           });
+          return financeTurn ? { ...result, outcome: { ...result.outcome, financeTurn: true } } : result;
         } catch (err) {
           if (ctx.signal.aborted) {
             return makeToolResult({ ok: false, output: 'Tool call cancelled.', error: 'cancelled' });

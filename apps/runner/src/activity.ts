@@ -19,8 +19,10 @@
  *   HC-05) is a failed, `blocked` command row: the exec service says so (`notRun`) before the provider can report it,
  *   and the provider's row is the shell call whose output carries `REPEAT_REFUSED_LINE` — the one place output is read,
  *   and only to tell which row Whombat's own refusal was.
- * - A turn with the owner's books open (`DispatchContext.financeTurn`, or from its first Finance call on) reports kind
- *   and state only, as an assessment does: what its tools were given or gave back may be the books.
+ * - A turn with the owner's books open (`DispatchContext.financeTurn`, or from its first Finance call on, or from the
+ *   first tool result that says they came into view: `ToolOutcome.financeTurn`, Whombat's answer to a conversation read
+ *   that showed a Finance answer) reports kind and state only, as an assessment does: what its tools were given or gave
+ *   back may be the books. The server keeps such a turn's rows to that too, whatever a runner sends.
  * - Hermes's skill tools (`skill_view`, `skill_manage`) are `tool` rows whose object is the skill's name
  *   (hermes-engine.md HE-41), no evidence. A tool named like one of the browser's (browser.md BT-03) keeps its rules: its object is core's `browserActivityObject` (an opened
  *   URL without query and fragment, else nothing); typed text and selected values never reach evidence.
@@ -397,8 +399,8 @@ export class ActivityRecorder {
   #notRun = 0;
   /** Calls of Whombat's MCP tools (the server records their rows): by id, and how many without one, by name. */
   readonly #whombatIds = new Set<string>();
-  /** A Finance tool was called in this turn: from then on, kind and state only. */
-  #financeCalled = false;
+  /** A Finance tool was called in this turn, or a result said the books came into view: from then on, kind and state only. */
+  #financeInView = false;
   readonly #whombatOpen = new Map<string, number>();
 
   constructor(opts: ActivityOptions) {
@@ -473,13 +475,13 @@ export class ActivityRecorder {
 
   /** Kind and state only: an assessment, or a turn with the owner's books open. */
   #bare(): boolean {
-    return this.#opts.bare === true || this.#opts.finance === true || this.#financeCalled;
+    return this.#opts.bare === true || this.#opts.finance === true || this.#financeInView;
   }
 
   #call(event: Extract<TurnEvent, { type: 'tool_call' }>): boolean {
     // Whombat's own: the server's row, from the call it ran. Its result must not land on another row.
     if (isWhombatMcpCall(event)) {
-      if (FINANCE_TOOLS.has(whombatToolName(event.name) ?? event.name.trim())) this.#financeCalled = true;
+      if (FINANCE_TOOLS.has(whombatToolName(event.name) ?? event.name.trim())) this.#financeInView = true;
       if (event.id) this.#whombatIds.add(event.id);
       else this.#whombatOpen.set(event.name, (this.#whombatOpen.get(event.name) ?? 0) + 1);
       return false;
@@ -551,6 +553,9 @@ export class ActivityRecorder {
   }
 
   #result(event: Extract<TurnEvent, { type: 'tool_result' }>): boolean {
+    // Whombat's answer showed the books (a conversation read): the engine keeps to Finance's list from here, and so does
+    // what is reported, this result's own row included.
+    if (event.outcome?.financeTurn === true) this.#financeInView = true;
     if (this.#whombatResult(event)) return false;
     const row = this.#rowFor(event.id, event.name);
     if (!row || row.sealed || row.status !== 'running') return false;

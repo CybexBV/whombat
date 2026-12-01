@@ -187,6 +187,14 @@ describe('digger wire protocol', () => {
         id: 'tc_1',
         outcome: { exitCode: 0, output: 'hello', structured: { status: 'ok' } },
       },
+      // A Whombat answer that showed the owner's books: the runner's activity keeps to kind and state from here.
+      {
+        type: 'tool_result',
+        name: 'read_conversation',
+        ok: true,
+        id: 'tc_r',
+        outcome: { financeTurn: true },
+      },
       {
         type: 'permission',
         tool: 'web_search',

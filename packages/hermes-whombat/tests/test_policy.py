@@ -264,6 +264,26 @@ def test_after_a_private_tool_ran_only_the_short_list_runs(policy, fresh_private
         "action": "block", "message": "No."}
 
 
+def test_a_whombat_answer_that_showed_the_books_keeps_the_turn_to_the_short_list(tmp_path, policy, fresh_private_runs):
+    """A conversation read can show a Finance answer: Whombat's bridge leaves the mark the policy names before Hermes
+    reads that answer, and from the next call on only the short list runs, as after a Finance call, whatever becomes of
+    the file."""
+    path, pf = policy
+    mark = tmp_path / "whombat-finance" / "dsp_1"
+    short = {**PRIVATE, "allow": ["mcp__whombat__finance_*", "mcp__whombat__read_conversation"],
+             "refused": "The books are open.", "seen": str(mark)}
+    write(path, {"rules": [{"tools": "*", "action": "allow"}], "privateTools": short})
+    assert pre_tool_call(tool_name="terminal", args={"command": "ls"}, policy_file=pf) is None
+    assert pre_tool_call(tool_name="mcp__whombat__read_conversation", policy_file=pf) is None
+    mark.parent.mkdir()
+    mark.touch()
+    for tool in ("terminal", "web_search", "memory", "mcp__whombat__set_status"):
+        assert pre_tool_call(tool_name=tool, args={"command": "ls"}, policy_file=pf) == {
+            "action": "block", "message": "The books are open."}, tool
+    mark.unlink()
+    assert pre_tool_call(tool_name="terminal", args={"command": "ls"}, policy_file=pf)["action"] == "block"
+
+
 def test_a_short_list_needs_its_refusal():
     with pytest.raises(PolicyError):
         parse_policy({"rules": [], "privateTools": {**PRIVATE, "allow": ["read_file"]}})
@@ -294,7 +314,8 @@ def test_in_a_pod_a_private_tool_counts_for_its_own_session(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("private", [{"tools": [], "message": "x"}, {"tools": ["a"]}, ["a"], {"tools": "a",
-                                                                                              "message": "x"}])
+                                                                                              "message": "x"},
+                                     {"tools": ["a"], "message": "x", "seen": 1}])
 def test_private_tools_must_name_patterns_and_a_message(private):
     with pytest.raises(PolicyError):
         parse_policy({"rules": [], "privateTools": private})

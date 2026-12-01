@@ -299,6 +299,11 @@ export interface ToolOutcome {
   output?: string;
   /** A Whombat MCP tool's structured result (its commit outcome: `ok`, `pending_approval`, `blocked`). */
   structured?: Record<string, unknown>;
+  /**
+   * The owner's books are in view from this answer on: Whombat's tool said so (`FINANCE_TURN_META` on its result, which
+   * the engine already obeys). The runner's activity keeps kind and state only from here.
+   */
+  financeTurn?: true;
 }
 
 /** Fields every tool event may carry (all optional: older providers and test doubles send none). */

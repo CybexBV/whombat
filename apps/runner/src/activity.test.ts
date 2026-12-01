@@ -611,6 +611,36 @@ describe('ActivityRecorder', () => {
     expect(JSON.stringify(switched.rows().slice(1))).not.toMatch(/Acme|4321/);
   });
 
+  it('a turn reports kind and state only from the result that says the books came into view', () => {
+    // A conversation read showed a Finance answer: Whombat's answer says so, and the engine flags the result.
+    const r = recorder();
+    r.observe({ type: 'tool_call', name: 'mcp__whombat__read_conversation', id: 'read', input: {} });
+    r.observe({
+      type: 'tool_result',
+      name: 'mcp__whombat__read_conversation',
+      id: 'read',
+      ok: true,
+      outcome: { financeTurn: true },
+    });
+    r.observe({
+      type: 'tool_call',
+      name: 'Bash',
+      id: 'cmd',
+      category: 'command',
+      input: { command: 'grep Acme books.csv' },
+    });
+    r.observe({
+      type: 'tool_result',
+      name: 'Bash',
+      id: 'cmd',
+      ok: false,
+      outcome: { exitCode: 1, output: 'Acme Supplies B.V. 4321,00' },
+    });
+    r.observe({ type: 'permission', tool: 'WebFetch', allowed: false, target: 'https://example.com/Acme' });
+    expect(r.rows()[0]).toMatchObject({ kind: 'command', object: null, evidence: null, exitCode: null });
+    expect(JSON.stringify(r.rows())).not.toMatch(/Acme|4321/);
+  });
+
   it('subagent calls are rows of their own; thinking, text and timing never are', () => {
     const r = recorder();
     expect(r.observe({ type: 'thinking' })).toBe(false);

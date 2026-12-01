@@ -269,6 +269,8 @@ export const DiggerToolOutcome = z.object({
   error: z.enum(['error', 'denied', 'cancelled']).optional(),
   output: z.string().max(DIGGER_TOOL_OUTPUT_MAX).optional(),
   structured: BoundedStructured.optional(),
+  /** Whombat's tool said the owner's books are in view from this answer on (`FINANCE_TURN_META`). */
+  financeTurn: z.literal(true).optional(),
 });
 export type DiggerToolOutcome = z.infer<typeof DiggerToolOutcome>;
 

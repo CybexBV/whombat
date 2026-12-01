@@ -12,11 +12,15 @@
  * What a turn reads is told by its place, not its session, so an engine that shortens a session under a new id keeps
  * the rule, and so does a fresh session started where Finance answers are. In a room without threads it is the room as
  * of the turn's start and everything since, so what was in view when its context was built stays in view until it ends.
+ *
+ * Only a turn that may read Finance at all has it in view (`financeReader`: for the owner, in their private Chat, not
+ * asked at the desk): a desk question in a thread where the owner's phone got a Finance answer reads that answer as the
+ * fixed line and gets none of its files, wherever it reads them.
  */
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { activities, approvals, dispatches, messages } from '../db/schema/index';
-import { financeExisted } from '../finance/module';
+import { financeExisted, financeReader } from '../finance/module';
 import type { Services } from '../services';
 import { financeMessage, markFinanceTurn } from './finance-mark';
 import { FINANCE_ACTIVITY_TOOLS, financeHeldIn } from './sessions';
@@ -32,12 +36,27 @@ export const FINANCE_VIEW_ROOM = 30;
 /** What of a turn tells what it has in view; `finance` is its mark, when it has one already. */
 export type FinanceViewTurn = Pick<
   typeof dispatches.$inferSelect,
-  'id' | 'agentId' | 'burrowId' | 'conversationId' | 'threadRootId' | 'messageId' | 'approvalId' | 'createdAt'
+  | 'id'
+  | 'agentId'
+  | 'burrowId'
+  | 'conversationId'
+  | 'threadRootId'
+  | 'messageId'
+  | 'approvalId'
+  | 'createdAt'
+  | 'trigger'
+  | 'capped'
+  | 'onBehalfOfAccountId'
+  | 'askedById'
+  | 'retryOfId'
+  | 'mode'
+  | 'runId'
+  | 'search'
 > & { finance?: boolean };
 
 /**
- * Whether the turn has what Finance gave back in view (see the file comment). `session` is the engine session it
- * continues, if any. A box that never had Finance is asked nothing more.
+ * Whether the turn has what Finance gave back in view, in full (see the file comment): it holds it, and it may read it.
+ * `session` is the engine session it continues, if any. A box that never had Finance is asked nothing more.
  */
 export async function financeInView(
   db: Queryable,
@@ -45,6 +64,11 @@ export async function financeInView(
   session: string | null,
 ): Promise<boolean> {
   if (!(await financeExisted(db, turn.burrowId))) return false;
+  return (await financeHeld(db, turn, session)) && (await financeReader(db, turn));
+}
+
+/** Whether the turn holds what Finance gave back: marked, ran a Finance tool, carries on a session or a card, or reads one. */
+async function financeHeld(db: Queryable, turn: FinanceViewTurn, session: string | null): Promise<boolean> {
   if (turn.finance) return true;
   const [ran] = await db
     .select({ id: activities.id })
@@ -58,25 +82,38 @@ export async function financeInView(
 }
 
 /**
- * Whether the turn has what Finance gave back in view now: a post it makes is a Finance answer, and a conversation read
- * shows it Finance's answers in full in its own place.
+ * Whether what the turn posts now is a Finance answer: it is a Finance turn already, or has what Finance gave back in
+ * view now.
  */
 export async function postedWithFinance(db: Queryable, dispatchId: string): Promise<boolean> {
+  const [turn] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
+  return !!turn && (turn.finance || (await financeInView(db, turn, turn.providerSessionId)));
+}
+
+/**
+ * Whether the turn may be shown what Finance gave back in full now, without marking it (a context being built marks it
+ * itself, with what it decided).
+ */
+export async function financeShownTo(db: Queryable, dispatchId: string): Promise<boolean> {
   const [turn] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
   return !!turn && (await financeInView(db, turn, turn.providerSessionId));
 }
 
 /**
- * Whether the turn is a Finance turn now: marked already, or with what Finance gave back in view now, and then marked,
- * so it stays one to its end and its session carries the mark. A box that never had Finance is asked one read.
+ * Whether the turn may be shown what Finance gave back in full now; if so it is a Finance turn from here, marked so it
+ * stays one to its end and its session carries the mark. `turn` (the call's own row) is marked too, so the call's answer
+ * says so to the engine (`FINANCE_TURN_META`). Asked even of a turn marked already: a mark never lets a turn read what
+ * it may not (a desk question that called a Finance tool by name). A box that never had Finance is asked one read.
  */
 export async function financeTurnNow(
   services: Pick<Services, 'db' | 'pipeline'>,
   turn: FinanceViewTurn & Pick<typeof dispatches.$inferSelect, 'providerSessionId'>,
 ): Promise<boolean> {
-  if (turn.finance) return true;
   if (!(await financeInView(services.db, turn, turn.providerSessionId))) return false;
-  await services.pipeline.transactAccount((tx) => markFinanceTurn(tx, turn.id));
+  if (!turn.finance) {
+    await services.pipeline.transactAccount((tx) => markFinanceTurn(tx, turn.id));
+    turn.finance = true;
+  }
   return true;
 }
 

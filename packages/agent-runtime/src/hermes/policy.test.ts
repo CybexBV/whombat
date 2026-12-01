@@ -394,6 +394,18 @@ describe('Finance’s results stay out of memory and skills (Whombat finance.md)
     }
   });
 
+  it('names the mark Whombat’s bridge leaves when an answer showed the books, in every turn that may run tools', () => {
+    const mark = '/profiles/mara/whombat-finance/dsp_1';
+    const books = DispatchContext.parse({ ...turn({}), financeTurn: true, memoryWrites: false });
+    for (const policy of [
+      hermesPolicy(turn({}), { financeMark: mark }),
+      hermesPolicy(turn({}), { replyOnly: true, financeMark: mark }),
+      hermesPolicy(books, { financeMark: mark }),
+    ])
+      expect(policy.privateTools?.seen).toBe(mark);
+    expect(hermesPolicy(turn({})).privateTools?.seen).toBeUndefined();
+  });
+
   it('a turn whose session already holds Finance’s results writes nothing to memory or skills and has no review', () => {
     const books = DispatchContext.parse({ ...turn({}), memoryWrites: false });
     const policy = hermesPolicy(books);

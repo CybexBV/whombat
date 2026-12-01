@@ -31,7 +31,7 @@ import { memberSeesChannel } from '../channels/access';
 import type { Db } from '../db/client';
 import { attachments, events, feedbackReports, messages, principals, repoIcons } from '../db/schema/index';
 import { financeMessage } from '../runtime/finance-mark';
-import { postedWithFinance } from '../runtime/finance-view';
+import { financeShownTo } from '../runtime/finance-view';
 import { outsidersTurn } from '../runtime/person';
 import { isBurrowAvatar } from './avatars';
 import type { AttachmentRow } from './service';
@@ -263,11 +263,19 @@ export async function outsidersFileIds(
   return new Set(row.trigger === 'automation' ? await stepTurnFileIds(db, row.id) : []);
 }
 
+/**
+ * Whether the turn may be shown a Finance answer's files in full now: by default the check without marking the turn
+ * (`financeShownTo`; a context being built marks it with what it decided); a read in the middle of a turn passes one
+ * that marks it (`financeTurnNow`), so its answer tells the engine.
+ */
+export type FinanceShown = () => Promise<boolean>;
+
 /** The ready attachments a dispatch's agent may use now, oldest message first. */
 export async function dispatchAttachmentRows(
   db: Db,
   row: DispatchLike,
   windowSize: number,
+  financeShown: FinanceShown = () => financeShownTo(db, row.id),
 ): Promise<AttachmentRow[]> {
   if (row.search) return [];
   const only = await outsidersFileIds(db, row);
@@ -294,10 +302,11 @@ export async function dispatchAttachmentRows(
         ...(only ? [inArray(attachments.id, [...only])] : []),
       ),
     );
-  // A Finance answer's files go only to a turn with Finance in view, in the answer's own place.
+  // A Finance answer's files go only to a turn that may be shown it in full (the same check as its words), in the
+  // answer's own place.
   const inPlace = (m: { messageId: string; threadRootId: string | null }) =>
     row.threadRootId ? (m.threadRootId ?? m.messageId) === row.threadRootId : m.threadRootId === null;
-  const open = found.some((r) => r.finance && inPlace(r)) && (await postedWithFinance(db, row.id));
+  const open = found.some((r) => r.finance && inPlace(r)) && (await financeShown());
   const rows = found.filter((r) => !r.finance || (open && inPlace(r)));
   rows.sort(
     (a, b) =>
@@ -319,15 +328,19 @@ export function dispatchSeesFiles(row: DispatchLike): boolean {
 
 /**
  * One attachment a dispatch's agent may read now (the runner fetch, `read_attachment`): a file on the messages it is
- * shown (BP-A09), else a file of its conversation's Files (FS-08). Re-checked on every call.
+ * shown (BP-A09), else a file of its conversation's Files (FS-08). Re-checked on every call. Both callers pass a
+ * `financeShown` that marks the turn, so a Finance answer's file makes it a Finance turn as its words do.
  */
 export async function dispatchReadableAttachment(
   db: Db,
   row: DispatchLike,
   windowSize: number,
   attachmentId: string,
+  financeShown?: FinanceShown,
 ): Promise<AttachmentRow | null> {
-  const shown = (await dispatchAttachmentRows(db, row, windowSize)).find((r) => r.id === attachmentId);
+  const shown = (await dispatchAttachmentRows(db, row, windowSize, financeShown)).find(
+    (r) => r.id === attachmentId,
+  );
   if (shown) return shown;
   if (!dispatchSeesFiles(row)) return null;
   const file = await fileRow(db, attachmentId, true);
