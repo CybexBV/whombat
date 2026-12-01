@@ -381,10 +381,10 @@ describe('sign in at the box', () => {
 });
 
 describe('the device id the letters bind', () => {
-  it('provisioning’s first; through Whombat’s servers the id they list the box by; directly its PeerId', () => {
+  it('through Whombat’s servers provisioning’s, else the id they list the box by; directly always its PeerId', () => {
     const ids = { claimed: null, listed: 'wb-listed-01', peerId: APPLIANCE };
     expect(screenDeviceId({ ...ids, claimed: 'wb-factory-01', direct: false })).toBe('wb-factory-01');
-    expect(screenDeviceId({ ...ids, claimed: 'wb-factory-01', direct: true })).toBe('wb-factory-01');
+    expect(screenDeviceId({ ...ids, claimed: 'wb-factory-01', direct: true })).toBe(APPLIANCE);
     expect(screenDeviceId({ ...ids, direct: false })).toBe('wb-listed-01');
     expect(screenDeviceId({ ...ids, direct: true })).toBe(APPLIANCE);
     expect(screenDeviceId({ ...ids, listed: null, direct: false })).toBe(APPLIANCE);

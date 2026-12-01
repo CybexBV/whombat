@@ -544,6 +544,22 @@ describe('sign in at the box', () => {
     expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
   });
 
+  it('a provisioned box binds the PeerId for a device on the local network too', async () => {
+    await m.t.services.db.update(applianceState).set({ claimDeviceId: DEVICE });
+    const c = await m.client(testIdentity(), { transport: LAN });
+    const asked = await c.request('enroll.screen.request', { endpoint: pixel });
+    expect(asked).toMatchObject({ t: 'result', output: { device: m.appliance.peerId } });
+    const id = (asked as unknown as { output: { signinId: string } }).output.signinId;
+    const signedIn = await pakeScreen(c, {
+      endpoint: pixel,
+      deviceId: m.appliance.peerId,
+      appliancePeerId: m.appliance.peerId,
+      letters: screenLetters,
+      signinId: id,
+    });
+    expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
+  });
+
   it('the letters never reach a log', () => {
     expect(seenLetters.size).toBeGreaterThanOrEqual(2);
     expect(logged.some((args) => JSON.stringify(args).includes('screen sign-in'))).toBe(true);

@@ -377,12 +377,12 @@ export class ScreenSignInService {
 }
 
 /**
- * The device id the screen's letters are bound to, which the device typing them must name the box by. Provisioning's
- * from the claim, wherever the device comes from. Without one (a box claimed on its own page, every self-installed
- * one), it depends on how the device reached the box: through Whombat's servers it is the phone app or the hosted app,
- * which name the box by the id those servers list it by (its `device.json`'s; the PeerId on a box without one);
- * directly (the local network, Tailscale, its own address) it is a phone that joined by address or link, which names
- * the box by the PeerId it pinned, or the box's own page, which takes the box's answer to `enroll.screen.request`.
+ * The device id the screen's letters are bound to, which the device typing them must name the box by; it depends on
+ * how the device reached the box. Through Whombat's servers it is the phone app or the hosted app, which name the box by
+ * the id those servers list it by: provisioning's from the claim, else (a box claimed on its own page, every
+ * self-installed one) its `device.json`'s, else (a box without one) its PeerId. Directly (the local network,
+ * Tailscale, its own address) it is a phone that joined by address or link, which names the box by the PeerId it
+ * pinned, or the box's own page, which takes the box's answer to `enroll.screen.request`: the PeerId.
  */
 export function screenDeviceId(input: {
   claimed: string | null;
@@ -390,8 +390,8 @@ export function screenDeviceId(input: {
   peerId: string;
   direct: boolean;
 }): string {
-  if (input.claimed) return input.claimed;
-  return input.direct ? input.peerId : (input.listed ?? input.peerId);
+  if (input.direct) return input.peerId;
+  return input.claimed ?? input.listed ?? input.peerId;
 }
 
 /** The screen sign-in's database and push (`TrustService`'s). */
