@@ -154,6 +154,29 @@ def test_a_turn_a_private_tool_ran_in_gets_no_review(profile: Path, monkeypatch:
     assert markers(profile) == []
 
 
+def test_a_turn_a_whombat_answer_showed_the_books_gets_no_review(profile: Path, monkeypatch: pytest.MonkeyPatch):
+    """A conversation read that showed a Finance answer counts as a Finance call: the bridge's mark is there."""
+    from whombat_hermes import policy
+
+    mark = profile / "whombat-finance" / "dsp_1"
+    (profile / policy.POLICY_FILE).write_text(
+        PRIVATE_POLICY.replace('"message": "Not saved now."', f'"message": "Not saved now.", "seen": "{mark}"'),
+        encoding="utf-8")
+    monkeypatch.setattr(policy, "_policy_file", policy.PolicyFile())
+    monkeypatch.setattr(policy, "_private_runs", policy.PrivateRuns())
+    ran = threading.Event()
+    spawn = review.signalled(lambda *a, **k: (ran.set, "p"))
+    target, _ = spawn(object(), [{"role": "user", "content": "hi"}])
+    target()
+    assert ran.is_set()
+    ran.clear()
+    mark.parent.mkdir()
+    mark.touch()
+    target, _ = spawn(object(), [{"role": "user", "content": "hi"}])
+    target()
+    assert not ran.is_set()
+
+
 def test_a_conversation_that_called_a_private_tool_gets_no_review(profile: Path, monkeypatch: pytest.MonkeyPatch):
     """A later Hermes on the same conversation (a recovered answer) reviews nothing of it either."""
     from whombat_hermes import policy

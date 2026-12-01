@@ -5,6 +5,7 @@
  * in the profile (hermes-native.md HN-02, HN-03), API keys, the AI gateway and local models through `own-loop.ts`.
  * Hermes owns tools, history, compression and reviews; Whombat supplies policy, identity and MCP settings.
  */
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentEffort } from '@whombat/core';
@@ -205,6 +206,22 @@ export const SESSION_LOGINS_FILE = 'logins.json';
 export const SESSION_TIMING_FILE = 'timing.jsonl';
 /** Per-profile timing events written by the Hermes plugin outside a pod. */
 export const HERMES_TIMING_FILE = 'whombat-timing.jsonl';
+
+/**
+ * Where Whombat's MCP bridge marks that a turn's answer showed it the owner's books (`privateTools.seen`, read by the
+ * plugin's policy): `whombat-finance/<dispatch>` in the profile, the turn's own also in a pod, where the bridge can't
+ * know the session it serves. The bridge gets the path in `HERMES_FINANCE_MARK_ENV`.
+ */
+export const HERMES_FINANCE_DIR = 'whombat-finance';
+export const HERMES_FINANCE_MARK_ENV = 'WHOMBAT_FINANCE_MARK';
+
+/** The turn's mark file (`HERMES_FINANCE_DIR`), named by its dispatch. */
+export function hermesFinanceMark(profile: string, dispatchId: string): string {
+  const name = /^[A-Za-z0-9_-]{1,120}$/.test(dispatchId)
+    ? dispatchId
+    : createHash('sha256').update(dispatchId).digest('hex').slice(0, 32);
+  return join(profile, HERMES_FINANCE_DIR, name);
+}
 
 /** A Hermes session id as a folder name (the plugin's own check, `settings.valid_session`). */
 const SESSION_ID = /^[A-Za-z0-9_.:-]{1,200}$/;

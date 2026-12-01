@@ -38,7 +38,9 @@
  *   refuses the rest of its own) and the engine's local reads and questions (`FINANCE_TURN_LOCAL_TOOLS`). Commands,
  *   file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused with
  *   `FINANCE_TURN_REFUSED`: from its start when the server says so (`DispatchContext.financeTurn`), and from its first
- *   Finance call on otherwise (`privateTools.allow`, kept per call by the plugin and by Digger).
+ *   Finance call on otherwise (`privateTools.allow`, kept per call by the plugin and by Digger), or from the first answer
+ *   of Whombat's that says the books came into view (a conversation read that showed a Finance answer:
+ *   `FINANCE_TURN_META`, which Whombat's MCP bridge turns into the mark `privateTools.seen` names, and Digger reads).
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
@@ -84,9 +86,11 @@ export interface HermesPolicy {
    * Tools whose results stay out of memory (Finance's): once one is called in a turn, `memory` and `skill_manage` are
    * refused with `message` for the rest of it and the post-answer review does nothing; with `allow`, every tool none of
    * its patterns matches is refused with `refused` too (the rules still decide the rest). The plugin and Digger keep
-   * this per call; absent: no such tools.
+   * this per call; absent: no such tools. `seen` names a file whose presence counts as such a call: Whombat's MCP bridge
+   * leaves it when a Whombat answer says the turn has the owner's books in view (`FINANCE_TURN_META`), before Hermes
+   * reads that answer.
    */
-  privateTools?: { tools: string[]; message: string; allow?: string[]; refused?: string };
+  privateTools?: { tools: string[]; message: string; allow?: string[]; refused?: string; seen?: string };
 }
 
 /**
@@ -329,6 +333,11 @@ export interface HermesPolicyOptions {
    * keys on now (`vault`: each server's name, `vault_<entry key>`, and the tools the person left on).
    */
   pod?: { browser: boolean; vault: readonly { name: string; tools: readonly string[] }[] } | null;
+  /**
+   * The file Whombat's MCP bridge leaves when the turn's books came into view (`privateTools.seen`): the turn's own, in
+   * the profile (`hermesFinanceMark`).
+   */
+  financeMark?: string;
 }
 
 /**
@@ -401,6 +410,13 @@ const FINANCE_PRIVATE_TOOLS = {
  */
 export const SKILL_FILE_WRITE_TOOLS = ['write_file', 'patch'];
 
+/** Finance's private tools for this turn, with the mark the bridge leaves when an answer showed the books. */
+function financePrivateTools(options: HermesPolicyOptions): NonNullable<HermesPolicy['privateTools']> {
+  return options.financeMark
+    ? { ...FINANCE_PRIVATE_TOOLS, seen: options.financeMark }
+    : FINANCE_PRIVATE_TOOLS;
+}
+
 /** The turn's policy from its context: see the file comment. */
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
   if (ctx.dispatch.trigger === 'update_note')
@@ -432,7 +448,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         ? { review: false }
         : {}),
       // The review reads the whole session: one a Finance tool ran in gets none.
-      privateTools: FINANCE_PRIVATE_TOOLS,
+      privateTools: financePrivateTools(options),
       rules: [
         {
           tools: ['*'],
@@ -471,7 +487,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
   if (financeTurn(ctx))
     return {
       review: false,
-      privateTools: FINANCE_PRIVATE_TOOLS,
+      privateTools: financePrivateTools(options),
       rules: [
         { tools: whombatToolPatterns(FINANCE_TURN_TOOL_NAMES), action: 'allow' },
         {
@@ -588,7 +604,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ];
   return {
     ...(capped || outside || memoryClosed ? { review: false } : {}),
-    privateTools: FINANCE_PRIVATE_TOOLS,
+    privateTools: financePrivateTools(options),
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
       ...outsideRules,
