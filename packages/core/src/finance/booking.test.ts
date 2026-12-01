@@ -257,6 +257,50 @@ describe('a purchase invoice', () => {
     expect(ok(book({ fields: totals, counterparty: learned })).lines[0]?.vatCode).toBe('review');
   });
 
+  it('asks when the code a counterparty taught doesn’t fit the invoice: no VAT, or a rate the code isn’t', () => {
+    const learned = { ...SUPPLIER, defaultVatCode: 'nl_high' as const };
+    const codes = (over: Partial<InvoiceFields>, input: Partial<InvoiceBookingInput> = {}) =>
+      brief(ok(book({ fields: fields(over), counterparty: learned, ...input })).lines).map((l) => l[3]);
+    // An invoice at 0% without VAT, from a supplier last booked at 21%.
+    const zero = { totalNet: 10000, totalVat: 0, totalGross: 10000 };
+    expect(codes({ ...zero, vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }] })).toEqual([
+      'review',
+      null,
+    ]);
+    expect(codes({ ...zero, vat: [] })).toEqual(['review', null]);
+    // A German supplier's 19%, which is no Dutch 21%.
+    const german = {
+      supplier: { ...fields().supplier, vatId: 'DE000099998', address: null },
+      totalNet: 10000,
+      totalVat: 1900,
+      totalGross: 11900,
+      vat: [{ vatCode: null, rate: '19', base: 10000, vat: 1900 }],
+    };
+    expect(codes(german)).toEqual(['review', 'review', null]);
+    // A customer last invoiced at 21%, invoiced without VAT now: 1a would show turnover with no VAT.
+    const sale = ok(
+      book({
+        kind: 'sales_invoice',
+        counterparty: { ...CUSTOMER, defaultVatCode: 'nl_high' },
+        fields: fields({ ...zero, vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }] }),
+      }),
+    );
+    expect(brief(sale.lines)[0]).toEqual(['8000', 0, 10000, 'review']);
+    // A code without VAT of its own on an invoice that names 21%.
+    const exempt = { ...SUPPLIER, defaultVatCode: 'nl_exempt' as const };
+    const named = fields({ ...zero, vat: [{ vatCode: null, rate: '21', base: 10000, vat: 0 }] });
+    expect(ok(book({ fields: named, counterparty: exempt })).lines[0]?.vatCode).toBe('review');
+    // What fits still comes from what was taught: 21% in another currency, VAT with no rate named.
+    const usd = { currency: 'USD', totalNet: 10000, totalVat: 2100, totalGross: 12100 };
+    expect(
+      codes(
+        { ...usd, vat: [{ vatCode: null, rate: '21', base: 10000, vat: 2100 }] },
+        { fx: { rate: '0.9', source: 'document' } },
+      )[0],
+    ).toBe('nl_high');
+    expect(codes({ totalNet: 10000, totalVat: 2000, totalGross: 12000, vat: [] })[0]).toBe('nl_high');
+  });
+
   it('books from the totals when there is no VAT breakdown', () => {
     const result = ok(
       book({ fields: fields({ vat: [], totalNet: 10000, totalVat: 2100, totalGross: 12100 }) }),

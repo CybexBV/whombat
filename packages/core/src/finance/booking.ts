@@ -195,7 +195,7 @@ function rateOfTotals(net: number, vat: number): string | null {
 /**
  * The VAT code a group gets: as read, else the Dutch rate the invoice names, else the counterparty's default, else
  * review. The invoice's own rate wins over what the counterparty's last invoice taught, and where the two disagree (a
- * 9% invoice from a supplier last booked at 21%) the owner decides.
+ * 9% invoice from a supplier last booked at 21%, an invoice without VAT from one last booked at 21%) the owner decides.
  */
 function resolveCode(
   group: { vatCode: VatCode | null; rate: string | null; vat: number },
@@ -208,6 +208,7 @@ function resolveCode(
   const dutch = !otherCountry || otherCountry.toUpperCase() === 'NL';
   const byRate = dutch && fields.currency === 'EUR' ? dutchRateCode(group.rate) : null;
   const learned = counterparty?.defaultVatCode ?? null;
+  const taught = learned !== null && group.vatCode === null && byRate === null;
   const code =
     group.vatCode ?? (byRate && learned && learned !== byRate ? 'review' : (byRate ?? learned)) ?? 'review';
   const treatment = vatTreatment(code, side);
@@ -216,6 +217,15 @@ function resolveCode(
   // charges VAT anyway) is not for Whombat to decide.
   const chargesVat = side === 'sale' ? !!treatment.vatDue : treatment.inputVat && !isReverseCharge(code);
   if (group.vat !== 0 && !chargesVat) return 'review';
+  // What the last invoice taught fits this one only when this one looks the part: a code that charges VAT on an
+  // invoice that shows none, or at a rate that isn't the code's (a German 19% for 21%), and a code without VAT of its
+  // own on an invoice that names a rate above 0%, are the owner's to decide.
+  if (taught) {
+    const fits = chargesVat
+      ? group.vat !== 0 && (group.rate === null || dutchRateCode(group.rate) === code)
+      : !positiveRate(group.rate);
+    if (!fits) return 'review';
+  }
   return code;
 }
 
