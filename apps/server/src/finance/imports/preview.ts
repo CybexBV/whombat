@@ -13,7 +13,7 @@ import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
 import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import type { AdministrationRow } from '../views';
-import { changedRunAt, payrollChanges } from './apply';
+import { changedRunAt, payrollChanges, saidChanged } from './apply';
 import { chartOf } from './chart';
 import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
@@ -30,7 +30,7 @@ import {
 } from './read';
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import { CHUNK_ROWS } from './sizes';
-import { type ImportDepends, PAYROLL_CHANGED_MAX, previewOf } from './work';
+import { type ImportDepends, PROBLEMS_MAX, previewOf, shownProblems } from './work';
 
 /** Which kinds go where: an audit file either way, a VAT return only as the accountant's figures, the rest into the books. */
 export function kindFits(kind: ImportKind, target: 'books' | 'reference'): boolean {
@@ -60,15 +60,18 @@ export interface PreviewRead {
 
 export async function previewImport(db: Db, request: PreviewRequest): Promise<PreviewRead> {
   try {
-    const { preview, depends } = await previewOfKind(db, request);
+    const read = await previewOfKind(db, request);
     const upload = await uploadProblems(db, request.kind, request.documentId, request.admin.id);
-    return {
-      preview:
-        upload.length > 0
-          ? { ...preview, problems: [...upload, ...preview.problems].slice(0, 200) }
-          : preview,
-      depends,
-    };
+    const preview =
+      upload.length > 0
+        ? { ...read.preview, problems: shownProblems([...upload, ...read.preview.problems]) }
+        : read.preview;
+    // Running it skips a changed payroll run only when the list shows it: never one the list had no room for.
+    const changed = read.depends.payrollChanged;
+    const depends = changed
+      ? { ...read.depends, payrollChanged: saidChanged(changed, preview.problems) }
+      : read.depends;
+    return { preview, depends };
   } catch (error) {
     // Amounts whose sum passes what a cent count can hold exactly: the file is refused, not the request.
     if (error instanceof MoneyRangeError)
@@ -206,6 +209,7 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
   const chart = await chartOf(db, admin.id);
   // A run imported before is skipped; one whose period or lines changed since is said, not passed off as a repeat.
   const { known, changed } = await payrollChanges(db as Tx, admin.id, parsed.runs);
+  const said: ImportProblem[] = [];
   let lines = 0;
   for (const run of parsed.runs) {
     const at = `run ${run.runRef}`.slice(0, 80);
@@ -215,7 +219,7 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
       continue;
     }
     if (changed.has(run.runRef))
-      problems.push({ code: 'duplicate', at: changedRunAt(run.runRef), blocking: false });
+      said.push({ code: 'duplicate', at: changedRunAt(run.runRef), blocking: false });
     if (known.has(run.runRef)) continue;
     lines += proposal.lines.length;
     if (proposal.unplaced > 0) problems.push({ code: 'unknown_account', at, blocking: false });
@@ -224,9 +228,10 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
     else if (await inClosedPeriod(db as Tx, admin.id, proposal.entryDate))
       problems.push({ code: 'closed_period', at, blocking: false });
   }
-  // The runs said changed are kept, so running it skips those as said and refuses one that changed after this read.
-  // First in the list, which is cut at 200.
-  if (changed.size > PAYROLL_CHANGED_MAX)
+  // Running it leaves each changed run as it was, so the list says every one of them, right after the blocking
+  // problems and before the routine warnings. A file with more than the list holds is refused as too large: a smaller
+  // file shows them all.
+  if (problems.filter((p) => p.blocking).length + said.length > PROBLEMS_MAX)
     problems.unshift({ code: 'too_large', at: 'payroll runs changed', blocking: true });
   const periods = parsed.runs.map((r) => r.period).sort();
   return {
@@ -239,8 +244,10 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
         credit: sumMinor(parsed.runs.map((r) => r.totals.credit)),
       },
       problems,
+      said,
     }),
-    depends: { payrollChanged: [...changed].slice(0, PAYROLL_CHANGED_MAX) },
+    // The ones the list shows (`previewImport` keeps only those once the list is whole).
+    depends: { payrollChanged: [...changed] },
   };
 }
 

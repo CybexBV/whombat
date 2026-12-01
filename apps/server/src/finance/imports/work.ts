@@ -168,8 +168,14 @@ export const ChunkWork = z.discriminatedUnion('type', [
 ]);
 export type ChunkWork = z.infer<typeof ChunkWork>;
 
-/** The most changed payroll runs one preview keeps by name: a file with more is refused as too large. */
+/**
+ * The most changed payroll runs a stored preview may name. A preview names only the ones its list shows, so at most
+ * `PROBLEMS_MAX`; previews kept before that named up to this many.
+ */
 export const PAYROLL_CHANGED_MAX = 5000;
+
+/** The most problems a preview keeps and shows (the contract's cap). */
+export const PROBLEMS_MAX = 200;
 
 /**
  * What an import's preview read besides the business's version, which running it and each of its chunks need
@@ -191,8 +197,8 @@ export const ImportDepends = z.object({
   /** The opening of the books' first day as the preview compared the file with (`openingRevision`). */
   opening: z.object({ date: Day, revision: z.number().int().min(0) }).optional(),
   /**
-   * The payroll runs the preview said were imported before with another period or other lines: they are skipped as
-   * it said. A run found changed under the lock that isn't here came in after the preview.
+   * The payroll runs the preview's list names as imported before with another period or other lines: they are skipped
+   * as it said. A run found changed under the lock that isn't here, or whose warning the list doesn't show, wasn't said.
    */
   payrollChanged: z.array(z.string().min(1).max(80)).max(PAYROLL_CHANGED_MAX).optional(),
 });
@@ -288,13 +294,32 @@ export function importNext(raw: unknown): ImportNext {
   };
 }
 
-/** A preview with every count it doesn't set at zero; problems are capped as the contract caps them. */
+/**
+ * Problems in the order a preview shows them, cut at what it keeps: the blocking ones first (why it can't run), then
+ * `said`, the ones running it relies on having shown (a changed payroll run it leaves as it was), then the rest.
+ * Each group keeps its own order.
+ */
+export function shownProblems(
+  problems: readonly ImportProblem[],
+  said: readonly ImportProblem[] = [],
+): ImportProblem[] {
+  const all = [...problems, ...said];
+  return [
+    ...all.filter((p) => p.blocking),
+    ...said.filter((p) => !p.blocking),
+    ...problems.filter((p) => !p.blocking),
+  ].slice(0, PROBLEMS_MAX);
+}
+
+/** A preview with every count it doesn't set at zero; problems in the order they are shown, capped as the contract caps them. */
 export function previewOf(parts: {
   from?: string | null;
   to?: string | null;
   counts?: Partial<ImportPreview['counts']>;
   totals?: ImportPreview['totals'];
   problems: readonly ImportProblem[];
+  /** Problems running the import relies on having shown: they come before every other warning. */
+  said?: readonly ImportProblem[];
   bank?: ImportPreview['bank'];
 }): ImportPreview {
   return {
@@ -313,7 +338,7 @@ export function previewOf(parts: {
       ...parts.counts,
     },
     totals: parts.totals ?? { debit: 0, credit: 0 },
-    problems: parts.problems.slice(0, 200),
+    problems: shownProblems(parts.problems, parts.said),
     bank: parts.bank ?? null,
   };
 }

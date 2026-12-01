@@ -20,6 +20,7 @@ import { sessionFor } from '../test/tokens';
 import { camtChunks, readCamt } from './bank/camt';
 import { financeFailImport, financeImportChunk, financeRunImport } from './commands/imports';
 import { runImport } from './imports/runner';
+import { importNext } from './imports/work';
 import { financeUploadTarget } from './uploads';
 
 const t = useTestServer({ seed: true, app: true });
@@ -733,5 +734,111 @@ describe('a payroll run corrected under its reference', () => {
     expect(
       corrected.preview.problems.map((p: { code: string; at: string | null }) => `${p.code} @ ${p.at}`),
     ).toEqual(['duplicate @ run LR2026/01 changed']);
+  });
+});
+
+describe('a payroll file with changed runs among many warnings', () => {
+  /** A payroll file of one-line-pair runs: reference, period and amount (`1.000,00`). */
+  const payrollFile = (runs: readonly (readonly [string, string, string])[]) =>
+    Buffer.from(
+      [
+        'Run;Periode;Rekening;Omschrijving;Debet;Credit;Werknemer',
+        ...runs.flatMap(([ref, period, amount]) => [
+          `${ref};${period};4000;Brutolonen;${amount};;`,
+          `${ref};${period};1610;Netto lonen;;${amount};E001`,
+        ]),
+        '',
+      ].join('\n'),
+    );
+  const numbered = (prefix: string, n: number, period: string, amount: string) =>
+    Array.from(
+      { length: n },
+      (_, i) => [`${prefix}${String(i + 1).padStart(3, '0')}`, period, amount] as const,
+    );
+  const said = async (importId: string) =>
+    importNext((await statusOf(importId))?.progress.next).depends?.payrollChanged;
+  const problemsOf = (imp: { preview: { problems: { code: string; at: string | null }[] } }) =>
+    imp.preview.problems.map((p) => `${p.code} @ ${p.at}`);
+
+  async function imported(adminId: string, name: string, bytes: Buffer) {
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload(name, bytes, adminId),
+    });
+    expect((await run(imp.id)).import.status).toBe('done');
+    return imp;
+  }
+
+  it('says the changed run before 200 routine warnings, and leaves only that one as it was', async () => {
+    const adminId = await administration('Payroll warnings first', '2026-01-01');
+    await imported(adminId, 'loon-origineel.csv', payrollFile([['LR-CHANGED', '2026-01', '1.000,00']]));
+    // 200 runs from before the books' first day, each a routine warning, then the correction.
+    const file = payrollFile([
+      ...numbered('LR2025/', 200, '2025-06', '100,00'),
+      ['LR-CHANGED', '2026-01', '1.100,00'],
+    ]);
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon-veel.csv', file, adminId),
+    });
+    const problems = problemsOf(imp);
+    expect(problems).toHaveLength(200);
+    expect(problems[0]).toBe('duplicate @ run LR-CHANGED changed');
+    expect(problems.filter((p) => p.startsWith('before_start'))).toHaveLength(199);
+    expect(await said(imp.id)).toEqual(['LR-CHANGED']);
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 200, payrollRunsSkipped: 0, payrollRunsChanged: 1, proposals: 200 },
+    });
+  });
+
+  it('is refused as too large when its changed runs don’t all fit in the list', async () => {
+    const adminId = await administration('Payroll many changed', '2026-01-01');
+    await imported(adminId, 'loon-201.csv', payrollFile(numbered('LR', 201, '2026-01', '100,00')));
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload(
+        'loon-201-gecorrigeerd.csv',
+        payrollFile(numbered('LR', 201, '2026-01', '110,00')),
+        adminId,
+      ),
+    });
+    expect(imp.preview.problems[0]).toEqual({
+      code: 'too_large',
+      at: 'payroll runs changed',
+      blocking: true,
+    });
+    // What it kept names exactly the runs the list shows.
+    const shown = problemsOf(imp).filter((p) => p.startsWith('duplicate'));
+    expect(shown).toHaveLength(199);
+    expect(await said(imp.id)).toEqual(numbered('LR', 199, '2026-01', '').map(([ref]) => ref));
+    const refused = await run(imp.id);
+    expect(refused.res.statusCode, refused.res.body).toBe(409);
+    expect(refusal(refused.res)).toMatchObject({ code: 'import_problems' });
+  });
+
+  it('refuses a changed run its preview kept but didn’t show', async () => {
+    const adminId = await administration('Payroll kept unseen', '2026-01-01');
+    await imported(adminId, 'loon-a.csv', payrollFile([['LR-CHANGED', '2026-01', '1.000,00']]));
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'payroll_csv',
+      documentId: await upload('loon-b.csv', payrollFile([['LR-CHANGED', '2026-01', '1.100,00']]), adminId),
+    });
+    expect(await said(imp.id)).toEqual(['LR-CHANGED']);
+    // As a preview an earlier release kept: the run in what it kept, its warning cut off the list.
+    await t.services.sql`
+      update finance_imports set preview = jsonb_set(preview, '{problems}', '[]'::jsonb) where id = ${imp.id}
+    `;
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'stale',
+        problems: [{ code: 'duplicate', at: 'run LR-CHANGED changed', blocking: true }],
+      },
+    });
   });
 });

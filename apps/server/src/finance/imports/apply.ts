@@ -3,7 +3,7 @@
  * twice: accounts and counterparties are found before they are made, an opening balance posts only what differs from
  * what is posted, a statement, line or payroll run that is there is skipped, and the accountant's figures are replaced.
  */
-import { type FinanceChangeArea, type JsonValue, newId } from '@whombat/core';
+import { type FinanceChangeArea, type ImportProblem, type JsonValue, newId } from '@whombat/core';
 import { and, eq, gt, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -387,7 +387,10 @@ async function storePayrollRuns(
   work: Extract<ChunkWork, { type: 'payroll' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
-  const said = new Set(importNext(c.imp.progress.next).depends?.payrollChanged ?? []);
+  // Only a change the preview's list shows counts as said: one its preview kept but cut off the list nobody saw.
+  const said = new Set(
+    saidChanged(importNext(c.imp.progress.next).depends?.payrollChanged ?? [], c.imp.preview?.problems ?? []),
+  );
   const { known, changed } = await payrollChanges(tx, c.admin.id, work.runs);
   refuseUnsaidChanges(work.runs, changed, said);
   const chart = await chartOf(tx, c.admin.id);
@@ -471,6 +474,12 @@ function refuseUnsaidChanges(
 
 /** Where a run that changed since it was imported is said, by the preview and by the chunk that refuses it. */
 export const changedRunAt = (runRef: string) => `${`run ${runRef}`.slice(0, 80)} changed`.slice(0, 80);
+
+/** Of the changed runs a preview kept, the ones its list of problems shows: only those were said. */
+export function saidChanged(changed: readonly string[], problems: readonly ImportProblem[]): string[] {
+  const shown = new Set(problems.filter((p) => p.code === 'duplicate' && !p.blocking).map((p) => p.at));
+  return changed.filter((runRef) => shown.has(changedRunAt(runRef)));
+}
 
 /**
  * The runs of a payroll file whose reference this business imported before with another period or other lines: a
