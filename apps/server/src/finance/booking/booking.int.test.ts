@@ -1044,6 +1044,20 @@ describe('a bank line’s draft books the statement as it is', () => {
     expect((await approve(proposal.id, settled.version)).statusCode).toBe(200);
   });
 
+  it('knows a bank line’s booking by its proposal when the lines carry no link', async () => {
+    // Lines as the owner's editor or the assistant writes them: no bank line on any of them.
+    const { bankLineId, proposal } = await proposed(4000, 'Teruggaaf zonder koppeling');
+    const bare = await change(proposal.id, proposal.version, [line('1100', 4000, 0), line('1520', 0, 4000)]);
+    expect(bare.problems).toEqual(['vat_review']);
+    // The line on the statement's bank account is stamped with the bank line it books.
+    expect(bare.lines.map((l) => [l.accountCode, l.bankLineId])).toEqual([
+      ['1100', bankLineId],
+      ['1520', null],
+    ]);
+    const refused = await approve(proposal.id, bare.version);
+    expect(refused.json().error.details).toMatchObject({ code: 'proposal_problems' });
+  });
+
   it('keeps Whombat’s guess when the assistant changes the draft, until it chooses an account', async () => {
     const { bankLineId, proposal } = await proposed(-2000, 'Onbekend');
     const sent = await t.commit(IDS.mara, sendMessage, {
@@ -1078,6 +1092,84 @@ describe('a bank line’s draft books the statement as it is', () => {
     ]);
     const chosen = await propose(kept.version, '4220');
     expect(chosen.problems).toEqual([]);
+  });
+
+  it('keeps Whombat’s guess on whichever account is the suspense account now', async () => {
+    const statement = await seedBankLine('trading', {
+      amount: -1800,
+      bookingDate: '2027-03-03',
+      description: 'Onbekend',
+    });
+    const made = await call('POST', `/bank/lines/${statement.bankLineId}/act`, { action: 'propose' });
+    expect(made.statusCode, made.body).toBe(200);
+    const proposal = made.json().proposal as { id: string; version: number; lines: ProposalLine[] };
+    expect(proposal.lines.some((l) => l.accountCode === '1990' && l.placeholder)).toBe(true);
+    // The owner moves the suspense role to another account while the draft waits.
+    const chart = await call('GET', `/administrations/${trading}/accounts`);
+    const moved = await call('PUT', `/administrations/${trading}/accounts`, {
+      expectedVersion: chart.json().administrationVersion,
+      accounts: [
+        { code: '1990', name: 'Vraagposten oud', type: 'asset', role: null },
+        { code: '1995', name: 'Vraagposten', type: 'asset', role: 'suspense' },
+      ],
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    const sent = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Park it on the new suspense account?',
+    });
+    if (sent.status !== 'ok') throw new Error('not sent');
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+      trigger: 'dm',
+      messageId: sent.result.id,
+    });
+    const res = await callTool(
+      t.services,
+      { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId },
+      'finance_propose',
+      {
+        proposalId: proposal.id,
+        expectedVersion: proposal.version,
+        lines: [
+          { accountCode: '1100', credit: 1800 },
+          { accountCode: '1995', debit: 1800 },
+        ],
+      },
+    );
+    expect(res.isError, JSON.stringify(res.structuredContent)).toBeFalsy();
+    const view = (await call('GET', `/proposals/${proposal.id}`)).json().proposal;
+    expect(view.problems).toEqual(['choose_account']);
+  });
+
+  it('refuses to post a purchase under reverse charge whose VAT stayed at an earlier amount', async () => {
+    const rc = (accountCode: string, debit: number, credit: number) =>
+      line(accountCode, debit, credit, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 });
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'purchase',
+      entryDate: '2027-03-06',
+      description: 'EU service',
+      lines: [rc('4220', 10000, 0), rc('1520', 2100, 0), rc('1530', 0, 2100), line('1600', 0, 10000)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const proposal = made.json().proposal as { id: string; version: number; problems: string[] };
+    expect(proposal.problems).toEqual([]);
+    // The amount doubled and the VAT pair stayed: 4b would show €200 with €21 VAT due.
+    const changed = await call('PATCH', `/proposals/${proposal.id}`, {
+      expectedVersion: proposal.version,
+      lines: [
+        line('4220', 20000, 0, { vatCode: 'eu_services', vatRate: '21' }),
+        rc('1520', 2100, 0),
+        rc('1530', 0, 2100),
+        line('1600', 0, 20000),
+      ],
+    });
+    expect(changed.json().proposal.problems).toEqual(['vat_review']);
+    const refused = await approve(proposal.id, changed.json().proposal.version);
+    expect(refused.json().error.details).toMatchObject({
+      code: 'proposal_problems',
+      problems: ['vat_review'],
+    });
   });
 
   it('refuses to reverse a reversal', async () => {
@@ -1152,5 +1244,38 @@ describe('open items', () => {
     const open = await call('GET', `/reports/open-items?administrationId=${huge}&at=2027-12-31`);
     expect(open.statusCode, open.body).toBe(413);
     expect(open.json().error.details.code).toBe('too_large');
+  });
+
+  it('refuses to post a payment against an item past what a number holds to the cent', async () => {
+    const huge = (
+      await call('POST', '/administrations', {
+        ...ADMINISTRATION,
+        name: 'Huger',
+        legalName: 'Huger Example B.V.',
+      })
+    ).json().administration.id as string;
+    // Two invoices on one item, an odd sum past the exact range: a rounded sum would look like any other.
+    const ref = { counterpartyId: acme, itemRef: itemRefFor(acme, '98') };
+    await postItem(
+      'G-1',
+      [line('4220', 5_000_000_000_000_001, 0), line('1600', 0, 5_000_000_000_000_001, ref)],
+      huge,
+    );
+    await postItem(
+      'G-2',
+      [line('4220', 5_000_000_000_000_002, 0), line('1600', 0, 5_000_000_000_000_002, ref)],
+      huge,
+    );
+    const made = await call('POST', '/proposals', {
+      administrationId: huge,
+      kind: 'bank',
+      entryDate: '2027-03-07',
+      description: 'Part payment',
+      lines: [line('1100', 0, 100), line('1600', 100, 0, ref)],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const refused = await approve(made.json().proposal.id);
+    expect(refused.statusCode, refused.body).toBe(413);
+    expect(refused.json().error.details.code).toBe('too_large');
   });
 });

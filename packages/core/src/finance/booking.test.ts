@@ -14,6 +14,7 @@ import {
   openAmountOf,
   proposalLine,
   proposalProblems,
+  reverseChargeMisfits,
   scoreBankMatch,
   settlesPastOpen,
   signedAmount,
@@ -254,6 +255,71 @@ describe('a purchase invoice', () => {
     // The same for a rate worked out from the totals alone.
     const totals = fields({ vat: [], totalNet: 10000, totalVat: 900, totalGross: 10900 });
     expect(ok(book({ fields: totals, counterparty: learned })).lines[0]?.vatCode).toBe('review');
+  });
+
+  it('asks when the code a counterparty taught doesn’t fit the invoice: no VAT, or a rate the code isn’t', () => {
+    const learned = { ...SUPPLIER, defaultVatCode: 'nl_high' as const };
+    const codes = (over: Partial<InvoiceFields>, input: Partial<InvoiceBookingInput> = {}) =>
+      brief(ok(book({ fields: fields(over), counterparty: learned, ...input })).lines).map((l) => l[3]);
+    // An invoice at 0% without VAT, from a supplier last booked at 21%.
+    const zero = { totalNet: 10000, totalVat: 0, totalGross: 10000 };
+    expect(codes({ ...zero, vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }] })).toEqual([
+      'review',
+      null,
+    ]);
+    expect(codes({ ...zero, vat: [] })).toEqual(['review', null]);
+    // A German supplier's 19%, which is no Dutch 21%.
+    const german = {
+      supplier: { ...fields().supplier, vatId: 'DE000099998', address: null },
+      totalNet: 10000,
+      totalVat: 1900,
+      totalGross: 11900,
+      vat: [{ vatCode: null, rate: '19', base: 10000, vat: 1900 }],
+    };
+    expect(codes(german)).toEqual(['review', 'review', null]);
+    // A customer last invoiced at 21%, invoiced without VAT now: 1a would show turnover with no VAT.
+    const sale = ok(
+      book({
+        kind: 'sales_invoice',
+        counterparty: { ...CUSTOMER, defaultVatCode: 'nl_high' },
+        fields: fields({ ...zero, vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }] }),
+      }),
+    );
+    expect(brief(sale.lines)[0]).toEqual(['8000', 0, 10000, 'review']);
+    // A code without VAT of its own on an invoice that names 21%.
+    const exempt = { ...SUPPLIER, defaultVatCode: 'nl_exempt' as const };
+    const named = fields({ ...zero, vat: [{ vatCode: null, rate: '21', base: 10000, vat: 0 }] });
+    expect(ok(book({ fields: named, counterparty: exempt })).lines[0]?.vatCode).toBe('review');
+    // What fits still comes from what was taught: 21% in another currency, VAT with no rate named.
+    const usd = { currency: 'USD', totalNet: 10000, totalVat: 2100, totalGross: 12100 };
+    expect(
+      codes(
+        { ...usd, vat: [{ vatCode: null, rate: '21', base: 10000, vat: 2100 }] },
+        { fx: { rate: '0.9', source: 'document' } },
+      )[0],
+    ).toBe('nl_high');
+    expect(codes({ totalNet: 10000, totalVat: 2000, totalGross: 12000, vat: [] })[0]).toBe('nl_high');
+  });
+
+  it('takes no account or VAT code a counterparty taught on the other side', () => {
+    // A supplier the business now sells to: its purchases taught an expense account and exempt VAT.
+    const supplier = { ...SUPPLIER, defaultAccountCode: '4500', defaultVatCode: 'nl_exempt' as const };
+    const noVat = { totalNet: 10000, totalVat: 0, totalGross: 10000 };
+    const sale = ok(
+      book({
+        kind: 'sales_invoice',
+        counterparty: supplier,
+        fields: fields({ ...noVat, vat: [{ vatCode: null, rate: '0', base: 10000, vat: 0 }] }),
+      }),
+    );
+    expect(brief(sale.lines)[0]).toEqual(['2000', 0, 10000, 'review']);
+    expect(sale.notes).toContain('fallback_account');
+    // A customer the business now buys from: its sales taught a revenue account.
+    const customer = { ...CUSTOMER, defaultAccountCode: '8000', defaultVatCode: 'nl_high' as const };
+    expect(ok(book({ counterparty: customer })).lines[0]?.accountCode).toBe('2000');
+    // Each side's own account still counts.
+    expect(ok(book({ kind: 'sales_invoice', counterparty: CUSTOMER })).lines[0]?.accountCode).toBe('8000');
+    expect(ok(book({ counterparty: supplier })).lines[0]?.accountCode).toBe('4500');
   });
 
   it('books from the totals when there is no VAT breakdown', () => {
@@ -712,6 +778,15 @@ describe('memorial entries and problems', () => {
     ];
     expect(check(refund(null))).toEqual(['vat_review']);
     expect(check(refund('none'))).toEqual([]);
+    // Lines without a link of their own: the proposal's bank line or kind still makes it a bank line's booking.
+    const bare = [proposalLine('1100', 3000), proposalLine('1520', -3000)];
+    expect(check(bare)).toEqual([]);
+    expect(
+      proposalProblems({ lines: bare, entryDate: '2027-01-12', accounts, bankLineId: 'fbn_refund' }),
+    ).toEqual(['vat_review']);
+    expect(proposalProblems({ lines: bare, entryDate: '2027-01-12', accounts, kind: 'bank' })).toEqual([
+      'vat_review',
+    ]);
   });
 });
 
@@ -869,6 +944,117 @@ describe('VAT the owner chooses', () => {
       'eu_services',
       'eu_services',
       null,
+    ]);
+  });
+
+  it('holds back a purchase under reverse charge whose VAT doesn’t fit its amount and rate', () => {
+    const draft = ok(book({ fields: eu, reverseChargeRate: '21' })).lines;
+    const check = (lines: ProposalLine[]) =>
+      proposalProblems({ lines, entryDate: '2027-01-12', accounts: ACCOUNTS });
+    expect(reverseChargeMisfits(draft, ACCOUNTS)).toEqual([]);
+    expect(check(draft)).toEqual([]);
+    const amount = (lines: ProposalLine[], debit: number, over: Partial<ProposalLine> = {}) =>
+      lines.map((l, i) =>
+        i === 0 ? { ...l, debit, ...over } : l.accountCode === '1600' ? { ...l, credit: debit } : l,
+      );
+    // The amount doubled and the VAT stayed: 4b would show €200 with €21 VAT.
+    const doubled = amount(draft, 20000, { vatBase: null });
+    // The purchase, and the pair it left behind.
+    expect(reverseChargeMisfits(doubled, ACCOUNTS)).toEqual([0, 1, 2]);
+    expect(check(doubled)).toEqual(['vat_review']);
+    // The same with the old base kept on the line: no longer its own amount.
+    expect(reverseChargeMisfits(amount(draft, 20000), ACCOUNTS)).toEqual([0]);
+    // A pair typed over, both ways so the entry still balances.
+    const typed = draft.map((l) =>
+      l.accountCode === '1520'
+        ? { ...l, debit: 1900 }
+        : l.accountCode === '1530'
+          ? { ...l, credit: 1900 }
+          : l,
+    );
+    expect(reverseChargeMisfits(typed, ACCOUNTS)).toEqual([0]);
+    // Only the code chosen, no pair at all.
+    expect(reverseChargeMisfits(choose(ok(book({ fields: eu })).lines, 0, 'eu_services'), ACCOUNTS)).toEqual([
+      0,
+    ]);
+    // Worked out again from the new amount, it fits.
+    const redone = withReverseChargeVat(
+      doubled.filter((l) => l.accountCode !== '1520' && l.accountCode !== '1530'),
+      0,
+      { accounts: ACCOUNTS },
+    );
+    expect(redone.ok && reverseChargeMisfits(redone.lines, ACCOUNTS)).toEqual([]);
+    // A sale under a reverse-charge code has no pair to check.
+    expect(
+      reverseChargeMisfits(
+        [proposalLine('1300', 10000), proposalLine('8000', -10000, { vatCode: 'eu_services' })],
+        ACCOUNTS,
+      ),
+    ).toEqual([]);
+  });
+
+  it('checks a foreign purchase’s pair in its own currency, so a converted cent never counts', () => {
+    const foreign = fields({
+      ...eu,
+      currency: 'USD',
+      totalNet: 7,
+      totalGross: 7,
+      vat: [{ vatCode: 'eu_services', rate: '21', base: 7, vat: 0 }],
+    });
+    const lines = ok(book({ fields: foreign, fx: { rate: '3', source: 'document' } })).lines;
+    // 21% of the converted base is a cent more than the converted 21%: in dollars the pair is right.
+    const main = lines[0] as ProposalLine;
+    const input = lines.find((l) => l.accountCode === '1520') as ProposalLine;
+    expect(input.debit).not.toBe(Math.round((main.debit * 21) / 100));
+    expect(reverseChargeMisfits(lines, ACCOUNTS)).toEqual([]);
+  });
+
+  it('charges VAT under reverse charge at a Dutch rate only, and holds back VAT no purchase’s pair holds', () => {
+    // The supplier's own 19% is no rate the buyer charges themselves.
+    const german = fields({
+      ...eu,
+      vat: [{ vatCode: 'eu_services', rate: '19', base: 10000, vat: 0 }],
+    });
+    expect(brief(ok(book({ fields: german })).lines)[0]).toEqual(['4500', 10000, 0, 'review']);
+    expect(brief(ok(book({ fields: german, reverseChargeRate: '21' })).lines).map((l) => l[1])).toEqual([
+      10000, 2100, 0, 0,
+    ]);
+    const at19 = [
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1600', -10000),
+    ];
+    expect(withReverseChargeVat(at19, 0, { accounts: ACCOUNTS })).toEqual({ ok: false, missing: ['rate'] });
+    const at21 = withReverseChargeVat(at19, 0, { accounts: ACCOUNTS, rate: '21' });
+    expect(at21.ok && brief(at21.lines).map((l) => l[1] || l[2])).toEqual([10000, 2100, 2100, 10000]);
+    // A line naming no rate may carry either Dutch rate, and no other.
+    const unnamed = (vat: number) => [
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatBase: 10000 }),
+      proposalLine('1520', vat, { vatCode: 'eu_services', vatBase: 10000 }),
+      proposalLine('1530', -vat, { vatCode: 'eu_services', vatBase: 10000 }),
+      proposalLine('1600', -10000),
+    ];
+    expect(reverseChargeMisfits(unnamed(2100), ACCOUNTS)).toEqual([]);
+    expect(reverseChargeMisfits(unnamed(900), ACCOUNTS)).toEqual([]);
+    expect(reverseChargeMisfits(unnamed(1900), ACCOUNTS)).toEqual([0]);
+    // A pair worked out at 19% is held back.
+    const pair19 = [
+      at19[0] as ProposalLine,
+      proposalLine('1520', 1900, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1530', -1900, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1600', -10000),
+    ];
+    expect(reverseChargeMisfits(pair19, ACCOUNTS)).toEqual([0]);
+    // The supplier's VAT line given the purchase's reverse-charge code would be deducted in 5b: held back.
+    const stray = [
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1520', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1530', -2100, { vatCode: 'eu_services', vatRate: '21', vatBase: 10000 }),
+      proposalLine('1520', 1900, { vatCode: 'eu_services', vatRate: '19', vatBase: 10000 }),
+      proposalLine('1600', -11900),
+    ];
+    expect(reverseChargeMisfits(stray, ACCOUNTS)).toEqual([3]);
+    expect(proposalProblems({ lines: stray, entryDate: '2027-01-12', accounts: ACCOUNTS })).toEqual([
+      'vat_review',
     ]);
   });
 

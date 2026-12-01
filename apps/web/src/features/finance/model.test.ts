@@ -8,11 +8,12 @@ import type {
   QuestionReason,
   VatRubricRow,
 } from '@whombat/core';
-import { vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
+import { reverseChargeMisfits, vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   amountOf,
   amountText,
+  bankAccountLine,
   bookingTotals,
   checkLines,
   chooseVat,
@@ -33,6 +34,7 @@ import {
   reasonsByDossier,
   refusalKey,
   rowsToLines,
+  rowsWithAmount,
   rowsWithVat,
   sourceMark,
   VAT_CHOICES,
@@ -379,6 +381,18 @@ describe('a draft the owner changes', () => {
     expect(moved?.[1]?.itemRef).toBe('fcp_acme:2027001');
   });
 
+  it('keeps the line that books the statement line, also in a transfer between two bank accounts', () => {
+    const transfer = {
+      bankLineId: 'fbn_savings',
+      lines: [full('1100', 0, 50000), full('1110', 50000, 0, { bankLineId: 'fbn_savings' })],
+    };
+    expect(bankAccountLine(transfer, ['1100', '1110'])).toBe(1);
+    // A draft whose lines name no statement line: the first on a bank account, as Whombat makes it.
+    const bare = { bankLineId: 'fbn_savings', lines: [full('4500', 50000, 0), full('1100', 0, 50000)] };
+    expect(bankAccountLine(bare, ['1100', '1110'])).toBe(1);
+    expect(bankAccountLine({ ...bare, bankLineId: null }, ['1100'])).toBeNull();
+  });
+
   it('adds and removes lines, and refuses what it can’t read', () => {
     const rows = draftRows(draft, '1990', 'en-GB');
     const added: DraftRow = { ...newDraftRow(rows), account: '4500', debit: '12,50' };
@@ -432,6 +446,31 @@ describe('a draft the owner changes', () => {
     expect(chooseVatLines(draft, 0, 'eu_services', CHART, null)).toEqual({ ok: false, missing: ['rate'] });
   });
 
+  it('puts a reverse-charge code chosen on the supplier’s VAT line on the purchase, at a Dutch rate', () => {
+    // A German supplier charged 19% on a service: Whombat left the purchase and its VAT line for review.
+    const german = [
+      full('4500', 10000, 0, { vatCode: 'review', vatRate: '19', vatBase: 10000 }),
+      full('1520', 1900, 0, { vatCode: 'review', vatRate: '19', vatBase: 10000 }),
+      full('1600', 0, 11900, { itemRef: 'fcp_acme:2027001' }),
+    ];
+    // 19% isn't a rate the buyer charges themselves: the owner is asked 21% or 9%.
+    expect(chooseVatLines(german, 1, 'eu_services', CHART, null)).toEqual({ ok: false, missing: ['rate'] });
+    const chosen = chooseVatLines(german, 1, 'eu_services', CHART, '21');
+    if (!chosen.ok) throw new Error('not chosen');
+    expect(brief(chosen.lines)).toEqual([
+      ['4500', 10000, 0, 'eu_services', false],
+      ['1520', 2100, 0, 'eu_services', false],
+      ['1530', 0, 2100, 'eu_services', false],
+      ['1520', 1900, 0, 'review', false],
+      ['1600', 0, 11900, null, false],
+    ]);
+    // The same chosen on the purchase line itself.
+    expect(chooseVatLines(german, 0, 'eu_services', CHART, '21')).toEqual(chosen);
+    // Any other code still goes onto both.
+    const none = chooseVatLines(german, 1, 'none', CHART, null);
+    expect(none.ok && none.lines.map((l) => l.vatCode)).toEqual(['none', 'none', null]);
+  });
+
   /** The return's boxes the saved lines fill, in cents, as the report counts them. */
   const boxes = (rows: readonly DraftRow[]) => {
     const byCode = new Map(CHART.map((a) => [a.code, a]));
@@ -476,6 +515,32 @@ describe('a draft the owner changes', () => {
     // The same for a draft that came with its VAT rows already.
     const saved = draftRows(rowsToLines(eu, 'x') ?? [], '1990', 'en-GB');
     expect(rowsWithVat(saved, 1, '', CHART, 'en-GB')).toHaveLength(2);
+  });
+
+  it('works a reverse-charge line’s VAT rows out again when its amount changes', () => {
+    // Saved with its VAT rows and opened again, as the editor gets it.
+    const saved = draftRows(
+      rowsToLines(rowsWithVat(onExpense(), 1, 'eu_services', CHART, 'en-GB'), 'x') ?? [],
+      '1990',
+      'en-GB',
+    );
+    const pay = (rows: DraftRow[], amount: string) =>
+      rows.map((r) => (r.account === '1600' ? { ...r, credit: amount } : r));
+    const typed = pay(rowsWithAmount(saved, 1, { debit: '200.00' }, CHART, 'en-GB'), '200.00');
+    expect(typed).toHaveLength(4);
+    expect(boxes(typed)).toEqual({ '4a': [0, 0], '4b': [20000, 4200], '5b': 4200, toReview: 0 });
+    expect(reverseChargeMisfits(rowsToLines(typed, 'x') ?? [], CHART)).toEqual([]);
+    // Typed again: still one pair, at the newest amount.
+    const again = pay(rowsWithAmount(typed, 1, { debit: '150.00' }, CHART, 'en-GB'), '150.00');
+    expect(boxes(again)).toEqual({ '4a': [0, 0], '4b': [15000, 3150], '5b': 3150, toReview: 0 });
+    // Only the amount changed, the old VAT would stay: what posting holds back.
+    const stale = pay(
+      saved.map((r) => (r.key === 1 ? { ...r, debit: '200.00' } : r)),
+      '200.00',
+    );
+    expect(reverseChargeMisfits(rowsToLines(stale, 'x') ?? [], CHART)).toEqual([0, 1, 2]);
+    // A row under any other code only takes its amount.
+    expect(rowsWithAmount(onExpense(), 1, { debit: '50.00' }, CHART, 'en-GB')).toHaveLength(2);
   });
 
   it('adds the VAT rows with a blank row elsewhere, and sends the supplier’s VAT to review', () => {

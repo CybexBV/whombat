@@ -73,6 +73,8 @@ export const NL_FINANCE = {
     'Op deze rekening staan boekingen in een afgesloten maand, dus het soort en de rol blijven zoals ze zijn. Heropen eerst die maand, of maak een nieuwe rekening.',
   'fin.err.no_retained_earnings':
     'Het resultaat van vorig jaar heeft nog geen rekening. Geef bij Instellingen → Financiën → Grootboekrekeningen een rekening van het soort “Eigen vermogen” de rol “Ingehouden winst”.',
+  'fin.err.vat_not_eur':
+    'De btw-aangifte is in euro’s, en dit bedrijf houdt zijn boeken bij in een andere valuta. Whombat kan hem uit deze boeken niet maken of vergelijken.',
   'fin.err.too_large': 'Dat bestand is te groot.',
   'fin.err.upload_mismatch': 'Het bestand kwam niet heel aan. Probeer het opnieuw.',
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',

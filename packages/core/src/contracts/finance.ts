@@ -144,6 +144,8 @@ export const FINANCE_ERROR_CODES = [
   'account_in_closed_month',
   // Earlier years' result has no account to go to: no account of the chart has the retained earnings role.
   'no_retained_earnings',
+  // The VAT return and its comparison are in euros: refused for books kept in another currency.
+  'vat_not_eur',
   // A file larger than `FINANCE_DOCUMENT_MAX_BYTES`, or than an answer may carry.
   'too_large',
   // An upload that is gone, or whose bytes don't match what was reserved.

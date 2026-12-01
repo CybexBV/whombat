@@ -153,7 +153,7 @@ export const whombatLedger: LedgerPort = {
       request.entryDate,
       request.lines.map((l) => l.accountCode),
     );
-    const problems = proposalProblems(request.lines, facts);
+    const problems = proposalProblems(request.lines, facts, request);
     if (problems.length > 0) refuse('proposal_problems', problems);
     const number = await nextNumber(tx, admin.id);
     const postingId = newId('financePosting');

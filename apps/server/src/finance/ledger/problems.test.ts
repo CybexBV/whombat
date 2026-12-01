@@ -4,14 +4,22 @@ import { type ProblemFacts, proposalProblems } from './problems';
 const facts = (over: Partial<ProblemFacts> = {}): ProblemFacts => ({
   entryDate: '2027-05-02',
   startDate: '2027-01-01',
-  accounts: new Map([
-    ['4200', { id: 'fac_a', code: '4200', role: null, activeFrom: null, activeUntil: null }],
-    ['1600', { id: 'fac_b', code: '1600', role: null, activeFrom: null, activeUntil: '2027-04-30' }],
-    ['1610', { id: 'fac_c', code: '1610', role: null, activeFrom: '2027-05-01', activeUntil: null }],
-    ['1990', { id: 'fac_d', code: '1990', role: 'suspense', activeFrom: null, activeUntil: null }],
-    ['1100', { id: 'fac_e', code: '1100', role: 'bank', activeFrom: null, activeUntil: null }],
-    ['1520', { id: 'fac_f', code: '1520', role: 'vat_receivable', activeFrom: null, activeUntil: null }],
-  ]),
+  accounts: new Map(
+    (
+      [
+        ['4200', 'expense', null, null, null],
+        ['1600', 'liability', null, null, '2027-04-30'],
+        ['1610', 'liability', null, '2027-05-01', null],
+        ['1990', 'asset', 'suspense', null, null],
+        ['1100', 'asset', 'bank', null, null],
+        ['1520', 'asset', 'vat_receivable', null, null],
+        ['1530', 'liability', 'vat_reverse_charge', null, null],
+      ] as const
+    ).map(([code, type, role, activeFrom, activeUntil]) => [
+      code,
+      { id: `fac_${code}`, code, type, role, activeFrom, activeUntil },
+    ]),
+  ),
   closed: false,
   ...over,
 });
@@ -70,6 +78,33 @@ describe('what keeps a booking from being posted', () => {
     expect(proposalProblems([refund[0] as never, line('1520', 0, 3000, 'none')], facts())).toEqual([]);
     // Input VAT booked by hand, not from a bank line, still counts as it is.
     expect(proposalProblems([line('1100', 0, 3000), line('1520', 3000, 0)], facts())).toEqual([]);
+  });
+
+  it('takes a bank line’s booking from the proposal, whatever its lines say', () => {
+    // The owner's or the assistant's lines carry no link of their own: the proposal's bank line and kind decide.
+    const bare = [line('1100', 3000, 0), line('1520', 0, 3000)];
+    expect(proposalProblems(bare, facts(), { kind: 'memorial', bankLineId: 'fbn_refund' })).toEqual([
+      'vat_review',
+    ]);
+    expect(proposalProblems(bare, facts(), { kind: 'bank', bankLineId: null })).toEqual(['vat_review']);
+    expect(proposalProblems(bare, facts(), { kind: 'memorial', bankLineId: null })).toEqual([]);
+  });
+
+  it('holds back a purchase under reverse charge whose VAT pair no longer fits it', () => {
+    const rc = (accountCode: string, debit: number, credit: number, vatBase: number) => ({
+      ...line(accountCode, debit, credit, 'eu_services'),
+      vatRate: '21',
+      vatBase,
+    });
+    const fits = [rc('4200', 10000, 0, 10000), rc('1520', 2100, 0, 10000), rc('1530', 0, 2100, 10000)];
+    expect(proposalProblems([...fits, line('1610', 0, 10000)], facts())).toEqual([]);
+    // The purchase went up to €200 and its VAT stayed at €21.
+    const stale = [
+      { ...rc('4200', 20000, 0, 10000), vatBase: null },
+      ...fits.slice(1),
+      line('1610', 0, 20000),
+    ];
+    expect(proposalProblems(stale, facts())).toEqual(['vat_review']);
   });
 
   it('refuses sums past what a number holds exactly', () => {

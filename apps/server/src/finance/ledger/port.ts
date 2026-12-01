@@ -17,6 +17,8 @@ export interface PostRequest {
   proposalId: string;
   proposalVersion: number;
   kind: string;
+  /** The bank line the booking books, when it books one: its money on a VAT account waits for a VAT code. */
+  bankLineId?: string | null;
   entryDate: string;
   description: string;
   lines: readonly ProposalLine[];

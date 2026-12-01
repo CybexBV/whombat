@@ -433,9 +433,17 @@ export function chooseVat(lines: readonly ProposalLine[], index: number, code: V
   );
 }
 
+const VAT_ACCOUNT_ROLES: readonly (FinanceAccount['role'] | undefined)[] = [
+  'vat_receivable',
+  'vat_payable',
+  'vat_reverse_charge',
+];
+
 /**
  * `chooseVat`, and under reverse charge on a purchase the VAT due and input VAT beside the line (at `rate` when the
- * line shows none above 0%): without them the return would show the purchase and no VAT.
+ * line's own rate isn't a Dutch one): without them the return would show the purchase and no VAT. A reverse-charge code
+ * is the purchase's, chosen on it or on the VAT line beside it: it goes onto the purchase line alone, whose VAT is
+ * worked out there, and the supplier's VAT line keeps waiting for the owner (that VAT isn't the buyer's to deduct).
  */
 export function chooseVatLines(
   lines: readonly ProposalLine[],
@@ -444,7 +452,23 @@ export function chooseVatLines(
   accounts: readonly FinanceAccount[],
   rate: string | null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
-  return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+  const target = lines[index];
+  if (!target || !isReverseCharge(code))
+    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+  const roles = new Map(accounts.map((a) => [a.code, a.role]));
+  const onVat = (l: ProposalLine) => VAT_ACCOUNT_ROLES.includes(roles.get(l.accountCode));
+  const base = (l: ProposalLine) => (l.vatBase === null ? null : Math.abs(l.vatBase));
+  const main = !onVat(target)
+    ? index
+    : lines.findIndex(
+        (l) =>
+          !onVat(l) && l.vatCode === 'review' && base(l) === base(target) && l.vatRate === target.vatRate,
+      );
+  if (main < 0) return { ok: true, lines: [...lines] };
+  const chosen = lines.map((l, i) =>
+    i === main ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) } : l,
+  );
+  return withReverseChargeVat(chosen, main, { accounts, rate });
 }
 
 /* A draft's lines, changed by the owner --------------------------------------------------------------------------- */
@@ -466,16 +490,19 @@ export function isPlaceholder(line: ProposalLine, suspense: string | null): bool
 }
 
 /**
- * The line of a bank draft that books the statement line on its bank account: the first on one of the business's bank
- * accounts, as Whombat makes it. It is what the bank says happened, so the editor keeps it as it is; null for a draft
- * that isn't a bank line's, or while the bank accounts aren't known.
+ * The line of a bank draft that books the statement line on its bank account: the one on a bank account that names the
+ * statement line (a transfer between two of the business's accounts has a line on each), else the first on one of the
+ * business's bank accounts, as Whombat makes it. It is what the bank says happened, so the editor keeps it as it is;
+ * null for a draft that isn't a bank line's, or while the bank accounts aren't known.
  */
 export function bankAccountLine(
   proposal: Pick<FinanceProposal, 'bankLineId' | 'lines'>,
   bankCodes: readonly string[] | undefined,
 ): number | null {
   if (!proposal.bankLineId || !bankCodes) return null;
-  const at = proposal.lines.findIndex((l) => bankCodes.includes(l.accountCode));
+  const onBank = (l: ProposalLine) => bankCodes.includes(l.accountCode);
+  const own = proposal.lines.findIndex((l) => onBank(l) && l.bankLineId === proposal.bankLineId);
+  const at = own >= 0 ? own : proposal.lines.findIndex(onBank);
   return at < 0 ? null : at;
 }
 
@@ -620,6 +647,22 @@ export function rowsWithVat(
     const line = after.get(r.key);
     return [line && line.vatCode === 'review' && r.vatCode !== 'review' ? { ...r, vatCode: 'review' } : r];
   });
+}
+
+/**
+ * The rows once the owner typed a row's amount. A row under reverse charge has its VAT due and input VAT worked out
+ * again from the amount as it is now, so its VAT never stays at an amount the line no longer has.
+ */
+export function rowsWithAmount(
+  rows: readonly DraftRow[],
+  key: number,
+  amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>,
+  accounts: readonly FinanceAccount[],
+  locale: string,
+): DraftRow[] {
+  const next = rows.map((r) => (r.key === key ? { ...r, ...amount } : r));
+  const code = next.find((r) => r.key === key)?.vatCode;
+  return code && isReverseCharge(code) ? rowsWithVat(next, key, code, accounts, locale) : next;
 }
 
 /* Reports --------------------------------------------------------------------------------------------------------- */

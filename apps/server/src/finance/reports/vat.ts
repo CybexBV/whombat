@@ -37,11 +37,24 @@ function exactReturn<T>(work: () => T): T {
   }
 }
 
+/**
+ * The Dutch return is in euros, and its figures are the journal's cents as they are: books kept in another currency
+ * would give a return in that currency read as euros, so it is refused, with the comparison and the exports built on it.
+ */
+export function requireEuroBooks(administration: Pick<AdministrationRow, 'baseCurrency'>): void {
+  if (administration.baseCurrency !== 'EUR')
+    throw financeError(
+      'vat_not_eur',
+      'The VAT return is in euros, and this business keeps its books in another currency.',
+    );
+}
+
 export async function vatReport(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id'>,
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
   period: PeriodKey,
 ): Promise<VatReport> {
+  requireEuroBooks(administration);
   const { from, to } = periodRange(period);
   const lines = await db
     .select({

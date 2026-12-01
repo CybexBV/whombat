@@ -20,6 +20,7 @@ import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
+  financeBankAccounts,
   financeBankLines,
   financeCounterparties,
   financeDossiers,
@@ -54,6 +55,7 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
               adminId: financeAccounts.adminId,
               id: financeAccounts.id,
               code: financeAccounts.code,
+              type: financeAccounts.type,
               role: financeAccounts.role,
               activeFrom: financeAccounts.activeFrom,
               activeUntil: financeAccounts.activeUntil,
@@ -78,14 +80,18 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
   }
   return rows.map((row) => {
     if (row.status !== 'draft' && row.status !== 'approved') return toFinanceProposal(row, []);
-    const problems: ProposalProblem[] = proposalProblems(row.lines, {
-      entryDate: row.entryDate,
-      startDate: start.get(row.adminId) ?? row.entryDate,
-      accounts: charts.get(row.adminId) ?? new Map(),
-      closed: closed.some(
-        (p) => p.adminId === row.adminId && p.startsOn <= row.entryDate && p.endsOn >= row.entryDate,
-      ),
-    });
+    const problems: ProposalProblem[] = proposalProblems(
+      row.lines,
+      {
+        entryDate: row.entryDate,
+        startDate: start.get(row.adminId) ?? row.entryDate,
+        accounts: charts.get(row.adminId) ?? new Map(),
+        closed: closed.some(
+          (p) => p.adminId === row.adminId && p.startsOn <= row.entryDate && p.endsOn >= row.entryDate,
+        ),
+      },
+      row,
+    );
     return toFinanceProposal(row, problems);
   });
 }
@@ -115,6 +121,28 @@ async function checkCounterparty(tx: Tx, burrowId: string, id: string | null | u
     .from(financeCounterparties)
     .where(and(eq(financeCounterparties.id, id), eq(financeCounterparties.burrowId, burrowId)));
   if (!row) throw notFound('Counterparty');
+}
+
+/**
+ * A bank line's draft marks its lines on the statement's bank account with that bank line, as Whombat's own drafts do,
+ * whoever wrote them: the entry then leads to the statement line, and the line says what the money is.
+ */
+async function withBankLine(
+  tx: Tx,
+  bankLineId: string | null,
+  lines: ProposalLine[],
+): Promise<ProposalLine[]> {
+  if (!bankLineId) return lines;
+  const [bank] = await tx
+    .select({ code: financeAccounts.code })
+    .from(financeBankLines)
+    .innerJoin(financeBankAccounts, eq(financeBankAccounts.id, financeBankLines.bankAccountId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+    .where(eq(financeBankLines.id, bankLineId));
+  if (!bank) return lines;
+  return lines.map((l) =>
+    l.accountCode === bank.code && l.bankLineId !== bankLineId ? { ...l, bankLineId } : l,
+  );
 }
 
 /** Dossiers that are done with (booked, a duplicate, not an invoice) take no new booking. */
@@ -168,7 +196,7 @@ export async function createProposal(
       kind: input.kind,
       entryDate: input.entryDate,
       description: input.description,
-      lines: input.lines,
+      lines: await withBankLine(tx, line?.id ?? null, input.lines),
       madeBy,
       dossierId: dossier?.id ?? null,
       bankLineId: line?.id ?? null,
@@ -210,12 +238,23 @@ async function emitSaved(ctx: ApplyContext, row: ProposalRow): Promise<void> {
 }
 
 /**
- * The assistant's lines with Whombat's guess kept: its tool writes no `placeholder` mark, so a line it leaves on the
- * account Whombat parked money on is still that guess, and the owner still chooses where the money goes. Only the owner
- * makes such a line their own choice.
+ * The assistant's lines with Whombat's guess kept: its tool writes no `placeholder` mark, so while the draft holds
+ * Whombat's guess, a line it leaves on the suspense account is still that guess, and the owner still chooses where the
+ * money goes. The suspense account is whichever has that role now (the chart may have moved it since the guess). Only
+ * the owner makes such a line their own choice.
  */
-function keepPlaceholders(before: readonly ProposalLine[], after: readonly ProposalLine[]): ProposalLine[] {
-  const parked = new Set(before.filter((l) => l.placeholder).map((l) => l.accountCode));
+async function keepPlaceholders(
+  tx: Tx,
+  adminId: string,
+  before: readonly ProposalLine[],
+  after: readonly ProposalLine[],
+): Promise<ProposalLine[]> {
+  if (!before.some((l) => l.placeholder)) return [...after];
+  const suspense = await tx
+    .select({ code: financeAccounts.code })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.role, 'suspense')));
+  const parked = new Set(suspense.map((a) => a.code));
   return after.map((l) => (parked.has(l.accountCode) && !l.placeholder ? { ...l, placeholder: true } : l));
 }
 
@@ -234,6 +273,16 @@ export async function updateProposal(
   await checkVersion(tx, row, input.expectedVersion);
   if (row.status !== 'draft') throw conflict('Only a draft can be changed.');
   await checkCounterparty(tx, ctx.burrow.id, input.counterpartyId);
+  const lines =
+    input.lines === undefined
+      ? undefined
+      : await withBankLine(
+          tx,
+          row.bankLineId,
+          madeBy === 'assistant'
+            ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
+            : input.lines,
+        );
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -241,9 +290,7 @@ export async function updateProposal(
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
-      ...(input.lines !== undefined
-        ? { lines: madeBy === 'assistant' ? keepPlaceholders(row.lines, input.lines) : input.lines }
-        : {}),
+      ...(lines !== undefined ? { lines } : {}),
       madeBy,
       version: row.version + 1,
       updatedAt: ctx.now,
