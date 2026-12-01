@@ -19,7 +19,13 @@
  * sure, for the owner to change before approving.
  */
 import { newId, type ProposalLine } from '@whombat/core';
-import { type BankLineFacts, type BookingMissing, buildPaymentProposal } from '@whombat/core/finance';
+import {
+  addMinor,
+  type BankLineFacts,
+  type BookingMissing,
+  buildPaymentProposal,
+  MoneyRangeError,
+} from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -82,15 +88,24 @@ async function pendingPayments(
     .from(financeProposals)
     .where(and(eq(financeProposals.adminId, adminId), eq(financeProposals.status, 'draft')));
   const pending = new Map<string, number>();
+  const settled = new Set<string>();
   for (const draft of drafts) {
     if (!isBankBooking(draft, draft.lines)) continue;
     for (const l of draft.lines) {
       const side = l.itemRef ? sides.get(l.itemRef) : undefined;
       if (!side || !l.itemRef) continue;
       const settles = side === 'receivable' ? l.credit - l.debit : l.debit - l.credit;
-      pending.set(l.itemRef, (pending.get(l.itemRef) ?? 0) + settles);
+      // Drafts past what a number holds to the cent can't say what is left open: the item is taken as settled, so
+      // matching proposes nothing more against it.
+      try {
+        pending.set(l.itemRef, addMinor(pending.get(l.itemRef) ?? 0, settles));
+      } catch (error) {
+        if (!(error instanceof MoneyRangeError)) throw error;
+        settled.add(l.itemRef);
+      }
     }
   }
+  for (const ref of settled) pending.set(ref, items.find((i) => i.itemRef === ref)?.open ?? 0);
   return pending;
 }
 

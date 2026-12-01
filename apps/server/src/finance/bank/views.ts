@@ -1,6 +1,7 @@
 /** Bank statements and lines as the apps see them (`@whombat/core` `domain/finance.ts`). Reads only. */
 import type { FinanceBankLine, FinanceBankStatement } from '@whombat/core';
 import type { financeBankLines, financeBankStatements } from '../../db/schema/index';
+import { exactCents } from '../reports/balances';
 
 export type StatementRow = typeof financeBankStatements.$inferSelect;
 export type BankLineRow = typeof financeBankLines.$inferSelect;
@@ -9,7 +10,8 @@ export type BankLineRow = typeof financeBankLines.$inferSelect;
  * A statement with its stored lines' count and sum. It balances when the opening plus its own lines gives the closing:
  * the lines its file listed, kept when it was stored, so lines an earlier overlapping statement brought still count;
  * for a statement stored before those were kept, the lines stored with it. `before` is the account's statement before
- * it, if any: a gap is its opening minus that one's closing.
+ * it, if any: a gap is its opening minus that one's closing. Both are worked out exactly: a balance past what a number
+ * holds is compared as whole numbers, and a gap past it is refused (`too_large`) rather than shown rounded.
  */
 export function toFinanceBankStatement(
   row: StatementRow,
@@ -17,7 +19,8 @@ export function toFinanceBankStatement(
   before: Pick<StatementRow, 'toDate' | 'closingBalance'> | null = null,
 ): FinanceBankStatement {
   const own = row.linesTotal ?? lines.sum;
-  const gap = before ? row.openingBalance - before.closingBalance : 0;
+  // Two whole numbers within the exact range subtract exactly whenever the difference is in it too.
+  const gap = before ? exactCents(row.openingBalance - before.closingBalance) : 0;
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -29,7 +32,7 @@ export function toFinanceBankStatement(
     openingBalance: row.openingBalance,
     closingBalance: row.closingBalance,
     currency: row.currency,
-    balanced: row.openingBalance + own === row.closingBalance,
+    balanced: BigInt(row.openingBalance) + BigInt(own) === BigInt(row.closingBalance),
     lineCount: lines.count,
     linesInFile: row.linesInFile,
     gap: before && gap !== 0 ? { amount: gap, after: before.toDate } : null,
