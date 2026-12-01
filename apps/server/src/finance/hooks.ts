@@ -1,0 +1,60 @@
+/**
+ * Finance's hand-offs between its own parts (docs/architecture/finance.md), so each part can be written and tested on
+ * its own: documents say when dossiers are ready to book, imports say when bank lines arrived, and booking listens and
+ * makes draft proposals. A hand-off runs after the commit as background work, one burrow at a time, and a failing
+ * listener is logged, never thrown back at the person whose change it followed.
+ */
+import type { ApplyContext } from '../commit/types';
+import type { Services } from '../services';
+
+export interface FinanceHookEvents {
+  /** Dossiers that became `ready`: checked fields and a known administration. Booking makes their drafts. */
+  dossiersReady: { burrowId: string; dossierIds: string[] };
+  /** Bank lines an import stored (new ones only). Booking matches them with open items and makes drafts. */
+  bankLinesStored: { burrowId: string; bankLineIds: string[] };
+}
+
+export type FinanceHookName = keyof FinanceHookEvents;
+export type FinanceHookHandler<K extends FinanceHookName> = (
+  services: Services,
+  event: FinanceHookEvents[K],
+) => Promise<void>;
+
+const handlers: { [K in FinanceHookName]: Set<FinanceHookHandler<K>> } = {
+  dossiersReady: new Set(),
+  bankLinesStored: new Set(),
+};
+
+/** Listens to `name` from now on. Returns a function that stops listening, for tests. */
+export function onFinanceHook<K extends FinanceHookName>(
+  name: K,
+  handler: FinanceHookHandler<K>,
+): () => void {
+  const set = handlers[name] as Set<FinanceHookHandler<K>>;
+  set.add(handler);
+  return () => set.delete(handler);
+}
+
+/** Tells the listeners of `name` after this command commits. Nothing happens when nobody listens or nothing changed. */
+export function emitFinanceHook<K extends FinanceHookName>(
+  ctx: Pick<ApplyContext, 'background' | 'services'>,
+  name: K,
+  event: FinanceHookEvents[K],
+): void {
+  const set = handlers[name] as Set<FinanceHookHandler<K>>;
+  if (set.size === 0) return;
+  const services = ctx.services;
+  ctx.background(
+    `finance ${name}`,
+    async () => {
+      for (const handler of [...set]) {
+        try {
+          await handler(services, event);
+        } catch (err) {
+          services.log.warn({ err: String(err), hook: name }, 'finance hand-off failed');
+        }
+      }
+    },
+    `finance-hook:${event.burrowId}`,
+  );
+}
