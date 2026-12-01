@@ -67,12 +67,10 @@ export function ownAddressRoutes(req: IncomingMessage, res: ServerResponse, path
  * The own address's side of the listener: its hosts and their certificates as the own-address state has them now (the
  * current host, and the one it is leaving while that still works).
  */
-export function ownAddressDoor(
-  state: {
-    webHosts(): readonly string[];
-    contextFor(host: string): SecureContext | null;
-  },
-): DirectDoor {
+export function ownAddressDoor(state: {
+  webHosts(): readonly string[];
+  contextFor(host: string): SecureContext | null;
+}): DirectDoor {
   return {
     hosts: () => state.webHosts(),
     context: (host) => state.contextFor(host),
