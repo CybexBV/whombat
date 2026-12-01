@@ -170,6 +170,8 @@ export async function chooseSession(
         ne(dispatches.id, d.id),
         inArray(dispatches.state, ['done', 'cancelled']),
         isNotNull(dispatches.finishedAt),
+        // A turn that ran: one queued again and then ended before a claim keeps its session but not when it ran.
+        isNotNull(dispatches.claimedAt),
       ),
     )
     .orderBy(desc(dispatches.finishedAt))
@@ -365,6 +367,8 @@ async function lastTurnOf(db: Queryable, row: DispatchRow) {
         eq(dispatches.agentId, row.agentId),
         ne(dispatches.id, row.id),
         isNotNull(dispatches.finishedAt),
+        // One queued again after an attempt and ended before its next claim doesn't say when that attempt ran.
+        isNotNull(dispatches.claimedAt),
       ),
     )
     .orderBy(desc(dispatches.finishedAt))

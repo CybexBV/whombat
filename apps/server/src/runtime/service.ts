@@ -829,7 +829,7 @@ export class RunnerRuntime {
       // so only its owner publishes "running"; every beat still renews the lease
       // and records its activity under the existing runner/attempt fence.
       const [before] = await tx
-        .select({ state: dispatches.state })
+        .select({ state: dispatches.state, providerSessionId: dispatches.providerSessionId })
         .from(dispatches)
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
         .for('update');
@@ -842,7 +842,7 @@ export class RunnerRuntime {
           leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
           // A live turn keeps its Whombat tools however long it runs, within its wall time (EA-04).
           tokenExpiresAt: slidTokenExpiry(this.services, now),
-          ...(await sessionReport(ctx, row, body)),
+          ...(await sessionReport(ctx, { ...row, providerSessionId: before.providerSessionId }, body)),
           ...(reason ? { cancelReason: reason } : {}),
         })
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))

@@ -136,7 +136,9 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
 - **Deleting and clearing**: deleting a thread, editing a message and Clear chats forget Digger sessions through the
   durable session-forget path (`hermes_session_drops` and the runner's `sessions.delete`). `DiggerServer` routes
   `session.forget` to `DiggerTurnRunner.forgetSession` → `SessionStore.forget`, dropping the warm copy and memory
-  snapshot, deleting `<id>.jsonl` and ignoring late appends for forgotten ids.
+  snapshot, deleting `<id>.jsonl` and ignoring late appends for forgotten ids. The delete also takes the write records
+  of the turns that ran in the session, so the server hands it to the runner only once every one of those turns ended
+  for good: a turn that moved off the session and waits to try again still reads its record.
 
 ## Model routes and development stand-in
 
