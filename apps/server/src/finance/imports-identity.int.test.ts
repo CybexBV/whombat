@@ -590,7 +590,7 @@ describe('a payroll run corrected under its reference', () => {
     expect(problemsOf(fresh)).toEqual(['duplicate @ run LR2026/01 changed']);
     expect((await run(second.id)).import).toMatchObject({
       status: 'done',
-      summary: { payrollRuns: 0, payrollRunsSkipped: 2 },
+      summary: { payrollRuns: 0, payrollRunsSkipped: 1, payrollRunsChanged: 1 },
     });
     expect((await runsOf(adminId)).map((r) => r.importId)).toEqual([first.id, first.id]);
   });

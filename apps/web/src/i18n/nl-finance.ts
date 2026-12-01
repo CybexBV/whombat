@@ -587,6 +587,10 @@ export const NL_FINANCE = {
   'fin.imp.sum.payrollRuns': { one: '1 verloning', other: '{n} verloningen' },
   'fin.imp.sum.accounts': { one: '1 nieuwe rekening', other: '{n} nieuwe rekeningen' },
   'fin.imp.sum.skipped': { one: '1 was er al', other: '{n} waren er al' },
+  'fin.imp.sum.changedRuns': {
+    one: '1 gewijzigde verloning niet overgenomen',
+    other: '{n} gewijzigde verloningen niet overgenomen',
+  },
   'fin.imp.sum.nothing': 'niets nieuws',
   'fin.imp.doneWhat': 'Geïmporteerd: {what}.',
   'fin.imp.state.failed': '{date} · gestopt',

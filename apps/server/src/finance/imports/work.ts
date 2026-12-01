@@ -215,6 +215,7 @@ export interface ImportCounts {
   bankLinesSkipped: number;
   payrollRuns: number;
   payrollRunsSkipped: number;
+  payrollRunsChanged: number;
   proposals: number;
   referenceRows: number;
 }
@@ -229,6 +230,7 @@ export const NO_COUNTS: ImportCounts = {
   bankLinesSkipped: 0,
   payrollRuns: 0,
   payrollRunsSkipped: 0,
+  payrollRunsChanged: 0,
   proposals: 0,
   referenceRows: 0,
 };

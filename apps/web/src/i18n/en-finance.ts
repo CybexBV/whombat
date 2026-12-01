@@ -574,6 +574,10 @@ export const EN_FINANCE = {
   'fin.imp.sum.payrollRuns': { one: '1 pay run', other: '{n} pay runs' },
   'fin.imp.sum.accounts': { one: '1 new account', other: '{n} new accounts' },
   'fin.imp.sum.skipped': { one: '1 there already', other: '{n} there already' },
+  'fin.imp.sum.changedRuns': {
+    one: '1 changed pay run left as it was',
+    other: '{n} changed pay runs left as they were',
+  },
   'fin.imp.sum.nothing': 'nothing new',
   'fin.imp.doneWhat': 'Imported: {what}.',
   'fin.imp.state.failed': '{date} · stopped',

@@ -391,7 +391,7 @@ async function storePayrollRuns(
   const { known, changed } = await payrollChanges(tx, c.admin.id, work.runs);
   refuseUnsaidChanges(work.runs, changed, said);
   const chart = await chartOf(tx, c.admin.id);
-  const counts = { payrollRuns: 0, payrollRunsSkipped: 0, proposals: 0 };
+  const counts = { payrollRuns: 0, payrollRunsSkipped: 0, payrollRunsChanged: 0, proposals: 0 };
   for (const run of work.runs) {
     const [row] = await tx
       .insert(financePayrollRuns)
@@ -412,10 +412,13 @@ async function storePayrollRuns(
       })
       .returning();
     if (!row) {
-      // Compared above under the same lock; a run met only now is compared before it counts as a repeat.
-      if (!known.has(run.runRef))
-        refuseUnsaidChanges([run], (await payrollChanges(tx, c.admin.id, [run])).changed, said);
-      counts.payrollRunsSkipped++;
+      // Compared above under the same lock; a run met only now is compared before it counts. A changed run the
+      // preview said is left as it was and counted apart from a repeat, so the summary doesn't call it the same.
+      const differs = known.has(run.runRef)
+        ? changed.has(run.runRef)
+        : (await payrollChanges(tx, c.admin.id, [run])).changed.has(run.runRef);
+      if (differs) refuseUnsaidChanges([run], new Set([run.runRef]), said);
+      counts[differs ? 'payrollRunsChanged' : 'payrollRunsSkipped']++;
       continue;
     }
     counts.payrollRuns++;

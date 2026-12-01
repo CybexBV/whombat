@@ -760,6 +760,19 @@ describe('imports', () => {
     referenceRows: 0,
   };
 
+  it('says a changed pay run apart from one that was there already', () => {
+    expect(
+      importSummaryParts({
+        kind: 'payroll_csv',
+        summary: { ...summary, payrollRuns: 1, payrollRunsSkipped: 1, payrollRunsChanged: 1 },
+      }),
+    ).toEqual([
+      { key: 'fin.imp.sum.payrollRuns', n: 1 },
+      { key: 'fin.imp.sum.skipped', n: 1 },
+      { key: 'fin.imp.sum.changedRuns', n: 1 },
+    ]);
+  });
+
   it('says what a finished import brought, and nothing before it is done', () => {
     expect(importSummaryParts({ kind: 'xaf', summary: { ...summary, entries: 1, openItems: 5 } })).toEqual([
       { key: 'fin.imp.sum.opening' },

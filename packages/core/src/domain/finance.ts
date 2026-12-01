@@ -812,6 +812,8 @@ export const ImportSummary = z.object({
   bankLinesSkipped: z.number().int().min(0),
   payrollRuns: z.number().int().min(0),
   payrollRunsSkipped: z.number().int().min(0),
+  /** Runs there already with other figures, which the preview said and the import left as they were (none before this count). */
+  payrollRunsChanged: z.number().int().min(0).optional(),
   /** Draft booking proposals made (one per payroll run). */
   proposals: z.number().int().min(0),
   /** The accountant's figures stored: month-end balances or VAT rubrics. */

@@ -900,6 +900,7 @@ export function importSummaryParts(imp: Pick<FinanceImport, 'kind' | 'summary'>)
   if (s.accountsAdded) parts.push({ key: 'fin.imp.sum.accounts', n: s.accountsAdded });
   const skipped = s.bankLinesSkipped + s.payrollRunsSkipped;
   if (skipped) parts.push({ key: 'fin.imp.sum.skipped', n: skipped });
+  if (s.payrollRunsChanged) parts.push({ key: 'fin.imp.sum.changedRuns', n: s.payrollRunsChanged });
   return parts.length ? parts : [{ key: 'fin.imp.sum.nothing' }];
 }
 

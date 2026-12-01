@@ -597,7 +597,8 @@ provider's and named by it. A file's runs are told apart by the reference as sto
 under a reference already stored is skipped; when its period or lines differ (compared by the fingerprint the stored run
 keeps, or for a run stored before it was kept, the one its import kept in its `progress`), the preview says so
 (`duplicate`, `run <ref> changed`, not blocking) and keeps the runs it said (`depends.payrollChanged`). Each chunk
-compares its runs again under the lock: a repeat is skipped, and so is a changed run the preview said; a changed run it
+compares its runs again under the lock: a repeat is skipped, and a changed run the preview said is left as it was and
+counted apart (`payrollRunsChanged`, “changed pay runs left as they were”); a changed run it
 didn't say (its original came in after the preview) refuses the chunk as `stale`, naming the run (`duplicate`, blocking),
 and a new preview of the file says it.
 
