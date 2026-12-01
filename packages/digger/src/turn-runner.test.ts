@@ -1349,6 +1349,86 @@ describe('DiggerTurnRunner integration', () => {
     }
   });
 
+  it('writes nothing to memory once a private (Finance) tool ran in the turn, and reviews nothing of it', async () => {
+    // What a Finance tool gives back must not reach memory, which goes into every later prompt, members' turns too.
+    const mcp = await startFakeMcpServer(
+      [
+        {
+          name: 'finance_overview',
+          description: 'The books.',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+      () => ({ content: [{ type: 'text', text: 'Acme Supplies B.V.: €121,00 open.' }] }),
+    );
+    try {
+      const turnWith = async (dispatchId: string, replies: Parameters<typeof fakeToolCallReply>[0][]) => {
+        const fake = new FakeModelTransport([
+          ...replies.map((calls) => fakeToolCallReply(calls)),
+          fakeTextReply('Done.'),
+          // The post-answer review's own answer, when one runs.
+          fakeTextReply('Nothing to save.'),
+        ]);
+        const runner = new DiggerTurnRunner({
+          profileDir,
+          resolveTransport: () => fake,
+          compression: { enabled: false, backgroundEnabled: false },
+          review: { enabled: true, memoryNudgeInterval: 1, skillNudgeInterval: 0 },
+        });
+        const turn = makeTurnContext();
+        try {
+          await runner.run(
+            makeStart(workspaceDir, mcp.url, {
+              dispatchId,
+              policy: {
+                default: 'block',
+                privateTools: { tools: ['mcp__whombat__finance_*'], message: 'Not saved now.' },
+                rules: [{ tools: ['*'], action: 'allow' }],
+              },
+            }),
+            turn.ctx,
+          );
+          await runner.reviewer.waitForIdle(5_000);
+        } finally {
+          await runner.close();
+        }
+        return {
+          refused: turn.events
+            .filter((e) => e.type === 'permission' && !e.allowed)
+            .map((e) => (e.type === 'permission' ? e.tool : '')),
+          reviewed: fake.requests.some((r) =>
+            JSON.stringify(r.request.messages).includes('Review the conversation above'),
+          ),
+        };
+      };
+      const memoryText = async () =>
+        readFile(join(profileDir, 'memories', 'MEMORY.md'), 'utf8').catch(() => '');
+      const call = (id: string, name: string, input: Record<string, unknown> = {}) => ({ id, name, input });
+      const remembered = (id: string, content: string) =>
+        call(id, 'memory', { target: 'memory', operations: [{ action: 'add', content }] });
+
+      // Before the Finance call memory works as ever; after it, the write is refused and no review reads the turn.
+      expect(
+        await turnWith('dsp_books', [
+          [remembered('tc_before', 'Prefers short answers.')],
+          [call('tc_books', 'mcp__whombat__finance_overview')],
+          [remembered('tc_after', 'Acme Supplies B.V. owes €121,00.')],
+        ]),
+      ).toEqual({ refused: ['memory'], reviewed: false });
+      expect(await memoryText()).toContain('Prefers short answers.');
+      expect(await memoryText()).not.toContain('Acme');
+
+      // A turn without Finance keeps memory and its review.
+      expect(await turnWith('dsp_plain', [[remembered('tc_plain', 'Likes tea.')]])).toEqual({
+        refused: [],
+        reviewed: true,
+      });
+      expect(await memoryText()).toContain('Likes tea.');
+    } finally {
+      await mcp.close();
+    }
+  });
+
   it('compacts context near the window keeping tool call/result pairs, active todos, usage, and cold-resume state', async () => {
     const mcp = await startFakeMcpServer(
       [{ name: 'big_read', description: 'Returns a large log chunk.', inputSchema: { type: 'object' } }],

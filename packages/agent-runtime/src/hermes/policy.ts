@@ -25,13 +25,17 @@
  * - A turn a member asked for (`askedByMember`: an admin and a member who sees every channel too) doesn't search past
  *   sessions (`session_search`): the owner's profile keeps every thread's, with the approval cards the owner's turns
  *   read in full and the channels the member may not see.
- * - A turn the server keeps out of past sessions (`DispatchContext.pastSessions` false: Finance is on and others read
+ * - A turn the server keeps out of past sessions (`DispatchContext.pastSessions` false: Finance was on and others read
  *   this turn's answer) doesn't search them either: the owner's Finance turns left invoices and amounts in them. Digger
  *   follows this policy too, so it neither offers nor runs `session_search` there.
+ * - What a Finance tool gives back stays out of memory and skills, which go into every later prompt, members' turns
+ *   included: once one of Finance's tools runs in a turn (`privateTools`, kept per call by the plugin and by Digger),
+ *   `memory` and `skill_manage` are refused for the rest of it and the post-answer review does nothing; a turn that
+ *   continues a session one already ran in (`DispatchContext.memoryWrites` false) has none of them from the start.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
-import type { DispatchContext } from '@whombat/core/contracts';
+import { type DispatchContext, FINANCE_TOOL_NAMES } from '@whombat/core/contracts';
 import { AHEAD_TOOL_NAMES, quietTurn, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import type { ToolAsk } from '../contract';
@@ -64,6 +68,12 @@ export interface HermesPolicy {
    * looks-ahead.md), which read strangers' text: the plugin gives it a review that does nothing. Absent: true.
    */
   review?: boolean;
+  /**
+   * Tools whose results stay out of memory (Finance's): once one is called in a turn, `memory` and `skill_manage` are
+   * refused with `message` for the rest of it and the post-answer review does nothing. The plugin and Digger keep this
+   * per call; absent: no such tools.
+   */
+  privateTools?: { tools: string[]; message: string };
 }
 
 /**
@@ -225,6 +235,13 @@ export const SHARED_ANSWER_SESSIONS_REFUSED =
 /** Hermes's tools that change the profile's memory or skills. */
 const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
 
+/**
+ * What the agent reads when it writes to memory or skills after Finance's tools ran in this conversation: memory goes
+ * into every later turn, members' too.
+ */
+export const FINANCE_MEMORY_REFUSED =
+  'This conversation holds what Finance showed you, so nothing is saved to memory or skills now. Answer without it.';
+
 /** The tools that change files or run the model's own code: Hermes's and Claude Code's. */
 const FILE_CHANGE_TOOLS = [
   'write_file',
@@ -263,9 +280,14 @@ export function askedByMember(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
   return askerMissesChannels(ctx) || (ctx.askedBy != null && ctx.askedBy.access !== null);
 }
 
-/** Whether the server keeps this turn out of past sessions (Finance is on and others read its answer). */
+/** Whether the server keeps this turn out of past sessions (Finance was on and others read its answer). */
 export function pastSessionsClosed(ctx: Pick<DispatchContext, 'pastSessions'>): boolean {
   return ctx.pastSessions === false;
+}
+
+/** Whether the server keeps this turn out of memory and skills (its session already holds Finance's results). */
+export function memoryWritesClosed(ctx: Pick<DispatchContext, 'memoryWrites'>): boolean {
+  return ctx.memoryWrites === false;
 }
 
 /** What the agent reads when a key is off for a tool. */
@@ -307,23 +329,29 @@ export const AHEAD_REFUSED =
 export const AHEAD_TRIAGE_REFUSED =
   'While looking through new mail you only pick: end with ahead_triage, the mails’ numbers and a matter’s ref where one fits.';
 
-/** A Looks ahead tool as Claude Code and Hermes name it (`mcp__whombat__<tool>`, `mcp__editor_whombat_<tag>__<tool>`). */
-const aheadToolPatterns = (tools: readonly string[]) =>
+/** Whombat's tools as Claude Code and Hermes name them (`mcp__whombat__<tool>`, `mcp__editor_whombat_<tag>__<tool>`). */
+const whombatToolPatterns = (tools: readonly string[]) =>
   tools.flatMap((tool) => [`mcp__whombat__${tool}`, `mcp__editor_whombat_*__${tool}`]);
 
 /**
  * A Looks ahead turn's own tools, so this policy holds on its own as well as the server: a triage pass only
  * `ahead_triage`; every other check `AHEAD_TOOL_NAMES` but that one.
  */
-const AHEAD_TRIAGE_PATTERNS = aheadToolPatterns(['ahead_triage']);
-const AHEAD_TOOL_PATTERNS = aheadToolPatterns(AHEAD_TOOL_NAMES.filter((t) => t !== 'ahead_triage'));
+const AHEAD_TRIAGE_PATTERNS = whombatToolPatterns(['ahead_triage']);
+const AHEAD_TOOL_PATTERNS = whombatToolPatterns(AHEAD_TOOL_NAMES.filter((t) => t !== 'ahead_triage'));
 
 /**
  * An update note (Whombat update-notes.md) only writes: its one tool is `update_note`, and nothing of Hermes's (no
  * memory, skills, sessions, commands, files, browser or web) and no post-answer review.
  */
 export const UPDATE_NOTE_REFUSED = 'While writing the update note you only write it: end with update_note.';
-const UPDATE_NOTE_PATTERNS = aheadToolPatterns(UPDATE_NOTE_TOOL_NAMES);
+const UPDATE_NOTE_PATTERNS = whombatToolPatterns(UPDATE_NOTE_TOOL_NAMES);
+
+/** Finance's tools: what they give back never goes into memory or skills (`HermesPolicy.privateTools`). */
+const FINANCE_PRIVATE_TOOLS = {
+  tools: whombatToolPatterns(FINANCE_TOOL_NAMES),
+  message: FINANCE_MEMORY_REFUSED,
+};
 
 /** The turn's policy from its context: see the file comment. */
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
@@ -348,10 +376,15 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
     };
   }
   const outside = isOutsideTurn(ctx);
+  const memoryClosed = memoryWritesClosed(ctx);
   if (options.replyOnly)
     return {
       default: 'block',
-      ...(quietTurn(ctx.dispatch.trigger) || cappedTurn(ctx) || outside ? { review: false } : {}),
+      ...(quietTurn(ctx.dispatch.trigger) || cappedTurn(ctx) || outside || memoryClosed
+        ? { review: false }
+        : {}),
+      // The review reads the whole session: one a Finance tool ran in gets none.
+      privateTools: FINANCE_PRIVATE_TOOLS,
       rules: [
         {
           tools: ['*'],
@@ -422,6 +455,10 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
     : pastSessionsClosed(ctx)
       ? [{ tools: ['session_search'], action: 'block', message: SHARED_ANSWER_SESSIONS_REFUSED }]
       : [];
+  // A session that holds Finance's results keeps them out of memory and skills from the turn's start.
+  const memoryRules: HermesPolicyRule[] = memoryClosed
+    ? [{ tools: MEMORY_WRITE_TOOLS, action: 'block', message: FINANCE_MEMORY_REFUSED }]
+    : [];
   // Turns started from outside input stay out of personal memory, sessions, skills, Vault servers and the owner's browser.
   const outsideRules: HermesPolicyRule[] = outside
     ? [
@@ -465,11 +502,13 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         { tools: [...HERMES_FILE_TOOLS, ...READ_TOOLS], paths: ['$HERMES_HOME/skills'], action: 'allow' },
       ];
   return {
-    ...(capped || outside ? { review: false } : {}),
+    ...(capped || outside || memoryClosed ? { review: false } : {}),
+    privateTools: FINANCE_PRIVATE_TOOLS,
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
       ...outsideRules,
       ...cappedRules,
+      ...memoryRules,
       ...askerRules,
       ...podRules,
       { tools: [...whombatPatterns], action: 'allow' },

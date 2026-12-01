@@ -5,8 +5,9 @@
  * served nor run in a turn a member asked for, in a channel or a branch room, in a turn Whombat woke by itself, or while
  * Finance is off, and the switch stays the owner's. The signed log keeps ids and counts, never the amounts or names; a
  * card's words stay on the card (the Inbox, search and a member's copy say only which act it was); a session Finance's
- * tools ran in goes on only in another Finance turn, and the engine's search of past sessions is off wherever others read
- * the answer; and Finance's two signers run only their own background commands.
+ * tools ran in goes on only in another Finance turn, the engine's search of past sessions is off wherever others read
+ * the answer, and a turn continuing a session a Finance tool was called in writes nothing to memory; and Finance's two
+ * signers run only their own background commands.
  * Needs Postgres: turns, approvals, dossiers, drafts, sessions and the journal are rows, and every change goes through
  * the commit pipeline.
  */
@@ -21,6 +22,7 @@ import { createChannel } from '../../channels/commands';
 import { addTestMember } from '../../channels/testing';
 import { decideApproval } from '../../commands/approvals';
 import { sendMessage } from '../../commands/messages';
+import { loadBurrowRow } from '../../commit/pipeline';
 import {
   approvals,
   dispatches,
@@ -31,14 +33,19 @@ import {
   financeDossierDocuments,
   financeDossiers,
   financeEntries,
+  financeModule,
   financeProposals,
   notifications,
   searchDocuments,
 } from '../../db/schema/index';
 import { thePersonAccountId } from '../../domain/the-person';
+import { needsYou } from '../../home/overview';
 import { callTool, mcpToolList } from '../../mcp/server';
 import { approvalForMember } from '../../members/approval-view';
+import { loadPrincipalRow } from '../../read/principals';
 import { toApproval } from '../../read/work';
+import { workOverview } from '../../read/work-overview';
+import { withToolActivity } from '../../runtime/activity-mcp';
 import { buildDispatchContext } from '../../runtime/context';
 import { chooseSession, claimedSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
@@ -326,6 +333,33 @@ describe('in the owner’s own turn', () => {
     expect(trail.body.trail.approval).toMatchObject({ decisionRef: card?.id, version: proposal.version });
   });
 
+  it('asks no yes for a draft that can’t be posted: the assistant hears what is wrong instead', async () => {
+    const mine = await turn();
+    const drafted = await call(mine, 'finance_propose', {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-01-29',
+      description: 'Desk lamp',
+      lines: [
+        { accountCode: expense, debit: 10000, description: 'Desk lamp' },
+        { accountCode: liability, credit: 9000, description: 'Desk lamp' },
+      ],
+    });
+    expect(drafted.isError, JSON.stringify(drafted.body)).toBe(false);
+    const proposal = drafted.body.proposal;
+    expect(proposal.problems).toContain('unbalanced');
+
+    const cardsBefore = (await db().select({ id: approvals.id }).from(approvals)).length;
+    const asked = await call(mine, 'finance_post', {
+      proposalId: proposal.id,
+      expectedVersion: proposal.version,
+    });
+    expect(asked.isError).toBe(true);
+    expect(asked.body.error.details).toMatchObject({ code: 'proposal_problems' });
+    expect(asked.body.error.details.problems).toContain('unbalanced');
+    expect((await db().select({ id: approvals.id }).from(approvals)).length).toBe(cardsBefore);
+  });
+
   it('keeps the amounts, names and numbers out of the signed log', async () => {
     const rows = await db()
       .select()
@@ -389,6 +423,42 @@ describe('in the owner’s own turn', () => {
     const words = JSON.stringify(signed.map((e) => [e.text, e.where, e.payload]));
     for (const secret of ['Holding', '4321', '43,21', 'Printer ink']) expect(words).not.toContain(secret);
     expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, card.id))).toEqual([]);
+  });
+
+  it('is said yes to only on the approval itself: the Inbox offers Open, nothing runs tonight, the work list asks no yes', async () => {
+    const { card } = await askToPost(
+      [
+        { accountCode: expense, debit: 2500, description: 'Desk lamp' },
+        { accountCode: liability, credit: 2500, description: 'Desk lamp' },
+      ],
+      'Desk lamp',
+    );
+    const burrow = await loadBurrowRow(db(), TEST_BURROW_ID);
+    const owner = await loadPrincipalRow(db(), IDS.mara);
+    if (!burrow || !owner) throw new Error('no owner');
+    // The Inbox's row: Open, to the approval with every line, and no yes of its own.
+    const item = (await needsYou(t.services, { burrow, principal: owner })).find(
+      (i) => i.approvalNumber === card.number,
+    );
+    expect(item?.actions.map((a) => a.kind)).toEqual(['open']);
+    expect(item?.actions[0]?.href).toBe(`/chat?approval=${card.number}`);
+    // A yes for tonight would book a draft that may change before then.
+    await expect(
+      t.commit(IDS.mara, decideApproval, {
+        number: card.number,
+        decision: 'approve',
+        executeAt: new Date(now().getTime() + 3_600_000).toISOString(),
+      }),
+    ).rejects.toThrow(/now or not at all/);
+    // The work list's item can be opened or declined, not approved.
+    const work = await workOverview(t.services, owner, TEST_BURROW_ID);
+    const listed = work.sections
+      .flatMap((section) => section.items)
+      .find((i) => i.refs?.approvalNumber === card.number);
+    expect(listed?.actions).toEqual(['decline', 'open']);
+    // On the approval itself the yes posts it.
+    const yes = await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
+    expect(yes.status).toBe('ok');
   });
 });
 
@@ -483,7 +553,7 @@ describe('anywhere else', () => {
     expect(kept).toBeNull();
   });
 
-  it('the engine’s search of past sessions is off wherever others read the answer, while Finance is on', async () => {
+  it('the engine’s search of past sessions is off wherever others read the answer, once Finance was on', async () => {
     const made = await t.commit(IDS.mara, createChannel, { name: 'books-elsewhere' });
     if (made.status !== 'ok') throw new Error('no channel');
     const channel = made.result.conversationId;
@@ -499,14 +569,55 @@ describe('anywhere else', () => {
     // The owner's private Chat: only they read it, whatever woke the turn.
     expect(await pastSessions(await turn())).toBeUndefined();
     expect(await pastSessions(await turn(CHAT, { trigger: 'schedule' }))).toBeUndefined();
-    // A box without Finance (or with it off) searches as before.
+    // Switched off, the sessions still hold what Finance gave back: a channel's turn still doesn't search them.
     await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
     try {
-      expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBeUndefined();
+      expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBe(false);
       expect(await pastSessions(await turn())).toBeUndefined();
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }
+    // A box that never had Finance searches as before.
+    await db().delete(financeModule).where(eq(financeModule.burrowId, TEST_BURROW_ID));
+    try {
+      expect(await pastSessions(await turn(channel, { trigger: 'mention' }))).toBeUndefined();
+    } finally {
+      await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
+    }
+  });
+
+  it('a turn that continues a session a Finance tool was called in writes nothing to memory; one only offered it does', async () => {
+    const memoryWrites = async (auth: AgentAuth) => {
+      const [row] = await db().select().from(dispatches).where(eq(dispatches.id, auth.dispatchId));
+      if (!row) throw new Error('no turn');
+      return (await buildDispatchContext(t.services, row)).memoryWrites;
+    };
+    const inSession = async (auth: AgentAuth, session: string, state: 'done' | 'queued') =>
+      db()
+        .update(dispatches)
+        .set({ providerSessionId: session, state, ...(state === 'done' ? { finishedAt: now() } : {}) })
+        .where(eq(dispatches.id, auth.dispatchId));
+    // The first turn of a session: nothing to keep out yet. It reads the books, through the server's own record.
+    const books = await turn();
+    expect(await memoryWrites(books)).toBeUndefined();
+    const read = await withToolActivity(t.services, books, 'finance_overview', {}, () =>
+      callTool(t.services, books, 'finance_overview', {}),
+    );
+    expect(read.isError).not.toBe(true);
+    const used = `hermes:books-${newId('dispatch')}`;
+    await inSession(books, used, 'done');
+    const next = await turn();
+    await inSession(next, used, 'queued');
+    expect(await memoryWrites(next)).toBe(false);
+
+    // A session whose turns were offered Finance but never called it keeps memory as ever.
+    const chat = await turn();
+    await withToolActivity(t.services, chat, 'post_message', {}, async () => ({ content: [] }));
+    const offered = `hermes:chat-${newId('dispatch')}`;
+    await inSession(chat, offered, 'done');
+    const later = await turn();
+    await inSession(later, offered, 'queued');
+    expect(await memoryWrites(later)).toBeUndefined();
   });
 
   it('Finance’s own signers run only their own background commands; no other system signer acts on the books', async () => {

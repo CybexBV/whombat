@@ -49,7 +49,14 @@ import {
 import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { dispatches, financeModule, hermesSessionDrops, principals, runs } from '../db/schema/index';
+import {
+  activities,
+  dispatches,
+  financeModule,
+  hermesSessionDrops,
+  principals,
+  runs,
+} from '../db/schema/index';
 import { type CacheJudgement, judgeCache, type StoredUsage } from '../domain/cache-result';
 import { financeServedIn } from '../finance/module';
 import {
@@ -60,6 +67,7 @@ import {
 } from '../hermes-home/housekeeping';
 import { turnReadsAsMember } from '../members/approval-view';
 import type { Services } from '../services';
+import { mcpActivityCall } from './activity-mcp';
 import type { DispatchRow } from './context';
 import { hasOutsidersMessages } from './outsiders-view';
 import { outsidersTurn } from './person';
@@ -348,6 +356,37 @@ const FINANCE_TOOLS: ReadonlySet<string> = new Set(FINANCE_TOOL_NAMES);
 /** Whether a turn's tools (as its MCP server lists them) hold Finance's; unknown counts as not. */
 function servesFinance(served: readonly string[] | null): boolean {
   return !!served?.some((name) => FINANCE_TOOLS.has(name));
+}
+
+/** Finance's tools as their activity rows name them (`whombat.finance_…`): every call the server ran has one. */
+const FINANCE_ACTIVITY_TOOLS = FINANCE_TOOL_NAMES.map((name) => mcpActivityCall(name, null).tool);
+
+/**
+ * Whether a Finance tool was called in this session (an activity row of a turn that ran in it, an earlier attempt of
+ * this one too): the transcript holds what it gave back, so a turn that continues it writes nothing to memory or skills,
+ * which go into every later prompt, members' turns included. Only a call counts, not a tool list: the owner's Chat
+ * keeps its memory until Finance is actually used there. A box that never had Finance is asked nothing more.
+ */
+export async function financeCalledIn(
+  tx: Queryable,
+  d: Pick<DispatchRow, 'agentId' | 'burrowId'>,
+  session: string,
+): Promise<boolean> {
+  const [had] = await tx
+    .select({ burrowId: financeModule.burrowId })
+    .from(financeModule)
+    .where(eq(financeModule.burrowId, d.burrowId));
+  if (!had) return false;
+  const turns = tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(and(eq(dispatches.agentId, d.agentId), eq(dispatches.providerSessionId, session)));
+  const [row] = await tx
+    .select({ id: activities.id })
+    .from(activities)
+    .where(and(inArray(activities.dispatchId, turns), inArray(activities.tool, FINANCE_ACTIVITY_TOOLS)))
+    .limit(1);
+  return !!row;
 }
 
 /**

@@ -29,3 +29,12 @@ export type DispatchSession = z.infer<typeof DispatchSession>;
  * (`askedBy`). Only ever sent as false, so a runner from before it reads nothing it doesn't know.
  */
 export const PastSessions = z.boolean().optional();
+
+/**
+ * `DispatchContext.memoryWrites`. False: nothing goes into the engine's memory or skills in this turn (`memory` and
+ * `skill_manage` are refused, and no post-answer review runs), because the session it continues already holds what a
+ * Finance tool gave back (Whombat finance.md). Memory goes into every later prompt, channels' and members' turns
+ * included. Absent: as before; within a turn the engines also stop writing once a Finance tool runs (the tool policy's
+ * `privateTools`). Only ever sent as false.
+ */
+export const MemoryWrites = z.boolean().optional();

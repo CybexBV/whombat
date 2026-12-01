@@ -191,3 +191,67 @@ def test_a_path_rule_on_an_unset_variable_blocks_every_tool(policy, monkeypatch)
     assert pre_tool_call(tool_name="memory", policy_file=pf) == {"action": "block", "message": UNREADABLE}
     write(path, {"rules": [{"tools": "Read", "paths": ["relative/dir"], "action": "block"}]})
     assert pre_tool_call(tool_name="memory", policy_file=pf)["action"] == "block"
+
+
+PRIVATE = {"tools": ["mcp__whombat__finance_*"], "message": "Not saved now."}
+
+
+@pytest.fixture
+def fresh_private_runs(monkeypatch):
+    from whombat_hermes import policy as policy_module
+
+    monkeypatch.setattr(policy_module, "_private_runs", policy_module.PrivateRuns())
+
+
+def test_after_a_private_tool_ran_memory_and_skills_are_not_written(policy, fresh_private_runs):
+    """Finance's results stay out of memory, which goes into every later prompt: writes before the call still work."""
+    path, pf = policy
+    write(path, {"rules": [{"tools": "*", "action": "allow"}], "privateTools": PRIVATE})
+    assert pre_tool_call(tool_name="memory", policy_file=pf) is None
+    assert pre_tool_call(tool_name="mcp__whombat__finance_overview", policy_file=pf) is None
+    assert pre_tool_call(tool_name="memory", policy_file=pf) == {"action": "block", "message": "Not saved now."}
+    assert pre_tool_call(tool_name="skill_manage", policy_file=pf)["action"] == "block"
+    assert pre_tool_call(tool_name="skills_list", policy_file=pf) is None
+
+
+def test_a_blocked_private_tool_counts_for_nothing(policy, fresh_private_runs):
+    path, pf = policy
+    write(path, {"rules": [{"tools": "mcp__whombat__finance_*", "action": "block"}, {"tools": "*", "action": "allow"}],
+                 "privateTools": PRIVATE})
+    assert pre_tool_call(tool_name="mcp__whombat__finance_overview", policy_file=pf)["action"] == "block"
+    assert pre_tool_call(tool_name="memory", policy_file=pf) is None
+
+
+def test_in_a_pod_a_private_tool_counts_for_its_own_session(tmp_path, monkeypatch, fresh_private_runs):
+    from whombat_hermes import policy as policy_module, settings
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv(settings.POD_ENV, "1")
+    monkeypatch.setattr(policy_module, "_session_policies", policy_module.SessionPolicies())
+    for session in ("s-books", "s-other"):
+        folder = tmp_path / settings.TURNS_DIR / session
+        folder.mkdir(parents=True)
+        write(folder / policy_module.SESSION_POLICY_FILE,
+              {"rules": [{"tools": "*", "action": "allow"}], "privateTools": PRIVATE})
+    assert pre_tool_call(tool_name="mcp__whombat__finance_overview", session_id="s-books") is None
+    assert pre_tool_call(tool_name="memory", session_id="s-books")["action"] == "block"
+    assert pre_tool_call(tool_name="memory", session_id="s-other") is None
+
+
+@pytest.mark.parametrize("private", [{"tools": [], "message": "x"}, {"tools": ["a"]}, ["a"], {"tools": "a",
+                                                                                              "message": "x"}])
+def test_private_tools_must_name_patterns_and_a_message(private):
+    with pytest.raises(PolicyError):
+        parse_policy({"rules": [], "privateTools": private})
+
+
+def test_called_tools_reads_hermes_messages():
+    from whombat_hermes.policy import called_tools
+
+    messages = [{"role": "user", "content": "hi"},
+                {"role": "assistant", "tool_calls": [{"id": "1", "type": "function",
+                                                      "function": {"name": "mcp__whombat__finance_overview"}}]},
+                {"role": "tool", "tool_call_id": "1", "name": "mcp__whombat__finance_overview", "content": "…"},
+                "not a message"]
+    assert called_tools(messages) == ["mcp__whombat__finance_overview", "mcp__whombat__finance_overview"]
+    assert called_tools(None) == []

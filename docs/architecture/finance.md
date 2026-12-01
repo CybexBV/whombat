@@ -585,6 +585,16 @@ Dusty’s request to post a booking in Finance”. A note the owner adds to a no
 stays on the card. The Inbox row, the push that previews it and the lock screen's live activity say only “A Finance
 step waits for your OK”. Search never indexes the card, and a member's copy of it names only the kind of change.
 
+So a Finance card is said yes to only on the approval itself, where its words are. Home's Inbox (`home/overview.ts`)
+offers only *Open approval*, a link to `/chat?approval=<number>`, and the web's Inbox opens the approval from it. The
+work list (`read/work-overview.ts`) offers decline and open, with no yes. The Desk Display (`desk/glance.ts`) shows it
+with `financeCardOutside`'s words as waiting on the phone (`phoneReason: 'money'`), with a no and no yes, also when the
+display holds the PIN, and `desk/service.ts` refuses a yes from it. *Approve later* is refused for it
+(`commands/approvals.ts`): a Finance step runs now or not at all.
+
+`finance_post` makes no card for a draft that still has problems (`proposalView`'s `problems`). It answers
+`proposal_problems` with the list, as posting would, so the assistant fixes the draft first.
+
 On the owner's yes the engine runs the command again as the assistant. `financeActor` lets that run through only when
 the owner decided the card, it was asked for them, and the turn that asked was neither capped nor a member's. The
 command checks the version it was asked with, so a draft changed since then is refused as `stale`. A posting records
@@ -598,12 +608,24 @@ session with the thread's recent messages, so turning Finance off, or a turn tha
 it back.
 
 The engines' own search of past sessions (`session_search`) reads every session of the owner's profile, Finance's
-included. So while Finance is on, only a turn whose answer the owner alone reads keeps it: one in their private Chat
-with this assistant, whatever woke it. Everywhere else (a channel, a branch room, a member's chat, an automation posting
+included. So once Finance was ever on (a `finance_module` row, whether it is on or off now), only a turn whose
+answer the owner alone reads keeps it: one in their private Chat with this assistant, whatever woke it. Everywhere else (a channel, a branch room, a member's chat, an automation posting
 there) the server sends `pastSessions: false` in the turn's dispatch context (`pastSessionsOpen` in `module.ts`, called
 from `runtime/context.ts`). The turn's tool policy (`hermes/policy.ts`) then blocks `session_search` with a plain reason
 for Hermes, and Digger, whose tool list follows that policy, neither offers the tool nor names it in its prompt. A turn
-a member asked for has its own block there already. While Finance is off the field is absent and nothing changes.
+a member asked for has its own block there already. On a box that never had Finance the field is absent and nothing
+changes.
+
+**Memory.** The engines' memory and skills go into every later prompt, channels and members' turns included, so a
+turn in which a Finance tool ran writes nothing there. The turn's tool policy names Finance's tools as `privateTools`
+(`FINANCE_PRIVATE_TOOLS` in `hermes/policy.ts`), and each engine decides per call. Once one is let through, `memory`
+and `skill_manage` are refused with a plain reason, and the turn gets no post-answer review. In Hermes the plugin keeps
+that mark per session (`whombat_hermes/policy.py`), and its review wrapper (`review.py`) also skips a review whose
+conversation called a Finance tool. Digger's compiled policy keeps it for the turn (`withPrivateTools` in
+`digger/src/tools/policy.ts`). A turn that calls no Finance tool keeps memory, also in the owner's Chat with Finance
+served. A turn that continues a session a Finance tool was called in gets `memoryWrites: false` in its dispatch
+context (`financeCalledIn` in `runtime/sessions.ts`, from the session's activity rows, only on a box that had
+Finance), and its policy closes memory, skill writes and the review from the start.
 
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
@@ -618,7 +640,8 @@ owner's, and the approval events carry no amounts or names.
 ## Events and the apps
 
 Finance's audit events are `finance.*`. They carry ids, counts and versions only. Its log lines name an error by its
-kind and code (`loggedError` in `log.ts`), never by its message, which can quote a document, an amount or a name.
+kind and code (`loggedError` in `log.ts`), never by its message, which can quote a document, an amount or a name. A
+Finance tool's unexpected failure in the MCP server logs only its kind too (`mcp/failure-log.ts`).
 
 The dossier events are `finance.dossier_changed` (its version and status, and how many questions were asked and
 closed), `finance.dossier_routed` and `finance.question_answered`.
@@ -735,10 +758,16 @@ owner. It also checks the tools are missing and refused in a member's, a capped,
 automation's and a self-woken turn and while Finance is off, that a retry counts only when its first turn did, that the
 events carry no figures or names, that a card shows every line and its version and keeps its words out of the Inbox,
 search, a member's copy and a no's signed note, that a Finance session goes on only in a Finance turn, that a turn
-others read along with gets `pastSessions: false` while Finance is on, and that Finance's signers run only their own
-commands. `mcp/served.test.ts` checks where the tools are served. The policy's tests (`hermes/policy.test.ts`,
-`digger/digger.test.ts`) and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused,
-and that Digger neither offers nor names it.
+others read along with gets `pastSessions: false` once Finance was on (also after it is turned off), that a session a
+Finance tool was called in gets `memoryWrites: false`, that a card is said yes to only on the approval (the Inbox
+offers Open, *Approve later* is refused, the work list asks no yes), that a draft with problems gets no card, and that
+Finance's signers run only their own commands. `mcp/served.test.ts` checks where the tools are served, and
+`mcp/failure-log.test.ts` what a failure logs. The policy's tests (`hermes/policy.test.ts`, `digger/digger.test.ts`)
+and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused, and that Digger neither
+offers nor names it; `turn-runner.test.ts` also checks that a turn that ran a Finance tool writes no memory and is not
+reviewed, and one that didn't is. The Hermes plugin's tests (`packages/hermes-whombat/tests/test_policy.py`,
+`test_review.py`) check the same per session. `desk/desk.int.test.ts` checks that the Desk Display shows a Finance card
+without its words or a yes, and the web's `needsYou.test.tsx` that its Inbox offers only *Open approval*.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
 

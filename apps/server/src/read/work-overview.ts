@@ -34,6 +34,7 @@ import {
   workHealth,
 } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { isFinanceAction } from '../approvals/finance-card';
 import { roomByKey } from '../chats/rooms';
 import {
   activities,
@@ -398,7 +399,8 @@ export async function workOverview(
         detail: approvalInboxText(a, { names: (id) => approvalNames.get(id) }),
         since: a.createdAt,
         link: { type: 'approval', number: a.number, ...(place ? { in: place } : {}) },
-        actions: ['approve', 'decline', 'open'],
+        // A Finance card is said yes to on the approval itself, where every line shows.
+        actions: isFinanceAction(a.action) ? ['decline', 'open'] : ['approve', 'decline', 'open'],
         refs: {
           conversationId: a.conversationId,
           messageId: a.messageId,

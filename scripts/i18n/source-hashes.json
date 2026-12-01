@@ -13400,6 +13400,7 @@
   "server:finance.card.not_duplicate.title": "27ae1aaff12a4983",
   "server:finance.card.not_invoice.after": "8f57bb5f3e2b1dcd",
   "server:finance.card.not_invoice.title": "5c01b735f8d5fceb",
+  "server:finance.card.open": "c68e095c62828cb6",
   "server:finance.card.post.after": "a029e6cbd282d31c",
   "server:finance.card.post.ask": "946828d7ca179c64",
   "server:finance.card.post.question": "26c6b49e7a67797f",

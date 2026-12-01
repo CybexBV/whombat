@@ -41,6 +41,7 @@ import {
 } from '@whombat/core';
 import { APPROVAL_ASK_WORDS, approvalAskWords } from '@whombat/core/approvals';
 import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import { financeCardHref, isFinanceData } from '../approvals/finance-card';
 import { windowStartOf } from '../care/window';
 import { chatListTitle, chatRowsOf } from '../chats/read';
 import { type ChatRoom, roomByKey } from '../chats/rooms';
@@ -213,9 +214,30 @@ async function approvalItems(
     };
     return {
       conversationId: r.conversation_id,
-      item: r.action_name === TEAM_REPORT_ACTION ? draftItem(item, r.action_data, locale) : item,
+      item:
+        r.action_name === TEAM_REPORT_ACTION
+          ? draftItem(item, r.action_data, locale)
+          : isFinanceData(r.action_data)
+            ? financeItem(item, r.number, locale)
+            : item,
     };
   });
+}
+
+/**
+ * A Finance card in the Inbox: only Open, to the approval with every line the yes would book. A yes or a yes tonight
+ * from the Inbox row would book what the owner never saw, and a booking waiting for the night could post a draft
+ * changed since.
+ */
+function financeItem(item: NeedsYouItem, number: number, locale?: string): NeedsYouItem {
+  const href = financeCardHref(number);
+  return {
+    ...item,
+    href,
+    actions: [
+      { id: 'open', label: tServer(locale, 'finance.card.open'), style: 'primary', kind: 'open', href },
+    ],
+  };
 }
 
 /**

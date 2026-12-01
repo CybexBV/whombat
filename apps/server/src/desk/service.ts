@@ -33,7 +33,6 @@
  *   `server-page.ts`), locked too but not in *Only the time*; a talk asked from a server's screen is about it (DK-85).
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import {
   DESK_SERVERS,
   DESK_STATE_MAX_BYTES,
@@ -108,6 +107,7 @@ import {
 } from '@whombat/protocol/session';
 import { screenGrid as gridOfScreen } from '@whombat/screen';
 import { eq } from 'drizzle-orm';
+import { isFinanceAction } from '../approvals/finance-card';
 import { decideApproval } from '../commands/approvals';
 import type { CommandDef } from '../commit/types';
 import { managedAppOrigin } from '../config';
@@ -141,6 +141,7 @@ import { DictationError, voiceTypingFor } from '../voice/service';
 import { speakingVoices, voiceFor, voiceHealth } from '../voice/speech';
 import { loadVoiceSettings } from '../voice/store';
 import { wantsDutchVoice } from '../voice/view';
+import { readBootId } from './boot-id';
 import { CALM_SOURCE_WAIT_MS, CalmReads, type CalmSample, calmNow, calmPreview, deskCalmInput } from './calm';
 import { createDeskCalmSources, type DeskCalmSources } from './calm-sources';
 import { dutchSpeechText } from './dutch-speech';
@@ -198,7 +199,6 @@ import { deskServerPage, readServerParts, type ServerParts } from './server-page
 import type { DeskAck, DeskBox, DeskPhoneUnlockAnswer, DeskServer, DeskTouchAnswer } from './shapes';
 import { ScreenSpotlights, withSpotlight } from './spotlight';
 import {
-  DeskBootId,
   type DeskRow,
   deskRightPin,
   deskUnlockedBoot,
@@ -303,29 +303,6 @@ function checkNewPin(pin: string): void {
 /** `DeskScreen.voices`, a member only when the box names voices it speaks with (DK-S50). */
 function voicesMember(voices: readonly string[] | null): { voices?: string[] } {
   return voices ? { voices: [...voices] } : {};
-}
-
-/** Where the kernel says which boot this is (DK-75). */
-export const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id';
-
-/** A boot id as the kernel (a UUID) or systemd (`%b`, 32 hex digits) writes it, in one form: 32 hex digits. */
-export function bootIdOf(text: string | null | undefined): string | null {
-  const id = text?.trim().toLowerCase().replaceAll('-', '') ?? '';
-  return /^[0-9a-f]{32}$/.test(id) && DeskBootId.safeParse(id).success ? id : null;
-}
-
-/**
- * This boot's id, read once per runtime (DK-75, DK-S73): `WHOMBAT_BOOT_ID` when it is one (systemd's `%b`, for a
- * sandbox without `/proc/sys`), else the kernel's file; null when neither reads as one: nothing is restored.
- */
-export function readBootId(fromEnv?: string, path = BOOT_ID_PATH): string | null {
-  const given = bootIdOf(fromEnv);
-  if (given) return given;
-  try {
-    return bootIdOf(readFileSync(path, 'utf8'));
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -1217,6 +1194,9 @@ export class DeskService {
         if (!found || !approval || !(await approvalVisible(this.services.db, place.person, approval)))
           throw new DeskRefused(404, 'not_found', 'There is no such request.');
         if (approval.state !== 'pending') throw new DeskRefused(409, 'decided', 'This was already decided.');
+        // A Finance card's yes books every line, which the screen never shows: it is given on the approval itself.
+        if (decision === 'approve' && isFinanceAction(approval.action))
+          throw new DeskRefused(403, 'on_phone', DESK_WORDS.approveOnPhone);
         if (decision === 'decline') await this.#notNow(place, { kind: 'approval', number });
         else {
           if (decision === 'approve') {

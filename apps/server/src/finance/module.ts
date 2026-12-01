@@ -89,6 +89,18 @@ export async function financeEnabled(db: Db | Tx, burrowId: string): Promise<boo
   return row?.enabled ?? false;
 }
 
+/**
+ * Whether Finance was ever turned on here (its switch has a row, on or off). Its tool results stay in the sessions they
+ * ran in after it is switched off, so what keeps them in the owner's Chat holds from then on.
+ */
+export async function financeExisted(db: Db | Tx, burrowId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ burrowId: financeModule.burrowId })
+    .from(financeModule)
+    .where(eq(financeModule.burrowId, burrowId));
+  return !!row;
+}
+
 /** Refuses with `finance_off` while Finance is off. */
 export async function requireFinanceOn(db: Db | Tx, burrowId: string): Promise<void> {
   if (!(await financeEnabled(db, burrowId))) throw financeError('finance_off', FINANCE_OFF);
@@ -179,9 +191,9 @@ async function placeOf(db: Db | Tx, conversationId: string): Promise<PlaceRow | 
 
 /**
  * Whether a turn's engine may search its past sessions, as far as Finance goes. Finance's tool results stay in the
- * sessions they ran in, and the engine's search reads every session of the owner's profile. So while Finance is on,
- * only a turn whose answer the owner alone reads may search: one in their private Chat with this assistant. Finance
- * off (most boxes): always, at the cost of one read.
+ * sessions they ran in, and the engine's search reads every session of the owner's profile. So once Finance was ever
+ * on, switched off since or not, only a turn whose answer the owner alone reads may search: one in their private Chat
+ * with this assistant. A box that never had Finance (most boxes): always, at the cost of one read.
  */
 export async function pastSessionsOpen(
   db: Db | Tx,
@@ -189,7 +201,7 @@ export async function pastSessionsOpen(
   turn: { agentId: string },
   conversation: PlaceRow,
 ): Promise<boolean> {
-  if (!(await financeEnabled(db, burrowId))) return true;
+  if (!(await financeExisted(db, burrowId))) return true;
   const owner = await thePerson(db, burrowId);
   return !!owner && ownersPrivateChat(conversation, owner.id, turn.agentId);
 }

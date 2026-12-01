@@ -59,7 +59,43 @@ export const ToolPolicySchema = z.object({
   /** Policies are always fail-closed: anything unmatched by a rule is refused. */
   default: z.literal('block').default('block'),
   review: z.boolean().optional(),
+  privateTools: z.object({ tools: z.array(z.string().min(1)).min(1), message: z.string().min(1) }).optional(),
 });
+
+/** The tools that write to the profile's memory and skills. */
+const MEMORY_WRITE_TOOLS: ReadonlySet<string> = new Set(['memory', 'skill_manage']);
+
+/**
+ * The turn's policy with its private tools (Finance's, `ToolPolicyInput.privateTools`): once a call to one is let
+ * through, memory and skill writes are refused with its message for the rest of the turn, and `review` turns false so
+ * the post-answer review doesn't read what it gave back. Delegated helpers share the parent's policy, so a helper's
+ * call counts too.
+ */
+function withPrivateTools(
+  privateTools: { tools: readonly string[]; message: string } | undefined,
+  base: CompiledToolPolicy,
+): CompiledToolPolicy {
+  if (!privateTools) return base;
+  let ran = false;
+  return {
+    valid: base.valid,
+    get review() {
+      return base.review && !ran;
+    },
+    defaultAction: base.defaultAction,
+    async evaluate(toolName, input, evalCtx) {
+      if (ran && MEMORY_WRITE_TOOLS.has(toolName)) {
+        const message = privateTools.message;
+        return { action: 'block', reason: message, message, rule: 'whombat:private' };
+      }
+      const decision = await base.evaluate(toolName, input, evalCtx);
+      if (decision.action !== 'block' && privateTools.tools.some((p) => fnmatch(toolName, p))) ran = true;
+      return decision;
+    },
+    canAllowTool: (toolName) => base.canAllowTool(toolName),
+    ...(base.canAskTool ? { canAskTool: base.canAskTool.bind(base) } : {}),
+  };
+}
 
 /**
  * Case-sensitive POSIX fnmatch (`*`, `?`, `[abc]`, `[!abc]`, `[^abc]`, ranges like `[0-9a-f]`).
@@ -231,7 +267,7 @@ export function parseToolPolicy(raw: unknown, options: CompilePolicyOptions = {}
   const defaultAction: ToolPolicyAction = data.default;
   const review = data.review ?? true;
 
-  return {
+  return withPrivateTools(data.privateTools, {
     valid: true,
     review,
     defaultAction,
@@ -361,7 +397,7 @@ export function parseToolPolicy(raw: unknown, options: CompilePolicyOptions = {}
       }
       return false;
     },
-  };
+  });
 }
 
 /**
