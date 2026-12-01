@@ -36,6 +36,7 @@ import {
 import { isInClosedMonths } from './periods.js';
 import {
   dutchRateCode,
+  dutchVatMisfits,
   isPurchaseBaseAccount,
   isReverseCharge,
   partyCountry,
@@ -1135,6 +1136,8 @@ export interface ProposalCheckInput {
   bankLineId?: string | null;
   /** The books' currency: a line's foreign amount is checked against it (`fxMisfits`). */
   baseCurrency?: string | null;
+  /** How many lines the invoice it books has at each Dutch rate, each of whose VAT may be rounded on its own. */
+  invoiceLines?: (code: VatCode) => number;
 }
 
 const PROBLEM_ORDER: readonly ProposalProblem[] = [
@@ -1155,7 +1158,9 @@ const PROBLEM_ORDER: readonly ProposalProblem[] = [
  * line on a VAT account without a code waits for the owner: a return paid or refunded counts nowhere (`none`), input VAT
  * paid at customs does, and nothing tells them apart but the owner. The proposal says it is a bank line's booking (its
  * bank line, its kind): its lines' own links are whatever the owner or the assistant wrote. A purchase under reverse
- * charge whose VAT doesn't fit it (`reverseChargeMisfits`) is VAT to review too.
+ * charge whose VAT doesn't fit it (`reverseChargeMisfits`) is VAT to review too, and so is a sale at 21% or 9% whose VAT
+ * isn't that share of its turnover (`dutchVatMisfits`). A purchase's VAT is what its supplier charged: the return lists
+ * one that doesn't fit, and posting lets it through.
  */
 export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
   const found = new Set<ProposalProblem>();
@@ -1195,9 +1200,13 @@ export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
   // A line whose euros aren't its foreign amount at its rate doesn't balance with what its documents say.
   if (input.baseCurrency && fxMisfits(lines, input.baseCurrency).length > 0) found.add('unbalanced');
   if (reverseChargeMisfits(lines, input.accounts, input.baseCurrency).length > 0) found.add('vat_review');
-  // Where a VAT code may stand is judged once the accounts are a person's: Whombat's guess still on suspense says
-  // "choose an account" already.
-  if (!found.has('choose_account') && vatLineMisfits(lines, (l) => byCode.get(l.accountCode)).length > 0)
+  // Where a VAT code may stand, and whether a sale's VAT at 21% or 9% fits its turnover, is judged once the accounts
+  // are a person's: Whombat's guess still on suspense says "choose an account" already.
+  if (
+    !found.has('choose_account') &&
+    (vatLineMisfits(lines, (l) => byCode.get(l.accountCode)).length > 0 ||
+      dutchVatMisfits(lines, (l) => byCode.get(l.accountCode), 'sale', input.invoiceLines).length > 0)
+  )
     found.add('vat_review');
   if (input.startDate && entryDate < input.startDate) found.add('before_start');
   if (input.closedMonths && isInClosedMonths(entryDate, input.closedMonths)) found.add('closed_period');

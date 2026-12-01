@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { VatCode, type VatRubric } from '../domain/finance.js';
 import { MoneyRangeError } from './money.js';
 import {
+  dutchVatMisfits,
   isEuCountry,
   isPurchaseBaseAccount,
   partyCountry,
@@ -459,6 +460,222 @@ describe('where a VAT code may stand', () => {
     ]);
     expect(report.toReview).toEqual([{ ref: 'l1', reason: 'unexpected_vat' }]);
     expect(report.rubrics.find((r) => r.rubric === '1a')).toMatchObject({ base: 0, vat: 2100, lineCount: 1 });
+  });
+});
+
+describe('VAT at 21% and 9% that fits what it is on', () => {
+  const at = (
+    type: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense',
+    role: string | null = null,
+  ) => ({ type, role: role as never });
+  const chart = {
+    '1000': at('asset', 'bank'),
+    '1300': at('asset', 'receivables'),
+    '1600': at('liability', 'payables'),
+    '1500': at('liability', 'vat_payable'),
+    '1520': at('asset', 'vat_receivable'),
+    '4200': at('expense'),
+    '8000': at('revenue'),
+    '8010': at('revenue'),
+  } as const;
+  type Row = [keyof typeof chart, number, number, VatCode | null, string?];
+  const lines = (rows: Row[]) =>
+    rows.map(([code, debit, credit, vatCode, sourceCurrency]) => ({
+      code,
+      debit,
+      credit,
+      vatCode,
+      sourceCurrency: sourceCurrency ?? null,
+    }));
+  const sale = (rows: Row[], invoiceLines?: (code: VatCode) => number) =>
+    dutchVatMisfits(lines(rows), (l) => chart[l.code], 'sale', invoiceLines);
+  const purchase = (rows: Row[]) => dutchVatMisfits(lines(rows), (l) => chart[l.code], 'purchase');
+
+  it('finds a sale at 21% booked without its VAT, or with VAT of another rate', () => {
+    // €100 turnover at 21% and €100 receivable: 1a would show €100 and no VAT.
+    expect(
+      sale([
+        ['1300', 10000, 0, null],
+        ['8000', 0, 10000, 'nl_high'],
+      ]),
+    ).toEqual([1]);
+    expect(
+      sale([
+        ['1300', 11050, 0, null],
+        ['8000', 0, 10000, 'nl_high'],
+        ['1500', 0, 1050, 'nl_high'],
+      ]),
+    ).toEqual([1]);
+    // 9% booked as 21%, and VAT left without a code (the return counts none of it in 1a).
+    expect(
+      sale([
+        ['1300', 12100, 0, null],
+        ['8010', 0, 10000, 'nl_low'],
+        ['1500', 0, 2100, 'nl_low'],
+      ]),
+    ).toEqual([1]);
+    expect(
+      sale([
+        ['1300', 12100, 0, null],
+        ['8000', 0, 10000, 'nl_high'],
+        ['1500', 0, 2100, null],
+      ]),
+    ).toEqual([1]);
+  });
+
+  it('takes a sale whose VAT is its rate, a credit note, and the codes that carry no VAT', () => {
+    expect(
+      sale([
+        ['1300', 12100, 0, null],
+        ['8000', 0, 10000, 'nl_high'],
+        ['1500', 0, 2100, 'nl_high'],
+      ]),
+    ).toEqual([]);
+    expect(
+      sale([
+        ['1300', 10900, 0, null],
+        ['8010', 0, 10000, 'nl_low'],
+        ['1500', 0, 900, 'nl_low'],
+      ]),
+    ).toEqual([]);
+    // A credit note books both the other way round; a cent's rounding fits (€49.99 at 21% is €10.4979).
+    expect(
+      sale([
+        ['8000', 4999, 0, 'nl_high'],
+        ['1500', 1050, 0, 'nl_high'],
+        ['1300', 0, 6049, null],
+      ]),
+    ).toEqual([]);
+    expect(
+      sale([
+        ['8000', 4999, 0, 'nl_high'],
+        ['1500', 0, 1050, 'nl_high'],
+        ['1300', 0, 6049, null],
+      ]),
+    ).toEqual([0]);
+    for (const code of ['nl_zero', 'nl_exempt', 'nl_reverse_charge', 'eu_goods', 'none'] as const)
+      expect(
+        sale([
+          ['1300', 10000, 0, null],
+          ['8000', 0, 10000, code],
+        ]),
+      ).toEqual([]);
+  });
+
+  it('allows half a cent for each line rounded on its own, at least a cent', () => {
+    // Ten lines of €123.40 at 21% are €25.91 each, €259.10 together; 21% of €1,234.00 is €259.14.
+    const perLine: Row[] = [
+      ['1300', 149310, 0, null],
+      ...Array.from({ length: 10 }, (): Row => ['8000', 0, 12340, 'nl_high']),
+      ...Array.from({ length: 10 }, (): Row => ['1500', 0, 2591, 'nl_high']),
+    ];
+    expect(sale(perLine)).toEqual([]);
+    // Booked as one line, the same four cents fit only for an invoice of that many lines.
+    const oneLine: Row[] = [
+      ['1300', 149310, 0, null],
+      ['8000', 0, 123400, 'nl_high'],
+      ['1500', 0, 25910, 'nl_high'],
+    ];
+    expect(sale(oneLine)).toEqual([1]);
+    expect(sale(oneLine, (code) => (code === 'nl_high' ? 10 : 0))).toEqual([]);
+    expect(sale(oneLine, (code) => (code === 'nl_high' ? 7 : 0))).toEqual([1]);
+    // A line converted from another currency adds a cent of its own.
+    expect(
+      sale([
+        ['1300', 12102, 0, null, 'USD'],
+        ['8000', 0, 10000, 'nl_high', 'USD'],
+        ['1500', 0, 2102, 'nl_high', 'USD'],
+      ]),
+    ).toEqual([]);
+    expect(
+      sale([
+        ['1300', 12104, 0, null, 'USD'],
+        ['8000', 0, 10000, 'nl_high', 'USD'],
+        ['1500', 0, 2104, 'nl_high', 'USD'],
+      ]),
+    ).toEqual([1]);
+  });
+
+  it('counts exactly however large the amounts', () => {
+    const base = 4_000_000_000_000_000;
+    const due = 840_000_000_000_000;
+    const big = (vat: number): Row[] => [
+      ['1300', base + vat, 0, null],
+      ['8000', 0, base, 'nl_high'],
+      ['1500', 0, vat, 'nl_high'],
+    ];
+    expect(sale(big(due))).toEqual([]);
+    expect(sale(big(due + 2))).toEqual([1]);
+  });
+
+  it('checks a purchase’s input VAT against its base, with input VAT that has no code', () => {
+    expect(
+      purchase([
+        ['4200', 10000, 0, 'nl_high'],
+        ['1520', 2000, 0, 'nl_high'],
+        ['1600', 0, 12000, null],
+      ]),
+    ).toEqual([0]);
+    expect(
+      purchase([
+        ['4200', 10000, 0, 'nl_high'],
+        ['1520', 2100, 0, null],
+        ['1600', 0, 12100, null],
+      ]),
+    ).toEqual([]);
+    expect(
+      purchase([
+        ['4200', 10000, 0, 'nl_high'],
+        ['4200', 10000, 0, 'nl_low'],
+        ['1520', 3000, 0, null],
+        ['1600', 0, 23000, null],
+      ]),
+    ).toEqual([]);
+    expect(
+      purchase([
+        ['4200', 10000, 0, 'nl_high'],
+        ['4200', 10000, 0, 'nl_low'],
+        ['1520', 2100, 0, null],
+        ['1600', 0, 22100, null],
+      ]),
+    ).toEqual([0]);
+    // Input VAT that another rate's purchase could hold is nobody's to judge; VAT paid at customs has no base here.
+    expect(
+      purchase([
+        ['4200', 10000, 0, 'nl_high'],
+        ['4200', 10000, 0, 'nl_other'],
+        ['1520', 500, 0, null],
+        ['1600', 0, 20500, null],
+      ]),
+    ).toEqual([]);
+    expect(
+      purchase([
+        ['1520', 2100, 0, 'nl_high'],
+        ['1000', 0, 2100, null],
+      ]),
+    ).toEqual([]);
+    // A sale isn't a purchase, nor a purchase a sale.
+    expect(
+      purchase([
+        ['1300', 10000, 0, null],
+        ['8000', 0, 10000, 'nl_high'],
+      ]),
+    ).toEqual([]);
+    expect(
+      sale([
+        ['4200', 10000, 0, 'nl_high'],
+        ['1600', 0, 10000, null],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('counts a line it looks at where its code says, and lists it', () => {
+    const report = vatReturn([
+      { ref: 'l1', vatCode: 'nl_high', side: 'sale', part: 'base', amount: 10000, look: 'vat_mismatch' },
+      { ref: 'l2', vatCode: 'nl_high', side: 'sale', part: 'vat_due', amount: 1050 },
+    ]);
+    expect(report.toReview).toEqual([{ ref: 'l1', reason: 'vat_mismatch' }]);
+    expect(report.rubrics.find((r) => r.rubric === '1a')).toMatchObject({ base: 10000, vat: 1050 });
   });
 });
 

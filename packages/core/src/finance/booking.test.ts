@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type InvoiceFields, ProposalLine } from '../domain/finance.js';
+import { type InvoiceFields, ProposalLine, type VatCode } from '../domain/finance.js';
 import {
   type BankLineFacts,
   type BookingAccount,
@@ -527,6 +527,42 @@ describe('a sales invoice', () => {
       ['8000', 0, 10000, 'eu_services'],
       ['1300', 10000, 0, null],
     ]);
+  });
+
+  it('is posted as drafted, and held back once its VAT isn’t its rate of the turnover', () => {
+    const check = (lines: readonly ProposalLine[], invoiceLines?: (code: VatCode) => number) =>
+      proposalProblems({ lines, entryDate: '2027-01-12', accounts: ACCOUNTS, invoiceLines });
+    const sale = ok(book({ kind: 'sales_invoice', counterparty: CUSTOMER }));
+    expect(check(sale.lines)).toEqual([]);
+    expect(check(ok(book({ kind: 'sales_credit_note', counterparty: CUSTOMER })).lines)).toEqual([]);
+    // The 21% turnover's VAT gone, or halved: 1a would count too little VAT on it.
+    const noVat = sale.lines.filter((l) => !(l.accountCode === '1510' && l.vatCode === 'nl_high'));
+    expect(check([...noVat, proposalLine('8990', -2100)])).toEqual(['vat_review']);
+    const halved = sale.lines.map((l) =>
+      l.accountCode === '1510' && l.vatCode === 'nl_high' ? { ...l, credit: 1050 } : l,
+    );
+    expect(check([...halved, proposalLine('8990', -1050)])).toEqual(['vat_review']);
+    // An invoice whose ten lines each had their VAT rounded: four cents off its total fit.
+    const perLine = ok(
+      book({
+        kind: 'sales_invoice',
+        counterparty: CUSTOMER,
+        fields: fields({
+          totalNet: 123400,
+          totalVat: 25910,
+          totalGross: 149310,
+          vat: [{ vatCode: null, rate: '21', base: 123400, vat: 25910 }],
+          lines: Array.from({ length: 10 }, () => ({
+            description: 'Uren',
+            quantity: '1',
+            net: 12340,
+            rate: '21',
+          })),
+        }),
+      }),
+    );
+    expect(check(perLine.lines)).toEqual(['vat_review']);
+    expect(check(perLine.lines, (code) => (code === 'nl_high' ? 10 : 0))).toEqual([]);
   });
 });
 
