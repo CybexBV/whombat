@@ -487,16 +487,20 @@ export function serviceNeeding(input: Pick<ServiceInput, 'snapshot' | 'now' | 't
   return needing(allTickets(input.snapshot), input.now, input.taken, true);
 }
 
-/** Open incidents and requests: exact when every unresolved ticket was read, else at least these. */
+/**
+ * Open incidents and requests: exact when every unresolved ticket was read and each says its type, else at least these
+ * (a ticket read without its type is neither until its own read tells).
+ */
 export function serviceCounts(s: ServiceSnapshot) {
   const unresolved = mergeTickets(s.unresolved.tickets, s.needs?.tickets);
   const open = unresolved.filter(isOpen);
+  const typed = open.filter((t) => t.type !== null);
   return {
-    incidents: open.filter(isIncident).length,
-    requests: open.filter((t) => !isIncident(t)).length,
+    incidents: typed.filter(isIncident).length,
+    requests: typed.filter((t) => !isIncident(t)).length,
     majors: allTickets(s).filter((t) => isMajor(t) && isUnresolved(t)).length,
     majorsKnown: majorsKnown(s),
-    atLeast: s.unresolved.capped,
+    atLeast: s.unresolved.capped || typed.length < open.length,
   };
 }
 

@@ -124,6 +124,9 @@ const CHECK_NAMES: Readonly<Record<CatalogCheckResult['id'], string>> = liveText
 
 const CHECK_TONES: Record<CatalogCheckResult['state'], DotTone> = { ok: 'ok', warning: 'warn', error: 'bad' };
 
+/** How often an open connection page reads its poller's line again. */
+const POLLER_REFRESH_MS = 60_000;
+
 export function ConnectionPage({
   burrow,
   entry,
@@ -150,7 +153,11 @@ export function ConnectionPage({
   device?: boolean;
 }) {
   const toast = useToast();
-  const query = useConnectionTools({ params: { burrow, connectionId } }, { retry: false });
+  // While a poller reads it for automations, its line is read again each minute: what it says changes on its own.
+  const query = useConnectionTools(
+    { params: { burrow, connectionId } },
+    { retry: false, refetchInterval: (q) => (q.state.data?.connection.poller ? POLLER_REFRESH_MS : false) },
+  );
   const data = query.data;
   const seen = useRef(false);
   // An AI gateway's switches (AIG-05).

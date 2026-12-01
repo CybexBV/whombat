@@ -599,6 +599,8 @@ describe('Tickets read without their type', () => {
     const { reader } = reading(quiet, 9);
     const s = serviceSnapshot(await serviceAnswers(reader, now, TZ), BASE, now, TZ);
     expect(majorsKnown(s)).toBe(false);
+    // Neither an incident nor a request until its type is known: both counts say “at least”.
+    expect(serviceCounts(s)).toMatchObject({ incidents: 1, requests: 0, atLeast: true });
   });
 
   it('isn’t sure of a busy desk while a row of the major incidents’ reads comes without its type', () => {
