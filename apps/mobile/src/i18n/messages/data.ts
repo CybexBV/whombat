@@ -83,14 +83,7 @@ export const DATA_EN = {
   'data.notify.isDefault': '{detail} · default',
   'data.notify.off': 'Off',
   'data.notify.onUntil': 'On until {when}',
-  'data.notify.dndHint':
-    'Holds back push and email notifications until then. Your inbox still fills, and it ends on time.',
   'data.notify.typeTime': 'Type a time such as 18:30.',
-  'data.notify.quietHoursHint':
-    'Push and email wait during these hours, in your time zone. Your inbox still fills.',
-  'data.notify.previewsTitle': 'Show message text in notifications',
-  'data.notify.previewsHint':
-    'Notifications show who wrote and the start of the message. Off: they only say what kind of notification it is.',
   'data.settle.settle': 'Settle',
   'data.settle.more': 'More',
   'data.settle.openAgain': 'Open again',
@@ -160,7 +153,6 @@ export const DATA_EN = {
   'data.planList.noSteps': 'No steps yet',
   'data.planList.next': 'Next: {title}, {state}',
   'data.threadPages.loadEarlier': 'Load earlier replies',
-  'data.lists.noTasks': 'This week: no tasks',
   'data.activity.running': 'Running',
   'data.activity.waiting': 'Waiting',
   'data.activity.interrupted': 'Interrupted',
@@ -691,14 +683,7 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.notify.isDefault': '{detail} · standaard',
   'data.notify.off': 'Uit',
   'data.notify.onUntil': 'Aan tot {when}',
-  'data.notify.dndHint':
-    'Houdt push- en e-mailmeldingen tot dan tegen. Je inbox vult zich gewoon, en het stopt op tijd.',
   'data.notify.typeTime': 'Typ een tijd zoals 18:30.',
-  'data.notify.quietHoursHint':
-    'Push en e-mail wachten tijdens deze uren, in jouw tijdzone. Je inbox vult zich gewoon.',
-  'data.notify.previewsTitle': 'Berichttekst tonen in meldingen',
-  'data.notify.previewsHint':
-    'Meldingen tonen wie schreef en het begin van het bericht. Uit: ze zeggen alleen wat voor melding het is.',
   'data.settle.settle': 'Afhandelen',
   'data.settle.more': 'Meer',
   'data.settle.openAgain': 'Weer openen',
@@ -769,7 +754,6 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.planList.noSteps': 'Nog geen stappen',
   'data.planList.next': 'Volgende: {title}, {state}',
   'data.threadPages.loadEarlier': 'Eerdere antwoorden laden',
-  'data.lists.noTasks': 'Deze week: geen taken',
   'data.activity.running': 'Bezig',
   'data.activity.waiting': 'Wacht',
   'data.activity.interrupted': 'Onderbroken',
@@ -987,7 +971,8 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.homeServers.waitingLine':
     'Hij heeft de installatieopdracht uitgevoerd. Voeg hem toe, of wijs hem af als je hem niet kent.',
   'data.homeServers.review': 'Bekijken',
-  'data.runsOn.localNotSetUp': 'Het eigen AI-model is nog niet ingesteld. Stel het in bij Instellingen → AI en model.',
+  'data.runsOn.localNotSetUp':
+    'Het eigen AI-model is nog niet ingesteld. Stel het in bij Instellingen → AI en model.',
   'data.runsOn.notChecked': 'Nog niet gecontroleerd',
   'data.dashboard.steady': 'stabiel',
   'data.dashboard.rising': 'stijgend',

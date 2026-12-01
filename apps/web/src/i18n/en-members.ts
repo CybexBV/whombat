@@ -90,5 +90,4 @@ export const EN_MEMBERS = {
   'mc.join.joining': 'Joining…',
   'mc.join.checking': 'Checking the invitation…',
   'mc.join.until': 'This invitation works until {date}.',
-  'mc.member.on': 'On {owner}’s Whombat',
 } as const;

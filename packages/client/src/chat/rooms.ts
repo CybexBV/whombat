@@ -18,9 +18,7 @@ import { clientTree } from '../i18n/catalog';
 import { CHAT_AREA_WORDS } from '../i18n/messages/chatWork/chat';
 
 /**
- * What every screen calls the places (CHT-01, CHT-03, CHT-11; AP-2401), in a locale (English when none). The
- * `dashboard` place is called Overview (sidebar-tabs.md): it holds the servers and the connections, so “Connections”
- * keeps meaning only what is connected.
+ * What every screen calls the places (CHT-01, CHT-03, CHT-11; AP-2401), in a locale (English when none).
  */
 export function chatWords(locale?: string | null) {
   const w = clientTree(locale, CHAT_AREA_WORDS).rooms;
@@ -29,7 +27,6 @@ export function chatWords(locale?: string | null) {
     feedback: w.feedback,
     /** Chat's head's way to Feedback, with its unread count, for a screen reader. */
     feedbackUnread: (n: number) => interpolate(w.feedbackUnread, { n }),
-    dashboard: w.dashboard,
     newThread: w.newThread,
     /** Chat's button and page for a new question where two pages show (app iphone-duo.md AP-6300). */
     newChat: w.newChat,

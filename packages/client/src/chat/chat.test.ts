@@ -6,7 +6,6 @@ import { infiniteEndpointKey, queryKeys } from '../query/keys';
 import { message, t } from '../test/fixtures';
 import {
   CHAT_SHELL_PATHS,
-  CHAT_WORDS,
   chatLinkPath,
   chatLinkTarget,
   chatLinkUnknown,
@@ -137,7 +136,6 @@ describe('the rooms (app chat-channel.md AP-2400)', () => {
     // The Dashboard's address in older messages opens Connections (AP-2501).
     expect(parseChatShellLink('/dashboard/')).toEqual({ place: 'dashboard' });
     expect(CHAT_SHELL_PATHS.dashboard).toBe('/connections');
-    expect(CHAT_WORDS.dashboard).toBe('Overview');
     expect(parseChatShellLink('/chats/cnv_a')).toBeNull();
   });
 });

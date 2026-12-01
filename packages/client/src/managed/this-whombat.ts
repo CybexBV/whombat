@@ -16,9 +16,6 @@ import { updateView } from './updates';
 
 export type WhombatPart = 'overview' | 'backups' | 'devices' | 'access' | 'about';
 
-/** The parts in their order (AP-1221). */
-export const WHOMBAT_PARTS: readonly WhombatPart[] = ['overview', 'backups', 'devices', 'access', 'about'];
-
 type Dot = 'ok' | 'warn' | 'bad' | 'mut';
 
 /** The step a NEEDS YOU row's button takes (AP-1224). */
@@ -103,19 +100,6 @@ export function thisWhombatText(locale?: string | null) {
 
 function capital(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
-}
-
-/** A part's name; the agent's part by its name, “Dusty’s access” (AP-1806, AP-4905). */
-export function whombatPartLabel(part: WhombatPart, agent: string, locale?: string | null): string {
-  const T = thisWhombatText(locale);
-  return part === 'access' ? T.accessFor(agent) : T.parts[part];
-}
-
-/** Reads `?section=`: one of the parts, else the Overview (AP-1221). */
-export function whombatPart(value: unknown): WhombatPart {
-  return typeof value === 'string' && (WHOMBAT_PARTS as readonly string[]).includes(value)
-    ? (value as WhombatPart)
-    : 'overview';
 }
 
 /** One row of NEEDS YOU or AT A GLANCE. */

@@ -83,7 +83,8 @@ export const OWN_ADDRESS_WORDS = treeCatalogs(
       notArmed:
         'Your passkey is made and opens this Whombat. It doesn’t unlock your backups yet: touch it again in Settings → Sign-in and security.',
       next: 'Continue',
-      failed: 'The passkey wasn’t made. Try again, or choose Later and make it in Settings → Sign-in and security.',
+      failed:
+        'The passkey wasn’t made. Try again, or choose Later and make it in Settings → Sign-in and security.',
       unsupported:
         'This browser can’t make the passkey. Choose Later and make it in Settings → Sign-in and security in another browser.',
       moved:
