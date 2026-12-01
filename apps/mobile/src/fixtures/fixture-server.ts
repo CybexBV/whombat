@@ -45,7 +45,9 @@ import {
   type MessagePage,
   matchPath,
   promptLine,
+  promptTitleFrom,
   type RealtimeEvent,
+  type RunCodePromptBody,
   type SendMessageResponse,
   type UsePromptBody,
 } from '@whombat/core';
@@ -559,6 +561,26 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
     return json({ ...list, entries: list.entries.map(ownKeys.summary) }, res.status);
   }
 
+  /** Running custom `/code` words (`prompts.run`) posts the message in Chat as the server does. */
+  async function answerPromptRun(params: Record<string, string>, init?: RequestInit): Promise<Response> {
+    const b = JSON.parse(String(init?.body ?? '{}')) as RunCodePromptBody;
+    const title = b.title?.trim() || promptTitleFrom(b.text);
+    const sent = await handle(
+      `${API_BASE}/burrows/${params.burrow}/conversations/${b.conversationId}/messages`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: promptLine(title, b.project.title),
+          ...(b.rootId ? { threadRootId: b.rootId } : {}),
+        }),
+      },
+    );
+    if (!sent.ok) return sent;
+    const { message } = (await sent.json()) as SendMessageResponse;
+    return json({ messageId: message.id, rootId: message.threadRootId ?? message.id }, 201);
+  }
+
   /**
    * Using a prompt (`prompts.use`): the person's message “Find what’s broken · Fusebox” is posted in their Chat as a new
    * thread or a reply, as the server does, and the prompt remembers where it ran.
@@ -647,6 +669,7 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
     const promptAnswer = prompts.handle(id, params, init);
     if (promptAnswer) return promptAnswer;
     if (id === 'prompts.use') return answerPromptUse(params, init);
+    if (id === 'prompts.run') return answerPromptRun(params, init);
 
     if (settle && id === 'runs.list') {
       // The demo world has no run list of its own: the settle world's live runs, for the reply rows (AP-735).

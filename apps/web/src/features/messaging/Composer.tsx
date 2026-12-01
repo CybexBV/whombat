@@ -1,6 +1,11 @@
-import { composerMentionTargets, promptPreview, type UploadItem, uploadStatusText } from '@whombat/client';
+import {
+  composerMentionTargets,
+  type SlashCommand,
+  type UploadItem,
+  uploadStatusText,
+} from '@whombat/client';
 import type { VoiceTypingView } from '@whombat/client/voice/react';
-import type { Principal, Prompt, PromptProject } from '@whombat/core';
+import type { Principal, Prompt, PromptAi, PromptProject } from '@whombat/core';
 import { ArrowUp, Paperclip } from 'lucide-react';
 import {
   type ChangeEvent,
@@ -21,9 +26,10 @@ import { Icon } from '../../components/Icon';
 import { PROMPT_WORDS } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
 import { useWebI18n, type WebTranslator } from '../../i18n/provider';
+import { CodeJobModal } from '../prompts/CodeJobModal';
 import { PromptPicker } from '../prompts/PromptPicker';
 import { PROMPT_WEB_WORDS, type SlashOption, slashOptions } from '../prompts/promptsModel';
-import type { PromptProjectsState } from '../prompts/usePrompts';
+import type { PromptModelsState, PromptProjectsState, UsePromptOverrides } from '../prompts/usePrompts';
 import { useComposerVoice } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar, voiceBarShown } from '../voice/VoiceBar';
 import styles from './Composer.module.css';
@@ -37,15 +43,24 @@ import { useMentionAutocorrect } from './useMentionAutocorrect';
 export type ComposerAttachment = UploadItem;
 
 /**
- * The person's prompts `/` offers above the skills (docs/app/decisions/prompts-web.md): the list, T3 Code's projects for
- * the repository picker (asked while it is open, `onPicker`), and using a prompt on one, which resolves true once the
- * message is posted (the draft then clears; the room says why when it isn't).
+ * Default `/` commands, saved prompts (`/prompt`) and T3 Code launcher (`/code`) offered above skills in Chat:
+ * commands are shown first, `/prompt` opens the saved everyday prompts picker, and `/code` opens the modal with
+ * Prompt → Project → T3 Code's own Model & effort.
  */
 export interface ComposerPrompts {
+  commands: readonly SlashCommand[];
   list: readonly Prompt[];
   projects: PromptProjectsState;
-  onPicker: (open: boolean) => void;
-  use: (prompt: Prompt, project: PromptProject) => Promise<boolean>;
+  models: PromptModelsState;
+  onCodeOpen: (open: boolean) => void;
+  use: (prompt: Prompt, project: PromptProject, overrides?: UsePromptOverrides) => Promise<boolean>;
+  runCustom: (input: {
+    project: PromptProject;
+    text: string;
+    ai: PromptAi | null;
+    ownIt: boolean;
+    merge: boolean;
+  }) => Promise<boolean>;
 }
 
 export interface ComposerProps {
@@ -134,7 +149,7 @@ function uploadsSummary(items: readonly ComposerAttachment[], { t, tp }: WebTran
 
 type Popover = { kind: 'command'; options: SlashOption[] } | null;
 
-const NO_PROMPTS: readonly Prompt[] = [];
+const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /**
  * Message composer (README "Composer"): 16px-radius card, 16px input, tool chips `/ command`, `+ file`, the hint and
@@ -208,20 +223,22 @@ function ComposerView({
   const hintId = `${ids}-hint`;
   const fileNoteId = `${ids}-file`;
 
-  const promptList = prompts?.list ?? NO_PROMPTS;
-  // A repository prompt chosen: the list turns into its repository picker until Escape, a choice or a new draft.
-  const [picking, setPicking] = useState<Prompt | null>(null);
+  const commandList = prompts?.commands ?? NO_COMMANDS;
+  // `/prompt` chosen: the popover switches to the saved everyday prompts list until Escape, a pick or a new draft.
+  const [pickingPrompt, setPickingPrompt] = useState(false);
+  // `/code` chosen: opens the T3 Code launcher modal (Prompt → Project → T3 Code model + effort).
+  const [codeOpen, setCodeOpen] = useState(false);
   const command = activeCommand(value);
   const popoverKey = command ? `/${command.query}` : null;
   let popover: Popover = null;
-  if (popoverKey && popoverKey !== dismissed && !picking) {
-    if (command && (skills.length > 0 || promptList.length > 0))
-      popover = { kind: 'command', options: slashOptions(promptList, skills, command.query) };
+  if (popoverKey && popoverKey !== dismissed && !pickingPrompt) {
+    if (command && (skills.length > 0 || commandList.length > 0))
+      popover = { kind: 'command', options: slashOptions(commandList, skills, command.query) };
   }
   const optionCount = popover?.options.length ?? 0;
   const activeIndex = optionCount ? Math.min(active, optionCount - 1) : -1;
   // `@` in a channel: who it can mean, while the caret is in an `@word` and no `/` list is open.
-  const mention = !popover && !picking && mentionList?.length ? activeMention(value, caret) : null;
+  const mention = !popover && !pickingPrompt && mentionList?.length ? activeMention(value, caret) : null;
   const mentionKey = mention ? `@${mention.start}:${mention.query}` : null;
   const mentionOptions =
     mention && mentionList && mentionKey !== dismissed
@@ -240,16 +257,15 @@ function ComposerView({
     if (activeOption < 0) return;
     document.getElementById(`${listId}-${activeOption}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeOption, listId]);
-  // Another draft closes the picker.
+  // Another draft closes the `/prompt` picker.
   // biome-ignore lint/correctness/useExhaustiveDependencies: closes on every change of the draft
-  useEffect(() => setPicking(null), [value]);
-  const onPicker = prompts?.onPicker;
-  const pickerOpen = !!picking;
+  useEffect(() => setPickingPrompt(false), [value]);
+  const onCodeOpen = prompts?.onCodeOpen;
   useEffect(() => {
-    if (!onPicker) return;
-    onPicker(pickerOpen);
-    return () => onPicker(false);
-  }, [onPicker, pickerOpen]);
+    if (!onCodeOpen) return;
+    onCodeOpen(codeOpen);
+    return () => onCodeOpen(false);
+  }, [onCodeOpen, codeOpen]);
 
   // A long draft gets the box's whole width: once it runs past one line (or has a line break) the one composer's
   // buttons move under the text, and come back beside it when the box is empty again. Not before: a draft that
@@ -301,9 +317,21 @@ function ComposerView({
       update({ text: option.skill.insert, caret: option.skill.insert.length });
       return;
     }
-    // A prompt for a repository asks which; another one's words become the draft, to send as they are or change.
-    if (option.prompt.onRepository && prompts) setPicking(option.prompt);
-    else update({ text: option.prompt.text, caret: option.prompt.text.length });
+    const cmd = option.command;
+    if (cmd.kind === 'insert') {
+      const text = cmd.insert ?? '';
+      update({ text, caret: text.length });
+      return;
+    }
+    if (cmd.kind === 'prompt' && prompts) {
+      setPickingPrompt(true);
+      return;
+    }
+    if (cmd.kind === 'code' && prompts) {
+      pendingCaret.current = 0;
+      onValueChange('');
+      setCodeOpen(true);
+    }
   };
 
   const chooseMention = (index: number) => {
@@ -313,7 +341,7 @@ function ComposerView({
   };
 
   const closePicker = () => {
-    setPicking(null);
+    setPickingPrompt(false);
     inputRef.current?.focus();
   };
 
@@ -338,10 +366,10 @@ function ComposerView({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
-    // Back in the field while the picker is open: Escape goes back to the list, Enter waits for a repository.
-    if (picking && (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey))) {
+    // Back in the field while `/prompt`'s picker is open: Escape goes back to the list, Enter waits for a prompt.
+    if (pickingPrompt && (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey))) {
       event.preventDefault();
-      if (event.key === 'Escape') setPicking(null);
+      if (event.key === 'Escape') setPickingPrompt(false);
       return;
     }
     if (mentionOpen) {
@@ -414,29 +442,30 @@ function ComposerView({
 
   const optionId = (i: number) => `${listId}-${i}`;
 
-  const promptOptions = popover?.options.filter((o) => o.kind === 'prompt') ?? [];
+  const commandOptions = popover?.options.filter((o) => o.kind === 'command') ?? [];
   const skillOptions = popover?.options.filter((o) => o.kind === 'skill') ?? [];
   const optionRow = (o: SlashOption, i: number) => (
     <div
-      key={o.kind === 'prompt' ? `p:${o.prompt.id}` : `s:${o.skill.name}`}
+      key={o.kind === 'command' ? `c:${o.command.id}` : `s:${o.skill.name}`}
       id={optionId(i)}
       role="option"
       tabIndex={-1}
       aria-selected={i === activeIndex}
       className={cx(styles.option, i === activeIndex && styles.optionActive, styles.skillOption)}
       data-slash={o.kind}
+      data-command={o.kind === 'command' ? o.command.id : undefined}
       onMouseDown={(e) => e.preventDefault()}
       onMouseEnter={() => setActive(i)}
       onClick={() => choose(i)}
       onKeyDown={() => {}}
     >
-      {o.kind === 'prompt' ? (
+      {o.kind === 'command' ? (
         <>
           <span className={styles.skillHead}>
-            <span className={styles.promptTitle}>{o.prompt.title}</span>
+            <span className={styles.commandUsage}>/{o.command.name}</span>
           </span>
-          <span className={styles.skillDescription} title={o.prompt.text}>
-            {promptPreview(o.prompt.text)}
+          <span className={styles.skillDescription} title={o.command.description}>
+            {o.command.description}
           </span>
         </>
       ) : (
@@ -452,104 +481,94 @@ function ComposerView({
     </div>
   );
 
-  const popoverEl = picking ? (
-    <div
-      className={cx(styles.popover, reply && styles.popoverReply, styles.popoverWide)}
-      data-prompt-picker=""
-    >
-      <PromptPicker
-        prompt={picking}
-        projects={prompts?.projects ?? { projects: null, t3: null, loading: true }}
-        onBack={closePicker}
-        onInstead={() => {
-          setPicking(null);
-          update({ text: picking.text, caret: picking.text.length });
-        }}
-        onChoose={async (project) => {
-          const ok = (await prompts?.use(picking, project)) ?? false;
-          if (ok) {
-            setPicking(null);
-            pendingCaret.current = 0;
-            onValueChange('');
-            inputRef.current?.focus();
-          }
-          return ok;
-        }}
-      />
-    </div>
-  ) : popover ? (
-    <div className={cx(styles.popover, reply && styles.popoverReply, styles.popoverWide)}>
-      {optionCount === 0 ? (
-        <>
-          {promptList.length === 0 && (
-            <span className={styles.popoverLabel}>{t('chat.composer.skillsLabel')}</span>
-          )}
-          <p className={styles.empty}>
-            {promptList.length === 0 ? t('chat.composer.noSkill') : PROMPT_WEB_WORDS.nothing}
-          </p>
-        </>
-      ) : promptOptions.length === 0 ? (
-        <>
-          <span className={styles.popoverLabel}>{t('chat.composer.skillsLabel')}</span>
-          <div className={styles.options} role="listbox" id={listId} aria-label={t('chat.composer.skills')}>
-            {skillOptions.map((o, i) => optionRow(o, i))}
-          </div>
-        </>
-      ) : (
-        <div
-          className={styles.options}
-          role="listbox"
-          id={listId}
-          aria-label={skillOptions.length ? PROMPT_WEB_WORDS.menuLabel : PROMPT_WORDS.title}
-        >
-          {/* biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox */}
-          <div role="group" aria-labelledby={`${listId}-prompts`} className={styles.options}>
-            <span id={`${listId}-prompts`} className={styles.popoverLabel}>
-              {PROMPT_WORDS.group}
-            </span>
-            {promptOptions.map((o, i) => optionRow(o, i))}
-          </div>
-          {skillOptions.length > 0 && (
-            // biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox
-            <div
-              role="group"
-              aria-labelledby={`${listId}-skills`}
-              className={cx(styles.options, styles.groupAfter)}
-            >
-              <span id={`${listId}-skills`} className={styles.popoverLabel}>
-                {t('chat.composer.skillsLabel')}
-              </span>
-              {skillOptions.map((o, i) => optionRow(o, promptOptions.length + i))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  ) : mentionOpen ? (
-    <div className={cx(styles.popover, reply && styles.popoverReply)} data-mention-list="">
-      <span className={styles.popoverLabel}>{t('mc.mentionLabel')}</span>
-      <div className={styles.options} role="listbox" id={listId} aria-label={t('mc.mentionLabel')}>
-        {mentionOptions.map((p, i) => (
-          <div
-            key={p.id}
-            id={optionId(i)}
-            role="option"
-            tabIndex={-1}
-            aria-selected={i === mentionIndex}
-            className={cx(styles.option, i === mentionIndex && styles.optionActive)}
-            data-mention-option={p.id}
-            onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={() => setActive(i)}
-            onClick={() => chooseMention(i)}
-            onKeyDown={() => {}}
-          >
-            <PrincipalAvatar principal={p} size={24} />
-            <span className={styles.mentionName}>{p.name}</span>
-          </div>
-        ))}
+  const popoverEl =
+    pickingPrompt && prompts ? (
+      <div
+        className={cx(styles.popover, reply && styles.popoverReply, styles.popoverWide)}
+        data-prompt-picker=""
+      >
+        <PromptPicker
+          prompts={prompts.list}
+          onBack={closePicker}
+          onPick={(chosen) => {
+            setPickingPrompt(false);
+            update({ text: chosen.text, caret: chosen.text.length });
+          }}
+        />
       </div>
-    </div>
-  ) : null;
+    ) : popover ? (
+      <div className={cx(styles.popover, reply && styles.popoverReply, styles.popoverWide)}>
+        {optionCount === 0 ? (
+          <>
+            {commandList.length === 0 && (
+              <span className={styles.popoverLabel}>{t('chat.composer.skillsLabel')}</span>
+            )}
+            <p className={styles.empty}>
+              {commandList.length === 0 ? t('chat.composer.noSkill') : PROMPT_WEB_WORDS.nothing}
+            </p>
+          </>
+        ) : commandOptions.length === 0 ? (
+          <>
+            <span className={styles.popoverLabel}>{t('chat.composer.skillsLabel')}</span>
+            <div className={styles.options} role="listbox" id={listId} aria-label={t('chat.composer.skills')}>
+              {skillOptions.map((o, i) => optionRow(o, i))}
+            </div>
+          </>
+        ) : (
+          <div
+            className={styles.options}
+            role="listbox"
+            id={listId}
+            aria-label={skillOptions.length ? PROMPT_WEB_WORDS.menuLabel : PROMPT_WORDS.commandsGroup}
+          >
+            {/* biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox */}
+            <div role="group" aria-labelledby={`${listId}-commands`} className={styles.options}>
+              <span id={`${listId}-commands`} className={styles.popoverLabel}>
+                {PROMPT_WORDS.commandsGroup}
+              </span>
+              {commandOptions.map((o, i) => optionRow(o, i))}
+            </div>
+            {skillOptions.length > 0 && (
+              // biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox
+              <div
+                role="group"
+                aria-labelledby={`${listId}-skills`}
+                className={cx(styles.options, styles.groupAfter)}
+              >
+                <span id={`${listId}-skills`} className={styles.popoverLabel}>
+                  {t('chat.composer.skillsLabel')}
+                </span>
+                {skillOptions.map((o, i) => optionRow(o, commandOptions.length + i))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    ) : mentionOpen ? (
+      <div className={cx(styles.popover, reply && styles.popoverReply)} data-mention-list="">
+        <span className={styles.popoverLabel}>{t('mc.mentionLabel')}</span>
+        <div className={styles.options} role="listbox" id={listId} aria-label={t('mc.mentionLabel')}>
+          {mentionOptions.map((p, i) => (
+            <div
+              key={p.id}
+              id={optionId(i)}
+              role="option"
+              tabIndex={-1}
+              aria-selected={i === mentionIndex}
+              className={cx(styles.option, i === mentionIndex && styles.optionActive)}
+              data-mention-option={p.id}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => chooseMention(i)}
+              onKeyDown={() => {}}
+            >
+              <PrincipalAvatar principal={p} size={24} />
+              <span className={styles.mentionName}>{p.name}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : null;
 
   const attachmentsEl = attachments.length > 0 && (
     <ul
@@ -710,6 +729,18 @@ function ComposerView({
 
   const noteText = tooLong ? tooLongNote() : (voice?.error ?? notice);
 
+  const codeModalEl = prompts ? (
+    <CodeJobModal
+      open={codeOpen}
+      onOpenChange={setCodeOpen}
+      prompts={prompts.list}
+      projects={prompts.projects}
+      models={prompts.models}
+      onRunSaved={prompts.use}
+      onRunCustom={prompts.runCustom}
+    />
+  ) : null;
+
   if (one) {
     // The one composer of Chat, its threads and Automations: the field, “File” with its paperclip, the model's mark and
     // the round send, which fills only once there is something to send. Only the words in the field differ by place.
@@ -720,6 +751,7 @@ function ComposerView({
         className={reply ? styles.replyRoot : place === 'page' ? styles.pageDock : styles.chatDock}
         data-composer={reply ? 'reply' : place === 'page' ? 'page' : 'chat'}
       >
+        {codeModalEl}
         <div className={styles.chatCard}>
           {popoverEl}
           {attachmentsEl}
@@ -765,6 +797,7 @@ function ComposerView({
 
   return (
     <div className={styles.dock}>
+      {codeModalEl}
       <div className={styles.card}>
         {popoverEl}
         {attachmentsEl}

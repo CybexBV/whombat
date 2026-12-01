@@ -8,6 +8,9 @@ them once they have been tried on Beta.
 - Finance keeps your businesses' books on your Whombat, in the web app: invoices sorted per business, bookings you
   approve, the bank matched and your accountant's figures compared. It's off until you turn it on in Settings →
   Finance.
+- Typing `/` in Chat now offers everyday commands (`/prompt`, `/automate`, `/remind`, `/remember`) for everyone, and
+  adds `/code` and `/council` when T3 Code is connected; `/code` opens a window to choose a saved or custom prompt, a
+  project, and the model and effort from T3 Code.
 - A question from your assistant with answer buttons now has Ignore as well, for when you don't want to answer:
   the buttons go and nothing waits on you any more.
 - Freshdesk and Freshservice connect in Settings → Connections, each with its own page, and automations can start

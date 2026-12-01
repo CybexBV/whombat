@@ -60,11 +60,12 @@ export function PromptEditScreen({ navigation, route }: Props) {
   const promptId = route.params?.promptId ?? null;
   const fromText = route.params?.fromText ?? null;
   const here = usePrompts();
+  const t3Enabled = here.t3Connected !== false;
   const prompt = promptId ? (here.prompts?.find((p) => p.id === promptId) ?? null) : null;
   const waiting = !!promptId && !here.prompts && !here.error;
   const original = useMemo(
-    () => (promptId ? (prompt ? promptDraftFor(prompt) : null) : promptDraftFor(null, fromText)),
-    [promptId, prompt, fromText],
+    () => (promptId ? (prompt ? promptDraftFor(prompt) : null) : promptDraftFor(null, fromText, t3Enabled)),
+    [promptId, prompt, fromText, t3Enabled],
   );
   const [edits, setEdits] = useState<PromptDraft | null>(null);
   const draft = edits ?? original;
@@ -217,62 +218,64 @@ export function PromptEditScreen({ navigation, route }: Props) {
             multiline
             textAlignVertical="top"
           />
-          <Card>
-            <SwitchRow
-              first
-              title={promptWordsHere.onRepository}
-              hint={promptWordsHere.onRepositoryHint}
-              on={draft.onRepository}
-              onChange={(on) => change({ onRepository: on })}
-            />
-            {draft.onRepository ? (
-              <>
-                <SwitchRow
-                  title={promptWordsHere.ownIt}
-                  hint={promptWordsHere.ownItHint}
-                  on={draft.ownIt}
-                  onChange={(on) => change({ ownIt: on })}
-                />
-                <SwitchRow
-                  title={promptWordsHere.merge}
-                  hint={promptWordsHere.mergeHint}
-                  on={draft.merge}
-                  onChange={(on) => change({ merge: on })}
-                />
-                <Touchable
-                  onPress={() => {
-                    setAiOpening((n) => n + 1);
-                    setAiOpen(true);
-                  }}
-                  feedback="wash"
-                  accessibilityLabel={`${promptWordsHere.ai}: ${aiValue}`}
-                  style={{
-                    minHeight: 48,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
-                    paddingVertical: 12,
-                    paddingHorizontal: 16,
-                    borderTopWidth: 1,
-                    borderTopColor: theme.colors.line,
-                  }}
-                >
-                  <Text size={15.5} weight={500} numberOfLines={1} style={{ flexShrink: 0 }}>
-                    {promptWordsHere.ai}
-                  </Text>
-                  <Text
-                    size={15}
-                    color={theme.colors.ink2}
-                    numberOfLines={1}
-                    style={{ flex: 1, minWidth: 0, textAlign: 'right' }}
+          {t3Enabled || draft.onRepository ? (
+            <Card>
+              <SwitchRow
+                first
+                title={promptWordsHere.onRepository}
+                hint={promptWordsHere.onRepositoryHint}
+                on={draft.onRepository}
+                onChange={(on) => change({ onRepository: on })}
+              />
+              {draft.onRepository ? (
+                <>
+                  <SwitchRow
+                    title={promptWordsHere.ownIt}
+                    hint={promptWordsHere.ownItHint}
+                    on={draft.ownIt}
+                    onChange={(on) => change({ ownIt: on })}
+                  />
+                  <SwitchRow
+                    title={promptWordsHere.merge}
+                    hint={promptWordsHere.mergeHint}
+                    on={draft.merge}
+                    onChange={(on) => change({ merge: on })}
+                  />
+                  <Touchable
+                    onPress={() => {
+                      setAiOpening((n) => n + 1);
+                      setAiOpen(true);
+                    }}
+                    feedback="wash"
+                    accessibilityLabel={`${promptWordsHere.ai}: ${aiValue}`}
+                    style={{
+                      minHeight: 48,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      borderTopWidth: 1,
+                      borderTopColor: theme.colors.line,
+                    }}
                   >
-                    {aiValue}
-                  </Text>
-                  <ChevronsUpDown size={16} color={theme.colors.mut} strokeWidth={2} />
-                </Touchable>
-              </>
-            ) : null}
-          </Card>
+                    <Text size={15.5} weight={500} numberOfLines={1} style={{ flexShrink: 0 }}>
+                      {promptWordsHere.ai}
+                    </Text>
+                    <Text
+                      size={15}
+                      color={theme.colors.ink2}
+                      numberOfLines={1}
+                      style={{ flex: 1, minWidth: 0, textAlign: 'right' }}
+                    >
+                      {aiValue}
+                    </Text>
+                    <ChevronsUpDown size={16} color={theme.colors.mut} strokeWidth={2} />
+                  </Touchable>
+                </>
+              ) : null}
+            </Card>
+          ) : null}
           {promptId && prompt ? (
             <Button label={promptWordsHere.remove} variant="quiet" onPress={onRemove} disabled={busy} />
           ) : null}

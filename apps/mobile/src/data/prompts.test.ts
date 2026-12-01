@@ -2,7 +2,7 @@
  * The person's prompts on the phone (prompts-phone.md): what `/` offers, the picker's states, the Settings line, the
  * editor's draft and what Save sends, the AI line, when bringing Whombat's prompts back shows.
  */
-import { promptWords } from '@whombat/client';
+import { defaultSlashCommands, promptWords } from '@whombat/client';
 import {
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
@@ -22,6 +22,7 @@ import {
   promptDraftFor,
   promptListLine,
   promptPickerView,
+  slashCommandRows,
   slashQuery,
   slashRows,
 } from './prompts';
@@ -67,6 +68,20 @@ describe('/ in the composer', () => {
     expect(slashRows(starters(), '/zzz')).toBeNull();
     expect(slashRows(starters(), 'hello')).toBeNull();
     expect(slashRows([], '/')).toBeNull();
+  });
+
+  it('offers default slash commands matching a `/` word, hiding /code without T3 Code', () => {
+    const withT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: true });
+    expect(slashCommandRows(withT3, '/co')?.map((c) => c.id)).toEqual(['code', 'council']);
+    expect(slashCommandRows(withT3, '/zzz')).toBeNull();
+    expect(slashCommandRows(withT3, 'hello')).toBeNull();
+    const withoutT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: false });
+    expect(slashCommandRows(withoutT3, '/')?.map((c) => c.id)).toEqual([
+      'prompt',
+      'automate',
+      'remind',
+      'remember',
+    ]);
   });
 
   it('puts words in the draft or asks which repository', () => {
@@ -123,9 +138,10 @@ describe('Settings → You → Prompts', () => {
     expect(promptListLine(prompt(), now).ran).toBeNull();
   });
 
-  it('offers Whombat’s prompts back when one is gone or changed', () => {
+  it('offers Whombat’s prompts back when T3 Code is connected and one is gone or changed', () => {
     expect(canRestorePrompts(starters())).toBe(false);
     expect(canRestorePrompts(starters().slice(1))).toBe(true);
+    expect(canRestorePrompts(starters().slice(1), false)).toBe(false);
     expect(canRestorePrompts(starters().map((p, i) => (i === 2 ? { ...p, edited: true } : p)))).toBe(true);
   });
 });
@@ -143,6 +159,7 @@ describe('the editor', () => {
     });
     expect(fromMessage.onRepository).toBe(false);
     expect(promptDraftFor(null).onRepository).toBe(true);
+    expect(promptDraftFor(null, null, false).onRepository).toBe(false);
   });
 
   it('saves only a title and words that fit, once something changed', () => {

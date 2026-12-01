@@ -49,6 +49,7 @@ const SAME_IN_DUTCH = new Set([
   'PROMPTS',
   'Prompts',
   'Prompt',
+  'Project',
   'GitHub',
   'Mail',
   'Monitoring',

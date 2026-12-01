@@ -14,10 +14,13 @@ import { olderWhombat } from './council';
 
 const usePromptList = queryHook(api.prompts.list);
 const usePromptProjectList = queryHook(api.prompts.projects);
+const useDelegationModelList = queryHook(api.delegations.models);
 
 export interface PromptsHere {
   /** The list, once the box answered. */
   prompts: Prompt[] | null;
+  /** Whether T3 Code is connected at Manage; null while unknown or on an older box. */
+  t3Connected: boolean | null;
   /** Prompts show here: the box answered, or it failed for another reason than not knowing them. */
   shown: boolean;
   /** The box doesn't know prompts (`unknown_op`). */
@@ -34,6 +37,7 @@ export function usePrompts(enabled = true): PromptsHere {
   const older = !!query.error && olderWhombat(query.error);
   return {
     prompts: query.data?.prompts ?? null,
+    t3Connected: query.data?.t3Connected ?? null,
     shown: enabled && (!!query.data || (!!query.error && !older)),
     older,
     error: query.error,
@@ -42,10 +46,19 @@ export function usePrompts(enabled = true): PromptsHere {
   };
 }
 
-/** T3 Code's projects, asked while the picker is open (each time it opens: projects come and go). */
+/** T3 Code's projects, asked while `/code` is open (each time it opens: projects come and go). */
 export function usePromptProjects(open: boolean) {
   const { slug } = useBurrowBase();
   return usePromptProjectList({ params: { burrow: slug } }, { enabled: open, retry: false, staleTime: 0 });
+}
+
+/** T3 Code's own models and efforts (`delegations.models`), asked while `/code` is open. */
+export function usePromptModels(open: boolean) {
+  const { slug } = useBurrowBase();
+  return useDelegationModelList(
+    { params: { burrow: slug } },
+    { enabled: open, retry: false, staleTime: 60_000 },
+  );
 }
 
 /** Reads the list again after a change, wherever it shows. */
@@ -74,4 +87,9 @@ export function usePromptWrites() {
 export function useUsePrompt() {
   const refresh = useRefreshPrompts();
   return useApiMutation(api.prompts.use, { onSettled: () => void refresh() });
+}
+
+/** Running custom words on a T3 Code project from `/code`. */
+export function useRunCodePrompt() {
+  return useApiMutation(api.prompts.run);
 }

@@ -149,8 +149,9 @@ export const COMPOSER_MIN_CAP = 120;
 /** Share of the screen's height a long message may grow the box to before it scrolls inside. */
 export const COMPOSER_SCREEN_SHARE = 0.4;
 
-/** The “+” line that opens the saved prompts, and what it does for a screen reader. */
+/** The “+” line that opens the saved prompts, and the line that opens `/code` when T3 Code is connected. */
 export const PROMPTS_ADD = 'prompts';
+export const CODE_ADD = 'code';
 export function promptsHint(locale?: string): string {
   return mobileTranslator(locale).t('data.chatInbox.promptsHint');
 }
@@ -161,8 +162,8 @@ export function promptsHint(locale?: string): string {
  */
 export function plusLabel(ids: readonly string[], locale?: string): string {
   const { t } = mobileTranslator(locale);
-  const prompts = ids.includes(PROMPTS_ADD);
-  const files = ids.some((id) => id !== PROMPTS_ADD);
+  const prompts = ids.includes(PROMPTS_ADD) || ids.includes(CODE_ADD);
+  const files = ids.some((id) => id !== PROMPTS_ADD && id !== CODE_ADD);
   if (files && prompts) return t('data.chatInbox.attachOrPrompt');
   return prompts ? promptWords(locale).title : t('data.chatInbox.attach');
 }

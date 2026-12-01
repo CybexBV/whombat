@@ -2620,7 +2620,7 @@ export const EN = {
   'plans.listFailed': 'Couldn’t load this conversation’s plans. Try again in a moment.',
   'plans.none': 'No plans here yet. Make one to share who does what, or use “Make a plan” on a message.',
   'promptsWeb.nothing': 'Nothing by that name.',
-  'promptsWeb.menuLabel': 'Prompts and skills',
+  'promptsWeb.menuLabel': 'Commands and skills',
   'promptsWeb.newTitle': 'New prompt',
   'promptsWeb.titleNeeded': 'Give the prompt a title.',
   'promptsWeb.textNeeded': 'Write the prompt’s words.',
