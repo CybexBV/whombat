@@ -330,4 +330,32 @@ describe('Glob and Grep tools', () => {
     expect(singleEnv.ok).toBe(false);
     expect(singleEnv.outcome.error).toBe('denied');
   });
+
+  it('cuts off a pattern that backtracks for too long instead of holding up the engine', async () => {
+    // `(a+)+$` on a run of a's ending in another letter tries every way to split the run: about 2^25 steps here,
+    // over a second on the engine's own thread.
+    await writeFile(join(work, 'src', 'slow.txt'), `${'a'.repeat(25)}b\n`);
+    const grep = createGrepTool({ deadlineMs: 100 });
+
+    const res = await grep.run({ pattern: '(a+)+$', path: 'src/slow.txt' }, makeCtx());
+    expect(res.ok).toBe(false);
+    expect(res.outcome.error).toBe('error');
+    expect(res.output).toContain('(a+)+$');
+
+    // The same tool still searches normally afterwards.
+    const after = await grep.run({ pattern: 'greeting' }, makeCtx());
+    expect(after.ok).toBe(true);
+    expect(after.output).toContain('src/app.ts:1:');
+  });
+
+  it('numbers lines of Windows-style files and caps matches as before', async () => {
+    await writeFile(join(work, 'src', 'crlf.txt'), 'one\r\nneedle a\r\ntwo\r\nneedle b\r\n');
+    const grep = createGrepTool();
+    const res = await grep.run({ pattern: 'needle', path: 'src/crlf.txt', limit: 1, context: 1 }, makeCtx());
+    expect(res.ok).toBe(true);
+    expect(res.output).toContain('src/crlf.txt-1-one');
+    expect(res.output).toContain('src/crlf.txt:2:needle a');
+    expect(res.output).not.toContain('needle b');
+    expect(res.output).toContain('capped at 1');
+  });
 });

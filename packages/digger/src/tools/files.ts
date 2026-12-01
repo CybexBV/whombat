@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { chmod, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative } from 'node:path';
+import { DEFAULT_GREP_DEADLINE_MS, LineMatcher, LineMatchStopped } from './grep-worker';
 import { makeToolResult, TOOL_MODEL_OUTPUT_MAX } from './output';
 import { checkToolPath, compileGlob, expandHome, type PathGuardConfig, PathGuardError } from './paths';
 import type { DiggerTool, ToolContext, ToolResult } from './types';
@@ -187,6 +188,8 @@ async function walkSafeFiles(params: {
 export interface FileToolsOptions {
   /** Maximum characters returned by `Read` in one call (default 100,000). */
   maxReadChars?: number;
+  /** Longest total time one `Grep` may spend matching lines before it is cut off (default 30 s). */
+  grepDeadlineMs?: number;
 }
 
 /** Creates the `Read` tool: reads UTF-8 text files with 1-based line ranges and character budgeting. */
@@ -724,8 +727,22 @@ export function createGlobTool(): DiggerTool {
   };
 }
 
-/** Creates the `Grep` tool: regex content search over files inside allowed folders. */
-export function createGrepTool(): DiggerTool {
+export interface GrepToolOptions {
+  /** Longest total time one search may spend matching lines before it is cut off (default 30 s). */
+  deadlineMs?: number;
+}
+
+function formatSeconds(ms: number): string {
+  const seconds = ms / 1000;
+  return seconds >= 1 ? `${Math.round(seconds)} s` : `${seconds.toFixed(1)} s`;
+}
+
+/**
+ * Creates the `Grep` tool: regex content search over files inside allowed folders. The pattern is matched in a worker
+ * (`grep-worker.ts`), so a pattern that backtracks without end is cut off instead of freezing the engine.
+ */
+export function createGrepTool(options: GrepToolOptions = {}): DiggerTool {
+  const deadlineMs = options.deadlineMs ?? DEFAULT_GREP_DEADLINE_MS;
   return {
     name: 'Grep',
     description: 'Search file contents with a regular expression within allowed folders.',
@@ -771,9 +788,10 @@ export function createGrepTool(): DiggerTool {
         return makeToolResult({ ok: false, output: 'Grep requires a non-empty pattern.', error: 'error' });
       }
       const caseInsensitive = args.case_insensitive === true;
-      let regex: RegExp;
+      const flags = caseInsensitive ? 'i' : '';
       try {
-        regex = new RegExp(args.pattern, caseInsensitive ? 'i' : '');
+        // Compiling only checks the pattern; matching, which can take forever, happens in the worker.
+        new RegExp(args.pattern, flags);
       } catch (err) {
         return makeToolResult({
           ok: false,
@@ -815,6 +833,8 @@ export function createGrepTool(): DiggerTool {
       const hits: string[] = [];
       let matchCount = 0;
       let truncated = false;
+      const pattern = args.pattern;
+      const matcher = new LineMatcher({ source: pattern, flags, deadlineMs, signal: ctx.signal });
 
       const searchFile = async (absPath: string, displayPath: string): Promise<boolean> => {
         if (ctx.signal.aborted) return false;
@@ -833,12 +853,13 @@ export function createGrepTool(): DiggerTool {
         } catch {
           return true;
         }
+        // One match past the limit tells the search it was cut at the limit.
+        const found = await matcher.matchingLines(text, limit - matchCount + 1);
+        if (found.length === 0) return true;
         const lines = splitLines(text);
         const emitted = new Set<number>();
 
-        for (let i = 0; i < lines.length; i += 1) {
-          const line = lines[i] ?? '';
-          if (!regex.test(line)) continue;
+        for (const i of found) {
           if (matchCount >= limit) {
             truncated = true;
             return false;
@@ -856,26 +877,49 @@ export function createGrepTool(): DiggerTool {
         return true;
       };
 
-      if (st.isFile()) {
-        const rel = relative(ctx.cwd, targetResolved);
-        const display =
-          rel && !rel.startsWith('..') ? rel.split('\\').join('/') : posix.basename(targetResolved);
-        await searchFile(targetResolved, display);
-      } else if (st.isDirectory()) {
-        const includeHidden = new Set<string>();
-        if (fileGlob?.includes('.git')) includeHidden.add('.git');
-        if (fileGlob?.includes('node_modules')) includeHidden.add('node_modules');
+      try {
+        if (st.isFile()) {
+          const rel = relative(ctx.cwd, targetResolved);
+          const display =
+            rel && !rel.startsWith('..') ? rel.split('\\').join('/') : posix.basename(targetResolved);
+          await searchFile(targetResolved, display);
+        } else if (st.isDirectory()) {
+          const includeHidden = new Set<string>();
+          if (fileGlob?.includes('.git')) includeHidden.add('.git');
+          if (fileGlob?.includes('node_modules')) includeHidden.add('node_modules');
 
-        await walkSafeFiles({
-          baseDir: targetResolved,
-          config,
-          signal: ctx.signal,
-          includeHiddenDirs: includeHidden,
-          async onFile(absPath, relPosix) {
-            if (fileMatcher && !fileMatcher.test(relPosix)) return true;
-            return searchFile(absPath, relPosix);
-          },
+          await walkSafeFiles({
+            baseDir: targetResolved,
+            config,
+            signal: ctx.signal,
+            includeHiddenDirs: includeHidden,
+            async onFile(absPath, relPosix) {
+              if (fileMatcher && !fileMatcher.test(relPosix)) return true;
+              return searchFile(absPath, relPosix);
+            },
+          });
+        }
+      } catch (err) {
+        if (ctx.signal.aborted || (err instanceof LineMatchStopped && err.reason === 'cancelled')) {
+          return makeToolResult({
+            ok: false,
+            output: 'Grep cancelled.',
+            error: 'cancelled',
+            paths: [targetResolved],
+          });
+        }
+        if (!(err instanceof LineMatchStopped)) throw err;
+        return makeToolResult({
+          ok: false,
+          output:
+            err.reason === 'deadline'
+              ? `Grep stopped: the pattern '${pattern}' took longer than ${formatSeconds(deadlineMs)} to match. Try a simpler pattern or a narrower path.`
+              : `Grep failed while matching '${pattern}': ${err.message}.`,
+          error: 'error',
+          paths: [targetResolved],
         });
+      } finally {
+        matcher.close();
       }
 
       if (ctx.signal.aborted) {
@@ -900,5 +944,11 @@ export function createGrepTool(): DiggerTool {
 
 /** Returns Digger's built-in file tools in stable order. */
 export function createFileTools(options: FileToolsOptions = {}): DiggerTool[] {
-  return [createReadTool(options), createWriteTool(), createEditTool(), createGlobTool(), createGrepTool()];
+  return [
+    createReadTool(options),
+    createWriteTool(),
+    createEditTool(),
+    createGlobTool(),
+    createGrepTool(options.grepDeadlineMs !== undefined ? { deadlineMs: options.grepDeadlineMs } : {}),
+  ];
 }
