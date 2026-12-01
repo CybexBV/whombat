@@ -944,7 +944,7 @@ describe('the thread shows what T3 Code does with the work (T3-24, T3-25)', () =
 });
 
 describe('a follow-up goes to the thread that did the work', () => {
-  it('starts a settled thread again, and the job shows each run’s whole answer once it ended', async () => {
+  it('starts a settled thread again, and each run’s whole answer is its result message', async () => {
     const threadId = await launch('Look at the export');
     const looked = 'The export drops its last row.\n\n**Where**\n\n- `export.ts` stops one row early.';
     t3.finish(threadId, looked);
@@ -953,9 +953,11 @@ describe('a follow-up goes to the thread that did the work', () => {
     expect(await settleAs(threadId)).toMatchObject({ status: 'ok', isError: false });
     // Told and settled, with its whole answer to read in the thread, not only its first sentence.
     expect(t3.threads.get(threadId)?.settled).toBe(true);
+    expect((await resultsOf(threadId)).at(-1)?.text).toBe(looked);
+    // The list of jobs leaves out what the result message says: twenty answers made it too large to send.
     const first = await handoffsOf(threadId);
-    expect(first).toMatchObject({ state: 'ended', answer: looked });
-    expect(first?.receipt?.summary).toBe('The export drops its last row.');
+    expect(first).toMatchObject({ state: 'ended', answer: null, receipt: null, plan: [] });
+    expect(first?.resultMessageId).toBe((await resultsOf(threadId)).at(-1)?.id);
 
     // “Now fix it”: the same thread, which T3 Code makes active again by itself.
     const a = await turn();
@@ -970,10 +972,10 @@ describe('a follow-up goes to the thread that did the work', () => {
 
     t3.finish(threadId, 'Fixed: the export keeps its last row.\n\nA test covers it.');
     await pass();
-    const second = await handoffsOf(threadId);
-    expect(second?.state).toBe('ended');
-    expect(second?.answer).toContain('A test covers it.');
-    expect(second?.answer).not.toContain('stops one row early');
+    expect((await handoffsOf(threadId))?.state).toBe('ended');
+    const second = (await resultsOf(threadId)).at(-1)?.text;
+    expect(second).toContain('A test covers it.');
+    expect(second).not.toContain('stops one row early');
     for (const w of await wakes()) await done(w.id);
   });
 });
