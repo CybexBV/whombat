@@ -57,6 +57,7 @@ decision gets a row in the section it belongs to.
 | DGR-53…DGR-55 | Digger's review shares the chat's tools and window budget; summaries keep the person's words and ids, retry, and fall back to one built without the model. (`digger.md`) |
 | DGR-56…DGR-58 | Digger points Hermes tool names at its own, shows skills only where Hermes would, and fills a skill's folder and session id in `skill_view`. (`digger.md`) |
 | DGR-59, DGR-60 | Digger fits every turn event to the runner's limits as it sends it, and an error nothing caught ends the engine cleanly. (`digger.md`) |
+| DGR-61…DGR-64 | Digger ends a turn with no model where the route needs one, finishes a sent token refresh, checks every page its browser loads and waits out short rate limits. (`digger.md`) |
 | HU-01…HU-07, HU-09, HU-10 | Hermes updates only to versions Whombat tested, inside a release; there is no update button. (`hermes-updates.md`) |
 | CDS-01…CDS-03 | Claude subscriptions use Nous's DirectSDK on unpatched Hermes, or Digger's TypeScript port on both Claude forms behind `diggerNewChats`. (`claude-directsdk.md`, `digger.md`) |
 | CDS-05, HU-11 | DirectSDK is the version the pinned Hermes release names; the Hermes job moves both together. (`claude-directsdk.md`) |
