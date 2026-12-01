@@ -649,6 +649,54 @@ describe('the loop’s own words', () => {
 });
 
 describe('an edit cut off on an earlier attempt', () => {
+  it('is shown as cut off, not as an earlier finished edit that had the same call id', async () => {
+    // Some model servers number calls per reply, so a later call can reuse an earlier one's id.
+    const { sessionStore, writeStore } = await makeStores();
+    const dispatchId = 'dsp_reused_id';
+    const session = await sessionStore.create();
+    const first = { file_path: 'a.txt', old_string: 'a', new_string: 'b' };
+    const second = { file_path: 'notes.txt', old_string: 'c', new_string: 'd' };
+    await session.append({ role: 'user', content: 'Fix both files' }, { dispatchId });
+    await session.append(
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call_0', name: 'Edit', input: first }] },
+      { dispatchId },
+    );
+    await session.append({ role: 'tool', toolCallId: 'call_0', content: 'Edited a.txt.' }, { dispatchId });
+    await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Edit', input: first, attempt: 1 });
+    await writeStore.recordResult(dispatchId, {
+      callId: 'call_0',
+      tool: 'Edit',
+      attempt: 1,
+      ok: true,
+      content: 'Edited a.txt.',
+    });
+    // The engine stopped while the second edit ran: its call has no result anywhere.
+    await session.append(
+      { role: 'assistant', content: null, toolCalls: [{ id: 'call_0', name: 'Edit', input: second }] },
+      { dispatchId },
+    );
+    await writeStore.recordStart(dispatchId, { callId: 'call_0', tool: 'Edit', input: second, attempt: 1 });
+
+    const transport = new FakeModelTransport([fakeTextReply('Checked it.')]);
+    const result = await runDiggerLoop({
+      transport,
+      sessionStore,
+      writeStore,
+      dispatchId,
+      attempt: 2,
+      resumeSessionId: session.id,
+      model: 'claude-sonnet-5-5',
+      prompt: 'Fix both files',
+      emit: () => {},
+    });
+    expect(result.status).toBe('done');
+    const sent = transport.requests[0]?.request.messages ?? [];
+    // The second call is closed as possibly not made, never with the first edit's "Edited a.txt.".
+    const closing = sent.filter((m) => m.role === 'tool').at(-1);
+    expect(closing).toMatchObject({ role: 'tool', toolCallId: 'call_0', isError: true });
+    expect(JSON.stringify(closing)).not.toContain('Edited a.txt.');
+  });
+
   it('keeps its “check the file” note when the edit was closed as cancelled', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const dispatchId = 'dsp_cancelled_edit';

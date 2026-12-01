@@ -342,6 +342,7 @@ async function prepareSessionHistoryForTurn(
   attempt: number,
   completedWrites: readonly CompletedWrite[],
   interruptedEdits: readonly UncertainWrite[] = [],
+  unfinishedIds: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   let promptSaved = false;
   if (attempt <= 1) {
@@ -392,7 +393,9 @@ async function prepareSessionHistoryForTurn(
   const dangling = findDanglingToolCalls(session.messages);
   if (dangling.length > 0) {
     const repairMessages: ModelToolResultMessage[] = dangling.map((tc) => {
-      const done = completedById.get(tc.id);
+      // A call id can come back in a later reply. A call left without a result is the one cut off when a start under
+      // its id never finished: closing it with an earlier call's result would tell the model it was made.
+      const done = unfinishedIds.has(tc.id) ? undefined : completedById.get(tc.id);
       if (done) {
         return {
           role: 'tool',
@@ -623,6 +626,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   let priorCompletedWrites: readonly CompletedWrite[] = [];
   const priorSucceededWrites = new Map<string, CompletedWrite>();
   let interruptedEdits: UncertainWrite[] = [];
+  let unfinishedIds: ReadonlySet<string> = new Set();
 
   if (attempt > 1) {
     const inspection = await writeStore.inspect(dispatchId);
@@ -657,6 +661,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     }
 
     priorCompletedWrites = inspection.completed;
+    unfinishedIds = new Set(inspection.uncertain.map((w) => w.callId));
     for (const write of inspection.completed) {
       if (write.ok && write.attempt < attempt) {
         priorSucceededWrites.set(`${write.tool}\0${write.inputDigest}`, write);
@@ -672,6 +677,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     attempt,
     priorCompletedWrites,
     interruptedEdits,
+    unfinishedIds,
   );
 
   const repeatState = createRepeatGuardState();
