@@ -46,6 +46,7 @@ const ACCOUNTS: BookingAccount[] = [
   account('8990', 'expense', 'rounding'),
   account('4500', 'expense'),
   account('8000', 'revenue'),
+  account('0400', 'asset'),
 ];
 
 const SUPPLIER: BookingCounterparty = {
@@ -1037,6 +1038,35 @@ describe('VAT the owner chooses', () => {
         ACCOUNTS,
       ),
     ).toEqual([]);
+  });
+
+  it('holds money back from a purchase under reverse charge to the rule the return counts it by', () => {
+    // A refund of an EU service booked on an asset by hand: the bank in, the asset credited.
+    const refund = [proposalLine('1100', 10000), proposalLine('0400', -10000, { vatCode: 'eu_services' })];
+    // The return lowers 4b's base with no VAT beside it, so it isn't posted like this.
+    expect(boxes(refund)).toMatchObject({ '4b': [-10000, 0], '5b': 0 });
+    expect(reverseChargeMisfits(refund, ACCOUNTS)).toEqual([1]);
+    expect(proposalProblems({ lines: refund, entryDate: '2027-01-12', accounts: ACCOUNTS })).toEqual([
+      'vat_review',
+    ]);
+    // Its VAT worked out, the other way round: 4b and 5b both go down by the same.
+    const paired = withReverseChargeVat(refund, 1, { accounts: ACCOUNTS, rate: '21' });
+    if (!paired.ok) throw new Error('not added');
+    expect(brief(paired.lines).map((l) => l.slice(0, 3))).toEqual([
+      ['1100', 10000, 0],
+      ['0400', 0, 10000],
+      ['1520', 0, 2100],
+      ['1530', 2100, 0],
+    ]);
+    expect(reverseChargeMisfits(paired.lines, ACCOUNTS)).toEqual([]);
+    expect(boxes(paired.lines)).toMatchObject({ '4b': [-10000, -2100], '5b': -2100 });
+    // An asset credited in a sale under such a code gets no pair from Whombat: the owner looks at it.
+    const sale = [proposalLine('1300', 10000), proposalLine('0400', -10000, { vatCode: 'eu_goods' })];
+    expect(withReverseChargeVat(sale, 1, { accounts: ACCOUNTS, rate: '21' })).toEqual({
+      ok: true,
+      lines: sale,
+    });
+    expect(reverseChargeMisfits(sale, ACCOUNTS)).toEqual([1]);
   });
 
   it('checks a foreign purchase’s pair in its own currency, so a converted cent never counts', () => {

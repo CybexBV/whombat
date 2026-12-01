@@ -282,6 +282,18 @@ const VAT_ACCOUNT_ROLES: ReadonlySet<AccountRole> = new Set([
 ]);
 
 /**
+ * Whether the return counts a line with a VAT code on this account as a purchase's base: an expense or asset account
+ * that isn't a VAT account, debit or credit alike (money back lowers the base). Posting holds a line under reverse
+ * charge to this same rule (`reverseChargeMisfits`), so whatever moves 2a, 4a or 4b carries its own VAT.
+ */
+export function isPurchaseBaseAccount(account: VatAccountFacts): boolean {
+  return (
+    (account.type === 'expense' || account.type === 'asset') &&
+    !(account.role && VAT_ACCOUNT_ROLES.has(account.role))
+  );
+}
+
+/**
  * A booked line as the item the return counts, by the account it is on: input VAT on the VAT receivable account,
  * VAT due on the VAT payable and reverse-charge accounts, the base on a revenue (sale) or expense or asset (purchase)
  * line with a VAT code. Other lines (receivables, payables, bank) count nowhere: null. A line on a VAT account marked
@@ -306,7 +318,7 @@ export function vatItemFromLedgerLine<Ref>(
   // depreciation, a wage) simply has no VAT.
   if (account.type === 'revenue')
     return { ref, vatCode, side: 'sale', part: 'base', amount: line.credit - line.debit };
-  if (vatCode && (account.type === 'expense' || account.type === 'asset')) {
+  if (vatCode && isPurchaseBaseAccount(account)) {
     return { ref, vatCode, side: 'purchase', part: 'base', amount: line.debit - line.credit };
   }
   return null;
