@@ -11,8 +11,8 @@ them once they have been tried on Beta.
   a long chat no longer gets stuck.
 - On Beta, Digger remembers more of a long chat and offers the same skills you see in Settings.
 - On Beta, Digger no longer loses its answer after writing a large file or giving a very long reply, keeps a script
-  runnable after editing it, opens pages with embedded maps or videos, and waits out a short ChatGPT rate limit
-  instead of stopping.
+  runnable after editing it, opens pages with embedded maps or videos, waits out a short ChatGPT rate limit instead
+  of stopping, and no longer freezes on an unusual file pattern.
 - On Beta, Digger's browser checks every page a click or the page itself opens, and a slow model on a key, ChatGPT
   or a local model is no longer cut off after three minutes.
 - On Beta, when your own Claude plan is signed out, Digger asks you to sign in again instead of saying it couldn't
