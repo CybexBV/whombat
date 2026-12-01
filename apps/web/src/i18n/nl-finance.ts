@@ -58,11 +58,14 @@ export const NL_FINANCE = {
   'fin.err.stale':
     'Dit is intussen ergens anders veranderd. Je ziet het nu zoals het is: kijk nog eens en probeer het opnieuw.',
   'fin.err.proposal_problems': 'Deze boeking kan nog niet worden goedgekeurd.',
+  'fin.err.draft_outdated':
+    'Dit concept klopt niet meer: de factuur of wat nog openstaat is veranderd. Maak het concept opnieuw.',
   'fin.err.closed_period': 'Die maand is afgesloten. Heropen hem eerst bij Instellingen → Financiën.',
   'fin.err.iban_taken': 'Een ander bedrijf heeft deze IBAN al.',
   'fin.err.name_taken': 'Een ander bedrijf heeft deze korte naam al.',
   'fin.err.role_taken': 'Een andere rekening heeft die rol al.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
+  'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
   'fin.err.too_large': 'Dat bestand is te groot.',
   'fin.err.upload_mismatch': 'Het bestand kwam niet heel aan. Probeer het opnieuw.',
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',

@@ -17,7 +17,7 @@ import {
   type RoutingRule,
 } from '@whombat/core';
 import { normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -26,11 +26,12 @@ import {
   financeDocumentSources,
   financeDossierDocuments,
   financeDossiers,
+  financeProposals,
 } from '../../db/schema/index';
 import { badRequest, notFound } from '../../lib/errors';
 import { askDossierAct, askRoute } from '../assistant/cards';
 import { dayIn } from '../dates';
-import { financeCommand, financeError, staleError } from '../module';
+import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { meantForDossier } from './intake';
 import {
@@ -66,10 +67,40 @@ function refuseBooked(row: DossierRow): void {
     throw financeError('in_use', 'This invoice is booked. Reverse its entry before changing it.');
 }
 
+const HAS_DRAFT = 'This invoice has a booking draft. Reject the draft first.';
+
 function refuseBooking(row: DossierRow): void {
   refuseBooked(row);
-  if (row.status === 'proposed')
-    throw financeError('in_use', 'This invoice has a booking proposal. Reject the proposal first.');
+  if (row.status === 'proposed') throw financeError('has_draft', HAS_DRAFT);
+}
+
+/**
+ * A change to a dossier that may hold a draft booking: the draft must not outlive it, or it would post what the dossier
+ * no longer is, in the business it may have left. A draft Whombat made by itself is superseded here, in the same
+ * transaction (booking drafts again once the dossier is ready); one the owner or the assistant made is theirs, so the
+ * change waits until they reject it. Tells the owner's apps when a draft went.
+ */
+async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, ownerId: string): Promise<void> {
+  refuseBooked(row);
+  const live = await tx
+    .select({ id: financeProposals.id, status: financeProposals.status, madeBy: financeProposals.madeBy })
+    .from(financeProposals)
+    .where(
+      and(eq(financeProposals.dossierId, row.id), inArray(financeProposals.status, ['draft', 'approved'])),
+    );
+  if (live.length === 0) return;
+  if (live.some((p) => p.status !== 'draft' || p.madeBy !== 'rule'))
+    throw financeError('has_draft', HAS_DRAFT);
+  await tx
+    .update(financeProposals)
+    .set({ status: 'superseded', version: sql`${financeProposals.version} + 1`, updatedAt: ctx.now })
+    .where(
+      inArray(
+        financeProposals.id,
+        live.map((p) => p.id),
+      ),
+    );
+  publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
 }
 
 /** Who made a change, as evidence and routing say it. */
@@ -177,6 +208,7 @@ export const financeUpdateDossierFields = financeCommand({
     const kindChanged = kind !== row.kind;
     if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)
       return toFinanceDossier(tx, row);
+    await letDraftGo(tx, ctx, row, ownerId);
 
     const source = madeBy(ctx);
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };
@@ -209,8 +241,13 @@ export const financeUpdateDossierFields = financeCommand({
     const ourSideTouched = ourSide !== null && touches(`${ourSide}.`);
     if (!chosen && (kindChanged || ourSideTouched || !adminId)) {
       const admins = await routingAdministrations(tx, ctx.burrow.id);
-      routing = routeFor(kind, fields, admins, await hintsOf(tx, row.id));
-      adminId = routedAdministration(routing);
+      const found = routeFor(kind, fields, admins, await hintsOf(tx, row.id));
+      // Which business an invoice is for is the owner's to choose, on a card when the assistant asks: fields the
+      // assistant filled in never move it, and the routing question stays open for that card.
+      if (source === 'person' || routedAdministration(found) === row.adminId) {
+        routing = found;
+        adminId = routedAdministration(found);
+      }
     }
 
     let next: DossierRow = {
@@ -271,7 +308,7 @@ export const financeRouteDossier = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockDossier(tx, ctx, input.dossierId);
     await expectVersion(tx, row, input.expectedVersion);
-    refuseBooked(row);
+    await letDraftGo(tx, ctx, row, ownerId);
     const [admin] = await tx
       .select({ id: financeAdministrations.id })
       .from(financeAdministrations)
@@ -332,7 +369,7 @@ export const financeActOnDossier = financeCommand({
 
     switch (input.action) {
       case 'ready': {
-        refuseBooked(row);
+        await letDraftGo(tx, ctx, row, ownerId);
         if (row.status === 'not_invoice' || row.status === 'duplicate' || row.status === 'error')
           throw financeError('not_ready', 'Reopen it first.');
         if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
@@ -377,7 +414,7 @@ export const financeActOnDossier = financeCommand({
       }
       case 'not_duplicate':
       case 'reopen': {
-        refuseBooked(row);
+        await letDraftGo(tx, ctx, row, ownerId);
         const twin = row.status === 'duplicate' ? await liveTwin(tx, row) : null;
         if (twin)
           throw financeError(
@@ -395,7 +432,7 @@ export const financeActOnDossier = financeCommand({
         return toFinanceDossier(tx, saved.row);
       }
       case 'link': {
-        refuseBooked(row);
+        await letDraftGo(tx, ctx, row, ownerId);
         let related: string | null = null;
         if (input.relatedDossierId) {
           if (input.relatedDossierId === row.id)

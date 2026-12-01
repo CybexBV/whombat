@@ -90,6 +90,28 @@ describe('a UBL credit note', () => {
     const doc = parseUbl(minimal('<cbc:ID>X-1</cbc:ID><cbc:InvoiceTypeCode>381</cbc:InvoiceTypeCode>'));
     expect(doc.fields.documentType).toBe('credit_note');
   });
+
+  it('keeps a credit note’s amounts positive when an invoice with type code 381 writes them with a minus', () => {
+    const minus = fixture('ubl-invoice.xml')
+      .toString('utf8')
+      .replace(
+        '<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>',
+        '<cbc:InvoiceTypeCode>381</cbc:InvoiceTypeCode>',
+      )
+      .replace(/(Amount currencyID="EUR">)(\d)/g, '$1-$2');
+    const plain = parseUbl(fixture('ubl-invoice.xml')).fields;
+    const doc = parseUbl(minus).fields;
+    expect(doc.documentType).toBe('credit_note');
+    expect(doc).toMatchObject({
+      totalNet: plain.totalNet,
+      totalVat: plain.totalVat,
+      totalGross: plain.totalGross,
+      amountDue: plain.amountDue,
+      vat: plain.vat,
+      lines: plain.lines,
+    });
+    expect(plain.totalGross).toBeGreaterThan(0);
+  });
 });
 
 describe('a UBL invoice with its PDF inside', () => {

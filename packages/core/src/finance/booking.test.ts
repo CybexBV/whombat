@@ -15,6 +15,7 @@ import {
   proposalLine,
   proposalProblems,
   scoreBankMatch,
+  settlesPastOpen,
   signedAmount,
 } from './booking.js';
 import { emptyInvoiceFields } from './fields.js';
@@ -143,6 +144,26 @@ describe('a purchase invoice', () => {
     ]);
     expect(result.lines.at(-1)?.itemRef).toBe('fcp_acmesupplies1:INV2027001');
     expect(result.lines[0]?.vatBase).toBe(-10000);
+  });
+
+  it('refuses a credit note whose amounts carry a minus sign, which would book it as an invoice', () => {
+    const minus = fields({
+      documentType: 'credit_note',
+      invoiceNumber: 'CN-8',
+      totalNet: -15000,
+      totalVat: -2550,
+      totalGross: -17550,
+      vat: [
+        { vatCode: null, rate: '21', base: -10000, vat: -2100 },
+        { vatCode: null, rate: '9', base: -5000, vat: -450 },
+      ],
+    });
+    expect(book({ kind: 'purchase_credit_note', fields: minus })).toMatchObject({
+      ok: false,
+      missing: ['amounts'],
+    });
+    // An invoice may come to less than nothing: only a credit note turns its amounts round.
+    expect(book({ fields: minus }).ok).toBe(true);
   });
 
   it('books reverse charge as VAT due and input VAT at once', () => {
@@ -567,6 +588,33 @@ describe('matching bank lines to open items', () => {
     expect(tie.match).toBeNull();
     expect(tie.candidates).toHaveLength(2);
     expect(bestBankMatch(line({ counterpartyName: 'Acme Supplies' }), [item]).match).toBeNull();
+  });
+
+  it('hands back the very item that scored, not another with the same reference', () => {
+    const elsewhere = { ...item, open: 5000, administrationId: 'fad_holding' };
+    const exact = { ...item, administrationId: 'fad_trading' };
+    const found = bestBankMatch(line({ description: 'INV-2027-001' }), [elsewhere, exact]);
+    expect(found.item).toBe(exact);
+    expect(bestBankMatch(line({ description: 'Payment' }), [exact]).item).toBeNull();
+  });
+});
+
+describe('a payment against what is open now', () => {
+  it('may settle part or all of what is open', () => {
+    expect(settlesPastOpen(12100, 5000)).toBe(false);
+    expect(settlesPastOpen(12100, 12100)).toBe(false);
+    expect(settlesPastOpen(-3000, -3000)).toBe(false);
+  });
+
+  it('may not settle an item that is settled already, or more than is left', () => {
+    expect(settlesPastOpen(0, 12100)).toBe(true);
+    expect(settlesPastOpen(5000, 12100)).toBe(true);
+    expect(settlesPastOpen(-3000, -4000)).toBe(true);
+  });
+
+  it('leaves a payment that moves the item away from zero alone', () => {
+    expect(settlesPastOpen(12100, -2000)).toBe(false);
+    expect(settlesPastOpen(12100, 0)).toBe(false);
   });
 });
 

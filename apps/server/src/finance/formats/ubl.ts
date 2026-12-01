@@ -177,6 +177,10 @@ export function parseUbl(
       { description, quantity, net, rate: vatRate(textOf(kid(item, 'ClassifiedTaxCategory', 'Percent'))) },
     ];
   });
+  // An `<Invoice>` typed as a credit note (381) may write the amount credited with a minus sign. A credit note's
+  // amounts are the amount credited, positive, as a `<CreditNote>` writes them; booking turns them round itself.
+  const total = fields.totalGross ?? fields.amountDue ?? fields.totalNet;
+  if (!credit && fields.documentType === 'credit_note' && total !== null && total < 0) negateAmounts(fields);
   fields.paymentReference = read(
     'paymentReference',
     kidsAt(root, 'PaymentMeans', 'PaymentID')[0] ?? null,
@@ -198,6 +202,17 @@ export function parseUbl(
     linesCut: allLines.length > LINES_MAX,
     attachmentsCut: cut,
   };
+}
+
+/** Every amount of a document the other way round: its totals, its VAT per rate and its lines. */
+function negateAmounts(fields: InvoiceFields): void {
+  const minus = (value: number | null) => (value === null || value === 0 ? value : -value);
+  fields.totalNet = minus(fields.totalNet);
+  fields.totalVat = minus(fields.totalVat);
+  fields.totalGross = minus(fields.totalGross);
+  fields.amountDue = minus(fields.amountDue);
+  fields.vat = fields.vat.map((g) => ({ ...g, base: minus(g.base) as number, vat: minus(g.vat) as number }));
+  fields.lines = fields.lines.map((l) => ({ ...l, net: minus(l.net) as number }));
 }
 
 type Note = (field: string, element: XmlElement | null, text?: string | null) => void;

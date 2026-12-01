@@ -72,7 +72,7 @@ A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERRO
 
 | Status | Codes |
 |---|---|
-| 409 | `stale`, `finance_off`, `proposal_problems`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use` |
+| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft` |
 | 403 | `owner_only` |
 | 413 | `too_large` |
 | 400 | `upload_mismatch` |
@@ -86,8 +86,8 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 - whether the disk under the archive is encrypted: `true`, `false` or `null` for can't tell. `disk.ts` follows the
   mount's block device through `/sys` to a dm-crypt mapping, and the answer is cached for an hour. The settings page
   shows a note when the answer isn't `true`;
-- each administration with the work waiting in it: open questions, dossiers to review, new bank lines, drafts, open
-  differences, and the last closed month;
+- each administration with the work waiting in it: open questions, dossiers to review (new, waiting for review, or
+  unreadable), new bank lines, drafts, open differences, and the last closed month;
 - the documents waiting in staging.
 
 ## Settings
@@ -162,7 +162,8 @@ upload meant for an import.
 **Reading** happens outside any transaction (`documents/read.ts`):
 
 - A UBL invoice or credit note (XML) gives its fields, each with the element it came from. Its embedded files stay
-  inside it.
+  inside it. A credit note's amounts are positive: an `<Invoice>` with type code 381 that writes them with a minus sign
+  has every amount turned round.
 - A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` guesses the fields from it, each
   with its page and words.
 - A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
@@ -193,7 +194,8 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   `duplicate`, points to it with `duplicate_of`, and asks `possible_duplicate`. The status is planned before the row
   is written, so the unique index that keeps one live invoice per number never refuses.
 - Otherwise it asks `choose_administration` while it has no administration (it waits in **staging**), and
-  `amounts_mismatch` or `check_fields` when core's checks fail, unless the owner accepted these exact fields.
+  `amounts_mismatch` or `check_fields` when core's checks fail, unless the owner accepted these exact fields. It also
+  asks `check_fields` while it has no supplier or customer (a sale whose buyer has no name).
 - With nothing to ask, an administration and a supplier or customer, it becomes `ready`, and `dossiersReady` tells
   booking. After *Reopen* it waits for the owner's *Ready*.
 
@@ -204,9 +206,16 @@ document questions as the dossier changes. The owner's own action answers them. 
 The owner answers through three commands (`documents/commands.ts`), each against the dossier's `expectedVersion`:
 
 - `dossiersUpdateFields` stores the fields as the owner's (evidence `person`) and runs the checks again. A changed
-  buyer or kind routes the dossier again, unless a person chose its administration.
+  buyer or kind routes the dossier again, unless a person chose its administration. Fields the assistant sets
+  (evidence `assistant`) never move the dossier into, out of or to another administration: routing then keeps the
+  dossier where it is and its routing question stays open for the owner's card.
 - `dossiersRoute` sets the administration (routing rule `person`).
 - `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
+
+A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
+itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
+made refuses the change with `has_draft` until they reject it. *Not an invoice* and *duplicate* are refused with
+`has_draft` while the dossier is `proposed`.
 
 `dossiersList` lists dossiers newest first, staging included (`staging=true`), and `questionsList` lists questions by
 administration or staging, reason and status, with the bank lines its questions name (`bankLines`).
@@ -300,8 +309,12 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 
 1. It answers the earlier result for a known key.
 2. It locks the proposal and checks `expectedVersion` and that the proposal is a draft.
-3. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
-4. It marks the proposal posted with its entry.
+3. A draft for a dossier posts only while that dossier is `proposed` in the draft's administration. A payment's draft
+   posts only while what it settles of each open item is still open: an item that is settled, or has less left than
+   the draft takes, refuses it. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
+   doesn't know yet (paid before its invoice is booked) isn't checked.
+4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
+5. It marks the proposal posted with its entry.
 
 `finance.entriesReverse` reverses a posted entry the same way, once per entry and once per key. Both emit their
 event and tell the owner's apps.
@@ -392,7 +405,8 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 - the account is the counterparty's default in that administration;
 - the VAT code is the counterparty's default there, else that account's own;
 - without a default account, the main lines go to the suspense account with VAT code `review`, so the draft can't be
-  approved until the owner chooses.
+  approved until the owner chooses;
+- a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself.
 
 The draft is stored with `storeDraftProposal`, made by `rule`, and the dossier becomes `proposed`. A dossier that isn't
 `ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A booking
@@ -405,7 +419,8 @@ What draft payments already take of an item is counted off first. For each new l
 1. **Its own administration's item.** Core's `bestBankMatch` must be sure: a reference that names the item (an
    end-to-end id, the payment reference, the invoice number), or the counterparty's IBAN with exactly the open amount.
    The draft books what the line pays against the receivable or payable with the item's `item_ref`; a part payment
-   leaves the rest open.
+   leaves the rest open. Matching hands on the very item that scored, with its administration and side, since two
+   businesses can each have an item with the same reference.
 2. **The bank's own costs.** Money out, no counterparty IBAN, and a fee's words. The draft books it on the account
    with role `bank_costs` (4900 in the template, VAT exempt), in the base currency only.
 3. **Another administration's item.** The invoice stays where it was booked and the line stays `new` at its own
