@@ -157,13 +157,17 @@ export const DiggerToolPolicy = z.object({
   default: DiggerPolicyAction,
   review: z.boolean().optional(),
   /**
-   * Tools whose results stay out of memory (Whombat's Finance tools): once one runs in the turn, `memory` and
-   * `skill_manage` are refused with `message` and the post-answer review doesn't run. Absent: none.
+   * Tools whose results stay out of memory (Whombat's Finance tools): once one runs in the turn, or Whombat's answer
+   * says the books came into view, `memory` and `skill_manage` are refused with `message` and the post-answer review
+   * doesn't run. With `allow` (Finance's short list), every tool none of its patterns matches is refused with `refused`
+   * from then on too. Absent: none.
    */
   privateTools: z
     .object({
       tools: z.array(z.string().min(1).max(DIGGER_TOOL_NAME_MAX)).min(1).max(DIGGER_POLICY_PATTERNS_MAX),
       message: z.string().min(1).max(DIGGER_MESSAGE_MAX),
+      allow: z.array(z.string().min(1).max(DIGGER_TOOL_NAME_MAX)).max(DIGGER_POLICY_PATTERNS_MAX).optional(),
+      refused: z.string().min(1).max(DIGGER_MESSAGE_MAX).optional(),
     })
     .optional(),
 });

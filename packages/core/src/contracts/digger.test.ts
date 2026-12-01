@@ -57,6 +57,13 @@ function sampleTurnStart(): Extract<DiggerClientMessage, { type: 'turn.start' }>
       ],
       default: 'block',
       review: false,
+      // Finance's short list rides along: Digger closes its own tools with it once the books come into view.
+      privateTools: {
+        tools: ['mcp__whombat__finance_*'],
+        message: 'Not saved now.',
+        allow: ['mcp__whombat__finance_*', 'read_file'],
+        refused: 'The books are open.',
+      },
     },
     persona: {
       soul: 'You are Dusty.',
