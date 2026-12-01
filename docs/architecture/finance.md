@@ -657,7 +657,10 @@ What the assistant posts in such a turn is a Finance answer: `postMessage` store
 asking the same question as it posts, so a reply before the first Finance call isn't one and every reply after is. The
 view is told by the place, not the session id, so a fresh session in that thread (a reminder, a task report, Finance
 switched off, a yes to a card) and an engine's shortened session under a new id are covered alike. A box that never had
-Finance is asked one read.
+Finance is asked one read. A Finance tool's call is known by its activity row, written before the call runs
+(`withToolActivity` in `runtime/activity-mcp.ts`), so a Finance card it posts is marked too. When that row can't be
+written (the turn isn't claimed or running any more, or the write fails), the Finance call doesn't run and the agent
+reads `unavailable`.
 
 Search never indexes a Finance answer (`unsearchable` in `domain/search-index.ts`). `read_conversation` shows a
 Finance answer or card (`financeMessage` in `runtime/finance-mark.ts`) in full only to a turn that has Finance in view
