@@ -23,13 +23,19 @@ import type {
 import type { ModelEffort, ModelMessage, ModelReasoningOptions, ModelTransport } from '../model/types.js';
 import { createDiggerSessionId, DiggerSession, SessionStore } from '../session/store.js';
 import type { AppendMessageOptions, SessionMessageEntry } from '../session/types.js';
+import { writeLabelForTool } from '../tool-adapter.js';
 import { TurnUsageAccumulator } from '../usage/index.js';
 import {
   type RecordWriteResultInput,
   type RecordWriteStartInput,
   WriteRecordStore,
 } from '../writes/store.js';
-import type { WriteRecordInspection, WriteResultEntry, WriteStartEntry } from '../writes/types.js';
+import {
+  DELEGATED_WRITE_CALL_ID_PREFIX,
+  type WriteRecordInspection,
+  type WriteResultEntry,
+  type WriteStartEntry,
+} from '../writes/types.js';
 import type { RaiseAsk } from './asks';
 import { makeToolResult } from './output';
 import { compileToolPolicy, NOBODY_ASKED, NOT_ASKED } from './policy';
@@ -61,6 +67,15 @@ export const DEFAULT_DELEGATE_MAX_CONCURRENT_CHILDREN = 10;
 
 /** Default maximum characters kept per child summary before head+tail trimming. */
 export const DEFAULT_DELEGATE_MAX_SUMMARY_CHARS = 24_000;
+
+/**
+ * How long Stop waits for a delegate run to wind down. On Stop each child waits for its own tool's clean-up (a command
+ * gets SIGTERM, a 3 s grace, then SIGKILL, and Stop waits up to 4 s for it), so the run needs a little longer than that.
+ */
+export const DELEGATE_ABORT_GRACE_MS = 5_000;
+
+/** Browser tools all act on the turn's one browser page. */
+const BROWSER_TOOL_PREFIX = 'browser_';
 
 /**
  * Tools a delegated child may never hold, regardless of what the parent turn has.
@@ -157,6 +172,11 @@ export interface DelegateToolOptions {
   onChildEvent?: (event: LoopTurnEvent, meta: DelegateChildEventMeta) => void;
   /** Clock override for deterministic tests. */
   now?: () => number;
+  /**
+   * The queue browser calls wait in, shared with the delegate run that started this one so nested children take
+   * turns on the page with their parent's siblings. Left out, each delegate run makes its own.
+   */
+  browserQueue?: CallQueue;
 }
 
 export interface DelegateDiggerToolOptions {
@@ -199,6 +219,62 @@ function isWorkspaceWriteTool(tool: LoopTool): boolean {
   if ((tool as AdaptedLoopTool)[REQUIRES_WORKSPACE_WRITE] === true) return true;
   const candidate = tool as unknown as { requiresWorkspaceWrite?: unknown };
   return candidate.requiresWorkspaceWrite === true;
+}
+
+/** Runs calls one at a time, in the order they arrive. */
+export interface CallQueue {
+  /** Runs `call` once every call queued before it has finished; null when `signal` aborted while it waited. */
+  run<T>(signal: AbortSignal, call: () => Promise<T>): Promise<T | null>;
+}
+
+/** Resolves true once `turn` has come, or false as soon as `signal` aborts. */
+function waitForTurn(turn: Promise<void>, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onAbort = () => resolve(false);
+    signal.addEventListener('abort', onAbort, { once: true });
+    void turn.then(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(!signal.aborted);
+    });
+  });
+}
+
+function createCallQueue(): CallQueue {
+  let tail: Promise<void> = Promise.resolve();
+  return {
+    async run(signal, call) {
+      const before = tail;
+      let release!: () => void;
+      tail = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      if (!(await waitForTurn(before, signal))) {
+        // A call given up while it waited still holds its place, so the calls behind it keep waiting for those ahead.
+        void before.then(release);
+        return null;
+      }
+      try {
+        return await call();
+      } finally {
+        release();
+      }
+    },
+  };
+}
+
+/**
+ * Makes a browser tool wait its turn: the children of a delegate run share the turn's one browser page, and a call
+ * that ran while another was still going would act on the other's page (its navigation, its element references).
+ */
+function takingTurnsOnThePage(tool: LoopTool, queue: CallQueue): LoopTool {
+  return {
+    ...tool,
+    async run(input, ctx) {
+      const result = await queue.run(ctx.signal, async () => tool.run(input, ctx));
+      return result ?? { content: 'Tool call cancelled.', isError: true, outcome: { error: 'cancelled' } };
+    },
+  };
 }
 
 type ChildSessionState = ConstructorParameters<typeof DiggerSession>[1];
@@ -617,12 +693,21 @@ export function adaptDiggerToolToLoopTool(
   tool: DiggerTool,
   baseCtx: Omit<ToolContext, 'signal' | 'dispatchId' | 'attempt' | 'recordWrite'>,
 ): LoopTool {
+  // A child's tools follow the same rules as in the parent turn (`adaptRegistryToLoopTools`): a tool that may ask, or
+  // that reads but isn't safe beside another call (the browser's one page), runs on its own; Stop waits for its
+  // clean-up; its events and an unfinished write keep the names the parent's would.
+  const mayAsk = baseCtx.policy?.canAskTool?.(tool.name) === true;
+  const writeLabel = tool.readOnly ? undefined : writeLabelForTool(tool.name);
   const adapted: AdaptedLoopTool = {
     name: tool.name,
+    ...(tool.eventName ? { eventName: tool.eventName } : {}),
     description: tool.description,
     inputSchema: tool.inputSchema,
     readOnly: tool.readOnly,
+    asks: mayAsk || (tool.readOnly && tool.parallelSafe !== true),
     category: tool.category,
+    ...(writeLabel ? { writeLabel } : {}),
+    ...(tool.abortGraceMs !== undefined ? { abortGraceMs: tool.abortGraceMs } : {}),
     [REQUIRES_WORKSPACE_WRITE]: tool.requiresWorkspaceWrite === true,
     async run(input, loopCtx): Promise<LoopToolResult> {
       const result = await tool.run(input, {
@@ -786,6 +871,7 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
     readOnly: true,
     asks: true,
     category: 'delegate',
+    abortGraceMs: DELEGATE_ABORT_GRACE_MS,
     async run(input: Record<string, unknown>, ctx: LoopToolContext): Promise<LoopToolResult> {
       if (currentDepth >= maxDepth) {
         return {
@@ -814,6 +900,8 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
 
       const childDepth = currentDepth + 1;
       const snapshotParentTools = resolveParentTools();
+      // One queue per delegate run (shared with any run nested in it), so its children take turns on the page.
+      const browserQueue = options.browserQueue ?? createCallQueue();
 
       // Link a dedicated child AbortController so Stop reaches every child synchronously.
       const childController = new AbortController();
@@ -830,7 +918,7 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
 
       const runOne = async (task: DelegateTaskSpec, taskIndex: number): Promise<DelegateTaskEntry> => {
         const subagentId = `sa-${taskIndex}-${randomBytes(4).toString('hex')}`;
-        const callIdPrefix = `delegate:${ctx.callId}:${taskIndex}:${subagentId}`;
+        const callIdPrefix = `${DELEGATED_WRITE_CALL_ID_PREFIX}${ctx.callId}:${taskIndex}:${subagentId}`;
         const childWriteStore = new ChildWriteRecordStore(
           options.writeStore,
           ctx.dispatchId,
@@ -852,22 +940,28 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
           compiledPolicy.canAllowTool(DELEGATE_TASK_TOOL) &&
           (!task.tools || task.tools.includes(DELEGATE_TASK_TOOL));
 
-        const childTools: LoopTool[] = allowNestedDelegate
-          ? [
-              ...baseChildTools,
-              createDelegateTool({
-                ...options,
-                // Nested children inherit only this child's already-narrowed tools and scoped write store.
-                parentTools: baseChildTools,
-                writeStore: childWriteStore,
-                policy: compiledPolicy,
-                depth: childDepth,
-                maxDepth,
-                // Omit parent's `onUsage` at depth > 0 so usage is never double-counted when rolled up.
-                onUsage: undefined,
-              }),
-            ]
-          : baseChildTools;
+        const childTools: LoopTool[] = [
+          ...baseChildTools.map((tool) =>
+            tool.name.startsWith(BROWSER_TOOL_PREFIX) ? takingTurnsOnThePage(tool, browserQueue) : tool,
+          ),
+          ...(allowNestedDelegate
+            ? [
+                createDelegateTool({
+                  ...options,
+                  // Nested children inherit only this child's already-narrowed tools and scoped write store. They get
+                  // the tools before the queue wraps them: wrapped twice, a call would wait for its own turn.
+                  parentTools: baseChildTools,
+                  writeStore: childWriteStore,
+                  policy: compiledPolicy,
+                  depth: childDepth,
+                  maxDepth,
+                  // Omit parent's `onUsage` at depth > 0 so usage is never double-counted when rolled up.
+                  onUsage: undefined,
+                  browserQueue,
+                }),
+              ]
+            : []),
+        ];
 
         const childBeforeToolCall = buildDelegateBeforeToolCall({
           policy: compiledPolicy,
@@ -969,6 +1063,7 @@ export function createDelegateDiggerTool(options: DelegateDiggerToolOptions): Di
     readOnly: true,
     parallelSafe: false,
     category: 'delegate',
+    abortGraceMs: DELEGATE_ABORT_GRACE_MS,
     async run(input: unknown, ctx: ToolContext) {
       const { signal, dispatchId, attempt, recordWrite: _rw, ...baseCtx } = ctx;
       const resolveTools = () => {

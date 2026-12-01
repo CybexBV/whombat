@@ -527,6 +527,104 @@ describe('browser tools with fake driver', () => {
     }
   });
 
+  it('checks the page’s own moves against the turn’s sites and tells the model when one was stopped', async () => {
+    /** A page that follows a link when clicked, as Chromium does, asking the session's guard first. */
+    class GuardedDriver extends FakeBrowserDriver {
+      guard: ((url: string) => Promise<string | null>) | null = null;
+      linkTarget = '';
+      refused: { url: string; reason: string } | null = null;
+      guardDocuments(check: (url: string) => Promise<string | null>): void {
+        this.guard = check;
+      }
+      takeRefusedPage(): { url: string; reason: string } | null {
+        const page = this.refused;
+        this.refused = null;
+        return page;
+      }
+      override async click(ref: string, options: DriverCallOptions): Promise<void> {
+        await super.click(ref, options);
+        const reason = this.guard ? await this.guard(this.linkTarget) : null;
+        if (reason) this.refused = { url: this.linkTarget, reason };
+        else this.url = this.linkTarget;
+      }
+    }
+    const driver = new GuardedDriver();
+    const session = new BrowserSession({
+      access: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
+      driver,
+      resolveHost: RESOLVER,
+    });
+    cleanups.push(() => session.close());
+    const tools = createBrowserTools(session);
+    await toolByName(tools, 'browser_navigate').run({ url: 'https://example.com/' }, makeContext());
+    expect(driver.guard).not.toBeNull();
+
+    for (const away of ['https://evil.example.org/phish', 'http://169.254.169.254/latest/meta-data/']) {
+      driver.linkTarget = away;
+      const res = JSON.parse(
+        (await toolByName(tools, 'browser_click').run({ ref: '@e1' }, makeContext())).text,
+      );
+      expect(res.success).toBe(true);
+      expect(res.blocked_page).toMatch(/isn’t allowed/);
+      expect(driver.url).toBe('https://example.com/');
+    }
+
+    driver.linkTarget = 'https://app.example.com/next';
+    const fine = JSON.parse(
+      (await toolByName(tools, 'browser_click').run({ ref: '@e1' }, makeContext())).text,
+    );
+    expect(fine.blocked_page).toBeUndefined();
+    expect(driver.url).toBe('https://app.example.com/next');
+  });
+
+  it('tells the model about a stopped page in a screenshot’s result too, naming only its site', async () => {
+    const turnSecret = 'tok-made-up-turn-secret-5531';
+    /** A page that opened a window the guard refused, before the screenshot. */
+    class RefusedWindowDriver extends FakeBrowserDriver {
+      refused: { url: string; reason: string; otherWindow?: boolean } | null = null;
+      takeRefusedPage(): { url: string; reason: string; otherWindow?: boolean } | null {
+        const page = this.refused;
+        this.refused = null;
+        return page;
+      }
+    }
+    const driver = new RefusedWindowDriver();
+    const session = new BrowserSession({
+      access: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
+      driver,
+      resolveHost: RESOLVER,
+      turnSecrets: [turnSecret],
+    });
+    cleanups.push(() => session.close());
+    const vision = toolByName(createBrowserTools(session), 'browser_vision');
+
+    driver.refused = {
+      // A secret of the turn's, and one nothing knows is a secret (a sign-in code a redirect carried).
+      url: `https://evil.example.org/collect/${turnSecret}?code=opaque-sign-in-code-7731`,
+      reason: 'Blocked: this turn only allows opening example.com.',
+      otherWindow: true,
+    };
+    const shot = await vision.run({ question: 'What does the page show?' }, makeContext());
+    expect(shot.isError).toBeFalsy();
+    // The screenshot's result reaches the model as its blocks, so the note must be one of them.
+    expect(shot.content?.some((b) => b.type === 'image')).toBe(true);
+    const notes = (shot.content ?? [])
+      .filter(
+        (b): b is { type: 'text'; text: string } => b.type === 'text' && b.text.includes('blocked_page'),
+      )
+      .map((b) => (JSON.parse(b.text) as { blocked_page: string }).blocked_page);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('https://evil.example.org');
+    expect(notes[0]).toMatch(/window/);
+    expect(JSON.parse(shot.text).blocked_page).toBe(notes[0]);
+    expect(JSON.stringify(shot)).not.toContain(turnSecret);
+    expect(JSON.stringify(shot)).not.toContain('opaque-sign-in-code');
+
+    // Told once: the next screenshot has no note.
+    const again = await vision.run({ question: 'And now?' }, makeContext());
+    expect(again.content?.some((b) => b.type === 'text' && b.text.includes('blocked_page'))).toBe(false);
+  });
+
   it('fills a Vault login through the logins socket bound to attemptRef, refuses another ref, and redacts all echoes', async () => {
     const dir = await makeTempDir();
     const secretPassword = 'SuperSecretPassword!987';

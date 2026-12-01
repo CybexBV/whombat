@@ -1,8 +1,9 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { collectCompletion, type ModelEvent, ModelTransportError } from '../../model/types.js';
+import { pacedSse } from '../openai/testing/paced-sse.js';
 import {
   type FakeHttpServer,
   startFakeHttpServer,
@@ -353,5 +354,50 @@ describe('ChatGptCodexModelTransport', () => {
     } finally {
       releaseHold();
     }
+  });
+});
+
+async function collectEvents(events: AsyncIterable<ModelEvent>): Promise<ModelEvent[]> {
+  const out: ModelEvent[] = [];
+  for await (const event of events) out.push(event);
+  return out;
+}
+
+describe('a reply that streams for longer than the timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const start = async (sse: ReturnType<typeof pacedSse>) => {
+    const profileDir = await makeProfile(makeJwt({ exp: NOW_SEC + 3600 }));
+    return collectEvents(
+      new ChatGptCodexModelTransport({
+        profileDir,
+        baseUrl: 'http://127.0.0.1:9/backend-api/codex',
+        fetch: sse.fetch,
+        timeoutMs: 1000,
+        now: () => NOW_MS,
+      }).stream({ model: 'gpt-5.5', messages: [{ role: 'user', content: 'Write a long file' }] }),
+    );
+  };
+
+  it('is not cut off while pieces keep arriving', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sse = pacedSse();
+    const collected = start(sse);
+    await sse.requested;
+    sse.send({ type: 'response.created', response: { id: 'resp_long', status: 'in_progress' } });
+    for (const piece of ['One ', 'two ', 'three ', 'four.']) {
+      await vi.advanceTimersByTimeAsync(600);
+      sse.send({ type: 'response.output_text.delta', output_index: 0, delta: piece });
+    }
+    await vi.advanceTimersByTimeAsync(600);
+    sse.send({ type: 'response.completed', response: { id: 'resp_long', status: 'completed' } });
+    sse.end();
+
+    const events = await collected;
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    const complete = events.find((e) => e.type === 'message_complete');
+    expect(complete?.type === 'message_complete' && complete.message.content).toBe('One two three four.');
   });
 });

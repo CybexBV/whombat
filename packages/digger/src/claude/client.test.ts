@@ -368,6 +368,46 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     expect(isPidAlive(pids.grandchild)).toBe(false);
   });
 
+  it('Stop while a large message is still being written to Claude Code does not crash the engine', async () => {
+    const dir = makeTemp('digger-stop-write-');
+    const readyFile = join(dir, 'ready');
+    const cfg = writeFakeConfig(dir, 'deaf.json', { hangBeforeRead: true, readyFile });
+    const client = trackClient(
+      new ClaudeModelTransport({
+        mode: 'gateway',
+        gatewayBaseUrl: 'http://127.0.0.1:47104/ai-gateway/claude',
+        gatewayToken: 'whombat-pod',
+        command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+        env: { PATH: process.env.PATH, HOME: dir },
+        tmpRoot: dir,
+        spare: false,
+      }),
+    );
+    const crashes: unknown[] = [];
+    const onCrash = (err: unknown) => crashes.push(err);
+    process.on('uncaughtException', onCrash);
+    try {
+      const ac = new AbortController();
+      // Larger than a pipe's buffer: the write stays queued until the child reads, which it never does.
+      const pending = collectCompletion(
+        client.stream({
+          model: 'sonnet',
+          messages: [{ role: 'user', content: 'x'.repeat(1024 * 1024) }],
+          signal: ac.signal,
+        }),
+      );
+      const pid = Number(await waitForFile(readyFile));
+      ac.abort();
+      await expect(pending).rejects.toMatchObject({ code: 'cancelled' });
+      expect(isPidAlive(pid)).toBe(false);
+      // The queued write fails once the killed child's pipe closes; let that failure arrive.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(crashes).toEqual([]);
+    } finally {
+      process.off('uncaughtException', onCrash);
+    }
+  });
+
   it('gate 4: refuses before spawning on unknown billing and extra usage, and respects 15-min cache', async () => {
     const dir = makeTemp('digger-billing-');
     const record = join(dir, 'never-spawned.json');

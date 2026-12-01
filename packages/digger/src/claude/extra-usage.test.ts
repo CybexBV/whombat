@@ -1,8 +1,10 @@
+import { getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { mapModelErrorInfo } from '../usage/index.js';
 import {
   accountKey,
   ClaudeExtraUsageError,
@@ -169,6 +171,42 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
     expect(formatResetIso(resetSec * 1000)).toBe('2026-11-30T15:00:00Z');
   });
 
+  it('counts a window reported full as drawing extra usage with the default reserve, so “stop” sends nothing more', async () => {
+    const store = new ExtraUsageStore({ now: () => Date.UTC(2026, 10, 30, 12) });
+    const resetSec = Date.UTC(2026, 10, 30, 15) / 1000;
+    store.observeRateLimit(
+      'acct-full',
+      { usingOverage: false, overageStatus: 'allowed', resetsAt: resetSec, utilization: 1 },
+      { mode: 'stop' },
+    );
+    let probed = false;
+    await expect(
+      store.admit('acct-full', { mode: 'stop' }, async () => {
+        probed = true;
+        return { limits: {}, reason: null };
+      }),
+    ).rejects.toThrow();
+    expect(probed).toBe(false);
+  });
+
+  it('reads a plan window’s own utilization when the event names no unified windows', () => {
+    const resetSec = Date.UTC(2026, 10, 30, 15) / 1000;
+    const parsed = parseRateLimitEvent({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed_warning',
+        rateLimitType: 'five_hour',
+        overageStatus: 'allowed',
+        isUsingOverage: false,
+        resetsAt: resetSec,
+        utilization: 1,
+      },
+    });
+    // The window shows full, and the extra-usage guard is told so.
+    expect(parsed?.reading.observation?.windows[0]?.usedPct).toBe(100);
+    expect(parsed?.reading.utilization).toBe(1);
+  });
+
   it('runs zero-inference probeClaudeUsage against fake-claude and handles success, missing login, and refusal', async () => {
     const dir = makeTemp('digger-usage-probe-');
     const cfgOk = join(dir, 'ok.json');
@@ -208,5 +246,59 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
     });
     expect(outRes.limits).toBeNull();
     expect(outRes.reason).toContain('no Claude subscription login');
+    // Claude Code's own status (the stand-in's default) says signed in, so this isn't taken as signed out.
+    expect(outRes.signedOut).toBeFalsy();
+  });
+
+  it('says a box is signed out only when Claude Code itself says so as well', async () => {
+    const dir = makeTemp('digger-usage-signed-out-');
+    // One turn's signal lives across many checks: a check leaves no listener of its own on it.
+    const turn = new AbortController();
+    const probeWith = async (config: Record<string, unknown>, env: Record<string, string> = {}) => {
+      const path = join(dir, `${Object.keys(config).join('-')}-${Object.keys(env).join('-')}.json`);
+      writeFileSync(path, JSON.stringify(config));
+      const result = await probeClaudeUsage({
+        command: [process.execPath, FAKE_CLAUDE, '--fake-config', path],
+        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, ...env },
+        upstreamUrl: 'http://127.0.0.1:1',
+        timeoutMs: 5000,
+        signal: turn.signal,
+      });
+      expect(getEventListeners(turn.signal, 'abort')).toHaveLength(0);
+      return result;
+    };
+    const noLimits = { rate_limits_available: false, rate_limits: null };
+    const signedOut = { loggedIn: false, authMethod: 'none' };
+
+    expect((await probeWith({ usageResponse: noLimits, authStatus: signedOut })).signedOut).toBe(true);
+    // A plan named in the answer, or a sign-in token, means a login is there.
+    expect(
+      (await probeWith({ usageResponse: { ...noLimits, subscription_type: 'max' }, authStatus: signedOut }))
+        .signedOut,
+    ).toBeFalsy();
+    expect(
+      (await probeWith({ usageResponse: noLimits, authStatus: signedOut }, { CLAUDE_CODE_OAUTH_TOKEN: 'x' }))
+        .signedOut,
+    ).toBeFalsy();
+    // Claude Code's status says signed in: an outage of the usage answer, not a missing login.
+    expect(
+      (await probeWith({ usageResponse: noLimits, authStatus: { loggedIn: true, authMethod: 'claude.ai' } }))
+        .signedOut,
+    ).toBeFalsy();
+  });
+
+  it('turns a signed-out probe into the sign-in error, not “could not check extra usage”', async () => {
+    const store = new ExtraUsageStore({ now: () => Date.UTC(2026, 11, 1, 12) });
+    const err = await store
+      .admit('acct-out', { mode: 'stop' }, async () => ({
+        limits: null,
+        reason: 'no Claude subscription login found',
+        signedOut: true,
+      }))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClaudeExtraUsageError);
+    const info = classifyExtraUsageError(err as ClaudeExtraUsageError);
+    expect(info).toMatchObject({ code: 'logged_out', retryable: false, credentialState: 'auth_expired' });
+    expect(mapModelErrorInfo(info)).toMatchObject({ retryable: false, credentialState: 'auth_expired' });
   });
 });

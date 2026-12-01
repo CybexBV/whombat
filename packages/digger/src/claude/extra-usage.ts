@@ -47,18 +47,23 @@ export interface RateLimitSummaryInput {
 }
 
 export type UsageProbeResult =
-  | { limits: Record<string, unknown>; reason: null }
-  | { limits: null; reason: string };
+  | { limits: Record<string, unknown>; reason: null; signedOut?: false }
+  /** `signedOut`: Claude Code has no login at all, by its own word (`claude auth status`). */
+  | { limits: null; reason: string; signedOut?: boolean };
 
 export class ClaudeExtraUsageError extends Error {
   readonly statusCode: number | null;
-  readonly reason: 'unknown' | 'spilling';
+  readonly reason: 'unknown' | 'spilling' | 'signed_out';
   /** ISO-8601 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`) when the plan limit resets, or null. */
   readonly resetsAtIso: string | null;
 
   constructor(
     message: string,
-    options: { reason: 'unknown' | 'spilling'; resetsAtIso?: string | null; statusCode?: number | null },
+    options: {
+      reason: 'unknown' | 'spilling' | 'signed_out';
+      resetsAtIso?: string | null;
+      statusCode?: number | null;
+    },
   ) {
     super(message);
     this.name = 'ClaudeExtraUsageError';
@@ -156,7 +161,8 @@ export class ExtraUsageStore {
     if (!using && config && summary.overageStatus === 'allowed' && (mode === 'ask' || mode === 'stop')) {
       const reserve = parseReservePercent(config.reservePercent);
       const used = usagePercent(summary.utilization, true);
-      if (reserve < 100 && used !== null && used >= reserve) {
+      // A window at its reserve, the default 100 % included, is full: the next request would be paid extra usage.
+      if (used !== null && used >= reserve) {
         using = true;
       }
     }
@@ -241,6 +247,13 @@ export class ExtraUsageStore {
       // Drop any stale answer first so a failed probe never leaves an expired "ok" in cache.
       this.#state.delete(key);
       const result = await probe();
+      if (result.limits === null && result.signedOut) {
+        // Nothing can be checked because nobody is signed in: the person needs the sign-in card, not a retry.
+        throw new ClaudeExtraUsageError(
+          'This Claude account is not signed in (Claude Code has no login), so the request was not sent. Sign in to Claude again.',
+          { reason: 'signed_out', statusCode: null },
+        );
+      }
       if (result.limits === null) {
         throw new ClaudeExtraUsageError(
           `Could not check whether this Claude account is drawing paid extra usage (${result.reason}), and the extra_usage setting is '${mode}', so the request was not sent.`,
@@ -286,6 +299,57 @@ export interface ProbeClaudeUsageOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   tmpRoot?: string;
+}
+
+const AUTH_STATUS_TIMEOUT_MS = 5_000;
+
+/** True only when `claude auth status --json` answers that it has no login at all; anything else is false. */
+async function claudeSaysSignedOut(
+  head: string,
+  extraArgs: readonly string[],
+  env: Readonly<Record<string, string>>,
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  if (signal?.aborted) return false;
+  const child = spawnProcessGroup(head, [...extraArgs, 'auth', 'status', '--json'], { cwd, env });
+  try {
+    const stdout = await new Promise<string>((resolveOut) => {
+      let buf = '';
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolveOut(buf);
+      };
+      const onAbort = () => {
+        buf = '';
+        done();
+      };
+      const timer = setTimeout(onAbort, AUTH_STATUS_TIMEOUT_MS);
+      timer.unref?.();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        buf += chunk;
+      });
+      child.stdout.on('end', done);
+      child.once('error', () => {
+        buf = '';
+        done();
+      });
+      child.stdin.on('error', () => {});
+      child.stdin.end();
+    });
+    const start = stdout.indexOf('{');
+    const end = stdout.lastIndexOf('}');
+    if (start < 0 || end < start) return false;
+    const status = JSON.parse(stdout.slice(start, end + 1)) as { loggedIn?: unknown; authMethod?: unknown };
+    return status.loggedIn === false && status.authMethod === 'none';
+  } catch {
+    return false;
+  } finally {
+    await killProcessTree(child, { graceMs: 0, hardWaitMs: 1000 });
+  }
 }
 
 /**
@@ -432,7 +496,17 @@ export async function probeClaudeUsage(options: ProbeClaudeUsageOptions): Promis
       return { limits: limits as Record<string, unknown>, reason: null };
     }
     if (!body.rate_limits_available) {
-      return { limits: null, reason: 'no Claude subscription login found (run `claude` and log in)' };
+      const reason = 'no Claude subscription login found (run `claude` and log in)';
+      // No plan limits to give is a missing login only when nothing else explains it (a plan named in the answer, a
+      // sign-in token, traffic switched off) and Claude Code's own status agrees: a sign-in card shown to a working
+      // plan would hide it, so anything unclear stays "could not check".
+      const signedOut =
+        body.rate_limits_available === false &&
+        !(typeof body.subscription_type === 'string' && body.subscription_type.trim()) &&
+        !childEnv[OAUTH_TOKEN_ENV] &&
+        !childEnv.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC &&
+        (await claudeSaysSignedOut(head, extraArgs, childEnv, scratch, options.signal));
+      return signedOut ? { limits: null, reason, signedOut: true } : { limits: null, reason };
     }
     if (childEnv.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) {
       return {

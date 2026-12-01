@@ -23,6 +23,17 @@ import {
 } from './index.ts';
 
 describe('TurnUsage accounting', () => {
+  it('counts a delegated child’s or a summary’s tokens in the totals but not as this chat’s largest call', () => {
+    const acc = new TurnUsageAccumulator();
+    acc.recordCall({ inputTokens: 20_000, outputTokens: 300 });
+    acc.recordSubRun({ inputTokens: 180_000, outputTokens: 900, largestCallInputTokens: 150_000 });
+    expect(acc.snapshot()).toMatchObject({
+      inputTokens: 200_000,
+      outputTokens: 1_200,
+      largestCallInputTokens: 20_000,
+    });
+  });
+
   it('sums uncached, cache read, and cache write tokens per call and tracks largest single call', () => {
     const acc = new TurnUsageAccumulator();
     expect(acc.snapshot()).toBeNull();
@@ -358,6 +369,39 @@ describe('a conversation too long for the context window', () => {
         retryable: false,
       }).code,
     ).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
+  });
+
+  it('keeps a short rate limit that outlasted the retries a rate limit, not the plan’s limit', () => {
+    // OpenAI's wording for a per-minute limit says “limit reached”, but the provider named a wait of a second.
+    const mapped = mapModelErrorInfo({
+      message:
+        'ChatGPT rate limit (429): Rate limit reached for gpt-5 in organization org-example on tokens per min. Please try again in 1.2s.',
+      code: 'rate_limit',
+      retryable: true,
+      retryAfterMs: 1_200,
+    });
+    expect(mapped.retryable).toBe(true);
+    expect(mapped.message).toMatch(/^Rate limit \(HTTP 429\)/);
+    expect(mapped).not.toHaveProperty('credentialState', 'quota_exhausted');
+
+    // The route already told it apart from the plan's limit, also when the provider named no wait.
+    const unnamed = mapModelErrorInfo({
+      message: 'ChatGPT rate limit (429): Rate limit reached for gpt-5 on tokens per min.',
+      code: 'rate_limit',
+      retryable: true,
+    });
+    expect(unnamed.retryable).toBe(true);
+    expect(unnamed.message).toMatch(/^Rate limit \(HTTP 429\)/);
+  });
+
+  it('still reads Claude Code’s usage-limit 429 without a reset time as the plan’s limit', () => {
+    const mapped = mapModelErrorInfo({
+      message: 'API Error: 429 You have hit your usage limit.',
+      code: 'rate_limit',
+      retryable: true,
+    });
+    expect(mapped.retryable).toBe(false);
+    expect(mapped.message).not.toMatch(/^Rate limit \(HTTP 429\)/);
   });
 
   it('tells the person in plain words that a fresh chat helps', () => {

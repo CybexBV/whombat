@@ -23,6 +23,7 @@ import type {
 } from '../contract';
 import { hermesFeedbackProfile, hermesPersonProfile } from '../hermes/profile';
 import { HermesProvider, LOCAL_MODEL_KEY_FILE } from '../hermes/provider';
+import { claudeModelsFrom } from '../models';
 import { languageLines } from '../persona/prompt';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { personal } from '../testing/contexts';
@@ -592,6 +593,69 @@ describe('DiggerProvider against DiggerServer in-process', () => {
       viaGateway: false,
       fallbackFrom: null,
     });
+  });
+
+  it('names the model each route can read: ChatGPT’s default when none is named, Claude’s API id on a key', async () => {
+    const root = join(dir, 'hermes');
+    const parityCtx = makeCtx();
+    parityCtx.diggerStage = 'parity';
+
+    // A ChatGPT plan turn that names no model takes the default of the runner's list, as on Hermes.
+    const codex = new DiggerProvider({ kind: 'codex', root, defaultModel: () => 'gpt-6.2-sol' });
+    const chatgpt = await codex.buildTurnStart(
+      makeInput(dir, {
+        context: parityCtx,
+        model: undefined,
+        credential: {
+          workflow: 'PI',
+          provider: 'codex',
+          home: join(dir, 'cred'),
+          authMode: 'chatgpt',
+          env: {},
+        },
+      }),
+      'digger-att-model-1',
+    );
+    expect(chatgpt.model).toBe('gpt-6.2-sol');
+
+    // An organisation key reaches the Anthropic API, which knows the API id, not Claude Code's alias.
+    claudeModelsFrom([
+      { value: 'default', resolvedModel: 'claude-sonnet-5-5', displayName: 'Default' },
+      { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet' },
+    ]);
+    const claude = new DiggerProvider({ kind: 'claude', root });
+    const keyed = await claude.buildTurnStart(
+      makeInput(dir, {
+        context: parityCtx,
+        model: 'sonnet',
+        credential: {
+          workflow: 'PI',
+          provider: 'claude',
+          home: join(dir, 'cred'),
+          authMode: 'api_key',
+          env: {},
+        },
+      }),
+      'digger-att-model-2',
+    );
+    expect(keyed.model).toBe('claude-sonnet-5-5');
+
+    // Claude Code reads its own aliases: an own-plan turn keeps the name it was given.
+    const ownPlan = await claude.buildTurnStart(
+      makeInput(dir, {
+        context: parityCtx,
+        model: 'sonnet',
+        credential: {
+          workflow: 'PI',
+          provider: 'claude',
+          home: join(dir, 'cred'),
+          authMode: 'subscription_cli',
+          env: {},
+        },
+      }),
+      'digger-att-model-3',
+    );
+    expect(ownPlan.model).toBe('sonnet');
   });
 
   it('keeps outsiders in profiles/_feedback, strips owner access/Vault/Brave/skills, and drops Vault on capped turns', async () => {

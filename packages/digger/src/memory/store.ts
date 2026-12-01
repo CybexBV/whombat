@@ -87,6 +87,19 @@ export function unicodeLength(text: string): number {
   return count;
 }
 
+/** An entry without a lone `§` line at its start or end, the leftover of a separator. */
+function withoutEdgeSeparators(entry: string): string {
+  let out = entry;
+  for (;;) {
+    const next = out
+      .replace(/^§\r?\n/, '')
+      .replace(/\r?\n§$/, '')
+      .trim();
+    if (next === out) return out;
+    out = next;
+  }
+}
+
 /** Parses raw memory file text into trimmed, non-empty, order-preserving unique entries. */
 export function parseMemoryEntries(raw: string): string[] {
   const normalized = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -817,8 +830,32 @@ export class MemoryStore {
           }
         }
 
-        this.#setEntries(target, outcome.entries);
-        await writeEntriesAtomic(filePath, outcome.entries);
+        // The file splits entries on a line holding only `§`: an entry with one inside, or ending on one (which joins
+        // with the next entry's separator), would come back split differently. Each entry must read back as written
+        // wherever it stands, between two others. Only what this change adds or edits is checked, so an older entry
+        // never blocks every later write.
+        const readsBack = (entry: string): boolean => {
+          // Read back trimmed, as the file is read: spaces after a separator line don't hide it.
+          const asRead = entry.replace(/\r\n?/g, '\n').trim();
+          const parts = `x${ENTRY_DELIMITER}${asRead}${ENTRY_DELIMITER}x`.split(ENTRY_DELIMITER);
+          return parts.length === 3 && parts[1] === asRead;
+        };
+        const unchanged = new Set(before);
+        if (!outcome.entries.every((e) => unchanged.has(e) || readsBack(e))) {
+          return {
+            success: false,
+            error:
+              "An entry can't contain a line with only '§' on it: that line separates entries. Write it as separate entries.",
+          };
+        }
+
+        // An older entry (written by hand or by an older version) can still start or end on a lone separator line.
+        // That line is only part of a separator, and kept it would split the entry next to it on reload.
+        const written = [
+          ...new Set(outcome.entries.map((e) => (unchanged.has(e) ? withoutEdgeSeparators(e) : e))),
+        ].filter((e) => e.length > 0);
+        this.#setEntries(target, written);
+        await writeEntriesAtomic(filePath, written);
         return this.#successResponse(target, outcome.message, extra);
       },
       this.#lockOptions,

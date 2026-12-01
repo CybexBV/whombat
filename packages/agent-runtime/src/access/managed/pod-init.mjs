@@ -236,13 +236,14 @@ function startDigger() {
       child.stdout.off('data', onData);
       child.off('exit', onExit);
       child.off('error', onError);
-      if (err) reject(err);
-      else resolve();
+      if (err) {
+        // A Digger that didn't become ready is ended, so its exit clears it and the next turn starts a fresh one; left
+        // running, every later turn would be handed this same failure.
+        void end(child);
+        reject(err);
+      } else resolve();
     };
-    const timer = setTimeout(() => {
-      void end(child);
-      finish(new Error('Digger didn’t become ready in time'));
-    }, startMs);
+    const timer = setTimeout(() => finish(new Error('Digger didn’t become ready in time')), startMs);
     timer.unref();
     const onData = (chunk) => {
       buf += chunk.toString('utf8');

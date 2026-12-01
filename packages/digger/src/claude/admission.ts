@@ -407,7 +407,13 @@ export class AdmissionRelay {
       return false;
     }
     this.authRetryUsed = true;
+    // The retry starts clean: if it fails before an answer (a reset, a timeout), the first 401 must not be read as
+    // its outcome, or a network blip after a token refresh shows the person as signed out.
     this.errorBody = Buffer.alloc(0);
+    this.status = null;
+    this.requestId = null;
+    this.resetAt = null;
+    this.retryAfterMs = null;
     return true;
   }
 

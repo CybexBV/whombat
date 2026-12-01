@@ -72,13 +72,54 @@ function urlOptionsFor(
   access: BrowserTurnAccess,
   signal: AbortSignal,
 ): UrlSafetyOptions {
+  return session.urlSafetyOptions(access, signal);
+}
+
+/** The scheme and host of an address (`https://example.com`), or null when it has none. */
+function siteOf(url: string): string | null {
+  try {
+    const { protocol, host } = new URL(url);
+    return host ? `${protocol}//${host}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tells the model when the page tried to go somewhere the turn doesn't allow since the last tool (a link it clicked,
+ * a form it sent, the page's own script, a new tab or window it opened): the browser didn't load it, and the page (or
+ * that window) now shows Chromium's error. The note goes into every form the result reaches the model in: a result
+ * with content blocks (a screenshot) reaches it only as those blocks.
+ */
+function withRefusedPage(session: BrowserSession, result: BrowserToolResult): BrowserToolResult {
+  const refused = session.takeRefusedPage();
+  if (!refused) return result;
+  // Only the site: the rest of a refused address can carry a sign-in code or a token nothing knows is a secret.
+  const site = siteOf(refused.url);
+  const where = site ? `an address on ${site}, which isn’t allowed` : 'an address that isn’t allowed';
+  const note = refused.otherWindow
+    ? `The page tried to open ${where} in another window, so the browser stopped it. ${refused.reason}`
+    : `The page tried to go on to ${where}, so the browser stopped it. ${refused.reason}`;
+  const content: readonly ModelContentBlock[] | undefined = result.content?.length
+    ? [
+        ...result.content,
+        { type: 'text', text: JSON.stringify(session.redactor.redactValue({ blocked_page: note })) },
+      ]
+    : result.content;
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(result.text);
+    payload =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : { result: parsed };
+  } catch {
+    payload = { result: result.text };
+  }
   return {
-    sites: access.sites,
-    allowPrivateUrls: access.allowPrivateUrls,
-    redactor: session.redactor,
-    resolveHost: session.resolveHost,
-    env: session.env,
-    signal,
+    ...result,
+    text: JSON.stringify(session.redactor.redactValue({ ...payload, blocked_page: note })),
+    ...(content ? { content } : {}),
   };
 }
 
@@ -175,7 +216,7 @@ function buildTool(session: BrowserSession, spec: ToolSpec): BrowserTool {
         }
 
         if (linked.signal.aborted) return errorReply(session, POLICY_CANCELLED);
-        return await spec.execute(input, ctx, access, linked.signal);
+        return withRefusedPage(session, await spec.execute(input, ctx, access, linked.signal));
       } catch (err) {
         if (linked.signal.aborted || err instanceof CdpCancelledError) {
           return errorReply(session, POLICY_CANCELLED);

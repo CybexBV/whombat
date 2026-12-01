@@ -431,4 +431,43 @@ describe('AdmissionRelay live loopback server', () => {
       await new Promise<void>((r) => peer.close(() => r()));
     }
   });
+
+  it('forgets the first 401 when the sign-in retry is cut off before an answer, so a blip isn’t read as signed out', async () => {
+    let hits = 0;
+    const peer = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        hits += 1;
+        if (hits === 1) {
+          res.writeHead(401, { 'Content-Type': 'application/json', 'request-id': 'req_first' });
+          res.end(
+            JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'expired' } }),
+          );
+          return;
+        }
+        // The retry's connection drops before any answer.
+        req.socket.destroy();
+      });
+    });
+    await new Promise<void>((r) => peer.listen(0, '127.0.0.1', r));
+    const peerPort = (peer.address() as { port: number }).port;
+    const relay = await AdmissionRelay.start({
+      upstreamUrl: `http://127.0.0.1:${peerPort}`,
+      timeoutMs: 5000,
+    });
+    try {
+      const first = await fetch(`${relay.url}/v1/messages`, { method: 'POST', body: '{}' });
+      expect(first.status).toBe(401);
+      await first.text();
+      await fetch(`${relay.url}/v1/messages`, { method: 'POST', body: '{}' })
+        .then((r) => r.text())
+        .catch(() => '');
+      expect(hits).toBe(2);
+      expect(relay.status).not.toBe(401);
+      expect(relay.requestId).not.toBe('req_first');
+    } finally {
+      await relay.close();
+      await new Promise<void>((r) => peer.close(() => r()));
+    }
+  });
 });

@@ -207,4 +207,56 @@ describe('compileGlob', () => {
     expect(brace.test('src/app.tsx')).toBe(true);
     expect(brace.test('src/app.css')).toBe(false);
   });
+
+  it.each([
+    ['**/*.ts', 'a.ts', true],
+    ['**/*.ts', 'a/b/c.ts', true],
+    ['**/*.ts', 'a/b/c.tsx', false],
+    ['src/**', 'src/a/b', true],
+    ['src/**', 'lib/a', false],
+    ['src/**/test/*.js', 'src/test/a.js', true],
+    ['src/**/test/*.js', 'src/x/y/test/a.js', true],
+    ['src/**/test/*.js', 'src/x/test/y/a.js', false],
+    ['**.md', 'docs/a.md', true],
+    ['a*b', 'ab', true],
+    ['a*b', 'a/b', false],
+    ['?.txt', 'a.txt', true],
+    ['?.txt', 'ab.txt', false],
+    ['file.(1)+$', 'file.(1)+$', true],
+    ['file.ts', 'fileXts', false],
+    ['[abc].ts', 'b.ts', true],
+    ['[a-c].ts', 'd.ts', false],
+    ['[!a-c].ts', 'd.ts', true],
+    ['[^a-c].ts', 'a.ts', false],
+    ['src[!x]foo', 'src/foo', false],
+    ['src[x/]foo', 'src/foo', false],
+    ['{src,lib}/*.ts', 'lib/a.ts', true],
+    ['*.{js,}', 'a.', true],
+    ['*.{j*,c?s}', 'a.json', true],
+    ['*.{j*,c?s}', 'a.css', true],
+    ['*.{j*,c?s}', 'a.cs', false],
+    ['[ab', '[ab', true],
+    ['{ab', '{ab', true],
+    ['./*.ts', 'a.ts', true],
+  ])('%s against %s is %s', (pattern, path, expected) => {
+    expect(compileGlob(pattern).test(path)).toBe(expected);
+  });
+
+  it('compiles a long pattern of optional parts without a table that grows with its square', () => {
+    const started = performance.now();
+    const glob = compileGlob('{a,}'.repeat(10_000));
+    expect(glob.test('a'.repeat(100))).toBe(true);
+    expect(glob.test('b')).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('matches a pattern with many stars without backtracking', () => {
+    // A backtracking regex took about ten seconds for this one name, and Digger could read nothing meanwhile.
+    const glob = compileGlob('*a*a*a*a*a*a*a*b');
+    const started = performance.now();
+    expect(glob.test('a'.repeat(60))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(glob.test(`${'a'.repeat(60)}b`)).toBe(true);
+    expect(compileGlob('**/*a*a*a*a*a*a*a*a*b').test(`x/${'a'.repeat(200)}/c`)).toBe(false);
+  });
 });

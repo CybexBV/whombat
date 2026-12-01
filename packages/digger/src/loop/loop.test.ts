@@ -132,6 +132,77 @@ describe('Digger agent loop', () => {
     ]);
   });
 
+  it('starts the next call’s size estimate after the reply the last call measured, not counting that reply twice', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const readTool: LoopTool = {
+      name: 'read_file',
+      description: 'Read a file',
+      inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
+      readOnly: true,
+      run: () => ({ content: 'hello' }),
+    };
+    const anchors: { measured: number; length: number }[] = [];
+    await runDiggerLoop({
+      transport: new FakeModelTransport([
+        fakeToolCallReply([{ id: 'tc_1', name: 'read_file', input: { path: 'a.txt' } }], {
+          usage: { uncachedInputTokens: 900, outputTokens: 40 },
+        }),
+        fakeTextReply('Done.'),
+      ]),
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_anchor',
+      model: 'claude-sonnet-5-5',
+      prompt: 'Read a.txt',
+      tools: [readTool],
+      beforeModelCall: (ctx) => {
+        if (ctx.lastCallUsage) {
+          anchors.push({ measured: ctx.lastCallUsage.measuredMessageCount, length: ctx.messages.length });
+        }
+        return undefined;
+      },
+      emit: () => {},
+    });
+    // Second call: the history is prompt, reply, tool result. The measured part covers the prompt and the reply.
+    expect(anchors).toEqual([{ measured: 2, length: 3 }]);
+  });
+
+  it('still estimates the reply when the server reported no output tokens for it', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const readTool: LoopTool = {
+      name: 'read_file',
+      description: 'Read a file',
+      inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
+      readOnly: true,
+      run: () => ({ content: 'hello' }),
+    };
+    const anchors: { measured: number; length: number }[] = [];
+    await runDiggerLoop({
+      transport: new FakeModelTransport([
+        // A compatible server that reports the prompt's tokens but leaves out the reply's.
+        fakeToolCallReply([{ id: 'tc_1', name: 'read_file', input: { path: 'a.txt' } }], {
+          usage: { uncachedInputTokens: 900, outputTokens: 0 },
+        }),
+        fakeTextReply('Done.'),
+      ]),
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_anchor_no_output',
+      model: 'claude-sonnet-5-5',
+      prompt: 'Read a.txt',
+      tools: [readTool],
+      beforeModelCall: (ctx) => {
+        if (ctx.lastCallUsage) {
+          anchors.push({ measured: ctx.lastCallUsage.measuredMessageCount, length: ctx.messages.length });
+        }
+        return undefined;
+      },
+      emit: () => {},
+    });
+    // The measured part covers only the prompt, so the reply is estimated with the tool result.
+    expect(anchors).toEqual([{ measured: 1, length: 3 }]);
+  });
+
   it('sends the current tool list, system prompt, and effort on every request without resetting the session', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const readTool: LoopTool = {
@@ -212,8 +283,8 @@ describe('Digger agent loop', () => {
   it('places at most four prompt-cache breakpoints and omits message marks for one-shot requests', () => {
     const bp = buildCacheBreakpoints({
       system: [
-        { type: 'text', text: 'Static persona' },
-        { type: 'text', text: 'Volatile timestamp' },
+        { type: 'text', text: 'Shared guidance' },
+        { type: 'text', text: 'Session persona' },
       ],
       tools: [{ name: 'read_file', description: 'Read', inputSchema: { type: 'object' } }],
       messages: [
@@ -225,8 +296,9 @@ describe('Digger agent loop', () => {
     });
     expect(bp.ttl).toBe('5m');
     expect(bp.positions).toHaveLength(4);
-    expect(bp.positions?.map((p) => p.target)).toEqual(['system', 'tools', 'message', 'message']);
+    expect(bp.positions?.map((p) => p.target)).toEqual(['system', 'system', 'message', 'message']);
     expect(bp.positions?.[0]).toMatchObject({ target: 'system', index: 0 });
+    expect(bp.positions?.[1]).toMatchObject({ target: 'system', index: 1 });
     expect(bp.positions?.[2]).toMatchObject({ target: 'message', messageIndex: 1 });
     expect(bp.positions?.[3]).toMatchObject({ target: 'message', messageIndex: 2 });
 
@@ -1012,6 +1084,63 @@ describe('Digger agent loop', () => {
     expect(retryInitialHistory.some((m) => m.role === 'tool' && m.toolCallId === 'w_1')).toBe(true);
     // And the duplicate write attempt on retry was short-circuited without executing side effects again.
     expect(sideEffects).toBe(1);
+  });
+
+  it('on a retry, says an earlier write was not run again and runs it when the model calls it once more', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    let restarts = 0;
+    const restartTool: LoopTool = {
+      name: 'restart_app',
+      description: 'Restart the app',
+      inputSchema: { type: 'object' },
+      readOnly: false,
+      run: () => {
+        restarts += 1;
+        return { content: `Restarted (#${restarts})` };
+      },
+    };
+    const attempt1 = await runDiggerLoop({
+      transport: new FakeModelTransport([
+        fakeToolCallReply([{ id: 'r_1', name: 'restart_app', input: {} }]),
+        fakeErrorReply({ message: 'Upstream overloaded', code: 'overloaded', retryable: true }),
+      ]),
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_rerun',
+      attempt: 1,
+      model: 'claude-sonnet-5-5',
+      tools: [restartTool],
+      prompt: 'Restart the app',
+      retry: { maxRetries: 0 },
+      emit: () => {},
+    });
+    expect(restarts).toBe(1);
+
+    // The model repeats the restart blindly, then once more on purpose after reading that it wasn't run again.
+    const transport2 = new FakeModelTransport([
+      fakeToolCallReply([{ id: 'r_dup', name: 'restart_app', input: {} }]),
+      fakeToolCallReply([{ id: 'r_again', name: 'restart_app', input: {} }]),
+      fakeTextReply('Restarted again.'),
+    ]);
+    const attempt2 = await runDiggerLoop({
+      transport: transport2,
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_rerun',
+      attempt: 2,
+      resumeSessionId: attempt1.sessionId ?? undefined,
+      model: 'claude-sonnet-5-5',
+      tools: [restartTool],
+      prompt: 'Restart the app',
+      emit: () => {},
+    });
+    expect(attempt2.status).toBe('done');
+    const reused = (transport2.requests[1]?.request.messages ?? []).find(
+      (m) => m.role === 'tool' && m.toolCallId === 'r_dup',
+    );
+    expect(JSON.stringify(reused)).toMatch(/not run again/i);
+    expect(JSON.stringify(reused)).toContain('Restarted (#1)');
+    expect(restarts).toBe(2);
   });
 
   it('refuses immediately with provider.uncertain_write on retry when a prior write has no recorded result', async () => {

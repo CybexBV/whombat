@@ -128,14 +128,19 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   - commands (`Bash`) and programmatic tool calling (`execute_code`, when a commands launcher is present) through the
     existing command launcher and guard (`packages/commands`, `apps/runner/src/commands/`), routed by `attemptRef`;
   - built-in file tools (`Read`, `Write`, `Edit`, `Glob`, `Grep`) respecting profile and credential path guards;
+    `Grep` matches in a worker thread, cut off after 30 s of matching or at once on Stop;
   - browser tools (`browser_*`) via a per-turn `BrowserSession` (`packages/digger/src/browser/`) over direct CDP when
-    `turn.start.browser` is granted, with URL safety, secret redaction, Vault login fill and immediate abort on Stop;
+    `turn.start.browser` is granted, with URL safety on every page the browser loads (a click, the page's own script and
+    every new tab or window the turn's pages open included, checked before the request is sent; new windows are held
+    at their start by a browser-wide watch until their check is in place), secret redaction, Vault login fill and
+    immediate abort on Stop;
   - Brave web search (`web_search`) when `turn.start.braveApiKey` is valid and the turn is not an outsider or
     assessment turn;
   - `vision_analyze`, `todo_list` (persisted per session and re-injected after compaction), `session_search` (reading
     both Digger JSONL logs and Hermes `state.db` read-only, off for outsiders, and refused by the turn's policy when
-    the member who asked doesn't see every channel), and `delegate_task` (isolated child
-    loops at max depth 1 sharing the parent policy, write store, Stop signal and usage totals);
+    the member who asked doesn't see every channel), and `delegate_task` (isolated child loops at max depth 1 sharing
+    the parent policy, write store, Stop signal and usage totals, with each tool's own safety settings; the children of
+    one run take turns on the browser);
   - `memory`, `skills_list`, `skill_view` and `skill_manage` (off for outsiders and assessments), all gated by
     `disabledToolsets`, `outside`/`assessment` flags, sandbox posture and the fail-closed tool policy;
   - keyed asks (`createTurnAsker` bridged to `turn.ask` / `turn.ask_answer`), policy refusals on unadvertised tool
@@ -225,9 +230,10 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   - **Claude DirectSDK** (`packages/digger/src/claude/` and `packages/digger/src/model/`): TypeScript port of Nous's
     DirectSDK model client scoped to Linux, driving the unmodified Claude Code binary from the signed client channel
     shared with Hermes, with request admission, tool-call replay and process-tree cancellation on Stop. A turn that
-    names no model sends `--model default`, as Hermes does, so the plan's own default answers (routes that must name a
-    model keep `sonnet`); the model that answered (Claude Code's, or the provider's on the API, Responses and Chat
-    Completions routes) rides on `final.model`, and the runner reports it as what the turn ran on when it sent none:
+    names no model sends `--model default`, as Hermes does, so the plan's own default answers (a route that must name a
+    model ends such a turn with `model_not_named` before any call); the model that answered (Claude Code's, or the
+    provider's on the API, Responses and Chat Completions routes) rides on `final.model`, and the runner reports it as
+    what the turn ran on when it sent none:
     - **Owner's own plan** (`claude auth login`, [claude-directsdk.md](../decisions/claude-directsdk.md)): keeps Claude
       Code's own caller name (`sdk-cli`) and reporting on, and checks an extra-usage guard against a cached reading
       refreshed at most every 15 minutes, failing closed when billing state is unknown or extra usage would apply.

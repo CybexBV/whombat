@@ -212,10 +212,7 @@ function initModelOf(event: Obj): string | null {
   return event.type === 'system' && event.subtype === 'init' ? answeredModelName(event.model) : null;
 }
 
-/**
- * TypeScript port of DirectSDK's Claude Code model client implementing `ModelTransport`.
- * Supports both personal-plan (`mode: 'subscription'`) and AI gateway (`mode: 'gateway'`) routes.
- */
+/** Port of DirectSDK's Claude Code client, for the own plan (`subscription`) and AI gateway (`gateway`) routes. */
 export class ClaudeModelTransport implements ModelTransport {
   readonly name: string;
   readonly mode: 'subscription' | 'gateway';
@@ -423,13 +420,18 @@ export class ClaudeModelTransport implements ModelTransport {
         signal: localAbort.signal,
         timeoutMs,
       });
-      while (true) {
-        const step = await slotGen.next();
-        if (step.done) {
-          slot = step.value;
-          break;
+      try {
+        while (true) {
+          const step = await slotGen.next();
+          if (step.done) {
+            slot = step.value;
+            break;
+          }
+          yield { type: 'progress' };
         }
-        yield { type: 'progress' };
+      } finally {
+        // A caller that stops reading mid-wait would keep its place at the queue's head and block every later call.
+        if (slot === null) await slotGen.return(undefined as unknown as Slot);
       }
 
       if (localAbort.signal.aborted) {
@@ -1023,8 +1025,7 @@ export class ClaudeModelTransport implements ModelTransport {
           }
         }
 
-        // If a claimed spare exited silently before emitting anything or reaching the relay,
-        // fall back transparently to a fresh spawn without the turn noticing.
+        // A claimed spare that ended silently before any output or the relay gives way to a fresh spawn, unnoticed.
         if (usedSpare && !admission.used && !sawAnyStdoutEvent && !yieldedAny && !localAbort.signal.aborted) {
           await cleanupActiveAttempt();
           continue;

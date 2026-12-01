@@ -8,16 +8,21 @@ import {
   fakeTextReply,
   fakeToolCallReply,
   type ModelToolResultMessage,
+  type ModelTransport,
 } from '../model/index.js';
 import { SessionStore } from '../session/index.js';
+import { writeLabelForTool } from '../tool-adapter.js';
 import { UNCERTAIN_WRITE_ERROR_CODE, WriteRecordStore } from '../writes/index.js';
 import { createTurnAsker } from './asks';
+import { createCommandTool } from './commands';
 import {
+  adaptDiggerToolToLoopTool,
   createDelegateDiggerTool,
   createDelegateTool,
   DELEGATE_TASK_TOOL,
   type DelegateTaskEntry,
 } from './delegate';
+import { makeToolResult } from './output';
 import { compileToolPolicy } from './policy';
 import { createTurnRegistry } from './registry';
 import type { DiggerTool, ToolAsk, ToolContext, ToolPolicyInput } from './types';
@@ -978,6 +983,261 @@ describe('delegate_task', () => {
       { task_index: 0, status: 'completed', summary: 'nginx looks fine.' },
     ]);
     expect(usages).toHaveLength(1);
+  });
+
+  it('gives a child’s tools the safety settings the parent turn gives them', () => {
+    const policy = compileToolPolicy({
+      rules: [
+        { tools: ['web_search'], action: 'approve', key: 'web.browse' },
+        { tools: ['*'], action: 'allow' },
+      ],
+      default: 'block',
+    });
+    const baseCtx = {
+      cwd: '/work',
+      sandbox: 'workspace-write' as const,
+      network: true,
+      policy,
+      ask: createTurnAsker().ask,
+    };
+    const tool = (overrides: Partial<DiggerTool> & Pick<DiggerTool, 'name'>): DiggerTool => ({
+      description: 'test tool',
+      inputSchema: { type: 'object' },
+      readOnly: true,
+      category: 'read',
+      run: async () => makeToolResult({ ok: true, output: 'ok' }),
+      ...overrides,
+    });
+
+    // A reading tool that isn't safe side by side (the browser's one page) runs on its own, as in the parent turn.
+    const page = adaptDiggerToolToLoopTool(
+      tool({ name: 'browser_snapshot', parallelSafe: false, category: 'web' }),
+      baseCtx,
+    );
+    expect(page.asks).toBe(true);
+    expect(adaptDiggerToolToLoopTool(tool({ name: 'Read', parallelSafe: true }), baseCtx).asks).toBe(false);
+    // A tool the policy may ask about never runs beside another call either.
+    const search = adaptDiggerToolToLoopTool(
+      tool({ name: 'web_search', parallelSafe: true, category: 'web' }),
+      baseCtx,
+    );
+    expect(search.asks).toBe(true);
+
+    // Stop waits for a command's clean-up, a write keeps its plain label, and events keep the tool's bare name.
+    const bash = adaptDiggerToolToLoopTool(
+      tool({ name: 'Bash', readOnly: false, category: 'command', abortGraceMs: 4000 }),
+      baseCtx,
+    );
+    expect(bash.abortGraceMs).toBe(4000);
+    expect(bash.writeLabel).toBe(writeLabelForTool('Bash'));
+    expect(bash.writeLabel).toBeTruthy();
+    const post = adaptDiggerToolToLoopTool(
+      tool({
+        name: 'mcp__whombat__post_message',
+        eventName: 'post_message',
+        readOnly: false,
+        category: 'mcp',
+      }),
+      baseCtx,
+    );
+    expect(post.eventName).toBe('post_message');
+  });
+
+  it('waits on Stop for a child’s commands to be cleaned up', async () => {
+    const { writeStore, profileDir } = await makeStores();
+    const bashGrace = createCommandTool().abortGraceMs ?? 0;
+    expect(bashGrace).toBeGreaterThan(0);
+    const loopDelegate = createDelegateTool({
+      transport: new FakeModelTransport([]),
+      writeStore,
+      model: 'claude-sonnet-5-5',
+      parentTools: [],
+      policy: null,
+      cwd: profileDir,
+    });
+    expect(loopDelegate.abortGraceMs ?? 0).toBeGreaterThan(bashGrace);
+    const diggerDelegate = createDelegateDiggerTool({
+      transport: new FakeModelTransport([]),
+      writeStore,
+      model: 'claude-sonnet-5-5',
+      parentTools: [],
+    });
+    expect(diggerDelegate.abortGraceMs ?? 0).toBeGreaterThan(bashGrace);
+  });
+
+  // Children of one delegate run share the turn's one browser page, so one child's browser call must never run while
+  // another's is still going, nor two of one child's in a single batch.
+  it.each([
+    ['one call each', 1],
+    ['two calls each in one reply', 2],
+  ])('runs the children’s browser calls one at a time (%s)', async (_label, callsPerChild) => {
+    const { writeStore, profileDir } = await makeStores();
+    const childScript = (tag: string) =>
+      new FakeModelTransport([
+        fakeToolCallReply(
+          Array.from({ length: callsPerChild }, (_, i) => ({
+            id: `${tag}_${i}`,
+            name: 'browser_snapshot',
+            input: { ref: `${tag}${i}` },
+          })),
+        ),
+        fakeTextReply(`${tag} done`),
+      ]);
+    const routes: [string, FakeModelTransport][] = [
+      ['Goal: Look at page A', childScript('a')],
+      ['Goal: Look at page B', childScript('b')],
+    ];
+    const transport: ModelTransport = {
+      name: 'routed',
+      stream(request) {
+        const text = JSON.stringify(request.messages);
+        const route = routes.find(([marker]) => text.includes(marker));
+        if (!route) throw new Error('no scripted child for this request');
+        return route[1].stream(request);
+      },
+    };
+
+    // Every call has passed its checks once this resolves; from there to the tool's own code is only promise steps,
+    // so a call let through without waiting is inside the tool by the next turn of the event loop.
+    const totalCalls = callsPerChild * 2;
+    let checked = 0;
+    const allChecked = deferred();
+    const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    let active = 0;
+    let mostAtOnce = 0;
+    let firstHeld = false;
+    const ran: string[] = [];
+    const page: LoopTool = {
+      name: 'browser_snapshot',
+      description: 'Read the page',
+      inputSchema: { type: 'object' },
+      readOnly: true,
+      category: 'web',
+      async run(_input, ctx) {
+        active += 1;
+        mostAtOnce = Math.max(mostAtOnce, active);
+        ran.push(ctx.callId);
+        if (!firstHeld) {
+          firstHeld = true;
+          await allChecked.promise;
+          await nextTurn();
+          await nextTurn();
+        } else {
+          await nextTurn();
+        }
+        active -= 1;
+        return { content: 'page' };
+      },
+    };
+
+    const delegateTool = createDelegateTool({
+      transport,
+      writeStore,
+      model: 'claude-sonnet-5-5',
+      parentTools: [page],
+      policy: {
+        rules: [{ tools: ['browser_snapshot', 'delegate_task'], action: 'allow' }],
+        default: 'block',
+      },
+      cwd: profileDir,
+      beforeToolCall: () => {
+        checked += 1;
+        if (checked === totalCalls) allChecked.resolve();
+        return { allow: true };
+      },
+    });
+    const res = await delegateTool.run(
+      { tasks: [{ goal: 'Look at page A' }, { goal: 'Look at page B' }] },
+      {
+        callId: 'p_browser',
+        signal: new AbortController().signal,
+        dispatchId: 'dsp_browser',
+        sessionId: 'digger:parent',
+        attempt: 1,
+      },
+    );
+
+    expect(parseResults(res.content).map((entry) => entry.status)).toEqual(['completed', 'completed']);
+    expect(ran).toHaveLength(totalCalls);
+    expect(mostAtOnce).toBe(1);
+  });
+
+  it('never runs a browser call that was still waiting its turn when Stop came', async () => {
+    const { writeStore, profileDir } = await makeStores();
+    const childScript = (tag: string) =>
+      new FakeModelTransport([
+        fakeToolCallReply([{ id: `${tag}_0`, name: 'browser_snapshot', input: { ref: tag } }]),
+        fakeTextReply(`${tag} done`),
+      ]);
+    const routes: [string, FakeModelTransport][] = [
+      ['Goal: Look at page A', childScript('a')],
+      ['Goal: Look at page B', childScript('b')],
+    ];
+    const transport: ModelTransport = {
+      name: 'routed',
+      stream(request) {
+        const text = JSON.stringify(request.messages);
+        const route = routes.find(([marker]) => text.includes(marker));
+        if (!route) throw new Error('no scripted child for this request');
+        return route[1].stream(request);
+      },
+    };
+
+    const stop = new AbortController();
+    let checked = 0;
+    const bothChecked = deferred();
+    const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const ran: string[] = [];
+    const page: LoopTool = {
+      name: 'browser_snapshot',
+      description: 'Read the page',
+      inputSchema: { type: 'object' },
+      readOnly: true,
+      category: 'web',
+      async run(_input, ctx) {
+        ran.push(ctx.callId);
+        if (ran.length === 1) {
+          // The other child's call is waiting behind this one by now; Stop arrives while it waits.
+          await bothChecked.promise;
+          await nextTurn();
+          stop.abort();
+        }
+        return { content: 'page' };
+      },
+    };
+
+    const delegateTool = createDelegateTool({
+      transport,
+      writeStore,
+      model: 'claude-sonnet-5-5',
+      parentTools: [page],
+      policy: {
+        rules: [{ tools: ['browser_snapshot', 'delegate_task'], action: 'allow' }],
+        default: 'block',
+      },
+      cwd: profileDir,
+      beforeToolCall: () => {
+        checked += 1;
+        if (checked === 2) bothChecked.resolve();
+        return { allow: true };
+      },
+    });
+    const res = await delegateTool.run(
+      { tasks: [{ goal: 'Look at page A' }, { goal: 'Look at page B' }] },
+      {
+        callId: 'p_stop',
+        signal: stop.signal,
+        dispatchId: 'dsp_stop',
+        sessionId: 'digger:parent',
+        attempt: 1,
+      },
+    );
+    // Whatever was still queued would have run by now.
+    await nextTurn();
+    await nextTurn();
+
+    expect(res.outcome?.error).toBe('cancelled');
+    expect(ran).toHaveLength(1);
   });
 
   it('trims overlong summaries, fails closed on missing policy, and rejects invalid or oversized batches', async () => {

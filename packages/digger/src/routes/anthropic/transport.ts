@@ -16,10 +16,10 @@ import type {
   ModelTransport,
   ModelUsage,
 } from '../../model/types.js';
+import { createReplyTimeout } from '../openai/reply-timeout.js';
 import {
   classifyRouteException,
   classifyRouteHttpError,
-  createRequestAbort,
   extractRequestId,
   inferStreamErrorStatus,
 } from '../shared/errors.js';
@@ -103,7 +103,7 @@ export class AnthropicApiModelTransport implements ModelTransport {
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
     const nowMs = this.#options.now ? this.#options.now() : Date.now();
     const timeoutMs = request.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_ANTHROPIC_TIMEOUT_MS;
-    const abort = createRequestAbort(request.signal, timeoutMs);
+    const abort = createReplyTimeout(request.signal, timeoutMs);
 
     try {
       if (abort.signal.aborted) {
@@ -177,7 +177,7 @@ export class AnthropicApiModelTransport implements ModelTransport {
       let nextToolSlot = 0;
 
       type StreamItem = RawMessageStreamEvent | { type: 'error'; error?: unknown };
-      for await (const event of sdkStream as unknown as AsyncIterable<StreamItem>) {
+      for await (const event of abort.watch(sdkStream as unknown as AsyncIterable<StreamItem>)) {
         if (abort.signal.aborted) {
           throw new Error('Request cancelled');
         }

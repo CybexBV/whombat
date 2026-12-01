@@ -32,6 +32,7 @@ import {
 import { editedFileOf, writeEffectOf } from '../writes/effects.js';
 import {
   type CompletedWrite,
+  DELEGATED_WRITE_CALL_ID_PREFIX,
   formatUncertainWriteRefusal,
   UNCERTAIN_WRITE_ERROR_CODE,
   type UncertainWrite,
@@ -328,6 +329,29 @@ function interruptedEditText(write: UncertainWrite): string {
   return `The previous attempt was interrupted during ${what}. It may or may not have been made: check the file before doing it again.`;
 }
 
+const HELPER_WRITES_LISTED = 20;
+const HELPER_WRITE_DETAIL_CHARS = 120;
+
+/**
+ * What a cut-off delegate call's helpers had already done. Their calls live only in the helper's own history, so
+ * without this the retry would know nothing of them and a new helper could do them again.
+ */
+function helperWritesText(callId: string, completedWrites: readonly CompletedWrite[]): string {
+  const prefix = `${DELEGATED_WRITE_CALL_ID_PREFIX}${callId}:`;
+  const done = completedWrites.filter((w) => w.callId.startsWith(prefix) && w.ok && !w.isError);
+  if (done.length === 0) return '';
+  const lines = done.slice(0, HELPER_WRITES_LISTED).map((w) => {
+    const command = typeof w.input?.command === 'string' ? w.input.command : undefined;
+    const raw = editedFileOf(w.input) ?? command ?? (w.input ? JSON.stringify(w.input) : '');
+    const detail = raw.replace(/\s+/g, ' ').trim();
+    const cut =
+      detail.length > HELPER_WRITE_DETAIL_CHARS ? `${detail.slice(0, HELPER_WRITE_DETAIL_CHARS)}…` : detail;
+    return `- ${w.label ?? w.tool}${cut ? `: ${cut}` : ''}`;
+  });
+  const more = done.length > HELPER_WRITES_LISTED ? `\n- and ${done.length - HELPER_WRITES_LISTED} more` : '';
+  return `\nBefore that, its helpers had already finished these; don't do them again unless they really must happen again:\n${lines.join('\n')}${more}`;
+}
+
 /**
  * Ensures any dangling `tool_use` calls left by a prior crash are closed with tool results,
  * and on a retry reconciles completed writes from the per-dispatch write record into session history
@@ -342,6 +366,7 @@ async function prepareSessionHistoryForTurn(
   attempt: number,
   completedWrites: readonly CompletedWrite[],
   interruptedEdits: readonly UncertainWrite[] = [],
+  unfinishedIds: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   let promptSaved = false;
   if (attempt <= 1) {
@@ -392,7 +417,9 @@ async function prepareSessionHistoryForTurn(
   const dangling = findDanglingToolCalls(session.messages);
   if (dangling.length > 0) {
     const repairMessages: ModelToolResultMessage[] = dangling.map((tc) => {
-      const done = completedById.get(tc.id);
+      // A call id can come back in a later reply. A call left without a result is the one cut off when a start under
+      // its id never finished: closing it with an earlier call's result would tell the model it was made.
+      const done = unfinishedIds.has(tc.id) ? undefined : completedById.get(tc.id);
       if (done) {
         return {
           role: 'tool',
@@ -407,7 +434,7 @@ async function prepareSessionHistoryForTurn(
         toolCallId: tc.id,
         content: interrupted
           ? interruptedEditText(interrupted)
-          : 'This tool call did not finish because the previous attempt was interrupted.',
+          : `This tool call did not finish because the previous attempt was interrupted.${helperWritesText(tc.id, completedWrites)}`,
         isError: true,
       };
     });
@@ -416,24 +443,48 @@ async function prepareSessionHistoryForTurn(
 
   // If any completed writes are still absent from session history (for example, a retry whose session was
   // missing the assistant/tool pair), synthesize the completed pair so the model sees them as done.
-  const recordedToolResultIds = new Set<string>();
-  for (const msg of session.messages) {
-    if (msg.role === 'tool') recordedToolResultIds.add(msg.toolCallId);
+  // A server can reuse a call id, within a turn and across turns, so ids are counted: each result this turn saved
+  // stands for one finished write under its id, the earliest first, and any write beyond that count is missing.
+  const resultsLeft = new Map<string, number>();
+  for (const { message: msg, dispatchId: savedFor } of session.entries) {
+    if (msg.role === 'tool' && savedFor === dispatchId) {
+      resultsLeft.set(msg.toolCallId, (resultsLeft.get(msg.toolCallId) ?? 0) + 1);
+    }
   }
-  const missingWrites = completedWrites.filter((w) => !recordedToolResultIds.has(w.callId));
+  // A delegated child's writes are the child's: the parent's history holds the delegate call and its summary, never
+  // the child's calls, so they aren't shown as the parent's own.
+  const missingWrites = completedWrites.filter((w) => {
+    if (w.callId.startsWith(DELEGATED_WRITE_CALL_ID_PREFIX)) return false;
+    const left = resultsLeft.get(w.callId) ?? 0;
+    if (left === 0) return true;
+    resultsLeft.set(w.callId, left - 1);
+    return false;
+  });
   if (missingWrites.length > 0) {
+    // A server that reuses call ids can leave two writes under one id, and a request can't carry an id twice: a
+    // renamed copy takes a name no call in the history or this repair has.
+    const usedIds = new Set<string>();
+    for (const msg of session.messages) {
+      if (msg.role === 'assistant') for (const tc of msg.toolCalls ?? []) usedIds.add(tc.id);
+    }
+    const syntheticIds = missingWrites.map((w) => {
+      let id = w.callId;
+      for (let n = 1; usedIds.has(id); n += 1) id = `${w.callId}_${n}`;
+      usedIds.add(id);
+      return id;
+    });
     const syntheticAssistant: ModelAssistantMessage = {
       role: 'assistant',
       content: null,
-      toolCalls: missingWrites.map((w) => ({
-        id: w.callId,
+      toolCalls: missingWrites.map((w, i) => ({
+        id: syntheticIds[i] as string,
         name: w.tool,
         input: w.input ?? {},
       })),
     };
-    const syntheticResults: ModelToolResultMessage[] = missingWrites.map((w) => ({
+    const syntheticResults: ModelToolResultMessage[] = missingWrites.map((w, i) => ({
       role: 'tool',
-      toolCallId: w.callId,
+      toolCallId: syntheticIds[i] as string,
       content: w.content,
       ...(w.isError ? { isError: true } : {}),
     }));
@@ -623,6 +674,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   let priorCompletedWrites: readonly CompletedWrite[] = [];
   const priorSucceededWrites = new Map<string, CompletedWrite>();
   let interruptedEdits: UncertainWrite[] = [];
+  let unfinishedIds: ReadonlySet<string> = new Set();
 
   if (attempt > 1) {
     const inspection = await writeStore.inspect(dispatchId);
@@ -657,6 +709,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     }
 
     priorCompletedWrites = inspection.completed;
+    unfinishedIds = new Set(inspection.uncertain.map((w) => w.callId));
     for (const write of inspection.completed) {
       if (write.ok && write.attempt < attempt) {
         priorSucceededWrites.set(`${write.tool}\0${write.inputDigest}`, write);
@@ -672,6 +725,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     attempt,
     priorCompletedWrites,
     interruptedEdits,
+    unfinishedIds,
   );
 
   const repeatState = createRepeatGuardState();
@@ -863,7 +917,15 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   const saveReply = async (message: ModelAssistantMessage): Promise<void> => {
     const asked = carryOnNote;
     carryOnNote = null;
+    const before = session.messages.length;
     await session.appendMany(asked ? [{ role: 'user', content: asked }, message] : [message], { dispatchId });
+    // The last call's measured tokens already hold the note it was sent with and the reply it wrote: the next size
+    // estimate starts after them instead of counting them again. A server that reported no tokens for the reply
+    // measured only the note, so the reply is still estimated.
+    if (lastCallUsage && lastCallUsage.measuredMessageCount === before) {
+      const measured = lastCallUsage.outputTokens > 0 ? session.messages.length : before + (asked ? 1 : 0);
+      lastCallUsage = { ...lastCallUsage, measuredMessageCount: measured };
+    }
   };
 
   const startNewAnswer = () => {

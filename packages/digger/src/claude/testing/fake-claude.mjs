@@ -32,6 +32,13 @@ if (argv.includes('--version')) {
   process.exit(0);
 }
 
+// `claude auth status --json`: the CLI's own answer about its login, exit 0 signed in and 1 not, like Claude Code 2.1.
+if (argv[0] === 'auth' || (argv.includes('auth') && argv.includes('status'))) {
+  const status = config.authStatus ?? { loggedIn: true, authMethod: 'claude.ai' };
+  process.stdout.write(`${JSON.stringify(status)}\n`);
+  process.exit(status.loggedIn ? 0 : 1);
+}
+
 const emit = (obj) => {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 };

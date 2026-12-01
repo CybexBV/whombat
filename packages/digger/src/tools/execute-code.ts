@@ -457,6 +457,43 @@ function computeEnabledSandboxTools(options: ExecuteCodeToolOptions): SandboxToo
   return enabled;
 }
 
+/** `Read`'s note after a part of a file: `[Showing lines 1-500 of 1200. Use offset=501 to continue.]`. */
+const READ_MORE_NOTE = /\n\n\[Showing lines \d+-\d+ of (\d+)\. Use offset=\d+ to continue\.\]$/;
+
+/**
+ * What a script's `read_file` gets: `content` as `Read` shows it (numbered `N|line`), `text` the plain lines without
+ * the numbers or the note about more lines, and `total_lines` the file's line count.
+ */
+function readFileResult(output: string): Record<string, unknown> {
+  const more = READ_MORE_NOTE.exec(output);
+  const body = more ? output.slice(0, more.index) : output;
+  if (!body || body === '(empty file)') return { content: output, text: '', total_lines: 0 };
+  let lastLine = 0;
+  const text = body
+    .split('\n')
+    .map((line) => {
+      const numbered = /^(\d+)\|/.exec(line);
+      if (!numbered) return line;
+      lastLine = Number(numbered[1]);
+      return line.slice(numbered[0].length);
+    })
+    .join('\n');
+  return { content: output, text, total_lines: more ? Number(more[1]) : lastLine };
+}
+
+/** `Glob`'s output when nothing matched, and its note after a list cut at the limit. */
+const GLOB_NONE = '(no matching files)';
+const GLOB_CAPPED_NOTE = /\n\n\[Results capped at \d+ files\.\]$/;
+
+/** The file names `Glob` listed, one per line: none for its "nothing matched", and never its note about the limit. */
+function globFiles(output: string): string[] {
+  if (output.trim() === GLOB_NONE) return [];
+  return output
+    .replace(GLOB_CAPPED_NOTE, '')
+    .split('\n')
+    .filter((line) => line.trim());
+}
+
 async function dispatchSandboxToolViaRegistry(
   sandboxName: SandboxToolName,
   rawArgs: Record<string, unknown>,
@@ -490,9 +527,16 @@ async function dispatchSandboxToolViaRegistry(
       ...(args.replace_all !== undefined ? { replace_all: Boolean(args.replace_all) } : {}),
     };
   } else if (targetName === 'Glob') {
+    const glob =
+      typeof args.file_glob === 'string' && args.file_glob.trim()
+        ? args.file_glob.trim()
+        : typeof args.pattern === 'string' && args.pattern.trim()
+          ? args.pattern.trim()
+          : '**/*';
     mappedInput = {
-      pattern:
-        typeof args.file_glob === 'string' && args.file_glob ? args.file_glob : (args.pattern ?? '**/*'),
+      // Hermes finds files with ripgrep's `--files -g`, where a pattern without a folder (`*.py`) matches at any
+      // depth; `Glob` matches from the search folder down, so such a pattern gets the `**/` ripgrep implies.
+      pattern: glob.includes('/') ? glob : `**/${glob}`,
       ...(typeof args.path === 'string' && args.path ? { path: args.path } : {}),
       ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
     };
@@ -523,21 +567,13 @@ async function dispatchSandboxToolViaRegistry(
     return { output: res.output, exit_code: res.outcome.exitCode ?? 0 };
   }
   if (sandboxName === 'read_file') {
-    const lines = res.output ? res.output.split('\n') : [];
-    const stripped = lines.map((line) => line.replace(/^\s*\d+\t/, '')).join('\n');
-    return { content: res.output, text: stripped, total_lines: lines.length };
+    return readFileResult(res.output);
   }
   if (sandboxName === 'write_file' || sandboxName === 'patch') {
     return { status: 'ok', output: res.output };
   }
   if (sandboxName === 'search_files') {
-    if (args.target === 'files') {
-      const files = res.output
-        .split('\n')
-        .map((l) => l.trim())
-        .filter((l) => l && !l.startsWith('['));
-      return { files, output: res.output };
-    }
+    if (args.target === 'files') return { files: globFiles(res.output), output: res.output };
     return { matches: res.output, output: res.output };
   }
 
@@ -592,6 +628,9 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
     category: 'command',
     readOnly: false,
     parallelSafe: false,
+    // On Stop the script gets SIGTERM, then SIGKILL after the grace, while its own running tool call (a command) is
+    // stopped the same way; Stop waits for that clean-up, as it does for `Bash`.
+    abortGraceMs: killGraceMs + 1000,
     inputSchema: {
       type: 'object',
       properties: {
@@ -739,14 +778,21 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
         forceKillTimer.unref?.();
       };
 
+      // The script's own tool calls stop with it: a command it started must not run on after the script timed out
+      // (or the turn stopped), holding the turn up to that command's own, longer timeout.
+      const nestedAbort = new AbortController();
+      const nestedCtx: ToolContext = { ...ctx, signal: nestedAbort.signal };
+
       const onAbort = () => {
         cancelled = true;
+        nestedAbort.abort();
         stopChild();
       };
       ctx.signal.addEventListener('abort', onAbort, { once: true });
 
       timeoutTimer = setTimeout(() => {
         timedOut = true;
+        nestedAbort.abort();
         stopChild();
       }, timeoutMs);
       timeoutTimer.unref?.();
@@ -802,6 +848,12 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
           return;
         }
 
+        // A call still queued when the script ended, timed out or was stopped has nobody waiting for its result.
+        if (nestedAbort.signal.aborted) {
+          respond({ error: 'The script ended before this tool call ran.' });
+          return;
+        }
+
         const toolName = typeof frame.tool === 'string' ? frame.tool : '';
         if (!SANDBOX_ALLOWED_SET.has(toolName) || !enabledSet.has(toolName)) {
           const available = enabledTools.length ? enabledTools.join(', ') : 'none';
@@ -827,13 +879,13 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
         let result: Record<string, unknown>;
         try {
           if (options.dispatchTool) {
-            result = await options.dispatchTool(toolName as SandboxToolName, toolArgs, ctx);
+            result = await options.dispatchTool(toolName as SandboxToolName, toolArgs, nestedCtx);
           } else if (registry) {
             result = await dispatchSandboxToolViaRegistry(
               toolName as SandboxToolName,
               toolArgs,
               registry,
-              ctx,
+              nestedCtx,
             );
           } else {
             result = { error: `Tool '${toolName}' is not available in execute_code.` };
@@ -917,6 +969,9 @@ export function createExecuteCodeTool(options: ExecuteCodeToolOptions = {}): Dig
           if (settled) return;
           settled = true;
           exited = true;
+          // However the script's process ended (finished, killed by the system, out of memory), a tool call it
+          // started has nobody left to answer: stop it rather than wait for its own, longer timeout.
+          nestedAbort.abort();
           if (timeoutTimer) clearTimeout(timeoutTimer);
           if (forceKillTimer) clearTimeout(forceKillTimer);
           ctx.signal.removeEventListener('abort', onAbort);

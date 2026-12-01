@@ -48,6 +48,8 @@ function makeStart(over: Partial<DiggerTurnStart> = {}): DiggerTurnStart {
 class TestClient {
   readonly socket: Socket;
   readonly received: DiggerServerMessage[] = [];
+  /** Lines the runner's own parser would refuse (and fail the turn on). */
+  readonly refused: string[] = [];
   readonly #waiters: (() => void)[] = [];
   closed = false;
 
@@ -58,6 +60,7 @@ class TestClient {
       onLine: (line) => {
         const parsed = parseDiggerServerLine(line);
         if (parsed.ok) this.received.push(parsed.message);
+        else this.refused.push(line.slice(0, 200));
         for (const wake of this.#waiters.splice(0)) wake();
       },
       onOversized: () => {
@@ -651,5 +654,53 @@ describe('DiggerServer over a unix socket', () => {
       stopReason: 'end_turn',
     });
     expect(abortedIds).toEqual(['dsp_cancel_me']);
+  });
+
+  it('keeps every event within what the runner accepts: a large file write, large command details, a long reply', async () => {
+    const bigFile = 'line of the report\n'.repeat(40_000); // about 760 KB, over the tool input limit
+    const longReply = 'ab'.repeat(150_000); // over one text delta's limit
+    const runner: TurnRunner = {
+      async run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult> {
+        ctx.emit({ type: 'session', sessionId: `digger:${start.dispatchId}` });
+        ctx.emit({
+          type: 'tool_call',
+          id: 'c1',
+          name: 'write_file',
+          input: { path: 'report.txt', content: bigFile },
+        });
+        ctx.emit({
+          type: 'tool_result',
+          id: 'c1',
+          name: 'execute_code',
+          ok: true,
+          // Escaped control characters and accented letters make the JSON far larger than the text.
+          outcome: {
+            output: 'done',
+            structured: { status: 'ok', stdout: '\u0001é'.repeat(20_000), exit_code: 0 },
+          },
+        });
+        ctx.emit({ type: 'text_delta', text: longReply });
+        ctx.emit({ type: 'final', text: 'All written.' });
+        return { stopReason: 'end_turn' };
+      },
+    };
+    const server = await startServer({ runner });
+    const client = openClient(server.socketPath);
+    await client.handshake();
+    client.send(makeStart({ dispatchId: 'dsp_big' }));
+    await client.waitFor((m) => m.some((x) => x.type === 'turn.done'));
+
+    expect(client.refused).toEqual([]);
+    const events = client.received.flatMap((m) => (m.type === 'turn.event' ? [m.event] : []));
+    const call = events.find((e) => e.type === 'tool_call');
+    expect(call?.type === 'tool_call' && (call.input as { path?: unknown }).path).toBe('report.txt');
+    const result = events.find((e) => e.type === 'tool_result');
+    expect(result?.type === 'tool_result' && result.outcome?.structured).toMatchObject({
+      status: 'ok',
+      exit_code: 0,
+    });
+    const text = events.flatMap((e) => (e.type === 'text_delta' ? [e.text] : [])).join('');
+    expect(text).toBe(longReply);
+    expect(events.find((e) => e.type === 'final')).toMatchObject({ text: 'All written.' });
   });
 });

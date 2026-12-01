@@ -48,7 +48,12 @@ import { SessionStore } from './session/index.js';
 import { makeToolResult } from './tools/output.js';
 import { TODO_INJECTION_HEADER } from './tools/todo.js';
 import type { DiggerTool } from './tools/types.js';
-import { chooseModelTransport, defaultModelForRoute } from './transport.js';
+import {
+  chooseModelTransport,
+  DEFAULT_DIGGER_MODEL,
+  defaultModelForRoute,
+  MODEL_NOT_NAMED_ERROR_CODE,
+} from './transport.js';
 import { compactionMarkOf, DiggerTurnRunner } from './turn-runner.js';
 import { mapModelErrorInfo } from './usage/index.js';
 
@@ -638,7 +643,7 @@ describe('DiggerTurnRunner integration', () => {
 
     expect(planned.cache.positions?.length).toBeLessThanOrEqual(4);
     expect(planned.cache.positions?.some((p) => p.target === 'system')).toBe(true);
-    expect(planned.cache.positions?.some((p) => p.target === 'tools')).toBe(true);
+    expect(planned.cache.positions?.some((p) => p.target === 'system' && p.index === 1)).toBe(true);
     expect(planned.cache.positions?.filter((p) => p.target === 'message')).toHaveLength(2);
     // Late block attached to the latest user message, leaving message 0 untouched.
     expect(planned.messages[0]?.content).toBe('first');
@@ -2157,15 +2162,63 @@ describe('DiggerTurnRunner prompt, model and skills parity', () => {
         credentialRef: 'ref',
       }),
     ).toBe('default');
-    expect(defaultModelForRoute({ kind: 'own_plan', credentialHome: '/x', authMode: 'api_key' })).toBe(
-      'sonnet',
-    );
-    expect(defaultModelForRoute({ kind: 'own_plan', provider: 'codex', credentialHome: '/x' })).toBe(
-      'sonnet',
-    );
     expect(defaultModelForRoute({ kind: 'local', baseUrl: 'http://127.0.0.1:1', model: 'qwen3' })).toBe(
       'qwen3',
     );
-    expect(defaultModelForRoute({ kind: 'none' })).toBe('sonnet');
+    expect(defaultModelForRoute({ kind: 'none' })).toBe(DEFAULT_DIGGER_MODEL);
+    // Routes whose provider has no default of its own get no made-up name.
+    expect(defaultModelForRoute({ kind: 'own_plan', credentialHome: '/x', authMode: 'api_key' })).toBeNull();
+    expect(defaultModelForRoute({ kind: 'own_plan', provider: 'codex', credentialHome: '/x' })).toBeNull();
+    expect(defaultModelForRoute({ kind: 'chatgpt', profileDir: '/x' })).toBeNull();
+    expect(defaultModelForRoute({ kind: 'api_key', provider: 'claude', apiKeyFile: '/x/key' })).toBeNull();
+    expect(
+      defaultModelForRoute({
+        kind: 'gateway',
+        provider: 'codex',
+        name: 'AI gateway',
+        baseUrl: 'https://gateway.example.com',
+        home: '/x',
+        credentialRef: 'ref',
+      }),
+    ).toBeNull();
+  });
+
+  it.each<[string, DiggerTurnStart['route']]>([
+    ['an Anthropic key', { kind: 'api_key', stage: 'parity', provider: 'claude', apiKeyFile: '/x/key' }],
+    ['an OpenAI key', { kind: 'api_key', stage: 'parity', provider: 'codex', apiKeyFile: '/x/key' }],
+    ['ChatGPT', { kind: 'chatgpt', stage: 'parity', profileDir: '/x' }],
+    [
+      'the AI gateway’s ChatGPT form',
+      {
+        kind: 'gateway',
+        stage: 'parity',
+        provider: 'codex',
+        name: 'AI gateway',
+        baseUrl: 'https://gateway.example.com',
+        home: '/x',
+        credentialRef: 'ref',
+      },
+    ],
+  ])('ends a turn on %s that names no model before any model call', async (_label, route) => {
+    const fake = new FakeModelTransport([[{ type: 'text_delta', text: 'never' }]]);
+    let chosen = 0;
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => {
+        chosen += 1;
+        return fake;
+      },
+      review: { enabled: false },
+    });
+    const turn = makeTurnContext();
+    const result = await runner.run(makeStart(workspaceDir, mcpUrl, { model: null, route }), turn.ctx);
+    expect(result.stopReason).toBe('error');
+    expect(chosen).toBe(0);
+    expect(fake.requests).toHaveLength(0);
+    const errors = turn.events.filter((e) => e.type === 'error');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ retryable: false, code: MODEL_NOT_NAMED_ERROR_CODE });
+    expect(DiggerTurnEvent.safeParse(errors[0]).success).toBe(true);
+    await runner.close();
   });
 });

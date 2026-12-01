@@ -511,48 +511,101 @@ export async function checkToolPath(
   return { resolved, followedSymlink };
 }
 
-/**
- * Compiles a file glob pattern (`*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`) into a RegExp
- * matching POSIX relative paths without catastrophic backtracking.
- */
-export function compileGlob(pattern: string): RegExp {
-  const clean = posix.normalize(pattern).replace(/^\.\//, '');
-  let out = '^';
-  let i = 0;
+/** A compiled file glob: `test` says whether a POSIX relative path matches it. */
+export interface GlobMatcher {
+  test(path: string): boolean;
+}
 
+type CharTest = (ch: string) => boolean;
+
+const anyChar: CharTest = () => true;
+const notSlash: CharTest = (ch) => ch !== '/';
+const isChar =
+  (c: string): CharTest =>
+  (ch) =>
+    ch === c;
+
+/** `[abc]`, `[a-z]`, `[!abc]` / `[^abc]`. A class never matches `/`, so it stays inside one path part. */
+function classTest(rawBody: string): CharTest {
+  const negate = rawBody.startsWith('!') || rawBody.startsWith('^');
+  const body = negate ? rawBody.slice(1) : rawBody;
+  const ranges: Array<[string, string]> = [];
+  for (let j = 0; j < body.length; j += 1) {
+    const from = body[j] as string;
+    if (body[j + 1] === '-' && j + 2 < body.length) {
+      ranges.push([from, body[j + 2] as string]);
+      j += 2;
+    } else {
+      ranges.push([from, from]);
+    }
+  }
+  return (ch) => ch !== '/' && ranges.some(([lo, hi]) => ch >= lo && ch <= hi) !== negate;
+}
+
+/**
+ * Compiles a file glob pattern (`*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`) into a matcher for POSIX relative paths.
+ * It follows every way the pattern can match at once instead of backtracking, so a pattern with many stars costs
+ * at most the path's length times the pattern's: a backtracking regex took seconds to hours on one name, and while
+ * it ran Digger couldn't even read a Stop.
+ */
+export function compileGlob(pattern: string): GlobMatcher {
+  const clean = posix.normalize(pattern).replace(/^\.\//, '');
+  // A small automaton: each state has character steps to other states and free steps that consume nothing.
+  const steps: Array<Array<{ to: number; test: CharTest }>> = [[]];
+  const free: number[][] = [[]];
+  const state = (): number => {
+    steps.push([]);
+    free.push([]);
+    return steps.length - 1;
+  };
+  let cur = 0;
+  const step = (test: CharTest): void => {
+    const next = state();
+    steps[cur]?.push({ to: next, test });
+    cur = next;
+  };
+  const repeat = (test: CharTest): void => {
+    const next = state();
+    free[cur]?.push(next);
+    steps[next]?.push({ to: next, test });
+    cur = next;
+  };
+
+  let i = 0;
   while (i < clean.length) {
     const ch = clean[i] as string;
     if (ch === '*') {
       if (clean[i + 1] === '*') {
-        // Consume consecutive `*`
         while (clean[i] === '*') i += 1;
         if (clean[i] === '/') {
+          // `**/`: nothing, or any path ending in `/`.
           i += 1;
-          out += '(?:.*/)?';
+          const inner = state();
+          const after = state();
+          free[cur]?.push(after, inner);
+          steps[inner]?.push({ to: inner, test: anyChar }, { to: after, test: isChar('/') });
+          cur = after;
         } else {
-          out += '.*';
+          repeat(anyChar);
         }
       } else {
         i += 1;
-        out += '[^/]*';
+        repeat(notSlash);
       }
       continue;
     }
     if (ch === '?') {
       i += 1;
-      out += '[^/]';
+      step(notSlash);
       continue;
     }
     if (ch === '[') {
       const end = clean.indexOf(']', i + 1);
       if (end === -1) {
-        out += '\\[';
+        step(isChar('['));
         i += 1;
       } else {
-        let body = clean.slice(i + 1, end);
-        if (body.startsWith('!')) body = `^${body.slice(1)}`;
-        // Prevent `/` inside character class
-        out += `[${body.replace(/\\/g, '\\\\')}]`;
+        step(classTest(clean.slice(i + 1, end)));
         i = end + 1;
       }
       continue;
@@ -560,31 +613,65 @@ export function compileGlob(pattern: string): RegExp {
     if (ch === '{') {
       const end = clean.indexOf('}', i + 1);
       if (end === -1) {
-        out += '\\{';
+        step(isChar('{'));
         i += 1;
       } else {
-        const parts = clean
-          .slice(i + 1, end)
-          .split(',')
-          .map((part) =>
-            part
-              .replace(/[.+^$()|[\]\\]/g, '\\$&')
-              .replace(/\*/g, '[^/]*')
-              .replace(/\?/g, '[^/]'),
-          );
-        out += `(?:${parts.join('|')})`;
+        // Each alternative may use `*` and `?`; everything else in it is literal.
+        const from = cur;
+        const joined = state();
+        for (const part of clean.slice(i + 1, end).split(',')) {
+          cur = from;
+          for (let j = 0; j < part.length; j += 1) {
+            const c = part[j] as string;
+            if (c === '*') repeat(notSlash);
+            else if (c === '?') step(notSlash);
+            else step(isChar(c));
+          }
+          free[cur]?.push(joined);
+        }
+        cur = joined;
         i = end + 1;
       }
       continue;
     }
-    if ('.+^$()|\\'.includes(ch)) {
-      out += `\\${ch}`;
-    } else {
-      out += ch;
-    }
+    step(isChar(ch));
     i += 1;
   }
 
-  out += '$';
-  return new RegExp(out);
+  const accept = cur;
+  const mark = new Array<number>(steps.length).fill(0);
+  let round = 0;
+  // Adds a state and every state its free steps reach. Worked out as the path is read, never as a table for every
+  // state: a long pattern with many optional parts would make that table grow with the square of its length.
+  const enter = (origin: number, into: number[]): void => {
+    const todo = [origin];
+    while (todo.length > 0) {
+      const s = todo.pop() as number;
+      if (mark[s] === round) continue;
+      mark[s] = round;
+      into.push(s);
+      for (const next of free[s] ?? []) if (mark[next] !== round) todo.push(next);
+    }
+  };
+
+  return {
+    test(path: string): boolean {
+      round += 1;
+      let current: number[] = [];
+      enter(0, current);
+      for (let k = 0; k < path.length; k += 1) {
+        const ch = path[k] as string;
+        round += 1;
+        const next: number[] = [];
+        for (const s of current) {
+          for (const { to, test } of steps[s] ?? []) {
+            if (test(ch)) enter(to, next);
+          }
+        }
+        if (next.length === 0) return false;
+        current = next;
+      }
+      return current.includes(accept);
+    },
+  };
 }

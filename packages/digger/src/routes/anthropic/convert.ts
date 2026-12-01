@@ -104,13 +104,23 @@ function convertToolResultContent(
   return blocks;
 }
 
-function convertUserBlocks(content: string | readonly ModelContentBlock[]): ContentBlockParam[] {
+/** A message's converted blocks, and where each of its own blocks went among them (-1: dropped). */
+interface ConvertedBlocks {
+  blocks: ContentBlockParam[];
+  placed: number[];
+}
+
+function convertUserBlocks(content: string | readonly ModelContentBlock[]): ConvertedBlocks {
   if (typeof content === 'string') {
     const cleaned = sanitizeSurrogates(content);
-    return cleaned.trim().length > 0 ? [{ type: 'text', text: cleaned }] : [];
+    return cleaned.trim().length > 0
+      ? { blocks: [{ type: 'text', text: cleaned }], placed: [0] }
+      : { blocks: [], placed: [-1] };
   }
   const out: ContentBlockParam[] = [];
+  const placed: number[] = [];
   for (const block of content) {
+    placed.push(-1);
     if (block.type === 'text') {
       const cleaned = sanitizeSurrogates(block.text);
       if (cleaned.trim().length === 0) continue;
@@ -127,9 +137,12 @@ function convertUserBlocks(content: string | readonly ModelContentBlock[]): Cont
         source: block.source,
         ...(block.cacheControl ? { cache_control: toAnthropicCacheControl(block.cacheControl) } : {}),
       } as unknown as ContentBlockParam);
+    } else {
+      continue;
     }
+    placed[placed.length - 1] = out.length - 1;
   }
-  return out;
+  return { blocks: out, placed };
 }
 
 function convertTools(tools: readonly ModelToolDefinition[]): Tool[] {
@@ -144,6 +157,16 @@ function convertTools(tools: readonly ModelToolDefinition[]): Tool[] {
   });
 }
 
+/**
+ * The block's signature when Anthropic made it. A reply from the OpenAI routes keeps its whole reasoning item (JSON) in
+ * the same place, and Anthropic refuses a thinking block whose signature it didn't make, so that thinking goes as text.
+ */
+function anthropicSignatureOf(signature: string | undefined): string | undefined {
+  const sig = signature?.trim();
+  if (!sig || sig.startsWith('{')) return undefined;
+  return sig;
+}
+
 function appendOrMergeUser(params: MessageParam[], blocks: ContentBlockParam[]): void {
   if (blocks.length === 0) return;
   const prev = params.at(-1);
@@ -156,22 +179,78 @@ function appendOrMergeUser(params: MessageParam[], blocks: ContentBlockParam[]):
   }
 }
 
-function convertMessages(messages: readonly ModelMessage[]): MessageParam[] {
+/** Where a message's content ends in the converted list: the block written last by then. */
+interface ConvertedEnd {
+  message: number;
+  block: number;
+}
+
+/** Where a message's own blocks went, when it became a message of its own in what is sent. */
+interface OwnBlocks {
+  message: number;
+  /** For each of the message's blocks, its index in that message (-1: dropped). */
+  placed: readonly number[];
+}
+
+interface ConvertedMessages {
+  params: MessageParam[];
+  /** One entry per message of the request, so cache marks placed on Digger's list land on the right block. */
+  ends: Array<ConvertedEnd | undefined>;
+  /** One entry per message of the request that wasn't merged into another, for a mark on one of its blocks. */
+  own: Array<OwnBlocks | undefined>;
+}
+
+function lastBlockOf(params: readonly MessageParam[]): ConvertedEnd | undefined {
+  const message = params.length - 1;
+  const last = params[message];
+  if (!last) return undefined;
+  const length = typeof last.content === 'string' ? 1 : last.content.length;
+  return length > 0 ? { message, block: length - 1 } : undefined;
+}
+
+/**
+ * Matches the tidied history back to the request's own messages. Tidying keeps every message in order and only adds
+ * tool results for calls that had none, right before the next user or assistant message, so a message whose role
+ * differs from the next unmatched original is one of those additions.
+ */
+function originalIndexes(original: readonly ModelMessage[], tidied: readonly ModelMessage[]): number[] {
+  const out: number[] = [];
+  let next = 0;
+  for (const msg of tidied) {
+    if (next < original.length && original[next]?.role === msg.role) {
+      out.push(next);
+      next += 1;
+    } else {
+      out.push(-1);
+    }
+  }
+  return out;
+}
+
+function convertMessages(messages: readonly ModelMessage[]): ConvertedMessages {
   const normalized = normalizeConversationMessages(messages, normalizeAnthropicToolCallId);
+  const fromOriginal = originalIndexes(messages, normalized);
   const params: MessageParam[] = [];
+  const endsByTidied: Array<ConvertedEnd | undefined> = new Array(normalized.length);
+  const ownByTidied: Array<OwnBlocks | undefined> = new Array(normalized.length);
 
   for (let i = 0; i < normalized.length; i++) {
     const msg = normalized[i];
     if (!msg) continue;
 
     if (msg.role === 'user') {
-      const blocks = convertUserBlocks(msg.content);
+      const { blocks, placed } = convertUserBlocks(msg.content);
+      const before = params.length;
       appendOrMergeUser(params, blocks);
+      // Merged into the user message before it, its blocks no longer start where its own indexes say.
+      if (params.length > before) ownByTidied[i] = { message: params.length - 1, placed };
+      endsByTidied[i] = lastBlockOf(params);
       continue;
     }
 
     if (msg.role === 'assistant') {
       const blocks: ContentBlockParam[] = [];
+      const placed: number[] = [];
       const seenToolIds = new Set<string>();
 
       if (typeof msg.content === 'string') {
@@ -179,8 +258,10 @@ function convertMessages(messages: readonly ModelMessage[]): MessageParam[] {
         if (cleaned.trim().length > 0) {
           blocks.push({ type: 'text', text: cleaned });
         }
+        placed.push(blocks.length - 1);
       } else if (Array.isArray(msg.content)) {
         for (const block of msg.content) {
+          const count = blocks.length;
           if (block.type === 'text') {
             const cleaned = sanitizeSurrogates(block.text);
             if (cleaned.trim().length > 0) {
@@ -191,7 +272,7 @@ function convertMessages(messages: readonly ModelMessage[]): MessageParam[] {
               });
             }
           } else if (block.type === 'thinking') {
-            const sig = block.signature?.trim();
+            const sig = anthropicSignatureOf(block.signature);
             if (sig) {
               blocks.push({
                 type: 'thinking',
@@ -214,6 +295,7 @@ function convertMessages(messages: readonly ModelMessage[]): MessageParam[] {
               ...(block.cacheControl ? { cache_control: toAnthropicCacheControl(block.cacheControl) } : {}),
             });
           }
+          placed.push(blocks.length > count ? blocks.length - 1 : -1);
         }
       }
 
@@ -230,7 +312,9 @@ function convertMessages(messages: readonly ModelMessage[]): MessageParam[] {
 
       if (blocks.length > 0) {
         params.push({ role: 'assistant', content: blocks });
+        ownByTidied[i] = { message: params.length - 1, placed };
       }
+      endsByTidied[i] = lastBlockOf(params);
       continue;
     }
 
@@ -258,12 +342,46 @@ function convertMessages(messages: readonly ModelMessage[]): MessageParam[] {
         }
         j++;
       }
-      i = j - 1;
       appendOrMergeUser(params, [...toolResults, ...errorImages]);
+      // Each result keeps its own block; the last one also covers the images that follow the results.
+      const groupEnd = lastBlockOf(params);
+      if (groupEnd) {
+        const firstResult = groupEnd.block - (toolResults.length + errorImages.length) + 1;
+        for (let k = i; k < j; k++) {
+          endsByTidied[k] =
+            k === j - 1 ? groupEnd : { message: groupEnd.message, block: firstResult + (k - i) };
+        }
+      }
+      i = j - 1;
     }
   }
 
-  return params;
+  const ends: Array<ConvertedEnd | undefined> = new Array(messages.length);
+  const own: Array<OwnBlocks | undefined> = new Array(messages.length);
+  let latest: ConvertedEnd | undefined;
+  for (let k = 0; k < normalized.length; k++) {
+    latest = endsByTidied[k] ?? latest;
+    const original = fromOriginal[k];
+    if (original !== undefined && original >= 0) {
+      ends[original] = latest;
+      own[original] = ownByTidied[k];
+    }
+  }
+  return { params, ends, own };
+}
+
+/**
+ * Where a mark on one block of a request message goes in what is sent: that block, when the message became a message
+ * of its own and the block was kept. Otherwise undefined, and the mark goes at the end of the message.
+ */
+function convertedBlockOf(
+  converted: ConvertedMessages,
+  messageIndex: number,
+  blockIndex: number,
+): ConvertedEnd | undefined {
+  const own = converted.own[messageIndex];
+  const block = own?.placed[blockIndex];
+  return own && block !== undefined && block >= 0 ? { message: own.message, block } : undefined;
 }
 
 function countCacheControls(
@@ -298,26 +416,33 @@ function isCacheableBlock(block: ContentBlockParam): boolean {
   );
 }
 
-function markMessageBlock(
-  msg: MessageParam | undefined,
-  cc: CacheControlEphemeral,
-  blockIndex?: number,
-): boolean {
+function markMessageBlock(msg: MessageParam | undefined, cc: CacheControlEphemeral): boolean {
   if (!msg) return false;
   if (typeof msg.content === 'string') {
     msg.content = [{ type: 'text', text: msg.content, cache_control: cc }];
     return true;
   }
   if (!Array.isArray(msg.content) || msg.content.length === 0) return false;
-  if (blockIndex !== undefined) {
-    const target = msg.content[blockIndex];
-    if (target && isCacheableBlock(target) && !('cache_control' in target && target.cache_control)) {
-      (target as ContentBlockParam & { cache_control?: CacheControlEphemeral }).cache_control = cc;
-      return true;
-    }
-    return false;
-  }
   for (let i = msg.content.length - 1; i >= 0; i--) {
+    const target = msg.content[i];
+    if (!target || !isCacheableBlock(target)) continue;
+    if ('cache_control' in target && target.cache_control) return false;
+    (target as ContentBlockParam & { cache_control?: CacheControlEphemeral }).cache_control = cc;
+    return true;
+  }
+  return false;
+}
+
+/** Marks the last cacheable block at or before `end`; false when there is none or it is already marked. */
+function markConvertedEnd(
+  messages: MessageParam[],
+  end: ConvertedEnd | undefined,
+  cc: CacheControlEphemeral,
+): boolean {
+  if (!end) return false;
+  const msg = messages[end.message];
+  if (!msg || !Array.isArray(msg.content)) return false;
+  for (let i = Math.min(end.block, msg.content.length - 1); i >= 0; i--) {
     const target = msg.content[i];
     if (!target || !isCacheableBlock(target)) continue;
     if ('cache_control' in target && target.cache_control) return false;
@@ -332,8 +457,9 @@ function applyExplicitBreakpoints(
   fallbackCc: CacheControlEphemeral,
   tools: Tool[] | undefined,
   system: TextBlockParam[] | undefined,
-  messages: MessageParam[],
+  converted: ConvertedMessages,
 ): void {
+  const messages = converted.params;
   let used = countCacheControls(tools, system, messages);
   for (const bp of positions) {
     if (used >= MAX_ANTHROPIC_CACHE_BREAKPOINTS) break;
@@ -352,7 +478,12 @@ function applyExplicitBreakpoints(
         used++;
       }
     } else if (bp.target === 'message') {
-      if (markMessageBlock(messages[bp.messageIndex], cc, bp.blockIndex)) {
+      // The plan counts Digger's own messages, which the conversion merges and tidies, and a block of one may be
+      // dropped or moved: a mark on a block goes on that block when it still has its place, else where that
+      // message's content ends in what is sent.
+      const at =
+        bp.blockIndex !== undefined ? convertedBlockOf(converted, bp.messageIndex, bp.blockIndex) : undefined;
+      if (markConvertedEnd(messages, at ?? converted.ends[bp.messageIndex], cc)) {
         used++;
       }
     }
@@ -434,7 +565,8 @@ export function buildAnthropicParams(
     ...(b.cacheControl ? { cache_control: toAnthropicCacheControl(b.cacheControl) } : {}),
   }));
   const tools = request.tools && request.tools.length > 0 ? convertTools(request.tools) : undefined;
-  const messages = convertMessages(request.messages);
+  const converted = convertMessages(request.messages);
+  const messages = converted.params;
 
   const cc = defaultCacheControl(request);
   if (request.cache?.positions && request.cache.positions.length > 0) {
@@ -443,7 +575,7 @@ export function buildAnthropicParams(
       cc,
       tools,
       systemBlocks.length > 0 ? systemBlocks : undefined,
-      messages,
+      converted,
     );
   } else if (!options.disablePromptCaching) {
     applyAutomaticBreakpoints(

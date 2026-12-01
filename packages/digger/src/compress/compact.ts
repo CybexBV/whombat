@@ -32,7 +32,7 @@ import {
   type ModelUsage,
 } from '../model/types.js';
 import { alignPrefixEnd, type CutPlan, DEFAULT_KEEP_RECENT_TOKENS, findCutPoint } from './cut.js';
-import { buildSummaryExtras, hasSessionSearch, stripSummaryExtras } from './extras.js';
+import { buildSummaryExtras, hasSessionSearch, stripSummaryExtras, stripTaskListNote } from './extras.js';
 import { buildFallbackSummary } from './fallback.js';
 import {
   buildSummaryPrompt,
@@ -607,7 +607,8 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
   const messagesToSummarize =
     lastSummaryIdx >= 0 ? cut.olderMessages.slice(lastSummaryIdx + 1) : cut.olderMessages;
   if (lastSummaryIdx >= 0) {
-    previousSummary = extractPreviousSummary(cut.olderMessages[lastSummaryIdx] as ModelMessage);
+    const previous = extractPreviousSummary(cut.olderMessages[lastSummaryIdx] as ModelMessage);
+    previousSummary = previous ? stripTaskListNote(previous) || undefined : undefined;
   }
 
   const fileOps = extractFileOperations(messagesToSummarize, previousSummary);

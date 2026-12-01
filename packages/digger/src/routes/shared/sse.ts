@@ -19,12 +19,24 @@ export class SseProtocolError extends Error {
   }
 }
 
+export interface SseReadOptions {
+  /**
+   * Called whenever bytes arrive, before they make a whole frame: a keep-alive comment line (`: ping`) the parser
+   * skips still shows the provider is there, so a wait for silence can start over on it.
+   */
+  readonly onBytes?: () => void;
+}
+
 /**
  * Parses a `fetch` SSE response body into individual frames (`event` + `data`).
  * Handles LF, CRLF, and bare CR delimiters, flushes a final frame at EOF without trailing newline,
  * skips keep-alive comments and `[DONE]` sentinels, and cancels the reader cleanly on abort.
  */
-export async function* parseSseFrames(response: Response, signal?: AbortSignal): AsyncGenerator<SseFrame> {
+export async function* parseSseFrames(
+  response: Response,
+  signal?: AbortSignal,
+  options: SseReadOptions = {},
+): AsyncGenerator<SseFrame> {
   if (!response.body) return;
 
   const reader = response.body.getReader();
@@ -50,6 +62,7 @@ export async function* parseSseFrames(response: Response, signal?: AbortSignal):
     while (true) {
       if (signal?.aborted) break;
       const { done, value } = await reader.read();
+      if (value?.length) options.onBytes?.();
       const count = (value?.length ?? 0) + (done ? 1 : 0);
 
       for (let i = 0; i < count; i++) {
@@ -115,8 +128,9 @@ export async function* parseSseFrames(response: Response, signal?: AbortSignal):
 export async function* parseSseJsonEvents(
   response: Response,
   signal?: AbortSignal,
+  options: SseReadOptions = {},
 ): AsyncGenerator<Record<string, unknown>> {
-  for await (const frame of parseSseFrames(response, signal)) {
+  for await (const frame of parseSseFrames(response, signal, options)) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(frame.data);

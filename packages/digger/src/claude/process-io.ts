@@ -144,6 +144,19 @@ export class StdoutEventQueue {
   }
 }
 
+const guardedStdins = new WeakSet<object>();
+
+/**
+ * Keeps one quiet error listener on a child's stdin for good. A write still queued when the child is killed (Stop, a
+ * stall) fails with EPIPE after the call that made it has given up and dropped its own listener; with no listener left,
+ * that error would be thrown and take the whole engine down.
+ */
+function guardStdinErrors(stdin: ChildProcessWithoutNullStreams['stdin']): void {
+  if (guardedStdins.has(stdin)) return;
+  guardedStdins.add(stdin);
+  stdin.on('error', () => {});
+}
+
 /** Writes data to `child.stdin` with backpressure, abort, and stall-timeout protection. */
 export async function writeStdinWithTimeout(
   child: ChildProcessWithoutNullStreams,
@@ -154,6 +167,7 @@ export async function writeStdinWithTimeout(
 ): Promise<'ok' | 'timeout' | 'aborted'> {
   if (signal?.aborted) return 'aborted';
   const stdin = child.stdin;
+  guardStdinErrors(stdin);
   return await new Promise<'ok' | 'timeout' | 'aborted'>((resolve, reject) => {
     let settled = false;
     const finish = (result: 'ok' | 'timeout' | 'aborted' | Error) => {
@@ -175,8 +189,9 @@ export async function writeStdinWithTimeout(
     };
     const timer = setTimeout(
       () => {
-        onStall();
+        // Settle first: `onStall` cancels the call, and that abort would otherwise report the stall as a Stop.
         finish('timeout');
+        onStall();
       },
       Math.max(1, timeoutMs),
     );

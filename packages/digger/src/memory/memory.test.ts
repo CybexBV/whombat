@@ -111,6 +111,48 @@ describe('MemoryStore format and Hermes compatibility', () => {
     expect(parseMemoryEntries(diskText)).toEqual(memoryEntries(diskText));
   });
 
+  it('refuses an entry holding the entry separator, which would come back as several entries', async () => {
+    const profileDir = await makeTempProfile();
+    const store = new MemoryStore({ profileDir });
+    await store.loadFromDisk();
+    expect((await store.add('memory', 'NAS backups at 02:00')).success).toBe(true);
+
+    expect((await store.add('memory', 'Router at 10.100.0.1\n§\nPrinter on floor 2')).success).toBe(false);
+    expect((await store.patch('memory', '02:00', '02:00\r\n§\r\nPhotos weekly')).success).toBe(false);
+    // A separator line at the very end joins with the next entry's separator and splits that one on reload.
+    expect((await store.add('memory', 'Router at 10.100.0.1\n§')).success).toBe(false);
+    // Spaces after it don't hide it: entries are read back trimmed.
+    expect((await store.patch('memory', '02:00', '02:00\n§ ')).success).toBe(false);
+    expect((await store.add('memory', 'Printer on floor 2')).success).toBe(true);
+
+    const reloaded = new MemoryStore({ profileDir });
+    await reloaded.loadFromDisk();
+    expect(reloaded.entriesFor('memory')).toEqual(['NAS backups at 02:00', 'Printer on floor 2']);
+    expect(store.entriesFor('memory')).toEqual(['NAS backups at 02:00', 'Printer on floor 2']);
+  });
+
+  it('keeps the next entry whole after an older entry that ends on a separator line', async () => {
+    const profileDir = await makeTempProfile();
+    const memoriesDir = join(profileDir, 'memories');
+    await mkdir(memoriesDir, { recursive: true });
+    // Written by hand or by an older version: the file ends on a lone separator line.
+    await writeFile(
+      join(memoriesDir, 'MEMORY.md'),
+      'NAS backups at 02:00\n§\nRouter at 10.100.0.1\n§',
+      'utf8',
+    );
+    const store = new MemoryStore({ profileDir });
+    await store.loadFromDisk();
+    expect((await store.add('memory', 'Printer on floor 2')).success).toBe(true);
+
+    const reloaded = new MemoryStore({ profileDir });
+    await reloaded.loadFromDisk();
+    const expected = ['NAS backups at 02:00', 'Router at 10.100.0.1', 'Printer on floor 2'];
+    expect(reloaded.entriesFor('memory')).toEqual(expected);
+    expect(store.entriesFor('memory')).toEqual(expected);
+    expect(memoryEntries(await readFile(join(memoriesDir, 'MEMORY.md'), 'utf8'))).toEqual(expected);
+  });
+
   it('enforces Hermes default limits and unicode code-point budget', async () => {
     const profileDir = await makeTempProfile();
     const store = new MemoryStore({ profileDir });

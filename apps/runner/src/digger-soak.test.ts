@@ -1123,6 +1123,8 @@ process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2026-12-01T00:00:00Z
       hermesBin,
       env: podEnv,
       chatgptSteps: { command: [process.execPath, lendScript] },
+      // As the runner's registry gives it: a ChatGPT plan turn that names no model takes the list's default.
+      defaultModel: () => 'gpt-6.2-sol',
     });
 
     const makeOutsideInput = (id: string): TurnInput => {

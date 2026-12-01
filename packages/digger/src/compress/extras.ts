@@ -13,6 +13,7 @@
  * at the start of a long chat survives every summary, within a fixed budget.
  */
 import type { ModelContentBlock, ModelMessage } from '../model/types.js';
+import { TODO_INJECTION_HEADER } from '../tools/todo.js';
 import { extractToolResultIds, hasToolResultBlocks } from './cut.js';
 import { redactSecretFields, redactSummarySecrets, redactUrlCredentials } from './prompt.js';
 import { elideMiddle } from './sample.js';
@@ -88,6 +89,21 @@ function readSection(summary: string, heading: string): string | null {
   const text = match[0].replace(/^\n/, '');
   const firstBreak = text.indexOf('\n');
   return firstBreak >= 0 ? text.slice(firstBreak + 1) : '';
+}
+
+/**
+ * Removes the task list the engine added at the end of an earlier summary. Each compaction adds the list as it is
+ * then, so the one an earlier summary carried is out of date: kept, it would be copied on as if still true, and
+ * stand in for the current one. Only a list at the very end is taken, where the engine puts it, so a heading or the
+ * file lists after the same words stay.
+ */
+export function stripTaskListNote(summary: string): string {
+  const at = summary.lastIndexOf(TODO_INJECTION_HEADER);
+  if (at < 0) return summary;
+  const before = summary.slice(0, at);
+  if (before.trim() && !/\n[ \t]*$/.test(before)) return summary;
+  if (/\n## |<read-files>|<modified-files>/.test(summary.slice(at))) return summary;
+  return before.trimEnd();
 }
 
 /** Removes the sections built here from a summary, so they are rebuilt rather than copied or repeated. */
