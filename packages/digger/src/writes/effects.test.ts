@@ -35,6 +35,10 @@ describe('what a recorded tool call could have changed', () => {
       'date -s "2026-01-01"',
       'echo $(rm -rf /)',
       'echo `whoami`',
+      // Bash splices a backslash-newline away first, inside double quotes too: these run `touch`.
+      'echo "$\\\n(touch made.txt)"',
+      'ls \\\n$(touch made.txt)',
+      'ls \\\n-la',
       '(cd x && ls)',
       'cat <<EOF',
       'sleep 10 &',

@@ -137,16 +137,24 @@ const WALL_TIME_RE = /wall[_ ]time|ran longer than a turn may/i;
 
 /**
  * How providers say a request no longer fits the model's context window: Anthropic ("prompt is too long: 210000
- * tokens > 200000 maximum"), OpenAI (`context_length_exceeded`, "maximum context length is 128000 tokens", "exceeds
- * the context window"), vLLM (`max_model_len`), Together ("maximum allowed input length of …") and llama.cpp ("exceeds
- * the available context size"). Kept narrow on purpose: a rate limit that mentions tokens per minute is not one.
+ * tokens > 200000 maximum", "input length and `max_tokens` exceed context limit: 197000 + 21333 > 200000"), OpenAI
+ * (`context_length_exceeded`, "maximum context length is 128000 tokens", "exceeds the context window"), vLLM
+ * (`max_model_len`), Together ("maximum allowed input length of …") and llama.cpp ("exceeds the available context
+ * size"); and a request body too large to take (Anthropic's and the AI gateway's `request_too_large`, "Request exceeds
+ * the maximum size"), which a shorter history fixes the same way. Kept narrow on purpose: a rate limit that mentions
+ * tokens per minute ("Request too large for … tokens per min") is not one.
  */
 const CONTEXT_OVERFLOW_RE =
-  /prompt is too long|context[_ ]length[_ ]exceeded|maximum context length|exceeds? the (?:model'?s? )?(?:maximum )?context (?:window|length)|input exceeds the context window|max_model_len|maximum allowed input length|exceeds the available context size|input is too long for (?:the|this) model/i;
+  /prompt is too long|context[_ ]length[_ ]exceeded|maximum context length|exceeds? the (?:model'?s? )?(?:maximum )?context (?:window|length)|input exceeds the context window|max_model_len|maximum allowed input length|exceeds the available context size|input is too long for (?:the|this) model|exceeds? (?:the )?context limit|request_too_large|request exceeds the maximum size/i;
+
+/** The HTTP status a server answers a request body too large to take with; a model route's means "shorten it". */
+export const REQUEST_TOO_LARGE_STATUS = 413;
 
 /** Where a provider names the window it refused against, so compaction can aim below it. */
 const CONTEXT_LIMIT_RES: readonly RegExp[] = [
   /\d[\d,]*\s*tokens?\s*>\s*(\d[\d,]*)\s*maximum/i,
+  // Anthropic's input plus output limit: "exceed context limit: <input> + <max_tokens> > <limit>".
+  /context limit:\s*\d[\d,]*\s*\+\s*\d[\d,]*\s*>\s*(\d[\d,]*)/i,
   /maximum context length is (\d[\d,]*)/i,
   /maximum allowed input length of (\d[\d,]*)/i,
   /\bn_ctx(?:_slot)?\s*[:=]\s*(\d+)/i,
@@ -196,7 +204,7 @@ export function contextOverflowOf(error: ModelErrorInfo): { limitTokens?: number
     if (NOT_OVERFLOW_CODES.has(error.code) || error.credentialState) return null;
     if (error.statusCode === 429 || (typeof error.statusCode === 'number' && error.statusCode >= 500))
       return null;
-    if (!isContextOverflowText(error.message)) return null;
+    if (error.statusCode !== REQUEST_TOO_LARGE_STATUS && !isContextOverflowText(error.message)) return null;
   }
   const limitTokens = parseContextLimitTokens(error.message);
   return limitTokens !== undefined ? { limitTokens } : {};
@@ -540,6 +548,7 @@ export function toTurnErrorEvent(raw: RawModelError, options: { now?: Date } = {
 
   if (
     codeLower === 'context_overflow' ||
+    status === REQUEST_TOO_LARGE_STATUS ||
     (status !== 429 && (status === undefined || status < 500) && isContextOverflowText(text))
   ) {
     return mapModelFailure({ kind: 'context_overflow', code: CONTEXT_OVERFLOW_ERROR_CODE });

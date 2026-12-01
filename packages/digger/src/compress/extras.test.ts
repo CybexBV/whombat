@@ -26,6 +26,7 @@ import { buildFallbackSummary } from './fallback.js';
 import {
   formatCompactionSummaryMessage,
   HISTORICAL_TASK_HEADING,
+  redactSecretFields,
   redactSummarySecrets,
   redactUrlCredentials,
   serializeMessagesForSummary,
@@ -33,6 +34,9 @@ import {
 import { sampleSummaryRecords } from './sample.js';
 import { estimateRequestTokens } from './tokens.js';
 import { fitToolOutput } from './trim.js';
+
+/** A key of a known shape, put together at run time so the source holds no token-shaped text for secret scanners. */
+const shaped = (prefix: string, rest: string): string => prefix + rest;
 
 function filler(label: string, chars: number): string {
   return `${label} ${'lorem ipsum dolor sit amet '.repeat(Math.ceil(chars / 27))}`.slice(0, chars);
@@ -368,14 +372,63 @@ describe('secrets through the whole compaction', () => {
     envToken: 'made_up_env_token_value',
     dutchPassword: 'WachtMadeUp77',
     secretWord: 'SecretMadeUp55',
+    // A structured argument longer than the summariser's 400-character cut, and secret-named fields deeper down.
+    longArgPassword: `LongPw${'q7Zr'.repeat(120)}`,
+    clientSecret: 'NestedMadeUp31',
+    cookieSession: 'CookieMadeUp64',
+    csrfCookie: 'CsrfMadeUp19',
+    refreshToken: 'RefreshMadeUp52',
+    // Generic webhooks, a route after `#`, session parameters and short codes after reset or invite parts.
+    webhookHex: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+    hookCode: 'Hk7mQ2zP',
+    fragmentToken: 'FragMadeUp42xyz',
+    sessionParam: 'SessMadeUp77',
+    sidParam: 'SidMadeUp88',
+    inviteLetters: 'QwErTyUi',
+    verifyDigits: '482913',
+    confirmLower: 'qzxwvbnm',
+    // Keys and tokens known by their shape, wherever they stand.
+    githubPat: shaped('github_pat_', '11MADEUP0abcdefghijklmnopqrstuv'),
+    githubOauth: shaped('gho_', 'MadeUpOauthToken7Q3w9E5r2T8y'),
+    githubServer: shaped('ghs_', 'MadeUpServerToken5U7i9O1p3'),
+    awsKeyId: shaped('AKIA', 'MADEUPKEYID7XYZ0'),
+    googleKey: shaped('AIza', 'MadeUpGoogleKey_Lm4Np6Qr8St0'),
+    slackBot: shaped('xoxb-', '975318642024-MadeUpSlackBot'),
+    openAiKey: shaped('sk-', 'MadeUpOpenAiKey2468ace0Kq'),
+    pemBody: 'MIIEvMadeUpPemBody0123456789',
   };
   const longPath = Array.from({ length: 30 }, (_, i) => `folder${i}`).join('/');
   const presigned = `https://bucket.example.com/${longPath}/disk.iso?X-Amz-Credential=${S.amzCredential}&X-Amz-Date=20261130T000000Z&X-Amz-Signature=${S.amzSignature}`;
   const longLoginUrl = `https://${S.longLogin}:${S.loginPassword}@git.example.com/org/repo.git`;
 
+  /** One short line per shape, so no place that keeps them can pass the test by cutting them off instead. */
+  const shapes = [
+    `hook https://example.com/webhooks/${S.webhookHex}`,
+    `zap https://hooks.example.com/hooks/catch/123456/${S.hookCode}/`,
+    `app https://app.example.com/#/reset/${S.fragmentToken}?lang=en`,
+    `sso https://sso.example.com/start?session=${S.sessionParam}&sid=${S.sidParam}&page=2`,
+    `join https://app.example.com/invite/${S.inviteLetters}`,
+    `code https://app.example.com/verify/${S.verifyDigits}`,
+    `leave https://news.example.com/unsubscribe/${S.confirmLower}`,
+    `pat ${S.githubPat}`,
+    `oauth ${S.githubOauth} server ${S.githubServer}`,
+    `aws ${S.awsKeyId} google ${S.googleKey}`,
+    `slack ${S.slackBot} openai ${S.openAiKey}`,
+    `cookie: Cookie: sessionid=${S.cookieSession}; csrftoken=${S.csrfCookie}`,
+    `-----BEGIN PRIVATE KEY-----\n${S.pemBody}\nQkFTRTY0TWFkZVVw\n-----END PRIVATE KEY-----`,
+  ];
+  /** The same shapes as an assistant's tool arguments: one field each, plus secret-named fields. */
+  const shapeArgs = {
+    ...Object.fromEntries(shapes.map((shape, i) => [`line${i}`, shape])),
+    password: S.longArgPassword,
+    options: { client_secret: S.clientSecret, retries: 3 },
+    headers: { Cookie: `sessionid=${S.cookieSession}`, Accept: 'application/json' },
+    grants: [{ refreshToken: S.refreshToken }],
+  };
+
   function messages(): ModelMessage[] {
     return [
-      { role: 'user', content: `Clone ${longLoginUrl} and fetch ${presigned} please.` },
+      { role: 'user', content: `Clone ${longLoginUrl} and fetch ${presigned} please.\n${shapes.join('\n')}` },
       {
         role: 'assistant',
         content: 'Checking the database and the API.',
@@ -395,6 +448,7 @@ describe('secrets through the whole compaction', () => {
               command: `curl -H "Authorization: Bearer ${S.bearerUuid}" https://api.example.com/v1/me`,
             },
           },
+          { id: 'c4', name: 'http_request', input: shapeArgs },
         ],
       },
       {
@@ -416,6 +470,11 @@ describe('secrets through the whole compaction', () => {
           `config: password: "${S.quotedPassword}"\n{"api_key": "${S.jsonApiKey}"}\nexport GITHUB_TOKEN=${S.envToken}`,
       },
       { role: 'tool', toolCallId: 'c3', content: `401 for Bearer ${S.bearerUuid}` },
+      {
+        role: 'tool',
+        toolCallId: 'c4',
+        content: `${shapes.join('\n')}\n{"password": "${S.longArgPassword}", "token_count": 12}`,
+      },
       {
         role: 'user',
         content: `The password for the NAS is ${S.nasPassword}. Het wachtwoord van de router is ${S.dutchPassword}. The secret is ${S.secretWord}.`,
@@ -451,21 +510,38 @@ describe('secrets through the whole compaction', () => {
     expect(extras).toContain('https://hooks.slack.com/services/T0EXAMPLE/B0EXAMPLE/[REDACTED]');
     expect(extras).toContain('db.example.com:5432/app');
 
-    expectNoSecrets('transcript', serializeMessagesForSummary(messages()));
+    const transcript = serializeMessagesForSummary(messages());
+    expectNoSecrets('transcript', transcript);
+    // The long secret-named argument is gone whole, not cut short with its name left behind.
+    expect(transcript).toContain('password="[REDACTED]"');
+    expect(transcript).toContain('options={"client_secret":"[REDACTED]","retries":3}');
     expectNoSecrets('fallback', buildFallbackSummary({ messages: messages() }));
+    // Every shape on a line of its own, where the summary written without the model shows it whole.
+    const oneShapeEach: ModelMessage[] = [];
+    for (let i = 0; i < shapes.length; i += 2) {
+      oneShapeEach.push({ role: 'user', content: shapes.slice(i, i + 2).join('\n') });
+    }
+    expectNoSecrets('fallback, one shape a message', buildFallbackSummary({ messages: oneShapeEach }));
 
-    // The model's own summary repeats a few, as a careless summary might.
+    // The model's own summary repeats them, as a careless summary might.
     const transport = new FakeModelTransport([
       fakeTextReply(
-        `## Goal\nClone the repo.\n## Critical Context\nBearer ${S.bearerUuid}, NAS password is ${S.nasPassword}, ${presigned}`,
+        `## Goal\nClone the repo.\n## Critical Context\nBearer ${S.bearerUuid}, NAS password is ${S.nasPassword}, ${presigned}\n` +
+          `${shapes.join('\n')}\npassword: "${S.longArgPassword}"`,
       ),
     ]);
     const params = { model: 'sonnet', keepRecentTokens: 20, protectedPrefixCount: 0, messages: messages() };
     const outcome = await compactHistory({ ...params, transport });
     const request = transport.requests[0]?.request;
-    expectNoSecrets('summariser input', `${request?.system}\n${String(request?.messages[0]?.content)}`);
+    const requestText = `${request?.system}\n${String(request?.messages[0]?.content)}`;
+    expectNoSecrets('summariser input', requestText);
+    expect(requestText).toContain('password="[REDACTED]"');
     expectNoSecrets('summary', outcome.summary);
     expect(outcome.messages.at(-1)).toEqual({ role: 'user', content: 'Thanks, carry on.' });
+    // What is not a secret in those links stays usable.
+    expect(outcome.summary).toContain('https://app.example.com/#/reset/[REDACTED]?lang=en');
+    expect(outcome.summary).toContain('session=[REDACTED]&sid=[REDACTED]&page=2');
+    expect(outcome.summary).toContain('hooks/catch/123456/[REDACTED]/');
 
     const failing = new FakeModelTransport([fakeTextReply('')]);
     const fallback = await compactHistory({ ...params, transport: failing, fallbackSummary: true });
@@ -473,12 +549,54 @@ describe('secrets through the whole compaction', () => {
     expectNoSecrets('summary written without the model', fallback.summary);
 
     // A later compaction reads the earlier summary back and still adds nothing.
+    const laterTransport = new FakeModelTransport([fakeTextReply('## Goal\nStill cloning.')]);
     const later = await compactHistory({
       ...params,
       messages: [...(outcome.messages.slice(0, -1) as ModelMessage[]), ...messages()],
-      transport: new FakeModelTransport([fakeTextReply('## Goal\nStill cloning.')]),
+      transport: laterTransport,
     });
+    const laterRequest = laterTransport.requests[0]?.request;
+    expect(String(laterRequest?.messages[0]?.content)).toContain('<previous-summary>');
+    expectNoSecrets(
+      'summariser input, second time',
+      `${laterRequest?.system}\n${String(laterRequest?.messages[0]?.content)}`,
+    );
     expectNoSecrets('updated summary', later.summary);
+  });
+
+  it('takes secret-named fields out of structured arguments at any depth, and nothing else', () => {
+    expect(
+      redactSecretFields({
+        password: 'Pw9'.repeat(200),
+        nested: { apiKey: 'k1', list: [{ refresh_token: 'r1' }], 'X-Api-Key': 'k2' },
+        headers: { Authorization: 'Bearer b1', Cookie: 'a=b', Accept: 'text/html' },
+        credentials: { user: 'alice', pass: 'p1' },
+        pin: 4821,
+        db_pass: 'p2',
+        password_hint: 'the dog',
+        is_secret: true,
+        token: '$GITHUB_TOKEN',
+      }),
+    ).toEqual({
+      password: '[REDACTED]',
+      nested: { apiKey: '[REDACTED]', list: [{ refresh_token: '[REDACTED]' }], 'X-Api-Key': '[REDACTED]' },
+      headers: { Authorization: '[REDACTED]', Cookie: '[REDACTED]', Accept: 'text/html' },
+      credentials: { user: '[REDACTED]', pass: '[REDACTED]' },
+      pin: '[REDACTED]',
+      db_pass: '[REDACTED]',
+      password_hint: 'the dog',
+      is_secret: true,
+      token: '$GITHUB_TOKEN',
+    });
+    const ordinary = {
+      max_tokens: 4096,
+      token_count: 12,
+      session_id: 'digger:6f1e2d3c',
+      bypass: 'cache',
+      path: 'src/compress/prompt.ts',
+      command: 'ls -la',
+    };
+    expect(redactSecretFields(ordinary)).toEqual(ordinary);
   });
 
   it('keeps ordinary words and placeholders, and changes nothing on a second pass', () => {
@@ -489,6 +607,12 @@ describe('secrets through the whole compaction', () => {
       'max_tokens: 4096 and the token count is 2048.',
       'See https://app.example.com/docs/verify/report-2026-11-30.pdf for details.',
       'https://example.com/docs/errors/42?lang=en#setup',
+      'Read https://docs.example.com/en/webhooks/using-webhooks/creating-webhooks first.',
+      'GET https://api.example.com/repos/org/repo/hooks/12345678 and https://example.com/webhooks/github',
+      'Open https://app.example.com/invite/accept or https://app.example.com/#/settings/profile?tab=2',
+      'https://app.example.com/verify/email/getting-started',
+      'Set the cookie: it lasts a day. The session ended. sk-learn-tutorial-for-beginners',
+      'The private key is stored in the vault.',
     ];
     for (const text of kept) expect(redactSummarySecrets(text)).toBe(text);
 

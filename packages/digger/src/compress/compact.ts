@@ -348,7 +348,10 @@ export interface CompactionParams extends CompactionCheckParams {
   signal?: AbortSignal;
   /** When true, skips committing if the compacted estimate did not shrink compared to before. */
   requireShrink?: boolean;
-  /** Summary calls tried before giving up (default 1); each retry reads shorter input (`SUMMARY_INPUT_STEPS`). */
+  /**
+   * Summary calls tried before giving up (default 1); each retry reads shorter input (`SUMMARY_INPUT_STEPS`). 0 makes
+   * no call: with `fallbackSummary` the summary is written without the model, otherwise the compaction throws.
+   */
   summaryAttempts?: number;
   /** When every attempt fails, write the summary without the model instead of throwing (default false). */
   fallbackSummary?: boolean;
@@ -557,8 +560,8 @@ async function requestSummary(
  * Unconditionally compacts `messages` (regardless of threshold) when a valid tool-safe cut exists.
  * Makes up to `summaryAttempts` model calls via `transport` with `cache: { oneShot: true }` and empty
  * `tools`, leaving `system`, `tools`, `cache`, the opening messages and the kept recent messages
- * untouched. When every attempt fails it throws, or with `fallbackSummary` writes the summary without
- * the model; a stop, sign-in, billing or setup failure always throws.
+ * untouched. When every attempt fails (or none was allowed) it throws, or with `fallbackSummary` writes
+ * the summary without the model; a stop, sign-in, billing or setup failure always throws.
  */
 export async function compactHistory(params: CompactionParams): Promise<CompactionOutcome> {
   const clock = params.now ?? (() => performance.now());
@@ -621,7 +624,8 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
   // The sections rebuilt here are left out of what the summariser reads, so it doesn't spend its answer copying them.
   const previousForPrompt = previousSummary ? stripSummaryExtras(previousSummary) || undefined : undefined;
 
-  const maxAttempts = Math.max(1, Math.floor(params.summaryAttempts ?? 1));
+  const requested = Math.floor(params.summaryAttempts ?? 1);
+  const maxAttempts = Number.isFinite(requested) ? Math.max(0, requested) : 1;
   let summaryUsage: ModelUsage | undefined;
   let modelSummary: string | null = null;
   let lastError: unknown;
@@ -652,10 +656,15 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
     core = stripSummaryExtras(stripFileOperationsTags(modelSummary));
   } else {
     if (params.signal?.aborted || !params.fallbackSummary) {
-      throw (
-        lastError ??
-        new ModelTransportError({ message: 'Compaction was cancelled.', code: 'cancelled', retryable: false })
-      );
+      if (lastError !== undefined) throw lastError;
+      if (params.signal?.aborted || maxAttempts > 0) {
+        throw new ModelTransportError({
+          message: 'Compaction was cancelled.',
+          code: 'cancelled',
+          retryable: false,
+        });
+      }
+      throw new Error('No model request was left for a summary, and writing one without the model is off.');
     }
     core = buildFallbackSummary({
       messages: messagesToSummarize,

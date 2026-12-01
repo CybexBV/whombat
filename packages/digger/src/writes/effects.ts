@@ -78,6 +78,9 @@ function harmlessRedirect(op: string, target: string): boolean {
  * here-documents, input redirection, comments and any output redirection other than to `/dev/null`.
  */
 function tokenizeShell(command: string): ShellToken[] | null {
+  // Bash drops a backslash-newline before it reads anything else, even inside double quotes, so `"$\<newline>(cmd)"`
+  // runs `cmd`. Rather than follow every place that can splice, a command continued over lines is not read as reading.
+  if (command.includes('\\\n')) return null;
   const tokens: ShellToken[] = [];
   let word = '';
   let inWord = false;

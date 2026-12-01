@@ -170,6 +170,40 @@ describe('checking again later', () => {
     expect(checkToolRepeat(state, call, send, config, 13_000)).toBeUndefined();
   });
 
+  it('counts from the end of a slow call that changes something, and from the start of one that only reads', async () => {
+    let clock = 0;
+    const deploy = tool('deploy', false, () => {
+      clock += 40_000;
+      return 'deployed';
+    });
+    const deploys = new FakeModelTransport([
+      ...Array.from({ length: 5 }, (_, i) =>
+        fakeToolCallReply([{ id: `d${i + 1}`, name: 'deploy', input: { app: 'web' } }]),
+      ),
+      fakeTextReply('Deployed.'),
+    ]);
+    const first = await run(deploys, { tools: [deploy.tool], now: () => clock });
+    expect(first.result.status).toBe('done');
+    // Each deploy took 40 s and the next started at once: the fifth is a repeat and was blocked.
+    expect(deploy.runs).toHaveLength(4);
+    expect(toolResults(deploys, 5).at(-1)).toMatchObject({ toolCallId: 'd5', isError: true });
+
+    // A check that waits 40 s inside itself before it reads is a check made again later.
+    const watch = tool('watch_ci', true, () => {
+      clock += 40_000;
+      return 'still running';
+    });
+    const watches = new FakeModelTransport([
+      ...Array.from({ length: 6 }, (_, i) =>
+        fakeToolCallReply([{ id: `w${i + 1}`, name: 'watch_ci', input: {} }]),
+      ),
+      fakeTextReply('CI is still running.'),
+    ]);
+    const second = await run(watches, { tools: [watch.tool], now: () => clock });
+    expect(second.result.status).toBe('done');
+    expect(watch.runs).toHaveLength(6);
+  });
+
   it('runs a wait-then-check round through the loop without blocking it', async () => {
     let clock = 0;
     const wait = tool('wait_a_while', true, () => {
@@ -193,35 +227,29 @@ describe('checking again later', () => {
 });
 
 describe('a round of calls sent in one reply', () => {
-  it('blocks every call of the round, then wraps the turn up', async () => {
-    const a = tool('read_a', true, () => 'same a');
-    const b = tool('read_b', true, () => 'same b');
+  it('blocks every call of the round, and wraps the turn up after three blocked replies, not three blocked calls', async () => {
+    const reads = ['read_a', 'read_b', 'read_c'].map((name) => tool(name, true, () => `same ${name}`));
     const round = (n: number) =>
-      fakeToolCallReply([
-        { id: `a${n}`, name: 'read_a', input: {} },
-        { id: `b${n}`, name: 'read_b', input: {} },
-      ]);
+      fakeToolCallReply(reads.map(({ tool: t }) => ({ id: `${t.name}#${n}`, name: t.name, input: {} })));
     const transport = new FakeModelTransport([
-      round(1),
-      round(2),
-      round(3),
-      round(4),
-      round(5),
-      round(6),
-      fakeTextReply('Nothing changed in either file.'),
+      ...Array.from({ length: 7 }, (_, i) => round(i + 1)),
+      fakeTextReply('Nothing changed in any file.'),
     ]);
-    const { result, events } = await run(transport, { tools: [a.tool, b.tool], now: () => 0 });
+    const { result, events } = await run(transport, { tools: reads.map((r) => r.tool), now: () => 0 });
 
     expect(result.status).toBe('done');
     expect(result.finalText).toContain('Nothing changed');
-    // Four rounds ran; rounds 5 and 6 were blocked as a whole, and the blocks in a row wrapped the turn up.
-    expect(a.runs).toHaveLength(4);
-    expect(b.runs).toHaveLength(4);
-    const blocked = events.flatMap((e) =>
-      e.type === 'tool_result' && e.outcome?.error === 'denied' ? [e.id] : [],
+    // Four rounds ran; rounds 5, 6 and 7 were blocked as a whole, and the third blocked reply wrapped the turn up.
+    for (const { runs } of reads) expect(runs).toHaveLength(4);
+    const blockedRounds = new Set(
+      events.flatMap((e) =>
+        e.type === 'tool_result' && e.outcome?.error === 'denied' ? [e.id?.split('#')[1]] : [],
+      ),
     );
-    expect(blocked).toEqual(['a5', 'b5', 'a6', 'b6']);
-    expect(transport.requests.at(-1)?.request.messages.at(-1)?.content).toBe(wrapUpNote('stuck'));
+    expect([...blockedRounds]).toEqual(['5', '6', '7']);
+    expect(transport.requests).toHaveLength(8);
+    expect(transport.requests[6]?.request.messages.at(-1)?.content).not.toBe(wrapUpNote('stuck'));
+    expect(transport.requests[7]?.request.messages.at(-1)?.content).toBe(wrapUpNote('stuck'));
   });
 
   it('blocks the round in one reply for calls that run one after another too', () => {

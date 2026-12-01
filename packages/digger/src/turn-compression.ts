@@ -6,7 +6,8 @@
  *   refused the previous request as too long. Never splits tool call/result pairs, retries a failed
  *   summary and falls back to one written without the model (so a failed summary doesn't leave the
  *   turn to overflow; an outage during routine compaction instead leaves the messages for a later
- *   call), cuts oversized tool output when the result still doesn't fit, re-injects any
+ *   call), makes no more summary calls than the turn's request budget has left and reports how many
+ *   it made, cuts oversized tool output when the result still doesn't fit, re-injects any
  *   active `todo_list` into the compaction summary, commits the compaction checkpoint to
  *   `DiggerSession`, folds summary token usage into the turn's usage, and stops immediately on
  *   AbortSignal.
@@ -176,13 +177,27 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
     let tools = ctx.tools;
     let usage: DiggerTurnUsage | undefined;
     let changed = false;
+    // Every summary call is a model request on the turn's budget, counted as it is sent, failed ones too.
+    let modelRequests = 0;
+    const countedTransport: ModelTransport = {
+      name: params.transport.name,
+      stream: (request) => {
+        modelRequests += 1;
+        return params.transport.stream(request);
+      },
+    };
+    const requestsLeft =
+      typeof ctx.modelRequestsLeft === 'number' && Number.isFinite(ctx.modelRequestsLeft)
+        ? Math.max(0, Math.floor(ctx.modelRequestsLeft))
+        : undefined;
 
     if (enabled && !ctx.signal.aborted) {
       const force = ctx.forceCompaction === true;
       try {
         const opts = params.options;
+        const attempts = opts?.summaryAttempts ?? IN_TURN_SUMMARY_ATTEMPTS;
         const compaction: CompactionParams = {
-          transport: params.transport,
+          transport: countedTransport,
           model: ctx.model,
           system,
           messages,
@@ -196,7 +211,8 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
           ...(opts?.keepRecentTokens !== undefined ? { keepRecentTokens: opts.keepRecentTokens } : {}),
           ...(opts?.summaryEffort ? { summaryEffort: opts.summaryEffort } : {}),
           ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-          summaryAttempts: opts?.summaryAttempts ?? IN_TURN_SUMMARY_ATTEMPTS,
+          // With no request left the summary is written without the model, so the turn stays within its limit.
+          summaryAttempts: requestsLeft === undefined ? attempts : Math.min(attempts, requestsLeft),
           fallbackSummary: opts?.fallbackSummary ?? true,
           sessionId: ctx.session.id,
           todayIsoDate: new Date(params.now()).toISOString().slice(0, 10),
@@ -249,7 +265,9 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
             force ? 'after the provider refused the request as too long' : '',
             smaller ? `aiming smaller on try ${ctx.overflowAttempt}` : '',
             outcome.stats.fallbackUsed
-              ? `summary written without the model after ${outcome.stats.summaryAttempts} failed attempt(s)`
+              ? outcome.stats.summaryAttempts > 0
+                ? `summary written without the model after ${outcome.stats.summaryAttempts} failed attempt(s)`
+                : 'summary written without the model, no model request left for it'
               : '',
             outcome.stats.trimmedToolOutputs > 0
               ? `${outcome.stats.trimmedToolOutputs} tool output(s) cut`
@@ -280,6 +298,9 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
         messages,
         system,
         tools,
+        ...(requestsLeft !== undefined
+          ? { modelRequestsLeft: Math.max(0, requestsLeft - modelRequests) }
+          : {}),
       });
       if (ctx.signal.aborted) return undefined;
       if (callerPatch) {
@@ -299,15 +320,17 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
           usage = addTurnUsage(usage, callerPatch.usage) ?? callerPatch.usage;
           changed = true;
         }
+        if (callerPatch.modelRequests) modelRequests += callerPatch.modelRequests;
       }
     }
 
-    if (!changed) return undefined;
+    if (!changed) return modelRequests > 0 ? { modelRequests } : undefined;
     return {
       messages,
       ...(system !== undefined ? { system } : {}),
       tools,
       ...(usage ? { usage } : {}),
+      ...(modelRequests > 0 ? { modelRequests } : {}),
     };
   };
 }

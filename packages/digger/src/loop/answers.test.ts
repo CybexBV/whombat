@@ -47,6 +47,19 @@ describe('half-done answers', () => {
     }
   });
 
+  it('reads Dutch “als” as “if” only when it says what the plan waits on', () => {
+    expect(announcesActionWithoutDoingIt('Ik ga nu de logs bekijken, net als gisteren.')).toBe(true);
+    expect(announcesActionWithoutDoingIt('Nu ga ik de back-up draaien, als altijd.')).toBe(true);
+    for (const text of [
+      'Ik ga nu de logs bekijken als je wilt.',
+      'Ik ga nu de server herstarten als dat mag.',
+      'Nu ga ik de tests draaien als er tijd is.',
+      'Ik ga nu de mail sturen als u akkoord bent.',
+    ]) {
+      expect(announcesActionWithoutDoingIt(text), text).toBe(false);
+    }
+  });
+
   it('knows an answer that is only the silent marker, with or without end lines', () => {
     expect(SILENT_REPLY).toBe('NO_REPLY');
     expect(isSilentReply('NO_REPLY')).toBe(true);

@@ -85,8 +85,12 @@ const ANNOUNCED_NOW_RE =
 const ANNOUNCED_NOW_NL_RE =
   /(?:\bik ga nu\b|\bnu ga ik\b|\blaat me nu\b|\bik zal nu\b|\bnu zal ik\b|\bvervolgens (?:ga|zal) ik\b)[^.!?\n]{0,100}[.:…]?\s*$/i;
 
-/** A plan that waits on the person ("I'll now update it if you want") is a fair answer, not a stall. */
-const CONDITIONAL_RE = /\b(?:if|unless|once you|when you|als|tenzij|zodra je|wanneer je)\b/i;
+/**
+ * A plan that waits on the person ("I'll now update it if you want") is a fair answer, not a stall. Dutch "als" means
+ * "if" only before whom or what it depends on ("als je wilt", "als dat lukt"); "net als gisteren" compares.
+ */
+const CONDITIONAL_RE =
+  /\b(?:if|unless|once you|when you|als\s+(?:je|u|jij|jullie|het|dat|dit|er|ik|we|wij|ze)|tenzij|zodra je|wanneer je)\b/i;
 
 /** True when a short reply ends by announcing an action it did not take (Hermes's stall guard). */
 export function announcesActionWithoutDoingIt(text: string): boolean {

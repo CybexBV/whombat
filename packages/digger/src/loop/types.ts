@@ -279,6 +279,11 @@ export interface BeforeModelCallContext {
   readonly overflowLimitTokens?: number;
   /** Which recovery from such a refusal this is (1-based), so a second one can shorten harder than the first. */
   readonly overflowAttempt?: number;
+  /**
+   * Model requests the hook may still make on this turn's budget (a summary call each), the coming call already set
+   * aside; 0 means summarise without the model. Unset when the turn has no hard cap and isn't summing up.
+   */
+  readonly modelRequestsLeft?: number;
 }
 
 /** Words the loop itself shows the person (a final refusal, a wrap-up with no summary), in the turn's reply language. */
@@ -291,6 +296,8 @@ export interface BeforeModelCallPatch {
   tools?: readonly ModelToolDefinition[];
   /** Optional auxiliary model usage spent inside `beforeModelCall` (such as in-turn compaction). */
   usage?: LoopTurnUsage;
+  /** Model requests the hook made (summary attempts), counted against the turn's request budget. */
+  modelRequests?: number;
 }
 
 /** Hook invoked before each model call (for context compression or request shaping). */

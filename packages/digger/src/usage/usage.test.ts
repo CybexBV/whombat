@@ -286,6 +286,15 @@ describe('a conversation too long for the context window', () => {
       ['context_length_exceeded', undefined],
       ['the request exceeds the available context size (n_ctx_slot = 8192)', 8192],
       ['Prompt is too long', undefined],
+      [
+        'input length and `max_tokens` exceed context limit: 197000 + 21333 > 200000, decrease input length or `max_tokens` and try again',
+        200_000,
+      ],
+      ['request_too_large: Request exceeds the maximum size', undefined],
+      [
+        'API Error: 413 {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}',
+        undefined,
+      ],
     ];
     for (const [message, limit] of cases) {
       expect(contextOverflowOf({ message, code: 'native_error', retryable: false }), message).toEqual(
@@ -312,6 +321,43 @@ describe('a conversation too long for the context window', () => {
       }),
     ).toBeNull();
     expect(contextOverflowOf({ message: 'Overloaded', code: 'overloaded', retryable: true })).toBeNull();
+    // OpenAI's tokens-per-minute limit says "Request too large" too, but it is a rate limit.
+    expect(
+      contextOverflowOf({
+        message: 'Request too large for gpt-4o on tokens per min (TPM): Limit 30000, Requested 41000.',
+        code: 'rate_limit',
+        statusCode: 429,
+        retryable: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('takes a request too large to send (HTTP 413) for an overflow, whatever its words', () => {
+    expect(
+      contextOverflowOf({
+        message: 'The request is larger than the AI gateway takes (64 MiB).',
+        code: 'request_rejected',
+        statusCode: 413,
+        retryable: false,
+      }),
+    ).toEqual({});
+    expect(toTurnErrorEvent({ message: 'Payload Too Large', status: 413 }).code).toBe(
+      CONTEXT_OVERFLOW_ERROR_CODE,
+    );
+    expect(
+      toTurnErrorEvent({
+        message: 'input length and `max_tokens` exceed context limit: 197000 + 21333 > 200000',
+        status: 400,
+      }).code,
+    ).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
+    expect(
+      mapModelErrorInfo({
+        message:
+          'API Error: 413 {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}',
+        code: 'native_error',
+        retryable: false,
+      }).code,
+    ).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
   });
 
   it('tells the person in plain words that a fresh chat helps', () => {

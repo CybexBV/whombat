@@ -272,7 +272,7 @@ export interface ExecutedToolBatch {
   /** Tool result messages in the exact order the model requested. */
   messages: ModelToolResultMessage[];
   aborted: boolean;
-  /** Set when the model kept making calls the repeated-call guard blocked, so the turn should wrap up. */
+  /** Set when the model kept sending replies whose calls the repeated-call guard blocked, so the turn should wrap up. */
   repeatStuck: boolean;
   /** True when every call in the batch asked to terminate the tool loop early. */
   terminate: boolean;
@@ -383,10 +383,13 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
   }
 
   const slots = new Array<SlotOutcome | undefined>(toolCalls.length);
-  // When each call started, so the repeat guard can tell a quick repeat from a check made again later.
+  // When each call started and finished, so the repeat guard can tell a quick repeat from a check made again later.
   const startedAt = new Array<number | undefined>(toolCalls.length);
+  const finishedAt = new Array<number | undefined>(toolCalls.length);
   const segments = planToolSegments(toolCalls, toolMap, readOnlyAllowlist);
-  let repeatStuck = false;
+  // Whether the guard blocked a call in this reply, and whether any call ran: a reply counts as blocked only as a whole.
+  let blockedAny = false;
+  let ranAny = false;
 
   const checkOne = async (item: IndexedToolCall): Promise<PreparedCall | ImmediateCall> => {
     const { call, tool } = item;
@@ -441,7 +444,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     startedAt[item.index] = at;
     const blocked = checkToolRepeat(repeatState, call, tool, repeatConfig, at);
     if (blocked) {
-      if (noteBlockedRepeat(repeatState, repeatConfig)) repeatStuck = true;
+      blockedAny = true;
       const text = formatRepeatBlockedToolResult(blocked, repeatConfig.spacingMs);
       await emit({
         type: 'tool_result',
@@ -875,13 +878,16 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
   const observe = (item: IndexedToolCall) => {
     const slot = slots[item.index];
     if (!slot || slot.repeatBlocked || slot.aborted) return;
+    ranAny = true;
+    const started = startedAt[item.index] ?? now();
     const verdict = observeToolResult(
       repeatState,
       item.call,
       item.tool,
       slot.message.content,
       repeatConfig,
-      startedAt[item.index] ?? now(),
+      started,
+      finishedAt[item.index] ?? started,
     );
     if (verdict) {
       slot.message = {
@@ -936,7 +942,13 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         }
       }
       if (pending.length > 0) {
-        const settled = await Promise.all(pending.map((p) => executePrepared(p)));
+        const settled = await Promise.all(
+          pending.map(async (p) => {
+            const outcome = await executePrepared(p);
+            finishedAt[p.item.index] = now();
+            return outcome;
+          }),
+        );
         for (let i = 0; i < pending.length; i++) {
           const item = pending[i];
           const outcome = settled[i];
@@ -952,11 +964,15 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
           slots[item.index] = checked.outcome;
         } else {
           slots[item.index] = await executePrepared(checked);
+          finishedAt[item.index] = now();
         }
         observe(item);
       }
     }
   }
+
+  // A reply whose calls were all blocked is one more ignored block; a call that ran has already started the count afresh.
+  const repeatStuck = blockedAny && !ranAny && noteBlockedRepeat(repeatState, repeatConfig);
 
   // Assemble results in the exact order the model requested.
   const messages: ModelToolResultMessage[] = [];

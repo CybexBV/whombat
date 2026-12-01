@@ -34,10 +34,21 @@ export const COMPACTION_SUMMARY_PREFIX =
 
 const REDACTED = '[REDACTED]';
 
-/** Keys and tokens recognisable by their own prefix, wherever they appear. */
+/**
+ * Keys and tokens recognisable by their own shape, wherever they appear (the same shapes `session_search` hides):
+ * Anthropic, OpenAI, GitHub, AWS, Google, Slack and Brave keys, and private keys in PEM form. A PEM block cut off
+ * before its end line loses everything up to the first character a key can't hold.
+ */
 const SECRET_PATTERNS: readonly RegExp[] = [
-  /\bsk-(?:ant|proj|live|test)-[A-Za-z0-9_-]{12,}\b/g,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|(?:[A-Za-z0-9+/=\s]|\\[nr])*)/g,
+  /\bsk-(?:ant|proj|live|test)-[A-Za-z0-9_-]{12,}/g,
+  // Other `sk-` keys need a digit, so a long hyphenated name such as `sk-learn-…` stays.
+  /\bsk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}/g,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\bAIza[0-9A-Za-z_-]{20,}/g,
+  /\bxox[abeprs]-[A-Za-z0-9-]{10,}/g,
   /\bBSA[A-Za-z0-9_-]{16,}\b/g,
 ];
 
@@ -45,24 +56,28 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 const AUTH_HEADER_RE =
   /\b((?:proxy-)?authorization\\?["']?\s*[:=]\s*\\?["']?\s*(?:(?:bearer|basic|token|digest|bot|apikey|key)\s+)?)([^\s"'`,;\\]+)/gi;
 
+/** A `Cookie` or `Set-Cookie` header (`name=value; …`): any cookie in it can be a session, so the whole value goes. */
+const COOKIE_HEADER_RE = /\b((?:set-)?cookie\\?["']?\s*:\s*\\?["']?\s*)([\w.-]+=[^\n"'`\\]*)/gi;
+
 /** `Bearer <token>` or `Basic <credentials>` in running text, a log line or a command. */
 const AUTH_SCHEME_RE = /\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=:-]{6,})/gi;
 
 /** Words for a secret a person or a config file names before its value. */
 const SECRET_WORDS =
-  'password|passwd|passphrase|pwd|secret|token|api[ _-]?key|apikey|access[ _-]?key|wachtwoord';
+  'password|passwd|passphrase|pwd|secret|token|api[ _-]?key|apikey|access[ _-]?key|private[ _-]?key|wachtwoord';
 
 /**
  * A secret stated with its value: `password: x`, `"token": "x"`, `API_KEY=x`, "the password for the NAS is x",
- * "het wachtwoord is x". The value is quoted (`"…"`, `'…'`, `` `…` ``, `\"…\"`) or one word.
+ * "het wachtwoord is x". The value is quoted (`"…"`, `'…'`, `` `…` ``, `\"…\"`, up to 4,000 characters, so a long
+ * one in a JSON tool output goes too) or one word.
  */
 const SECRET_STATEMENT_RE = new RegExp(
   String.raw`(?<![A-Za-z0-9])(?:${SECRET_WORDS})(?:_[A-Za-z0-9]+)?(?![A-Za-z0-9])(?:\\?["'])?` +
     String.raw`(?:\s+(?:for|of|on|van|voor|op)(?:\s+[^\s:=]{1,40}){1,3}?)?` +
     String.raw`(?:\s*[:=]\s*|\s+(?:is|was)(?:\s+(?:now|still|nu|nog))?:?\s+)` +
-    String.raw`(?:"([^"\n]{1,200})"|'([^'\n]{1,200})'|` +
-    '`([^`\\n]{1,200})`' +
-    String.raw`|\\"([^"\\\n]{1,200})\\"|([^\s"'` +
+    String.raw`(?:"([^"\n]{1,4000})"|'([^'\n]{1,4000})'|` +
+    '`([^`\\n]{1,4000})`' +
+    String.raw`|\\"([^"\\\n]{1,4000})\\"|([^\s"'` +
     '`' +
     String.raw`,;&<>\\]{3,}))`,
   'gi',
@@ -80,14 +95,59 @@ const NOT_A_SECRET_VALUE = new Set(
   ).split(' '),
 );
 
-/** True for a value that only stands in for a secret: a variable, a template, a mask or a placeholder. */
+/** True for a value that only stands in for a secret: a variable, a template or a mask. */
+function isStandInValue(value: string): boolean {
+  return value.startsWith('[REDACTED') || /^[$%{<(*•]/.test(value) || /\*{3,}|•{3,}|^x{3,}$/i.test(value);
+}
+
+/** True for a stand-in, or a word that follows "password is" in a sentence without being the password. */
 function isPlaceholderValue(value: string): boolean {
-  return (
-    value.startsWith('[REDACTED') ||
-    /^[$%{<(*•]/.test(value) ||
-    /\*{3,}|•{3,}|^x{3,}$/i.test(value) ||
-    NOT_A_SECRET_VALUE.has(value.toLowerCase().replace(/[.,:!?]+$/, ''))
-  );
+  return isStandInValue(value) || NOT_A_SECRET_VALUE.has(value.toLowerCase().replace(/[.,:!?]+$/, ''));
+}
+
+/**
+ * Names of tool arguments and object fields that hold a secret, in snake case: `password`, `db_pass`, `api_key`,
+ * `client_secret`, `refresh_token`, `private_key`, `Authorization`, `Cookie`, `session`. A `session_id` is left
+ * alone: Digger's own `session_search` takes one, and it names a conversation, not a login.
+ */
+const SECRET_FIELD_RE =
+  /(?:^|_)(?:password|passwd|passphrase|pwd|pass|secret|token|api_?key|access_?key|private_?key|secret_?key|signing_?key|authorization|auth|cookies?|credentials?|wachtwoord)$|^(?:session|sessionid|sessid|phpsessid|jsessionid|sid|otp|totp|pin)$/;
+
+function isSecretFieldName(name: string): boolean {
+  const snake = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_');
+  return SECRET_FIELD_RE.test(snake);
+}
+
+function redactWholeValue(value: unknown): unknown {
+  if (typeof value === 'string') return value && !isStandInValue(value) ? REDACTED : value;
+  if (typeof value === 'number' || typeof value === 'bigint') return REDACTED;
+  if (Array.isArray(value)) return value.map(redactWholeValue);
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, redactWholeValue(inner)]));
+  }
+  return value;
+}
+
+/**
+ * A copy of a tool's arguments with the value of every secret-named field (see `SECRET_FIELD_RE`) replaced, at any
+ * depth. It runs before the arguments are written out and shortened: once a long password is cut short, nothing
+ * near what is left of it says it was one.
+ */
+export function redactSecretFields<T>(value: T): T {
+  const walk = (inner: unknown): unknown => {
+    if (Array.isArray(inner)) return inner.map(walk);
+    if (typeof inner !== 'object' || inner === null) return inner;
+    return Object.fromEntries(
+      Object.entries(inner).map(([key, field]) => [
+        key,
+        isSecretFieldName(key) ? redactWholeValue(field) : walk(field),
+      ]),
+    );
+  };
+  return walk(value) as T;
 }
 
 /** True when the word after `Bearer` or `Basic` is a credential rather than prose ("Bearer tokens"). */
@@ -98,14 +158,16 @@ function looksLikeCredential(value: string): boolean {
 
 /**
  * Takes secrets out of text that a summary keeps or the summariser reads: credentials in links (see
- * `redactUrlCredentials`), `Authorization` headers, `Bearer` and `Basic` credentials, keys known by their prefix,
- * and secrets stated with their value ("the password is …", `token: …`). Running it again changes nothing.
+ * `redactUrlCredentials`), `Authorization` and `Cookie` headers, `Bearer` and `Basic` credentials, keys known by
+ * their shape, private keys, and secrets stated with their value ("the password is …", `token: …`). Running it
+ * again changes nothing. Structured tool arguments go through `redactSecretFields` first.
  */
 export function redactSummarySecrets(text: string): string {
   let out = redactUrlCredentials(text);
   out = out.replace(AUTH_HEADER_RE, (match, prefix: string, value: string) =>
     value.startsWith('[REDACTED') ? match : `${prefix}${REDACTED}`,
   );
+  out = out.replace(COOKIE_HEADER_RE, (_match, prefix: string) => `${prefix}${REDACTED}`);
   out = out.replace(AUTH_SCHEME_RE, (match, scheme: string, space: string, value: string) =>
     looksLikeCredential(value) ? `${scheme}${space}${REDACTED}` : match,
   );
@@ -125,10 +187,10 @@ const URL_IN_TEXT_RE = /\b[a-z][a-z0-9+.-]{1,30}:\/\/[^\s<>"'`]+/gi;
 
 /**
  * Query and fragment parameters that carry a credential: tokens, signatures, keys, passwords, one-time sign-in
- * codes, and the signed parts of AWS and Google Cloud download links.
+ * codes, sessions, and the signed parts of AWS and Google Cloud download links.
  */
 const SECRET_URL_PARAM_RE =
-  /^(?:x-amz-[\w-]*|x-goog-[\w-]*|[\w.-]*token|[\w.-]*secret|[\w.-]*signature|sig|[\w.-]*passw(?:or)?d|pwd|pass|(?:x-)?api[_-]?key|(?:access|secret|private|client|subscription)[_-]?key|key|code|auth|credentials?|jwt)$/i;
+  /^(?:x-amz-[\w-]*|x-goog-[\w-]*|[\w.-]*token|[\w.-]*secret|[\w.-]*signature|sig|[\w.-]*passw(?:or)?d|pwd|pass|(?:x-)?api[_-]?key|(?:access|secret|private|client|subscription)[_-]?key|key|code|auth|credentials?|jwt|session|sessionid|sessid|phpsessid|jsessionid|sid)$/i;
 
 /** One `name=value` pair in a query or fragment. */
 const URL_PARAM_RE = /([?&#;])([^=&#;?\s]+)=([^&#;\s]*)/g;
@@ -143,6 +205,27 @@ const TRAILING_PUNCTUATION_RE = /[.,:!?)\]}>]+$/;
 const SECRET_PATH_KEY_RE =
   /^(?:reset|reset[-_]?password|password[-_]?reset|forgot[-_]?password|set[-_]?password|recover|recovery|verify|verification|verify[-_]?email|confirm|confirmation|confirm[-_]?email|activate|activation|invite|invites|invitation|invitations|accept[-_]?invite|join|magic|magic[-_]?link|magic[-_]?login|login|signin|sign[-_]?in|unsubscribe|token|tokens|claim)$/i;
 
+/**
+ * The path parts of those after which even a short code is the credential (`/invite/AbCdEf`, `/reset/482913`):
+ * links sent to one person to reset, confirm, join or leave.
+ */
+const SHORT_CODE_PATH_KEY_RE =
+  /^(?:reset|reset[-_]?password|password[-_]?reset|forgot[-_]?password|set[-_]?password|verify|verification|verify[-_]?email|confirm|confirmation|confirm[-_]?email|activate|activation|invite|invites|invitation|invitations|accept[-_]?invite|magic|magic[-_]?link|magic[-_]?login|unsubscribe)$/i;
+
+/** Path parts after which an incoming webhook's secret follows: `/webhook/…`, `/webhooks/…`, `/hooks/…`. */
+const WEBHOOK_PATH_KEY_RE = /^(?:webhook|webhooks|hook|hooks)$/i;
+
+/** Ordinary words that follow `/invite/`, `/verify/` or `/reset/` in a link without being a code. */
+const PLAIN_PATH_WORDS = new Set(
+  (
+    'accept accepted decline declined cancel confirm confirmed confirmation verify verified reset password ' +
+    'passwords email emails account accounts request requests resend success sent complete completed expired ' +
+    'invalid error failed pending status start update change new create settings profile members member people ' +
+    'users teams group groups organization organisation workspace project projects callback redirect continue ' +
+    'mobile device phone link links manage preferences landing index details review'
+  ).split(' '),
+);
+
 /** A random-looking path part: long, letters and digits mixed, not a file name. */
 function isTokenSegment(segment: string): boolean {
   return (
@@ -154,16 +237,54 @@ function isTokenSegment(segment: string): boolean {
   );
 }
 
+/**
+ * A short code of six or more characters: digits (`482913`), letters and digits, mixed or capital letters
+ * (`AbCdEfGh`), or lower-case letters that aren't an ordinary word (`qzxwvbnm`). A slug (`getting-started`) or a
+ * file name is not one.
+ */
+function isShortCodeSegment(segment: string): boolean {
+  if (segment.length < 6 || !/^[A-Za-z0-9_~%=-]+$/.test(segment)) return false;
+  if (/\d/.test(segment) || /[A-Z]/.test(segment.slice(1))) return true;
+  return /^[a-z]+$/i.test(segment) && !PLAIN_PATH_WORDS.has(segment.toLowerCase());
+}
+
+/**
+ * A webhook's secret after `/hooks/` or `/webhooks/`: long, or letters mixed with digits or capitals. A number
+ * (a hook's id, as in GitHub's API) and a slug (`using-webhooks`) are not one.
+ */
+function isWebhookSecretSegment(segment: string): boolean {
+  if (!/^[A-Za-z0-9_~%=-]+$/.test(segment) || /^\d+$/.test(segment)) return false;
+  if (segment.length >= 24 && /^[A-Za-z0-9]+$/.test(segment)) return true;
+  return (
+    segment.length >= 6 &&
+    /[A-Za-z]/.test(segment) &&
+    (/\d/.test(segment) || /[A-Z]/.test(segment.slice(1))) &&
+    !/^[a-z]+(?:-[a-z]+)+$/i.test(segment)
+  );
+}
+
 /** Takes the secret parts out of a link's path; `host` is the link's host, without credentials. */
 function redactUrlPath(host: string, path: string): string {
   if (path.length <= 1) return path;
   const segments = path.split('/');
   const hostName = host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
   let afterKey = false;
+  let afterShortCodeKey = false;
+  let afterWebhookKey = false;
   for (let i = 1; i < segments.length; i += 1) {
     const segment = segments[i] as string;
-    if (afterKey && isTokenSegment(segment)) segments[i] = REDACTED;
-    else if (SECRET_PATH_KEY_RE.test(segment)) afterKey = true;
+    if (SECRET_PATH_KEY_RE.test(segment)) {
+      afterKey = true;
+      if (SHORT_CODE_PATH_KEY_RE.test(segment)) afterShortCodeKey = true;
+    } else if (WEBHOOK_PATH_KEY_RE.test(segment)) {
+      afterWebhookKey = true;
+    } else if (
+      (afterKey && isTokenSegment(segment)) ||
+      (afterShortCodeKey && isShortCodeSegment(segment)) ||
+      (afterWebhookKey && isWebhookSecretSegment(segment))
+    ) {
+      segments[i] = REDACTED;
+    }
   }
   // Incoming webhooks: the link itself is the credential, its last part the secret.
   if (/^hooks\.slack(?:-gov)?\.com$/.test(hostName)) {
@@ -218,14 +339,21 @@ function redactUrl(link: string): string {
   const queryStart = afterAuthority.search(/[?#]/);
   const path = queryStart >= 0 ? afterAuthority.slice(0, queryStart) : afterAuthority;
   if (queryStart >= 0) {
-    const query = afterAuthority.slice(queryStart).replace(URL_PARAM_RE, (match, sep, name, value) => {
-      if (!value || value.startsWith(REDACTED) || !SECRET_URL_PARAM_RE.test(decodedParamName(name))) {
-        return match;
-      }
-      const trailing = TRAILING_PUNCTUATION_RE.exec(value)?.[0] ?? '';
-      if (trailing.length === value.length) return match;
-      return `${sep}${name}=${REDACTED}${trailing}`;
-    });
+    // A web app can keep its own route after `#` (`#/reset/<token>`), and a token there is as secret as in the path.
+    const query = afterAuthority
+      .slice(queryStart)
+      .replace(
+        /#(!?)(\/[^?#&]*)/,
+        (_match, bang: string, route: string) => `#${bang}${redactUrlPath(host, route)}`,
+      )
+      .replace(URL_PARAM_RE, (match, sep, name, value) => {
+        if (!value || value.startsWith(REDACTED) || !SECRET_URL_PARAM_RE.test(decodedParamName(name))) {
+          return match;
+        }
+        const trailing = TRAILING_PUNCTUATION_RE.exec(value)?.[0] ?? '';
+        if (trailing.length === value.length) return match;
+        return `${sep}${name}=${REDACTED}${trailing}`;
+      });
     afterAuthority = `${redactUrlPath(host, path)}${query}`;
   } else {
     afterAuthority = redactUrlPath(host, path);
@@ -235,8 +363,9 @@ function redactUrl(link: string): string {
 
 /**
  * Takes the credentials out of every link in `text` and keeps the rest of each link as written: the part before
- * the host (`user:password@`), the values of query parameters that carry a token, signature, key, password or
- * sign-in code, and the secret part of a webhook, password reset, invitation or one-time sign-in link. A summary
+ * the host (`user:password@`), the values of query parameters that carry a token, signature, key, password, session
+ * or sign-in code, and the secret part of a webhook, password reset, invitation or one-time sign-in link, in the
+ * path or in a route after `#`. A summary
  * keeps links word for word for later turns, and a signed download link or a link with a password in it must not
  * travel on with them. Links of any scheme and any length are read whole (`postgres://user:pass@…` too).
  */
@@ -301,11 +430,11 @@ function extractTextFromBlocks(content: string | readonly ModelContentBlock[] | 
 }
 
 function formatToolArgs(input: Record<string, unknown>): string {
-  return Object.entries(input)
+  // Secrets go before a value is written out and cut short: a long password cut short no longer follows its name.
+  return Object.entries(redactSecretFields(input) ?? {})
     .map(([key, value]) => {
       let encoded: string;
       try {
-        // Secrets go before the value is cut short, which could leave part of one without what marks it.
         encoded = redactSummarySecrets(JSON.stringify(value) ?? 'null');
       } catch {
         encoded = '"[unserializable]"';

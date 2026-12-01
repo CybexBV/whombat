@@ -8,7 +8,10 @@
  *   is never flagged.
  * - A call that changes something (sends, posts, writes, runs a command) repeats on its arguments alone: its result
  *   differs each time (a new message id, say), and a send that keeps "succeeding" is exactly the loop to stop.
- * - Identical calls at least `spacingMs` apart are not repeats: checking again later is legitimate.
+ * - Identical calls at least `spacingMs` apart are not repeats: checking again later is legitimate. For a call that
+ *   changes something the gap counts from when the one before it finished, so a slow send made again at once is still
+ *   a repeat; for a call that only reads it counts from when the one before it started, so a check that waits inside
+ *   itself (`sleep 60 && status`) is a check made again later.
  * - Tools marked `repeatable` are exempt, and new input from the person starts afresh.
  */
 import type { ModelContentBlock, ModelToolCall } from '../model/types.js';
@@ -33,13 +36,15 @@ interface ObservedCall {
   result: string;
   /** Epoch ms when the call started. */
   at: number;
+  /** Epoch ms when the call finished. */
+  finishedAt: number;
   /** Whether the call could change something outside: then its result doesn't count. */
   changes: boolean;
 }
 
 export interface RepeatGuardState {
   history: ObservedCall[];
-  /** Blocked calls since the last call that ran. */
+  /** Replies in a row whose calls were all blocked, since the last call that ran. */
   blockedInARow: number;
 }
 
@@ -98,6 +103,14 @@ function callChanges(call: ModelToolCall, tool: LoopTool | undefined): boolean {
   return writeEffectOf(tool.name, call.input) !== 'none';
 }
 
+/**
+ * When the spacing to the next identical call starts: a change counts from its finish, because a slow send made again
+ * at once is still a repeat; a read counts from its start, because a read that waits inside itself is a later check.
+ */
+function spacingFrom(call: ObservedCall): number {
+  return call.changes ? call.finishedAt : call.at;
+}
+
 /** Whether `later` repeats `earlier`: the same call, with the same result where that counts, made soon after it. */
 function repeats(
   later: ObservedCall | undefined,
@@ -109,7 +122,7 @@ function repeats(
     earlier !== undefined &&
     later.key === earlier.key &&
     later.result === earlier.result &&
-    later.at - earlier.at < spacingMs
+    later.at - spacingFrom(earlier) < spacingMs
   );
 }
 
@@ -162,7 +175,7 @@ export function checkToolRepeat(
   const key = callKey(call, tool);
   const round = state.history.slice(-repeat.period);
   const last = round.findLast((observed) => observed.key === key);
-  if (!last || now - last.at >= config.spacingMs) return undefined;
+  if (!last || now - spacingFrom(last) >= config.spacingMs) return undefined;
   return {
     kind: 'block',
     toolName: call.name,
@@ -172,14 +185,19 @@ export function checkToolRepeat(
   };
 }
 
-/** Counts a blocked call; true once the model has ignored enough blocks in a row that the turn should wrap up. */
+/**
+ * Counts a reply whose calls were all blocked and none ran; true once the model has ignored enough blocks in a row that
+ * the turn should wrap up. A reply counts once however many calls it held: a round of three calls sent together is one
+ * attempt by the model, not three.
+ */
 export function noteBlockedRepeat(state: RepeatGuardState, config: ResolvedRepeatGuardConfig): boolean {
   state.blockedInARow += 1;
   return state.blockedInARow >= config.wrapUpAfter;
 }
 
 /**
- * Records a call that ran with its result and when it started; returns a warning once it repeats `warnAt` times.
+ * Records a call that ran with its result and when it started and finished; returns a warning once it repeats `warnAt`
+ * times.
  */
 export function observeToolResult(
   state: RepeatGuardState,
@@ -188,6 +206,7 @@ export function observeToolResult(
   content: string | readonly ModelContentBlock[],
   config: ResolvedRepeatGuardConfig,
   startedAt: number = Date.now(),
+  finishedAt: number = startedAt,
 ): RepeatVerdict | undefined {
   state.blockedInARow = 0;
   if (tool?.repeatable === true) {
@@ -200,6 +219,7 @@ export function observeToolResult(
     key: callKey(call, tool),
     result: changes ? '' : digestToolInput(content),
     at: startedAt,
+    finishedAt: Math.max(startedAt, finishedAt),
     changes,
   });
   if (state.history.length > HISTORY_LIMIT) state.history.splice(0, state.history.length - HISTORY_LIMIT);

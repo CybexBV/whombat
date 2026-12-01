@@ -58,7 +58,7 @@ import {
   wrapUpNote,
 } from './answers.js';
 import { createRepeatGuardState, resetRepeatGuardState, resolveRepeatGuardConfig } from './repeat-guard.js';
-import { nextRetryDelayMs, resolveRetryPolicy } from './retry.js';
+import { nextRetryDelayMs, resolveRetryPolicy, retryKindOf } from './retry.js';
 import { executeToolBatch } from './tools.js';
 import {
   DEFAULT_STEP_LIMIT,
@@ -708,11 +708,13 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
   /**
    * Builds the next request. `notes` are runtime notes that follow the history in this request without being saved
-   * here. `overflow` asks `beforeModelCall` to compact now because the last request no longer fitted.
+   * here. `overflow` asks `beforeModelCall` to compact now because the last request no longer fitted. `summingUp` is
+   * the wrap-up's single request, which leaves the hook no model request of its own.
    */
   const prepareModelCall = async (
     notes: readonly (string | null)[],
     overflow: PendingOverflow | null,
+    summingUp = false,
   ): Promise<PreparedModelCall | null> => {
     const currentTools = resolveTools();
     let currentSystem = resolveSystem();
@@ -724,6 +726,13 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     let messagesSnapshot: readonly ModelMessage[] = session.messages;
 
     if (options.beforeModelCall) {
+      // A summary the hook asks the model for is a request like any other: it may use what the turn has left, minus
+      // the call being prepared, so shortening a conversation never takes the turn past its limit.
+      const modelRequestsLeft = summingUp
+        ? 0
+        : Number.isFinite(hardCap)
+          ? Math.max(0, hardCap - requestsSent - 1)
+          : undefined;
       const patch = await options.beforeModelCall({
         session,
         messages: messagesSnapshot,
@@ -736,7 +745,12 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         signal,
         ...(overflow ? { forceCompaction: true, overflowAttempt: overflow.attempt } : {}),
         ...(overflow?.limitTokens !== undefined ? { overflowLimitTokens: overflow.limitTokens } : {}),
+        ...(modelRequestsLeft !== undefined ? { modelRequestsLeft } : {}),
       });
+      const hookRequests = patch?.modelRequests;
+      if (typeof hookRequests === 'number' && Number.isFinite(hookRequests) && hookRequests > 0) {
+        requestsSent += Math.floor(hookRequests);
+      }
       if (signal.aborted) return null;
       if (patch?.usage) {
         usageAcc.recordSubRun(patch.usage);
@@ -865,6 +879,12 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   /** Everything the answer being worked on has said so far, cut-off pieces included. */
   const textSoFar = () => joinAnswerTexts([...answerTexts, cutOffParts.join('')]);
 
+  /** The last thing the answer being worked on said: a reply cut off in pieces counts as one. */
+  const lastPieceSaid = () => {
+    const cutOff = cutOffParts.join('');
+    return cutOff.trim() ? cutOff : (answerTexts.at(-1) ?? '');
+  };
+
   /** Ends a turn that has no model call left, keeping what it said so far for whoever reads the result. */
   const finishAtHardCap = async (): Promise<DiggerLoopResult> => {
     lastFinalText = textSoFar() || lastFinalText;
@@ -891,8 +911,10 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     // A conversation that just outgrew the context window is shortened for this call too.
     const overflow = pendingOverflow;
     pendingOverflow = null;
-    const prepared = await prepareModelCall([note], overflow);
+    const prepared = await prepareModelCall([note], overflow, true);
     if (!prepared) return finishCancelled();
+    // A hook that asked the model for more than it was given leaves no room for the summary.
+    if (requestsSent >= hardCap) return await finishAtHardCap();
     modelCalls += 1;
     await emitModelRequestTiming();
     requestsSent += 1;
@@ -915,7 +937,10 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         { dispatchId },
       );
     }
-    lastFinalText = summary || textSoFar() || wrapUpFallbackText(reason, options.replyLanguage);
+    // Without a summary the person reads the turn's last words and why it stopped, not every piece since the last
+    // answer: those streamed to them already, and the plain sentence says the turn ended here.
+    lastFinalText =
+      summary || joinAnswerTexts([lastPieceSaid(), wrapUpFallbackText(reason, options.replyLanguage)]);
     await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
     queue?.close();
     await emit({ type: 'answered' });
@@ -962,6 +987,9 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       if (!prepared) {
         return finishCancelled();
       }
+      if (requestsSent >= hardCap) {
+        return await finishAtHardCap();
+      }
       const { request, tools: currentTools, toolDefs } = prepared;
 
       modelCalls += 1;
@@ -987,6 +1015,16 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
             code: CONTEXT_OVERFLOW_ERROR_CODE,
             retryable: false,
           });
+        }
+        // A failure a retry could get past, on the last request the step limit allows, ends the turn the way running
+        // out of steps does: summed up and answered. Anything else (sign-in, quota, a rejected request) would fail the
+        // summary too, so the person hears about it.
+        if (
+          requestsSent >= stepLimit &&
+          requestsSent < hardCap &&
+          retryKindOf(streamResult.error, now(), retryPolicy) !== 'none'
+        ) {
+          return await wrapUp('step_limit');
         }
         const mapped = options.mapModelError
           ? options.mapModelError(streamResult.error)
@@ -1014,9 +1052,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
       if (toolCalls.length > 0) {
         // A tool call cut off at the output limit can't be trusted; when the request names a limit, ask again with
-        // more room instead of running it or keeping the cut-off reply.
+        // more room instead of running it or keeping the cut-off reply. Not when the reply's words already streamed to
+        // the person: asking again would show them twice, so the cut-off call is refused and the model sends it again.
         if (
           stopReason === 'max_tokens' &&
+          !text.trim() &&
           options.maxTokens !== undefined &&
           outputLimit !== undefined &&
           cutOffToolRetries < MAX_CUT_OFF_TOOL_RETRIES &&

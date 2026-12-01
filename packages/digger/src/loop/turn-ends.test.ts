@@ -2,7 +2,7 @@
  * How a turn ends at its edges: a failed model call frees its stream, retries count against the step limit and the hard
  * cap, a turn at its limit keeps what it already said, a wrap-up that reaches for a tool doesn't become the answer, a
  * cut-off edit keeps its "check the file" note, a turn never ends on the loop's own note, a silent answer stays silent,
- * and the loop's own words follow the chat's language.
+ * the loop's own words follow the chat's language, and shortening the conversation spends the turn's own requests.
  */
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,6 +15,7 @@ import {
   fakeTextReply,
   fakeToolCallReply,
   type ModelErrorInfo,
+  type ModelEvent,
   type ModelMessage,
   type ModelTransport,
 } from '../model/index.js';
@@ -166,14 +167,37 @@ describe('a failed model call', () => {
     expect(retried.requests).toHaveLength(4);
     expect(lastMessage(retried, 3)).toMatchObject({ role: 'user', content: wrapUpNote('step_limit') });
 
-    // At the limit a failed request is not tried again.
+    // At the limit a failed request is not tried again: the turn sums up instead, once.
     const failing = new FakeModelTransport([
       fakeToolCallReply([{ id: 's1', name: 'step', input: {} }]),
       ...Array.from({ length: 8 }, () => fakeErrorReply(overloaded)),
     ]);
     const second = await run(failing, { tools: [countingTool('step').tool], stepLimit: 2, retry: noWait });
-    expect(second.result.status).toBe('error');
-    expect(failing.requests).toHaveLength(2);
+    expect(second.result).toMatchObject({ status: 'done', finalText: wrapUpFallbackText('step_limit') });
+    expect(failing.requests).toHaveLength(3);
+  });
+
+  it('on the last request the step limit allows, sums the turn up instead of failing it', async () => {
+    const step = () => fakeToolCallReply([{ id: 's1', name: 'step', input: {} }]);
+    const passing = new FakeModelTransport([step(), fakeErrorReply(overloaded), fakeTextReply('Summed up.')]);
+    const first = await run(passing, { tools: [countingTool('step').tool], stepLimit: 2, retry: noWait });
+    expect(first.result).toMatchObject({ status: 'done', finalText: 'Summed up.' });
+    expect(lastMessage(passing, 2)).toMatchObject({ role: 'user', content: wrapUpNote('step_limit') });
+
+    // A failure a retry can't get past is the person's to hear about.
+    const signedOut = new FakeModelTransport([
+      step(),
+      fakeErrorReply({ message: 'Signed out', code: 'logged_out', retryable: false }),
+    ]);
+    const second = await run(signedOut, { tools: [countingTool('step').tool], stepLimit: 2, retry: noWait });
+    expect(second.result.error?.code).toBe('logged_out');
+    expect(signedOut.requests).toHaveLength(2);
+
+    // At a hard cap there is no request left to sum up with.
+    const capped = new FakeModelTransport([step(), fakeErrorReply(overloaded), fakeTextReply('never')]);
+    const third = await run(capped, { tools: [countingTool('step').tool], maxModelCalls: 2, retry: noWait });
+    expect(third.result.status).toBe('error');
+    expect(capped.requests).toHaveLength(2);
   });
 });
 
@@ -205,6 +229,26 @@ describe('the wrap-up request', () => {
     const second = await run(capped, { tools: [countingTool('lookup').tool], repeatGuard, maxModelCalls: 4 });
     expect(second.result.status).toBe('max_model_calls');
     expect(capped.requests).toHaveLength(4);
+  });
+});
+
+describe('a tool call cut off at the output limit', () => {
+  it('is not asked for again with more room when its words already streamed', async () => {
+    const write = countingTool('Write');
+    const call = { id: 'w1', name: 'Write', input: { file_path: 'report.md' } };
+    const transport = new FakeModelTransport([
+      fakeToolCallReply([call], { text: 'Writing the report now.', stopReason: 'max_tokens' }),
+      fakeToolCallReply([{ ...call, id: 'w2' }]),
+      fakeTextReply('Saved.'),
+    ]);
+    const { result } = await run(transport, { tools: [write.tool], maxTokens: 4096 });
+    expect(result.finalText).toBe('Saved.');
+    expect(transport.requests.map((r) => r.request.maxTokens)).toEqual([4096, 4096, 4096]);
+    expect(transport.requests[1]?.request.messages.find((m) => m.role === 'tool')).toMatchObject({
+      toolCallId: 'w1',
+      isError: true,
+    });
+    expect(write.runs).toHaveLength(1);
   });
 });
 
@@ -321,7 +365,7 @@ describe('a turn at its limit keeps what it said', () => {
     ]);
     const { result } = await run(transport, { tools: [write.tool], stepLimit: 2, maxTokens: 4096 });
     expect(result.status).toBe('done');
-    expect(result.finalText).toBe('Half an answer,');
+    expect(result.finalText).toBe(joinAnswerTexts(['Half an answer,', wrapUpFallbackText('step_limit')]));
     expect(write.runs).toHaveLength(0);
     expect(transport.requests).toHaveLength(3);
   });
@@ -336,7 +380,9 @@ describe('the wrap-up call', () => {
     ]);
     const { result, sessionStore } = await run(transport, { tools: [tool], stepLimit: 1 });
     expect(result.status).toBe('done');
-    expect(result.finalText).toBe('The disk is 40% free.');
+    expect(result.finalText).toBe(
+      joinAnswerTexts(['The disk is 40% free.', wrapUpFallbackText('step_limit')]),
+    );
     expect(runs).toHaveLength(1);
     const saved = await sessionStore.resume(result.sessionId ?? '');
     expect(JSON.stringify(saved?.messages)).not.toContain('Let me run the tests.');
@@ -347,6 +393,20 @@ describe('the wrap-up call', () => {
     ]);
     const second = await run(bare, { tools: [countingTool('step').tool], stepLimit: 1 });
     expect(second.result.finalText).toBe(wrapUpFallbackText('step_limit'));
+  });
+
+  it('without a summary, answers with the turn’s last words and why it stopped, not every piece', async () => {
+    const { tool } = countingTool('step');
+    const said = ['Checked the disk.', 'Checked the logs.', 'Restarting the service.'];
+    const transport = new FakeModelTransport([
+      ...said.map((text, i) => fakeToolCallReply([{ id: `s${i}`, name: 'step', input: { i } }], { text })),
+      fakeTextReply(''),
+    ]);
+    const { result } = await run(transport, { tools: [tool], stepLimit: 3 });
+    expect(result.status).toBe('done');
+    expect(result.finalText).toBe(joinAnswerTexts([said[2] ?? '', wrapUpFallbackText('step_limit')]));
+    expect(result.finalText).not.toContain(said[0]);
+    expect(transport.requests).toHaveLength(4);
   });
 
   it('shortens a conversation that just outgrew the context window first', async () => {
@@ -450,6 +510,105 @@ describe('recovering from a conversation that outgrew the context window', () =>
     const { result } = await run(transport, { beforeModelCall: (ctx) => void contexts.push(ctx) });
     expect(result.finalText).toBe('Fits now.');
     expect(contexts.map((c) => c.overflowAttempt)).toEqual([undefined, 1, 2]);
+  });
+});
+
+describe('shortening the conversation inside the turn', () => {
+  const SUMMARY_SYSTEM = 'Summarise the conversation.';
+
+  /**
+   * One model for the turn and its summaries, as the turn's own compaction hook has: every request is counted here,
+   * summaries fail, so a hook would spend every attempt it is given.
+   */
+  function sharedModel(turn: FakeModelTransport) {
+    const sent = { turn: 0, summaries: 0 };
+    const transport: ModelTransport = {
+      name: 'shared',
+      stream(request) {
+        if (request.system === SUMMARY_SYSTEM) {
+          sent.summaries += 1;
+          return (async function* (): AsyncGenerator<ModelEvent> {
+            yield { type: 'error', error: overloaded };
+          })();
+        }
+        sent.turn += 1;
+        return turn.stream(request);
+      },
+    };
+    return { transport, sent };
+  }
+
+  /** A compaction hook that asks the model for a summary up to three times, within what the loop gives it. */
+  function summarisingHook(transport: ModelTransport, contexts: BeforeModelCallContext[]) {
+    return async (ctx: BeforeModelCallContext) => {
+      contexts.push(ctx);
+      if (!ctx.forceCompaction) return undefined;
+      const attempts = Math.min(3, ctx.modelRequestsLeft ?? 3);
+      for (let i = 0; i < attempts; i += 1) {
+        for await (const _ of transport.stream({
+          model: 'm',
+          system: SUMMARY_SYSTEM,
+          messages: ctx.messages,
+        })) {
+          // The summary fails; the hook tries again.
+        }
+      }
+      return { messages: ctx.messages.slice(-1), modelRequests: attempts };
+    };
+  }
+
+  it('leaves the wrap-up’s one request for the summary', async () => {
+    const contexts: BeforeModelCallContext[] = [];
+    const { transport, sent } = sharedModel(
+      new FakeModelTransport([fakeErrorReply(overflow), fakeTextReply('Summed up.')]),
+    );
+    const { result } = await run(transport, {
+      stepLimit: 1,
+      beforeModelCall: summarisingHook(transport, contexts),
+    });
+    expect(result.finalText).toBe('Summed up.');
+    expect(contexts[0]?.modelRequestsLeft).toBeUndefined();
+    expect(contexts[1]).toMatchObject({ forceCompaction: true, modelRequestsLeft: 0 });
+    expect(sent).toEqual({ turn: 2, summaries: 0 });
+  });
+
+  it('counts the summary requests against the hard cap', async () => {
+    const contexts: BeforeModelCallContext[] = [];
+    const { transport, sent } = sharedModel(
+      new FakeModelTransport([
+        fakeErrorReply(overflow),
+        fakeToolCallReply([{ id: 's1', name: 'step', input: {} }]),
+        fakeTextReply('never'),
+      ]),
+    );
+    const { result } = await run(transport, {
+      tools: [countingTool('step').tool],
+      maxModelCalls: 4,
+      beforeModelCall: summarisingHook(transport, contexts),
+    });
+    expect(result.status).toBe('max_model_calls');
+    expect(contexts.map((c) => c.modelRequestsLeft)).toEqual([3, 2]);
+    expect(sent).toEqual({ turn: 2, summaries: 2 });
+
+    const one = sharedModel(new FakeModelTransport([fakeErrorReply(overflow), fakeTextReply('never')]));
+    const capped = await run(one.transport, {
+      maxModelCalls: 1,
+      beforeModelCall: summarisingHook(one.transport, []),
+    });
+    expect(capped.result.status).toBe('max_model_calls');
+    expect(one.sent).toEqual({ turn: 1, summaries: 0 });
+  });
+
+  it('stops at the hard cap when a hook asks the model for more than it was given', async () => {
+    const { transport, sent } = sharedModel(
+      new FakeModelTransport([fakeErrorReply(overflow), fakeTextReply('never')]),
+    );
+    const { result } = await run(transport, {
+      maxModelCalls: 3,
+      beforeModelCall: (ctx) => (ctx.forceCompaction ? { modelRequests: 5 } : undefined),
+    });
+    expect(result.status).toBe('max_model_calls');
+    expect(sent.turn).toBe(1);
   });
 });
 

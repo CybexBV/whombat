@@ -14,7 +14,7 @@
  */
 import type { ModelContentBlock, ModelMessage } from '../model/types.js';
 import { extractToolResultIds, hasToolResultBlocks } from './cut.js';
-import { redactSummarySecrets, redactUrlCredentials } from './prompt.js';
+import { redactSecretFields, redactSummarySecrets, redactUrlCredentials } from './prompt.js';
 import { elideMiddle } from './sample.js';
 
 export const USER_MESSAGES_HEADING = '## User Messages (verbatim, newest first)';
@@ -240,7 +240,7 @@ function messageScanText(message: ModelMessage): string {
   if (message.role === 'assistant') {
     for (const call of message.toolCalls ?? []) {
       try {
-        parts.push(scanned(JSON.stringify(call.input)));
+        parts.push(scanned(JSON.stringify(redactSecretFields(call.input))));
       } catch {
         // Unserialisable arguments carry nothing worth indexing.
       }

@@ -155,7 +155,8 @@ describe('in-turn compaction hook', () => {
         log: (m) => logs.push(m),
       });
 
-      expect(await hook(contextFor(session))).toBeUndefined();
+      // The one failed try still counts against the turn's requests.
+      expect(await hook(contextFor(session))).toEqual({ modelRequests: 1 });
       // One try, no summary written without the model, and nothing saved: a later call compacts instead.
       expect(transport.requests).toHaveLength(1);
       expect(session.messages).toEqual(conversation);
@@ -259,6 +260,97 @@ describe('in-turn compaction hook', () => {
       targetRatio: OVERFLOW_TARGET_RATIO / 2,
       keepRecentTokens: 4_000,
     });
+  });
+
+  it('makes no more summary calls than the turn has requests left, and says how many it made', async () => {
+    const cutOff = () => fakeTextReply('## Goal\nCut off mid', { stopReason: 'max_tokens' });
+    const run = async (modelRequestsLeft: number | undefined, replies: ReturnType<typeof cutOff>[]) => {
+      const { session } = await sessionWith(conversation);
+      const transport = new FakeModelTransport(replies);
+      const logs: string[] = [];
+      const hook = createCompactionBeforeModelCall({
+        transport,
+        dispatchId: 'd-budget',
+        todoStore: null,
+        options: { keepRecentTokens: 200 },
+        now: () => 1_000,
+        log: (m) => logs.push(m),
+      });
+      const patch = await hook(
+        contextFor(session, {
+          forceCompaction: true,
+          overflowLimitTokens: 150_000,
+          ...(modelRequestsLeft !== undefined ? { modelRequestsLeft } : {}),
+        }),
+      );
+      const summary = (patch?.messages ?? []).find((m) => isCompactionSummaryMessage(m));
+      return { patch, summary, sent: transport.requests.length, logs };
+    };
+
+    // Nothing left (the wrap-up's single request is the answer's): the summary is written without the model.
+    const none = await run(0, [fakeTextReply('## Goal\nnever asked')]);
+    expect(none.sent).toBe(0);
+    expect(none.patch?.modelRequests).toBeUndefined();
+    expect(String(none.summary?.content)).toContain('put together without it');
+    expect(none.logs.some((l) => l.includes('no model request left'))).toBe(true);
+
+    // Two left and the summariser keeps failing: two tries, not three, then the summary without the model.
+    const two = await run(2, [cutOff(), cutOff(), cutOff()]);
+    expect(two.sent).toBe(2);
+    expect(two.patch?.modelRequests).toBe(2);
+    expect(two.summary).toBeDefined();
+
+    // Plenty left, or no cap at all: one good summary is one request.
+    const plenty = await run(10, [fakeTextReply('## Goal\nKeep backups on the NAS.')]);
+    expect(plenty.sent).toBe(1);
+    expect(plenty.patch?.modelRequests).toBe(1);
+    const uncapped = await run(undefined, [cutOff(), cutOff(), cutOff()]);
+    expect(uncapped.sent).toBe(3);
+    expect(uncapped.patch?.modelRequests).toBe(3);
+  });
+
+  it('keeps the messages when no request is left and writing without the model is off', async () => {
+    const { session } = await sessionWith(conversation);
+    const transport = new FakeModelTransport([fakeTextReply('## Goal\nnever asked')]);
+    const logs: string[] = [];
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-none-left',
+      todoStore: null,
+      options: { keepRecentTokens: 200, fallbackSummary: false },
+      now: () => 1_000,
+      log: (m) => logs.push(m),
+    });
+    const patch = await hook(
+      contextFor(session, { forceCompaction: true, overflowLimitTokens: 150_000, modelRequestsLeft: 0 }),
+    );
+    expect(patch).toBeUndefined();
+    expect(transport.requests).toHaveLength(0);
+    expect(session.messages).toEqual(conversation);
+    expect(logs.some((l) => l.includes('skipped after error'))).toBe(true);
+  });
+
+  it('hands a caller’s hook what is left of the budget and adds the requests it made', async () => {
+    const { session } = await sessionWith(conversation);
+    const transport = new FakeModelTransport([fakeTextReply('## Goal\nKeep backups on the NAS.')]);
+    const seen: (number | undefined)[] = [];
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-caller',
+      todoStore: null,
+      options: { keepRecentTokens: 200 },
+      callerHook: (ctx) => {
+        seen.push(ctx.modelRequestsLeft);
+        return { modelRequests: 1 };
+      },
+      now: () => 1_000,
+      log: () => {},
+    });
+    const patch = await hook(
+      contextFor(session, { forceCompaction: true, overflowLimitTokens: 150_000, modelRequestsLeft: 4 }),
+    );
+    expect(seen).toEqual([3]);
+    expect(patch?.modelRequests).toBe(2);
   });
 
   it('stops without compacting when the turn is stopped', async () => {

@@ -72,7 +72,10 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
     quota, billing or a usage limit that resets later (the runner carries that turn over). Waiting emits `thinking`,
     and Stop ends the wait at once;
   - a turn may send 250 model requests, retries included; then one last request, told not to use tools and never
-    retried, sums up what was done and what is left, and the turn ends answered (plain words when even that fails).
+    retried, sums up what was done and what is left, and the turn ends answered (with no summary, the turn's last words
+    and a plain sentence that it stopped). A passing failure on the last allowed request sums up the same way. Summary
+    calls of a compaction count against the same budget, and the summing-up request's compaction runs without the
+    model.
     That request still offers the tools, because the history's tool calls need them and the cached prompt stays the
     same; a reply that reaches for one is ignored for what the turn already said. An explicit `maxModelCalls`, as
     delegated helpers have, stays a hard cap that counts retries too and is never passed, not even to sum up. Near
@@ -90,15 +93,18 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   - the repeat guard catches the same call made again within 30 s, and short cycles (A-B-A-B): a reading call repeats
     only with the same result, a call that changes something on its arguments alone. It warns the model at three
     repeats and from the fifth blocks every call of the repeating round, also when they come in one batch, until
-    something new runs; the block says to wait or try another way. After three blocked calls in a row the turn sums
-    up;
-  - a request refused as too long (`context_overflow`, from every route, with the limit when the provider names it)
+    something new runs; the block says to wait or try another way. The 30 s count from a changing call's finish and
+    from a reading call's start (a check that waits inside itself isn't blocked). After three replies in a row whose
+    calls were all blocked the turn sums up;
+  - a request refused as too long or too large to send (`context_overflow`, from every route, HTTP 413 included, with
+    the limit when the provider names it)
     calls `beforeModelCall` again with `forceCompaction` and `overflowAttempt`, and is retried, twice at most (the
     second aims at half the size); then the turn ends with `provider.context_overflow`, a final refusal whose plain
     sentence says a fresh chat helps;
   - a failed model call closes its stream at once, so the Claude route's slot is free for the retry;
   - the output limit isn't raised for a tool call cut off at it: Digger sets no `maxTokens` of its own, so
-    `boostedOutputLimit` (`answers.ts`) waits for a route that does.
+    `boostedOutputLimit` (`answers.ts`) waits for a route that does, and it is never raised once the reply's words
+    streamed.
 - **Per-request configuration**: Digger sends the current tool list and reasoning effort with every model request
   rather than freezing them at session start, so a changed tool list or effort never forces a new session.
 - **Caching, usage and failures**: `packages/digger/src/context/cache.ts` is the single prompt-cache planner
@@ -148,7 +154,11 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   paths, errors and links, reload markers for skills loaded there and, when `session_search` is on, a pointer to it.
   Every message is cleaned before anything is taken from it or cut: links of any scheme and length keep their shape
   but lose any login and the values of secret-looking parameters and path tokens (webhooks, reset and invite links),
-  and `Authorization`, `Bearer`/`Basic` values and stated passwords or tokens are removed. The engine's own
+  and `Authorization`, `Cookie`, `Bearer`/`Basic` values, known key shapes (GitHub, AWS, Google, Slack, `sk-…`), private
+  key blocks and stated passwords or tokens are removed; tool arguments lose secret-named fields before they are
+  written out or shortened. Links also lose `session` parameters, routes after `#`, generic webhook tokens and short
+  codes after reset, verify or invite. Summary calls never go past the turn's request budget; with none left the
+  summary is written without the model. The engine's own
   `[System note: …]` notes are never quoted as the person's words. In a turn the summary is tried three times with a
   shorter prompt each time, then written without the model (`compress/fallback.ts`); an outage (overloaded, server
   error, timeout, dropped connection) during a routine compaction skips it and keeps the messages, so the summary
@@ -188,7 +198,7 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   `digger/writes/<dispatchId>.jsonl` via `WriteRecordStore` before the tool runs (only after policy and keyed-ask checks
   succeed), and updated with their result when it returns (left open on in-flight abort or crash). A `Bash` command made
   only of known reading commands, with no redirection, substitution, shell expansion in a checked command or unknown
-  command, isn't recorded (`writes/effects.ts` `writeEffectOf`). Options that write or run a program (`sort -o`,
+  command, and not continued over lines, isn't recorded (`writes/effects.ts` `writeEffectOf`). Options that write or run a program (`sort -o`,
   `rg --pre`/`--hostname-bin`, `find -exec`, `journalctl --vacuum…`, any GNU abbreviation of them) make it a write, and
   `git` always counts as one: its settings can run programs (diff and text-conversion helpers, a file monitor) that no
   option check can see. Server reading commands count as reading: `systemctl status|show|is-…|list-…|cat`,

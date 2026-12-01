@@ -198,6 +198,32 @@ export function compactionMarkOf(messages: readonly ModelMessage[]): string {
   return createHash('sha256').update(JSON.stringify(summary.content)).digest('hex').slice(0, 16);
 }
 
+/**
+ * Where this turn starts in the session after it ran, for the post-answer review's counts. Without a compaction during
+ * the turn that is where the session ended before it; a compaction reshuffles the history, so the turn then starts at
+ * its own prompt, or, when that was summarised too, right after the summary (all that is left is this turn's).
+ */
+export function turnStartIndex(
+  before: readonly ModelMessage[],
+  after: readonly ModelMessage[],
+  prompt: ModelMessage['content'],
+): number {
+  if (compactionMarkOf(before) === compactionMarkOf(after) && before.length <= after.length)
+    return before.length;
+  const asked = JSON.stringify(prompt);
+  for (let i = after.length - 1; i >= 0; i -= 1) {
+    const message = after[i];
+    if (message?.role === 'user' && JSON.stringify(message.content) === asked) return i;
+  }
+  for (let i = after.length - 1; i >= 0; i -= 1) {
+    if (isCompactionSummaryMessage(after[i] as ModelMessage)) return i + 1;
+  }
+  return Math.min(before.length, after.length);
+}
+
+/** What a rebuilt skills context says it has told while its "accurate again" note isn't saved yet. */
+const SKILLS_RESET_UNTOLD = 'reset-untold';
+
 /** Whether a user message in `messages` carries an earlier skills-change note. */
 function historyHasSkillsNote(messages: readonly ModelMessage[]): boolean {
   const open = `<${SKILLS_CHANGED_TAG}>`;
@@ -815,7 +841,6 @@ export class DiggerTurnRunner implements TurnRunner {
         return { stopReason: 'cancelled' };
       }
 
-      const turnMessageStartIndex = resumedBeforeTurn?.length ?? 0;
       const nativeTurnImages = new Set<string>(builtUserMessage.nativeImagePaths);
       const memoryStore = memoryHandle?.store ?? null;
       const todoStore = todoHandle?.store ?? null;
@@ -910,12 +935,15 @@ export class DiggerTurnRunner implements TurnRunner {
           compaction,
           told: '',
         };
-        // Notes kept in the history described the old index; the rebuilt one is the whole truth again.
+        // Notes kept in the history described the old index; the rebuilt one is the whole truth again. Until this
+        // turn saves its prompt, the kept context says that is still to tell, so a turn that fails first tells it again.
         if (resumedBeforeTurn && historyHasSkillsNote(resumedMessages)) {
           skillsNote = skillsChangeNote(
             skillsChange(frozenToBind.rows, frozenToBind.rows),
             frozenToBind.rows,
           );
+          frozenToBind.told = SKILLS_RESET_UNTOLD;
+          toldOnceSaved = { context: frozenToBind, key: '' };
         }
         if (
           kept &&
@@ -1168,7 +1196,7 @@ export class DiggerTurnRunner implements TurnRunner {
           transport,
           model,
           messages: sessionMessages,
-          turnMessageStartIndex: Math.min(turnMessageStartIndex, sessionMessages.length),
+          turnMessageStartIndex: turnStartIndex(resumedMessages, sessionMessages, turnPrompt),
           ...(systemBlocks ? { systemPrompt: systemBlocks } : {}),
           advertisedTools: advertisedModelTools,
           memoryStore,
