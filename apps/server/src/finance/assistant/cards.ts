@@ -313,7 +313,8 @@ export const askRoute: FinanceAsk<{
 };
 
 type DossierAct =
-  | { action: 'ready' | 'not_invoice' | 'not_duplicate' | 'reopen'; expectedVersion: number }
+  | { action: 'ready'; expectedVersion: number; fxRate?: string }
+  | { action: 'not_invoice' | 'not_duplicate' | 'reopen'; expectedVersion: number }
   | { action: 'duplicate'; expectedVersion: number; of: string }
   | { action: 'link'; expectedVersion: number; relatedDossierId: string | null };
 
