@@ -212,9 +212,10 @@ export class WriteRecordStore {
       offset = nl + 1;
     }
 
-    const starts = new Map<string, WriteStartEntry>();
-    const startOrder: string[] = [];
-    const results = new Map<string, WriteResultEntry>();
+    // Each result closes the latest unfinished start with its call id. Ids are not unique everywhere (some model
+    // servers number calls per reply), and keying by id alone would let an earlier write's result close a later one.
+    const records: { start: WriteStartEntry; result?: WriteResultEntry }[] = [];
+    const open = new Map<string, number[]>();
     let recoveredTornLine = false;
     let corruptRecord = false;
     let lastValidEndByte = 0;
@@ -234,10 +235,12 @@ export class WriteRecordStore {
       }
       lastValidEndByte = line.endByte;
       if (parsed.type === 'start') {
-        if (!starts.has(parsed.callId)) startOrder.push(parsed.callId);
-        starts.set(parsed.callId, parsed);
+        const at = records.push({ start: parsed }) - 1;
+        open.set(parsed.callId, [...(open.get(parsed.callId) ?? []), at]);
       } else {
-        results.set(parsed.callId, parsed);
+        const at = open.get(parsed.callId)?.pop();
+        const record = at !== undefined ? records[at] : undefined;
+        if (record) record.result = parsed;
       }
     }
 
@@ -249,10 +252,7 @@ export class WriteRecordStore {
     const completed: CompletedWrite[] = [];
     const uncertain: UncertainWrite[] = [];
 
-    for (const callId of startOrder) {
-      const start = starts.get(callId);
-      if (!start) continue;
-      const result = results.get(callId);
+    for (const { start, result } of records) {
       if (result) {
         completed.push({
           callId: start.callId,

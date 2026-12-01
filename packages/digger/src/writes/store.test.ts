@@ -95,6 +95,27 @@ describe('WriteRecordStore and input digesting', () => {
     });
   });
 
+  it('keeps a later write under a reused call id uncertain when only the earlier one finished', async () => {
+    // Some model servers number tool calls per reply (call_0, call_1, …), so one turn can reuse an id.
+    const profile = await makeProfile();
+    const store = new WriteRecordStore(profile, { now: () => 1 });
+    const first = { command: 'systemctl restart app' };
+    const second = { command: 'rm -rf /srv/old-site' };
+    await store.recordStart('dsp_reuse', { callId: 'call_0', tool: 'terminal', input: first, attempt: 1 });
+    await store.recordResult('dsp_reuse', {
+      callId: 'call_0',
+      tool: 'terminal',
+      attempt: 1,
+      ok: true,
+      content: 'ok',
+    });
+    await store.recordStart('dsp_reuse', { callId: 'call_0', tool: 'terminal', input: second, attempt: 1 });
+
+    const inspection = await store.inspect('dsp_reuse');
+    expect(inspection.completed.map((w) => w.input)).toEqual([first]);
+    expect(inspection.uncertain.map((w) => w.input)).toEqual([second]);
+  });
+
   it('fails closed when a trailing result line is torn after a crash', async () => {
     const profile = await makeProfile();
     const store = new WriteRecordStore(profile);
