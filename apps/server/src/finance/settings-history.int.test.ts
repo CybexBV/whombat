@@ -360,7 +360,7 @@ describe('a bank account', () => {
     await t.services.sql`
       insert into finance_bank_statements (id, burrow_id, admin_id, bank_account_id, document_id, statement_ref,
         from_date, to_date, opening_balance, closing_balance, currency, created_at)
-      values (${newId('financeBankStatement')}, ${TEST_BURROW_ID}, ${adminId}, ${bankId}, ${documentId}, 'stmt-1',
+      values (${newId('financeStatement')}, ${TEST_BURROW_ID}, ${adminId}, ${bankId}, ${documentId}, 'stmt-1',
         '2027-01-01', '2027-01-31', 0, 0, 'EUR', now())
     `;
     const base = { id: bankId, iban: 'NL02RABO0123456789', name: 'Zakelijke rekening', accountCode: '1100' };
