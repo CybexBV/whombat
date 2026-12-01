@@ -69,6 +69,7 @@ import {
   ProposalKind,
   ProposalLine,
   ProposalStatus,
+  QuestionReason,
   TrialBalance,
   VatCode,
   VatReport,
@@ -139,6 +140,10 @@ export const FINANCE_ERROR_CODES = [
   'upload_mismatch',
   // A part of Finance that isn't built yet on this box.
   'not_built',
+  // A dossier that can't be ready yet: it has no administration or no supplier or customer, or it is a duplicate.
+  'not_ready',
+  // Another live invoice in the administration has the same supplier, kind and number: change the number first.
+  'duplicate_number',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -404,6 +409,8 @@ export const FinanceQuestionsQuery = z.object({
   administrationId: FinanceAdministrationId.optional(),
   staging: QueryBool.optional(),
   status: z.enum(['open', 'answered', 'withdrawn']).default('open'),
+  /** Only the questions for this reason (what one Inbox item opens). */
+  reason: QuestionReason.optional(),
   ...Page,
 });
 export const FinanceQuestionsList = z.object({
