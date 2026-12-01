@@ -423,13 +423,19 @@ export class ClaudeModelTransport implements ModelTransport {
         signal: localAbort.signal,
         timeoutMs,
       });
-      while (true) {
-        const step = await slotGen.next();
-        if (step.done) {
-          slot = step.value;
-          break;
+      try {
+        while (true) {
+          const step = await slotGen.next();
+          if (step.done) {
+            slot = step.value;
+            break;
+          }
+          yield { type: 'progress' };
         }
-        yield { type: 'progress' };
+      } finally {
+        // A caller that stops reading during a liveness tick leaves the wait paused at its tick: close it, or its
+        // place at the head of the queue stays and no later call ever gets a slot.
+        if (slot === null) await slotGen.return(undefined as unknown as Slot);
       }
 
       if (localAbort.signal.aborted) {
