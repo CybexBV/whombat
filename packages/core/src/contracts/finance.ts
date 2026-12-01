@@ -20,7 +20,6 @@ import {
   AccountRole,
   AccountType,
   BankLineStatus,
-  CurrencyCode,
   DossierKind,
   DossierStatus,
   FINANCE_ADMINISTRATIONS_MAX,
@@ -62,6 +61,7 @@ import {
   Iban,
   ImportKind,
   InvoiceFields,
+  KnownCurrencyCode,
   LedgerRow,
   MailFolderChoice,
   MinorAmount,
@@ -277,7 +277,7 @@ export const FinanceBankAccountUpsertBody = z.strictObject({
   id: FinanceBankAccountId.optional(),
   iban: Iban,
   name: z.string().trim().min(1).max(80),
-  currency: CurrencyCode.default('EUR'),
+  currency: KnownCurrencyCode.default('EUR'),
   /** The ledger account its lines are booked on (one with the `bank` role, usually). */
   accountCode: AccountCode,
 });

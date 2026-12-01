@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { isKnownCurrency } from '../finance/money.js';
 import { idSchema } from '../ids.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -47,6 +48,12 @@ export const NonNegativeAmount = MinorAmount.min(0);
 /** ISO 4217 currency code. */
 export const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
 export type CurrencyCode = z.infer<typeof CurrencyCode>;
+
+/**
+ * A currency whose decimals Whombat knows (`CURRENCY_EXPONENTS`): what a person may set for books or a bank account.
+ * Amounts are read and shown with a currency's own decimals, so a code without known decimals can't hold money.
+ */
+export const KnownCurrencyCode = CurrencyCode.refine(isKnownCurrency, 'unknown currency');
 
 /** ISO 3166-1 alpha-2 country code. */
 export const CountryCode = z.string().regex(/^[A-Z]{2}$/);
@@ -149,7 +156,7 @@ export const FinanceAdministrationInput = FinanceAdministration.omit({
   createdAt: true,
   updatedAt: true,
   ledgerOfRecord: true,
-});
+}).extend({ baseCurrency: KnownCurrencyCode });
 export type FinanceAdministrationInput = z.infer<typeof FinanceAdministrationInput>;
 
 /** The work waiting in one administration (or in staging, `administrationId: null`). */

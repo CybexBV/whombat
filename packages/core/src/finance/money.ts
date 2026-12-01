@@ -60,6 +60,16 @@ export function currencyExponent(code: string | null | undefined): number {
   return code ? (CURRENCY_EXPONENTS[code.toUpperCase()] ?? 2) : 2;
 }
 
+/**
+ * The decimals of a currency's minor unit, or null for a code this list doesn't know: what reading an amount a file
+ * or a person states needs, since guessing two decimals for a currency that has four would misread every amount.
+ */
+export function knownCurrencyExponent(code: string | null | undefined): number | null {
+  return code && Object.hasOwn(CURRENCY_EXPONENTS, code.toUpperCase())
+    ? (CURRENCY_EXPONENTS[code.toUpperCase()] as number)
+    : null;
+}
+
 export function isKnownCurrency(code: string | null | undefined): boolean {
   return !!code && Object.hasOwn(CURRENCY_EXPONENTS, code.toUpperCase());
 }
@@ -191,12 +201,15 @@ function count(s: string, ch: string): number {
 
 /**
  * A plain decimal string (`-1234.5`) in minor units of a currency with `exponent` decimals. More decimals than the
- * currency has are refused unless `round` says to round them half away from zero. Null when out of the safe range.
+ * currency has are refused unless they are zeros (`12.500` is 1250 cents) or `round` says to round them half away from
+ * zero. Null when out of the safe range.
  */
 export function decimalToMinor(decimal: string, exponent = 2, round = false): number | null {
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(decimal.trim());
   if (!m) return null;
-  const [, sign = '', whole = '0', fraction = ''] = m;
+  const [, sign = '', whole = '0', written = ''] = m;
+  // Zeros past the currency's decimals say nothing more, so they are no reason to refuse or round.
+  const fraction = written.length > exponent ? written.replace(/0+$/, '').padEnd(exponent, '0') : written;
   let units: bigint;
   if (fraction.length <= exponent) {
     units = BigInt(whole + fraction.padEnd(exponent, '0'));

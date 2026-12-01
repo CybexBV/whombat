@@ -6,6 +6,7 @@ import {
   decimalToMinor,
   impliedFxRate,
   isKnownCurrency,
+  knownCurrencyExponent,
   MoneyRangeError,
   minorToDecimal,
   parseAmount,
@@ -81,6 +82,17 @@ describe('reading amounts', () => {
     expect(parseAmount('¥ 1.500', { exponent: currencyExponent('JPY') })).toBe(1500);
     expect(decimalToMinor('1.5', 0)).toBeNull();
     expect(decimalToMinor('12.345', 3)).toBe(12345);
+  });
+
+  it('reads zeros past a currency’s decimals, and knows which currencies it has decimals for', () => {
+    expect(decimalToMinor('12.500', 2)).toBe(1250);
+    expect(decimalToMinor('1500.00', 0)).toBe(1500);
+    expect(decimalToMinor('12.501', 2)).toBeNull();
+    expect(knownCurrencyExponent('jpy')).toBe(0);
+    expect(knownCurrencyExponent('KWD')).toBe(3);
+    // Chile's unit of account has four decimals: a code without known decimals has none to guess.
+    expect(knownCurrencyExponent('CLF')).toBeNull();
+    expect(knownCurrencyExponent(null)).toBeNull();
   });
 
   it('gives the plain decimal it read', () => {
