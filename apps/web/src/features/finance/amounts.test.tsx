@@ -116,7 +116,9 @@ describe('three decimals left as they were', () => {
       await user.click(within(form).getByRole('button', { name: words['fin.jr.makeDraft'] }));
       const created = () => sent.mock.calls.find(([ep]) => ep.id === f.proposalsCreate.id);
       await waitFor(() => expect(created()).toBeTruthy());
-      const { body } = created()?.[1] as { body: FinanceProposal };
+      const made = created();
+      if (!made) throw new Error('no draft made');
+      const { body } = made[1] as { body: FinanceProposal };
       expect(body.lines.map((l) => [l.debit, l.credit])).toEqual([
         [12500, 0],
         [0, 12500],
