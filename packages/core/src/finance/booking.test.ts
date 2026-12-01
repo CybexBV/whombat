@@ -1197,6 +1197,56 @@ describe('VAT the owner chooses', () => {
     expect(reverseChargeMisfits(euros(2100), ACCOUNTS, 'EUR')).toEqual([0]);
   });
 
+  it('checks a foreign purchase’s pair kept in euros against its booked euros, whatever base the lines name', () => {
+    // $100 at 0.90 is €90.00 in the books; each line says €100.00 is the base.
+    const named = { vatCode: 'eu_services' as const, vatRate: '21', vatBase: 10000 };
+    const purchase = {
+      ...proposalLine('4500', 9000, {
+        ...named,
+        sourceCurrency: 'USD',
+        sourceAmount: 10000,
+        fxRate: '0.90',
+        fxSource: 'manual' as const,
+      }),
+    };
+    const payable = {
+      ...proposalLine('1600', -9000, {
+        sourceCurrency: 'USD',
+        sourceAmount: 10000,
+        fxRate: '0.90',
+        fxSource: 'manual' as const,
+      }),
+    };
+    const withPair = (vat: number) => [
+      purchase,
+      proposalLine('1520', vat, named),
+      proposalLine('1530', -vat, named),
+      payable,
+    ];
+    const check = (lines: ProposalLine[]) =>
+      proposalProblems({ lines, entryDate: '2027-01-12', accounts: ACCOUNTS, baseCurrency: 'EUR' });
+    // 21% of the €100.00 the lines name would put €21 in 4b and 5b on a purchase of €90.00.
+    const named21 = withPair(2100);
+    expect(boxes(named21)).toMatchObject({ '4b': [9000, 2100], '5b': 2100 });
+    expect(reverseChargeMisfits(named21, ACCOUNTS, 'EUR')).toEqual([0]);
+    expect(check(named21)).toEqual(['vat_review']);
+    // 21% of the booked €90.00 fits, and the return's base is the booked euros, not the base the lines name.
+    const booked = withPair(1890);
+    expect(check(booked)).toEqual([]);
+    expect(boxes(booked)).toMatchObject({ '4b': [9000, 1890], '5b': 1890 });
+    // A base named so small its VAT rounds to nothing doesn't excuse a purchase of €90.00 from its pair.
+    const tiny = { ...purchase, vatBase: 1 };
+    expect(reverseChargeMisfits([tiny, payable], ACCOUNTS, 'EUR')).toEqual([0]);
+    // Adding the pair to such a line charges 21% of what it books.
+    const added = withReverseChargeVat([{ ...purchase, vatCode: 'eu_services' }, payable], 0, {
+      accounts: ACCOUNTS,
+    });
+    expect(added.ok && added.lines.filter((l) => l.accountCode === '1520').map((l) => l.debit)).toEqual([
+      1890,
+    ]);
+    expect(added.ok && check(added.lines)).toEqual([]);
+  });
+
   it('charges VAT under reverse charge at a Dutch rate only, and holds back VAT no purchase’s pair holds', () => {
     // The supplier's own 19% is no rate the buyer charges themselves.
     const german = fields({

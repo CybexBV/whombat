@@ -20,7 +20,7 @@ import {
   newId,
 } from '@whombat/core';
 import { chartTemplate, MULTI_ROLES, templateAccountsToAdd } from '@whombat/core/finance';
-import { and, count, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -450,6 +450,72 @@ async function refuseUnbankingMappedAccounts(
   );
 }
 
+/**
+ * The VAT return reads none of the bank's lines (money in the bank is never a sale or a purchase), and every account
+ * a bank account books on is the bank. So whether an account is the bank (a bank account booked on it, or the chart's
+ * bank role) changes only while it holds no posted line the return would read: one with a VAT code or a VAT base, or
+ * any line of revenue. Otherwise returns already counted, closed months too, would lose those purchases or sales, or
+ * gain them. Posting keeps a VAT code off the bank, so an account stops being the bank freely, unless the chart gave
+ * revenue the bank role. `bank` is what the change would make the accounts.
+ */
+async function refuseBankingVatAccounts(
+  tx: Tx,
+  adminId: string,
+  accounts: readonly Pick<AccountRow, 'id' | 'code'>[],
+  field: 'role' | 'accountCode',
+  bank = true,
+): Promise<void> {
+  if (accounts.length === 0) return;
+  const [read] = await tx
+    .select({ accountId: financeLines.accountId })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(
+          financeLines.accountId,
+          accounts.map((a) => a.id),
+        ),
+        or(
+          and(isNotNull(financeLines.vatCode), ne(financeLines.vatCode, 'none')),
+          isNotNull(financeLines.vatBase),
+          eq(financeAccounts.type, 'revenue'),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!read) return;
+  throw financeError(
+    'in_use',
+    bank
+      ? 'Something with VAT is booked on this account, so it can’t become the bank: the VAT return counts those bookings. Choose another account for the bank.'
+      : 'This account is the bank, and the VAT return would start counting what is booked on it. Keep its role, or make a new account.',
+    {
+      accountCode: accounts.find((a) => a.id === read.accountId)?.code ?? null,
+      field,
+      vatBooked: true,
+      bank,
+    },
+  );
+}
+
+/** The ids of these ledger accounts a bank account is booked on now. */
+async function mappedAccountIds(
+  tx: Tx,
+  adminId: string,
+  accountIds: readonly string[],
+): Promise<Set<string>> {
+  if (accountIds.length === 0) return new Set();
+  const rows = await tx
+    .select({ accountId: financeBankAccounts.accountId })
+    .from(financeBankAccounts)
+    .where(
+      and(eq(financeBankAccounts.adminId, adminId), inArray(financeBankAccounts.accountId, [...accountIds])),
+    );
+  return new Set(rows.map((r) => r.accountId));
+}
+
 function inUse(account: Pick<AccountRow, 'code'>, field: 'type' | 'role'): never {
   throw financeError(
     'in_use',
@@ -467,7 +533,8 @@ function inUse(account: Pick<AccountRow, 'code'>, field: 'type' | 'role'): never
  * would make them say something else about days already booked is refused, whether or not a month is closed: an
  * account with lines keeps its type; the receivables and payables roles neither leave nor come to an account with
  * open-item lines, nor a VAT role to one with any line; and retained earnings stays on its account once a fiscal year
- * that has ended had a result. A role nothing reads back (bank, suspense, the payroll accounts) may move.
+ * that has ended had a result. A role nothing reads back (suspense, the payroll accounts) may move; the bank role comes
+ * to an account only while the return reads none of its lines (`refuseBankingVatAccounts`).
  */
 async function refuseRewritingReports(
   tx: Tx,
@@ -656,6 +723,28 @@ export const financeUpsertAccounts = financeCommand({
       admin,
       reclassified.map((e) => ({ before: e.before, type: e.a.type, role: e.a.role ?? null })),
     );
+    // An account given the bank role becomes the bank, and one losing it stops being the bank, unless a bank account is
+    // booked on it either way.
+    const bankMoves = reclassified.filter((e) => (e.a.role === 'bank') !== (e.before.role === 'bank'));
+    const mapped = await mappedAccountIds(
+      tx,
+      admin.id,
+      bankMoves.map((e) => e.before.id),
+    );
+    const moving = bankMoves.filter((e) => !mapped.has(e.before.id));
+    await refuseBankingVatAccounts(
+      tx,
+      admin.id,
+      moving.filter((e) => e.a.role === 'bank').map((e) => e.before),
+      'role',
+    );
+    await refuseBankingVatAccounts(
+      tx,
+      admin.id,
+      moving.filter((e) => e.a.role !== 'bank').map((e) => e.before),
+      'role',
+      false,
+    );
     await refuseReclassifyingClosedMonths(
       tx,
       admin.id,
@@ -827,6 +916,10 @@ export const financeUpsertBankAccount = financeCommand({
     if (holder && holder.id !== input.id)
       throw financeError('iban_taken', 'That IBAN belongs to another bank account in Finance.');
     if (input.id) await refuseBankAccountChange(tx, admin.id, input.id, { ...input, iban });
+    // Booked on an account that isn't the bank yet (no bank role, no bank account on it, this one as it was included),
+    // it makes it the bank.
+    if (account.role !== 'bank' && (await mappedAccountIds(tx, admin.id, [account.id])).size === 0)
+      await refuseBankingVatAccounts(tx, admin.id, [account], 'accountCode');
     let row: typeof financeBankAccounts.$inferSelect | undefined;
     if (input.id) {
       [row] = await tx

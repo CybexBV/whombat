@@ -155,6 +155,21 @@ describe('what keeps a booking from being posted', () => {
     expect(
       proposalProblems([...purchase, at(rc('1520', 2100, 0, 2100)), at(rc('1530', 0, 2100, 2100))], facts()),
     ).toEqual(['vat_review']);
+    // A pair kept in euros is 21% of the €90.00 the purchase books, whatever base its lines name.
+    const named = { vatCode: 'eu_services' as const, vatRate: '21', vatBase: 10000 };
+    const claimed = [{ ...rc('4200', 9000, 0, 10000), vatBase: 10000 }, line('1610', 0, 9000)];
+    expect(
+      proposalProblems(
+        [...claimed, { ...line('1520', 2100, 0), ...named }, { ...line('1530', 0, 2100), ...named }],
+        facts(),
+      ),
+    ).toEqual(['vat_review']);
+    expect(
+      proposalProblems(
+        [...claimed, { ...line('1520', 1890, 0), ...named }, { ...line('1530', 0, 1890), ...named }],
+        facts(),
+      ),
+    ).toEqual([]);
   });
 
   it('holds back a VAT code where the return can’t count it', () => {
