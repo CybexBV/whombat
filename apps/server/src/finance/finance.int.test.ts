@@ -483,6 +483,35 @@ describe('the journal', () => {
     expect(otherUndo.statusCode).toBe(409);
     // Numbers stay gapless: the earlier raw entries took 1 to 3, the posting 4, its reversal 5.
     expect([posted.entry.number, reversal.number]).toEqual([4, 5]);
+
+    // The invoice booked again, corrected: the item's original is the corrected amount, not both bookings.
+    const corrected = newId('financeProposal');
+    await t.services.db.insert(financeProposals).values({
+      id: corrected,
+      burrowId: TEST_BURROW_ID,
+      adminId: adminRowId,
+      kind: 'purchase',
+      status: 'draft',
+      version: 1,
+      entryDate: '2027-05-04',
+      description: 'Hosting',
+      lines: [
+        { ...line, accountCode: '4220', debit: 10000, credit: 0 },
+        { ...line, accountCode: '1600', debit: 0, credit: 10000, itemRef: 'fcp_aaaaaaaaaaaa:2027-001' },
+      ],
+      madeBy: 'person',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const rebooked = await call('POST', `/proposals/${corrected}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: 'approve-hosting-0003',
+    });
+    expect(rebooked.statusCode, rebooked.body).toBe(200);
+    const open = await call('GET', `/reports/open-items?administrationId=${adminRowId}&at=2027-05-31`);
+    expect(open.json().items).toEqual([
+      expect.objectContaining({ itemRef: 'fcp_aaaaaaaaaaaa:2027-001', original: 10000, open: 10000 }),
+    ]);
   });
 
   it('keeps the kind and role of an account with bookings in a closed month', async () => {

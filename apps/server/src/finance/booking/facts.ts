@@ -96,7 +96,10 @@ export interface OpenItemRow extends OpenItemFacts {
   administrationId: string;
   /** The day of its first line. */
   entryDate: string;
-  /** What the item came to in its own direction before payments (invoices and credit notes on it). */
+  /**
+   * What the item came to in its own direction before payments (invoices and credit notes on it), less what reversals
+   * took back.
+   */
   original: number;
   dossierId: string | null;
   /** The invoice's due date, from its dossier's fields. */
@@ -134,8 +137,11 @@ export async function openItems(
       balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::bigint`.mapWith(
         Number,
       ),
-      debits: sql<number>`coalesce(sum(${financeLines.debit}), 0)::bigint`.mapWith(Number),
-      credits: sql<number>`coalesce(sum(${financeLines.credit}), 0)::bigint`.mapWith(Number),
+      // A reversal's lines take back the side of what they undo, so they come off the original rather than add to it.
+      debits: sql<number>`coalesce(sum(case when ${financeEntries.reversesEntryId} is null
+        then ${financeLines.debit} else -${financeLines.credit} end), 0)::bigint`.mapWith(Number),
+      credits: sql<number>`coalesce(sum(case when ${financeEntries.reversesEntryId} is null
+        then ${financeLines.credit} else -${financeLines.debit} end), 0)::bigint`.mapWith(Number),
       firstDate: sql<string>`min(${financeEntries.entryDate})::text`,
       counterpartyId: sql<string | null>`max(${financeLines.counterpartyId})`,
     })
