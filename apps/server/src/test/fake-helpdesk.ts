@@ -3,7 +3,8 @@
  * (docs/decisions/freshworks.md): tickets, their conversations and the groups (also the account's own, which no
  * workspace lists), times rounded to the second as the real ones do, lists sorted and paged as asked, Freshservice's
  * lists wrapped in an object, what each request cost in API credits (the embeds counted, as the real ones do), answers
- * to give instead (a 429, an outage), and a hook before each answer (a ticket deleted between two reads).
+ * to give instead (a 429, an outage), and hooks before each answer (a ticket deleted between two reads) and after it (a
+ * slow answer).
  */
 import type { HelpdeskProduct } from '@whombat/core';
 import { type DeskAnswer, deskTime } from '../helpdesk-triggers/client';
@@ -59,6 +60,8 @@ export class FakeDesk {
   readonly accountGroups: { id: number; name: string }[] = [];
   /** Runs before each answer: what changes on the help desk between two reads. */
   beforeAnswer: ((url: URL) => void) | null = null;
+  /** Runs after each answer is written, before it arrives: a slow answer moves the box's clock on here. */
+  afterAnswer: ((url: URL) => void) | null = null;
   /** What a request costs instead, when it says (an account that counts more). */
   charge: ((url: URL) => number | undefined) | null = null;
   /** Answers to give next instead of the usual ones (a 429, an outage); `path` only for requests to it. */
@@ -202,6 +205,7 @@ export class FakeDesk {
     const cost = this.charge?.(url) ?? 1 + include.size * (list ? 2 : 1);
     this.credits += cost;
     const answer = this.#answer(url, include, list);
+    this.afterAnswer?.(url);
     return { ...answer, headers: { ...answer.headers, 'x-ratelimit-used-currentrequest': String(cost) } };
   };
 

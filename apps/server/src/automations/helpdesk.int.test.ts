@@ -88,6 +88,11 @@ async function runsOf(automationId: string) {
     .orderBy(asc(automationRuns.createdAt));
 }
 
+/** The ticket each of an automation's runs is for, from its headline. */
+async function ticketsOf(automationId: string) {
+  return (await runsOf(automationId)).map((r) => /#([0-9]+)/.exec(r.trigger.summary)?.[1]);
+}
+
 describe('help desk automations', () => {
   it('run a new ticket as an outsiders’ turn, with what the customer wrote fenced, once', async () => {
     const autoId = await w.publish(definition([draftReply]), { name: 'Draft replies' });
@@ -311,13 +316,37 @@ describe('help desk automations', () => {
       const late = ++ticket;
       behind.open(late, deskNow());
       await pass();
-      // The ticket each run is for, from its headline.
-      const ticketsOf = async (automationId: string) =>
-        (await runsOf(automationId)).map((r) => /#([0-9]+)/.exec(r.trigger.summary)?.[1]);
       expect((await ticketsOf(first)).sort()).toEqual([String(early), String(late)].sort());
       expect(await ticketsOf(second)).toEqual([String(late)]);
     } finally {
       poller.fetchFor = () => desk.fetch;
+      await w.ok(IDS.mara, deleteAutomation, { automationId: first });
+      if (second) await w.ok(IDS.mara, deleteAutomation, { automationId: second });
+      await pass();
+    }
+  });
+
+  it('never lets a slow answer make a ticket from before an automation began listening start it', async () => {
+    const first = await w.publish(definition([draftReply]), { name: 'Slow answers' });
+    let second: string | null = null;
+    try {
+      await pass();
+      w.advance(20_000);
+      const before = ++ticket;
+      desk.open(before, w.now());
+      // Ten seconds later another automation starts listening; the help desk's answers then arrive eight seconds
+      // after it wrote them.
+      w.advance(10_000);
+      second = await w.publish(definition([draftReply]), { name: 'Slow answers, later' });
+      desk.afterAnswer = (u) => {
+        if (u.pathname === '/api/v2/tickets') w.advance(8_000);
+      };
+      await pass();
+      desk.afterAnswer = null;
+      expect(await ticketsOf(first)).toEqual([String(before)]);
+      expect(await ticketsOf(second)).toEqual([]);
+    } finally {
+      desk.afterAnswer = null;
       await w.ok(IDS.mara, deleteAutomation, { automationId: first });
       if (second) await w.ok(IDS.mara, deleteAutomation, { automationId: second });
       await pass();

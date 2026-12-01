@@ -28,8 +28,9 @@ export const HELPDESK_EVENT_TYPES: readonly string[] = [HELPDESK_TICKET_CREATED,
 
 /**
  * How much before an automation began listening a ticket or an answer may seem to be and still count. The poller gives
- * each item's time by the box's clock (the help desk's time less the difference it measures between the clocks), so
- * this only allows for that measure's rounding: the help desk's times and clock are to the second.
+ * each item's time by the box's clock (the help desk's time less the difference it measures between the clocks), taken
+ * on the early side so an item never seems later than it was; this only allows for that measure's rounding and spread:
+ * the help desk's times and clock are to the second.
  */
 export const HELPDESK_SKEW_MS = 5_000;
 

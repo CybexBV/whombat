@@ -31,8 +31,11 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
    * the ticket is looked at once more, as it was read in the same second it changed and could change again in it.
    */
   seen: jsonb('seen').$type<Record<string, string>>().notNull().default({}),
-  /** The page of that list to read next: one that still has a ticket to look at is read again. */
-  page: integer('page').notNull().default(1),
+  /**
+   * How many of that list's tickets, from where it starts now, are looked at. Each read past the start overlaps the
+   * last one and must show one of its tickets unchanged (`anchors`), or the list shifted and is read from its start.
+   */
+  position: integer('position').notNull().default(0),
   /**
    * The help desk's clock when the list's first page was read: where `since` goes once the whole list is read, as a
    * ticket can change after its page was. Null before the first page.
@@ -40,10 +43,11 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   nextSince: timestamp('next_since', { withTimezone: true }),
   /**
    * Freshdesk: where the list being read starts now. Its list is in order of update and moves on past each page read
-   * whole, so pages don't shift when a ticket is deleted and never reach the help desk's last page. Null: where the
-   * list began (`since`, less the overlap).
+   * whole, so the reader stays on its first pages. Null: where the list began (`since`, less the overlap).
    */
   listSince: timestamp('list_since', { withTimezone: true }),
+  /** The tickets the last read showed, by id, with their update: what the next read must show one of. */
+  anchors: jsonb('anchors').$type<Record<string, string>>(),
   /** A ticket whose conversations are being read across cycles, and the page of them to read next. */
   thread: jsonb('thread').$type<{ ticketId: string; page: number }>(),
   /** No read before this: how long a 429 asked to wait, or the back-off after a failure, also across a restart. */

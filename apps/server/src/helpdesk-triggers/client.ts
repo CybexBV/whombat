@@ -93,6 +93,8 @@ export const NO_INCLUDES: DeskListIncludes = { requester: false, stats: false, d
 /** One page of the ticket list. */
 export interface DeskPage {
   tickets: DeskTicket[];
+  /** The entries on the page, also any that couldn't be read: where the next page starts. */
+  count: number;
   /** Whether a next page exists. */
   more: boolean;
   /** The help desk's clock when it answered (its `Date`); null when it didn't say. */
@@ -344,7 +346,7 @@ export function deskOf(
       const { json, a } = await get('/api/v2/tickets', query, listCredits(product, include));
       const raw = listOf(json, 'tickets');
       const tickets = raw.map(parseTicket).filter((t): t is DeskTicket => t !== null);
-      return { tickets, more: hasNext(a) || raw.length >= perPage, at: answerDate(a) };
+      return { tickets, count: raw.length, more: hasNext(a) || raw.length >= perPage, at: answerDate(a) };
     },
     async ticket(id) {
       const { json } = await get(`/api/v2/tickets/${id}`, { include: 'requester' }, TICKET_CREDITS);

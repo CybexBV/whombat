@@ -15230,12 +15230,12 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
-        "page": {
-          "name": "page",
+        "position": {
+          "name": "position",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 1
+          "default": 0
         },
         "next_since": {
           "name": "next_since",
@@ -15246,6 +15246,12 @@
         "list_since": {
           "name": "list_since",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anchors": {
+          "name": "anchors",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

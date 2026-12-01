@@ -216,7 +216,8 @@ describe('the help desk poller', () => {
         groupName: 'Billing',
         excerpt: 'Please help with 10.',
         url: 'https://acme.freshdesk.com/a/tickets/10',
-        happenedAt: '2026-12-01T09:00:55.000Z',
+        // Made at 09:00:55 by the help desk's clock, which is the box's: never later, at most a second or two early.
+        happenedAt: '2026-12-01T09:00:54.000Z',
       },
     ]);
     // The list carried the text: no read of the ticket itself.
@@ -264,7 +265,7 @@ describe('the help desk poller', () => {
         event: 'requester_replied',
         ticketId: '20',
         excerpt: 'Yes, still broken.',
-        happenedAt: '2026-12-01T09:00:40.000Z',
+        happenedAt: '2026-12-01T09:00:39.000Z',
       });
       expect(s.memory.signed[0]?.key).toMatch(/^reply:[0-9]+$/);
       // Freshdesk's stats say nobody answered on the new ticket; Freshservice's don't say, so its conversations do.
@@ -479,7 +480,7 @@ describe('the help desk poller', () => {
       const since = s.cursor()?.since.toISOString();
       await s.pass();
       expect(s.memory.signed).toHaveLength(20);
-      expect(s.cursor()).toMatchObject({ page: 1 });
+      expect(s.cursor()).toMatchObject({ position: 0 });
       expect(s.cursor()?.since.toISOString()).toBe(since);
 
       // While the poller is busy: the customer answers on a ticket of the second page, then much later on one of the
@@ -498,7 +499,7 @@ describe('the help desk poller', () => {
       const answers = s.memory.signed.filter((i) => i.event === 'requester_replied').map((i) => i.excerpt);
       expect(answers.sort()).toEqual(['On page one, later.', 'On page two.']);
       // Done: a list of one page again, past the busy minutes.
-      expect(s.cursor()).toMatchObject({ page: 1, nextSince: null });
+      expect(s.cursor()).toMatchObject({ position: 0, nextSince: null });
       expect(s.cursor()?.since.getTime()).toBeGreaterThan(s.at(-2 * 60_000).getTime());
     });
 
@@ -615,44 +616,60 @@ describe('the help desk poller', () => {
   });
 
   for (const product of ['freshdesk', 'freshservice'] as const)
-    it(`passes by no ticket when one before it is deleted between two pages (${product})`, async () => {
-      const s = setup(product, [created]);
-      await s.pass();
-      // The next read comes late (a few minutes, longer than the lists overlap), so a ticket a list passes by now isn't
-      // in the next one either. A hundred old tickets changed since fill the first page; two new ones come after them.
-      s.advance(5 * 60_000);
-      for (let i = 0; i < 100; i++) {
-        s.desk.open(300 + i, s.at(-2 * 60 * 60_000));
-        s.desk.touch(300 + i, s.at(-4 * 60_000 + i * 50));
-      }
-      s.desk.open(500, s.at(-3 * 60_000));
-      s.desk.open(501, s.at(-3 * 60_000 + 1_000));
-      // One of the old ones is deleted after the first page was read, before the next.
-      let pages = 0;
-      s.desk.beforeAnswer = (u) => {
-        const bare = u.pathname === '/api/v2/tickets' && u.searchParams.has('updated_since');
-        if (
-          bare &&
-          !u.searchParams.has('include') &&
-          u.searchParams.get('per_page') === '100' &&
-          ++pages === 2
-        )
-          s.desk.tickets.delete(300);
-      };
-      await s.pass();
-      await s.passes(2);
-      expect(pages).toBeGreaterThanOrEqual(2);
-      expect(s.keys().sort()).toEqual(['created:500', 'created:501']);
-      if (product === 'freshdesk') {
-        // Freshdesk goes on from the first page's last update, never to a second page.
-        const lists = s.desk.calls('/api/v2/tickets').filter((u) => u.searchParams.has('updated_since'));
-        expect(lists.every((u) => u.searchParams.get('page') === '1')).toBe(true);
-      } else {
-        // Freshservice reads the end of the first page again after the second.
-        const tail = s.desk.calls('/api/v2/tickets').filter((u) => u.searchParams.get('per_page') === '50');
-        expect(tail.map((u) => u.searchParams.get('page'))).toContain('2');
-      }
-    });
+    for (const deleted of [1, 51])
+      it(`passes by no ticket when ${deleted} before it are deleted between two reads (${product})`, async () => {
+        const s = setup(product, [created]);
+        await s.pass();
+        // The next read comes late (a few minutes, longer than the lists overlap), so a ticket a list passes by now
+        // isn't in the next one either. A hundred old tickets changed since fill the first page; two new ones follow.
+        s.advance(5 * 60_000);
+        for (let i = 0; i < 100; i++) {
+          s.desk.open(300 + i, s.at(-2 * 60 * 60_000));
+          s.desk.touch(300 + i, s.at(-4 * 60_000 + i * 50));
+        }
+        s.desk.open(500, s.at(-3 * 60_000));
+        s.desk.open(501, s.at(-3 * 60_000 + 1_000));
+        // Old ones are deleted after the first page was read, before the next read of the list.
+        let reads = 0;
+        s.desk.beforeAnswer = (u) => {
+          const bare = u.pathname === '/api/v2/tickets' && u.searchParams.has('updated_since');
+          if (bare && !u.searchParams.has('include') && ++reads === 2)
+            for (let i = 0; i < deleted; i++) s.desk.tickets.delete(300 + i);
+        };
+        await s.pass();
+        await s.passes(2);
+        expect(reads).toBeGreaterThanOrEqual(2);
+        expect(s.keys().sort()).toEqual(['created:500', 'created:501']);
+        if (product === 'freshdesk') {
+          // Freshdesk goes on from the first page's last update, never to a second page.
+          const lists = s.desk.calls('/api/v2/tickets').filter((u) => u.searchParams.has('updated_since'));
+          expect(lists.every((u) => u.searchParams.get('page') === '1')).toBe(true);
+        }
+      });
+
+  it('passes by no ticket in a run of more than a page changed in one second when one of them is deleted', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    // 102 new tickets, all made (and so last changed) in the same second, a few minutes before the next read.
+    s.advance(5 * 60_000);
+    for (let i = 0; i < 102; i++) s.desk.open(800 + i, s.at(-4 * 60_000));
+    // The first of them is deleted once the list goes on past its first page by position.
+    let deletedAt = 0;
+    s.desk.beforeAnswer = (u) => {
+      if (u.pathname !== '/api/v2/tickets' || u.searchParams.get('page') === '1' || deletedAt) return;
+      deletedAt = s.desk.requests.length;
+      s.desk.tickets.delete(800);
+    };
+    await s.pass();
+    await s.passes(10);
+    expect(deletedAt).toBeGreaterThan(0);
+    expect(new Set(s.keys()).size).toBe(102);
+    // Each read past the first page overlapped the one before it.
+    for (const u of s.desk.calls('/api/v2/tickets')) {
+      const page = Number(u.searchParams.get('page'));
+      if (page > 1) expect((page - 1) * Number(u.searchParams.get('per_page'))).toBeLessThan(100);
+    }
+  });
 
   it('looks at a ticket again when it was read in the second it changed, so a second answer in it fires', async () => {
     const s = setup('freshdesk', [replied]);
@@ -691,6 +708,42 @@ describe('the help desk poller', () => {
     expect(s.memory.signed.filter((i) => i.event === 'requester_replied').map((i) => i.excerpt)).toEqual([
       'Still broken.',
     ]);
+  });
+
+  it('reads again a ticket kept from a read in the second it changed, when the cap left it for later', async () => {
+    const s = setup('freshdesk', [created, replied]);
+    s.desk.open(78, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    // Twenty new tickets fill the cycle's cap; then, in one second, an agent answers on an older ticket, the list is
+    // read (that ticket kept with its stats, but left for the next cycle), and the customer answers too.
+    for (let i = 0; i < 20; i++) s.desk.open(700 + i, s.at(-22_000 + i * 1_000));
+    s.desk.answer(78, s.at(100), AGENT, 'Looking into it.');
+    s.advance(500);
+    await s.pass();
+    expect(s.keys()).toHaveLength(20);
+    s.advance(300);
+    s.desk.answer(78, s.at(0), REQUESTER, 'Still broken.');
+    await s.passes(2);
+    expect(s.memory.signed.filter((i) => i.event === 'requester_replied').map((i) => i.excerpt)).toEqual([
+      'Still broken.',
+    ]);
+  });
+
+  it('reads a thread past its hundredth page, to the last one the help desk shows', async () => {
+    const s = setup('freshdesk', [replied]);
+    s.desk.open(77, s.at(-6 * 60 * 60_000));
+    for (let i = 0; i < 10_050; i++)
+      s.desk.answer(77, s.at(-5 * 60 * 60_000 + i * 1000), AGENT, `Update ${i}`);
+    await s.pass();
+    s.advance(60_000);
+    s.desk.answer(77, s.at(-5_000), REQUESTER, 'Any news?');
+    for (let minute = 0; minute < 40 && !s.keys().length; minute++) await s.passes(1);
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Any news?']);
+    const pages = s.desk
+      .calls('/api/v2/tickets/77/conversations')
+      .map((u) => Number(u.searchParams.get('page')));
+    expect(Math.max(...pages)).toBe(101);
   });
 
   it('signs a busy ticket’s answers 20 a cycle, each once, going on where it stopped', async () => {
@@ -754,10 +807,42 @@ describe('the help desk poller', () => {
     s.desk.open(84, s.deskAt(-5_000));
     s.desk.answer(83, s.deskAt(-4_000), REQUESTER, 'Hello?');
     await s.pass();
-    expect(s.memory.signed.map((i) => [i.key, i.happenedAt])).toEqual([
-      ['created:84', s.at(-5_000).toISOString()],
-      [expect.stringMatching(/^reply:/), s.at(-4_000).toISOString()],
-    ]);
+    // By the box's clock: never later than it was, at most two seconds early.
+    const [made, reply] = s.memory.signed.map((i) => Date.parse(i.happenedAt));
+    expect(s.keys()[0]).toBe('created:84');
+    expect(made).toBeLessThanOrEqual(s.at(-5_000).getTime());
+    expect(made).toBeGreaterThanOrEqual(s.at(-7_000).getTime());
+    expect(reply).toBeLessThanOrEqual(s.at(-4_000).getTime());
+    expect(reply).toBeGreaterThanOrEqual(s.at(-6_000).getTime());
+  });
+
+  it('never times an item later than it was when an answer is slow, and keeps the last good measure', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    s.advance(60_000);
+    // The answers to reads of the list arrive eight seconds after the help desk wrote them.
+    const made85 = s.at(-10_000).getTime();
+    s.desk.open(85, new Date(made85));
+    s.desk.afterAnswer = (u) => {
+      if (u.pathname === '/api/v2/tickets') s.advance(8_000);
+    };
+    await s.pass();
+    s.desk.afterAnswer = null;
+    // Then they take eight seconds to reach the help desk.
+    s.advance(60_000);
+    const made86 = s.at(-10_000).getTime();
+    s.desk.open(86, new Date(made86));
+    s.desk.beforeAnswer = (u) => {
+      if (u.pathname === '/api/v2/tickets') s.advance(8_000);
+    };
+    await s.pass();
+    s.desk.beforeAnswer = null;
+    // Never later than they were made, at most two seconds early.
+    const times = Object.fromEntries(s.memory.signed.map((i) => [i.key, Date.parse(i.happenedAt)]));
+    expect(times['created:85']).toBeLessThanOrEqual(made85);
+    expect(times['created:85']).toBeGreaterThanOrEqual(made85 - 2_000);
+    expect(times['created:86']).toBeLessThanOrEqual(made86);
+    expect(times['created:86']).toBeGreaterThanOrEqual(made86 - 2_000);
   });
 
   it('keeps a 429’s wait from the very first read, also across a restart, and still counts from the listening', async () => {
