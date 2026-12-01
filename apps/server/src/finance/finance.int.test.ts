@@ -26,7 +26,7 @@ import {
 } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { HandlerContext } from '../routes/define';
-import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { IDS, TEST_BURROW_ID, TEST_TZ } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { financeArchive } from './archive';
@@ -191,7 +191,8 @@ describe('administrations and their chart', () => {
   });
 
   it('keeps a VAT change with the day it counts from, and a chart change as a new version', async () => {
-    const today = dayIn(t.services.clock(), 'UTC');
+    // The day a change counts from is the box's own, not UTC's (they differ just after midnight in Amsterdam).
+    const today = dayIn(t.services.clock(), TEST_TZ);
     const detail = await call('GET', `/administrations/${adminRowId}`);
     expect(detail.json().changes[0]).toMatchObject({
       version: 2,
@@ -219,7 +220,7 @@ describe('administrations and their chart', () => {
   });
 
   it('refuses a change that counts from a later day, and still knows the business by its earlier VAT id', async () => {
-    const tomorrow = dayIn(new Date(t.services.clock().getTime() + 86_400_000), 'UTC');
+    const tomorrow = dayIn(new Date(t.services.clock().getTime() + 86_400_000), TEST_TZ);
     const detail = (await call('GET', `/administrations/${adminRowId}`)).json();
     const version = detail.administration.version as number;
     const later = await call('PATCH', `/administrations/${adminRowId}`, {
