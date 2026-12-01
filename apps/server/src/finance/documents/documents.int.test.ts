@@ -447,9 +447,13 @@ describe('a document Whombat can’t place', () => {
   it('stays where it is when the assistant fills in whom it is for: choosing the business is the owner’s', async () => {
     const now = (await call('GET', `/dossiers/${second.id}`)).json().dossier;
     const fields = { ...now.fields, buyer: { ...now.fields.buyer, vatId: 'NL000099998B57' } };
+    // The assistant says where it read it: words on the document's first page.
+    const sources = {
+      'buyer.vatId': { documentId: now.documents[0].document.id, page: 1, text: 'Factuur aan:' },
+    };
     const out = await t.services.pipeline.commit(
       financeUpdateDossierFields,
-      { dossierId: second.id, expectedVersion: now.version, fields },
+      { dossierId: second.id, expectedVersion: now.version, fields, sources },
       { burrowId: TEST_BURROW_ID, actorId: IDS.dusty, onBehalfOf: { principalId: IDS.mara } },
     );
     expect(out.status).toBe('ok');
@@ -482,9 +486,12 @@ describe('a placed document the assistant corrects', () => {
     await t.services.background.settle();
     const now = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
     const fields = { ...now.fields, buyer: { ...now.fields.buyer, vatId: 'NL000099998B57' } };
+    const sources = {
+      'buyer.vatId': { documentId: now.documents[0].document.id, page: 1, text: 'Factuur aan:' },
+    };
     const out = await t.services.pipeline.commit(
       financeUpdateDossierFields,
-      { dossierId: placed.id, expectedVersion: now.version, fields },
+      { dossierId: placed.id, expectedVersion: now.version, fields, sources },
       { burrowId: TEST_BURROW_ID, actorId: IDS.dusty, onBehalfOf: { principalId: IDS.mara } },
     );
     expect(out.status).toBe('ok');
@@ -577,6 +584,29 @@ describe('a business whose VAT id changed', () => {
     const corrected = await save({ issueDate: '2026-07-15' });
     expect(corrected).toMatchObject({ administrationId: null, routing: { decision: 'ask' } });
     expect(openReasons(corrected)).toContain('choose_administration');
+  });
+});
+
+describe('an invoice whose currency is corrected', () => {
+  it('is refused when only the currency changes to one with other decimals, so no amount is read anew', async () => {
+    const placed = await dossierOf(
+      await upload('acme-yen.pdf', invoicePdf({ number: 'AC-5001', buyer: TO_HOLDING })),
+    );
+    await t.services.background.settle();
+    const now = (await call('GET', `/dossiers/${placed.id}`)).json().dossier;
+    expect(now.fields).toMatchObject({ currency: 'EUR', totalGross: 142800 });
+    const alone = await call('PATCH', `/dossiers/${placed.id}/fields`, {
+      expectedVersion: now.version,
+      fields: { ...now.fields, currency: 'JPY' },
+    });
+    expect(alone.statusCode, alone.body).toBe(400);
+    // Dollars have cents too: the amounts mean the same.
+    const dollars = await call('PATCH', `/dossiers/${placed.id}/fields`, {
+      expectedVersion: now.version,
+      fields: { ...now.fields, currency: 'USD' },
+    });
+    expect(dollars.statusCode, dollars.body).toBe(200);
+    expect(dollars.json().dossier.fields).toMatchObject({ currency: 'USD', totalGross: 142800 });
   });
 });
 

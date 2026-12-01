@@ -137,5 +137,14 @@ describe('formats and fields', () => {
     };
     expect(changedPaths(before, after).changed.sort()).toEqual(['buyer.address', 'invoiceNumber']);
     expect(changedPaths(after, after)).toEqual({ changed: [], gone: [] });
+    // The same address as the database gives it back, its keys in another order, is unchanged.
+    const stored = {
+      ...after,
+      buyer: {
+        ...after.buyer,
+        address: { city: 'Amsterdam', street: 'Voorbeeldlaan 10', country: 'NL', postcode: '1011 AA' },
+      },
+    };
+    expect(changedPaths(stored, after)).toEqual({ changed: [], gone: [] });
   });
 });
