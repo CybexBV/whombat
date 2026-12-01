@@ -23,6 +23,8 @@ import { helpdeskPrincipal } from './principal';
 export interface Listened {
   row: CatalogConnectionRow;
   triggers: HelpdeskTrigger[];
+  /** When the first of them began listening, by the box's clock (null when none says). */
+  since: Date | null;
 }
 
 export type HelpdeskCursor = typeof helpdeskCursors.$inferSelect;
@@ -44,26 +46,42 @@ export interface HelpdeskStore {
   prune(textBefore: Date, before: Date): Promise<void>;
 }
 
-/** The live (published, switched on, not deleted) definitions' help desk triggers, by connection id (pure). */
-export function helpdeskTriggersOf(definitions: readonly unknown[]): Map<string, HelpdeskTrigger[]> {
-  const out = new Map<string, HelpdeskTrigger[]>();
-  for (const definition of definitions) {
+/** What live automations listen to on one connection: their triggers, and since when the first of them listens. */
+export interface ListenedTriggers {
+  triggers: HelpdeskTrigger[];
+  since: Date | null;
+}
+
+/**
+ * The live (published, switched on, not deleted) definitions' help desk triggers, by connection id, each with when its
+ * automation began listening (pure).
+ */
+export function helpdeskTriggersOf(
+  live: readonly { definition: unknown; since: Date | null }[],
+): Map<string, ListenedTriggers> {
+  const out = new Map<string, ListenedTriggers>();
+  for (const { definition, since } of live) {
     const triggers = (definition as { triggers?: unknown } | null)?.triggers;
     if (!Array.isArray(triggers)) continue;
     for (const raw of triggers) {
       const parsed = HelpdeskTrigger.safeParse(raw);
       if (!parsed.success) continue;
-      const list = out.get(parsed.data.connectionId) ?? [];
-      list.push(parsed.data);
-      out.set(parsed.data.connectionId, list);
+      const listened = out.get(parsed.data.connectionId) ?? { triggers: [], since: null };
+      listened.triggers.push(parsed.data);
+      if (since && (!listened.since || since < listened.since)) listened.since = since;
+      out.set(parsed.data.connectionId, listened);
     }
   }
   return out;
 }
 
-async function listenedTriggers(db: Db | Tx): Promise<Map<string, HelpdeskTrigger[]>> {
+async function listenedTriggers(db: Db | Tx): Promise<Map<string, ListenedTriggers>> {
   const rows = await db
-    .select({ definition: automationVersions.definition })
+    .select({
+      definition: automationVersions.definition,
+      activeAt: automations.helpdeskActiveAt,
+      publishedAt: automationVersions.publishedAt,
+    })
     .from(automations)
     .innerJoin(
       automationVersions,
@@ -80,7 +98,10 @@ async function listenedTriggers(db: Db | Tx): Promise<Map<string, HelpdeskTrigge
           where t ->> 'kind' = 'helpdesk')`,
       ),
     );
-  return helpdeskTriggersOf(rows.map((r) => r.definition));
+  // As the automations' scan counts it: since its help desk trigger was switched on, else since it was published.
+  return helpdeskTriggersOf(
+    rows.map((r) => ({ definition: r.definition, since: r.activeAt ?? r.publishedAt })),
+  );
 }
 
 /** The store on the box's database. */
@@ -100,7 +121,12 @@ export function dbHelpdeskStore(services: Services): HelpdeskStore {
             inArray(catalogConnections.catalogId, [...HELPDESK_CATALOG_IDS]),
           ),
         );
-      return new Map(rows.map((row) => [row.id, { row, triggers: triggers.get(row.id) ?? [] }]));
+      return new Map(
+        rows.map((row) => {
+          const listened = triggers.get(row.id);
+          return [row.id, { row, triggers: listened?.triggers ?? [], since: listened?.since ?? null }];
+        }),
+      );
     },
     async forgetOthers(keep) {
       await dbWrite(db, (w) =>

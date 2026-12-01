@@ -1,11 +1,13 @@
 /**
  * Reading a Freshdesk or Freshservice help desk for its automations (docs/decisions/freshworks.md): the tickets updated
- * since a time, one ticket, a ticket's conversations, the groups, and the help desk's own clock. Both speak API v2
- * with the same shapes, except that Freshservice wraps its lists in an object (`{tickets: […]}`), can't sort its
- * ticket list by update, and has workspaces: its list is read across all of them. Answers are read defensively:
- * whatever doesn't parse is left out, never trusted.
+ * since a time, oldest made first, one ticket, a ticket's conversations, the groups, and the help desk's own clock.
+ * Both speak API v2 with the same shapes, except that Freshservice wraps its lists in an object (`{tickets: […]}`) and
+ * has workspaces: its list is read across all of them. Each read reports the API credits it cost (the help desk's own
+ * count when it says it), as the account's per-minute limit counts credits, not requests. Answers are read defensively:
+ * whatever doesn't parse is left out, never trusted, and text loses half characters before anything keeps it.
  */
 import type { HelpdeskProduct } from '@whombat/core';
+import { wholeCharacters } from './items';
 
 /** An answer as the reader needs it. */
 export interface DeskAnswer {
@@ -66,23 +68,34 @@ export interface DeskConversation {
   id: string;
   userId: string | null;
   private: boolean;
+  /** How it came in, in the help desk's number (a reply or email, the portal, a note, a survey …); null when unsaid. */
+  source: number | null;
+  /** Whether it came from outside (an email to the help desk); null when unsaid. */
+  incoming: boolean | null;
   body: string;
   createdAt: Date;
 }
 
-/** What the ticket list embeds besides the requester (each costs the help desk's API credits, not a request). */
+/** What the ticket list embeds: each costs the account two more API credits on every page read. */
 export interface DeskListIncludes {
+  /** Who asked, with their name. */
+  requester: boolean;
   /** The stats, which say when the requester last answered. */
   stats: boolean;
-  /** The description: Freshdesk lists it only when asked; Freshservice always does. */
+  /** The description: Freshdesk lists it only when asked; Freshservice always does, for nothing. */
   description: boolean;
 }
+
+/** A list with nothing embedded: one credit. */
+export const NO_INCLUDES: DeskListIncludes = { requester: false, stats: false, description: false };
 
 /** One page of the ticket list. */
 export interface DeskPage {
   tickets: DeskTicket[];
   /** Whether a next page exists. */
   more: boolean;
+  /** The help desk's clock when it answered (its `Date`); null when it didn't say. */
+  at: Date | null;
 }
 
 /** Tickets on a page of the list, and conversations on a page of a ticket's. */
@@ -106,7 +119,7 @@ function dateOf(v: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-const textOf = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const textOf = (v: unknown): string | null => (typeof v === 'string' ? wholeCharacters(v) : null);
 const intOf = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : null);
 
 export function parseTicket(v: unknown): DeskTicket | null {
@@ -145,11 +158,36 @@ export function parseConversation(v: unknown): DeskConversation | null {
   return {
     id,
     userId: idOf(v.user_id),
-    // Anything not plainly public counts as private: a note never fires.
+    // Anything not plainly public counts as private: it never fires.
     private: v.private !== false,
+    source: intOf(v.source),
+    incoming: typeof v.incoming === 'boolean' ? v.incoming : null,
     body: textOf(v.body_text) ?? '',
     createdAt,
   };
+}
+
+/**
+ * The sources that are the requester answering, from the conversations' documented numbers: Freshdesk's reply (their
+ * email), tweet, Facebook post and e-commerce message; Freshservice's email. The portal's form (1, which Freshservice
+ * documents and Freshdesk numbers alike) counts too. A note (2) never does, also one the requester wrote, nor a
+ * survey's feedback, a forwarded email, a phone call, a status or meta entry: the documentation doesn't call them
+ * answers.
+ */
+const ANSWER_SOURCES: Record<HelpdeskProduct, readonly number[]> = {
+  freshdesk: [0, 1, 5, 7, 11],
+  freshservice: [0, 1],
+};
+
+/** Whether a conversation is the requester's own answer: public, theirs, and come in as one. */
+export function isRequesterAnswer(
+  product: HelpdeskProduct,
+  c: DeskConversation,
+  requesterId: string | null,
+): boolean {
+  if (c.private || !requesterId || c.userId !== requesterId) return false;
+  // Without a source (the list documents one), only what came in from outside.
+  return c.source === null ? c.incoming === true : ANSWER_SOURCES[product].includes(c.source);
 }
 
 /** A list from an answer: Freshdesk's bare array, or Freshservice's under `key`. */
@@ -175,6 +213,32 @@ export function retryAfterMs(a: DeskAnswer, now: Date): number | null {
   return Number.isNaN(at) ? null : Math.max(0, at - now.getTime());
 }
 
+/** The credits an answer says its request cost (`X-RateLimit-Used-CurrentRequest`); null when it doesn't say. */
+export function usedCredits(a: DeskAnswer): number | null {
+  const raw = header(a, 'x-ratelimit-used-currentrequest')?.trim();
+  if (!raw || !/^[0-9]+(\.[0-9]+)?$/.test(raw)) return null;
+  return Math.ceil(Number(raw));
+}
+
+/** The embeds a list asks for: Freshservice lists the description without being asked. */
+function listEmbeds(product: HelpdeskProduct, include: DeskListIncludes): string[] {
+  return [
+    ...(include.requester ? ['requester'] : []),
+    ...(include.description && product === 'freshdesk' ? ['description'] : []),
+    ...(include.stats ? ['stats'] : []),
+  ];
+}
+
+/** A page of the ticket list in API credits: one, and two more for each embed (both help desks' documentation). */
+export function listCredits(product: HelpdeskProduct, include: DeskListIncludes): number {
+  return 1 + 2 * listEmbeds(product, include).length;
+}
+
+/** One ticket with its requester embedded: one credit, and one more for the embed. */
+export const TICKET_CREDITS = 2;
+/** A page of conversations or groups, or the clock: one credit. */
+export const PAGE_CREDITS = 1;
+
 /** The help desk's clock from an answer's `Date` header; null when it has none. */
 export function answerDate(a: DeskAnswer): Date | null {
   const raw = header(a, 'date');
@@ -190,33 +254,49 @@ export interface Desk {
   readonly product: HelpdeskProduct;
   /** The help desk's clock now, from a small read (null when it doesn't say). */
   now(): Promise<Date | null>;
-  /** One page of the tickets updated since `since`, the requester embedded and the rest as asked. */
+  /**
+   * One page of the tickets updated since `since`, oldest made first, with what `include` embeds. Made, not updated:
+   * a ticket keeps its place while it changes, so a page read later never skips one an update moved.
+   */
   tickets(since: Date, page: number, include: DeskListIncludes): Promise<DeskPage>;
   /** One ticket, with its description and its requester. */
   ticket(id: string): Promise<DeskTicket>;
   /** A page of a ticket's conversations, oldest first. */
   conversations(id: string, page: number): Promise<{ conversations: DeskConversation[]; more: boolean }>;
-  /** The help desk's groups, by id: Freshservice's of one workspace (its main one when none is named). */
-  groups(workspaceId: string | null): Promise<Map<string, string>>;
+  /** A page of the help desk's groups, by id: Freshservice's of one workspace (its main one when none is named). */
+  groups(workspaceId: string | null, page: number): Promise<{ names: Map<string, string>; more: boolean }>;
 }
 
-/** A reader of one help desk at `baseUrl` (its own `https://<name>.freshdesk.com`), each GET through `fetch`. */
-export function deskOf(product: HelpdeskProduct, baseUrl: string, fetch: DeskFetch, clock: () => Date): Desk {
+/**
+ * A reader of one help desk at `baseUrl` (its own `https://<name>.freshdesk.com`), each GET through `fetch`; `spend`
+ * hears what each request cost in credits, also one that failed (the help desks count those too).
+ */
+export function deskOf(
+  product: HelpdeskProduct,
+  baseUrl: string,
+  fetch: DeskFetch,
+  clock: () => Date,
+  spend: (credits: number) => void = () => {},
+): Desk {
   const base = baseUrl.replace(/\/+$/, '');
   const name = product === 'freshdesk' ? 'Freshdesk' : 'Freshservice';
 
   async function get(
     path: string,
-    query: Record<string, string> = {},
+    query: Record<string, string>,
+    credits: number,
   ): Promise<{ json: unknown; a: DeskAnswer }> {
     const search = new URLSearchParams(query).toString();
     let a: DeskAnswer;
     try {
       a = await fetch(`${base}${path}${search ? `?${search}` : ''}`);
     } catch (err) {
+      // It may have reached the help desk all the same.
+      spend(credits);
       if (err instanceof DeskProblem) throw err;
       throw new DeskProblem('unreachable', `Whombat couldn’t reach ${name} just now.`);
     }
+    spend(usedCredits(a) ?? credits);
     if (a.status === 429)
       throw new DeskProblem('rate_limited', `${name} asked Whombat to slow down.`, retryAfterMs(a, clock()));
     if (a.status === 401 || a.status === 403)
@@ -242,42 +322,39 @@ export function deskOf(product: HelpdeskProduct, baseUrl: string, fetch: DeskFet
   return {
     product,
     async now() {
-      const { a } = await get('/api/v2/tickets', { per_page: '1' });
+      const { a } = await get('/api/v2/tickets', { per_page: '1' }, PAGE_CREDITS);
       return answerDate(a);
     },
     async tickets(since, page, include) {
-      const embeds = [
-        'requester',
-        ...(include.description && product === 'freshdesk' ? ['description'] : []),
-        ...(include.stats ? ['stats'] : []),
-      ];
+      const embeds = listEmbeds(product, include);
       const query: Record<string, string> = {
         updated_since: deskTime(since),
-        // Freshservice sorts its list by creation only, and lists its main workspace only unless asked for every one
-        // (0); Freshdesk sorts by the last update, which the cursor follows.
-        ...(product === 'freshdesk' ? { order_by: 'updated_at' } : { workspace_id: '0' }),
+        // Freshservice sorts its list by creation (its only order), and lists its main workspace only unless asked for
+        // every one (0); Freshdesk is asked for the same order.
+        ...(product === 'freshdesk' ? { order_by: 'created_at' } : { workspace_id: '0' }),
         order_type: 'asc',
         per_page: String(DESK_PER_PAGE),
         page: String(page),
-        include: embeds.join(','),
+        ...(embeds.length ? { include: embeds.join(',') } : {}),
       };
-      const { json, a } = await get('/api/v2/tickets', query);
+      const { json, a } = await get('/api/v2/tickets', query, listCredits(product, include));
       const raw = listOf(json, 'tickets');
       const tickets = raw.map(parseTicket).filter((t): t is DeskTicket => t !== null);
-      return { tickets, more: hasNext(a) || raw.length >= DESK_PER_PAGE };
+      return { tickets, more: hasNext(a) || raw.length >= DESK_PER_PAGE, at: answerDate(a) };
     },
     async ticket(id) {
-      const { json } = await get(`/api/v2/tickets/${id}`, { include: 'requester' });
+      const { json } = await get(`/api/v2/tickets/${id}`, { include: 'requester' }, TICKET_CREDITS);
       const ticket = parseTicket(isObj(json) && isObj(json.ticket) ? json.ticket : json);
       if (!ticket)
         throw new DeskProblem('unreachable', `${name} answered with something Whombat can’t read.`);
       return ticket;
     },
     async conversations(id, page) {
-      const { json, a } = await get(`/api/v2/tickets/${id}/conversations`, {
-        per_page: String(DESK_PER_PAGE),
-        page: String(page),
-      });
+      const { json, a } = await get(
+        `/api/v2/tickets/${id}/conversations`,
+        { per_page: String(DESK_PER_PAGE), page: String(page) },
+        PAGE_CREDITS,
+      );
       const raw = listOf(json, 'conversations');
       const conversations = raw
         .map(parseConversation)
@@ -285,19 +362,25 @@ export function deskOf(product: HelpdeskProduct, baseUrl: string, fetch: DeskFet
         .sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime());
       return { conversations, more: hasNext(a) || raw.length >= DESK_PER_PAGE };
     },
-    async groups(workspaceId) {
-      const { json } = await get('/api/v2/groups', {
-        per_page: String(DESK_PER_PAGE),
-        ...(product === 'freshservice' && workspaceId ? { workspace_id: workspaceId } : {}),
-      });
-      const out = new Map<string, string>();
-      for (const g of listOf(json, 'groups')) {
+    async groups(workspaceId, page) {
+      const { json, a } = await get(
+        '/api/v2/groups',
+        {
+          per_page: String(DESK_PER_PAGE),
+          page: String(page),
+          ...(product === 'freshservice' && workspaceId ? { workspace_id: workspaceId } : {}),
+        },
+        PAGE_CREDITS,
+      );
+      const raw = listOf(json, 'groups');
+      const names = new Map<string, string>();
+      for (const g of raw) {
         if (!isObj(g)) continue;
         const id = idOf(g.id);
         const groupName = textOf(g.name)?.trim();
-        if (id && groupName) out.set(id, groupName);
+        if (id && groupName) names.set(id, groupName);
       }
-      return out;
+      return { names, more: hasNext(a) || raw.length >= DESK_PER_PAGE };
     },
   };
 }

@@ -26,12 +26,36 @@ export const HELPDESK_TICKET_CREATED = 'helpdesk.ticket_created';
 export const HELPDESK_REQUESTER_REPLIED = 'helpdesk.requester_replied';
 export const HELPDESK_EVENT_TYPES: readonly string[] = [HELPDESK_TICKET_CREATED, HELPDESK_REQUESTER_REPLIED];
 
-/** The help desk's clock against the box's: a ticket this much before an automation listened still counts. */
-export const HELPDESK_SKEW_MS = 5_000;
+/**
+ * The help desk's clock against the box's: a ticket this much before an automation listened still counts. The poller
+ * corrects its own baseline by the clock difference it measures; this is the engine's allowance for the same difference,
+ * as wide as the poller's overlap, so a help desk clock a little behind never loses the first tickets.
+ */
+export const HELPDESK_SKEW_MS = 2 * 60_000;
 
 /** The longest subject and requester name kept. */
 export const HELPDESK_SUBJECT_MAX = 500;
 export const HELPDESK_NAME_MAX = 200;
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/**
+ * A help desk's text without half characters: a lone surrogate (half of an emoji's pair) can't be stored in
+ * PostgreSQL's JSON, and an event whose run can't be written would be read again forever.
+ */
+export function wholeCharacters(text: string): string {
+  return text.replace(LONE_SURROGATE, '');
+}
+
+/** Text cut to `max` UTF-16 units with “…”, never between the two halves of an emoji. */
+export function clipText(text: string, max: number): string {
+  const whole = wholeCharacters(text);
+  if (whole.length <= max) return whole;
+  let end = Math.max(0, max - 1);
+  const last = whole.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+  return `${whole.slice(0, end).trimEnd()}…`;
+}
 
 export type HelpdeskItemRow = typeof helpdeskItems.$inferSelect;
 
@@ -102,8 +126,7 @@ export function helpdeskHeadline(
   const title = helpdeskTicketTitle(item);
   const what = item.event === 'ticket_created' ? `New ${title}` : `Customer answered on ${title}`;
   const subject = oneLine(item.subject);
-  const text = subject ? `${what}: “${subject}”` : what;
-  return text.length <= 200 ? text : `${text.slice(0, 199).trimEnd()}…`;
+  return clipText(subject ? `${what}: “${subject}”` : what, 200);
 }
 
 /** What the scan's triggers read of an item. */
@@ -122,8 +145,7 @@ export function helpdeskFactsOf(item: MirroredHelpdeskItem): HelpdeskTriggerFact
 /** A help desk's own word (a type, a group name): on one line, short, and unable to open or close a block. */
 function plainWord(text: string | null, max = 120): string {
   if (!text) return '';
-  const one = oneLine(text).replace(/\[\[|\]\]/g, '');
-  return one.length <= max ? one : `${one.slice(0, max - 1).trimEnd()}…`;
+  return clipText(oneLine(text).replace(/\[\[|\]\]/g, ''), max);
 }
 
 /**

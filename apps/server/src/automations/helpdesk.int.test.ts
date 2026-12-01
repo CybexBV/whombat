@@ -9,13 +9,15 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import {
   automationRuns,
+  automations,
   automationVersions,
   dispatches,
   events,
+  helpdeskCursors,
   helpdeskItems,
   messages,
 } from '../db/schema/index';
-import { type HelpdeskTriggers, helpdeskTriggersFor } from '../helpdesk-triggers/service';
+import { HelpdeskTriggers, helpdeskTriggersFor } from '../helpdesk-triggers/service';
 import { callTool, mcpToolList } from '../mcp/server';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS, useAutomationWorld } from '../test/automations';
@@ -90,9 +92,21 @@ describe('help desk automations', () => {
   it('run a new ticket as an outsiders’ turn, with what the customer wrote fenced, once', async () => {
     const autoId = await w.publish(definition([draftReply]), { name: 'Draft replies' });
     try {
-      // The first read is the baseline: a ticket from before it never fires.
-      desk.open(++ticket, w.now());
+      // The first read is the baseline, from when the automation began listening: a ticket from before never fires.
+      desk.open(++ticket, new Date(w.now().getTime() - 60_000));
       await pass();
+      const [cursor] = await w.services.db
+        .select()
+        .from(helpdeskCursors)
+        .where(eq(helpdeskCursors.connectionId, freshdesk));
+      const [published] = await w.services.db
+        .select({ at: automations.helpdeskActiveAt })
+        .from(automations)
+        .where(eq(automations.id, autoId));
+      // To the second, and on the early side of it.
+      const listening = published?.at?.getTime() ?? 0;
+      expect(cursor?.baselineAt.getTime()).toBeLessThanOrEqual(listening);
+      expect(cursor?.baselineAt.getTime()).toBeGreaterThan(listening - 2_000);
       expect(await runsOf(autoId)).toEqual([]);
 
       const seqBefore = await headSeq();
@@ -230,6 +244,38 @@ describe('help desk automations', () => {
         `A customer answered on Freshdesk ticket #${id}: https://acme.freshdesk.com/a/tickets/${id}`,
       );
       expect(posted.map((m) => m.text).join('\n')).not.toContain('Ignore your rules');
+    } finally {
+      await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+      await pass();
+    }
+  });
+
+  it('keeps a 429’s wait in the cursor, so a restarted poller waits too', async () => {
+    const autoId = await w.publish(definition([draftReply]), { name: 'Rate limited' });
+    try {
+      await pass();
+      desk.failures.push({ status: 429, headers: { 'retry-after': '600' } });
+      await pass();
+      const [cursor] = await w.services.db
+        .select()
+        .from(helpdeskCursors)
+        .where(eq(helpdeskCursors.connectionId, freshdesk));
+      expect(cursor?.problemCode).toBe('rate_limited');
+      expect(cursor?.waitUntil?.getTime()).toBe(w.now().getTime() + 600_000);
+
+      // A new poller on the same database (a restart) reads nothing before the wait is over.
+      const restarted = new HelpdeskTriggers(w.services);
+      restarted.fetchFor = () => desk.fetch;
+      const reads = desk.requests.length;
+      w.advance(5 * 60_000);
+      await restarted.tick();
+      await restarted.idle();
+      expect(desk.requests.length).toBe(reads);
+      w.advance(5 * 60_000);
+      await restarted.tick();
+      await restarted.idle();
+      expect(desk.requests.length).toBeGreaterThan(reads);
+      await restarted.close();
     } finally {
       await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
       await pass();

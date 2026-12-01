@@ -182,7 +182,7 @@ export async function scanBurrow(
         // A change of place noticed before this version was published was for another automation's listening.
         if (facts.facts.kind === 'findmy' && event.createdAt < v.publishedAt) continue;
         // A ticket or an answer from before this automation listened never starts it, also when another automation on
-        // the same help desk had it noticed (allow 5 s for the help desk's clock against the box's).
+        // the same help desk had it noticed (allowing for the help desk's clock against the box's).
         if (facts.facts.kind === 'helpdesk') {
           const activeAt = a.helpdeskActiveAt ?? v.publishedAt;
           if (

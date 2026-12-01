@@ -5,6 +5,8 @@ CREATE TABLE "helpdesk_cursors" (
 	"since" timestamp with time zone NOT NULL,
 	"seen" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"page" integer DEFAULT 1 NOT NULL,
+	"next_since" timestamp with time zone,
+	"wait_until" timestamp with time zone,
 	"checked_at" timestamp with time zone,
 	"succeeded_at" timestamp with time zone,
 	"problem_code" text,

@@ -71,7 +71,11 @@ export interface FencedMailInput {
 function clipText(text: string, max: number): { text: string; clipped: boolean } {
   const trimmed = text.trim();
   if (trimmed.length <= max) return { text: trimmed, clipped: false };
-  return { text: `${trimmed.slice(0, Math.max(0, max - 1)).trimEnd()}…`, clipped: true };
+  // Never between the two halves of an emoji: a lone half is refused where the text is stored as JSON.
+  let end = Math.max(0, max - 1);
+  const last = trimmed.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return { text: `${trimmed.slice(0, end).trimEnd()}…`, clipped: true };
 }
 
 /**

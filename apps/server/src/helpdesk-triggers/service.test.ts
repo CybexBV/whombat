@@ -1,17 +1,19 @@
 /**
- * The help desk poller against a fake Freshdesk and Freshservice (docs/decisions/freshworks.md): the baseline, new
- * tickets, customers' answers (never an agent's reply or a note), the boundary second, forgetting when nothing listens,
- * a 429 and the back-off, the cap per cycle and the request budget. The store is kept in memory, deduplicating on the
- * item's key as the database does.
+ * The help desk poller against a fake Freshdesk and Freshservice (docs/decisions/freshworks.md): the baseline from when
+ * the automation began listening, new tickets, customers' answers (never an agent's reply or a note, on every page of
+ * a thread, also right after the ticket was made), a list that stays put until every page is read, the boundary second,
+ * group names past the first page, forgetting when nothing listens, a 429 and the back-off (also across a restart), the
+ * cap per cycle and the budget in API credits. The store is kept in memory, deduplicating on the item's key as the
+ * database does.
  */
 import type { HelpdeskProduct, HelpdeskTrigger } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Services } from '../services';
-import { FAKE_AGENT as AGENT, FakeDesk, FAKE_REQUESTER as REQUESTER, seconds } from '../test/fake-helpdesk';
+import { FAKE_AGENT as AGENT, FakeDesk, FAKE_REQUESTER as REQUESTER, SOURCE } from '../test/fake-helpdesk';
 import { deskTime } from './client';
 import type { HelpdeskNewItem } from './commands';
-import { HelpdeskTriggers } from './service';
+import { CREDITS_BURST, CREDITS_PER_MINUTE, HelpdeskTriggers } from './service';
 import type { HelpdeskCursor, HelpdeskStore, Listened } from './store';
 
 const CON = 'con_desk01';
@@ -55,10 +57,21 @@ function memoryStore(clock: () => Date) {
   return { store, cursors, signed, state };
 }
 
-function setup(product: HelpdeskProduct = 'freshdesk', triggers: HelpdeskTrigger[] = [created, replied]) {
+interface SetupOptions {
+  /** When the automation began listening, from the start (default: the start itself). */
+  listeningMs?: number;
+  /** How far the help desk's clock is behind the box's. */
+  deskBehindMs?: number;
+}
+
+function setup(
+  product: HelpdeskProduct = 'freshdesk',
+  triggers: HelpdeskTrigger[] = [created, replied],
+  options: SetupOptions = {},
+) {
   let now = START;
   const clock = () => new Date(now);
-  const desk = new FakeDesk(product, clock);
+  const desk = new FakeDesk(product, () => new Date(now - (options.deskBehindMs ?? 0)));
   const memory = memoryStore(clock);
   const row = {
     id: CON,
@@ -67,7 +80,10 @@ function setup(product: HelpdeskProduct = 'freshdesk', triggers: HelpdeskTrigger
     status: 'active',
     baseUrl: `https://acme.${product}.com`,
   } as unknown as CatalogConnectionRow;
-  memory.state.listening = new Map([[CON, { row, triggers }]]);
+  const listen = (since: Date) => {
+    memory.state.listening = new Map([[CON, { row, triggers, since }]]);
+  };
+  listen(new Date(START + (options.listeningMs ?? 0)));
   const maintenance = { paused: false };
   const services = {
     clock,
@@ -89,7 +105,10 @@ function setup(product: HelpdeskProduct = 'freshdesk', triggers: HelpdeskTrigger
     memory,
     row,
     maintenance,
+    listen,
     at: (offsetMs: number) => new Date(now + offsetMs),
+    /** The help desk's own time, `offsetMs` from now. */
+    deskAt: (offsetMs: number) => new Date(now - (options.deskBehindMs ?? 0) + offsetMs),
     advance(ms: number) {
       now += ms;
     },
@@ -98,13 +117,25 @@ function setup(product: HelpdeskProduct = 'freshdesk', triggers: HelpdeskTrigger
       await current.tick();
       await current.idle();
     },
+    /** Passes a minute apart until nothing is left to read, at most `max`. */
+    async passes(max: number) {
+      for (let i = 0; i < max; i++) {
+        now += 60_000;
+        await current.tick();
+        await current.idle();
+      }
+    },
     /** A restart: a new poller on the same store. */
     restart() {
       current = poller();
     },
+    cursor: () => memory.cursors.get(CON),
     keys: () => memory.signed.map((i) => i.key),
   };
 }
+
+const hasLoneSurrogate = (text: string) =>
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
 
 describe('the help desk poller', () => {
   it('takes a baseline first, by the help desk’s clock: nothing from before it fires', async () => {
@@ -112,7 +143,7 @@ describe('the help desk poller', () => {
     const old = s.desk.open(1, s.at(-10 * 60_000));
     await s.pass();
     expect(s.desk.requests).toHaveLength(1);
-    expect(s.memory.cursors.get(CON)?.baselineAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
     expect(s.memory.signed).toEqual([]);
 
     // A minute on, the old ticket gets an agent's reply and a new one comes in: only the new one fires.
@@ -120,6 +151,46 @@ describe('the help desk poller', () => {
     s.desk.answer(old.id, s.at(-5_000), AGENT, 'We are on it.');
     s.desk.open(2, s.at(-3_000));
     await s.pass();
+    expect(s.keys()).toEqual(['created:2']);
+  });
+
+  it('counts from when the automation began listening, also when the first read fails', async () => {
+    const s = setup('freshdesk', [created]);
+    // The help desk is down when the automation starts listening; tickets keep coming in.
+    s.desk.failures.push({ status: 503 });
+    await s.pass();
+    expect(s.cursor()).toBeUndefined();
+    s.desk.open(1, s.at(-1_000));
+    s.desk.open(2, s.at(30_000));
+    s.advance(60_000);
+    await s.pass();
+    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    s.advance(60_000);
+    await s.pass();
+    // The one from before the listening doesn't fire; the one made while the help desk was down does.
+    expect(s.keys()).toEqual(['created:2']);
+  });
+
+  it('counts a ticket made in the same second the listening began', async () => {
+    const s = setup('freshdesk', [created], { listeningMs: 400 });
+    s.advance(400);
+    s.desk.open(1, s.at(-1_000));
+    // Made 300 ms after the listening began: the help desk says 09:00:00, the same second.
+    s.desk.open(2, s.at(300));
+    await s.pass();
+    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    await s.passes(1);
+    expect(s.keys()).toEqual(['created:2']);
+  });
+
+  it('measures the help desk’s clock against the box’s for the baseline', async () => {
+    const s = setup('freshdesk', [created], { deskBehindMs: 30_000 });
+    // Before the listening by the help desk's own clock, which is half a minute behind, and after it.
+    s.desk.open(1, s.deskAt(-5_000));
+    s.desk.open(2, s.deskAt(2_000));
+    await s.pass();
+    expect(s.cursor()?.baselineAt.toISOString()).toBe('2026-12-01T08:59:30.000Z');
+    await s.passes(1);
     expect(s.keys()).toEqual(['created:2']);
   });
 
@@ -149,7 +220,8 @@ describe('the help desk poller', () => {
     // The list carried the text: no read of the ticket itself.
     const list = s.desk.calls('/api/v2/tickets').at(-1);
     expect(list?.searchParams.get('include')).toBe('requester,description,stats');
-    expect(list?.searchParams.get('order_by')).toBe('updated_at');
+    expect(list?.searchParams.get('order_by')).toBe('created_at');
+    expect(list?.searchParams.get('order_type')).toBe('asc');
     expect(s.desk.calls('/api/v2/tickets/10')).toEqual([]);
 
     s.advance(60_000);
@@ -193,11 +265,12 @@ describe('the help desk poller', () => {
         happenedAt: '2026-12-01T09:00:40.000Z',
       });
       expect(s.memory.signed[0]?.key).toMatch(/^reply:[0-9]+$/);
-      // Only Freshservice, whose stats don't say who answered, reads a new ticket's conversations.
-      expect(s.desk.calls('/api/v2/tickets/21/conversations')).toHaveLength(0);
+      // Freshdesk's stats say nobody answered on the new ticket; Freshservice's don't say, so its conversations do.
+      expect(s.desk.calls('/api/v2/tickets/21/conversations')).toHaveLength(product === 'freshdesk' ? 0 : 1);
       if (product === 'freshservice') {
         const list = s.desk.calls('/api/v2/tickets').at(-1);
         expect(list?.searchParams.get('order_by')).toBeNull();
+        expect(list?.searchParams.get('order_type')).toBe('asc');
         expect(list?.searchParams.get('include')).toBe('requester,stats');
         expect(list?.searchParams.get('workspace_id')).toBe('0');
       }
@@ -214,6 +287,49 @@ describe('the help desk poller', () => {
       s.advance(60_000);
       await s.pass();
       expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Yes, still broken.', 'Thanks, it works.']);
+    });
+
+  it('counts the requester’s email, portal and social answers, never their note, survey or a forwarded email', async () => {
+    const s = setup('freshdesk', [replied]);
+    s.desk.open(25, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    const answer = (at: number, body: string, source: number, incoming: boolean) =>
+      s.desk.answer(25, s.at(at), REQUESTER, body, { source, incoming });
+    answer(-50_000, 'public note', SOURCE.note, false);
+    answer(-45_000, 'note from outside', SOURCE.note, true);
+    answer(-40_000, 'survey comment', SOURCE.survey, true);
+    answer(-35_000, 'forwarded mail', SOURCE.forwarded, true);
+    answer(-30_000, 'by email', SOURCE.reply, true);
+    answer(-25_000, 'in the portal', SOURCE.portal, false);
+    answer(-20_000, 'on Facebook', 7, true);
+    await s.pass();
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['by email', 'in the portal', 'on Facebook']);
+  });
+
+  it('fires on an answer in the same second the ticket was made (freshservice)', async () => {
+    const s = setup('freshservice', [replied]);
+    await s.pass();
+    s.advance(60_000);
+    s.desk.open(26, s.at(-10_000));
+    s.desk.answer(26, s.at(-10_000), REQUESTER, 'Forgot to say: it’s urgent.');
+    await s.pass();
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Forgot to say: it’s urgent.']);
+  });
+
+  for (const product of ['freshdesk', 'freshservice'] as const)
+    it(`reads every page of a long thread for the answers on its last (${product})`, async () => {
+      const s = setup(product, [replied]);
+      s.desk.open(27, s.at(-60 * 60_000));
+      for (let i = 0; i < 250; i++) s.desk.answer(27, s.at(-50 * 60_000 + i * 1000), AGENT, `Update ${i}`);
+      await s.pass();
+      s.advance(60_000);
+      s.desk.answer(27, s.at(-5_000), REQUESTER, 'Any news?');
+      await s.pass();
+      expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Any news?']);
+      expect(s.desk.calls('/api/v2/tickets/27/conversations').map((u) => u.searchParams.get('page'))).toEqual(
+        ['1', '2', '3'],
+      );
     });
 
   it('reads every Freshservice workspace, and a ticket’s own group and type when a trigger filters on them', async () => {
@@ -250,6 +366,33 @@ describe('the help desk poller', () => {
     expect(s.desk.calls('/api/v2/tickets/63')).toEqual([]);
   });
 
+  it('finds a group by name past the first page of groups', async () => {
+    const s = setup('freshdesk', [{ ...created, groupName: 'Escalations' }]);
+    s.desk.groups[2] = Array.from({ length: 150 }, (_, i) => ({ id: 100 + i, name: `Team ${i}` }));
+    s.desk.groups[2].push({ id: 300, name: 'Escalations' });
+    await s.pass();
+    s.advance(60_000);
+    s.desk.open(64, s.at(-10_000), { groupId: 300 });
+    s.desk.open(65, s.at(-5_000), { groupId: 101 });
+    await s.pass();
+    expect(s.memory.signed).toMatchObject([{ key: 'created:64', groupName: 'Escalations' }]);
+    expect(s.desk.calls('/api/v2/groups').map((u) => u.searchParams.get('page'))).toEqual(['1', '2']);
+  });
+
+  it('keeps a ticket waiting while its group’s name can’t be read, and fires it once it can', async () => {
+    const s = setup('freshdesk', [{ ...created, groupName: 'billing' }]);
+    await s.pass();
+    s.advance(60_000);
+    s.desk.open(66, s.at(-10_000), { groupId: 7 });
+    s.desk.failures.push({ status: 503, path: '/api/v2/groups' });
+    await s.pass();
+    expect(s.memory.signed).toEqual([]);
+    expect(s.cursor()).toMatchObject({ problemCode: 'unreachable' });
+    expect(s.cursor()?.seen['66']).toBeUndefined();
+    await s.passes(2);
+    expect(s.keys()).toEqual(['created:66']);
+  });
+
   it('doesn’t read the conversations when Freshdesk’s stats say the customer didn’t answer', async () => {
     const s = setup('freshdesk', [replied]);
     s.desk.open(22, s.at(-60 * 60_000));
@@ -269,7 +412,8 @@ describe('the help desk poller', () => {
     s.desk.open(30, second);
     await s.pass();
     expect(s.keys()).toEqual(['created:30']);
-    expect(s.memory.cursors.get(CON)?.since.toISOString()).toBe(seconds(second).toISOString());
+    // The next list starts at the help desk's clock when this one was read.
+    expect(s.cursor()?.since.toISOString()).toBe(s.at(0).toISOString());
 
     // The help desk shows a ticket of that same second only now.
     s.desk.open(31, second);
@@ -277,7 +421,7 @@ describe('the help desk poller', () => {
     await s.pass();
     const list = s.desk.calls('/api/v2/tickets').at(-1);
     expect(list?.searchParams.get('updated_since')).toBe(
-      deskTime(new Date(seconds(second).getTime() - 2 * 60_000)),
+      deskTime(new Date(s.at(-60_000).getTime() - 2 * 60_000)),
     );
     expect(s.keys()).toEqual(['created:30', 'created:31']);
 
@@ -287,11 +431,43 @@ describe('the help desk poller', () => {
     expect(s.keys()).toEqual(['created:30', 'created:31']);
   });
 
+  for (const product of ['freshdesk', 'freshservice'] as const)
+    it(`keeps its list until every page is read, so nothing on a later page is passed by (${product})`, async () => {
+      const s = setup(product, [created, replied]);
+      await s.pass();
+      s.advance(60_000);
+      // More new tickets than a page holds and a cycle signs: several cycles' work.
+      for (let i = 0; i < 130; i++) s.desk.open(1000 + i, s.at(-50_000 + i * 100));
+      const since = s.cursor()?.since.toISOString();
+      await s.pass();
+      expect(s.memory.signed).toHaveLength(20);
+      expect(s.cursor()).toMatchObject({ page: 1 });
+      expect(s.cursor()?.since.toISOString()).toBe(since);
+
+      // While the poller is busy: the customer answers on a ticket of the second page, then much later on one of the
+      // first page already looked at, and an agent changes one of the first.
+      s.advance(60_000);
+      s.desk.answer(1120, s.at(0), REQUESTER, 'On page two.');
+      await s.pass();
+      s.advance(5 * 60_000);
+      s.desk.touch(1001, s.at(0));
+      s.desk.answer(1005, s.at(0), REQUESTER, 'On page one, later.');
+      await s.passes(40);
+
+      const made = s.keys().filter((k) => k.startsWith('created:'));
+      expect(made).toHaveLength(130);
+      expect(new Set(made).size).toBe(130);
+      const answers = s.memory.signed.filter((i) => i.event === 'requester_replied').map((i) => i.excerpt);
+      expect(answers.sort()).toEqual(['On page one, later.', 'On page two.']);
+      // Done: a list of one page again, past the busy minutes.
+      expect(s.cursor()).toMatchObject({ page: 1, nextSince: null });
+      expect(s.cursor()?.since.getTime()).toBeGreaterThan(s.at(-2 * 60_000).getTime());
+    });
+
   it('forgets the cursor when nothing listens, and starts again from a new baseline', async () => {
     const s = setup();
     await s.pass();
     expect(s.memory.cursors.has(CON)).toBe(true);
-    const listening = s.memory.state.listening;
     s.memory.state.listening = new Map();
     s.advance(60_000);
     await s.pass();
@@ -300,55 +476,53 @@ describe('the help desk poller', () => {
     // A ticket made while nothing listened never fires.
     s.desk.open(40, s.at(-1_000));
     s.advance(30_000);
-    s.memory.state.listening = listening;
+    s.listen(s.at(0));
     const before = s.desk.requests.length;
     await s.pass();
     expect(s.desk.requests.length).toBe(before + 1);
-    expect(s.memory.cursors.get(CON)?.baselineAt.getTime()).toBe(s.at(0).getTime());
+    expect(s.cursor()?.baselineAt.getTime()).toBe(s.at(0).getTime());
     s.advance(60_000);
     await s.pass();
     expect(s.memory.signed).toEqual([]);
   });
 
-  it('waits as long as a 429 asks, then backs off from a minute, doubling', async () => {
+  it('waits as long as a 429 asks, also after a restart, then backs off from a minute, doubling', async () => {
     const s = setup();
     await s.pass();
     const reads = () => s.desk.requests.length;
+    /** A pass, answering whether it read the help desk. */
+    const read = async (ms: number) => {
+      s.advance(ms);
+      const before = reads();
+      await s.pass();
+      return reads() > before;
+    };
 
-    s.advance(60_000);
     s.desk.failures.push({ status: 429, headers: { 'retry-after': '300' } });
-    await s.pass();
-    expect(s.memory.cursors.get(CON)).toMatchObject({ problemCode: 'rate_limited' });
-    const after429 = reads();
+    expect(await read(60_000)).toBe(true);
+    expect(s.cursor()).toMatchObject({ problemCode: 'rate_limited' });
+    expect(s.cursor()?.waitUntil?.toISOString()).toBe(s.at(300_000).toISOString());
 
-    s.advance(60_000);
-    await s.pass();
-    s.advance(180_000);
-    await s.pass();
-    expect(reads()).toBe(after429);
+    // A restart doesn't forget the wait.
+    s.restart();
+    expect(await read(60_000)).toBe(false);
+    expect(await read(180_000)).toBe(false);
 
-    // Five minutes after the 429: read again, and the help desk is down.
-    s.advance(60_000);
-    s.desk.failures.push({ status: 503 });
-    await s.pass();
-    expect(reads()).toBe(after429 + 1);
-    expect(s.memory.cursors.get(CON)).toMatchObject({ problemCode: 'unreachable' });
+    // Five minutes after the 429: read again, and the help desk is down, twice.
+    s.desk.failures.push({ status: 503 }, { status: 503 });
+    expect(await read(60_000)).toBe(true);
+    expect(s.cursor()).toMatchObject({ problemCode: 'unreachable' });
+    expect(await read(60_000)).toBe(true);
 
     // Backed off twice as long as before: not after one minute, after two.
-    s.advance(60_000);
-    await s.pass();
-    expect(reads()).toBe(after429 + 1);
-    s.advance(60_000);
-    s.desk.open(50, s.at(-1_000));
-    await s.pass();
-    expect(reads()).toBe(after429 + 2);
-    expect(s.memory.cursors.get(CON)).toMatchObject({ problemCode: null, problem: null });
+    expect(await read(60_000)).toBe(false);
+    s.desk.open(50, s.at(59_000));
+    expect(await read(60_000)).toBe(true);
+    expect(s.cursor()).toMatchObject({ problemCode: null, problem: null, waitUntil: null });
     expect(s.keys()).toEqual(['created:50']);
 
     // Healthy again: a read a minute.
-    s.advance(60_000);
-    await s.pass();
-    expect(reads()).toBe(after429 + 3);
+    expect(await read(60_000)).toBe(true);
   });
 
   it('signs at most 20 a cycle, oldest first, and the rest the next minute', async () => {
@@ -363,34 +537,57 @@ describe('the help desk poller', () => {
     expect(s.keys()).toEqual(Array.from({ length: 25 }, (_, i) => `created:${100 + i}`));
   });
 
-  it('costs one request a quiet minute, keeps to two a minute when busy, and reads nothing while paused', async () => {
-    const s = setup('freshdesk', [created]);
+  it('costs one credit a quiet minute, counts what embeds cost, keeps to the budget when busy, and reads nothing while paused', async () => {
+    const s = setup('freshdesk', [created, replied]);
     await s.pass();
     for (let i = 0; i < 5; i++) {
       s.advance(60_000);
       await s.pass();
     }
     expect(s.desk.requests).toHaveLength(6);
+    expect(s.desk.credits).toBe(6);
 
-    // Ten new tickets whose text needs a read each: six requests saved up, then two a minute, always getting on.
+    // Sixty new tickets whose text needs a read each, a few with an answer: thirty credits saved up, then six a minute,
+    // always getting on.
     s.desk.listsDescriptions = false;
     s.advance(60_000);
-    for (let i = 0; i < 10; i++) s.desk.open(200 + i, s.at(-50_000 + i * 1_000));
-    const before = s.desk.requests.length;
+    for (let i = 0; i < 60; i++) s.desk.open(200 + i, s.at(-50_000 + i * 500));
+    for (const id of [205, 230, 255]) s.desk.answer(id, s.at(-10_000), REQUESTER, `More about ${id}.`);
+    const before = s.desk.credits;
     const signed: number[] = [];
-    for (let minute = 0; minute < 4; minute++) {
+    const minutes = 8;
+    for (let minute = 0; minute < minutes; minute++) {
       await s.pass();
       signed.push(s.memory.signed.length);
       s.advance(60_000);
     }
-    expect(s.desk.requests.length - before).toBeLessThanOrEqual(6 + 3 * 2);
+    // At most the saved credits and a minute's share each minute, and one embedded list borrowed.
+    expect(s.desk.credits - before).toBeLessThanOrEqual(CREDITS_BURST + minutes * CREDITS_PER_MINUTE + 7);
     expect(signed[0]).toBeGreaterThan(0);
-    for (let i = 1; i < signed.length; i++) expect(signed[i]).toBeGreaterThan(signed[i - 1] ?? 0);
+    for (let i = 1; i < signed.length; i++)
+      if ((signed[i - 1] ?? 0) < 63) expect(signed[i]).toBeGreaterThan(signed[i - 1] ?? 0);
 
     s.maintenance.paused = true;
     const paused = s.desk.requests.length;
     s.advance(60_000);
     await s.pass();
     expect(s.desk.requests.length).toBe(paused);
+  });
+
+  it('keeps no half characters from the help desk, also where a long subject is cut', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    s.advance(60_000);
+    // An emoji across the 500th unit, and a lone half of one in the requester's name.
+    s.desk.open(70, s.at(-5_000), {
+      subject: `${'a'.repeat(498)}😀😀 and more`,
+      requesterName: 'Noor \uD83D',
+    });
+    await s.pass();
+    const [item] = s.memory.signed;
+    expect(item?.subject.length).toBeLessThanOrEqual(500);
+    expect(item?.subject.endsWith('…')).toBe(true);
+    expect(hasLoneSurrogate(item?.subject ?? '')).toBe(false);
+    expect(item?.requester).toBe('Noor');
   });
 });

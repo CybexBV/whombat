@@ -4,9 +4,9 @@ import { burrows } from './tenancy';
 
 /**
  * Where the box is in reading a Freshdesk or Freshservice connection that a live automation listens to
- * (docs/decisions/freshworks.md): tickets updated since `since`, with the ones seen at the edge so a ticket isn't
- * looked at twice, and the baseline before which nothing fires. Kept only while something listens. Bookkeeping of the
- * poller, written outside the commit pipeline.
+ * (docs/decisions/freshworks.md): tickets updated since `since`, read page by page until every one is looked at, with
+ * the ones already looked at so a ticket isn't looked at twice, and the baseline before which nothing fires. Kept only
+ * while something listens. Bookkeeping of the poller, written outside the commit pipeline.
  */
 export const helpdeskCursors = pgTable('helpdesk_cursors', {
   connectionId: text('connection_id')
@@ -15,17 +15,27 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   burrowId: text('burrow_id')
     .notNull()
     .references(() => burrows.id, { onDelete: 'cascade' }),
-  /** The help desk's own time of its first read: a ticket made or an answer written before it never fires. */
-  baselineAt: timestamp('baseline_at', { withTimezone: true }).notNull(),
-  /** Tickets updated from here on are read next (less a little overlap, as the help desk rounds to the second). */
-  since: timestamp('since', { withTimezone: true }).notNull(),
-  /** Tickets already looked at near `since`, by id, with the update time they were looked at for. */
-  seen: jsonb('seen').$type<Record<string, string>>().notNull().default({}),
   /**
-   * The page of the listing from `since` to read first: past 1 only while more tickets than a cycle reads share the
-   * same window (a bulk change), so the next cycle goes on where this one stopped.
+   * When the first automation on it began listening, by the help desk's clock (to the second): a ticket made or an
+   * answer written before it never fires.
    */
+  baselineAt: timestamp('baseline_at', { withTimezone: true }).notNull(),
+  /**
+   * The tickets updated from here on (less a little overlap, as the help desk rounds to the second) are the list the
+   * poller reads now: it stays put until every page of it is read and every ticket on them looked at.
+   */
+  since: timestamp('since', { withTimezone: true }).notNull(),
+  /** Tickets already looked at since `since`, by id, with the update time they were looked at for. */
+  seen: jsonb('seen').$type<Record<string, string>>().notNull().default({}),
+  /** The page of that list to read next: one that still has a ticket to look at is read again. */
   page: integer('page').notNull().default(1),
+  /**
+   * The help desk's clock when the list's first page was read: where `since` goes once the whole list is read, as a
+   * ticket can change after its page was. Null before the first page.
+   */
+  nextSince: timestamp('next_since', { withTimezone: true }),
+  /** No read before this: how long a 429 asked to wait, or the back-off after a failure, also across a restart. */
+  waitUntil: timestamp('wait_until', { withTimezone: true }),
   checkedAt: timestamp('checked_at', { withTimezone: true }),
   succeededAt: timestamp('succeeded_at', { withTimezone: true }),
   problemCode: text('problem_code'),

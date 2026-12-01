@@ -1,18 +1,30 @@
 /**
  * Help desks as triggers (docs/decisions/freshworks.md). The box can't be reached from the internet, so Freshdesk and
  * Freshservice can't call it: it reads the connections live automations listen to, about once a minute, one read at a
- * time per connection, and none while maintenance pauses the box. The first read only notes the help desk's clock (the
- * baseline): only tickets made and answers written after it fire. Each read lists the tickets updated since the cursor
- * (with a little overlap, the ones already looked at remembered), oldest update first, and signs at most 20 new
- * tickets and requesters' answers a cycle, oldest first (a ticket's own go together); an agent's reply, a note or the ticket being made never counts
- * as an answer. A connection reads about two requests a minute at most on average (one when nothing happens), backs off
- * 1 minute doubling to 15 after a failure and waits as long as a 429 asks. When nothing listens any more its cursor
+ * time per connection, and none while maintenance pauses the box.
+ *
+ * The first read only notes the help desk's clock: the baseline is when the first automation began listening, by that
+ * clock, and only tickets made and answers written from then on fire. After it the poller reads the list of tickets
+ * updated since the cursor (less a little overlap), oldest made first, page by page: each page bare first, and again
+ * with what the triggers need embedded only when a ticket on it may fire. The list stays the same until every page is
+ * read and every ticket on them looked at (each remembered with the update it was looked at for), however many cycles
+ * that takes; then the cursor moves to the help desk's clock when the list's first page was read, so a ticket that
+ * changed after its page was read is in the next list. A ticket that can't be finished now (the budget, the cap, a
+ * failure, a group's name not known yet) isn't marked looked at, and its page is read again next time.
+ *
+ * A new ticket fires `ticket_created`. The requester's own public answer (an email, the portal, a social channel; never
+ * a note, also not one they wrote) fires `requester_replied`: every page of a ticket's conversations is read when the
+ * stats say the requester answered, or, where the help desk gives no such stats, whenever the ticket changed. At most
+ * 20 are signed a cycle, oldest first (a ticket's own together).
+ *
+ * The account's per-minute limit counts API credits, and each embed on a list costs two more: a connection spends at
+ * most about six a minute on average and one when nothing happens, backs off 1 minute doubling to 15 after a failure,
+ * and waits as long as a 429 asks, kept in its cursor so a restart waits too. When nothing listens any more its cursor
  * goes, so the next listener starts with a new baseline.
  */
 import {
   type HelpdeskTrigger,
   type HelpdeskTriggerEvent,
-  type HelpdeskTriggerFacts,
   helpdeskPriority,
   helpdeskTicketUrl,
   helpdeskTriggerMatches,
@@ -30,9 +42,14 @@ import {
   type DeskProblemCode,
   type DeskTicket,
   deskOf,
+  isRequesterAnswer,
+  listCredits,
+  NO_INCLUDES,
+  PAGE_CREDITS,
+  TICKET_CREDITS,
 } from './client';
 import { HELPDESK_EXCERPT_MAX, type HelpdeskNewItem } from './commands';
-import { HELPDESK_NAME_MAX, HELPDESK_SUBJECT_MAX } from './items';
+import { clipText, HELPDESK_NAME_MAX, HELPDESK_SUBJECT_MAX } from './items';
 import { dbHelpdeskStore, type HelpdeskCursor, type HelpdeskStore, type Listened } from './store';
 
 export interface HelpdeskTimings {
@@ -59,58 +76,105 @@ export const HELPDESK_STALE_MS = 24 * 60 * 60_000;
 export const EVENTS_PER_CYCLE = 20;
 /** Pages of the ticket list one cycle reads at most. */
 export const PAGES_PER_CYCLE = 3;
-/** Pages of one ticket's conversations read at most. */
-export const CONVERSATION_PAGES = 2;
-/** Tickets remembered as looked at near the cursor. */
+/** Tickets remembered as looked at. */
 export const SEEN_MAX = 2000;
-/** Requests a connection earns a minute, and the most it may save up for a busy minute. */
-export const REQUESTS_PER_MINUTE = 2;
-export const REQUESTS_BURST = 6;
-/** How long the groups' names are kept before they are read again. */
+/**
+ * API credits a connection earns a minute, and the most it may save up for a busy minute: a quiet minute costs one (the
+ * bare list), a busy one the list again with its embeds (up to seven) and a credit or two a ticket.
+ */
+export const CREDITS_PER_MINUTE = 6;
+export const CREDITS_BURST = 30;
+/** How long the groups' names are kept, and how soon a group not on the list is looked for again. */
 const GROUPS_FRESH_MS = 60 * 60_000;
+const GROUPS_MISSING_MS = 5 * 60_000;
+/** Tickets kept with their embeds between cycles at most. */
+const EMBEDDED_MAX = 1000;
+/** Pages of a ticket's conversations, and of the groups, read at most: a guard against a list that never ends. */
+const CONVERSATION_PAGES_MAX = 100;
+const GROUP_PAGES_MAX = 50;
 /** How often old items are cleaned up, how long what a customer wrote is kept at most, and the items themselves. */
 const PRUNE_EVERY_MS = 60 * 60_000;
 const ITEM_TEXT_KEEP_MS = 24 * 60 * 60_000;
 const ITEM_KEEP_MS = 14 * 24 * 60 * 60_000;
-/** A ticket updated this long after it was made has had something happen since: maybe an answer. */
-const CHANGED_AFTER_MS = 2_000;
 /** The largest answer read (a page of a hundred tickets with their descriptions). */
 const ANSWER_MAX_BYTES = 8 * 1024 * 1024;
 const ANSWER_DEADLINE_MS = 20_000;
 
 /** What one cycle did (tests, logs). */
 export interface HelpdeskPollResult {
-  skipped?: 'not_listened' | 'not_connected' | 'paused' | 'budget';
+  skipped?: 'not_listened' | 'not_connected' | 'paused' | 'budget' | 'waiting';
   baseline?: boolean;
   /** New tickets and answers signed now. */
   signed: number;
   problem?: DeskProblemCode;
 }
 
-/** Requests left to spend in one cycle. */
+/** API credits left to spend in one cycle. */
 class Budget {
   constructor(public left: number) {}
-  /** One request, when one is left; `force` takes it all the same (the connection owes it to the next minutes). */
-  take(force = false): boolean {
-    if (this.left < 1 && !force) return false;
-    this.left -= 1;
-    return true;
+  /** Whether a read of `credits` fits; `borrow` lets it through all the same (owed to the next minutes). */
+  allows(credits: number, borrow = false): boolean {
+    return borrow || this.left >= credits;
+  }
+  spend(credits: number): void {
+    this.left -= credits;
   }
 }
 
-const clip = (text: string, max: number) =>
-  text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
-const byUpdate = (a: DeskTicket, b: DeskTicket) =>
-  a.updatedAt.getTime() - b.updatedAt.getTime() || Number(a.id) - Number(b.id);
+/** What a list covers: tickets updated from `windowStart`, made or answered from the baseline on. */
+interface Window {
+  windowStart: Date;
+  baseline: Date;
+}
 
 /** What a cycle found: the items to sign, and where the cursor goes. */
 interface Found {
   items: HelpdeskNewItem[];
   since: Date;
+  nextSince: Date | null;
   page: number;
   seen: Record<string, string>;
   /** A read that failed part way: what came before it still counts. */
   problem: DeskProblem | null;
+}
+
+/** The groups' names of one workspace, when they were read, and whether every page was. */
+interface Groups {
+  at: number;
+  names: Map<string, string>;
+  complete: boolean;
+}
+
+const lookedAt = (t: DeskTicket) => t.updatedAt.toISOString();
+/** A ticket made within what the list covers, and not before the baseline. */
+const isNew = (t: DeskTicket, w: Window) => t.createdAt >= w.baseline && t.createdAt >= w.windowStart;
+
+/**
+ * Whether a trigger listens to `event` on this ticket. What isn't known yet doesn't count against it: the group and
+ * type a list of every workspace leaves out (`partial`), and the group's name while it is `undefined`.
+ */
+function listens(
+  connectionId: string,
+  triggers: readonly HelpdeskTrigger[],
+  event: HelpdeskTriggerEvent,
+  ticket: DeskTicket,
+  groupName: string | null | undefined,
+): boolean {
+  return triggers.some((t) => {
+    if (t.event !== event) return false;
+    let trigger: HelpdeskTrigger = t;
+    if (ticket.partial) trigger = { ...t, groupId: undefined, groupName: undefined, ticketType: undefined };
+    else if (groupName === undefined && !t.groupId) trigger = { ...t, groupName: undefined };
+    return helpdeskTriggerMatches(trigger, {
+      kind: 'helpdesk',
+      connectionId,
+      event,
+      priority: helpdeskPriority(ticket.priority),
+      groupId: ticket.groupId,
+      groupName: groupName ?? null,
+      ticketType: ticket.type,
+    });
+  });
 }
 
 export class HelpdeskTriggers {
@@ -122,16 +186,19 @@ export class HelpdeskTriggers {
   readonly #running = new Map<string, Promise<HelpdeskPollResult>>();
   readonly #next = new Map<string, number>();
   readonly #backoff = new Map<string, number>();
-  /** Requests each connection may still make, and when that was counted. */
+  /** Credits each connection may still spend, and when that was counted. */
   readonly #credits = new Map<string, { left: number; at: number }>();
   /** What each connection's last list asked to embed, and what a list refused (a 400): listed without it since. */
   readonly #asked = new Map<string, DeskListIncludes>();
   readonly #noStats = new Set<string>();
   readonly #noDescription = new Set<string>();
-  /** How long a connection's last 429 asked to wait. */
-  readonly #retryAfter = new Map<string, number>();
   /** The groups' names by connection and workspace (Freshservice names a workspace's groups only when asked for it). */
-  readonly #groups = new Map<string, Map<string, { at: number; names: Map<string, string> }>>();
+  readonly #groups = new Map<string, Map<string, Groups>>();
+  /**
+   * The tickets each connection's last lists showed with their embeds, by id, while the list is being read: a ticket
+   * still unchanged on the bare page needs no second embedded read when it is looked at in a later cycle.
+   */
+  readonly #embedded = new Map<string, { include: string; tickets: Map<string, DeskTicket> }>();
   #lastPrune = Number.NEGATIVE_INFINITY;
   /** Test seams: where the poller keeps its state, and how it reads a connection. */
   store: HelpdeskStore;
@@ -215,7 +282,7 @@ export class HelpdeskTriggers {
     const listened = ready ? await this.store.listened() : new Map<string, Listened>();
     this.#listened = listened;
     await this.store.forgetOthers([...listened.keys()]);
-    for (const map of [this.#next, this.#backoff, this.#credits, this.#groups, this.#retryAfter, this.#asked])
+    for (const map of [this.#next, this.#backoff, this.#credits, this.#groups, this.#asked, this.#embedded])
       for (const id of map.keys()) if (!listened.has(id)) map.delete(id);
     for (const set of [this.#noStats, this.#noDescription])
       for (const id of set) if (!listened.has(id)) set.delete(id);
@@ -236,108 +303,122 @@ export class HelpdeskTriggers {
     const running = this.#running.get(connectionId);
     if (running) return running;
     const run = this.#cycle(connectionId)
-      .then(
-        (result) => {
-          if (!result.skipped || result.skipped === 'budget') this.#schedule(connectionId, result);
-          return result;
-        },
-        (err: unknown) => {
-          this.services.log.warn(
-            { err: err instanceof Error ? err.name : 'error', connectionId },
-            'helpdesk triggers: a read failed',
-          );
-          this.#schedule(connectionId, { signed: 0, problem: 'unreachable' });
-          throw err;
-        },
-      )
+      .catch((err: unknown) => {
+        this.services.log.warn(
+          { err: err instanceof Error ? err.name : 'error', connectionId },
+          'helpdesk triggers: a read failed',
+        );
+        this.#schedule(connectionId, new DeskProblem('unreachable', 'The read failed.'));
+        throw err;
+      })
       .finally(() => this.#running.delete(connectionId));
     this.#running.set(connectionId, run);
     return run;
   }
 
-  /** The next read: in a minute, or backed off after a failure (as long as a 429 asks, when longer). */
-  #schedule(connectionId: string, result: HelpdeskPollResult): void {
+  /** The next read, and its time: in a minute, or backed off after a failure (as long as a 429 asks, when longer). */
+  #schedule(connectionId: string, problem: DeskProblem | null): number {
     const now = this.services.clock().getTime();
-    if (!result.problem) {
-      this.#backoff.delete(connectionId);
-      this.#next.set(connectionId, now + this.timings.intervalMs);
-      return;
+    let next = now + this.timings.intervalMs;
+    if (!problem) this.#backoff.delete(connectionId);
+    else {
+      const prev = this.#backoff.get(connectionId) ?? 0;
+      const wait = prev ? Math.min(prev * 2, this.timings.retryMaxMs) : this.timings.retryMinMs;
+      this.#backoff.set(connectionId, wait);
+      const asked = problem.code === 'rate_limited' ? (problem.retryAfterMs ?? 0) : 0;
+      next = now + Math.max(wait, Math.min(asked, RETRY_AFTER_MAX_MS));
     }
-    const prev = this.#backoff.get(connectionId) ?? 0;
-    const wait = prev ? Math.min(prev * 2, this.timings.retryMaxMs) : this.timings.retryMinMs;
-    this.#backoff.set(connectionId, wait);
-    const asked = this.#retryAfter.get(connectionId) ?? 0;
-    this.#retryAfter.delete(connectionId);
-    this.#next.set(connectionId, now + Math.max(wait, Math.min(asked, RETRY_AFTER_MAX_MS)));
+    this.#next.set(connectionId, next);
+    return next;
   }
 
-  /** The requests a connection may make now: two a minute, up to six saved. */
+  /** The credits a connection may spend now: six a minute, up to thirty saved. */
   #budget(connectionId: string, now: number): Budget {
-    const c = this.#credits.get(connectionId) ?? { left: REQUESTS_BURST, at: now };
-    const left = Math.min(REQUESTS_BURST, c.left + ((now - c.at) / 60_000) * REQUESTS_PER_MINUTE);
+    const c = this.#credits.get(connectionId) ?? { left: CREDITS_BURST, at: now };
+    const left = Math.min(CREDITS_BURST, c.left + ((now - c.at) / 60_000) * CREDITS_PER_MINUTE);
     this.#credits.set(connectionId, { left, at: now });
     return new Budget(Math.floor(left));
   }
 
-  /** Counts what a cycle spent; what it borrowed (`Budget.take(true)`) is paid back before the next read. */
+  /** Counts what a cycle spent; what it borrowed is paid back before the next read. */
   #spent(connectionId: string, budget: Budget, start: number): void {
     const c = this.#credits.get(connectionId);
-    if (c) c.left = Math.max(-REQUESTS_BURST, c.left - (start - budget.left));
+    if (c) c.left = Math.max(-CREDITS_BURST, c.left - (start - budget.left));
   }
 
   async #cycle(id: string): Promise<HelpdeskPollResult> {
     if (this.#closed || this.#paused()) return { skipped: 'paused', signed: 0 };
     const listened = this.#listened.get(id);
     if (!listened) return { skipped: 'not_listened', signed: 0 };
-    const { row, triggers } = listened;
+    const { row } = listened;
     if (row.status !== 'active' || !isHelpdeskProduct(row.catalogId))
       return { skipped: 'not_connected', signed: 0 };
     const now = this.services.clock();
+    const cursor = await this.store.cursor(id);
+    // What a 429 asked for, or the back-off after a failure, holds across a restart too.
+    if (cursor?.waitUntil && cursor.waitUntil > now) {
+      this.#next.set(id, cursor.waitUntil.getTime());
+      return { skipped: 'waiting', signed: 0 };
+    }
     const budget = this.#budget(id, now.getTime());
     const start = budget.left;
-    if (!budget.take()) return { skipped: 'budget', signed: 0 };
-    const desk = deskOf(row.catalogId, row.baseUrl, this.fetchFor(row), this.services.clock);
-    const cursor = await this.store.cursor(id);
+    if (!budget.allows(PAGE_CREDITS)) {
+      this.#next.set(id, now.getTime() + this.timings.intervalMs);
+      return { skipped: 'budget', signed: 0 };
+    }
+    const desk = deskOf(row.catalogId, row.baseUrl, this.fetchFor(row), this.services.clock, (credits) =>
+      budget.spend(credits),
+    );
     try {
       const lastGood = cursor ? (cursor.succeededAt ?? cursor.baselineAt) : null;
       if (!cursor || !lastGood || now.getTime() - lastGood.getTime() > HELPDESK_STALE_MS) {
-        const at = (await desk.now()) ?? now;
+        // After a long break nothing old fires: the baseline is now.
+        const baselineAt = await this.#baseline(desk, cursor ? null : listened.since);
         await this.store.saveCursor(row, {
-          baselineAt: at,
-          since: at,
+          baselineAt,
+          since: baselineAt,
           seen: {},
           page: 1,
+          nextSince: null,
+          waitUntil: null,
           checkedAt: now,
           succeededAt: now,
           problemCode: null,
           problem: null,
         });
+        this.#schedule(id, null);
         return { baseline: true, signed: 0 };
       }
-      const found = await this.#read(id, desk, cursor, triggers, budget);
+      const found = await this.#read(id, desk, cursor, listened, budget);
       const signed = await this.store.record(row, found.items);
       const problem = found.problem;
+      if (problem) this.#noted(id, problem);
+      const next = this.#schedule(id, problem);
       await this.store.saveCursor(row, {
         baselineAt: cursor.baselineAt,
         since: found.since,
         seen: found.seen,
         page: found.page,
+        nextSince: found.nextSince,
+        waitUntil: problem ? new Date(next) : null,
         checkedAt: now,
         succeededAt: problem ? cursor.succeededAt : now,
         problemCode: problem?.code ?? null,
         problem: problem?.message ?? null,
       });
-      if (problem) this.#noted(id, problem);
       return problem ? { signed, problem: problem.code } : { signed };
     } catch (err) {
       if (!(err instanceof DeskProblem)) throw err;
       this.#noted(id, err);
+      const next = this.#schedule(id, err);
       if (cursor)
         await this.store.saveCursor(row, {
           baselineAt: cursor.baselineAt,
           since: cursor.since,
           seen: cursor.seen,
           page: cursor.page,
+          nextSince: cursor.nextSince,
+          waitUntil: new Date(next),
           checkedAt: now,
           succeededAt: cursor.succeededAt,
           problemCode: err.code,
@@ -350,14 +431,28 @@ export class HelpdeskTriggers {
   }
 
   /**
-   * What a failed read means for the next one: a 429's wait; and where the list was refused, one embed fewer (the stats
-   * first, then the description), as the help desks' documentation doesn't promise every combination on a list.
+   * The baseline: when the automations began listening, by the help desk's clock, to the second. The clocks' difference
+   * is taken on the low side (the help desk's `Date` is rounded down, the box's time read after its answer), so a
+   * ticket made after the listening began never falls before it. A start more than a day ago, or none, counts from now.
+   */
+  async #baseline(desk: Desk, listeningSince: Date | null): Promise<Date> {
+    const deskNow = await desk.now();
+    const boxNow = this.services.clock().getTime();
+    const offset = deskNow ? deskNow.getTime() - boxNow : 0;
+    const since = listeningSince?.getTime();
+    const from =
+      since !== undefined && boxNow - since <= HELPDESK_STALE_MS ? Math.min(since, boxNow) : boxNow;
+    return new Date(Math.floor((from + offset) / 1000) * 1000);
+  }
+
+  /**
+   * What a failed read means for the next one: no credits left after a 429; and where the list was refused, one embed
+   * fewer (the stats first, then the description), as the help desks' documentation doesn't promise every combination
+   * on a list.
    */
   #noted(id: string, problem: DeskProblem): void {
-    if (problem.code === 'rate_limited') {
-      this.#retryAfter.set(id, problem.retryAfterMs ?? 0);
+    if (problem.code === 'rate_limited')
       this.#credits.set(id, { left: 0, at: this.services.clock().getTime() });
-    }
     if (problem.code === 'rejected') {
       const asked = this.#asked.get(id);
       if (asked?.stats) this.#noStats.add(id);
@@ -365,202 +460,197 @@ export class HelpdeskTriggers {
     }
   }
 
-  /** One read of the tickets updated since the cursor: the new tickets and answers, and where the cursor goes. */
+  /**
+   * One cycle's part of the list of tickets updated since the cursor: the new tickets and answers on the pages it gets
+   * through, and where the cursor goes.
+   */
   async #read(
     id: string,
     desk: Desk,
     cursor: HelpdeskCursor,
-    triggers: readonly HelpdeskTrigger[],
+    listened: Listened,
     budget: Budget,
   ): Promise<Found> {
+    const { triggers } = listened;
     const since = cursor.since;
-    const windowStart = new Date(since.getTime() - HELPDESK_OVERLAP_MS);
-    const include = {
+    const w: Window = {
+      windowStart: new Date(since.getTime() - HELPDESK_OVERLAP_MS),
+      baseline: cursor.baselineAt,
+    };
+    const include: DeskListIncludes = {
+      requester: true,
       stats: triggers.some((t) => t.event === 'requester_replied') && !this.#noStats.has(id),
-      // A new ticket's text comes with the list, so it costs no request of its own.
+      // A new ticket's text comes with the list, so it costs no read of its own.
       description: triggers.some((t) => t.event === 'ticket_created') && !this.#noDescription.has(id),
     };
-    this.#asked.set(id, include);
-    const seen = cursor.seen ?? {};
-
-    // The list: the first page always (its request was counted already), then on while a page held nothing new (a bulk
-    // change sharing one second) or, for Freshservice, which sorts by creation, while there is more.
-    const listed: DeskTicket[] = [];
-    let page = Math.max(1, cursor.page);
-    let lastPage = page;
-    let complete = false;
-    for (let read = 0; ; read++) {
-      const answer = await desk.tickets(windowStart, page, include);
-      listed.push(...answer.tickets);
-      lastPage = page;
-      if (!answer.more) {
-        complete = true;
-        break;
-      }
-      const allSeen = answer.tickets.every((t) => seen[t.id] === t.updatedAt.toISOString());
-      if (read + 1 >= PAGES_PER_CYCLE || !(desk.product === 'freshservice' || allSeen) || !budget.take())
-        break;
-      page++;
+    const seen: Record<string, string> = { ...(cursor.seen ?? {}) };
+    const fresh = (t: DeskTicket) => seen[t.id] !== lookedAt(t);
+    const key = JSON.stringify(include);
+    let embedded = this.#embedded.get(id);
+    if (embedded?.include !== key || embedded.tickets.size > EMBEDDED_MAX) {
+      embedded = { include: key, tickets: new Map() };
+      this.#embedded.set(id, embedded);
     }
-    listed.sort(byUpdate);
-    const fresh = listed.filter((t) => seen[t.id] !== t.updatedAt.toISOString());
-
-    const groups = await this.#groupNames(id, desk, fresh, budget);
+    const kept = embedded.tickets;
+    const unchanged = (t: DeskTicket) => {
+      const k = kept.get(t.id);
+      return k && lookedAt(k) === lookedAt(t) ? k : null;
+    };
+    // Where the list began; without it (a list begun before the poller kept it) the list is begun again.
+    let listFrom = cursor.nextSince;
+    let page = listFrom ? Math.max(1, cursor.page) : 1;
     const items: HelpdeskNewItem[] = [];
-    const nextSeen: Record<string, string> = { ...seen };
-    const unprocessed: DeskTicket[] = [];
     let problem: DeskProblem | null = null;
-    for (const [i, ticket] of fresh.entries()) {
-      if (problem || unprocessed.length || items.length >= EVENTS_PER_CYCLE) {
-        unprocessed.push(ticket);
-        continue;
-      }
-      try {
-        // The first ticket gets every request it needs, borrowed when the minute's share is spent: a ticket left
-        // unfinished comes first again next time, so this way each cycle gets past at least one.
-        const found = await this.#ticketItems(
-          id,
-          desk,
-          cursor,
-          windowStart,
-          triggers,
-          groups,
-          ticket,
-          budget,
-          i === 0,
+    let complete = false;
+    // The cycle's first ticket gets every credit it needs, borrowed when the minute's share is spent: a ticket left
+    // unfinished comes first again next time, so this way each cycle gets past at least one.
+    let borrow = true;
+    try {
+      pages: for (let read = 0; read < PAGES_PER_CYCLE; read++) {
+        if (read > 0 && !budget.allows(PAGE_CREDITS)) break;
+        this.#asked.set(id, NO_INCLUDES);
+        const bare = await desk.tickets(w.windowStart, page, NO_INCLUDES);
+        listFrom ??= bare.at ?? this.services.clock();
+        let more = bare.more;
+        const mayFire = bare.tickets.filter(
+          (t) =>
+            fresh(t) &&
+            ((isNew(t, w) && listens(id, triggers, 'ticket_created', t, undefined)) ||
+              (!!t.requesterId && listens(id, triggers, 'requester_replied', t, undefined))),
         );
-        // A ticket's items are signed together: one that doesn't fit after others waits, and comes first next time.
-        if (items.length && items.length + found.items.length > EVENTS_PER_CYCLE) {
-          unprocessed.push(ticket);
-          continue;
+        for (const t of bare.tickets) if (fresh(t) && !mayFire.includes(t)) seen[t.id] = lookedAt(t);
+        if (mayFire.length) {
+          let tickets = mayFire.map(unchanged).filter((t): t is DeskTicket => t !== null);
+          if (tickets.length < mayFire.length) {
+            if (!budget.allows(listCredits(desk.product, include), borrow)) break;
+            this.#asked.set(id, include);
+            const full = await desk.tickets(w.windowStart, page, include);
+            more ||= full.more;
+            for (const t of full.tickets) kept.set(t.id, t);
+            tickets = full.tickets.filter(fresh);
+          }
+          for (const ticket of tickets) {
+            if (items.length >= EVENTS_PER_CYCLE) break pages;
+            let found: { items: HelpdeskNewItem[]; done: boolean };
+            try {
+              found = await this.#ticketItems(id, desk, w, listened, ticket, budget, borrow);
+            } catch (err) {
+              // Gone since it was listed, or a ticket the help desk won't show (archived): nothing to sign for it,
+              // and no reason to stop the others.
+              if (!(err instanceof DeskProblem) || (err.code !== 'not_found' && err.code !== 'rejected'))
+                throw err;
+              found = { items: [], done: true };
+            }
+            if (!found.done) break pages;
+            // A ticket's items are signed together: one that doesn't fit after others waits, and comes first next time.
+            if (items.length && items.length + found.items.length > EVENTS_PER_CYCLE) break pages;
+            items.push(...found.items);
+            seen[ticket.id] = lookedAt(ticket);
+            borrow = false;
+          }
         }
-        items.push(...found.items);
-        if (found.done) nextSeen[ticket.id] = ticket.updatedAt.toISOString();
-        else unprocessed.push(ticket);
-      } catch (err) {
-        if (!(err instanceof DeskProblem)) throw err;
-        // Gone since it was listed, or a ticket the help desk won't show (archived): nothing to sign for it, and no
-        // reason to stop the others.
-        if (err.code === 'not_found' || err.code === 'rejected')
-          nextSeen[ticket.id] = ticket.updatedAt.toISOString();
-        else {
-          problem = err;
-          unprocessed.push(ticket);
+        if (!more) {
+          complete = true;
+          break;
         }
+        page++;
       }
+    } catch (err) {
+      if (!(err instanceof DeskProblem)) throw err;
+      problem = err;
     }
     // Signed oldest first, whichever ticket they are on.
     items.sort((a, b) => Date.parse(a.happenedAt) - Date.parse(b.happenedAt));
 
-    // The cursor: past every ticket looked at, never past one that wasn't.
-    const latest = (list: readonly DeskTicket[]) =>
-      list.reduce((max, t) => (t.updatedAt > max ? t.updatedAt : max), since);
-    let nextSince = since;
-    const [first] = unprocessed;
-    if (first) {
-      // `unprocessed` keeps the list's order: the first is the earliest update.
-      if (first.updatedAt > since) nextSince = first.updatedAt;
-    } else if (complete) {
-      // Everything was shown, also on the pages earlier cycles read (remembered as seen).
-      for (const at of Object.values(nextSeen)) {
-        const d = new Date(at);
-        if (d > nextSince) nextSince = d;
-      }
-      const last = latest(listed);
-      if (last > nextSince) nextSince = last;
-    } else if (desk.product === 'freshdesk') {
-      // Freshdesk lists by update, so whatever it hasn't shown yet came later.
-      nextSince = latest(listed);
+    if (complete) {
+      // Every page read and every ticket on them looked at: the next list starts where this one began, so a ticket
+      // that changed after its page was read is in it.
+      const next = listFrom && listFrom > since ? listFrom : since;
+      this.#embedded.delete(id);
+      return { items, since: next, nextSince: null, page: 1, seen: trimSeen(seen, next), problem };
     }
-    const nextPage =
-      nextSince > since ? 1 : !complete && !unprocessed.length ? lastPage + 1 : Math.max(1, cursor.page);
-
-    return { items, since: nextSince, page: nextPage, seen: trimSeen(nextSeen, nextSince), problem };
+    return { items, since, nextSince: listFrom, page, seen: trimSeen(seen, since), problem };
   }
 
   /**
-   * The groups' names, read again (one request a workspace) when a fresh ticket has a group, or may have one the list
-   * left out, in a workspace whose names are older than an hour.
+   * A ticket's group name: from the names kept (an hour), else from the group list read again, every page of it. Null
+   * when the group isn't on the list or the key may not read the list; undefined when it can't be told now (the budget,
+   * a failure), so a ticket waiting on it is looked at again next time instead of passed by. `borrow` as for the
+   * ticket.
    */
-  async #groupNames(
+  async #groupName(
     id: string,
     desk: Desk,
-    fresh: readonly DeskTicket[],
+    ticket: DeskTicket,
     budget: Budget,
-  ): Promise<Map<string, string>> {
-    const kept = this.#groups.get(id) ?? new Map<string, { at: number; names: Map<string, string> }>();
-    this.#groups.set(id, kept);
+    borrow: boolean,
+  ): Promise<string | null | undefined> {
+    const groupId = ticket.groupId;
+    if (!groupId) return null;
+    const workspace = ticket.workspaceId ?? '';
+    const byWorkspace = this.#groups.get(id) ?? new Map<string, Groups>();
+    this.#groups.set(id, byWorkspace);
+    const kept = byWorkspace.get(workspace);
     const now = this.services.clock().getTime();
-    const workspaces = new Set(fresh.filter((t) => t.groupId || t.partial).map((t) => t.workspaceId ?? ''));
-    for (const workspace of workspaces) {
-      const entry = kept.get(workspace);
-      if (entry && now - entry.at < GROUPS_FRESH_MS) continue;
-      if (!budget.take()) break;
+    const age = kept ? now - kept.at : Number.POSITIVE_INFINITY;
+    const name = kept?.names.get(groupId);
+    if (name !== undefined && age < GROUPS_FRESH_MS) return name;
+    // Read just now, and the group isn't on it: gone, or not one the key can see.
+    if (kept?.complete && age < GROUPS_MISSING_MS) return name ?? null;
+    const names = new Map<string, string>();
+    for (let page = 1; page <= GROUP_PAGES_MAX; page++) {
+      if (!budget.allows(PAGE_CREDITS, borrow)) return name;
+      let answer: { names: Map<string, string>; more: boolean };
       try {
-        kept.set(workspace, { at: now, names: await desk.groups(workspace || null) });
+        answer = await desk.groups(workspace || null, page);
       } catch (err) {
-        if (err instanceof DeskProblem && err.code === 'rate_limited') throw err;
-        // Without the names a group is said by its number; tried again in an hour.
-        kept.set(workspace, { at: now, names: entry?.names ?? new Map() });
+        if (!(err instanceof DeskProblem) || err.code === 'rate_limited' || err.code === 'unreachable')
+          throw err;
+        // The key may not read the groups: a group is said by its number, and the list tried again in an hour.
+        byWorkspace.set(workspace, { at: now, names: kept?.names ?? new Map(), complete: true });
+        return name ?? null;
       }
+      for (const [k, v] of answer.names) names.set(k, v);
+      if (!answer.more) break;
     }
-    // Group ids are the account's own: one map for every workspace.
-    return new Map([...kept.values()].flatMap((e) => [...e.names]));
+    byWorkspace.set(workspace, { at: now, names, complete: true });
+    return names.get(groupId) ?? null;
   }
 
   /** A ticket's new items: its creation, and its requester's answers. `done`: everything about it was read. */
   async #ticketItems(
     id: string,
     desk: Desk,
-    cursor: HelpdeskCursor,
-    windowStart: Date,
-    triggers: readonly HelpdeskTrigger[],
-    groups: ReadonlyMap<string, string>,
+    w: Window,
+    listened: Listened,
     listedTicket: DeskTicket,
     budget: Budget,
-    first: boolean,
+    borrow: boolean,
   ): Promise<{ items: HelpdeskNewItem[]; done: boolean }> {
-    const listened = this.#listened.get(id);
-    if (!listened) return { items: [], done: true };
-    const baseline = cursor.baselineAt;
+    const { triggers, row } = listened;
     let ticket = listedTicket;
-    const facts = (event: HelpdeskTriggerEvent): HelpdeskTriggerFacts => ({
-      kind: 'helpdesk',
-      connectionId: id,
-      event,
-      priority: helpdeskPriority(ticket.priority),
-      groupId: ticket.groupId,
-      groupName: ticket.groupId ? (groups.get(ticket.groupId) ?? null) : null,
-      ticketType: ticket.type,
-    });
-    // Whether a trigger listens; `unsure`: its group and type don't count, as the list may have left them out.
-    const listens = (event: HelpdeskTriggerEvent, unsure = false) =>
-      triggers.some((t) => {
-        const { groupId: _id, groupName: _name, ticketType: _type, ...loose } = t;
-        return t.event === event && helpdeskTriggerMatches(unsure ? loose : t, facts(event));
-      });
+    const isFor = (event: HelpdeskTriggerEvent, groupName: string | null | undefined) =>
+      listens(id, triggers, event, ticket, groupName);
 
-    // A new ticket: made after the baseline, and within what this read covers (one made long ago and changed now isn't).
-    // The requester's answers: only when something happened after the ticket was made, and the stats (when the help desk
-    // gives them) say the requester answered within what this read covers.
+    // A new ticket: made after the baseline, and within what this list covers (one made long ago and changed now
+    // isn't). The requester's answers: when the stats (where the help desk gives them) say the requester answered
+    // within what this list covers; without them any change may be one, so the conversations say.
     const answered = ticket.requesterRespondedAt;
-    const created =
-      ticket.createdAt > baseline &&
-      ticket.createdAt >= windowStart &&
-      listens('ticket_created', ticket.partial);
-    const replied =
+    const maybeCreated = isNew(ticket, w) && isFor('ticket_created', undefined);
+    const maybeReplied =
       !!ticket.requesterId &&
-      listens('requester_replied', ticket.partial) &&
-      (answered === undefined
-        ? ticket.updatedAt.getTime() - ticket.createdAt.getTime() > CHANGED_AFTER_MS
-        : answered !== null && answered >= windowStart && answered > baseline);
-    if (!created && !replied) return { items: [], done: true };
+      isFor('requester_replied', undefined) &&
+      (answered === undefined || (answered !== null && answered >= w.windowStart && answered >= w.baseline));
+    if (!maybeCreated && !maybeReplied) return { items: [], done: true };
 
     // The ticket itself, for what the list left out: a new ticket's text and who asked, and, from a list of every
     // workspace (which carries only the fields they all share), the group and type a trigger may filter on.
     const filters = triggers.some((t) => t.groupId || t.groupName || t.ticketType);
-    if ((created && (ticket.description === null || !ticket.requesterName)) || (ticket.partial && filters)) {
-      if (!budget.take(first)) return { items: [], done: false };
+    if (
+      (maybeCreated && (ticket.description === null || !ticket.requesterName)) ||
+      (ticket.partial && filters)
+    ) {
+      if (!budget.allows(TICKET_CREDITS, borrow)) return { items: [], done: false };
       const full = await desk.ticket(ticket.id);
       ticket = {
         ...ticket,
@@ -569,35 +659,50 @@ export class HelpdeskTriggers {
         ...(ticket.partial ? { groupId: full.groupId, type: full.type, partial: false } : {}),
       };
     }
-    const items: HelpdeskNewItem[] = [];
-    const groupName = facts('ticket_created').groupName;
+
+    // The group's name: when only a trigger that names the group by name would fire, the ticket waits for it; otherwise
+    // it is only for the run's words, read when the budget allows.
+    const named = (maybe: boolean, event: HelpdeskTriggerEvent) =>
+      maybe && isFor(event, undefined) && !isFor(event, null);
+    const needed = named(maybeCreated, 'ticket_created') || named(maybeReplied, 'requester_replied');
+    let groupName: string | null = null;
+    if (ticket.groupId) {
+      const known = await this.#groupName(id, desk, ticket, budget, needed && borrow);
+      if (known === undefined && needed) return { items: [], done: false };
+      groupName = known ?? null;
+    }
+    const created = maybeCreated && isFor('ticket_created', groupName);
+    const replied = maybeReplied && isFor('requester_replied', groupName);
+    if (!created && !replied) return { items: [], done: true };
+
     const item = (event: HelpdeskTriggerEvent, key: string, text: string, at: Date): HelpdeskNewItem => ({
       key,
       event,
       ticketId: ticket.id,
-      subject: clip(ticket.subject, HELPDESK_SUBJECT_MAX),
-      requester: clip(ticket.requesterName ?? '', HELPDESK_NAME_MAX),
+      subject: clipText(ticket.subject, HELPDESK_SUBJECT_MAX),
+      requester: clipText(ticket.requesterName ?? '', HELPDESK_NAME_MAX),
       priority: ticket.priority,
       status: ticket.status,
-      ticketType: ticket.type ? clip(ticket.type, 200) : null,
+      ticketType: ticket.type ? clipText(ticket.type, 200) : null,
       groupId: ticket.groupId,
-      groupName: groupName ? clip(groupName, 200) : null,
-      excerpt: clip(text.trim(), HELPDESK_EXCERPT_MAX),
-      url: helpdeskTicketUrl(listened.row.baseUrl, ticket.id),
+      groupName: groupName ? clipText(groupName, 200) : null,
+      excerpt: clipText(text.trim(), HELPDESK_EXCERPT_MAX),
+      url: helpdeskTicketUrl(row.baseUrl, ticket.id),
       happenedAt: at.toISOString(),
     });
-    if (created && listens('ticket_created'))
+    const items: HelpdeskNewItem[] = [];
+    if (created)
       items.push(item('ticket_created', `created:${ticket.id}`, ticket.description ?? '', ticket.createdAt));
-    if (!replied || !listens('requester_replied')) return { items, done: true };
-    for (let page = 1; page <= CONVERSATION_PAGES; page++) {
-      if (!budget.take(first)) return { items, done: false };
+    if (!replied) return { items, done: true };
+    // Every page: a long thread's newest answers are on its last one.
+    for (let page = 1; page <= CONVERSATION_PAGES_MAX; page++) {
+      if (!budget.allows(PAGE_CREDITS, borrow)) return { items: [], done: false };
       const { conversations, more } = await desk.conversations(ticket.id, page);
       for (const c of conversations)
         if (
-          !c.private &&
-          c.userId === ticket.requesterId &&
-          c.createdAt > baseline &&
-          c.createdAt >= windowStart
+          isRequesterAnswer(desk.product, c, ticket.requesterId) &&
+          c.createdAt >= w.baseline &&
+          c.createdAt >= w.windowStart
         )
           items.push(item('requester_replied', `reply:${c.id}`, c.body, c.createdAt));
       if (!more) break;
@@ -606,7 +711,7 @@ export class HelpdeskTriggers {
   }
 }
 
-/** The tickets remembered: those updated within the overlap before the cursor, the newest `SEEN_MAX`. */
+/** The tickets remembered: those updated within the overlap before the cursor or later, the newest `SEEN_MAX`. */
 export function trimSeen(seen: Readonly<Record<string, string>>, since: Date): Record<string, string> {
   const from = since.getTime() - HELPDESK_OVERLAP_MS;
   const kept = Object.entries(seen)

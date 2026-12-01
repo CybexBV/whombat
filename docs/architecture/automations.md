@@ -181,15 +181,19 @@ published automation details read their definition and publisher from one versio
 - **Help desk triggers** (`apps/server/src/helpdesk-triggers/`): a `helpdesk` trigger names a Freshdesk or
   Freshservice connection and its event (`ticket_created`, `requester_replied`), narrowed by priority, group and, on
   Freshservice, incident or service request (`packages/core/src/automations/helpdesk.ts`). The box can't be called, so
-  `HelpdeskTriggers` reads the connections a live automation listens to about once a minute, one read at a time
-  per connection and none in maintenance: the first read only notes the help desk's clock, later ones list tickets
-  updated since the cursor (`helpdesk_cursors`, a little overlap) and, for an answer, the ticket's public conversations
-  from its requester. At most 20 new tickets and answers commit a cycle, each mirrored once into `helpdesk_items` with a
-  content-free signed `helpdesk.ticket_created` or `helpdesk.requester_replied`; a failure backs off 1 to 15 minutes and
-  a 429 waits as long as it asks. Runs execute as outsiders' turns like mail runs: the ticket's words reach the agent
-  only inside `[[ticket …]] … [[/ticket]]` fences and leave the run's scope as mail text does, and the help desks'
-  only listed action is a private note on a ticket; actions that only upload a file aren't offered to such a run. A box runs such automations only from `0061_helpdesk_triggers`
-  (`release-gate.ts`), and an app below session minor 28 sees them as ones it can't read (`older-apps.ts`).
+  `HelpdeskTriggers` reads the connections a live automation listens to about once a minute, one read at a time per
+  connection and none in maintenance. Its baseline is when the first automation on the connection began listening
+  (`automations.helpdesk_active_at`), corrected by the help desk's clock; later reads list the tickets updated since the
+  cursor by when they were made (`helpdesk_cursors`: the window, its page, the next window and a saved 429 wait), each
+  page bare and again with embeds only when a ticket on it may fire, and, for an answer, every page of the ticket's
+  conversations, counting the requester's replies by their `source`. The budget counts Freshworks' credits. At most 20
+  new tickets and answers commit a cycle, each mirrored once into `helpdesk_items` with a content-free signed
+  `helpdesk.ticket_created` or `helpdesk.requester_replied`; a ticket whose group's name can't be read yet waits. Runs
+  execute as outsiders' turns like mail runs: the ticket's words reach the agent only inside `[[ticket …]] …
+  [[/ticket]]` fences and leave the run's scope as mail text does, and the help desks' only listed action is a private
+  note on a ticket; actions that only upload a file aren't offered to such a run. A box runs such automations only from
+  `0061_helpdesk_triggers` (`release-gate.ts`), and an app below session minor 28 sees them as ones it can't read
+  (`older-apps.ts`).
 - **Report trackers** (`apps/server/src/trackers/`): a tracker connection names its driver, an owner-installed plugin
   (`$WHOMBAT_HOME/plugins/<id>/plugin.mjs`, imported at start, every call timed and its answers checked) that speaks
   the tracker and gives its words. Reports are mirrored by a poller for connections a live automation listens to and
