@@ -1,25 +1,34 @@
 /**
  * In-turn context compaction for Digger, modelled on Pi's compaction design with Hermes's
- * structured handoff summary prompt.
+ * structured handoff summary prompt and Hermes's lean-mode additions.
  *
  * When a request approaches the model's context window (`modelContextLength` minus reply/tool
- * margins), compacts the older part of `ModelMessage[]` with one `oneShot` model call while:
+ * margins), compacts the older part of `ModelMessage[]` with a `oneShot` model call while:
+ * - keeping the first few messages of the conversation as they are,
  * - never splitting a tool call from its matching tool result,
  * - keeping recent messages verbatim (including signed replay carriers),
+ * - adding what a model's summary loses (the person's own words, exact ids, skills to load again,
+ *   a `session_search` pointer; see `extras.ts`),
+ * - retrying a failed summary with shorter input and, when asked, falling back to a summary built
+ *   without the model (`fallback.ts`),
  * - keeping the system prompt, tool list, and cache prefix untouched so prompt caching still hits,
  * - returning structured before/after counts so the loop can log what happened.
  */
-import { modelContextLength } from '../claude/catalog.js';
+import { MODEL_METADATA, modelContextLength, nativeModel } from '../claude/catalog.js';
 import {
   collectCompletion,
   type ModelEffort,
+  type ModelErrorCode,
   type ModelMessage,
   type ModelRequest,
   type ModelToolDefinition,
   type ModelTransport,
+  ModelTransportError,
   type ModelUsage,
 } from '../model/types.js';
-import { DEFAULT_KEEP_RECENT_TOKENS, findCutPoint } from './cut.js';
+import { alignPrefixEnd, type CutPlan, DEFAULT_KEEP_RECENT_TOKENS, findCutPoint } from './cut.js';
+import { buildSummaryExtras, hasSessionSearch, stripSummaryExtras } from './extras.js';
+import { buildFallbackSummary } from './fallback.js';
 import {
   buildSummaryPrompt,
   extractFileOperations,
@@ -27,12 +36,20 @@ import {
   formatCompactionSummaryMessage,
   formatFileOperations,
   isCompactionSummaryMessage,
+  MAX_SUMMARY_INPUT_CHARS,
   redactSummarySecrets,
+  SUMMARY_TOOL_RESULT_MAX_CHARS,
   serializeMessagesForSummary,
   stripFileOperationsTags,
   stripThinkBlocks,
 } from './prompt.js';
-import { type ContextUsageAnchor, estimateRequestTokens, type RequestTokenEstimate } from './tokens.js';
+import {
+  type ContextUsageAnchor,
+  estimateMessagesTokens,
+  estimateRequestTokens,
+  type RequestTokenEstimate,
+} from './tokens.js';
+import { fitToolOutput } from './trim.js';
 
 /** Default context window when a model is unknown and does not request `[1m]`. */
 export const DEFAULT_CONTEXT_WINDOW = 200_000;
@@ -48,11 +65,74 @@ export type CompactionErrorCode = 'truncated' | 'refusal' | 'tool_call' | 'empty
 /** Typed error raised when a summary model call produces an unusable checkpoint. */
 export class CompactionError extends Error {
   readonly code: CompactionErrorCode;
+  /** What the unusable summary call cost, so retries are still counted. */
+  readonly usage?: ModelUsage;
 
-  constructor(code: CompactionErrorCode, message: string) {
+  constructor(code: CompactionErrorCode, message: string, usage?: ModelUsage) {
     super(message);
     this.name = 'CompactionError';
     this.code = code;
+    if (usage) this.usage = usage;
+  }
+}
+
+/** Opening messages kept as they are ahead of the summary (Hermes's `protect_first_n`). */
+export const DEFAULT_PROTECTED_PREFIX_COUNT = 3;
+
+/**
+ * Largest share of the compaction threshold those opening messages may take. A huge first message (a pasted
+ * document) is summarised like the rest instead, or every compaction would have to keep it.
+ */
+export const PROTECTED_PREFIX_MAX_SHARE = 0.1;
+
+/**
+ * What the summariser reads on each attempt. A summary that failed (cut off, refused, timed out, too long) is
+ * retried with shorter tool output and a shorter transcript.
+ */
+export const SUMMARY_INPUT_STEPS: readonly { toolResultChars: number; totalChars: number }[] = [
+  { toolResultChars: SUMMARY_TOOL_RESULT_MAX_CHARS, totalChars: MAX_SUMMARY_INPUT_CHARS },
+  { toolResultChars: 500, totalChars: 80_000 },
+  { toolResultChars: 200, totalChars: 40_000 },
+];
+
+/**
+ * Share of the usable limit a compaction forced by the provider's refusal aims for. The local estimate let the
+ * refused request through, so it is trusted with a wide margin.
+ */
+export const OVERFLOW_TARGET_RATIO = 0.7;
+
+/**
+ * Failures a retry or a summary without the model can't help: a stop, a rate limit, a sign-in, billing or setup
+ * problem. The turn's own next call meets the same problem, so cutting history down for it would lose detail for
+ * nothing.
+ */
+const SUMMARY_FAILURES_NOT_RETRIED: ReadonlySet<ModelErrorCode> = new Set<ModelErrorCode>([
+  'cancelled',
+  'rate_limit',
+  'authentication_failed',
+  'logged_out',
+  'billing_error',
+  'extra_usage_blocked',
+  'extra_usage_unknown',
+  'cli_missing',
+  'gateway_config',
+]);
+
+/** True when a failed summary call is worth another attempt, or a summary built without the model. */
+export function isRecoverableSummaryFailure(err: unknown): boolean {
+  if (err instanceof ModelTransportError) return !SUMMARY_FAILURES_NOT_RETRIED.has(err.code);
+  return true;
+}
+
+/**
+ * The pinned context window of a model Digger knows, or null when it doesn't (an alias it can't resolve, the
+ * plan's `default`, a ChatGPT model). Callers that must stay cautious use this instead of the 200k guess.
+ */
+export function knownContextWindow(model: string): number | null {
+  try {
+    return MODEL_METADATA[nativeModel(model.trim())]?.contextWindow ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -113,6 +193,55 @@ export function resolveKeepRecentTokens(params: {
     return Math.max(0, Math.floor(params.keepRecentTokens));
   }
   return Math.min(DEFAULT_KEEP_RECENT_TOKENS, Math.max(256, Math.floor(params.thresholdTokens * 0.25)));
+}
+
+/**
+ * Resolves how many opening messages stay as they are. Once a summary exists, exactly the messages before it
+ * (an earlier compaction kept them, and anything before a summary would otherwise be lost; a conversation
+ * compacted before this rule has its summary first and keeps none). Before that, `requested` (default 3),
+ * and by default none when they would take more than `PROTECTED_PREFIX_MAX_SHARE` of the threshold.
+ */
+export function resolveProtectedPrefixCount(
+  messages: readonly ModelMessage[],
+  params: { requested?: number; thresholdTokens: number },
+): number {
+  const firstSummary = messages.findIndex((m) => isCompactionSummaryMessage(m));
+  if (firstSummary >= 0) return firstSummary;
+  const requested = Math.max(0, Math.floor(params.requested ?? DEFAULT_PROTECTED_PREFIX_COUNT));
+  if (requested === 0 || params.requested !== undefined) return requested;
+  const end = alignPrefixEnd(messages, requested);
+  if (estimateMessagesTokens(messages.slice(0, end)) > params.thresholdTokens * PROTECTED_PREFIX_MAX_SHARE) {
+    return 0;
+  }
+  return requested;
+}
+
+/**
+ * Plans where to cut: the opening messages from `resolveProtectedPrefixCount`, then the summarised part, then
+ * the recent messages kept as they are. On a conversation not yet compacted, the default opening is given up
+ * when keeping it would leave nothing to summarise.
+ */
+export function planCompactionCut(
+  messages: readonly ModelMessage[],
+  params: { keepRecentTokens: number; protectedPrefixCount?: number; thresholdTokens: number },
+): CutPlan {
+  const protectedPrefixCount = resolveProtectedPrefixCount(messages, {
+    ...(params.protectedPrefixCount !== undefined ? { requested: params.protectedPrefixCount } : {}),
+    thresholdTokens: params.thresholdTokens,
+  });
+  const plan = (prefix: number) =>
+    findCutPoint(messages, {
+      keepRecentTokens: params.keepRecentTokens,
+      protectedPrefixCount: prefix,
+      isSummaryMessage: isCompactionSummaryMessage,
+    });
+  const cut = plan(protectedPrefixCount);
+  const canGiveUpOpening =
+    !cut.hasCompactableMessages &&
+    protectedPrefixCount > 0 &&
+    params.protectedPrefixCount === undefined &&
+    !messages.some((m) => isCompactionSummaryMessage(m));
+  return canGiveUpOpening ? plan(0) : cut;
 }
 
 export interface CompactionCheckParams {
@@ -178,7 +307,7 @@ export interface CompactionParams extends CompactionCheckParams {
   cache?: ModelRequest['cache'];
   /** Recent token budget kept verbatim (default 20,000, scaled down on small windows). */
   keepRecentTokens?: number;
-  /** Optional number of leading messages preserved untouched before the summary (default 0). */
+  /** Leading messages preserved untouched before the summary (default 3, see `resolveProtectedPrefixCount`). */
   protectedPrefixCount?: number;
   /** Optional separate model ID for the summary call (defaults to `model`). */
   summaryModel?: string;
@@ -194,6 +323,12 @@ export interface CompactionParams extends CompactionCheckParams {
   signal?: AbortSignal;
   /** When true, skips committing if the compacted estimate did not shrink compared to before. */
   requireShrink?: boolean;
+  /** Summary calls tried before giving up (default 1); each retry reads shorter input (`SUMMARY_INPUT_STEPS`). */
+  summaryAttempts?: number;
+  /** When every attempt fails, write the summary without the model instead of throwing (default false). */
+  fallbackSummary?: boolean;
+  /** The conversation's session id, named in the summary so lost detail can be found with `session_search`. */
+  sessionId?: string;
   /** Clock override for deterministic duration stats in tests. */
   now?: () => number;
 }
@@ -218,6 +353,14 @@ export interface CompactionStats {
   readFiles: string[];
   modifiedFiles: string[];
   durationMs: number;
+  /** Summary calls made (0 when nothing was summarised). */
+  summaryAttempts: number;
+  /** True when the summary was written without the model after every attempt failed. */
+  fallbackUsed: boolean;
+  /** Why the last failed summary attempt failed, when one did. */
+  summaryError?: string;
+  /** Tool outputs cut to make the request fit (see `trim.ts`). */
+  trimmedToolOutputs: number;
 }
 
 /** Result of `compactHistory` or `compactIfNeeded`. */
@@ -232,7 +375,10 @@ export interface CompactionOutcome {
   cache: ModelRequest['cache'];
   /** Resulting message history (`[...protectedPrefix, summaryMessage, ...keptRecent]` when compacted). */
   messages: ModelMessage[];
-  /** Bare generated summary body (without handoff prefix), present when `compacted` is true. */
+  /**
+   * Bare summary body (without handoff prefix), present when a summary was made. A compaction that only cut
+   * oversized tool output is `compacted` without one.
+   */
   summary?: string;
   stats: CompactionStats;
 }
@@ -271,14 +417,116 @@ function makeSkippedOutcome(params: {
       readFiles: [],
       modifiedFiles: [],
       durationMs: params.durationMs,
+      summaryAttempts: 0,
+      fallbackUsed: false,
+      trimmedToolOutputs: 0,
     },
   };
 }
 
+function addUsage(a: ModelUsage | undefined, b: ModelUsage | undefined): ModelUsage | undefined {
+  if (!b) return a;
+  if (!a) return b;
+  const cost =
+    typeof a.costUsd === 'number' || typeof b.costUsd === 'number'
+      ? (a.costUsd ?? 0) + (b.costUsd ?? 0)
+      : undefined;
+  const reasoning =
+    a.reasoningTokens !== undefined || b.reasoningTokens !== undefined
+      ? (a.reasoningTokens ?? 0) + (b.reasoningTokens ?? 0)
+      : undefined;
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    uncachedInputTokens: a.uncachedInputTokens + b.uncachedInputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+    ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
+    ...(cost !== undefined ? { costUsd: cost } : {}),
+  };
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+interface SummaryRequestInput {
+  attempt: number;
+  messages: readonly ModelMessage[];
+  previousSummary?: string;
+  isSplitTurn: boolean;
+}
+
+/** One summary call; throws `CompactionError` when the answer can't be used as a summary. */
+async function requestSummary(
+  params: CompactionParams,
+  input: SummaryRequestInput,
+): Promise<{ text: string; usage: ModelUsage }> {
+  const step = SUMMARY_INPUT_STEPS[Math.min(input.attempt, SUMMARY_INPUT_STEPS.length - 1)] as {
+    toolResultChars: number;
+    totalChars: number;
+  };
+  const conversationText = serializeMessagesForSummary(input.messages, {
+    maxToolResultChars: step.toolResultChars,
+    maxTotalChars: step.totalChars,
+  });
+  const prompt = buildSummaryPrompt({
+    conversationText,
+    ...(input.previousSummary ? { previousSummary: input.previousSummary } : {}),
+    isSplitTurn: input.isSplitTurn,
+    ...(params.focusTopic ? { focusTopic: params.focusTopic } : {}),
+    ...(params.todayIsoDate ? { todayIsoDate: params.todayIsoDate } : {}),
+    previousSummaryMaxChars: Math.floor(step.totalChars * 0.4),
+  });
+
+  const summaryRequest: ModelRequest = {
+    model: params.summaryModel ?? params.model,
+    system: prompt.system,
+    messages: [{ role: 'user', content: prompt.user }],
+    tools: [],
+    effort: params.summaryEffort ?? 'low',
+    cache: { oneShot: true },
+    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+    ...(params.signal ? { signal: params.signal } : {}),
+  };
+
+  const completion = await collectCompletion(params.transport.stream(summaryRequest));
+
+  if (completion.stopReason === 'max_tokens') {
+    throw new CompactionError(
+      'truncated',
+      'Compaction summary hit the output token limit and is incomplete.',
+      completion.usage,
+    );
+  }
+  if (completion.stopReason === 'refusal' || completion.refusal) {
+    throw new CompactionError(
+      'refusal',
+      `Compaction summary was refused: ${completion.refusal || 'model declined to summarize.'}`,
+      completion.usage,
+    );
+  }
+  if (completion.toolCalls.length > 0) {
+    throw new CompactionError(
+      'tool_call',
+      'Compaction summarizer attempted to call a tool.',
+      completion.usage,
+    );
+  }
+
+  const cleaned = redactSummarySecrets(stripThinkBlocks(completion.text)).trim();
+  if (!cleaned) {
+    throw new CompactionError('empty', 'Compaction summarizer returned an empty summary.', completion.usage);
+  }
+  return { text: cleaned, usage: completion.usage };
+}
+
 /**
  * Unconditionally compacts `messages` (regardless of threshold) when a valid tool-safe cut exists.
- * Makes at most ONE model call via `transport` with `cache: { oneShot: true }` and empty `tools`,
- * leaving `system`, `tools`, `cache`, and the kept recent messages untouched.
+ * Makes up to `summaryAttempts` model calls via `transport` with `cache: { oneShot: true }` and empty
+ * `tools`, leaving `system`, `tools`, `cache`, the opening messages and the kept recent messages
+ * untouched. When every attempt fails it throws, or with `fallbackSummary` writes the summary without
+ * the model; a stop, sign-in, billing or setup failure always throws.
  */
 export async function compactHistory(params: CompactionParams): Promise<CompactionOutcome> {
   const clock = params.now ?? (() => performance.now());
@@ -290,12 +538,12 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
     ...(params.keepRecentTokens !== undefined ? { keepRecentTokens: params.keepRecentTokens } : {}),
   });
 
-  const cut = findCutPoint(params.messages, {
+  const cut = planCompactionCut(params.messages, {
     keepRecentTokens,
     ...(params.protectedPrefixCount !== undefined
       ? { protectedPrefixCount: params.protectedPrefixCount }
       : {}),
-    isSummaryMessage: isCompactionSummaryMessage,
+    thresholdTokens: check.thresholdTokens,
   });
 
   if (!cut.hasCompactableMessages) {
@@ -328,50 +576,63 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
   }
 
   const fileOps = extractFileOperations(messagesToSummarize, previousSummary);
-  const conversationText = serializeMessagesForSummary(messagesToSummarize);
-  const prompt = buildSummaryPrompt({
-    conversationText,
-    ...(previousSummary ? { previousSummary } : {}),
-    isSplitTurn: cut.isSplitTurn,
-    ...(params.focusTopic ? { focusTopic: params.focusTopic } : {}),
-    ...(params.todayIsoDate ? { todayIsoDate: params.todayIsoDate } : {}),
-  });
+  const extras = redactSummarySecrets(
+    buildSummaryExtras({
+      summarized: messagesToSummarize,
+      kept: cut.keptMessages,
+      ...(previousSummary ? { previousSummary } : {}),
+      contextWindow: check.contextWindow,
+      ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+      sessionSearchAvailable: hasSessionSearch(params.tools),
+    }),
+  );
+  // The sections rebuilt here are left out of what the summariser reads, so it doesn't spend its answer copying them.
+  const previousForPrompt = previousSummary ? stripSummaryExtras(previousSummary) || undefined : undefined;
 
-  const summaryRequest: ModelRequest = {
-    model: params.summaryModel ?? params.model,
-    system: prompt.system,
-    messages: [{ role: 'user', content: prompt.user }],
-    tools: [],
-    effort: params.summaryEffort ?? 'low',
-    cache: { oneShot: true },
-    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-    ...(params.signal ? { signal: params.signal } : {}),
-  };
-
-  const completion = await collectCompletion(params.transport.stream(summaryRequest));
-
-  if (completion.stopReason === 'max_tokens') {
-    throw new CompactionError(
-      'truncated',
-      'Compaction summary hit the output token limit and is incomplete.',
-    );
-  }
-  if (completion.stopReason === 'refusal' || completion.refusal) {
-    throw new CompactionError(
-      'refusal',
-      `Compaction summary was refused: ${completion.refusal || 'model declined to summarize.'}`,
-    );
-  }
-  if (completion.toolCalls.length > 0) {
-    throw new CompactionError('tool_call', 'Compaction summarizer attempted to call a tool.');
-  }
-
-  const cleaned = redactSummarySecrets(stripThinkBlocks(completion.text)).trim();
-  if (!cleaned) {
-    throw new CompactionError('empty', 'Compaction summarizer returned an empty summary.');
+  const maxAttempts = Math.max(1, Math.floor(params.summaryAttempts ?? 1));
+  let summaryUsage: ModelUsage | undefined;
+  let modelSummary: string | null = null;
+  let lastError: unknown;
+  let attemptsMade = 0;
+  for (let attempt = 0; attempt < maxAttempts && !params.signal?.aborted; attempt += 1) {
+    attemptsMade += 1;
+    try {
+      const result = await requestSummary(params, {
+        attempt,
+        messages: messagesToSummarize,
+        ...(previousForPrompt ? { previousSummary: previousForPrompt } : {}),
+        isSplitTurn: cut.isSplitTurn,
+      });
+      summaryUsage = addUsage(summaryUsage, result.usage);
+      modelSummary = result.text;
+      break;
+    } catch (err) {
+      if (err instanceof CompactionError) summaryUsage = addUsage(summaryUsage, err.usage);
+      lastError = err;
+      if (params.signal?.aborted || !isRecoverableSummaryFailure(err)) throw err;
+    }
   }
 
-  const summaryBody = `${stripFileOperationsTags(cleaned)}${formatFileOperations(fileOps)}`.trim();
+  let core: string;
+  let fallbackUsed = false;
+  if (modelSummary !== null) {
+    core = stripSummaryExtras(stripFileOperationsTags(modelSummary));
+  } else {
+    if (params.signal?.aborted || !params.fallbackSummary) {
+      throw (
+        lastError ??
+        new ModelTransportError({ message: 'Compaction was cancelled.', code: 'cancelled', retryable: false })
+      );
+    }
+    core = buildFallbackSummary({
+      messages: messagesToSummarize,
+      ...(previousSummary ? { previousSummary } : {}),
+      ...(lastError !== undefined ? { reason: errorText(lastError) } : {}),
+    });
+    fallbackUsed = true;
+  }
+
+  const summaryBody = `${core}${extras}${formatFileOperations(fileOps)}`.trim();
   const summaryMessage = formatCompactionSummaryMessage(summaryBody);
   const compactedMessages: ModelMessage[] = [...cut.protectedPrefix, summaryMessage, ...cut.keptMessages];
 
@@ -417,13 +678,94 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
       thresholdTokens: check.thresholdTokens,
       estimateBefore: check.estimate,
       estimateAfter,
-      summaryUsage: completion.usage,
+      ...(summaryUsage ? { summaryUsage } : {}),
       isSplitTurn: cut.isSplitTurn,
       readFiles: fileOps.readFiles,
       modifiedFiles: fileOps.modifiedFiles,
       durationMs,
+      summaryAttempts: attemptsMade,
+      fallbackUsed,
+      ...(lastError !== undefined ? { summaryError: errorText(lastError) } : {}),
+      trimmedToolOutputs: 0,
     },
   };
+}
+
+/**
+ * Cuts oversized tool output in `outcome`'s messages, compacted or not, until the estimated request fits
+ * `targetTokens`. Returns `outcome` unchanged when nothing needed cutting; otherwise a `compacted` outcome whose
+ * `summary` is whatever the compaction made (none when it only cut tool output).
+ */
+export function fitOutcomeToolOutput(
+  outcome: CompactionOutcome,
+  params: {
+    system?: ModelRequest['system'];
+    tools?: readonly ModelToolDefinition[];
+    targetTokens: number;
+    includeThinking?: boolean;
+  },
+): CompactionOutcome {
+  const fitted = fitToolOutput({
+    messages: outcome.messages,
+    system: params.system,
+    tools: params.tools,
+    targetTokens: params.targetTokens,
+    ...(params.includeThinking !== undefined ? { includeThinking: params.includeThinking } : {}),
+  });
+  if (fitted.trimmed === 0) return outcome;
+  const estimateAfter = estimateRequestTokens({
+    system: params.system,
+    messages: fitted.messages,
+    tools: params.tools,
+    ...(params.includeThinking !== undefined ? { includeThinking: params.includeThinking } : {}),
+  });
+  const { skipReason: _skipReason, ...rest } = outcome;
+  return {
+    ...rest,
+    compacted: true,
+    messages: fitted.messages,
+    stats: {
+      ...outcome.stats,
+      messagesAfter: fitted.messages.length,
+      tokensAfter: estimateAfter.totalTokens,
+      estimateAfter,
+      trimmedToolOutputs: fitted.trimmed,
+    },
+  };
+}
+
+export interface OverflowCompactionParams extends CompactionParams {
+  /** The context limit the provider named when it refused the request, in tokens (default: the model's window). */
+  overflowLimitTokens?: number;
+}
+
+/**
+ * Compacts right away after the provider refused a request as too long, whatever the usual threshold says,
+ * aiming at `OVERFLOW_TARGET_RATIO` of the limit (less the reply reserve) so the retried request fits. When the
+ * summary and the kept messages still don't fit, oversized tool output among them is cut.
+ */
+export async function compactForOverflow(params: OverflowCompactionParams): Promise<CompactionOutcome> {
+  const window = resolveContextWindow(params.model, params.contextWindow);
+  const named = params.overflowLimitTokens;
+  const limit =
+    typeof named === 'number' && Number.isFinite(named) && named > 0
+      ? Math.min(window, Math.floor(named))
+      : window;
+  const reserve =
+    params.reserveTokens !== undefined
+      ? Math.max(0, Math.floor(params.reserveTokens))
+      : Math.max(DEFAULT_RESERVE_TOKENS, Math.max(0, Math.floor(params.maxTokens ?? 0)));
+  const targetTokens = Math.max(1, Math.floor(Math.max(1, limit - reserve) * OVERFLOW_TARGET_RATIO));
+  const recentShare = Math.max(256, Math.floor(targetTokens * 0.25));
+  const keepRecentTokens = Math.min(params.keepRecentTokens ?? DEFAULT_KEEP_RECENT_TOKENS, recentShare);
+
+  const outcome = await compactHistory({ ...params, contextWindow: limit, keepRecentTokens });
+  return fitOutcomeToolOutput(outcome, {
+    system: params.system,
+    tools: params.tools,
+    targetTokens,
+    ...(params.includeThinking !== undefined ? { includeThinking: params.includeThinking } : {}),
+  });
 }
 
 /**

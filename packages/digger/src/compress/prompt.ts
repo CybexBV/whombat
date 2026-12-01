@@ -3,6 +3,7 @@
  * handoff framing adapted from Hermes Agent's context compressor and Pi's compaction utilities.
  */
 import type { ModelContentBlock, ModelMessage, ModelUserMessage } from '../model/types.js';
+import { sampleSummaryRecords } from './sample.js';
 
 /** Maximum characters kept per tool result when serializing conversation history for summarization. */
 export const SUMMARY_TOOL_RESULT_MAX_CHARS = 2000;
@@ -123,7 +124,8 @@ function formatToolArgs(input: Record<string, unknown>): string {
 
 /**
  * Serializes `ModelMessage[]` into plain transcript text so the summarizer treats it strictly as
- * source data rather than a live conversation to continue.
+ * source data rather than a live conversation to continue. A transcript longer than `maxTotalChars`
+ * is sampled evenly from start to end (see `sample.ts`) rather than cut in the middle.
  */
 export function serializeMessagesForSummary(
   messages: readonly ModelMessage[],
@@ -166,7 +168,7 @@ export function serializeMessagesForSummary(
     }
   }
 
-  return boundSummaryInput(redactSummarySecrets(parts.join('\n\n')), maxTotalChars);
+  return sampleSummaryRecords(parts.map(redactSummarySecrets), maxTotalChars);
 }
 
 /* Cumulative file operation tracking (Pi design, covering Digger and Hermes file tools) ---------------------------- */
@@ -375,6 +377,8 @@ export interface BuildSummaryPromptParams {
   isSplitTurn?: boolean;
   focusTopic?: string;
   todayIsoDate?: string;
+  /** Longest part of the previous summary passed on (default 40% of `MAX_SUMMARY_INPUT_CHARS`). */
+  previousSummaryMaxChars?: number;
 }
 
 /**
@@ -409,7 +413,7 @@ export function buildSummaryPrompt(params: BuildSummaryPromptParams): SummaryPro
   if (previousSummary) {
     const boundedPrev = boundSummaryInput(
       redactSummarySecrets(stripFileOperationsTags(previousSummary)),
-      Math.floor(MAX_SUMMARY_INPUT_CHARS * 0.4),
+      params.previousSummaryMaxChars ?? Math.floor(MAX_SUMMARY_INPUT_CHARS * 0.4),
     );
     sections.push(`<previous-summary>\n${boundedPrev}\n</previous-summary>`);
   }

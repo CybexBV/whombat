@@ -1,0 +1,178 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { formatCompactionSummaryMessage, isCompactionSummaryMessage } from './compress/index.js';
+import type { BeforeModelCallContext } from './loop/types.js';
+import { FakeModelTransport, fakeErrorReply, fakeTextReply } from './model/fake.js';
+import type { ModelMessage, ModelToolDefinition } from './model/types.js';
+import { SessionStore } from './session/store.js';
+import { TODO_INJECTION_HEADER, TodoStore } from './tools/index.js';
+import { createCompactionBeforeModelCall } from './turn-compression.js';
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+});
+
+function longText(label: string, chars: number): string {
+  return `${label}: ${'alpha beta gamma delta '.repeat(Math.ceil(chars / 23)).slice(0, chars)}`;
+}
+
+async function sessionWith(messages: readonly ModelMessage[]) {
+  const dir = await mkdtemp(join(tmpdir(), 'digger-turn-compression-'));
+  tempDirs.push(dir);
+  const store = new SessionStore(dir);
+  const session = await store.create();
+  await session.appendMany(messages);
+  return { store, session };
+}
+
+function contextFor(
+  session: BeforeModelCallContext['session'],
+  extra: Partial<BeforeModelCallContext> = {},
+): BeforeModelCallContext {
+  return {
+    session,
+    messages: session.messages,
+    system: 'You are Dusty.',
+    tools: [],
+    model: 'sonnet',
+    modelCalls: 1,
+    usage: { inputTokens: 0, outputTokens: 0 },
+    lastCallUsage: null,
+    signal: new AbortController().signal,
+    ...extra,
+  };
+}
+
+const conversation: ModelMessage[] = [
+  { role: 'user', content: 'Opening.' },
+  { role: 'assistant', content: 'Hello.' },
+  { role: 'user', content: 'Please keep the backups on the NAS.' },
+  { role: 'assistant', content: longText('plan', 2_000) },
+  { role: 'user', content: longText('details', 2_000) },
+  { role: 'assistant', content: longText('reply', 2_000) },
+  { role: 'user', content: 'What now?' },
+];
+
+describe('in-turn compaction hook', () => {
+  it('compacts when the provider refused the request as too long, even below the threshold', async () => {
+    const { store, session } = await sessionWith(conversation);
+    const transport = new FakeModelTransport([
+      fakeTextReply('## Goal\nKeep backups on the NAS.', { usage: { inputTokens: 700, outputTokens: 60 } }),
+    ]);
+    const logs: string[] = [];
+    const todos = new TodoStore();
+    todos.write([{ id: '1', content: 'Check the NAS schedule', status: 'in_progress' }]);
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-1',
+      todoStore: todos,
+      options: { keepRecentTokens: 200 },
+      now: () => 1_000,
+      log: (m) => logs.push(m),
+    });
+
+    // Without the refusal the request is far below the window: nothing happens.
+    expect(await hook(contextFor(session))).toBeUndefined();
+    expect(transport.requests).toHaveLength(0);
+
+    const patch = await hook(contextFor(session, { forceCompaction: true, overflowLimitTokens: 150_000 }));
+    expect(transport.requests).toHaveLength(1);
+    const messages = patch?.messages ?? [];
+    expect(messages.slice(0, 3)).toEqual(conversation.slice(0, 3));
+    const summary = messages.find((m) => isCompactionSummaryMessage(m));
+    expect(String(summary?.content)).toContain('Keep backups on the NAS.');
+    expect(String(summary?.content)).toContain(TODO_INJECTION_HEADER);
+    expect(patch?.usage).toMatchObject({ inputTokens: 700, outputTokens: 60 });
+    expect(logs.some((l) => l.includes('too long'))).toBe(true);
+
+    // The checkpoint is in the log: a cold resume reads the compacted history.
+    store.evictWarm(session.id);
+    const resumed = await store.resume(session.id);
+    expect(resumed?.messages.some((m) => isCompactionSummaryMessage(m))).toBe(true);
+  });
+
+  it('carries on with a summary written without the model when the summariser keeps failing', async () => {
+    const { session } = await sessionWith(conversation);
+    const failure = { message: 'Upstream timed out', code: 'timeout' as const, retryable: true };
+    const transport = new FakeModelTransport([
+      fakeErrorReply(failure),
+      fakeErrorReply(failure),
+      fakeErrorReply(failure),
+    ]);
+    const logs: string[] = [];
+    const tools: ModelToolDefinition[] = [
+      { name: 'session_search', description: 'Search past sessions.', inputSchema: { type: 'object' } },
+    ];
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-2',
+      todoStore: null,
+      options: { contextWindow: 1_500, reserveTokens: 300, keepRecentTokens: 200 },
+      now: () => 1_000,
+      log: (m) => logs.push(m),
+    });
+
+    const patch = await hook(contextFor(session, { tools }));
+    expect(transport.requests).toHaveLength(3);
+    const summary = (patch?.messages ?? []).find((m) => isCompactionSummaryMessage(m));
+    expect(summary).toBeDefined();
+    expect(String(summary?.content)).toContain('> details: alpha beta');
+    expect(String(summary?.content)).toContain(`session_id='${session.id}'`);
+    expect(logs.some((l) => l.includes('without the model'))).toBe(true);
+    expect(session.messages.some((m) => isCompactionSummaryMessage(m))).toBe(true);
+  });
+
+  it('cuts a huge new tool output when there is nothing older to summarise, without a todo note', async () => {
+    const messages: ModelMessage[] = [
+      formatCompactionSummaryMessage('## Goal\nImport the export.'),
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'big', name: 'Read', input: { file_path: 'export.csv' } }],
+      },
+      { role: 'tool', toolCallId: 'big', content: longText('rows', 200_000) },
+    ];
+    const { session } = await sessionWith(messages);
+    const todos = new TodoStore();
+    todos.write([{ id: '1', content: 'Import rows', status: 'pending' }]);
+    const transport = new FakeModelTransport([]);
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-3',
+      todoStore: todos,
+      now: () => 1_000,
+      log: () => {},
+    });
+
+    const patch = await hook(contextFor(session, { forceCompaction: true, overflowLimitTokens: 30_000 }));
+    expect(transport.requests).toHaveLength(0);
+    const out = patch?.messages ?? [];
+    expect(out).toHaveLength(3);
+    expect(String(out[2]?.content).length).toBeLessThan(60_000);
+    expect(String(out[2]?.content)).toContain('cut to fit');
+    expect(out.some((m) => String(m.content).includes(TODO_INJECTION_HEADER))).toBe(false);
+  });
+
+  it('stops without compacting when the turn is stopped', async () => {
+    const { session } = await sessionWith(conversation);
+    const stop = new AbortController();
+    stop.abort();
+    const transport = new FakeModelTransport([fakeTextReply('## Goal\nnever')]);
+    const hook = createCompactionBeforeModelCall({
+      transport,
+      dispatchId: 'd-4',
+      todoStore: null,
+      now: () => 1_000,
+      log: () => {},
+    });
+    expect(await hook(contextFor(session, { forceCompaction: true, signal: stop.signal }))).toBeUndefined();
+    expect(transport.requests).toHaveLength(0);
+  });
+});

@@ -2,9 +2,13 @@
  * In-turn and between-turn context compression wiring for `DiggerTurnRunner`.
  *
  * - In-turn (`createCompactionBeforeModelCall`): runs `compactIfNeeded` right before each model call
- *   when context nears the model's window, never splits tool call/result pairs, re-injects any active
- *   `todo_list` into the compaction summary, commits the compaction checkpoint to `DiggerSession`,
- *   folds summary token usage into the turn's usage, and stops immediately on AbortSignal.
+ *   when context nears the model's window, and `compactForOverflow` right away when the provider
+ *   refused the previous request as too long. Never splits tool call/result pairs, retries a failed
+ *   summary and falls back to one written without the model (so a failed summary doesn't leave the
+ *   turn to overflow), cuts oversized tool output when the result still doesn't fit, re-injects any
+ *   active `todo_list` into the compaction summary, commits the compaction checkpoint to
+ *   `DiggerSession`, folds summary token usage into the turn's usage, and stops immediately on
+ *   AbortSignal.
  * - Between-turn (`scheduleSessionBackgroundCompression`): schedules `BackgroundCompressor` on an
  *   idle session at a lower threshold, committing optimistically by session revision and recording
  *   auxiliary usage without delaying the turn's answer.
@@ -13,8 +17,12 @@ import {
   type BackgroundCompressionResult,
   type BackgroundCompressor,
   type CompactionOutcome,
+  type CompactionParams,
+  compactForOverflow,
   compactIfNeeded,
+  fitOutcomeToolOutput,
   isCompactionSummaryMessage,
+  resolveCompactionThreshold,
 } from './compress/index.js';
 import type { BeforeModelCallContext, BeforeModelCallHook, BeforeModelCallPatch } from './loop/types.js';
 import type {
@@ -44,6 +52,10 @@ export interface TurnCompressionOptions {
   readonly timeoutMs?: number;
   /** Reasoning effort for compaction summary calls (default `'low'`). */
   readonly summaryEffort?: ModelEffort;
+  /** In-turn summary calls tried before writing the summary without the model (default 3, as Hermes). */
+  readonly summaryAttempts?: number;
+  /** Write the in-turn summary without the model when every attempt fails (default `true`). */
+  readonly fallbackSummary?: boolean;
   /** Enables between-turn background compression on idle sessions (default `true`). */
   readonly backgroundEnabled?: boolean;
   /** Lower context fraction triggering between-turn background compression (default `0.65`). */
@@ -55,6 +67,9 @@ export interface TurnCompressionOptions {
   /** Optional observer invoked whenever a between-turn background compression pass finishes. */
   readonly onBackgroundResult?: (result: BackgroundCompressionResult) => void;
 }
+
+/** In-turn summary attempts before the summary is written without the model (Hermes's `max_attempts`). */
+export const IN_TURN_SUMMARY_ATTEMPTS = 3;
 
 /** Converts a single compaction call's `ModelUsage` into a sub-run usage delta (without distorting peak call input). */
 export function summaryUsageToTurnUsage(usage: ModelUsage | undefined): DiggerTurnUsage | undefined {
@@ -139,8 +154,10 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
     let changed = false;
 
     if (enabled && !ctx.signal.aborted) {
+      const force = ctx.forceCompaction === true;
       try {
-        const outcome = await compactIfNeeded({
+        const opts = params.options;
+        const compaction: CompactionParams = {
           transport: params.transport,
           model: ctx.model,
           system,
@@ -149,29 +166,51 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
           ...(params.cacheTtl ? { cache: { ttl: params.cacheTtl } } : {}),
           lastUsage: ctx.lastCallUsage ?? null,
           enabled: true,
-          ...(params.options?.contextWindow !== undefined
-            ? { contextWindow: params.options.contextWindow }
-            : {}),
-          ...(params.options?.thresholdRatio !== undefined
-            ? { thresholdRatio: params.options.thresholdRatio }
-            : {}),
-          ...(params.options?.reserveTokens !== undefined
-            ? { reserveTokens: params.options.reserveTokens }
-            : {}),
-          ...(params.options?.keepRecentTokens !== undefined
-            ? { keepRecentTokens: params.options.keepRecentTokens }
-            : {}),
-          ...(params.options?.summaryEffort ? { summaryEffort: params.options.summaryEffort } : {}),
-          ...(params.options?.timeoutMs !== undefined ? { timeoutMs: params.options.timeoutMs } : {}),
+          ...(opts?.contextWindow !== undefined ? { contextWindow: opts.contextWindow } : {}),
+          ...(opts?.thresholdRatio !== undefined ? { thresholdRatio: opts.thresholdRatio } : {}),
+          ...(opts?.reserveTokens !== undefined ? { reserveTokens: opts.reserveTokens } : {}),
+          ...(opts?.keepRecentTokens !== undefined ? { keepRecentTokens: opts.keepRecentTokens } : {}),
+          ...(opts?.summaryEffort ? { summaryEffort: opts.summaryEffort } : {}),
+          ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+          summaryAttempts: opts?.summaryAttempts ?? IN_TURN_SUMMARY_ATTEMPTS,
+          fallbackSummary: opts?.fallbackSummary ?? true,
+          sessionId: ctx.session.id,
           todayIsoDate: new Date(params.now()).toISOString().slice(0, 10),
           signal: ctx.signal,
           now: params.now,
-        });
+        };
+
+        let outcome: CompactionOutcome;
+        if (force) {
+          outcome = await compactForOverflow({
+            ...compaction,
+            ...(ctx.overflowLimitTokens !== undefined
+              ? { overflowLimitTokens: ctx.overflowLimitTokens }
+              : {}),
+          });
+        } else {
+          outcome = await compactIfNeeded(compaction);
+          // A huge recent tool output can keep the request over the window even after a summary.
+          if (outcome.compacted || outcome.skipReason === 'nothing_to_compact') {
+            outcome = fitOutcomeToolOutput(outcome, {
+              system,
+              tools,
+              targetTokens: resolveCompactionThreshold({
+                contextWindow: outcome.stats.contextWindow,
+                ...(opts?.reserveTokens !== undefined ? { reserveTokens: opts.reserveTokens } : {}),
+              }),
+            });
+          }
+        }
 
         if (ctx.signal.aborted) return undefined;
 
         if (outcome.compacted) {
-          const withTodos = injectActiveTodosIntoCompactedMessages(outcome.messages, params.todoStore);
+          // Cutting tool output alone loses no todo items, so the list is re-added only with a summary.
+          const withTodos =
+            outcome.summary !== undefined
+              ? injectActiveTodosIntoCompactedMessages(outcome.messages, params.todoStore)
+              : outcome.messages;
           await ctx.session.replaceCompacted(withTodos, {
             ...(outcome.summary !== undefined ? { summary: outcome.summary } : {}),
             dispatchId: params.dispatchId,
@@ -180,13 +219,27 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
           messages = withTodos;
           usage = summaryUsageToTurnUsage(outcome.stats.summaryUsage);
           changed = true;
+          const notes = [
+            force ? 'after the provider refused the request as too long' : '',
+            outcome.stats.fallbackUsed
+              ? `summary written without the model after ${outcome.stats.summaryAttempts} failed attempt(s)`
+              : '',
+            outcome.stats.trimmedToolOutputs > 0
+              ? `${outcome.stats.trimmedToolOutputs} tool output(s) cut`
+              : '',
+          ].filter(Boolean);
           params.log(
-            `turn ${params.dispatchId}: compacted context ${outcome.stats.messagesBefore}→${withTodos.length} messages (${outcome.stats.tokensBefore}→${outcome.stats.tokensAfter} est. tokens)`,
+            `turn ${params.dispatchId}: compacted context ${outcome.stats.messagesBefore}→${withTodos.length} messages (${outcome.stats.tokensBefore}→${outcome.stats.tokensAfter} est. tokens)${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`,
+          );
+        } else if (force) {
+          params.log(
+            `turn ${params.dispatchId}: forced compaction found nothing to compact (${outcome.skipReason ?? 'unknown'})`,
           );
         }
       } catch (err) {
         if (ctx.signal.aborted) return undefined;
-        // Compaction failure is best-effort: log and proceed with the uncompacted history.
+        // Usually a stop, or a rate limit, sign-in, billing or setup failure that no retry can help (other
+        // summary failures fall back to a summary written without the model); the turn's own call reports it.
         params.log(
           `turn ${params.dispatchId}: context compaction skipped after error (${err instanceof Error ? err.message : String(err)})`,
         );
@@ -267,6 +320,7 @@ export function scheduleSessionBackgroundCompression(
           model: params.model,
           ...(params.system !== undefined ? { system: params.system } : {}),
           messages: session.messages,
+          sessionId: params.sessionId,
           ...(params.tools ? { tools: params.tools } : {}),
           ...(params.cacheTtl ? { cache: { ttl: params.cacheTtl } } : {}),
           ...(params.contextWindow !== undefined ? { contextWindow: params.contextWindow } : {}),
