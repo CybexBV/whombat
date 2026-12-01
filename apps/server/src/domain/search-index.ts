@@ -213,15 +213,17 @@ export async function dropEntriesOfGoneMessages(db: Db): Promise<number> {
 }
 
 /**
- * Messages edited after their entry was last written: the reindex after the edit's commit never ran (the server stopped
- * just then), so the entry still has the words taken out. Indexed again on the hourly round, at most `limit` a round.
+ * Messages edited after, or just before, their entry was last written: the reindex after the edit's commit never ran
+ * (the server stopped just then), so the entry may still have the words taken out. A write that read the message while
+ * the edit was still open is stamped after the edit's own time, so entries written within a few minutes of an edit
+ * count too (each such edit is indexed again once or twice). Indexed on the hourly round, at most `limit` a round.
  */
 export async function reindexEditedMessages(db: Db, limit = 500): Promise<number> {
   const stale = await db
     .select({ id: messages.id })
     .from(messages)
     .innerJoin(searchDocuments, eq(searchDocuments.id, messages.id))
-    .where(sql`${messages.editedAt} > ${searchDocuments.updatedAt}`)
+    .where(sql`${messages.editedAt} > ${searchDocuments.updatedAt} - interval '5 minutes'`)
     .limit(limit);
   for (const m of stale) await indexMessage(db, m.id);
   return stale.length;
