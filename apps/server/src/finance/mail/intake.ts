@@ -79,6 +79,9 @@ interface Run {
   problem: MailSourceProblem | null;
 }
 
+/** A staged document with the attachment it came from. */
+type Staged = StagedDocument & { attachmentId: string };
+
 /** The run stops: the source changed or went, or Finance went off. Nothing is wrong. */
 class StopRun extends Error {}
 
@@ -378,50 +381,10 @@ export class FinanceMailIntake {
    */
   private async take(run: Run, header: MailHeader, attempts: number): Promise<void> {
     const id = { messageId: header.id, rfcMessageId: normalizeRfcMessageId(header.messageId) ?? null };
-    let attachments = header.attachments;
-    if (attachments === null) {
-      const full = await run.reader.folderMessage(run.token, run.row.folderId, header.id);
-      if (!full) return this.record(run, id, 'gone', attempts);
-      attachments = full.attachments ?? [];
-    }
-    const wanted = attachments.filter((a) => isDocumentAttachment(a) && a.id);
-    if (wanted.length === 0) return this.record(run, id, 'no_documents', attempts);
-    const archive = financeArchive(this.services);
-    const staged: (StagedDocument & { attachmentId: string })[] = [];
+    const staged: Staged[] = [];
+    let outcome: 'stored' | 'gone' | 'no_documents';
     try {
-      for (const a of wanted) {
-        const attachmentId = a.id as string;
-        if (a.size > ATTACHMENT_MAX_BYTES) {
-          this.services.log.warn({ mailSourceId: run.row.id }, 'finance mail: an attachment was too large');
-          continue;
-        }
-        let bytes: Buffer;
-        try {
-          const file = await run.workspace.mailAttachment(run.token, { messageId: header.id, attachmentId });
-          bytes = Buffer.from(file.contentBase64, 'base64');
-        } catch (err) {
-          if (isGone(err)) {
-            // The message went, or only this attachment did: ask the folder which.
-            const still = await run.reader.folderMessage(run.token, run.row.folderId, header.id);
-            if (!still) {
-              await this.discard(staged);
-              return this.record(run, id, 'gone', attempts);
-            }
-            continue;
-          }
-          if (isRefused(err)) {
-            this.services.log.warn(
-              { mailSourceId: run.row.id, err: message(err) },
-              'finance mail: an attachment could not be had',
-            );
-            continue;
-          }
-          throw err;
-        }
-        if (bytes.length === 0 || bytes.length > ATTACHMENT_MAX_BYTES) continue;
-        const name = (a.name || 'document').slice(0, 255);
-        staged.push({ ...(await archive.stage([bytes], name)), attachmentId: attachmentId.slice(0, 2048) });
-      }
+      outcome = await this.stage(run, header, staged);
     } catch (err) {
       await this.discard(staged);
       this.services.log.warn(
@@ -430,8 +393,57 @@ export class FinanceMailIntake {
       );
       return this.record(run, id, 'retry', attempts + 1);
     }
-    if (staged.length === 0) return this.record(run, id, 'no_documents', attempts);
-    return this.record(run, id, 'stored', attempts, staged);
+    if (outcome !== 'stored') await this.discard(staged);
+    return this.record(run, id, outcome, attempts, outcome === 'stored' ? staged : []);
+  }
+
+  /**
+   * Stages a message's PDF and XML attachments into `staged` and says what became of the message. Throws when it
+   * couldn't be read (the caller queues a retry).
+   */
+  private async stage(
+    run: Run,
+    header: MailHeader,
+    staged: Staged[],
+  ): Promise<'stored' | 'gone' | 'no_documents'> {
+    let attachments = header.attachments;
+    if (attachments === null) {
+      const full = await run.reader.folderMessage(run.token, run.row.folderId, header.id);
+      if (!full) return 'gone';
+      attachments = full.attachments ?? [];
+    }
+    const archive = financeArchive(this.services);
+    for (const a of attachments) {
+      if (!isDocumentAttachment(a) || !a.id) continue;
+      const attachmentId = a.id;
+      if (a.size > ATTACHMENT_MAX_BYTES) {
+        this.services.log.warn({ mailSourceId: run.row.id }, 'finance mail: an attachment was too large');
+        continue;
+      }
+      let bytes: Buffer;
+      try {
+        const file = await run.workspace.mailAttachment(run.token, { messageId: header.id, attachmentId });
+        bytes = Buffer.from(file.contentBase64, 'base64');
+      } catch (err) {
+        if (isGone(err)) {
+          // The message went, or only this attachment did: ask the folder which.
+          if (!(await run.reader.folderMessage(run.token, run.row.folderId, header.id))) return 'gone';
+          continue;
+        }
+        if (isRefused(err)) {
+          this.services.log.warn(
+            { mailSourceId: run.row.id, err: message(err) },
+            'finance mail: an attachment could not be had',
+          );
+          continue;
+        }
+        throw err;
+      }
+      if (bytes.length === 0 || bytes.length > ATTACHMENT_MAX_BYTES) continue;
+      const name = (a.name || 'document').slice(0, 255);
+      staged.push({ ...(await archive.stage([bytes], name)), attachmentId: attachmentId.slice(0, 2048) });
+    }
+    return staged.length > 0 ? 'stored' : 'no_documents';
   }
 
   private async record(
@@ -439,7 +451,7 @@ export class FinanceMailIntake {
     id: { messageId: string; rfcMessageId: string | null },
     status: 'stored' | 'retry' | 'gone' | 'no_documents',
     attempts: number,
-    staged: (StagedDocument & { attachmentId: string })[] = [],
+    staged: Staged[] = [],
   ): Promise<void> {
     const now = this.services.clock();
     try {
