@@ -25,6 +25,7 @@ import type {
   FinancePeriod,
   FinanceProposal,
   FinanceQuestion,
+  ImportSummary,
   InvoiceFields,
   ProposalLine,
   QuestionReason,
@@ -54,6 +55,8 @@ export interface World {
   documents: FinanceDocument[];
   texts: Map<string, string>;
   dossiers: FinanceDossier[];
+  /** Questions without a dossier (a payment from another business's bank for an invoice that has none). */
+  questions: FinanceQuestion[];
   proposals: FinanceProposal[];
   entries: FinanceEntry[];
   statements: FinanceBankStatement[];
@@ -61,7 +64,7 @@ export interface World {
   imports: FinanceImport[];
   mail: FinanceMailSource[];
   /** Explained differences by business and key (`fad_…:1520`). */
-  explained: Map<string, string>;
+  explained: Map<string, { explanation: string; at: string }>;
   next: number;
 }
 
@@ -112,6 +115,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     documents: [],
     texts: new Map(),
     dossiers: [],
+    questions: [],
     proposals: [],
     entries: [],
     statements: [],
@@ -148,6 +152,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     startDate: start,
     vatPeriod: 'quarter',
     ledgerOfRecord: { kind: 'whombat' },
+    chartTemplate: 'nl_small_business',
     officialFiler: 'accountant',
     officialFilerNote: null,
     version: 1,
@@ -282,6 +287,17 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
       account: '4120',
     },
     {
+      key: 'cafe',
+      sup: 'Example Catering B.V.',
+      no: '2026-2291',
+      date: d(4),
+      gross: 9000,
+      rate: null,
+      admin: TRADE,
+      status: 'proposed',
+      account: '4120',
+    },
+    {
       key: 'lease',
       sup: 'Example Lease B.V.',
       no: `L-${last}`,
@@ -361,14 +377,28 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
   );
   addEntry(world, TRADE, start, 'opening', 'Opening balance', [line('1100', 250000), line('1800', -250000)]);
   const sale = world.dossiers.find((x) => x.fields.invoiceNumber?.startsWith('VH-'));
-  addEntry(
+  const saleLines = [line('1300', 302500), line('8000', -250000, 'nl_high', '21'), line('1700', -52500)];
+  const saleEntry = addEntry(
     world,
     HOLD,
     sale?.fields.issueDate ?? d(1),
     'sales',
     `Example Customer B.V. · ${sale?.fields.invoiceNumber}`,
-    [line('1300', 302500), line('8000', -250000, 'nl_high', '21'), line('1700', -52500)],
+    saleLines,
   );
+  // The sale came from its invoice's draft, approved by the owner: the entry's trail leads back to both.
+  if (sale) {
+    const p = addProposal(world, HOLD, 'sales', saleEntry.entryDate, saleEntry.description, saleLines);
+    p.dossierId = sale.id;
+    p.madeBy = 'assistant';
+    p.invoiceNumber = sale.fields.invoiceNumber;
+    p.status = 'posted';
+    p.version = 2;
+    p.entryId = saleEntry.id;
+    p.approvedAt = STAMP(saleEntry.entryDate);
+    saleEntry.proposalId = p.id;
+    sale.proposalId = p.id;
+  }
   const printOld = addEntry(world, HOLD, d(1), 'purchase', `Example Print B.V. · ${last.slice(0, 4)}-28`, [
     line('4500', 30000, 'nl_high', '21'),
     line('1520', 6300),
@@ -389,6 +419,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     line('1520', -6300),
   ]);
   reversal.reversesEntryId = printOld.id;
+  reversal.reason = 'it was for Example Trading';
   printOld.reversedByEntryId = reversal.id;
   addEntry(world, HOLD, d(9), 'bank', `Example Customer B.V. paid ${sale?.fields.invoiceNumber}`, [
     line('1100', 302500),
@@ -411,6 +442,40 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     p.invoiceNumber = acme.fields.invoiceNumber;
     acme.proposalId = p.id;
     acme.status = 'proposed';
+  }
+  // The catering bill names no VAT rate: its draft waits for the owner to choose the VAT.
+  const cafe = world.dossiers.find((x) => x.fields.invoiceNumber === '2026-2291');
+  if (cafe) {
+    const base = line('4120', 7438, 'review', null);
+    const p = addProposal(
+      world,
+      TRADE,
+      'purchase',
+      cafe.fields.issueDate ?? d(4),
+      'Example Catering B.V. · 2026-2291',
+      [base, { ...line('1520', 1562, 'review', null), vatBase: base.vatBase }, line('1600', -9000)],
+    );
+    p.dossierId = cafe.id;
+    p.madeBy = 'assistant';
+    p.invoiceNumber = '2026-2291';
+    cafe.proposalId = p.id;
+  }
+  // The energy invoice's first draft, turned down by the owner with a reason; its question still waits.
+  const energy = world.dossiers.find((x) => x.fields.invoiceNumber === '88123');
+  if (energy) {
+    const p = addProposal(
+      world,
+      HOLD,
+      'purchase',
+      energy.fields.issueDate ?? d(3),
+      `Voorbeeld Energie B.V. · 88123`,
+      [line('4120', 20504, 'nl_high', '21'), line('1520', 4306), line('1600', -24810)],
+    );
+    p.dossierId = energy.id;
+    p.madeBy = 'assistant';
+    p.status = 'rejected';
+    p.version = 2;
+    p.rejectReason = 'Energy, not office costs.';
   }
 
   // Bank: last month's statement per business and its lines.
@@ -437,6 +502,8 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
       currency: 'EUR',
       balanced: true,
       lineCount: rows.length,
+      linesInFile: rows.length,
+      gap: null,
     });
     rows.forEach((r, i) => {
       const lineId = `fbn_fx${admin.slice(6)}${i}`;
@@ -478,6 +545,8 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     },
     { day: 7, who: 'Example Trading B.V.', ref: 'Transfer', amount: -250000, iban: 'NL02RABO0123456789' },
     { day: 4, who: 'Voorbeeld Energie B.V.', ref: '88123', amount: -24810 },
+    // Example Trading's lease, paid from Holding's account: Finance asks Trading about it.
+    { day: 3, who: 'Example Lease B.V.', ref: `L-${addMonths(last, -1)}`, amount: -72600 },
     {
       day: 1,
       who: 'Bank costs',
@@ -489,6 +558,30 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
   statement(TRADE, 'fbk_fxtrading', 250000, [
     { day: 2, who: 'Example Lease B.V.', ref: `L-${last}`, amount: -72600 },
   ]);
+  // Trading's statement opens €45.00 below where the one before it closed: one in between is missing.
+  const tradeStatement = world.statements.find((s) => s.administrationId === TRADE);
+  if (tradeStatement) tradeStatement.gap = { amount: -4500, after: dayOf(addMonths(last, -1), 28) };
+  const paidLine = world.lines.find(
+    (l) => l.administrationId === HOLD && l.counterpartyName === 'Example Lease B.V.',
+  );
+  if (paidLine)
+    world.questions.push({
+      id: 'fqs_fxpaid',
+      dossierId: null,
+      administrationId: TRADE,
+      bankLineId: paidLine.id,
+      reason: 'paid_by_other',
+      status: 'open',
+      dossierVersion: null,
+      createdAt: STAMP(paidLine.bookingDate),
+      answeredAt: null,
+    });
+
+  // The bank costs the accountant booked a month later, explained once.
+  world.explained.set(`${HOLD}:4610`, {
+    explanation: `${monthOnly(addMonths(last, -1))} costs booked by the accountant in ${monthOnly(last)}.`,
+    at: STAMP(dayOf(last, 11)),
+  });
 
   // Imports done before, and the payroll run one of them brought.
   const imp = (
@@ -497,6 +590,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     name: string,
     at: string,
     target: 'books' | 'reference',
+    done: Partial<ImportSummary>,
   ) => {
     const documentId = addDocument(world, name, 'text/csv', 'import', null);
     const id = `fim_fx${world.next++}`;
@@ -510,20 +604,30 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
       preview: null,
       progress: { done: 1, total: 1 },
       error: null,
-      summary: null,
+      summary: importSummary(done),
       createdAt: STAMP(at),
       finishedAt: STAMP(at),
     });
     return id;
   };
-  imp('xaf', HOLD, `audit-${Number(start.slice(0, 4)) - 1}.xaf`, start, 'books');
-  imp('camt053', HOLD, `statement-${addMonths(last, -1)}.xml`, dayOf(last, 2), 'books');
+  const opening = world.entries.find((e) => e.administrationId === HOLD && e.kind === 'opening');
+  const audit = imp('xaf', HOLD, `audit-${Number(start.slice(0, 4)) - 1}.xaf`, start, 'books', {
+    entries: 1,
+    entryIds: opening ? [opening.id] : [],
+    openItems: 5,
+  });
+  if (opening) opening.importId = audit;
+  imp('camt053', HOLD, `statement-${addMonths(last, -1)}.xml`, dayOf(last, 2), 'books', {
+    statements: 1,
+    bankLines: 47,
+  });
   imp(
     'reference_vat_csv',
     HOLD,
     `vat-${vatPeriodOf(dayOf(last, 1), 'quarter').toLowerCase()}.csv`,
     dayOf(last, 10),
     'reference',
+    { referenceRows: 18 },
   );
 
   world.mail = [
@@ -543,6 +647,26 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     },
   ];
   return world;
+}
+
+/** What a finished import did; counts it doesn't name are none. */
+export function importSummary(done: Partial<ImportSummary>): ImportSummary {
+  return {
+    entries: 0,
+    entryIds: [],
+    corrects: [],
+    accountsAdded: 0,
+    openItems: 0,
+    statements: 0,
+    statementsSkipped: 0,
+    bankLines: 0,
+    bankLinesSkipped: 0,
+    payrollRuns: 0,
+    payrollRunsSkipped: 0,
+    proposals: 0,
+    referenceRows: 0,
+    ...done,
+  };
 }
 
 interface DossierSeed {
@@ -568,6 +692,12 @@ interface BankSeed {
   amount: number;
   iban?: string;
   book?: ProposalLine[];
+}
+
+function monthOnly(month: string): string {
+  return new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
 }
 
 function monthNameEn(month: string): string {
@@ -739,6 +869,7 @@ export function addDossier(world: World, seed: DossierSeed) {
     ],
     questions: question ? [question] : [],
     proposalId: null,
+    problem: seed.status === 'error' ? 'pdf_broken' : null,
     createdAt: at,
     updatedAt: at,
   });
@@ -763,6 +894,7 @@ export function addEntry(
     description,
     reversesEntryId: null,
     reversedByEntryId: null,
+    reason: null,
     proposalId: null,
     importId: null,
     createdAt: STAMP(date),
@@ -819,6 +951,7 @@ export function problemsOf(lines: readonly ProposalLine[]): FinanceProposal['pro
   const out: FinanceProposal['problems'] = [];
   if (lines.length < 2) out.push('too_few_lines');
   if (debit !== credit) out.push('unbalanced');
+  if (lines.some((l) => l.vatCode === 'review')) out.push('vat_review');
   return out;
 }
 
@@ -862,7 +995,9 @@ export function summary(d: FinanceDossier): FinanceDossierSummary {
 }
 
 export function openQuestions(world: World): FinanceQuestion[] {
-  return world.dossiers.flatMap((d) => d.questions.filter((q) => q.status === 'open'));
+  return [...world.dossiers.flatMap((d) => d.questions), ...world.questions].filter(
+    (q) => q.status === 'open',
+  );
 }
 
 export function statusOf(world: World) {
@@ -972,6 +1107,7 @@ export function comparisonRows(world: World, admin: string): ComparisonRow[] {
     theirs: number,
   ): ComparisonRow => {
     const differenceId = ours === theirs ? null : `fdf_fx${admin.slice(6)}_${key}`;
+    const explained = world.explained.get(`${admin}:${key}`);
     return {
       scope,
       key,
@@ -980,7 +1116,9 @@ export function comparisonRows(world: World, admin: string): ComparisonRow[] {
       theirs,
       difference: ours - theirs,
       differenceId,
-      status: ours === theirs ? 'same' : world.explained.has(`${admin}:${key}`) ? 'explained' : 'open',
+      status: ours === theirs ? 'same' : explained ? 'explained' : 'open',
+      explanation: ours === theirs ? null : (explained?.explanation ?? null),
+      explainedAt: ours === theirs ? null : (explained?.at ?? null),
     };
   };
   if (admin !== HOLD) return [];

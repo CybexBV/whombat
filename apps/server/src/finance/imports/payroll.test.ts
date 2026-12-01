@@ -50,6 +50,49 @@ describe('a payroll run as a booking', () => {
     ]);
   });
 
+  it('places by the account’s role first, then by the template’s code, then on suspense', () => {
+    const [january] = parsePayrollCsv(fixture).runs;
+    if (!january) throw new Error('fixture run missing');
+    const account = (code: string, role: string | null): PayrollAccount => ({
+      code,
+      name: `Account ${code}`,
+      role,
+      activeFrom: null,
+      activeUntil: null,
+    });
+    // Another chart's codes, with the roles on its own accounts.
+    const own = [
+      account('2100', 'payroll_payable'),
+      account('2110', 'wage_tax_payable'),
+      account('6000', 'wages'),
+      account('6010', 'employer_charges'),
+      account('9999', 'suspense'),
+    ];
+    expect(short(payrollProposal(january, own, null)?.lines ?? [])).toEqual([
+      ['2100', -350000],
+      ['2110', -130000],
+      ['6000', 400000],
+      ['6010', 80000],
+    ]);
+    // A role wins over the template's code; a chart with neither sends the line to suspense.
+    const mixed = [
+      account('1750', 'payroll_payable'),
+      account('1760', null),
+      account('2110', 'wage_tax_payable'),
+      account('6000', 'wages'),
+      account('9999', 'suspense'),
+    ];
+    const placed = payrollProposal(january, mixed, null);
+    expect(short(placed?.lines ?? [])).toEqual([
+      ['1750', -350000],
+      ['2110', -130000],
+      ['6000', 480000],
+    ]);
+    expect(placed?.unplaced).toBe(0);
+    const bare = [account('1750', 'payroll_payable'), account('9999', 'suspense')];
+    expect(payrollProposal(january, bare, null)?.unplaced).toBe(3);
+  });
+
   it('puts a line it can’t place on the suspense account, and gives up without one', () => {
     const run = {
       runRef: 'R1',

@@ -60,6 +60,9 @@ export const StatementHead = z.object({
   toDate: Day,
   openingBalance: MinorAmount,
   closingBalance: MinorAmount,
+  /** The statement's own lines in the file, counted and added up (whatever an earlier statement brought already). */
+  linesInFile: z.number().int().min(0),
+  linesTotal: MinorAmount,
 });
 
 export const BankLineIn = z.object({
@@ -217,6 +220,7 @@ export function previewOf(parts: {
   counts?: Partial<ImportPreview['counts']>;
   totals?: ImportPreview['totals'];
   problems: readonly ImportProblem[];
+  bank?: ImportPreview['bank'];
 }): ImportPreview {
   return {
     from: parts.from ?? null,
@@ -235,5 +239,6 @@ export function previewOf(parts: {
     },
     totals: parts.totals ?? { debit: 0, credit: 0 },
     problems: parts.problems.slice(0, 200),
+    bank: parts.bank ?? null,
   };
 }

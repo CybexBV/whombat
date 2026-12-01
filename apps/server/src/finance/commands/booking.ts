@@ -19,9 +19,15 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import { financeBankLines, financeEntries, financeProposals } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
 import { conflict, notFound } from '../../lib/errors';
 import { askBankLine, askPost, askReject, askReverse } from '../assistant/cards';
-import { type BankLineRow, financeMatchBankLines, proposeForBankLine } from '../booking/bank-lines';
+import {
+  type BankLineRow,
+  financeMatchBankLines,
+  proposeForBankLine,
+  settleBankLineQuestions,
+} from '../booking/bank-lines';
 import { financeDraftDossiers } from '../booking/dossiers';
 import {
   afterPosting,
@@ -62,7 +68,7 @@ export const financeRejectProposal = financeCommand({
   schema: z.object({
     proposalId: FinanceProposalId,
     expectedVersion: z.number().int().min(1),
-    // The owner's words aren't kept: the proposal has no place for them, and events carry no text.
+    // Kept on the proposal to read; events carry no text.
     reason: z.string().trim().max(300).optional(),
   }),
   assistant: askReject,
@@ -84,7 +90,13 @@ export const financeApproveProposal = financeCommand({
     // Posted on the owner's card: the entry's trail names that yes.
     const decisionRef = input.decisionRef ?? ctx.approvalId ?? null;
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
-    if (!out.replay) await afterPosting(tx, ctx, out.proposal);
+    if (!out.replay) {
+      await afterPosting(tx, ctx, out.proposal);
+      if (out.proposal.bankLineId)
+        await settledQuestions(ctx, ownerId, () =>
+          settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
+        );
+    }
     return out;
   },
 });
@@ -112,6 +124,17 @@ export const financeReverseEntry = financeCommand({
     return out;
   },
 });
+
+/** Settles questions and tells the owner's apps and Inbox about the administrations whose questions closed. */
+async function settledQuestions(
+  ctx: ApplyContext,
+  ownerId: string,
+  settle: () => Promise<string[]>,
+): Promise<void> {
+  const admins = await settle();
+  for (const admin of admins) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
+  if (admins.length > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+}
 
 /** What the owner does with a bank line: set it aside, bring it back, or ask for a draft. */
 export const financeBankAct = financeCommand({
@@ -149,6 +172,7 @@ export const financeBankAct = financeCommand({
           .update(financeBankLines)
           .set({ status: 'ignored', proposalId: null, updatedAt: ctx.now })
           .where(eq(financeBankLines.id, line.id));
+        await settledQuestions(ctx, ownerId, () => settleBankLineQuestions(tx, ctx, line.id, 'ignored'));
       }
     } else if (line.status === 'ignored') {
       await tx

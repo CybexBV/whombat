@@ -82,6 +82,8 @@ async function writeEntry(
     kind: string;
     description: string;
     reversesEntryId: string | null;
+    /** A reversal's reason, as the owner gave it. */
+    reason?: string | null;
     importId: string | null;
   },
   lines: readonly LineDraft[],
@@ -96,6 +98,7 @@ async function writeEntry(
     kind: entry.kind,
     description: entry.description,
     reversesEntryId: entry.reversesEntryId,
+    reason: entry.reason ?? null,
     importId: entry.importId,
     at: ctx.now,
     by: ctx.actor.id,
@@ -285,9 +288,11 @@ export const whombatLedger: LedgerPort = {
         number,
         entryDate: request.entryDate,
         kind: original.kind,
-        // The person's reason; the apps say “reversal of entry N” in their own words from `reverses_entry_id`.
-        description: request.reason.slice(0, 200),
+        // What it undoes, as that entry says it; the apps say “Reverses N” from `reverses_entry_id` and show the
+        // person's reason beside it.
+        description: original.description,
         reversesEntryId: original.id,
+        reason: request.reason.slice(0, 300),
         importId: null,
       },
       mirrored,

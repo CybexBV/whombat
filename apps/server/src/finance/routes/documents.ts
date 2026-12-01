@@ -4,8 +4,9 @@
  * included) with what the owner does with them, and Finance's questions.
  */
 import { api } from '@whombat/core';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
+  financeBankLines,
   financeDocumentSources,
   financeDossierDocuments,
   financeQuestions,
@@ -14,6 +15,7 @@ import {
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { toFinanceDocument } from '../archive';
+import { toFinanceBankLine } from '../bank/views';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import { toFinanceDossier, toFinanceQuestion } from '../documents/views';
@@ -135,9 +137,21 @@ export const financeDocumentRoutes: RouteDef[] = [
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
+    // The payments the page's questions name, read once for the whole page.
+    const lineIds = [...new Set(page.flatMap((q) => (q.bankLineId ? [q.bankLineId] : [])))];
+    const lines =
+      lineIds.length === 0
+        ? []
+        : await services.db
+            .select()
+            .from(financeBankLines)
+            .where(
+              and(eq(financeBankLines.burrowId, access.burrow.id), inArray(financeBankLines.id, lineIds)),
+            );
     return {
       questions: page.map(toFinanceQuestion),
       nextCursor: rows.length > query.limit && last ? cursorOf(last) : null,
+      bankLines: lines.map(toFinanceBankLine),
     };
   }),
 ];

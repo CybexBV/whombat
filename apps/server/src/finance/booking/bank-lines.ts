@@ -32,6 +32,7 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import type { Services } from '../../services';
+import { closeQuestions } from '../documents/questions';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
@@ -163,7 +164,7 @@ async function bookLine(
   }
 
   if (decision.kind === 'other_administration' && !options.fallback) {
-    return { kind: 'question', ...(await askPaidByOther(tx, ctx, decision.item)) };
+    return { kind: 'question', ...(await askPaidByOther(tx, ctx, decision.item, line.id)) };
   }
 
   const item = decision.kind === 'item' ? decision.item : null;
@@ -188,13 +189,14 @@ async function bookLine(
 }
 
 /**
- * The question `paid_by_other` on the invoice's own administration: its dossier when the item came from one, else
- * the administration. Asked once while it is open.
+ * The question `paid_by_other` on the invoice's own administration, naming the bank line that paid it: on its dossier
+ * when the item came from one (asked once per dossier while it is open), else once per bank line.
  */
 async function askPaidByOther(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   item: OpenItemRow,
+  bankLineId: string,
 ): Promise<{ questionId: string | null; adminId: string }> {
   const adminId = item.administrationId;
   const [dossier] = item.dossierId
@@ -212,7 +214,9 @@ async function askPaidByOther(
         eq(financeQuestions.adminId, adminId),
         eq(financeQuestions.reason, 'paid_by_other'),
         eq(financeQuestions.status, 'open'),
-        dossier ? eq(financeQuestions.dossierId, dossier.id) : isNull(financeQuestions.dossierId),
+        dossier
+          ? eq(financeQuestions.dossierId, dossier.id)
+          : and(isNull(financeQuestions.dossierId), eq(financeQuestions.bankLineId, bankLineId)),
       ),
     );
   if (open) return { questionId: null, adminId };
@@ -227,11 +231,30 @@ async function askPaidByOther(
       reason: 'paid_by_other',
       status: 'open',
       dossierVersion: dossier?.version ?? null,
+      bankLineId,
       createdAt: ctx.now,
     })
     .onConflictDoNothing()
     .returning({ id: financeQuestions.id });
   return { questionId: inserted[0]?.id ?? null, adminId };
+}
+
+/**
+ * Once the owner booked a bank line or set it aside, the questions about it (`paid_by_other`) are answered: the owner
+ * decided what the payment is. Returns the administrations whose questions changed.
+ */
+export async function settleBankLineQuestions(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'now' | 'emit' | 'actor'>,
+  bankLineId: string,
+  answer: 'booked' | 'ignored',
+): Promise<string[]> {
+  const open = await tx
+    .select()
+    .from(financeQuestions)
+    .where(and(eq(financeQuestions.bankLineId, bankLineId), eq(financeQuestions.status, 'open')));
+  const closed = await closeQuestions(tx, ctx, open, { by: ctx.actor.id, answer: { bankLine: answer } });
+  return [...new Set(closed.flatMap((q) => (q.adminId ? [q.adminId] : [])))];
 }
 
 /** Reads what matching needs for the administrations of some lines, and the other administrations' items. */

@@ -1,13 +1,20 @@
 /**
  * Finance → Questions (`/finance/questions?admin=<id|staging>&reason=<reason>`; Whombat finance.md): what Finance asks
  * the owner, grouped by business (the documents nobody could place first, as “Not chosen yet”) and by reason within
- * each, every document a row with Open. A hundred invoices from a backfill are one group with a count. The Inbox item's
- * Open lands here on its group.
+ * each, every document a row with Open. A payment another business made for an invoice without a document is a row of
+ * its bank line. A hundred invoices from a backfill are one group with a count. The Inbox item's Open lands here on its
+ * group: the box answers only the business and reason it asks for.
  */
 
 import { useFinanceDossiers, useFinanceQuestions } from '@whombat/client/finance/react';
 import { useTheAgent } from '@whombat/client/react';
-import type { FinanceAdministration, FinanceDossierSummary, QuestionReason } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceBankLine,
+  FinanceDossierSummary,
+  FinanceQuestion,
+  QuestionReason,
+} from '@whombat/core';
 import {
   Building2,
   Calculator,
@@ -22,7 +29,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
 import { groupQuestions } from './model';
-import { DossierLink, EmptyCard, fin } from './parts';
+import { DossierLink, EmptyCard, fin, TabLink } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 
 const REASON_ICON: Record<QuestionReason, LucideIcon> = {
@@ -48,19 +55,25 @@ export function QuestionsTab({
   const fmt = useFinanceFormat();
   const { t } = fmt;
   const { words } = useTheAgent(burrow);
-  const questions = useFinanceQuestions({ params: { burrow }, query: { status: 'open', limit: 200 } });
+  const questions = useFinanceQuestions({
+    params: { burrow },
+    query: {
+      status: 'open',
+      limit: 200,
+      ...(search.admin === STAGING
+        ? { staging: true }
+        : search.admin
+          ? { administrationId: search.admin }
+          : {}),
+      ...(search.reason ? { reason: search.reason } : {}),
+    },
+  });
   const dossiers = useFinanceDossiers({ params: { burrow }, query: { limit: 200 } });
   const byId = new Map((dossiers.data?.dossiers ?? []).map((d) => [d.id, d]));
-  const only =
-    search.admin === STAGING
-      ? { administrationId: null, reason: search.reason }
-      : search.admin
-        ? { administrationId: search.admin, reason: search.reason }
-        : { reason: search.reason };
+  const lines = new Map((questions.data?.bankLines ?? []).map((l) => [l.id, l]));
   const groups = groupQuestions(
     questions.data?.questions ?? [],
     admins.map((a) => a.id),
-    only,
   );
   const name = (id: string | null) =>
     id === null ? t('fin.notChosen') : (admins.find((a) => a.id === id)?.legalName ?? t('fin.notChosen'));
@@ -98,19 +111,76 @@ export function QuestionsTab({
                 </span>
                 <div>
                   <h3>{t(`fin.q.${r.reason}`)}</h3>
-                  <p>{t(`fin.q.${r.reason}.line`, { assistant: words.name })}</p>
+                  <p>{reasonLine(r.reason, r.questions, lines, admins, words.name, fmt)}</p>
                 </div>
               </div>
               {r.questions.map((q) => {
                 const d = q.dossierId ? byId.get(q.dossierId) : undefined;
+                const line = q.bankLineId ? lines.get(q.bankLineId) : undefined;
                 return q.dossierId ? (
                   <QuestionRow key={q.id} dossierId={q.dossierId} dossier={d} fmt={fmt} />
+                ) : line ? (
+                  <BankLineRow
+                    key={q.id}
+                    line={line}
+                    payer={admins.find((a) => a.id === line.administrationId)?.name ?? null}
+                    fmt={fmt}
+                  />
                 ) : null;
               })}
             </section>
           ))}
         </section>
       ))}
+    </div>
+  );
+}
+
+/** A reason's line under its title; a payment from another business names that business when all its rows agree. */
+function reasonLine(
+  reason: QuestionReason,
+  questions: readonly FinanceQuestion[],
+  lines: ReadonlyMap<string, FinanceBankLine>,
+  admins: readonly FinanceAdministration[],
+  assistant: string,
+  fmt: ReturnType<typeof useFinanceFormat>,
+): string {
+  const { t } = fmt;
+  if (reason === 'paid_by_other') {
+    const payers = new Set(
+      questions.map((q) => (q.bankLineId ? lines.get(q.bankLineId)?.administrationId : undefined)),
+    );
+    const [only] = [...payers];
+    const payer = payers.size === 1 && only ? admins.find((a) => a.id === only) : undefined;
+    if (payer) return t('fin.q.paid_by_other.lineFrom', { business: payer.legalName });
+  }
+  return t(`fin.q.${reason}.line`, { assistant });
+}
+
+/** A payment another business's bank made, with Open on that business's bank lines. */
+function BankLineRow({
+  line,
+  payer,
+  fmt,
+}: {
+  line: FinanceBankLine;
+  payer: string | null;
+  fmt: ReturnType<typeof useFinanceFormat>;
+}) {
+  const { t } = fmt;
+  const facts = [line.description, fmt.day(line.bookingDate), payer].filter(Boolean);
+  return (
+    <div className={fin.row} data-finance-question-line={line.id}>
+      <div className={fin.tx}>
+        <b>{line.counterpartyName ?? t('fin.bank.unknownWho')}</b>
+        {facts.length ? <small>{facts.join(' · ')}</small> : null}
+      </div>
+      <div className={fin.fg}>
+        <b>{fmt.money(Math.abs(line.amount), line.currency)}</b>
+      </div>
+      <TabLink tab="bank" search={{ admin: line.administrationId }} className={cx(fin.btn, fin.small)}>
+        {t('fin.open')}
+      </TabLink>
     </div>
   );
 }

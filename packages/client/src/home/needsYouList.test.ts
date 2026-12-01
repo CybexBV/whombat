@@ -773,3 +773,21 @@ describe('Settle and Bring it back name the exact line', () => {
     expect(needsYouSettledText({ kind: 'question' })).not.toBe(needsYouSettledText({ kind: 'connection' }));
   });
 });
+
+describe('Finance’s items', () => {
+  it('carry Finance’s sign and say they are Finance’s', () => {
+    const questions = base({
+      id: 'finance:staging:choose_administration',
+      ref: { kind: 'finance', id: 'staging:choose_administration' },
+      kind: 'alert',
+      severity: 'info',
+      nature: 'you',
+      title: '3 documents need a business',
+      group: 'you',
+      href: '/finance/questions?admin=staging&reason=choose_administration',
+    });
+    const row = needsYouRowById(view([questions]), questions.id);
+    expect(row?.glyph).toBe('finance');
+    expect(row?.meta.startsWith('Finance · ')).toBe(true);
+  });
+});

@@ -387,6 +387,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): a nullable column finance_dossiers.problem saying why a dossier's document couldn't be read. The release before it never reads or writes it; after a rollback the reason is simply not shown. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0063_finance_details": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable columns for what Finance already knew but didn't keep (a rejected draft's reason, a reversal's reason, the bank line a question is about, a statement's own lines as its file lists them, the chart template), and a partial unique index on finance_questions over rows that name a bank line and no dossier, which the release before it never writes. After a rollback those facts are simply not shown. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -7,6 +7,8 @@
 /* Settings → Finance. */
 .settings {
   display: grid;
+  /* One column as wide as the page: a long row wraps rather than widening the page past a phone's screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   font-size: 15px;
   line-height: 1.45;
@@ -302,5 +304,16 @@ textarea.inp {
 
   .dateNarrow {
     max-width: none;
+  }
+}
+
+/* Choose VAT: the codes in two columns, so the dialog fits a laptop's screen; one column on a phone. */
+.vatGrid > fieldset {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .vatGrid > fieldset {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

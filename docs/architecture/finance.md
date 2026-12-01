@@ -44,6 +44,8 @@ the web screens. The phone has no Finance screens: its links open the web app.
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0061_finance`. That migration also adds the
   journal's triggers in hand-written SQL. `0062_finance_dossier_problem` adds a dossier's `problem`.
+  `0063_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
+  own lines (`lines_in_file`, `lines_total`) and the administration's chart template, all nullable.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -94,7 +96,9 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 months.
 
 - **Administrations.** Creating one fills its chart from the template (`nl_small_business`, Dutch accounts with a
-  `role` for those Finance books to by itself: bank, receivables, payables, VAT, suspense, rounding and the rest).
+  `role` for those Finance books to by itself: bank, receivables, payables, VAT, suspense, rounding, the wage
+  accounts and the rest). The administration keeps the template's name (`chartTemplate`); a chart that started empty
+  takes the name of the template applied to it later.
   Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT period, VAT id and VAT
   tax number changes carry the day they count from, which is today when none is given. The base currency can't
   change once an entry exists.
@@ -205,7 +209,7 @@ The owner answers through three commands (`documents/commands.ts`), each against
 - `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
 
 `dossiersList` lists dossiers newest first, staging included (`staging=true`), and `questionsList` lists questions by
-administration or staging, reason and status.
+administration or staging, reason and status, with the bank lines its questions name (`bankLines`).
 
 ## The Inbox
 
@@ -216,7 +220,8 @@ staging) and reason with open questions, staging first. Each item:
 - never shows an amount, a supplier or a number;
 - has one action, *Open*, to `/finance/questions?admin=<administration id or staging>&reason=<reason>`.
 
-The item goes when its questions are answered. The server refuses *Ignore* on the `finance` ref kind
+The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). The item
+goes when its questions are answered. The server refuses *Ignore* on the `finance` ref kind
 (`registerAnswerOnly`). An app below `FINANCE_MINOR` gets the item without *Open*, with words saying to update the app
 or use a browser (adapted in `managed/dispatcher.ts`). Finance sends no push of its own.
 
@@ -287,8 +292,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   another proposal. It checks the lines with `proposalProblems` (`ledger/problems.ts`). That check is pure, and its
   facts (accounts, closed month, start date) are read in the transaction. It then takes the administration's journal
   lock, numbers the entry (highest plus one), and writes the posting, the entry and its lines.
-- **`reverse`** writes a new entry with each line's sides swapped and its VAT base and source amount negated. The
-  owner's reason is its description, and `reverses_entry_id` links it to the original; that column is unique.
+- **`reverse`** writes a new entry with each line's sides swapped and its VAT base and source amount negated. Its
+  description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
+  the original; that column is unique.
 
 `ledger/approve.ts` approves a proposal and posts it in one command (`finance.proposalsApprove`):
 
@@ -317,13 +323,17 @@ accountant's figures to compare with (`target`). There are five kinds:
 | `reference_vat_csv` | — | the VAT return of a period (`finance_reference_vat`) |
 
 Routes (`routes/imports.ts`): `finance.importsList`, `importsGet`, `importsPreview`, `importsRun` and `payrollRuns`.
-Statements and lines are read through `finance.bankStatements` and `finance.bankLines` (`routes/bank.ts`); a statement
-says whether its opening plus its lines gives its closing.
+Statements and lines are read through `finance.bankStatements` and `finance.bankLines` (`routes/bank.ts`). A statement
+says whether its opening plus its own lines gives its closing (`balanced`): the lines its file listed, kept when it was
+stored (`linesInFile`), so lines an earlier overlapping file brought still count. It also says how far it opens from
+where the account's statement before it closed (`gap`, with that statement's last day).
 
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
-running. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for
-another bank account, a statement that doesn't balance and a VAT return without its period. The command
+running. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
+bank account, a statement that doesn't balance and a VAT return without its period. A statement file for one of the
+administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
+lines in and out, whether it opens where the statement stored before it closed, and whether each adds up. The command
 `finance_store_import_preview` keeps the answer as a `previewed` import. The same document, kind, administration and
 target again answers with the import made of it before, unless that one was only previewed; then it is read again.
 
@@ -361,9 +371,10 @@ lines to the bank's matching.
 
 **Payroll runs** (`imports/payroll.ts`). A run is stored once per administration, provider (`csv`) and run reference
 (`finance_payroll_runs`). It gets one draft `payroll` proposal on the period's last day. Its lines are placed by what
-they are, not by the provider's account codes: net wages on the `payroll_payable` account, wage tax on 1760, pension
-on 1770, wages and charges on 4000, 4010 and 4020. They are added up per account, and what can't be placed goes to the
-suspense account.
+they are, not by the provider's account codes: on the account with that part's role (`payroll_payable`,
+`wage_tax_payable`, `pension_payable`, `wages`, `employer_charges`, `pension_costs`), else on the template's code for it
+(1760, 1770, 4000, 4010, 4020), so a chart with other codes books payroll by its roles. Charges and pension costs fall
+back to the wider wage accounts. They are added up per account, and what can't be placed goes to the suspense account.
 
 **The accountant's figures.** An audit file as reference replaces the month-end balances of its year. A VAT return
 needs its period in the preview and replaces the earlier import of that period.
@@ -398,8 +409,9 @@ What draft payments already take of an item is counted off first. For each new l
 2. **The bank's own costs.** Money out, no counterparty IBAN, and a fee's words. The draft books it on the account
    with role `bank_costs` (4900 in the template, VAT exempt), in the base currency only.
 3. **Another administration's item.** The invoice stays where it was booked and the line stays `new` at its own
-   administration. The owner gets the question `paid_by_other` at the invoice's administration, on its dossier when
-   it has one, once while it is open.
+   administration. The owner gets the question `paid_by_other` at the invoice's administration, naming the bank line
+   (`bankLineId`): on the invoice's dossier when it has one, once while it is open, else one open question per bank
+   line. Booking or setting the line aside answers it.
 4. **Anything else** stays `new` for the owner.
 
 A drafted line becomes `proposed` with its proposal. A line that has a live draft already keeps it.
@@ -413,7 +425,8 @@ alone. After a posting:
 - the dossier and the bank line become `booked`;
 - the main line's account and VAT code of an invoice become the counterparty's defaults in that administration.
 
-Rejecting a draft gives its dossier back as `ready` and its bank line as `new`. Reversing an entry does the same for
+Rejecting a draft keeps the owner's reason on it (`rejectReason`) and gives its dossier back as `ready` and its bank
+line as `new`. Reversing an entry does the same for
 the dossier and bank line it booked.
 
 **`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
@@ -437,7 +450,8 @@ comes with its trail:
   accounts start each fiscal year at zero; earlier years' result is added to the retained earnings account's opening.
 - **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
   (cursor `date|number|line`). Each row names its document, dossier and bank line.
-- **Open items**: what is open on a day per `item_ref`, with the invoice's number, date, original amount and dossier.
+- **Open items**: what is open on a day per `item_ref`, with the invoice's number, date, due date (from its dossier's
+  fields), original amount and dossier.
 - **VAT return** (`vat.ts`): every line of the period counted by core's Dutch rules (`vat-nl.ts`). Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
   rubrics. Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
@@ -446,7 +460,8 @@ comes with its trail:
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), on the VAT column where the rubric has one and the base where it hasn't, in whole euros
   (in cents when the accountant's figure has cents). Per account, the balance at the period's last day against the
-  accountant's (`finance_reference_balances`); an account one side lacks counts as zero there.
+  accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. An explained row
+  carries the owner's explanation and when it was given.
 
 **Differences** are kept in `finance_differences` until the owner explains them. Reading the comparison records them
 first when something changed (`finance_track_differences`):
@@ -528,7 +543,8 @@ be long go through an export stream.
 
 The owner of a box that speaks Finance (`financeAvailable`) has Settings → Finance, under This Whombat. It holds the
 switch, a note when the disk isn't encrypted, the businesses, their accounts and bank accounts, the mailboxes Finance
-reads and each business's months, closed and reopened with a reason. A business's form opens on the same page
+reads and each business's months, closed and reopened with a reason. A business's accounts row names its chart
+template. A business's form opens on the same page
 (`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts.
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
@@ -536,15 +552,26 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
 
 - **Overview**: what waits in each business and in staging, each business's last closed month and who files, and
   where documents come in from.
-- **Questions**: open questions by business and reason. The Inbox links here with `?admin=<id|staging>&reason=…`.
+- **Questions**: open questions by business and reason, filtered by the server. The Inbox links here with
+  `?admin=<id|staging>&reason=…`. A payment another business made shows its bank line, linked to Bank.
 - **Documents**: the list with a filter and search, and uploads by drag and drop. A document's page
   (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
-  business choice and the booking proposal with its problems, approve and reject.
-- **Bank**: statements and lines, with what Finance proposes for each line.
-- **Journal**: entries, a reversal with its reason, and drafts that wait.
-- **Reports**: trial balance, ledger, open items, the VAT return and the comparison with the accountant's figures, with
-  Explain and a CSV of each.
-- **Import**: a file's preview, then its run and progress, earlier imports and payroll runs.
+  business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
+  (`problem`) and why the last draft was rejected, and a line whose VAT is `review` has *Choose VAT*, which changes the
+  draft against its version (and the VAT line of the same base and rate with it).
+- **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
+  lines add up and nothing is missing before it; a gap says how much is missing, from which day.
+- **Journal**: entries, a reversal with the owner's reason, and drafts that wait. *Where it came from* opens an entry's
+  trail: who approved it and when, its document, its bank lines, its import and its files to save.
+- **Reports**: trial balance, ledger, open items with their due date or how late they are, the VAT return with a note on
+  the rubrics Whombat counts only in part or not, and the comparison with the accountant's figures, with Explain, the
+  explanation given, and a CSV of each.
+- **Import**: a file's preview (a bank statement's account, balances and lines in and out), then its run and progress,
+  earlier imports with what each brought, and payroll runs.
+
+At phone width (720 px and less) a document's page starts at its back link with *Approve and book* across the row and
+its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page is
+wider than the screen.
 
 Every read and change goes through `@whombat/client/finance`. A refusal is said by its `details.code`; a `stale` one
 shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
@@ -560,7 +587,7 @@ imports and a mailbox, its dates following today.
 
 - the same file twice, another file with the same figures, and a definitive balance after a provisional one;
 - open items, and an audit file's month-end balances tied to the books to the cent after a month is closed;
-- the same statements twice, balanced statements, and an unknown IBAN;
+- the same statements twice, balanced statements with their preview figures, a gap, and an unknown IBAN;
 - a payroll run stored once with one draft, and a VAT return replaced;
 - an import stopped mid-run that goes on after a restart;
 - members and admins refused, and events without figures, names or IBANs.

@@ -131,6 +131,11 @@ export const FinanceAdministration = z.object({
   ledgerOfRecord: LedgerOfRecord,
   officialFiler: OfficialFiler,
   officialFilerNote: Text(200).nullable(),
+  /**
+   * The chart template its accounts started from (`nl_small_business`), or null when the chart started empty or the
+   * box doesn't know. Free text, so an app knows a template a newer box adds by its code.
+   */
+  chartTemplate: Text(40).nullable().optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -203,6 +208,12 @@ export const AccountRole = z.enum([
   'retained_earnings',
   // Where the bank's own costs go when Whombat books a bank line by itself.
   'bank_costs',
+  // Where a payroll run's parts go: wage tax and pension premiums to pay, gross wages, employer charges, pension costs.
+  'wage_tax_payable',
+  'pension_payable',
+  'wages',
+  'employer_charges',
+  'pension_costs',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 
@@ -443,6 +454,8 @@ export const FinanceQuestion = z.object({
   id: FinanceQuestionId,
   dossierId: FinanceDossierId.nullable(),
   administrationId: FinanceAdministrationId.nullable(),
+  /** The bank line it is about (`paid_by_other`: the payment another administration's bank made). */
+  bankLineId: FinanceBankLineId.nullable().optional(),
   reason: QuestionReason,
   status: z.enum(['open', 'answered', 'withdrawn']),
   dossierVersion: z.number().int().min(1).nullable(),
@@ -584,6 +597,8 @@ export const FinanceProposal = z.object({
   lines: z.array(ProposalLine).min(1).max(500),
   madeBy: z.enum(['person', 'assistant', 'rule', 'import']),
   problems: z.array(ProposalProblem),
+  /** The owner's reason, once rejected with one (rejected at `updatedAt`). */
+  rejectReason: Text(300).nullable().optional(),
   approvedAt: z.string().nullable(),
   /** The entry it became, once posted. */
   entryId: FinanceEntryId.nullable(),
@@ -625,6 +640,8 @@ export const FinanceEntry = z.object({
   description: Text(200),
   reversesEntryId: FinanceEntryId.nullable(),
   reversedByEntryId: FinanceEntryId.nullable(),
+  /** On a reversal: the owner's reason for it. */
+  reason: Text(300).nullable().optional(),
   proposalId: FinanceProposalId.nullable(),
   importId: FinanceImportId.nullable(),
   createdAt: z.string(),
@@ -660,9 +677,17 @@ export const FinanceBankStatement = z.object({
   openingBalance: MinorAmount,
   closingBalance: MinorAmount,
   currency: CurrencyCode,
-  /** Whether the opening balance plus the lines gives the closing balance. */
+  /** Whether the opening balance plus the statement's lines (as its file lists them) gives the closing balance. */
   balanced: z.boolean(),
+  /** The lines stored with it. */
   lineCount: z.number().int().min(0),
+  /** The lines its file listed: more than `lineCount` when an earlier, overlapping statement brought some of them. */
+  linesInFile: z.number().int().min(0).nullable().optional(),
+  /**
+   * When its opening balance isn't the closing balance of the account's statement before it: the opening minus that
+   * closing, and the last day of that statement. A statement in between is probably missing.
+   */
+  gap: z.object({ amount: MinorAmount, after: FinanceDate }).nullable().optional(),
 });
 export type FinanceBankStatement = z.infer<typeof FinanceBankStatement>;
 
@@ -734,6 +759,22 @@ export const ImportPreview = z.object({
   }),
   totals: z.object({ debit: MinorAmount, credit: MinorAmount }),
   problems: z.array(ImportProblem).max(200),
+  /** A bank statement file for one of the administration's accounts: its balances, as the preview's figures. */
+  bank: z
+    .object({
+      iban: Iban,
+      /** The first statement's opening balance and the last one's closing balance. */
+      opening: MinorAmount,
+      closing: MinorAmount,
+      linesIn: z.number().int().min(0),
+      linesOut: z.number().int().min(0),
+      /** The opening balance is where the statement before it closed; null when there is none before it. */
+      followsOn: z.boolean().nullable(),
+      /** Each statement's opening balance plus its lines gives its closing balance. */
+      addsUp: z.boolean(),
+    })
+    .nullable()
+    .optional(),
 });
 export type ImportPreview = z.infer<typeof ImportPreview>;
 
@@ -866,6 +907,8 @@ export const OpenItem = z.object({
   original: MinorAmount,
   open: MinorAmount,
   dossierId: FinanceDossierId.nullable(),
+  /** The day it is due, from its invoice (the dossier's fields), when there is one. */
+  dueDate: FinanceDate.nullable().optional(),
 });
 export type OpenItem = z.infer<typeof OpenItem>;
 
@@ -922,6 +965,9 @@ export const ComparisonRow = z.object({
   difference: MinorAmount,
   differenceId: FinanceDifferenceId.nullable(),
   status: z.enum(['same', 'open', 'explained', 'no_reference']),
+  /** The owner's explanation of the difference and when it was given (kept when the difference opens again). */
+  explanation: Text(500).nullable().optional(),
+  explainedAt: z.string().nullable().optional(),
 });
 export type ComparisonRow = z.infer<typeof ComparisonRow>;
 

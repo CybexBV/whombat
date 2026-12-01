@@ -160,14 +160,24 @@ function AccountCard({
               <b>{fmt.money(last.openingBalance, last.currency)}</b>
               <b>{fmt.money(last.closingBalance, last.currency)}</b>
               <span>
-                {last.balanced ? (
+                {last.balanced && !last.gap ? (
                   <StatusChip tone="ok">{t('fin.bank.balanced')}</StatusChip>
                 ) : (
                   <StatusChip tone="warn">{t('fin.bank.notBalanced')}</StatusChip>
                 )}
               </span>
             </div>
-            {last.balanced ? null : <p className={cx(fin.txt, fin.small13)}>{t('fin.bank.gap')}</p>}
+            {last.gap ? (
+              <p className={cx(fin.txt, fin.small13)} data-bank-gap={last.gap.amount}>
+                {t('fin.bank.missing', {
+                  amount: fmt.money(Math.abs(last.gap.amount), last.currency),
+                  from: fmt.dayShort(last.gap.after),
+                  to: fmt.dayShort(last.fromDate),
+                })}
+              </p>
+            ) : last.balanced ? null : (
+              <p className={cx(fin.txt, fin.small13)}>{t('fin.bank.gap')}</p>
+            )}
           </>
         ) : (
           <div className={fin.label}>{t('fin.bank.noStatement')}</div>

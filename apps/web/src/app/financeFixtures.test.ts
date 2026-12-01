@@ -102,6 +102,30 @@ describe('Finance fixture world', () => {
     expect(status.diskEncrypted).toBe(false);
   });
 
+  it('names the bank line of a payment another business made, and filters questions by reason', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded' });
+    const list = f.questionsList.response.parse(
+      (await call(fx, f.questionsList, {}, { status: 'open', reason: 'paid_by_other', limit: '200' })).body,
+    );
+    expect(list.questions.map((q) => q.reason)).toEqual(['paid_by_other']);
+    const lineId = list.questions[0]?.bankLineId;
+    expect(list.bankLines?.map((l) => l.id)).toEqual([lineId]);
+  });
+
+  it('gives an entry its trail back to its draft and document', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded' });
+    const entries = f.entriesList.response.parse(
+      (await call(fx, f.entriesList, {}, { administrationId: HOLD })).body,
+    ).entries;
+    const sale = entries.find((e) => e.kind === 'sales');
+    if (!sale) throw new Error('no sale');
+    const answer = f.entriesGet.response.parse((await call(fx, f.entriesGet, { entryId: sale.id })).body);
+    expect(answer.trail?.proposal?.entryId).toBe(sale.id);
+    expect(answer.trail?.dossierId).toBeTruthy();
+    expect(answer.trail?.approval?.version).toBe(1);
+    expect(entries.find((e) => e.reversesEntryId)?.reason).toBeTruthy();
+  });
+
   it('refuses a change made on an old version as stale, with the object as it is now', async () => {
     const fx = createFinanceFixtures({ kind: 'seeded' });
     const res = await call(
@@ -178,5 +202,30 @@ describe('Finance fixture world', () => {
     const text = new TextDecoder().decode(await res?.arrayBuffer());
     expect(text.startsWith('%PDF-1.4')).toBe(true);
     expect(text).toContain('Acme Supplies B.V.');
+  });
+
+  it('previews a bank statement with its balances, and other files without', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded' });
+    const preview = async (kind: string) =>
+      f.importsPreview.response.parse(
+        (
+          await call(
+            fx,
+            f.importsPreview,
+            {},
+            {},
+            {
+              administrationId: HOLD,
+              kind,
+              documentId: 'fdc_fxany',
+              target: 'books',
+            },
+          )
+        ).body,
+      ).import.preview;
+    const bank = (await preview('camt053'))?.bank;
+    expect(bank).toMatchObject({ iban: 'NL91ABNA0417164300', followsOn: true, addsUp: true });
+    expect((bank?.opening ?? 0) + 121000 - 209480).toBe(bank?.closing);
+    expect((await preview('xaf'))?.bank).toBeNull();
   });
 });

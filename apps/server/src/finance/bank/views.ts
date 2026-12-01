@@ -5,11 +5,19 @@ import type { financeBankLines, financeBankStatements } from '../../db/schema/in
 export type StatementRow = typeof financeBankStatements.$inferSelect;
 export type BankLineRow = typeof financeBankLines.$inferSelect;
 
-/** A statement with its lines' count and sum: it balances when the opening plus the lines gives the closing. */
+/**
+ * A statement with its stored lines' count and sum. It balances when the opening plus its own lines gives the closing:
+ * the lines its file listed, kept when it was stored, so lines an earlier overlapping statement brought still count;
+ * for a statement stored before those were kept, the lines stored with it. `before` is the account's statement before
+ * it, if any: a gap is its opening minus that one's closing.
+ */
 export function toFinanceBankStatement(
   row: StatementRow,
   lines: { count: number; sum: number },
+  before: Pick<StatementRow, 'toDate' | 'closingBalance'> | null = null,
 ): FinanceBankStatement {
+  const own = row.linesTotal ?? lines.sum;
+  const gap = before ? row.openingBalance - before.closingBalance : 0;
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -21,8 +29,10 @@ export function toFinanceBankStatement(
     openingBalance: row.openingBalance,
     closingBalance: row.closingBalance,
     currency: row.currency,
-    balanced: row.openingBalance + lines.sum === row.closingBalance,
+    balanced: row.openingBalance + own === row.closingBalance,
     lineCount: lines.count,
+    linesInFile: row.linesInFile,
+    gap: before && gap !== 0 ? { amount: gap, after: before.toDate } : null,
   };
 }
 

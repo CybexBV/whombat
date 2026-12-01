@@ -1,0 +1,45 @@
+/*
+ * Where Finance's things came from (docs/design-handoff/finance/index.html): an entry's trail under its lines in the
+ * Journal, and what an earlier import brought beside its date. Tokens only.
+ */
+
+.trail {
+  display: grid;
+  gap: 4px;
+  padding-top: 4px;
+  font-size: 13px;
+}
+
+.trail b {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.trail ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Its links and buttons read a little smaller than a row's. */
+.trail a,
+.trail button {
+  font-size: 13px;
+}
+
+/* “Where it came from” while its trail is open. */
+.trailOpen {
+  margin-left: 10px;
+  font-size: 12.5px;
+}
+
+/* Words, not an amount: an earlier import's counts, as the mock sets them. */
+.brought {
+  display: block;
+  color: var(--ink);
+  font: 400 13px var(--font-sans);
+}

@@ -285,6 +285,7 @@ describe('drafts from ready dossiers', () => {
       invoice({
         invoiceNumber: '2027-001',
         issueDate: '2027-02-10',
+        dueDate: '2027-03-12',
         supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
         totalNet: 10000,
         totalVat: 2100,
@@ -414,7 +415,9 @@ describe('drafts from ready dossiers', () => {
       reason: 'Not ours',
     });
     expect(rejected.statusCode, rejected.body).toBe(200);
-    expect(rejected.json().proposal.status).toBe('rejected');
+    // The owner's reason stays on the proposal to read.
+    expect(rejected.json().proposal).toMatchObject({ status: 'rejected', rejectReason: 'Not ours' });
+    expect((await call('GET', `/proposals/${draft.id}`)).json().proposal.rejectReason).toBe('Not ours');
     const [dossier] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, next.dossierId));
     expect(dossier?.status).toBe('ready');
 
@@ -490,6 +493,7 @@ describe('drafts from bank lines', () => {
       open: 7100,
       invoiceNumber: '2027-001',
       counterpartyName: 'Acme Supplies B.V.',
+      dueDate: '2027-03-12',
     });
     // The payment's entry leads to its bank line and the statement it came in.
     const trail = (await call('GET', `/entries/${posted.json().entry.id}`)).json().trail;
@@ -530,11 +534,63 @@ describe('drafts from bank lines', () => {
       .select({ id: financeDossiers.id })
       .from(financeDossiers)
       .where(eq(financeDossiers.counterpartyId, acme));
-    expect(asked[0]).toMatchObject({ adminId: holding });
+    expect(asked[0]).toMatchObject({ adminId: holding, bankLineId: paid.bankLineId });
     expect(asked[0]?.dossierId).toBe(dossier?.id);
     const [line] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, paid.bankLineId));
     expect(line?.status).toBe('new');
     expect(await proposalsOf({ bankLineId: paid.bankLineId })).toEqual([]);
+    // The questions list names the payment and brings its line along.
+    const listed = (await call('GET', `/questions?administrationId=${holding}&reason=paid_by_other`)).json();
+    expect(listed.questions.map((q: { bankLineId: string }) => q.bankLineId)).toEqual([paid.bankLineId]);
+    expect(listed.bankLines.map((l: { id: string; amount: number }) => [l.id, l.amount])).toEqual([
+      [paid.bankLineId, -7100],
+    ]);
+    // Once the owner decides what the payment is (here: set aside at its own business), the question is answered.
+    const aside = await call('POST', `/bank/lines/${paid.bankLineId}/act`, { action: 'ignore' });
+    expect(aside.statusCode, aside.body).toBe(200);
+    const [answered] = await db()
+      .select()
+      .from(financeQuestions)
+      .where(eq(financeQuestions.id, asked[0]?.id ?? ''));
+    expect(answered?.status).toBe('answered');
+  });
+
+  it('asks about a payment of an invoice without a dossier once per bank line', async () => {
+    // An invoice open at the start (booked by hand, no dossier), paid in two parts from the other business's bank.
+    const opening = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'memorial',
+      entryDate: '2027-01-01',
+      description: 'Open at the start',
+      lines: [
+        line('0999', 5000, 0),
+        line('1600', 0, 5000, { counterpartyId: acme, itemRef: itemRefFor(acme, 'OB-2077') }),
+      ],
+    });
+    expect(opening.statusCode, opening.body).toBeLessThan(300);
+    expect((await approve(opening.json().proposal.id)).statusCode).toBe(200);
+    const twice = [
+      await seedBankLine('trading', {
+        amount: -2500,
+        bookingDate: '2027-03-03',
+        description: 'Factuur OB2077',
+      }),
+      await seedBankLine('trading', {
+        amount: -2500,
+        bookingDate: '2027-03-04',
+        description: 'Factuur OB2077',
+      }),
+    ];
+    const event = { burrowId: TEST_BURROW_ID, bankLineIds: twice.map((l) => l.bankLineId) };
+    expect(await matchStoredBankLines(t.services, event)).toEqual({ drafts: 0, questions: 2 });
+    expect(await matchStoredBankLines(t.services, event)).toEqual({ drafts: 0, questions: 0 });
+    const asked = await db()
+      .select()
+      .from(financeQuestions)
+      .where(and(eq(financeQuestions.reason, 'paid_by_other'), eq(financeQuestions.status, 'open')));
+    expect(asked.map((q) => [q.dossierId, q.bankLineId]).sort()).toEqual(
+      twice.map((l) => [null, l.bankLineId]).sort(),
+    );
   });
 
   it('leaves an unsure line for the owner, who can ask for a draft, set it aside and bring it back', async () => {

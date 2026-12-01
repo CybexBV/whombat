@@ -195,6 +195,7 @@
 
 .body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin-top: 20px;
 }
@@ -580,7 +581,8 @@
   font-size: 13px;
 }
 
-.warnText {
+.warnText,
+.fg small.warnText {
   color: var(--warn-text);
 }
 

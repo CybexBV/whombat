@@ -254,6 +254,8 @@ describe('the comparison with the accountant', () => {
         theirs: number | null;
         status: string;
         differenceId: string | null;
+        explanation?: string | null;
+        explainedAt?: string | null;
       }[];
     };
   };
@@ -345,7 +347,13 @@ describe('the comparison with the accountant', () => {
     });
     expect(explained.statusCode, explained.body).toBe(200);
     expect(explained.json().difference).toMatchObject({ id, status: 'explained' });
-    expect(row(await compare(), 'vat_rubric', '3b')).toMatchObject({ status: 'explained', differenceId: id });
+    // The row carries the explanation, so the screen shows it beside the figures.
+    expect(row(await compare(), 'vat_rubric', '3b')).toMatchObject({
+      status: 'explained',
+      differenceId: id,
+      explanation: 'A credit note the accountant booked later',
+    });
+    expect(row(await compare(), 'vat_rubric', '3b')?.explainedAt).toEqual(expect.any(String));
   });
 
   it('opens an explained difference again when an amount changes, and drops one that went away', async () => {

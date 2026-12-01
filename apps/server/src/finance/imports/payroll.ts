@@ -1,10 +1,10 @@
 /**
  * A payroll run as a booking proposal (docs/architecture/finance.md, Imports): the provider's journal names its own
  * accounts, so each line is placed by what it is (gross wages, employer charges, pension, net wages to pay, wage tax to
- * pay) on the administration's own accounts: net wages on the account with the `payroll_payable` role, the rest on the
- * chart's wage accounts (the template's codes), and anything Whombat can't place on the suspense account for the owner
- * to look at. Lines on the same account are added up, so the journal holds one line per account per run, whatever the
- * file says per employee. Pure.
+ * pay) on the administration's own accounts: the account with that part's role when the chart has one, else the
+ * template's code for it (a chart made before the roles), and anything Whombat can't place on the suspense account for
+ * the owner to look at. Lines on the same account are added up, so the journal holds one line per account per run,
+ * whatever the file says per employee. Pure.
  */
 import type { AccountRole, FinanceDate, PeriodKey, ProposalLine } from '@whombat/core';
 import { periodRange, proposalLine, sumMinor } from '@whombat/core/finance';
@@ -40,16 +40,24 @@ export function payrollPart(description: string, debit: boolean): PayrollPart {
 }
 
 /**
- * Where each part goes: a role, else the template's wage accounts in order of preference. The first that the
- * administration has (and that is open on the day) wins; the suspense account takes what none fits.
+ * Where each part goes, in order of preference: the account with its role, else the template's code for it; a part
+ * that may share an account (employer charges, pension costs) then tries the wider one's role and code. The first that
+ * the administration has (and that is open on the day) wins; the suspense account takes what none fits.
  */
 const PLACES: Record<PayrollPart, readonly ({ role: AccountRole } | { code: string })[]> = {
   net_wages: [{ role: 'payroll_payable' }],
-  wage_tax: [{ code: '1760' }],
-  pension_payable: [{ code: '1770' }],
-  gross_wages: [{ code: '4000' }],
-  employer_charges: [{ code: '4010' }, { code: '4000' }],
-  pension_cost: [{ code: '4020' }, { code: '4010' }, { code: '4000' }],
+  wage_tax: [{ role: 'wage_tax_payable' }, { code: '1760' }],
+  pension_payable: [{ role: 'pension_payable' }, { code: '1770' }],
+  gross_wages: [{ role: 'wages' }, { code: '4000' }],
+  employer_charges: [{ role: 'employer_charges' }, { code: '4010' }, { role: 'wages' }, { code: '4000' }],
+  pension_cost: [
+    { role: 'pension_costs' },
+    { code: '4020' },
+    { role: 'employer_charges' },
+    { code: '4010' },
+    { role: 'wages' },
+    { code: '4000' },
+  ],
   unknown: [],
 };
 

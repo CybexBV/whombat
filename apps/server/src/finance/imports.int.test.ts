@@ -347,6 +347,15 @@ describe('bank statements', () => {
     const first = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
     expect(first.preview.problems).toEqual([]);
     expect(first.preview.counts.statements).toBe(2);
+    // One account's statements: their balances are the preview's figures; nothing is stored before them.
+    expect(first.preview.bank).toMatchObject({
+      iban: 'NL20INGB0001234567',
+      opening: 100000,
+      closing: 36790,
+      followsOn: null,
+      addsUp: true,
+    });
+    expect(first.preview.bank.linesIn + first.preview.bank.linesOut).toBe(first.preview.counts.bankLines);
     const done = await run(first.id);
     expect(done).toMatchObject({ status: 'done', summary: { statements: 2, statementsSkipped: 0 } });
     expect(done.summary.bankLines).toBe(first.preview.counts.bankLinesNew);
@@ -379,6 +388,71 @@ describe('bank statements', () => {
       summary: { statements: 0, statementsSkipped: 2, bankLines: 0 },
     });
     expect(await stored()).toEqual(before);
+  });
+
+  it('balances a statement by its own lines when an earlier one brought some, and names a gap', async () => {
+    // An export of 3 and 4 December, whose 3 December lines came in before, then one of 10 December that opens
+    // €45.00 below where 4 December closed.
+    const entry = (amount: string, side: 'CRDT' | 'DBIT', day: string, ref: string | null, info: string) => `
+      <Ntry>
+        <Amt Ccy="EUR">${amount}</Amt><CdtDbtInd>${side}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>${day}</Dt></BookgDt><ValDt><Dt>${day}</Dt></ValDt>
+        ${ref ? `<AcctSvcrRef>${ref}</AcctSvcrRef>` : ''}<AddtlNtryInf>${info}</AddtlNtryInf>
+      </Ntry>`;
+    const statement = (id: string, from: string, to: string, open: string, close: string, lines: string) => `
+    <Stmt>
+      <Id>${id}</Id>
+      <FrToDt><FrDtTm>${from}T00:00:00</FrDtTm><ToDtTm>${to}T23:59:59</ToDtTm></FrToDt>
+      <Acct><Id><IBAN>NL20INGB0001234567</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">${open}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">${close}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+      ${lines}
+    </Stmt>`;
+    // The batch line of 3 December, as the first file says it, with its two parts.
+    const batch =
+      camt.toString('utf8').match(/<Ntry>\s*<Amt Ccy="EUR">200\.00<\/Amt>[\s\S]*?<\/Ntry>/)?.[0] ?? '';
+    expect(batch).not.toBe('');
+    const coffee = entry('2.80', 'DBIT', '2026-12-03', null, 'Koffie Voorbeeldcafe');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>
+  <GrpHdr><MsgId>STMT-20261210-001</MsgId><CreDtTm>2026-12-10T06:00:00</CreDtTm></GrpHdr>
+  ${statement(
+    'STMT-20261204',
+    '2026-12-03',
+    '2026-12-04',
+    '173.50',
+    '317.90',
+    coffee + coffee + batch + entry('50.00', 'DBIT', '2026-12-04', 'BANK-0005', 'Huur december'),
+  )}
+  ${statement('STMT-20261210', '2026-12-10', '2026-12-10', '272.90', '262.90', entry('10.00', 'DBIT', '2026-12-10', 'BANK-0006', 'Porti'))}
+</BkToCstmrStmt></Document>`;
+    const doc = await upload('afschrift-december.xml', Buffer.from(xml));
+    const imp = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
+    expect(imp.preview.counts).toMatchObject({ statements: 2, bankLines: 5, bankLinesNew: 2 });
+    // The file's first statement opens where 2 December closed.
+    expect(imp.preview.bank).toMatchObject({ opening: 17350, closing: 26290, followsOn: true, addsUp: true });
+    expect(imp.preview.bank.linesIn + imp.preview.bank.linesOut).toBe(5);
+    // The gap is only said: it doesn't keep the import from running.
+    expect(imp.preview.problems).toEqual([
+      { code: 'balance_mismatch', at: 'statement STMT-20261210 opening', blocking: false },
+    ]);
+    expect(await run(imp.id)).toMatchObject({ status: 'done', summary: { statements: 2, bankLines: 2 } });
+    const list = await call('GET', `/bank/statements?administrationId=${adminId}`);
+    const byRef = new Map(
+      (list.json().statements as { statementRef: string }[]).map((s) => [s.statementRef, s] as const),
+    );
+    expect(byRef.get('STMT-20261204')).toMatchObject({
+      balanced: true,
+      lineCount: 1,
+      linesInFile: 4,
+      gap: null,
+    });
+    expect(byRef.get('STMT-20261210')).toMatchObject({
+      balanced: true,
+      lineCount: 1,
+      linesInFile: 1,
+      gap: { amount: -4500, after: '2026-12-04' },
+    });
   });
 
   it('refuses statements of an account the administration doesn’t have', async () => {

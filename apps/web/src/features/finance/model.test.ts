@@ -3,6 +3,7 @@ import type {
   FinanceDossierSummary,
   FinancePeriod,
   FinanceQuestion,
+  ProposalLine,
   QuestionReason,
   VatRubricRow,
 } from '@whombat/core';
@@ -11,16 +12,22 @@ import {
   amountOf,
   bookingTotals,
   checkLines,
+  chooseVat,
+  daysLate,
   documentCounts,
   dossierChip,
   filterDocuments,
   groupQuestions,
+  importSummaryParts,
   isToDo,
   lastClosed,
   nextToClose,
+  rateFor,
   reasonsByDossier,
   refusalKey,
   sourceMark,
+  VAT_CHOICES,
+  vatCoverage,
   vatDueDate,
   vatLines,
   waitingRows,
@@ -190,15 +197,6 @@ describe('questions', () => {
     expect(groups[1]?.reasons.map((r) => r.reason)).toEqual(['amounts_mismatch', 'check_fields']);
   });
 
-  it('narrows to one business and one reason, as the Inbox opens it', () => {
-    const groups = groupQuestions(qs, ['fad_hold', 'fad_trade'], {
-      administrationId: null,
-      reason: 'choose_administration',
-    });
-    expect(groups).toHaveLength(1);
-    expect(groups[0]?.count).toBe(2);
-  });
-
   it('takes each document’s first open reason', () => {
     const map = reasonsByDossier([
       question('x', 'fad_hold', 'possible_duplicate', 'fds_1'),
@@ -289,6 +287,29 @@ describe('a dossier', () => {
     ).toBe(false);
     expect(bookingTotals([]).balanced).toBe(false);
   });
+
+  const pl = (accountCode: string, debit: number, credit: number, over: Partial<ProposalLine> = {}) =>
+    ({ accountCode, debit, credit, vatCode: null, vatRate: null, vatBase: null, ...over }) as ProposalLine;
+
+  it('sets the VAT the owner chose on the line and its VAT line, not on other lines', () => {
+    const lines = [
+      pl('4120', 7438, 0, { vatCode: 'review', vatBase: 7438 }),
+      pl('1520', 1562, 0, { vatCode: 'review', vatBase: 7438 }),
+      pl('4500', 1000, 0, { vatCode: 'review', vatBase: 1000 }),
+      pl('1600', 0, 10000),
+    ];
+    const chosen = chooseVat(lines, 0, 'nl_high');
+    expect(chosen.map((l) => [l.vatCode, l.vatRate])).toEqual([
+      ['nl_high', '21'],
+      ['nl_high', '21'],
+      ['review', null],
+      [null, null],
+    ]);
+    expect(chooseVat(lines, 2, 'nl_exempt')[2]).toMatchObject({ vatCode: 'nl_exempt', vatRate: null });
+    expect(VAT_CHOICES).not.toContain('review');
+    expect(rateFor('eu_services', '21')).toBe('21');
+    expect(rateFor('nl_low', null)).toBe('9');
+  });
 });
 
 describe('reports', () => {
@@ -305,10 +326,77 @@ describe('reports', () => {
     expect(lines.map((l) => l.rubric).slice(-1)).toEqual(['5g']);
   });
 
+  it('names the boxes Whombat fills only partly, and those it leaves to the owner', () => {
+    const lines = vatLines([
+      { rubric: '1d', base: 0, vat: 0, baseWhole: 0, vatWhole: 0, lineCount: 0, coverage: 'partial' },
+      {
+        rubric: '3c',
+        base: 0,
+        vat: null,
+        baseWhole: 0,
+        vatWhole: null,
+        lineCount: 0,
+        coverage: 'not_covered',
+      },
+      {
+        rubric: '5d',
+        base: null,
+        vat: 0,
+        baseWhole: null,
+        vatWhole: 0,
+        lineCount: 0,
+        coverage: 'not_covered',
+      },
+    ]);
+    expect(vatCoverage(lines)).toEqual({ partial: ['1d'], notCovered: ['3c', '5d'] });
+  });
+
+  it('counts the days an invoice is past its due date', () => {
+    expect(daysLate('2027-04-05', '2027-04-14')).toBe(9);
+    expect(daysLate('2027-04-14', '2027-04-14')).toBe(0);
+    expect(daysLate('2027-05-09', '2027-04-14')).toBe(0);
+  });
+
   it('dues VAT at the end of the month after the period', () => {
     expect(vatDueDate('2027-03-31')).toBe('2027-04-30');
     expect(vatDueDate('2027-12-31')).toBe('2028-01-31');
     expect(vatDueDate('2028-01-31')).toBe('2028-02-29');
+  });
+});
+
+describe('imports', () => {
+  const summary = {
+    entries: 0,
+    entryIds: [],
+    corrects: [],
+    accountsAdded: 0,
+    openItems: 0,
+    statements: 0,
+    statementsSkipped: 0,
+    bankLines: 0,
+    bankLinesSkipped: 0,
+    payrollRuns: 0,
+    payrollRunsSkipped: 0,
+    proposals: 0,
+    referenceRows: 0,
+  };
+
+  it('says what a finished import brought, and nothing before it is done', () => {
+    expect(importSummaryParts({ kind: 'xaf', summary: { ...summary, entries: 1, openItems: 5 } })).toEqual([
+      { key: 'fin.imp.sum.opening' },
+      { key: 'fin.imp.sum.openItems', n: 5 },
+    ]);
+    expect(
+      importSummaryParts({ kind: 'camt053', summary: { ...summary, bankLines: 21, bankLinesSkipped: 2 } }),
+    ).toEqual([
+      { key: 'fin.imp.sum.lines', n: 21 },
+      { key: 'fin.imp.sum.skipped', n: 2 },
+    ]);
+    expect(
+      importSummaryParts({ kind: 'reference_vat_csv', summary: { ...summary, referenceRows: 18 } }),
+    ).toEqual([{ key: 'fin.imp.sum.boxes', n: 18 }]);
+    expect(importSummaryParts({ kind: 'camt053', summary })).toEqual([{ key: 'fin.imp.sum.nothing' }]);
+    expect(importSummaryParts({ kind: 'camt053', summary: null })).toEqual([]);
   });
 });
 

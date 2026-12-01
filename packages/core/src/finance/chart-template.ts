@@ -1,9 +1,9 @@
 /**
  * The chart of accounts a new administration can start from (Whombat finance.md): a plain Dutch small-business chart in
  * the usual four-digit scheme, with the roles Whombat books by (bank, receivables, payables, VAT, suspense, opening
- * balance, rounding, current account, payroll, retained earnings) and the common revenue and expense accounts. Names
- * are Dutch, as the accountant and the tax office read them. The Dutch reference chart's codes (RGS) stay empty: the
- * owner or an import sets them, Whombat never guesses one. Pure.
+ * balance, rounding, current account, payroll and its parts, retained earnings) and the common revenue and expense
+ * accounts. Names are Dutch, as the accountant and the tax office read them. The Dutch reference chart's codes (RGS)
+ * stay empty: the owner or an import sets them, Whombat never guesses one. Pure.
  */
 import { AccountRole, type AccountType, type FinanceAccount, type VatCode } from '../domain/finance.js';
 
@@ -55,14 +55,14 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('1600', 'Crediteuren', 'liability', 'payables'),
   a('1700', 'Nog te betalen kosten', 'liability'),
   a('1750', 'Te betalen nettolonen', 'liability', 'payroll_payable'),
-  a('1760', 'Te betalen loonheffing', 'liability'),
-  a('1770', 'Te betalen pensioenpremies', 'liability'),
+  a('1760', 'Te betalen loonheffing', 'liability', 'wage_tax_payable'),
+  a('1770', 'Te betalen pensioenpremies', 'liability', 'pension_payable'),
   a('1800', 'Te betalen vennootschapsbelasting', 'liability'),
   a('1990', 'Vraagposten', 'asset', 'suspense'),
   // Costs.
-  a('4000', 'Lonen en salarissen', 'expense'),
-  a('4010', 'Sociale lasten', 'expense'),
-  a('4020', 'Pensioenlasten', 'expense'),
+  a('4000', 'Lonen en salarissen', 'expense', 'wages'),
+  a('4010', 'Sociale lasten', 'expense', 'employer_charges'),
+  a('4020', 'Pensioenlasten', 'expense', 'pension_costs'),
   a('4100', 'Huur', 'expense'),
   a('4110', 'Gas, water en elektra', 'expense', null, 'nl_high'),
   a('4200', 'Kantoorbenodigdheden', 'expense', null, 'nl_high'),

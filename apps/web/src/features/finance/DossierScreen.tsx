@@ -16,6 +16,7 @@ import {
   useFinanceEntry,
   useFinancePeriods,
   useFinanceProposal,
+  useFinanceProposals,
 } from '@whombat/client/finance/react';
 import { useTheAgent } from '@whombat/client/react';
 import type {
@@ -24,6 +25,7 @@ import type {
   FinanceDossier,
   FinanceProposal,
   InvoiceFields,
+  VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { monthOf, parseAmount } from '@whombat/core/finance';
@@ -32,7 +34,16 @@ import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { bookingTotals, checkLines, dossierChip, fieldRows, sourceMark } from './model';
+import {
+  bookingTotals,
+  checkLines,
+  chooseVat,
+  dossierChip,
+  fieldRows,
+  rateFor,
+  sourceMark,
+  VAT_CHOICES,
+} from './model';
 import { Original, shownDocument } from './Original';
 import {
   ChoiceList,
@@ -121,7 +132,7 @@ export function DossierScreen({
               {canApprove && proposal ? (
                 <button
                   type="button"
-                  className={cx(fin.btn, fin.primary)}
+                  className={cx(fin.btn, fin.primary, fin.growNarrow)}
                   disabled={approve.isPending}
                   data-approve=""
                   onClick={() => approve.mutate({ id: proposal.id, version: proposal.version })}
@@ -133,7 +144,7 @@ export function DossierScreen({
               {dossier.status !== 'not_invoice' && dossier.status !== 'booked' ? (
                 <button
                   type="button"
-                  className={fin.btn}
+                  className={cx(fin.btn, fin.wideOnly)}
                   disabled={act.isPending}
                   onClick={() => doAct({ action: 'not_invoice', expectedVersion: dossier.version })}
                 >
@@ -141,7 +152,7 @@ export function DossierScreen({
                 </button>
               ) : null}
               {dossier.status !== 'booked' ? (
-                <button type="button" className={fin.btn} onClick={() => setSameAs(true)}>
+                <button type="button" className={cx(fin.btn, fin.wideOnly)} onClick={() => setSameAs(true)}>
                   <Icon icon={Copy} size={16} />
                   {t('fin.dos.sameAs')}
                 </button>
@@ -153,6 +164,7 @@ export function DossierScreen({
                 proposal={proposal}
                 onAct={doAct}
                 onReject={() => setRejecting(true)}
+                onSameAs={() => setSameAs(true)}
               />
             </div>
           </div>
@@ -165,6 +177,13 @@ export function DossierScreen({
         ) : (
           <Refusal error={error} problems />
         )}
+        {dossier.problem ? (
+          <Notice warn>
+            <span data-dossier-problem={dossier.problem}>
+              {t(`fin.dos.problem.${dossier.problem}`)} {t('fin.dos.problemNext', { assistant: words.name })}
+            </span>
+          </Notice>
+        ) : null}
       </div>
       <div className={fin.dossier}>
         {doc ? (
@@ -307,17 +326,32 @@ function MoreChoices({
   proposal,
   onAct,
   onReject,
+  onSameAs,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dossier: FinanceDossier;
   proposal: FinanceProposal | null;
-  onAct: (body: { action: 'ready' | 'not_duplicate' | 'reopen'; expectedVersion: number }) => void;
+  onAct: (body: {
+    action: 'ready' | 'not_duplicate' | 'reopen' | 'not_invoice';
+    expectedVersion: number;
+  }) => void;
   onReject: () => void;
+  onSameAs: () => void;
 }) {
   const { t } = useFinanceFormat();
-  const choices: { key: string; label: string; run: () => void }[] = [];
+  // `narrow`: on a phone the plain buttons beside Approve move in here, as the mock has them.
+  const choices: { key: string; label: string; run: () => void; narrow?: boolean }[] = [];
   const v = dossier.version;
+  if (dossier.status !== 'not_invoice' && dossier.status !== 'booked')
+    choices.push({
+      key: 'not_invoice',
+      label: t('fin.dos.notInvoice'),
+      run: () => onAct({ action: 'not_invoice', expectedVersion: v }),
+      narrow: true,
+    });
+  if (dossier.status !== 'booked')
+    choices.push({ key: 'same_as', label: t('fin.dos.sameAs'), run: onSameAs, narrow: true });
   if (dossier.status === 'needs_review')
     choices.push({
       key: 'ready',
@@ -340,7 +374,7 @@ function MoreChoices({
     choices.push({ key: 'reject', label: t('fin.dos.reject'), run: onReject });
   if (choices.length === 0) return null;
   return (
-    <span className={fin.menuWrap}>
+    <span className={cx(fin.menuWrap, fin.endNarrow, choices.every((c) => c.narrow) && fin.narrowOnly)}>
       <button
         type="button"
         className={fin.btn}
@@ -358,6 +392,7 @@ function MoreChoices({
               key={c.key}
               type="button"
               role="menuitem"
+              className={c.narrow ? fin.narrowOnly : undefined}
               data-choice={c.key}
               onClick={() => {
                 onOpenChange(false);
@@ -494,6 +529,7 @@ function Booking({
 }) {
   const { t } = fmt;
   const [changing, setChanging] = useState(false);
+  const [vatLine, setVatLine] = useState<number | null>(null);
   const adminId = dossier.administrationId;
   const accounts = useFinanceAccounts(
     adminId && proposal ? { params: { burrow, administrationId: adminId }, query: { limit: 200 } } : null,
@@ -507,12 +543,24 @@ function Booking({
       : null,
   );
   const entry = useFinanceEntry(proposal?.entryId ? { params: { burrow, entryId: proposal.entryId } } : null);
+  // Without a draft, the last one the owner turned down says why.
+  const rejected = useFinanceProposals(
+    proposal ? null : { params: { burrow }, query: { dossierId: dossier.id, status: 'rejected', limit: 1 } },
+  );
+  const lastRejected = rejected.data?.proposals[0] ?? null;
   if (!proposal)
     return (
       <section className={fin.card} data-finance-booking="none">
         <div className={fin.ch}>
           <h3>{t('fin.dos.booking')}</h3>
         </div>
+        {lastRejected ? (
+          <p className={cx(fin.txt, fin.pad)} data-rejected={lastRejected.id}>
+            {lastRejected.rejectReason
+              ? t('fin.dos.rejectedWhy', { reason: lastRejected.rejectReason })
+              : t('fin.dos.rejected')}
+          </p>
+        ) : null}
         <p className={cx(fin.txt, fin.pad, fin.muted)}>
           {adminId ? t('fin.dos.noProposal') : t('fin.dos.noBooking')}
         </p>
@@ -563,7 +611,20 @@ function Booking({
                 <td className={fin.num}>{l.debit ? fmt.money(l.debit) : ''}</td>
                 <td className={fin.num}>{l.credit ? fmt.money(l.credit) : ''}</td>
                 <td className={fin.date}>
-                  {l.vatCode ? t(`fin.vat.${l.vatCode}`, { rate: l.vatRate ?? '' }) : t('fin.none')}
+                  {l.vatCode === 'review' && proposal.status === 'draft' ? (
+                    <button
+                      type="button"
+                      className={cx(fin.btn, fin.small)}
+                      data-choose-vat={i}
+                      onClick={() => setVatLine(i)}
+                    >
+                      {t('fin.dos.chooseVat')}
+                    </button>
+                  ) : l.vatCode ? (
+                    t(`fin.vat.${l.vatCode}`, { rate: l.vatRate ?? '' })
+                  ) : (
+                    t('fin.none')
+                  )}
                 </td>
               </tr>
             ))}
@@ -598,7 +659,68 @@ function Booking({
       {changing ? (
         <ChangeProposal burrow={burrow} proposal={proposal} onClose={() => setChanging(false)} />
       ) : null}
+      {vatLine !== null ? (
+        <ChooseVat burrow={burrow} proposal={proposal} index={vatLine} onClose={() => setVatLine(null)} />
+      ) : null}
     </section>
+  );
+}
+
+/** The VAT of a draft's line Whombat couldn't decide on, chosen by the owner and saved on the draft. */
+function ChooseVat({
+  burrow,
+  proposal,
+  index,
+  onClose,
+}: {
+  burrow: string;
+  proposal: FinanceProposal;
+  index: number;
+  onClose: () => void;
+}) {
+  const { t } = useFinanceFormat();
+  const update = useFinanceChange(burrow, f.proposalsUpdate);
+  const [code, setCode] = useState<VatCode | null>(null);
+  const rate = proposal.lines[index]?.vatRate ?? null;
+  return (
+    <FinanceModal onClose={onClose} title={t('fin.q.unknown_vat')} width="lg">
+      <form
+        className={cx(fin.modalBody, fin.vatGrid)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!code) return;
+          update.mutate(
+            {
+              params: { proposalId: proposal.id },
+              body: { expectedVersion: proposal.version, lines: chooseVat(proposal.lines, index, code) },
+            },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        <ChoiceList label={t('fin.q.unknown_vat')} flush>
+          {VAT_CHOICES.map((c) => (
+            <ChoiceOption
+              key={c}
+              name={`vat-${proposal.id}-${index}`}
+              checked={code === c}
+              onChoose={() => setCode(c)}
+            >
+              {t(`fin.vat.${c}`, { rate: rateFor(c, rate) ?? '' })}
+            </ChoiceOption>
+          ))}
+        </ChoiceList>
+        <Refusal error={update.error} />
+        <div className={fin.modalActions}>
+          <button type="button" className={fin.btn} onClick={onClose}>
+            {t('fin.cancel')}
+          </button>
+          <button type="submit" className={cx(fin.btn, fin.primary)} disabled={!code || update.isPending}>
+            {update.isPending ? t('fin.saving') : t('fin.save')}
+          </button>
+        </div>
+      </form>
+    </FinanceModal>
   );
 }
 

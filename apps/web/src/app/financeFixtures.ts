@@ -19,7 +19,14 @@ import type {
   VatRubricRow,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
-import { addDays, addMonths, monthOf, periodRange, vatPeriodOf } from '@whombat/core/finance';
+import {
+  addDays,
+  addMonths,
+  monthOf,
+  periodRange,
+  VAT_NL_RUBRIC_COVERAGE,
+  vatPeriodOf,
+} from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
 import {
   addDocument,
@@ -32,6 +39,7 @@ import {
   type FinanceFixtureKind,
   fixturePdf,
   HOLD,
+  importSummary,
   line,
   openQuestions,
   periodsOf,
@@ -151,6 +159,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           id,
           version: 1,
           ledgerOfRecord: { kind: 'whombat' },
+          chartTemplate: chart === 'empty' ? null : chart,
           createdAt: at,
           updatedAt: at,
         };
@@ -390,10 +399,15 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.questionsList.id: {
         const only = q('administrationId');
         const staging = q('staging') === 'true' || q('staging') === '1';
+        const reason = q('reason');
         const questions = openQuestions(world).filter(
-          (x) => (!only || x.administrationId === only) && (!staging || x.administrationId === null),
+          (x) =>
+            (!only || x.administrationId === only) &&
+            (!staging || x.administrationId === null) &&
+            (!reason || x.reason === reason),
         );
-        return json({ questions, nextCursor: null });
+        const named = new Set(questions.map((x) => x.bankLineId).filter(Boolean));
+        return json({ questions, nextCursor: null, bankLines: world.lines.filter((l) => named.has(l.id)) });
       }
       case f.proposalsList.id: {
         const only = q('administrationId');
@@ -405,7 +419,9 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             (!q('dossierId') || p.dossierId === q('dossierId')) &&
             (!q('bankLineId') || p.bankLineId === q('bankLineId')),
         );
-        return json({ proposals, nextCursor: null });
+        // Newest first, as the box lists them.
+        proposals.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        return json({ proposals: proposals.slice(0, Number(q('limit') ?? 200)), nextCursor: null });
       }
       case f.proposalsGet.id: {
         const p = proposalOf(params.proposalId);
@@ -449,10 +465,18 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.proposalsReject.id: {
         const p = proposalOf(params.proposalId);
         if (!p) return notFound();
-        const b = await body<{ expectedVersion: number }>(req);
+        const b = await body<{ expectedVersion: number; reason?: string }>(req);
         if (b.expectedVersion !== p.version) return stale(p);
         p.status = 'rejected';
         p.version += 1;
+        p.rejectReason = b.reason?.trim() ? b.reason.trim().slice(0, 300) : null;
+        const d = dossierOf(p.dossierId ?? undefined);
+        // As the server does: the dossier lets go of the draft and is ready for another.
+        if (d?.proposalId === p.id) {
+          d.proposalId = null;
+          if (d.status === 'proposed') d.status = 'ready';
+          bump(d);
+        }
         const l = world.lines.find((x) => x.id === p.bankLineId);
         if (l) {
           l.status = 'new';
@@ -478,7 +502,29 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       case f.entriesGet.id: {
         const e = world.entries.find((x) => x.id === params.entryId);
-        return e ? json({ entry: e }) : notFound();
+        if (!e) return notFound();
+        // Where it came from, as the box works it out: the draft, its document, its bank line and statement.
+        const p = world.proposals.find((x) => x.entryId === e.id) ?? null;
+        const d = dossierOf(p?.dossierId ?? undefined);
+        const bankLine = world.lines.find((l) => l.id === p?.bankLineId);
+        const statement = world.statements.find((x) => x.id === bankLine?.statementId);
+        return json({
+          entry: e,
+          trail: {
+            proposal: p,
+            dossierId: p?.dossierId ?? null,
+            documentIds: [
+              ...(d?.documents.map((x) => x.document.id) ?? []),
+              ...(statement ? [statement.documentId] : []),
+            ],
+            bankLineIds: bankLine ? [bankLine.id] : [],
+            approval:
+              p?.approvedAt && p.version > 1
+                ? { at: p.approvedAt, by: null, decisionRef: null, version: p.version - 1 }
+                : null,
+            importId: e.importId,
+          },
+        });
       }
       case f.entriesReverse.id: {
         const e = world.entries.find((x) => x.id === params.entryId);
@@ -493,6 +539,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           e.lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit })),
         );
         reversal.reversesEntryId = e.id;
+        reversal.reason = b.reason.slice(0, 300);
         e.reversedByEntryId = reversal.id;
         return json({ entry: e, reversal });
       }
@@ -553,6 +600,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           if (i.progress.done >= i.progress.total) {
             i.status = 'done';
             i.finishedAt = new Date().toISOString();
+            const c = i.preview?.counts;
+            i.summary = importSummary({
+              statements: c?.statements ?? 0,
+              bankLines: c?.bankLinesNew ?? 0,
+              bankLinesSkipped: (c?.bankLines ?? 0) - (c?.bankLinesNew ?? 0),
+            });
           }
         }
         return json({ import: i });
@@ -565,6 +618,11 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           target: 'books' | 'reference';
         }>(req);
         const last = addMonths(monthOf(today()), -1);
+        // A bank statement for one of the business's accounts comes with its balances, as the server gives them.
+        const account =
+          b.kind === 'camt053'
+            ? world.banks.find((x) => x.administrationId === b.administrationId)
+            : undefined;
         const i: FinanceImport = {
           id: `fim_fx${world.next++}`,
           administrationId: b.administrationId,
@@ -586,8 +644,19 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
               bankLinesNew: 21,
               payrollRuns: 0,
             },
-            totals: { debit: 1245000, credit: 1302500 },
-            problems: [{ code: 'duplicate', at: 'lines 4, 9', blocking: false }],
+            totals: account ? { debit: 121000, credit: 209480 } : { debit: 1245000, credit: 1302500 },
+            problems: account ? [] : [{ code: 'duplicate', at: 'lines 4, 9', blocking: false }],
+            bank: account
+              ? {
+                  iban: account.iban,
+                  opening: 693525,
+                  closing: 605045,
+                  linesIn: 2,
+                  linesOut: 21,
+                  followsOn: true,
+                  addsUp: true,
+                }
+              : null,
           },
           progress: { done: 0, total: 21 },
           error: null,
@@ -677,6 +746,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           original,
           open,
           dossierId: null,
+          dueDate: addDays(date, 30),
         });
         const items =
           admin === HOLD
@@ -729,6 +799,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           baseWhole: base === null ? null : Math.floor(base / 100),
           vatWhole: vat === null ? null : rubric === '5b' ? Math.ceil(vat / 100) : Math.floor(vat / 100),
           lineCount: base || vat ? 3 : 0,
+          coverage: VAT_NL_RUBRIC_COVERAGE[rubric],
         }));
         return json({
           administrationId: q('administrationId'),
@@ -767,7 +838,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const [, short, key] = /^fdf_fx(.+)_(.+)$/.exec(id) ?? [];
         const admin = world.admins.find((a) => a.id.slice(6) === short);
         if (!admin || !key) return notFound();
-        world.explained.set(`${admin.id}:${key}`, b.explanation);
+        const at = new Date().toISOString();
+        world.explained.set(`${admin.id}:${key}`, { explanation: b.explanation, at });
         return json({
           difference: {
             id,
@@ -779,7 +851,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             theirs: b.theirs,
             status: 'explained',
             explanation: b.explanation,
-            explainedAt: new Date().toISOString(),
+            explainedAt: at,
           },
         });
       }

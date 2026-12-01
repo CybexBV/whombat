@@ -13,7 +13,8 @@
 
 import type { ImportPreview, ImportProblem } from '@whombat/core';
 import { newId } from '@whombat/core';
-import { and, desc, eq, inArray, lte, ne } from 'drizzle-orm';
+import { sumMinor } from '@whombat/core/finance';
+import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
@@ -81,12 +82,17 @@ export async function previewCamt(
   let fresh = 0;
   let moneyIn = 0;
   let moneyOut = 0;
+  let linesIn = 0;
   const closingBefore = new Map<string, number>();
-  for (const s of statements) {
+  // Whether the file's first statement follows on from the one stored before it (null: none before, or not known).
+  let followsOn: boolean | null = null;
+  for (const [index, s] of statements.entries()) {
     lines += s.entries.length;
     for (const e of s.entries)
-      if (e.amount >= 0) moneyIn += e.amount;
-      else moneyOut -= e.amount;
+      if (e.amount >= 0) {
+        moneyIn += e.amount;
+        linesIn += 1;
+      } else moneyOut -= e.amount;
     const at = where(s);
     for (const [i, e] of s.entries.entries())
       if (!e.bookingDate)
@@ -127,7 +133,8 @@ export async function previewCamt(
               and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
             );
     fresh += hashes.length - there.length;
-    // The statement before it: earlier in this file, else the last one stored for the account up to its first day.
+    // The statement before it: earlier in this file, else the last one stored for the account that ends before its
+    // first day (an overlapping export that starts on a day a stored statement covers follows on from the one before).
     let before = closingBefore.get(account.id);
     if (before === undefined && s.fromDate) {
       const [last] = await db
@@ -136,7 +143,7 @@ export async function previewCamt(
         .where(
           and(
             eq(financeBankStatements.bankAccountId, account.id),
-            lte(financeBankStatements.toDate, s.fromDate),
+            lt(financeBankStatements.toDate, s.fromDate),
             ne(financeBankStatements.statementRef, s.statementRef),
           ),
         )
@@ -144,6 +151,8 @@ export async function previewCamt(
         .limit(1);
       before = last?.closing;
     }
+    if (index === 0 && before !== undefined && s.openingBalance !== null)
+      followsOn = before === s.openingBalance;
     if (before !== undefined && s.openingBalance !== null && before !== s.openingBalance)
       problems.push({ code: 'balance_mismatch', at: `${at} opening`.slice(0, 80), blocking: false });
     if (s.closingBalance !== null) closingBefore.set(account.id, s.closingBalance);
@@ -152,12 +161,31 @@ export async function previewCamt(
     .flatMap((s) => [s.fromDate, s.toDate])
     .filter((d): d is string => !!d)
     .sort();
+  // The figures of one account's statements, as the preview shows them; a file for several accounts shows counts only.
+  const first = statements[0];
+  const last = statements.at(-1);
+  const account = first?.iban ? byIban.get(first.iban) : undefined;
+  const bank =
+    first && last && account && account.adminId === adminId && statements.every((s) => s.iban === first.iban)
+      ? first.openingBalance !== null && last.closingBalance !== null
+        ? {
+            iban: account.iban,
+            opening: first.openingBalance,
+            closing: last.closingBalance,
+            linesIn,
+            linesOut: lines - linesIn,
+            followsOn,
+            addsUp: statements.every((s) => s.balanced === true),
+          }
+        : null
+      : null;
   return previewOf({
     from: days[0] ?? null,
     to: days.at(-1) ?? null,
     counts: { statements: statements.length, bankLines: lines, bankLinesNew: fresh },
     totals: { debit: moneyIn, credit: moneyOut },
     problems,
+    bank,
   });
 }
 
@@ -180,6 +208,8 @@ export function camtChunks(file: CamtFile, size: number): Chunk[] {
       toDate: s.toDate ?? '',
       openingBalance: s.openingBalance ?? 0,
       closingBalance: s.closingBalance ?? 0,
+      linesInFile: s.entries.length,
+      linesTotal: sumMinor(s.entries.map((e) => e.amount)),
     };
     statements.push({ ...head, first: true });
     for (const e of s.entries) {
@@ -262,6 +292,8 @@ export async function applyBankChunk(
       openingBalance: head.openingBalance,
       closingBalance: head.closingBalance,
       currency: head.currency,
+      linesInFile: head.linesInFile,
+      linesTotal: head.linesTotal,
       createdAt: ctx.now,
     });
     counts.statements++;

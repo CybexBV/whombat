@@ -80,9 +80,14 @@ export type NeedsYouGlyph =
   | 'connection'
   | 'server'
   | 'calendar'
-  | 'mail';
+  | 'mail'
+  | 'finance';
 
-export function needsYouGlyph(item: Pick<NeedsYouItem, 'kind' | 'ahead'>): NeedsYouGlyph {
+/** Finance's Inbox items (`finance` refs): its questions, with Finance's own sign. */
+export const isFinanceItem = (item: Pick<NeedsYouItem, 'ref'>): boolean => item.ref.kind === 'finance';
+
+export function needsYouGlyph(item: Pick<NeedsYouItem, 'kind' | 'ahead' | 'ref'>): NeedsYouGlyph {
+  if (isFinanceItem(item)) return 'finance';
   switch (item.kind) {
     case 'alert':
       return 'alert';
