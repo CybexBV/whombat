@@ -164,12 +164,13 @@ describe('pod-init', () => {
     expect(existsSync(pod.socket)).toBe(false);
   });
 
-  function writeFakeDigger(dir: string): string {
+  /** With `junkFirst`, its first start prints something other than the ready line and stays up. */
+  function writeFakeDigger(dir: string, options: { junkFirst?: boolean } = {}): string {
     const script = join(dir, 'fake-digger.mjs');
     writeFileSync(
       script,
       `
-import { appendFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 const idx = process.argv.indexOf('--socket');
@@ -190,7 +191,13 @@ const srv = createServer((conn) => {
     }
   });
 });
+const junkMark = join(process.env.FAKE_POD_DIR, 'said-junk');
 srv.listen(sock, () => {
+  if (${options.junkFirst ? 'true' : 'false'} && !existsSync(junkMark)) {
+    writeFileSync(junkMark, '');
+    process.stdout.write('warming up\\n');
+    return;
+  }
   process.stdout.write(JSON.stringify({ ready: true, pid: process.pid }) + '\\n');
 });
 process.on('SIGTERM', () => srv.close(() => process.exit(0)));
@@ -203,6 +210,45 @@ process.on('SIGTERM', () => srv.close(() => process.exit(0)));
     existsSync(join(dir, 'digger.pids'))
       ? readFileSync(join(dir, 'digger.pids'), 'utf8').trim().split('\n').filter(Boolean).map(Number)
       : [];
+
+  it('ends a Digger whose first line isn’t the ready line, so the next turn gets a working one', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-pod-digger-'));
+    const roots = join(dir, 'workspaces');
+    mkdirSync(roots);
+    const diggerScript = writeFakeDigger(dir, { junkFirst: true });
+    const socket = join(dir, 'pod.sock');
+    const child = spawn(
+      process.execPath,
+      [
+        POD_INIT_PATH,
+        JSON.stringify({
+          socket,
+          hermes: FAKE,
+          gateway: ['gateway', 'run', '--quiet'],
+          acp: ['acp'],
+          spares: 1,
+          lazyHermes: true,
+          digger: { node: process.execPath, args: [diggerScript], socket: join(dir, 'digger.sock') },
+          cwd: dir,
+          backoffMs: [10, 20],
+          killGraceMs: 500,
+        }),
+      ],
+      { env: { PATH: process.env.PATH ?? '', FAKE_POD_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    started.push({ child, dir, socket, roots, log: () => '' });
+    await nextLine(child.stdout as NodeJS.ReadableStream);
+
+    await expect(podDiggerConnect(socket, { cwd: roots })).rejects.toThrow();
+    const [junkPid] = diggerPids(dir);
+    const { socket: conn, pid } = await vi.waitFor(() => podDiggerConnect(socket, { cwd: roots }), {
+      timeout: 3_000,
+      interval: 50,
+    });
+    conn.destroy();
+    expect(pid).not.toBe(junkPid);
+    expect(alive(junkPid as number)).toBe(false);
+  });
 
   it('starts Hermes lazily when lazyHermes is set and starts Digger on demand with crash restart', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'wb-pod-digger-'));
