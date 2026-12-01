@@ -18,6 +18,7 @@ import type {
   FinancePeriod,
   FinanceProposal,
   FinanceQuestion,
+  InvoiceFields,
   ProposalLine,
   QuestionReason,
   VatCode,
@@ -27,9 +28,13 @@ import type {
 import { QuestionReason as Reasons, VatRubric as Rubrics, VatCode as VatCodes } from '@whombat/core';
 import { FINANCE_ERROR_CODES, type FinanceErrorCode } from '@whombat/core/contracts';
 import {
+  type AmountNotation,
+  currencyExponent,
+  decimalToMinor,
   isReverseCharge,
   minorToDecimal,
   parseAmount,
+  parseDecimalText,
   proposalLine,
   type ReverseChargeMissing,
   reverseChargePair,
@@ -534,14 +539,80 @@ export function bankAccountLine(
 }
 
 /**
- * Minor units as an amount to type over, with the currency's own decimals (`exponent`, `currencyExponent`): `1150.00`,
- * `1150,00` in Dutch, `1150` in yen; empty for none.
+ * How the page's language writes an amount to type over: a decimal comma in Dutch, a decimal point otherwise. What a
+ * form shows is read back the same way, so `12,500` dinars in Dutch and `12.500` in English stay 12.500, never 12 500.
  */
-export function amountText(cents: number, locale: string, exponent = 2): string {
-  if (cents === 0) return '';
-  const text = minorToDecimal(cents, exponent);
-  return locale.toLowerCase().startsWith('nl') ? text.replace('.', ',') : text;
+export function amountNotation(locale: string): Exclude<AmountNotation, 'auto'> {
+  return locale.toLowerCase().startsWith('nl') ? 'nl' : 'en';
 }
+
+/**
+ * Minor units as an amount to type over, with the currency's own decimals (`exponent`, `currencyExponent`): `1150.00`,
+ * `1150,00` in Dutch, `1150` in yen, `0.00` for nothing.
+ */
+export function decimalText(cents: number, locale: string, exponent = 2): string {
+  const text = minorToDecimal(cents, exponent);
+  return amountNotation(locale) === 'nl' ? text.replace('.', ',') : text;
+}
+
+/** As `decimalText`, empty for none (a draft line's empty side). */
+export function amountText(cents: number, locale: string, exponent = 2): string {
+  return cents === 0 ? '' : decimalText(cents, locale, exponent);
+}
+
+/** An amount the owner typed, read in the page's notation with the currency's decimals; null when it isn't one. */
+export function typedAmount(text: string, locale: string, exponent = 2): number | null {
+  return parseAmount(text, { exponent, notation: amountNotation(locale) });
+}
+
+/**
+ * A typed amount once its currency changes to one with other decimals: the same amount in the new currency's
+ * decimals (`1500.00` euros read wrongly become `1500` yen), or the text as it was when it isn't one or doesn't fit.
+ */
+export function retypedAmount(text: string, locale: string, from: number, to: number): string {
+  if (from === to || !text.trim()) return text;
+  const decimal = parseDecimalText(text, amountNotation(locale));
+  const cents = decimal === null ? null : decimalToMinor(withoutTrailingZeros(decimal), to);
+  return cents === null ? text : decimalText(cents, locale, to);
+}
+
+/**
+ * Minor units in one currency's decimals as the same amount in another's (`150000` cents as `1500` yen); null when the
+ * amount has decimals the other currency can't hold.
+ */
+export function rescaledMinor(cents: number, from: number, to: number): number | null {
+  return decimalToMinor(withoutTrailingZeros(minorToDecimal(cents, from)), to);
+}
+
+/**
+ * An invoice's fields once the owner says it is in another currency: the amounts the form doesn't show (what is due,
+ * the VAT per rate, the lines) kept as the same amounts in the new currency's decimals; null when one has decimals the
+ * new currency can't hold.
+ */
+export function fieldsInCurrency(fields: InvoiceFields, currency: string | null): InvoiceFields | null {
+  const from = currencyExponent(fields.currency);
+  const to = currencyExponent(currency);
+  if (from === to) return { ...fields, currency };
+  const scale = (cents: number) => rescaledMinor(cents, from, to);
+  const amountDue = fields.amountDue === null ? null : scale(fields.amountDue);
+  const vat = fields.vat.map((v) => ({ ...v, base: scale(v.base), vat: scale(v.vat) }));
+  const lines = fields.lines.map((l) => ({ ...l, net: scale(l.net) }));
+  if (
+    (fields.amountDue !== null && amountDue === null) ||
+    vat.some((v) => v.base === null || v.vat === null) ||
+    lines.some((l) => l.net === null)
+  )
+    return null;
+  return {
+    ...fields,
+    currency,
+    amountDue,
+    vat: vat as InvoiceFields['vat'],
+    lines: lines as InvoiceFields['lines'],
+  };
+}
+
+const withoutTrailingZeros = (decimal: string) => decimal.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 
 /** A draft's lines as rows to edit. A placeholder starts without an account, so the owner chooses one. */
 export function draftRows(
@@ -572,9 +643,9 @@ export function newDraftRow(rows: readonly DraftRow[]): DraftRow {
   };
 }
 
-const cents = (text: string, exponent: number): number | null => {
+const cents = (text: string, locale: string, exponent: number): number | null => {
   if (!text.trim()) return 0;
-  const n = parseAmount(text, { exponent });
+  const n = typedAmount(text, locale, exponent);
   return n === null || n < 0 ? null : n;
 };
 
@@ -584,9 +655,9 @@ const cents = (text: string, exponent: number): number | null => {
  * is the owner's. A changed amount no longer matches the foreign amount it came from, so that is let go, and a line
  * whose VAT base was its own amount no longer has that base (a VAT line keeps the base of the purchase it is on).
  */
-function rowLine(row: DraftRow, description: string, exponent = 2): ProposalLine | null {
-  const debit = cents(row.debit, exponent);
-  const credit = cents(row.credit, exponent);
+function rowLine(row: DraftRow, description: string, exponent: number, locale: string): ProposalLine | null {
+  const debit = cents(row.debit, locale, exponent);
+  const credit = cents(row.credit, locale, exponent);
   if (debit === null || credit === null || (!row.account && !row.line)) return null;
   const { placeholder, ...base } = row.line ?? proposalLine('', 0, { description });
   const code = row.vatCode || null;
@@ -607,14 +678,16 @@ function rowLine(row: DraftRow, description: string, exponent = 2): ProposalLine
 
 /**
  * The rows as the lines to save, without lines that have no amount; null while one can't be saved or none is left.
- * `exponent` is the decimals of the books' currency, which the amounts are typed in.
+ * `exponent` is the decimals of the books' currency, which the amounts are typed in, and `locale` the page's language,
+ * whose notation the rows show them in (`draftRows`).
  */
 export function rowsToLines(
   rows: readonly DraftRow[],
   description: string,
   exponent = 2,
+  locale = 'en-GB',
 ): ProposalLine[] | null {
-  const lines = rows.map((r) => rowLine(r, description, exponent));
+  const lines = rows.map((r) => rowLine(r, description, exponent, locale));
   if (lines.some((l) => l === null)) return null;
   const kept = (lines as ProposalLine[]).filter((l) => l.debit !== 0 || l.credit !== 0);
   return kept.length > 0 ? kept : null;
@@ -654,7 +727,7 @@ export function rowsWithVat(
     .map((r) => (r.key === key ? { ...r, vatCode: code } : r));
   if (!code || !isReverseCharge(code)) return next;
   const readable = next.flatMap((row) => {
-    const line = rowLine(row, '', exponent);
+    const line = rowLine(row, '', exponent, locale);
     return line ? [{ row, line }] : [];
   });
   const index = readable.findIndex((x) => x.row.key === key);
