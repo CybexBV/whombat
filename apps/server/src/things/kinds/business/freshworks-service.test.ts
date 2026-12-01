@@ -367,6 +367,56 @@ describe('Major incidents past the pages read', () => {
   });
 });
 
+describe('The major incidents’ own list, checked', () => {
+  const majorsAnswer = fixture('list-majors.json') as { tickets: Record<string, unknown>[] };
+  const read = (majors: unknown) => snapshot({ unresolved: capped(), majors });
+
+  it('counts a ticket promoted between two reads as a major incident', () => {
+    // The recent list read 498 as an incident; the major incidents' list, read after, has it promoted.
+    const promoted = {
+      tickets: [
+        ...majorsAnswer.tickets,
+        {
+          id: 498,
+          subject: 'Laptop won’t start',
+          status: 2,
+          priority: 4,
+          type: 'Major Incident',
+          updated_at: '2026-12-01T08:50:00Z',
+        },
+      ],
+    };
+    const s = read(promoted);
+    expect(majorsKnown(s)).toBe(true);
+    expect(serviceCounts(s).majors).toBe(3);
+    const majors = serviceNotices(input(s)).filter((n) => n.check === FRESHSERVICE_CHECKS.major);
+    expect(majors.map((n) => n.subject?.id)).toContain('ticket:498');
+  });
+
+  it('isn’t sure of an answer that ignored the type or left out a major incident seen elsewhere', () => {
+    const unfiltered = { tickets: [...majorsAnswer.tickets, { id: 3001, type: 'Incident', status: 2 }] };
+    const without501 = { tickets: majorsAnswer.tickets.filter((t) => t.id !== 501) };
+    for (const s of [read(unfiltered), read(without501)]) {
+      expect(majorsKnown(s)).toBe(false);
+      expect(serviceSkipped(s)).toContain(FRESHSERVICE_CHECKS.major);
+    }
+    // Only the major ones count from it.
+    expect(read(unfiltered).majors?.tickets.map((t) => t.id)).not.toContain('3001');
+  });
+
+  it('says it couldn’t tell when Freshservice refuses the list', async () => {
+    const refused = (path: string, query: Record<string, string>) => {
+      if (query.type) throw freshProblem('Freshservice', 400, '{"code":"invalid_value"}');
+      return busyDesk(path, query);
+    };
+    const { reader } = reading(refused);
+    const s = serviceSnapshot(await serviceAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(s.majors).toBeNull();
+    expect(serviceSkipped(s)).toContain(FRESHSERVICE_CHECKS.major);
+    expect(serviceFigures(input(s)).find((k) => k.key === 'majors')?.value).toBe('1+');
+  });
+});
+
 describe('What one read costs Freshservice', () => {
   it('stays within its credits on a busy desk, the major incidents included', async () => {
     const { budget, asked, reader } = reading(busyDesk);

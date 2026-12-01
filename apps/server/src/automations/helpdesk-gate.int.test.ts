@@ -39,7 +39,8 @@ describe('a help desk automation after a rollback', () => {
     const autoId = await w.publish(definition, { name: 'Tell about tickets' });
     const open = w.services.newerAutomations;
     try {
-      const { runId } = await w.ok(IDS.mara, runAutomationNow, { automationId: autoId, test: true });
+      const made = await w.ok(IDS.mara, runAutomationNow, { automationId: autoId, test: true });
+      const runId = made.runId as string;
       // The box was updated from a release whose schema has everything but help desk automations.
       const update: UpdateFacts = {
         state: 'Healthy',

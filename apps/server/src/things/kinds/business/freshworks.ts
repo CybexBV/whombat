@@ -19,7 +19,7 @@ import { ApiError, conflict } from '../../../lib/errors';
 import type { Services } from '../../../services';
 import { clip, dateOf, list, num, plural, rec, span, str, thousands } from '../../words';
 import { actAs } from '../act';
-import { KIND_DEADLINE_MS, KIND_MAX_BYTES, problemOf, ReadProblem } from '../read';
+import { cachedRead, KIND_DEADLINE_MS, KIND_MAX_BYTES, problemOf, ReadProblem } from '../read';
 import type { KindAction, KindActionCtx } from '../registry';
 import { countByDay, lastDays as slotDays, type TrendPanel, trend, weekChange } from '../slots';
 import { fixed, itemLines, type KindNotice } from '../storage/lines';
@@ -30,7 +30,7 @@ import {
   type MakeButton,
   optional,
   quoted,
-  rarelyRead,
+  RARE_MS,
   stale,
   startOfDay,
 } from './common';
@@ -128,12 +128,12 @@ export async function freshRead(
 export const READ_CREDITS = 20;
 
 /**
- * What a GET costs: one credit, and two more for each resource it embeds (`include=`), as both products charge an embed
- * on a list. The pages embed only on lists.
+ * What a GET costs: one credit, and for each resource it embeds (`include=`) one more on a single record (a path that
+ * ends in its id) and two more on a list, as both products charge it.
  */
-export function creditsOf(query: Readonly<Record<string, string>> = {}): number {
+export function creditsOf(path: string, query: Readonly<Record<string, string>> = {}): number {
   const embeds = (query.include ?? '').split(',').filter((s) => s.trim()).length;
-  return 1 + 2 * embeds;
+  return 1 + (/\/\d+$/.test(path) ? 1 : 2) * embeds;
 }
 
 /** A request the read's budget had no credits left for: it wasn't sent. */
@@ -159,16 +159,19 @@ export type FreshGet = (path: string, query?: Record<string, string>) => Promise
 /** `send` with each request's credits taken from `budget` first. */
 export function budgetedGet(budget: ReadBudget, send: FreshGet): FreshGet {
   return async (path, query = {}) => {
-    budget.take(creditsOf(query));
+    budget.take(creditsOf(path, query));
     return send(path, query);
   };
 }
 
-/** How a page read asks: `get` spends its budget; `rarely` is kept 15 minutes and spends only when it is read. */
+/**
+ * How a page read asks: `get` spends its budget; `rarely` is kept (15 minutes unless `keepMs` says longer) and spends
+ * only when it is read.
+ */
 export interface FreshReader {
   get: FreshGet;
   /** Null when it fails, and not kept then, so a refused or busy moment doesn't hide Take it for long. */
-  rarely: (key: string, path: string, query?: Record<string, string>) => Promise<unknown>;
+  rarely: (key: string, path: string, query?: Record<string, string>, keepMs?: number) => Promise<unknown>;
 }
 
 /** The reader of one page read as the connection, with its own budget. */
@@ -185,8 +188,8 @@ export function freshReader(
   );
   return {
     get,
-    rarely: (key, path, query = {}) =>
-      optional(rarelyRead(services, `${product}-${key}:${row.id}`, row, () => get(path, query))),
+    rarely: (key, path, query = {}, keepMs = RARE_MS) =>
+      optional(cachedRead(services, `${product}-${key}:${row.id}`, row, () => get(path, query), keepMs)),
   };
 }
 
@@ -231,6 +234,8 @@ export interface FreshTicket {
   responderId: string | null;
   requester: string | null;
   createdAt: Date | null;
+  /** When it last changed: of two reads of it, the newer one says how it is. */
+  updatedAt: Date | null;
   dueBy: Date | null;
   frDueBy: Date | null;
   /** Read with its stats (the recent list): when the first reply went out, null while none did. */
@@ -258,6 +263,7 @@ export function ticketOf(raw: unknown): FreshTicket | null {
     responderId: idOf(r.responder_id),
     requester: str(requester.name)?.slice(0, 80) ?? str(r.name)?.slice(0, 80) ?? null,
     createdAt: dateOf(r.created_at),
+    updatedAt: dateOf(r.updated_at),
     dueBy: dateOf(r.due_by),
     frDueBy: dateOf(r.fr_due_by),
     ...(stats
@@ -353,7 +359,12 @@ export async function listPages(
   return out;
 }
 
-/** Tickets from several reads as one list, each once; a later read's requester and stats fill in what was missing. */
+/**
+ * Tickets from several reads as one list, each once. A ticket can change between two reads of one page read (promoted,
+ * taken, resolved), so the version that changed last (`updated_at`) says how it is, the first one read on a tie. Who
+ * asked and the stats, which only some reads carry, fill in from the other: a first reply that went out stays out, but
+ * an older “no reply yet” isn't carried onto a newer version, since a reply may be what changed it.
+ */
 export function mergeTickets(
   ...lists: readonly (readonly FreshTicket[] | null | undefined)[]
 ): FreshTicket[] {
@@ -361,19 +372,28 @@ export function mergeTickets(
   for (const l of lists)
     for (const t of l ?? []) {
       const had = byId.get(t.id);
-      byId.set(
-        t.id,
-        had
-          ? {
-              ...had,
-              requester: had.requester ?? t.requester,
-              ...(had.firstReplyAt === undefined && t.firstReplyAt !== undefined
-                ? { firstReplyAt: t.firstReplyAt }
-                : {}),
-              ...(had.doneAt === undefined && t.doneAt !== undefined ? { doneAt: t.doneAt } : {}),
-            }
-          : t,
-      );
+      if (!had) {
+        byId.set(t.id, t);
+        continue;
+      }
+      const later = t.updatedAt !== null && (had.updatedAt === null || t.updatedAt > had.updatedAt);
+      const [now, other] = later ? [t, had] : [had, t];
+      const otherOlder =
+        now.updatedAt !== null && other.updatedAt !== null && other.updatedAt < now.updatedAt;
+      const firstReplyAt =
+        now.firstReplyAt !== undefined
+          ? now.firstReplyAt
+          : other.firstReplyAt instanceof Date || (other.firstReplyAt === null && !otherOlder)
+            ? other.firstReplyAt
+            : undefined;
+      const doneAt = now.doneAt !== undefined ? now.doneAt : other.doneAt;
+      const { firstReplyAt: _f, doneAt: _d, ...rest } = now;
+      byId.set(t.id, {
+        ...rest,
+        requester: now.requester ?? other.requester,
+        ...(firstReplyAt !== undefined ? { firstReplyAt } : {}),
+        ...(doneAt !== undefined ? { doneAt } : {}),
+      });
     }
   return [...byId.values()];
 }

@@ -18,6 +18,7 @@ import {
   freshProblem,
   freshUrl,
   markTaken,
+  mergeTickets,
   OverBudget,
   quotedQuery,
   READ_CREDITS,
@@ -74,6 +75,8 @@ const answers = (over: Partial<DeskAnswers> = {}): DeskAnswers => ({
   unassigned: [fixture('search-unassigned.json')],
   due: [fixture('search-due.json')],
   recent: [fixture('recent.json')],
+  firstLate: { total: 0, results: [] },
+  firstLateStats: [],
   ...over,
 });
 const snapshot = (over: Partial<DeskAnswers> = {}): DeskSnapshot =>
@@ -432,8 +435,9 @@ function busyDesk(path: string): unknown {
 
 describe('What one read costs Freshdesk', () => {
   it('counts a credit a request and two more for each embed on a list', () => {
-    expect(creditsOf()).toBe(1);
-    expect(creditsOf(recentQuery(now))).toBe(5);
+    expect(creditsOf('/api/v2/search/tickets')).toBe(1);
+    expect(creditsOf('/api/v2/tickets', recentQuery(now))).toBe(5);
+    expect(creditsOf('/api/v2/tickets/990', { include: 'stats' })).toBe(2);
     const budget = new ReadBudget(5);
     budget.take(4);
     expect(() => budget.take(2)).toThrow(OverBudget);
@@ -443,9 +447,9 @@ describe('What one read costs Freshdesk', () => {
   it('stays within its credits on a busy desk', async () => {
     const { budget, asked, reader } = reading(busyDesk);
     await deskAnswers(reader, now, TZ);
-    expect(budget.spent).toBe(18);
+    expect(budget.spent).toBe(19);
     expect(budget.spent).toBeLessThanOrEqual(READ_CREDITS);
-    expect(asked).toHaveLength(10);
+    expect(asked).toHaveLength(11);
   });
 
   it('leaves out a later page the budget can’t pay for, and says the list isn’t whole', async () => {
@@ -476,5 +480,126 @@ describe('Freshdesk’s errors in words', () => {
     );
     expect(freshProblem('Freshdesk', 403, '{"code":"account_suspended"}').message).toMatch(/suspended/);
     expect(freshProblem('Freshdesk', 403, '{"code":"access_denied"}').message).toMatch(/may not see tickets/);
+  });
+});
+
+/** Assigned, low, three weeks old and untouched since: its first reply never went out. */
+const forgotten = {
+  id: 990,
+  subject: 'Invoice address is wrong',
+  status: 2,
+  priority: 1,
+  responder_id: 77,
+  created_at: '2026-11-07T09:00:00Z',
+  updated_at: '2026-11-09T10:00:00Z',
+  due_by: '2026-12-08T09:00:00Z',
+  fr_due_by: '2026-11-08T09:00:00Z',
+};
+/** As old, but answered long ago. */
+const answered = {
+  ...forgotten,
+  id: 985,
+  subject: 'Where is my order?',
+  updated_at: '2026-11-12T10:00:00Z',
+  fr_due_by: '2026-11-11T09:00:00Z',
+};
+const withStats = (t: object, first: string | null) => ({ ...t, stats: { first_responded_at: first } });
+const lateSearch = { total: 2, results: [forgotten, answered] };
+
+describe('First replies on tickets older than the recent list', () => {
+  it('asks for open tickets past their first reply’s time that changed before the recent list starts', () => {
+    const since = recentSince(now, TZ);
+    expect(deskQueries(now).firstLate(since)).toBe(
+      "status:2 AND fr_due_by:<'2026-12-01' AND updated_at:<'2026-11-17'",
+    );
+  });
+
+  it('gives a forgotten ticket its line, and is sure once each one’s first reply is known', () => {
+    const s = snapshot({
+      firstLate: lateSearch,
+      firstLateStats: [withStats(forgotten, null), withStats(answered, '2026-11-11T08:00:00Z')],
+    });
+    const late = deskNotices(input(s)).filter((n) => n.check === FRESHDESK_CHECKS.firstReply);
+    expect(late.map((n) => n.subject?.id)).toContain('ticket:990');
+    expect(late.map((n) => n.subject?.id)).not.toContain('ticket:985');
+    expect(liveOf(input(s)).items.map((i) => i.id)).toContain('ticket-990');
+    expect(deskSkipped(s)).toEqual([]);
+  });
+
+  it('says it couldn’t see them all while one wasn’t read, more matched than a page, or the search failed', () => {
+    const partly = snapshot({ firstLate: lateSearch, firstLateStats: [withStats(forgotten, null)] });
+    const many = snapshot({
+      firstLate: { ...lateSearch, total: 40 },
+      firstLateStats: [withStats(forgotten, null), withStats(answered, '2026-11-11T08:00:00Z')],
+    });
+    for (const s of [partly, many, snapshot({ firstLate: null })])
+      expect(deskSkipped(s)).toEqual([FRESHDESK_CHECKS.firstReply]);
+  });
+
+  it('reads their stats longest late first, as far as the budget pays', async () => {
+    const route = (path: string, query: Record<string, string>) => {
+      if (path === '/api/v2/search/tickets')
+        return query.query?.includes('fr_due_by') ? lateSearch : { total: 3, results: [] };
+      if (path === '/api/v2/tickets') return fixture('recent.json');
+      if (path === '/api/v2/tickets/990') return withStats(forgotten, null);
+      if (path === '/api/v2/tickets/985') return withStats(answered, '2026-11-11T08:00:00Z');
+      return busyDesk(path);
+    };
+    const all = reading(route);
+    const whole = deskSnapshot(await deskAnswers(all.reader, now, TZ), BASE, now, TZ);
+    expect(all.asked.filter((r) => r.query.include === 'stats').map((r) => r.path)).toEqual([
+      '/api/v2/tickets/990',
+      '/api/v2/tickets/985',
+    ]);
+    expect(deskSkipped(whole)).not.toContain(FRESHDESK_CHECKS.firstReply);
+    // Two credits short of the second: the longest late one is read, the other waits for a later read.
+    const short = reading(route, all.budget.spent - 2);
+    const part = deskSnapshot(await deskAnswers(short.reader, now, TZ), BASE, now, TZ);
+    expect(short.asked.filter((r) => r.query.include === 'stats').map((r) => r.path)).toEqual([
+      '/api/v2/tickets/990',
+    ]);
+    expect(deskSkipped(part)).toContain(FRESHDESK_CHECKS.firstReply);
+  });
+
+  it('reads none on a busy desk whose budget is spent, and says so', async () => {
+    const route = (path: string, query: Record<string, string>) =>
+      path === '/api/v2/search/tickets' && query.query?.includes('fr_due_by') ? lateSearch : busyDesk(path);
+    const { budget, asked, reader } = reading(route);
+    const s = deskSnapshot(await deskAnswers(reader, now, TZ), BASE, now, TZ);
+    expect(budget.spent).toBeLessThanOrEqual(READ_CREDITS);
+    expect(asked.some((r) => r.query.include === 'stats')).toBe(false);
+    expect(deskSkipped(s)).toContain(FRESHDESK_CHECKS.firstReply);
+  });
+});
+
+describe('Tickets read twice in one read', () => {
+  const base = { id: 7, subject: 'Printer', status: 2, priority: 2, responder_id: null };
+  const one = (raw: object) => {
+    const t = ticketIn(raw);
+    if (!t) throw new Error('no ticket');
+    return t;
+  };
+  const older = one({
+    ...base,
+    updated_at: '2026-12-01T08:00:00Z',
+    stats: { first_responded_at: null },
+  });
+  const newer = one({ ...base, responder_id: 77, updated_at: '2026-12-01T08:30:00Z' });
+
+  it('keep the version that changed last, whichever read came first', () => {
+    for (const merged of [mergeTickets([older], [newer]), mergeTickets([newer], [older])])
+      expect(merged.map((t) => t.responderId)).toEqual(['77']);
+  });
+
+  it('keep a first reply that went out, but not an older “no reply yet”', () => {
+    expect(mergeTickets([older], [newer])[0]?.firstReplyAt).toBeUndefined();
+    const replied = one({
+      ...base,
+      updated_at: '2026-12-01T08:00:00Z',
+      stats: { first_responded_at: '2026-12-01T07:00:00Z' },
+    });
+    expect(mergeTickets([replied], [newer])[0]?.firstReplyAt).toEqual(new Date('2026-12-01T07:00:00Z'));
+    const same = one({ ...base, updated_at: '2026-12-01T08:00:00Z' });
+    expect(mergeTickets([same], [older])[0]?.firstReplyAt).toBeNull();
   });
 });

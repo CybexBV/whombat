@@ -6,16 +6,22 @@
  * that start off, since late and unassigned tickets are a help desk's everyday work.
  *
  * One read is kept 5 minutes and read again at once after Take it. The whole account shares one per-minute budget of
- * API credits with its other integrations, so a read never spends more than `READ_CREDITS` (`freshworks.ts`): a
- * request is one credit, and each resource a list embeds two more. What it asks, at most ten requests and 18 credits:
+ * API credits with its other integrations, so a read never spends more than `READ_CREDITS` (20, `freshworks.ts`): a
+ * request is one credit, and each resource it embeds one more on a single ticket and two more on a list. What it asks
+ * first, at most eleven requests and 19 credits:
  *
  * - the searches' totals (30 tickets a page, dates compared by day in UTC): open, pending, the account's own statuses,
- *   open with nobody on them, and open tickets that are high or urgent or due by the end of today (every overdue one
- *   is among them; two pages): six requests, a credit each;
+ *   open with nobody on them, open tickets that are high or urgent or due by the end of today (every overdue one is
+ *   among them; two pages), and open tickets past their first reply's time that nobody changed in the two weeks the
+ *   recent list covers: seven requests, a credit each;
  * - the tickets changed in two weeks, newest made first, with who asked and when the first reply went out (two
  *   embeds; up to two pages of 100, 5 credits each): the week's new tickets, who asked, and which ones still wait for a
  *   first reply;
  * - kept 15 minutes: who the key is (`/api/v2/agents/me`) and the status names, a credit each.
+ *
+ * Then, with what the budget has left, whether the first reply went out on those older tickets (one ticket with its
+ * stats, 2 credits each, longest late first). Their stats change only with the ticket, so each is kept a day or until
+ * the ticket changes; one not read yet waits for a later read, and the check says it couldn't see them all meanwhile.
  */
 import type { ThingLine, ThingPageItem, ThingPageKpi } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
@@ -66,6 +72,7 @@ import {
   type TakeOffer,
   takeAction,
   takenOf,
+  ticketIn,
   ticketLines,
   ticketRow,
   tickets,
@@ -75,6 +82,8 @@ import {
 } from './freshworks';
 
 const NAME = 'Freshdesk';
+/** How long an older ticket's stats are kept: they change only with the ticket, which then reads as a new key. */
+const STATS_KEEP_MS = 24 * 60 * 60_000;
 
 /** The checks, one line per ticket each. */
 export const FRESHDESK_CHECKS = {
@@ -122,6 +131,9 @@ export function deskQueries(now: Date) {
     // `:>` and `:<` include the value; a date compares by day, so every ticket due before now is due by today.
     due: `status:2 AND (priority:>3 OR due_by:<'${utcDay(now)}')`,
     other: (ids: readonly number[]) => ids.map((id) => `status:${id}`).join(' OR '),
+    // Open, its first reply due by today, and last changed no later than the day the recent list starts: the recent
+    // list carries the stats of every ticket changed since, so these are the ones whose first reply it can't tell.
+    firstLate: (since: Date) => `status:2 AND fr_due_by:<'${utcDay(now)}' AND updated_at:<'${utcDay(since)}'`,
   };
 }
 
@@ -176,6 +188,12 @@ export interface DeskSnapshot {
   due: Counted | null;
   /** Tickets changed in the last two weeks, with who asked and their stats. */
   recent: Recent | null;
+  /**
+   * Open tickets past their first reply's time that changed before the recent list starts, with the stats read of
+   * those it didn't carry; `whole` when every such ticket was listed and each one's first reply is known. Null when
+   * not read.
+   */
+  firstLate: { tickets: FreshTicket[]; whole: boolean } | null;
   /** The open search's first page. */
   firstOpen: FreshTicket[];
 }
@@ -190,6 +208,10 @@ export interface DeskAnswers {
   unassigned: unknown[] | null;
   due: unknown[] | null;
   recent: unknown[] | null;
+  /** The search for open tickets past their first reply's time that changed before the recent list starts. */
+  firstLate: unknown;
+  /** Those tickets read one by one with their stats, as far as the budget paid. */
+  firstLateStats: unknown[];
 }
 
 const totalOf = (json: unknown) => num(rec(json).total) ?? ticketsIn(json).length;
@@ -197,6 +219,7 @@ const totalOf = (json: unknown) => num(rec(json).total) ?? ticketsIn(json).lengt
 /** Freshdesk's snapshot from its answers; pure. */
 export function deskSnapshot(a: DeskAnswers, base: string, now: Date, timeZone: string): DeskSnapshot {
   const custom = customStatuses(a.statuses);
+  const recent = a.recent ? recentOf(a.recent, recentSince(now, timeZone)) : null;
   return {
     readAt: now,
     base: base.replace(/\/+$/, ''),
@@ -207,8 +230,34 @@ export function deskSnapshot(a: DeskAnswers, base: string, now: Date, timeZone: 
       custom.length && a.other != null ? { names: custom.map((s) => s.name), total: totalOf(a.other) } : null,
     unassigned: a.unassigned ? countedOf(a.unassigned) : null,
     due: a.due ? countedOf(a.due) : null,
-    recent: a.recent ? recentOf(a.recent, recentSince(now, timeZone)) : null,
+    recent,
+    firstLate: a.firstLate == null ? null : firstLateOf(a.firstLate, a.firstLateStats, recent, now),
     firstOpen: ticketsIn(a.open),
+  };
+}
+
+/** The tickets whose first reply the recent list doesn't tell: past its time and not carried with their stats. */
+function firstReplyUnknown(candidates: readonly FreshTicket[], known: ReadonlySet<string>, now: Date) {
+  return candidates.filter((t) => t.frDueBy !== null && t.frDueBy < now && !known.has(t.id));
+}
+
+/** What the older late tickets' search and their stats say; pure. */
+function firstLateOf(
+  search: unknown,
+  stats: readonly unknown[],
+  recent: Recent | null,
+  now: Date,
+): NonNullable<DeskSnapshot['firstLate']> {
+  const listed = countedOf([search]);
+  const read = stats
+    .map(ticketIn)
+    .filter((t): t is FreshTicket => t !== null && t.firstReplyAt !== undefined);
+  const known = new Set(
+    [...(recent?.tickets ?? []), ...read].filter((t) => t.firstReplyAt !== undefined).map((t) => t.id),
+  );
+  return {
+    tickets: mergeTickets(read, listed.tickets),
+    whole: !listed.capped && firstReplyUnknown(listed.tickets, known, now).length === 0,
   };
 }
 
@@ -229,14 +278,38 @@ export async function deskAnswers(r: FreshReader, now: Date, timeZone: string): 
     const custom = customStatuses(json);
     return custom.length ? optional(search(q.other(custom.map((s) => s.id)))(1)) : null;
   });
-  const [openJson, me, pending, unassigned, due, recent] = await Promise.all([
+  const [openJson, me, pending, unassigned, due, recent, firstLate] = await Promise.all([
     open,
     r.rarely('me', '/api/v2/agents/me'),
     optional(search(q.pending)(1)),
     optional(searchPages(search(q.unassigned), 1)),
     optional(searchPages(search(q.due), 2)),
     optional(listPages((page) => r.get('/api/v2/tickets', recentQuery(since, page)), 2, since)),
+    optional(search(q.firstLate(since))(1)),
   ]);
+  // Whether the first reply went out on the older late tickets the recent list didn't carry, longest late first, as far
+  // as the budget pays: their stats change only with the ticket, so each is kept a day under its last change.
+  const known = new Set(
+    (recent ?? [])
+      .flatMap(ticketsIn)
+      .filter((t) => t.firstReplyAt !== undefined)
+      .map((t) => t.id),
+  );
+  const unknown = firstReplyUnknown(ticketsIn(firstLate), known, now).sort(
+    (x, y) => (x.frDueBy?.getTime() ?? 0) - (y.frDueBy?.getTime() ?? 0),
+  );
+  const firstLateStats = (
+    await Promise.all(
+      unknown.map((t) =>
+        r.rarely(
+          `stats-${t.id}-${t.updatedAt?.getTime() ?? 0}`,
+          `/api/v2/tickets/${encodeURIComponent(t.id)}`,
+          { include: 'stats' },
+          STATS_KEEP_MS,
+        ),
+      ),
+    )
+  ).filter((json) => json !== null);
   return {
     me,
     statuses: await statuses,
@@ -246,6 +319,8 @@ export async function deskAnswers(r: FreshReader, now: Date, timeZone: string): 
     unassigned,
     due,
     recent,
+    firstLate,
+    firstLateStats,
   };
 }
 
@@ -291,7 +366,13 @@ export interface DeskInput {
 
 /** Every open ticket the reads saw, each once: the recent list's first, for who asked and its stats. */
 function openTickets(s: DeskSnapshot): FreshTicket[] {
-  return mergeTickets(s.recent?.tickets, s.unassigned?.tickets, s.due?.tickets, s.firstOpen).filter(isOpen);
+  return mergeTickets(
+    s.recent?.tickets,
+    s.firstLate?.tickets,
+    s.unassigned?.tickets,
+    s.due?.tickets,
+    s.firstOpen,
+  ).filter(isOpen);
 }
 
 /** The open tickets that need someone, most urgent first. */
@@ -506,7 +587,8 @@ export function deskNotices(input: DeskInput): KindNotice[] {
 export function deskSkipped(s: DeskSnapshot): string[] {
   const out: string[] = [];
   if (!s.due || s.due.capped) out.push(FRESHDESK_CHECKS.overdue);
-  if (!s.recent?.whole) out.push(FRESHDESK_CHECKS.firstReply);
+  // The recent list carries the stats of what changed in two weeks; the older late tickets need their own read.
+  if (!s.recent?.whole || !s.firstLate?.whole) out.push(FRESHDESK_CHECKS.firstReply);
   // Urgent tickets with nobody on them are among the unassigned ones and among the urgent ones: either whole will do.
   if (!(s.unassigned && !s.unassigned.capped) && !(s.due && !s.due.capped))
     out.push(FRESHDESK_CHECKS.urgentNobody);

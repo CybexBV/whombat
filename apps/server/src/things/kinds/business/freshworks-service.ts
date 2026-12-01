@@ -140,8 +140,10 @@ export function serviceQueries(now: Date) {
 }
 
 /**
- * The major incidents' own list: the list can ask for a ticket's type, the filter can't. It has no state to ask for, so
- * it reads those changed in the last half year, resolved ones too, of every workspace.
+ * The major incidents' own list. The filter can't ask for a ticket's type; the list takes `type`, which its guide shows
+ * with `Incident` and `Service Request`, and “Major Incident” is the type Freshservice gives a promoted ticket. That
+ * value isn't in the guide, so `majorList` checks the answer rather than trust it. The list has no state to ask for: it
+ * reads those changed in the last half year, resolved ones too, of every workspace.
  */
 export function majorsQuery(now: Date): Record<string, string> {
   return {
@@ -149,6 +151,31 @@ export function majorsQuery(now: Date): Record<string, string> {
     updated_since: isoSecond(new Date(now.getTime() - MAJOR_DAYS * DAY)),
     per_page: String(LIST_PAGE),
     workspace_id: '0',
+  };
+}
+
+/**
+ * The major incidents' own list as read. It holds every one (`whole`) only when it isn't full, each row is a major
+ * incident, and it has each unresolved one the other reads saw (`seen`): an answer that ignored the type or read it
+ * differently can't pass for complete, and the check then says it couldn't tell.
+ */
+export function majorList(
+  rows: readonly FreshTicket[],
+  seen: readonly FreshTicket[],
+  now: Date,
+): { tickets: FreshTicket[]; whole: boolean } {
+  const ids = new Set(rows.map((t) => t.id));
+  const from = now.getTime() - MAJOR_DAYS * DAY;
+  const missed = seen.some(
+    (t) =>
+      isMajor(t) &&
+      isUnresolved(t) &&
+      !ids.has(t.id) &&
+      (t.updatedAt === null || t.updatedAt.getTime() >= from),
+  );
+  return {
+    tickets: rows.filter(isMajor),
+    whole: rows.length < LIST_PAGE && rows.every(isMajor) && !missed,
   };
 }
 
@@ -276,16 +303,24 @@ export function serviceSnapshot(
   })();
   const changes = a.changes == null ? null : changesIn(a.changes);
   const problems = a.problems == null ? null : list(rec(a.problems).problems).map(rec);
-  const majors = a.majors == null ? null : ticketsIn(a.majors);
+  const unresolved = countedOf(a.unresolved);
+  const needs = a.needs ? countedOf(a.needs) : null;
+  const recent = a.recent ? recentOf(a.recent, recentSince(now, timeZone)) : null;
   return {
     readAt: now,
     base: base.replace(/\/+$/, ''),
     me: agentOf(a.me),
-    unresolved: countedOf(a.unresolved),
-    needs: a.needs ? countedOf(a.needs) : null,
-    // Only the major ones, should the list ever answer with every type.
-    majors: majors ? { tickets: majors.filter(isMajor), whole: majors.length < LIST_PAGE } : null,
-    recent: a.recent ? recentOf(a.recent, recentSince(now, timeZone)) : null,
+    unresolved,
+    needs,
+    majors:
+      a.majors == null
+        ? null
+        : majorList(
+            ticketsIn(a.majors),
+            mergeTickets(recent?.tickets, unresolved.tickets, needs?.tickets),
+            now,
+          ),
+    recent,
     approvals,
     changes: changes
       ? {
