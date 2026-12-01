@@ -6,7 +6,7 @@
  * conversation. Session ops too (`channels.*`), and on a member's session among the few it resolves.
  */
 import { z } from 'zod';
-import { CHAT_THREADS_LIMIT_MAX, ChatThread } from '../domain/conversation.js';
+import { CHAT_THREADS_LIMIT_MAX, ChatThread, NotifyLevel } from '../domain/conversation.js';
 import {
   AssistantListens,
   Channel,
@@ -99,6 +99,13 @@ export type SettleChannelThreadResponse = z.infer<typeof SettleChannelThreadResp
 export const ChannelPeopleResponse = z.object({ people: z.array(ChannelPerson) });
 export type ChannelPeopleResponse = z.infer<typeof ChannelPeopleResponse>;
 
+/**
+ * `channels.setNotify` (minor 27): what the caller hears about a channel, their own choice (owner, admin or member);
+ * null goes back to the default (`all`).
+ */
+export const SetChannelNotifyBody = z.object({ notify: NotifyLevel.nullable() });
+export type SetChannelNotifyBody = z.infer<typeof SetChannelNotifyBody>;
+
 export const channelEndpoints = {
   list: endpoint({
     id: 'channels.list',
@@ -174,6 +181,16 @@ export const channelEndpoints = {
       'Mark a channel’s thread unread for the caller: its newest message from someone else counts as new again.',
     params: ChannelThreadParams,
     response: ReadThreadResponse,
+  }),
+  setNotify: endpoint({
+    id: 'channels.setNotify',
+    method: 'PUT',
+    path: '/burrows/:burrow/channels/:conversationId/notify',
+    summary:
+      'What the caller hears about a channel: every new message and reply, only mentions and their own threads, or nothing (session minor 27).',
+    params: ChannelParams,
+    body: SetChannelNotifyBody,
+    response: ChannelResponse,
   }),
   settle: endpoint({
     id: 'channels.settle',

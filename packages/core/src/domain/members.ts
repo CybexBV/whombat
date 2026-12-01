@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { ConversationId, InviteId, PrincipalId } from '../ids.js';
 import { Count, HexColor, Timestamp } from './common.js';
+import { NotifyLevel } from './conversation.js';
 
 /** The most members a Whombat has besides its owner: a handful of colleagues or a family, never a directory. */
 export const MEMBERS_MAX = 20;
@@ -112,6 +113,12 @@ export const Channel = z.object({
   memberIds: z.array(PrincipalId).max(MEMBERS_MAX).default([]),
   /** The assistant has a turn going in one of its threads (minor 26). */
   working: z.boolean().default(false),
+  /**
+   * What the viewer hears about it (minor 27): every new message and reply (`all`, the default), only mentions and
+   * replies in threads they wrote in (`mentions`), or nothing (`none`). Their own choice, nobody else's; an older box
+   * sends none.
+   */
+  notify: NotifyLevel.default('all'),
 });
 export type Channel = z.infer<typeof Channel>;
 

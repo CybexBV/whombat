@@ -5,9 +5,10 @@ import { LinkRef } from './links.js';
 
 /**
  * Inbox sections: NEEDS YOU / MENTIONS / FROM THE AGENT, and since 0.26 (CT-175) `reply` (a reply in a thread the
- * person is in).
+ * person is in). `message` (session minor 27): someone else's new message in a channel heard at `all`; it has no inbox
+ * section of its own and an older app leaves it out (tolerant decoding).
  */
-export const NotificationKind = z.enum(['needs_you', 'mention', 'agent_update', 'reply']);
+export const NotificationKind = z.enum(['needs_you', 'mention', 'agent_update', 'reply', 'message']);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
 export const Notification = z.object({

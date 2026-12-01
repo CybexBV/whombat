@@ -115,9 +115,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `.record` and `.link`, `boxPasskey.enroll.begin`'s `personalRpId`, and the passkey ops a member may use (Whombat
  * one-passkey.md); minor 26 is who sees which channel: a channel's `visibility`, `memberIds` and `working`, the bodies'
  * `visibility` and `memberIds`, admins (`admin` on a membership and a channel's person, a member's and an invitation's
- * `role` and `channelIds`, `members.setRole`, `members.setChannels`, `ADMIN_SESSION_OPS`) (Whombat members-channels.md).
+ * `role` and `channelIds`, `members.setRole`, `members.setChannels`, `ADMIN_SESSION_OPS`) (Whombat members-channels.md);
+ * minor 27 is pushes for what the person isn't looking at: `viewing.set`, a channel's own `notify` and
+ * `channels.setNotify`, and the notification kind `message` (Whombat notifications.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 26 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 27 };
+
+/**
+ * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
+ * is on screen (`viewing.set`) and offers what someone hears about a channel (`channels.setNotify`, a channel's
+ * `notify`).
+ */
+export const VIEWING_MINOR = 27;
 
 /**
  * Session protocol minor (major 5) with members and channels (Whombat members-channels.md): a box sends a channel, a

@@ -520,6 +520,7 @@ const TABLE = {
   'channels.readThread': RECEIPT,
   'channels.markUnread': RECEIPT,
   'channels.settle': RECEIPT,
+  'channels.setNotify': RECEIPT,
   // Shared links (Whombat share-links.md): making one puts a copy at control, outside the receipt.
   'shares.preview': RECEIPT,
   'shares.list': READ,
@@ -928,6 +929,8 @@ const TABLE = {
   'screen.state': READ,
   'screen.unlock': NEVER,
   'screen.lock': NEVER,
+  // What the person has on screen: memory of the session only, sent again after a reconnect.
+  'viewing.set': NEVER,
   'screen.image': READ,
 
   // Voice typing (3.1). Settings are one commit each; a download asked twice is one download; removing a model deletes
