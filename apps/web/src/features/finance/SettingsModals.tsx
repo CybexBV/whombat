@@ -67,8 +67,22 @@ export function AccountsModal({
   const [draft, setDraft] = useState<AccountDraft>(blankAccount);
   const [existing, setExisting] = useState<FinanceAccount | null>(null);
   const version = list.data?.administrationVersion;
+  // The chart's version the form's values were read at: a picked row's, or what was on screen when a new account's
+  // first field was filled. A refetch doesn't move it, so a change another device made meanwhile is refused as stale
+  // rather than overwritten with values this form never showed.
+  const [readAt, setReadAt] = useState<number | null>(null);
+  const edit = (change: (d: AccountDraft) => AccountDraft) => {
+    if (readAt === null && version) setReadAt(version);
+    setDraft(change);
+  };
+  const startOver = () => {
+    setDraft(blankAccount);
+    setExisting(null);
+    setReadAt(null);
+  };
   const pick = (a: FinanceAccount) => {
     setExisting(a);
+    setReadAt(version ?? null);
     setDraft({
       code: a.code,
       name: a.name,
@@ -79,12 +93,13 @@ export function AccountsModal({
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!version || !draft.code.trim() || !draft.name.trim()) return;
+    const expectedVersion = readAt ?? version;
+    if (!expectedVersion || !draft.code.trim() || !draft.name.trim()) return;
     upsert.mutate(
       {
         params: { administrationId: admin.id },
         body: {
-          expectedVersion: version,
+          expectedVersion,
           accounts: [
             {
               code: draft.code.trim(),
@@ -99,12 +114,7 @@ export function AccountsModal({
           ],
         },
       },
-      {
-        onSuccess: () => {
-          setDraft(blankAccount);
-          setExisting(null);
-        },
-      },
+      { onSuccess: startOver },
     );
   };
   return (
@@ -151,7 +161,7 @@ export function AccountsModal({
                 value={draft.code}
                 maxLength={20}
                 readOnly={!!existing}
-                onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))}
+                onChange={(e) => edit((d) => ({ ...d, code: e.target.value }))}
               />
             </div>
             <div className={fin.fld}>
@@ -161,7 +171,7 @@ export function AccountsModal({
                 className={fin.inp}
                 value={draft.name}
                 maxLength={200}
-                onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                onChange={(e) => edit((d) => ({ ...d, name: e.target.value }))}
               />
             </div>
             <div className={fin.fld}>
@@ -170,7 +180,7 @@ export function AccountsModal({
                 id="fin-acc-type"
                 className={fin.inp}
                 value={draft.type}
-                onChange={(e) => setDraft((d) => ({ ...d, type: e.target.value as AccountType }))}
+                onChange={(e) => edit((d) => ({ ...d, type: e.target.value as AccountType }))}
               >
                 {Types.options.map((x) => (
                   <option key={x} value={x}>
@@ -185,7 +195,7 @@ export function AccountsModal({
                 id="fin-acc-role"
                 className={fin.inp}
                 value={draft.role}
-                onChange={(e) => setDraft((d) => ({ ...d, role: e.target.value as AccountRole | '' }))}
+                onChange={(e) => edit((d) => ({ ...d, role: e.target.value as AccountRole | '' }))}
               >
                 <option value="">{t('fin.acc.noRole')}</option>
                 {Roles.options.map((x) => (
@@ -202,7 +212,7 @@ export function AccountsModal({
                 className={fin.inp}
                 type="date"
                 value={draft.activeUntil}
-                onChange={(e) => setDraft((d) => ({ ...d, activeUntil: e.target.value }))}
+                onChange={(e) => edit((d) => ({ ...d, activeUntil: e.target.value }))}
               />
             </div>
           </div>
@@ -222,14 +232,7 @@ export function AccountsModal({
             >
               {t('fin.acc.applyTemplate', { template: t('fin.set.template.nl_small_business') })}
             </button>
-            <button
-              type="button"
-              className={fin.btn}
-              onClick={() => {
-                setDraft(blankAccount);
-                setExisting(null);
-              }}
-            >
+            <button type="button" className={fin.btn} onClick={startOver}>
               {t('fin.acc.add')}
             </button>
             <button

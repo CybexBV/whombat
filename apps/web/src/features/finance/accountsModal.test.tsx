@@ -1,0 +1,79 @@
+/**
+ * The chart dialog in Settings → Finance (Whombat finance.md) saves an account against the chart it showed: when
+ * another device changes the chart while the dialog is open and the page reads it again, saving the row picked earlier
+ * is refused as stale rather than overwriting that change.
+ */
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { FinanceAccount } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { describe, expect, it } from 'vitest';
+import type { AppServices } from '../../app/services';
+import { pinMockDate } from '../../test/clock';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const f = api.finance;
+const BURROW = 'burrow-hq';
+const HOLD = 'fad_fxholding';
+
+pinMockDate();
+
+/** Holding's chart as another device reads it. */
+async function chart(services: AppServices) {
+  const result = await services.client.request(f.accountsList, {
+    params: { burrow: BURROW, administrationId: HOLD },
+    query: { limit: 200 },
+  } as never);
+  if (result.status !== 'ok') throw new Error('no chart');
+  return result.data as { administrationVersion: number; accounts: FinanceAccount[] };
+}
+
+describe('the chart dialog', () => {
+  it('saves an account against the chart it showed', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    renderApp('/settings?tab=finance', services);
+    const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
+    const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
+      ?.parentElement as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    const before = await chart(services);
+    const account = before.accounts[0] as FinanceAccount;
+    await user.click(await within(dialog).findByText(account.name));
+
+    // Another device renames the same account; this page reads the chart again while the dialog is open.
+    const res = await services.client.request(f.accountsUpsert, {
+      params: { burrow: BURROW, administrationId: HOLD },
+      body: {
+        expectedVersion: before.administrationVersion,
+        accounts: [
+          {
+            code: account.code,
+            name: 'Renamed elsewhere',
+            type: account.type,
+            rgsCode: account.rgsCode,
+            defaultVatCode: account.defaultVatCode,
+            role: account.role,
+            activeFrom: account.activeFrom,
+            activeUntil: account.activeUntil,
+          },
+        ],
+      },
+    } as never);
+    expect(res.status).toBe('ok');
+    void services.queryClient.invalidateQueries();
+    expect(await within(dialog).findByText('Renamed elsewhere')).toBeTruthy();
+
+    const name = within(dialog).getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Mine');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(/changed/i)).toBeTruthy();
+    await waitFor(async () =>
+      expect((await chart(services)).accounts.find((a) => a.code === account.code)?.name).toBe(
+        'Renamed elsewhere',
+      ),
+    );
+  });
+});
