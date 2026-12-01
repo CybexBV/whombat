@@ -12,8 +12,10 @@ import {
   automations,
   automationVersions,
   events,
+  helpdeskItems,
   mailTriggerItems,
 } from '../../db/schema/index';
+import { HELPDESK_EVENT_TYPES, HELPDESK_SKEW_MS } from '../../helpdesk-triggers/items';
 import { inBurrow } from '../../read/conversations';
 import type { Services } from '../../services';
 import { LIMITED_WORDS, tellLimited } from '../../trackers/stuck';
@@ -125,6 +127,8 @@ export async function scanBurrow(
     // start keeps its time.
     const direct = await services.newerAutomations.directReady();
     const waits = direct ? await dueHomeWaits(tx, burrowId, now) : [];
+    // And for help desk automations: a ticket noticed meanwhile starts nothing.
+    const helpdesk = await services.newerAutomations.helpdeskReady();
     const homeNow: HomeNow = (connectionId, entity) =>
       smartHomeTriggersFor(services).current(connectionId, entity);
     const work = [
@@ -177,6 +181,17 @@ export async function scanBurrow(
         }
         // A change of place noticed before this version was published was for another automation's listening.
         if (facts.facts.kind === 'findmy' && event.createdAt < v.publishedAt) continue;
+        // A ticket or an answer from before this automation listened never starts it, also when another automation on
+        // the same help desk had it noticed. Its time is by the box's clock already; a few seconds allow for rounding.
+        if (facts.facts.kind === 'helpdesk') {
+          const activeAt = a.helpdeskActiveAt ?? v.publishedAt;
+          if (
+            !helpdesk ||
+            event.createdAt < activeAt ||
+            (facts.receivedAt && facts.receivedAt.getTime() < activeAt.getTime() - HELPDESK_SKEW_MS)
+          )
+            continue;
+        }
         // Loop guards: automation-caused events stop at a small depth, and never trigger their own automation.
         if (
           cause.depth > limits.maxCausalDepth ||
@@ -295,6 +310,15 @@ export async function scanBurrow(
         .update(mailTriggerItems)
         .set({ body: '', snippet: '' })
         .where(and(eq(mailTriggerItems.burrowId, burrowId), inArray(mailTriggerItems.id, mailRows)));
+    // The same for what a customer wrote on a help desk ticket.
+    const ticketRows = batch.flatMap(({ type, payload }) =>
+      HELPDESK_EVENT_TYPES.includes(type) && typeof payload.rowId === 'string' ? [payload.rowId] : [],
+    );
+    if (ticketRows.length)
+      await tx
+        .update(helpdeskItems)
+        .set({ excerpt: '' })
+        .where(and(eq(helpdeskItems.burrowId, burrowId), inArray(helpdeskItems.id, ticketRows)));
     const last = batch[batch.length - 1];
     if (last)
       await tx

@@ -1,6 +1,6 @@
 /**
- * What an outsiders' run may propose (a run started by an email, docs/decisions/automation-recipes.md): a short list of
- * create-only actions a mail automation needs, and nothing else. Each one names its connection kind, its tool (and for
+ * What an outsiders' run may propose (a run started by an email or a help desk ticket, docs/decisions/automation-recipes.md):
+ * a short list of create-only actions such an automation needs, and nothing else. Each one names its connection kind, its tool (and for
  * `request`, its method and path), a strict schema for every argument (unknown keys refused, sizes bounded) and the
  * headers it may carry. The server writes the parts that keep it create-only itself — `If-None-Match: *` on a WebDAV
  * PUT, Dropbox's `mode: add`, `overwrite: false` — and sets `Content-Type`, so what the agent wrote can't replace,
@@ -37,8 +37,10 @@ interface ListedAction {
   /** Whombat's own words, with `{label}` for the person's name of the connection. */
   ask: string;
   done: string;
-  /** What it does, as the list of what a mail automation can do says it (“save a new file in Dropbox”). */
+  /** What it does, as the list of what an outsiders' run can do says it (“save a new file in Dropbox”). */
   can: string;
+  /** It can only send a file that came with the run: never offered to a run that has none (one started by a ticket). */
+  needsFile?: boolean;
   /** How the agent proposes it: the tool and the arguments' shape. */
   how: string;
   tool: string;
@@ -400,7 +402,7 @@ function dropboxArgHeader(value: string): string {
     !dropboxArg.shape.mode.safeParse(json.mode).success
   )
     throw new ListedArgumentError(
-      'headers.Dropbox-API-Arg.mode: only “add”: a mail automation saves new files and never replaces one.',
+      'headers.Dropbox-API-Arg.mode: only “add”: an automation started by an email or a ticket saves new files and never replaces one.',
     );
   const arg = parsed(dropboxArg, json, 'headers.Dropbox-API-Arg');
   return JSON.stringify({
@@ -414,7 +416,9 @@ function dropboxArgHeader(value: string): string {
 /** A text file's contents, or the email's file: exactly one of them. */
 function textOrFile(body: unknown, upload: unknown): Args {
   if ((body === undefined) === (upload === undefined))
-    throw new ListedArgumentError('Give either “body” (the text) or “upload” (the email’s file), not both.');
+    throw new ListedArgumentError(
+      'Give either “body” (the text) or “upload” (a file attached to this message), not both.',
+    );
   if (upload !== undefined) return { upload: parsed(wholeFile, upload, 'upload') };
   return { body: parsed(text(LISTED_TEXT_MAX), body, 'body') };
 }
@@ -486,7 +490,7 @@ const filesWrite = z
 function settleFilesWrite(args: Args): Args {
   if (args.overwrite === true)
     throw new ListedArgumentError(
-      'overwrite: a mail automation saves new files and never replaces one, so leave it out.',
+      'overwrite: an automation started by an email or a ticket saves new files and never replaces one, so leave it out.',
     );
   const ok = parsed(filesWrite, args, '');
   return { path: ok.path, content: ok.content, overwrite: false };
@@ -521,6 +525,44 @@ const todoistRequestTask = z
 
 const haNotification = z.object({ message: text(2000), title: line(200).optional() }).strict();
 
+/** A note on a ticket: always private, so only the team sees what an outsiders' run wrote. */
+const ticketNote = z.object({ body: text(LISTED_TEXT_MAX), private: z.literal(true).optional() }).strict();
+
+/** The ticket a note's path names: `/api/v2/tickets/1234/notes` → `1234`. */
+const ticketOf = (path: unknown) => /^\/api\/v2\/tickets\/(\d{1,20})\//.exec(String(path ?? ''))?.[1] ?? '?';
+
+/**
+ * A private note on a Freshdesk or Freshservice ticket: what an automation started by a ticket needs to leave its draft
+ * or its findings for the team. A reply to whoever asked is never listed: it writes to someone outside, which an
+ * outsiders' run can't propose; the person sends it from their own chat.
+ */
+function helpdeskActions(catalogId: 'freshdesk' | 'freshservice'): ListedAction[] {
+  const name = catalogId === 'freshdesk' ? 'Freshdesk' : 'Freshservice';
+  return [
+    {
+      catalogId,
+      ask: 'Add a private note to a ticket in {label}',
+      done: 'added a private note to a ticket in {label}',
+      can: `add a private note to a ${name} ticket`,
+      how: 'tool request, POST /api/v2/tickets/<ticket id>/notes, body {body}',
+      tool: REQUEST_TOOL_NAME,
+      origin: 'request',
+      method: 'POST',
+      path: /^\/api\/v2\/tickets\/\d{1,20}\/notes\/?$/,
+      jsonBody: true,
+      settle(args) {
+        const { body } = requestParts(args, { body: true });
+        const ok = parsed(ticketNote, jsonBody(body), 'body');
+        return request(args, {
+          headers: settledHeaders(args.headers, JSON_TYPE),
+          body: { body: ok.body, private: true },
+        });
+      },
+      notes: (args) => [`Only your team sees it, on ticket #${ticketOf(args.path)}.`],
+    },
+  ];
+}
+
 const FILE_FROM_EMAIL = 'upload {attachmentId} (a file attached to this message)';
 
 const LISTED: readonly ListedAction[] = [
@@ -529,6 +571,7 @@ const LISTED: readonly ListedAction[] = [
     ask: 'Upload a document to {label}',
     done: 'uploaded a document to {label}',
     can: 'upload a file from the email to Paperless-ngx as a new document',
+    needsFile: true,
     how: 'tool request, POST /api/documents/post_document/, upload {field: "document", attachmentId, fields?: {title, created, correspondent, document_type, tags: [ids]}}',
     tool: REQUEST_TOOL_NAME,
     origin: 'request',
@@ -725,6 +768,8 @@ const LISTED: readonly ListedAction[] = [
       });
     },
   },
+  ...helpdeskActions('freshdesk'),
+  ...helpdeskActions('freshservice'),
 ];
 
 /* Reading the list ------------------------------------------------------------------------------- */
@@ -752,10 +797,13 @@ function joinOr(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`;
 }
 
-/** Everything a mail automation can do, in a sentence: “… add a task to Todoist or show a notification in …”. */
+/**
+ * Everything an automation started by mail or by a help desk ticket can do, in a sentence: “… add a task to Todoist or
+ * show a notification in …”.
+ */
 export function whatMailCanDo(catalogId?: string): string {
   const cans = [...new Set(LISTED.filter((a) => !catalogId || a.catalogId === catalogId).map((a) => a.can))];
-  return `A mail automation can only ${joinOr(cans)}; for anything else, say in your reply what the person could do.`;
+  return `An automation started by an email or a ticket can only ${joinOr(cans)}; for anything else, say in your reply what the person could do.`;
 }
 
 /** Whombat's words for a proposed action (its listed action's, else honest and general). */
@@ -780,9 +828,12 @@ export function listedWords(input: {
  * The listed actions a connection offers, as the agent proposes them: “upload … : tool request, POST …”. Never the
  * connection's own fields: the paths leave out the person's account ids, which the server fills in.
  */
-export function listedOffers(catalogId: string, tools: readonly Tool[]) {
+export function listedOffers(catalogId: string, tools: readonly Tool[], files = true) {
   return LISTED.filter(
-    (a) => a.catalogId === catalogId && tools.some((t) => t.name === a.tool && t.origin === a.origin),
+    (a) =>
+      a.catalogId === catalogId &&
+      (files || !a.needsFile) &&
+      tools.some((t) => t.name === a.tool && t.origin === a.origin),
   ).map(({ tool, origin, can, how }) => ({ tool, origin, action: can, how: `${can}: ${how}` }));
 }
 
@@ -931,7 +982,7 @@ export function settleListed(
     return {
       ok: false,
       listed: true,
-      reason: `an outsiders’ run has no passwords or keys, so it can’t propose a value named “${secret}”: it could only have come from the email.`,
+      reason: `an outsiders’ run has no passwords or keys, so it can’t propose a value named “${secret}”: it could only have come from the message that started it.`,
     };
   try {
     return { ok: true, args: listed.settle({ ...args }, fields, settled) };

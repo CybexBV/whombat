@@ -139,6 +139,8 @@ export const ID_PREFIXES = {
   keptSite: 'kst',
   /** A matched incoming email stored for a mail-triggered automation run. */
   mailTriggerItem: 'mlm',
+  /** A new ticket or a customer's answer stored for a help desk automation run (Whombat freshworks.md). */
+  helpdeskItem: 'hdi',
   /** A one-time watch: tell the person once when someone leaves where they are or arrives somewhere (findmy-watch.md). */
   findMyWatch: 'fmw',
   /** One Looks ahead check of an event (Whombat looks-ahead.md). */

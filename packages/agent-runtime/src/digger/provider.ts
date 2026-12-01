@@ -82,7 +82,7 @@ import { errorMessage, trimMessage } from '../support/errors';
 import { resolveDiggerPodConfig } from './entry';
 import { attachDiggerLineReader, sendDiggerClientMessage } from './framing';
 
-export const DIGGER_LABEL = 'Digger';
+export const DIGGER_LABEL = 'Whombat Engine';
 const NOBODY_ASKED = 'Nobody could be asked about this here, so it didn’t happen.';
 const EPHEMERAL_SOCKET_NAME = '.dg.sock';
 const STARTUP_LINE_MAX = 64 * 1024;
@@ -300,12 +300,12 @@ export class DiggerProvider implements AgentProvider {
   }
 
   async available(): Promise<Availability> {
-    if (this.#options.connect) return { ok: true, version: 'Digger (direct)' };
+    if (this.#options.connect) return { ok: true, version: 'Whombat Engine (direct)' };
     const cfg = resolveDiggerPodConfig(this.#env());
     if (!cfg) {
-      return { ok: false, kind: 'missing', reason: 'Digger isn’t installed on this Whombat.' };
+      return { ok: false, kind: 'missing', reason: 'Whombat Engine isn’t installed on this Whombat.' };
     }
-    return { ok: true, version: `Digger (${cfg.entry})` };
+    return { ok: true, version: `Whombat Engine (${cfg.entry})` };
   }
 
   /**
@@ -544,7 +544,7 @@ export class DiggerProvider implements AgentProvider {
   ): Promise<{ conn: PodDiggerConnection; cleanup: () => Promise<void> }> {
     const cfg = resolveDiggerPodConfig(this.#env());
     if (!cfg) {
-      throw new Error('Digger isn’t installed on this Whombat.');
+      throw new Error('Whombat Engine isn’t installed on this Whombat.');
     }
     const socketPath = join(profile, EPHEMERAL_SOCKET_NAME);
     await rm(socketPath, { force: true });
@@ -592,10 +592,10 @@ export class DiggerProvider implements AgentProvider {
           else resolve();
         };
         const timer = setTimeout(() => {
-          finish(new Error('Digger didn’t become ready in time'));
+          finish(new Error('Whombat Engine didn’t become ready in time'));
         }, this.#options.startTimeoutMs ?? 15_000);
         timer.unref?.();
-        const onAbort = () => finish(new Error('Turn aborted while starting Digger'));
+        const onAbort = () => finish(new Error('Turn aborted while starting Whombat Engine'));
         if (signal.aborted) {
           onAbort();
           return;
@@ -605,21 +605,22 @@ export class DiggerProvider implements AgentProvider {
           buf += chunk.toString('utf8');
           const nl = buf.indexOf('\n');
           if (nl < 0) {
-            if (buf.length > STARTUP_LINE_MAX) finish(new Error('Digger’s startup line was too long'));
+            if (buf.length > STARTUP_LINE_MAX)
+              finish(new Error('Whombat Engine’s startup line was too long'));
             return;
           }
           const line = buf.slice(0, nl);
           if (!line.startsWith('{"ready":true')) {
-            finish(new Error(`Digger said ${line.slice(0, 200)}`));
+            finish(new Error(`Whombat Engine said ${line.slice(0, 200)}`));
             return;
           }
           finish();
         };
         const onExit = (code: number | null, sig: NodeJS.Signals | null) => {
           const tail = stderrLines.slice(-2).join(' ');
-          finish(new Error(`Digger exited before ready (${code ?? sig}${tail ? `: ${tail}` : ''})`));
+          finish(new Error(`Whombat Engine exited before ready (${code ?? sig}${tail ? `: ${tail}` : ''})`));
         };
-        const onError = (err: Error) => finish(new Error(`Digger couldn’t start (${err.message})`));
+        const onError = (err: Error) => finish(new Error(`Whombat Engine couldn’t start (${err.message})`));
         child.stdout.on('data', onData);
         child.once('exit', onExit);
         child.once('error', onError);
@@ -711,7 +712,7 @@ export class DiggerProvider implements AgentProvider {
         if (signal.aborted) return;
         yield {
           type: 'error',
-          message: `Couldn’t connect to Digger (${errorMessage(err)}).`,
+          message: `Couldn’t connect to Whombat Engine (${errorMessage(err)}).`,
           retryable: true,
         };
         return;
@@ -767,7 +768,7 @@ export class DiggerProvider implements AgentProvider {
         const msg = errorMessage(err);
         yield {
           type: 'error',
-          message: `Couldn’t start Digger (${msg}).`,
+          message: `Couldn’t start Whombat Engine (${msg}).`,
           retryable: !msg.includes('isn’t installed'),
         };
         return;
@@ -813,7 +814,7 @@ export class DiggerProvider implements AgentProvider {
     const startPayload = await this.buildTurnStart(input, activeConn.attemptRef).catch((err: unknown) => {
       finish({
         type: 'error',
-        message: `Couldn’t prepare Digger turn (${errorMessage(err)}).`,
+        message: `Couldn’t prepare Whombat Engine turn (${errorMessage(err)}).`,
         retryable: false,
       });
       return null;
@@ -912,7 +913,7 @@ export class DiggerProvider implements AgentProvider {
     handshakeTimer = setTimeout(() => {
       finish({
         type: 'error',
-        message: 'Digger didn’t answer the handshake in time.',
+        message: 'Whombat Engine didn’t answer the handshake in time.',
         retryable: true,
       });
       activeConn.close();
@@ -924,7 +925,11 @@ export class DiggerProvider implements AgentProvider {
         if (finished) return;
         const parsed = parseDiggerServerLine(line);
         if (!parsed.ok) {
-          finish({ type: 'error', message: `Digger protocol error: ${parsed.error}`, retryable: true });
+          finish({
+            type: 'error',
+            message: `Whombat Engine protocol error: ${parsed.error}`,
+            retryable: true,
+          });
           activeConn.close();
           return;
         }
@@ -938,7 +943,7 @@ export class DiggerProvider implements AgentProvider {
           if (msg.type !== 'ready') {
             finish({
               type: 'error',
-              message: `Digger sent ${msg.type} before the ready handshake.`,
+              message: `Whombat Engine sent ${msg.type} before the ready handshake.`,
               retryable: true,
             });
             activeConn.close();
@@ -953,7 +958,7 @@ export class DiggerProvider implements AgentProvider {
           } catch (err) {
             finish({
               type: 'error',
-              message: `Couldn’t send turn to Digger (${errorMessage(err)}).`,
+              message: `Couldn’t send turn to Whombat Engine (${errorMessage(err)}).`,
               retryable: true,
             });
             activeConn.close();
@@ -984,7 +989,7 @@ export class DiggerProvider implements AgentProvider {
               else
                 finish({
                   type: 'error',
-                  message: msg.error ?? 'Digger cancelled the turn on its own.',
+                  message: msg.error ?? 'Whombat Engine cancelled the turn on its own.',
                   retryable: true,
                 });
             } else if (msg.stopReason === 'refusal') {
@@ -993,7 +998,7 @@ export class DiggerProvider implements AgentProvider {
                   ? undefined
                   : {
                       type: 'error',
-                      message: msg.error ?? 'Digger refused to continue this turn.',
+                      message: msg.error ?? 'Whombat Engine refused to continue this turn.',
                       retryable: false,
                     },
               );
@@ -1003,7 +1008,7 @@ export class DiggerProvider implements AgentProvider {
                   ? undefined
                   : {
                       type: 'error',
-                      message: msg.error ?? 'Digger failed to complete this turn.',
+                      message: msg.error ?? 'Whombat Engine failed to complete this turn.',
                       retryable: true,
                     },
               );
@@ -1022,7 +1027,7 @@ export class DiggerProvider implements AgentProvider {
       onOversized: (limit) => {
         finish({
           type: 'error',
-          message: `Digger sent a message larger than ${limit} bytes.`,
+          message: `Whombat Engine sent a message larger than ${limit} bytes.`,
           retryable: true,
         });
         activeConn.close();
@@ -1033,7 +1038,7 @@ export class DiggerProvider implements AgentProvider {
         else
           finish({
             type: 'error',
-            message: 'Digger disconnected before the turn finished.',
+            message: 'Whombat Engine disconnected before the turn finished.',
             retryable: true,
           });
       },
@@ -1044,7 +1049,7 @@ export class DiggerProvider implements AgentProvider {
     } catch (err) {
       finish({
         type: 'error',
-        message: `Couldn’t start Digger handshake (${errorMessage(err)}).`,
+        message: `Couldn’t start Whombat Engine handshake (${errorMessage(err)}).`,
         retryable: true,
       });
     }

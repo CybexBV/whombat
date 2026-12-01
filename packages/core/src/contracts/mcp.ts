@@ -244,6 +244,16 @@ export const AgentHomeConnection = z.object({
 });
 export type AgentHomeConnection = z.infer<typeof AgentHomeConnection>;
 
+/** A Freshdesk or Freshservice connection a `helpdesk` trigger names. */
+export const AgentHelpdeskConnection = z.object({
+  connectionId: ConnectionId,
+  catalogId: z.enum(['freshdesk', 'freshservice']),
+  label: z.string(),
+  /** False while it can't be reached or needs a new key: its triggers wait until it works again. */
+  working: z.boolean(),
+});
+export type AgentHelpdeskConnection = z.infer<typeof AgentHelpdeskConnection>;
+
 /**
  * A server whose UPS Whombat sees, with the ready-made automation that shuts the servers down safely when the power
  * has been out a while (`powerCut`, a definition for draft_automation).
@@ -804,7 +814,7 @@ export const MCP_TOOLS = {
     name: 'automation_read',
     title: 'Read automations',
     description:
-      'The person’s automations and how to write one for draft_automation. Without automationId: each one’s id, name, whether it is on, what it does and its last run, this Whombat’s tracker connections (the connectionId a tracker trigger names), connected mailboxes (mailConnections, the connectionId a mail trigger names), the people Find My connections know (findMyPeople, the connectionId, person and name a findmy trigger names), Home Assistant and UniFi Protect connections (homeConnections, for home_state and protect triggers), servers with a UPS (upsServers, each with a ready-made powerCut automation), the channels it can post in (channels, the conversationId when the person wants it in a channel), and the guide. With automationId: that one, with its live definition, the plan waiting for a yes and its keys, to change it.',
+      'The person’s automations and how to write one for draft_automation. Without automationId: each one’s id, name, whether it is on, what it does and its last run, this Whombat’s tracker connections (the connectionId a tracker trigger names), connected mailboxes (mailConnections, the connectionId a mail trigger names), the people Find My connections know (findMyPeople, the connectionId, person and name a findmy trigger names), Home Assistant and UniFi Protect connections (homeConnections, for home_state and protect triggers), Freshdesk and Freshservice connections (helpdeskConnections, for helpdesk triggers), servers with a UPS (upsServers, each with a ready-made powerCut automation), the channels it can post in (channels, the conversationId when the person wants it in a channel), and the guide. With automationId: that one, with its live definition, the plan waiting for a yes and its keys, to change it.',
     input: z.object({ automationId: AutomationId.optional() }),
     output: z.object({
       automations: z.array(AgentAutomationSummary).optional(),
@@ -813,6 +823,7 @@ export const MCP_TOOLS = {
       mailConnections: z.array(AgentMailConnection).optional(),
       findMyPeople: z.array(AgentFindMyPerson).max(500).optional(),
       homeConnections: z.array(AgentHomeConnection).max(50).optional(),
+      helpdeskConnections: z.array(AgentHelpdeskConnection).max(50).optional(),
       upsServers: z.array(AgentUpsServer).max(20).optional(),
       channels: z.array(AgentChannel).max(200).optional(),
       guide: z.string().optional(),
@@ -852,7 +863,7 @@ export const MCP_TOOLS = {
     name: 'propose_connection_actions',
     title: 'Propose actions for approval',
     description:
-      'Only in a turn where an automation asks you to propose actions on the person’s connections (for example, after an incoming email): record the calls you want to make. Nothing runs until the person approves them on a card. Each action names connection (its handle), tool (such as request), arguments, and a short plain-English summary the person reads on the card. Only the actions your instructions list can be proposed, in the shape they show; to send a file attached to this message, pass upload with its attachmentId. Call again to replace your list; the last call counts.',
+      'Only in a turn where an automation asks you to propose actions on the person’s connections (for example, after an incoming email or a help desk ticket): record the calls you want to make. Nothing runs until the person approves them on a card. Each action names connection (its handle), tool (such as request), arguments, and a short plain-English summary the person reads on the card. Only the actions your instructions list can be proposed, in the shape they show; to send a file attached to this message, pass upload with its attachmentId. Call again to replace your list; the last call counts.',
     input: ProposeConnectionActionsInput,
     output: commitOutcome({ count: z.number().int().nonnegative() }),
     requiredKey: null,

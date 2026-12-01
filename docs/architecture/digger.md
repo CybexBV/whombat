@@ -2,9 +2,9 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
-Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat's own agent engine. It runs beside
-Hermes Agent for the owner's private Claude chats behind a developer setting, while Hermes continues to run every
-other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../digger/plan.md).
+Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat's own agent engine. People see it as
+“Whombat Engine”; Digger is its name in the code and these pages. It runs beside Hermes Agent for the owner's private
+Claude chats behind a developer setting, while Hermes continues to run every other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../digger/plan.md).
 
 ## The switch, the boundary and thread engines
 

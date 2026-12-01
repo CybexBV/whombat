@@ -186,6 +186,8 @@ CC0 1.0 Universal. The others:
 | Fedora | Simple Icons `fedora` (<https://docs.fedoraproject.org/en-US/project/brand/>) | its owner’s brand terms |
 | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | Cybex BV’s own |
 | Forgejo | Simple Icons `forgejo` (<https://codeberg.org/forgejo/meta/raw/branch/readme/branding/logo/forgejo-monochrome.svg>) | CC BY-SA 4.0, by Caesar Schinas |
+| Freshdesk | Lucide `headset` (Freshworks publishes no openly licensed Freshdesk mark; Simple Icons has none) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Freshservice | Lucide `life-buoy` (Freshworks publishes no openly licensed Freshservice mark; Simple Icons has none) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Fusebox | Fusebox's `assets/icon.svg` (John's own product) | Unlicense |
 | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Gentoo | Simple Icons `gentoo` (<https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo>) | CC BY-SA 2.5 |

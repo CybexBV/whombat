@@ -80,7 +80,7 @@ function writtenByRuns(page: SQL): SQL {
 }
 
 const OUTSIDERS_DISPATCHES = sql`select * from dispatches where on_behalf_of_account_id is null`;
-const OUTSIDERS_RUNS = sql`select * from automation_runs where trigger ->> 'kind' in ('tracker', 'mail')`;
+const OUTSIDERS_RUNS = sql`select * from automation_runs where trigger ->> 'kind' in ('tracker', 'mail', 'helpdesk')`;
 
 /**
  * Whether outsiders' input wrote this message (see the module's note): marked, or written by an outsiders' dispatch or

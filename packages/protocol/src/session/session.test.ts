@@ -32,6 +32,7 @@ import {
   FINANCE_MINOR,
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
+  HELPDESK_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
   negotiateCapabilities,
@@ -45,6 +46,7 @@ import {
   SESSION_PROTOCOL,
   T3_REVIEW_MORE_ROUNDS_MINOR,
   VERSION_REFUSAL_COPY,
+  VIEWING_MINOR,
   WINDOWS_MINOR,
 } from './version.js';
 
@@ -111,7 +113,9 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_MINOR });
-    expect(FINANCE_MINOR).toBe(28);
+    expect(FINANCE_MINOR).toBe(29);
+    expect(HELPDESK_MINOR).toBe(28);
+    expect(VIEWING_MINOR).toBe(27);
     expect(CHANNEL_ACCESS_MINOR).toBe(26);
     expect(PERSONAL_PASSKEY_MINOR).toBe(25);
     expect(MEMBERS_MINOR).toBe(24);

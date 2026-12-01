@@ -1,5 +1,5 @@
 /**
- * Whombat Finance over the session (session minor 28, docs/decisions/finance.md): a member's and an admin's session
+ * Whombat Finance over the session (session minor 29, docs/decisions/finance.md): a member's and an admin's session
  * have no Finance op (each resolves `unknown_op`) and can't open a finance document's upload or download stream; the
  * owner's session turns Finance on, reserves an upload, sends a document as an upload stream whose `stream_done` holds
  * the stored document, sends the same bytes again to the same document, and downloads the original. Needs Postgres:

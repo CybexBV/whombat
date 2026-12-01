@@ -941,7 +941,7 @@ const TABLE = {
   'voice.removeModel': DESTRUCTIVE,
   'voice.setDutchVoice': DESTRUCTIVE,
 
-  // Whombat Finance (session minor 28; Whombat finance.md). Reads are safe. Every change is a secret op (the books stay
+  // Whombat Finance (session minor 29; Whombat finance.md). Reads are safe. Every change is a secret op (the books stay
   // out of receipts), so none is resent by itself. Approving posts to the journal, rejecting decides, reversing undoes
   // a posting, reopening a month opens closed books and sends its approved proposals back to draft, running an import
   // books a whole file, and removing a mail folder stops reading it: a person decides on each.

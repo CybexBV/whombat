@@ -42,9 +42,9 @@ the web screens. The phone has no Finance screens: its links open the web app.
   - `reports/`: balances, the VAT return, the comparison and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
-- The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0061_finance`. That migration also adds the
-  journal's triggers in hand-written SQL. `0062_finance_dossier_problem` adds a dossier's `problem`.
-  `0063_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
+- The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
+  journal's triggers in hand-written SQL. `0063_finance_dossier_problem` adds a dossier's `problem`.
+  `0064_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
   own lines (`lines_in_file`, `lines_total`) and the administration's chart template, all nullable.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
@@ -277,7 +277,7 @@ The journal has three parts:
 - `finance_lines`: amounts in integer cents, debit or credit, with VAT code, rate and base; source currency, amount,
   rate and rate source; counterparty, open-item reference and evidence.
 
-Migration `0061_finance` makes the database refuse:
+Migration `0062_finance` makes the database refuse:
 
 - any UPDATE, DELETE or TRUNCATE of entries and lines;
 - at commit, an entry with fewer than two lines, with debits unequal to credits, or with a line or account of another
@@ -536,7 +536,7 @@ changed, for example `administrations`, `accounts`, `documents`, `dossiers` or `
 also refreshes the owner's Inbox. The client's handler invalidates every Finance
 query, so every open screen reads again. A resync of the `me` topic refetches the Finance reads too.
 
-Over the session, Finance ops arrive at minor 28. Every change is a secret op, never resent by itself. Reads that can
+Over the session, Finance ops arrive at minor 29. Every change is a secret op, never resent by itself. Reads that can
 be long go through an export stream.
 
 ## The web app

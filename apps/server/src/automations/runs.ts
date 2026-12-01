@@ -173,13 +173,13 @@ export async function runsToday(session: TxSession, automationId: string, now: D
 
 /** Step kinds the release before mail triggers, or before automations that act without AI, doesn't have. */
 const STEP_KINDS_AFTER_PREVIOUS_RELEASE: readonly string[] = ['connection_actions', 'run_action'];
-/** Trigger kinds the release before automations that act without AI doesn't have. */
-const TRIGGER_KINDS_AFTER_PREVIOUS_RELEASE: readonly string[] = ['mail', 'home_state', 'protect'];
+/** Trigger kinds the release before automations that act without AI, or before help desk ones, doesn't have. */
+const TRIGGER_KINDS_AFTER_PREVIOUS_RELEASE: readonly string[] = ['mail', 'home_state', 'protect', 'helpdesk'];
 
 /**
  * Whether the previous release, should an update be rolled back onto this database, must stop the run before it runs
- * any of its steps: a run started by incoming mail (that release runs agent steps of any trigger but a tracker's as the
- * person's own turns, with the email in the prompt), by Home Assistant or UniFi Protect (it can't read such a
+ * any of its steps: a run started by incoming mail or a help desk (that release runs agent steps of any trigger but a
+ * tracker's and mail's as the person's own turns, with the outsider's words in the prompt), by Home Assistant or UniFi Protect (it can't read such a
  * definition), and a run with a step kind it doesn't have (it would try that step again on every pass until the run's
  * time ran out).
  */
@@ -237,11 +237,12 @@ export function timeLimitFrom(
 }
 
 /**
- * Whether a run starts from outsiders' input (docs/decisions/one-person.md): a tracker customer's report or reply, or
- * incoming mail (and test runs tried on them). Their agent turns stay apart (queued for nobody).
+ * Whether a run starts from outsiders' input (docs/decisions/one-person.md): a tracker customer's report or reply,
+ * incoming mail, or a help desk's new ticket or customer's answer (and test runs tried on them). Their agent turns stay
+ * apart (queued for nobody).
  */
 export function outsidersRun(trigger: { kind: string }): boolean {
-  return trigger.kind === 'tracker' || trigger.kind === 'mail';
+  return trigger.kind === 'tracker' || trigger.kind === 'mail' || trigger.kind === 'helpdesk';
 }
 
 /** The account a run's work is for: the person's (their automations are theirs, OP-17), null for outsiders' input. */

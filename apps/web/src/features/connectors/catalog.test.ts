@@ -12,6 +12,7 @@ import {
   connectionState,
   connectProblem,
   groupByCategory,
+  helpdeskPollerNote,
   installationLine,
   labelName,
   matchesSearch,
@@ -161,6 +162,47 @@ describe('the overview’s entries (CX-70, AP-755)', () => {
     expect(connectProblem(apiError(409, 'conflict', { code: 'gateway_too_old' })).message).toBe(
       'This Fusebox is too old to add a client key for Whombat. Update Fusebox and connect again.',
     );
+  });
+
+  it('says how a help desk’s poller is doing, or what keeps its automations from starting', () => {
+    const now = new Date('2026-12-01T09:15:00.000Z');
+    const checked = '2026-12-01T09:13:00.000Z';
+    const base = {
+      checkedAt: checked,
+      succeededAt: checked,
+      problem: null,
+      environment: null,
+      version: null,
+    };
+    expect(helpdeskPollerNote(null, 'Freshdesk', now, 'UTC')).toBeNull();
+    expect(helpdeskPollerNote(base, 'Freshdesk', now, 'UTC')).toEqual({
+      tone: 'ok',
+      text: expect.stringContaining('2 min ago'),
+    });
+    const slow =
+      'Freshdesk answered too slowly to tell the time there: automations start once it answers quicker.';
+    // A code this app doesn't know: the server's words.
+    expect(helpdeskPollerNote({ ...base, problem: slow }, 'Freshdesk', now, 'UTC')).toEqual({
+      tone: 'warn',
+      text: slow,
+    });
+    // A known code: the app's own words, naming the product.
+    for (const code of [
+      'clock',
+      'incomplete',
+      'access',
+      'group',
+      'forbidden',
+      'refused',
+      'rate_limited',
+      'unreachable',
+    ]) {
+      const note = helpdeskPollerNote({ ...base, problem: slow, code }, 'Freshdesk', now, 'UTC');
+      expect(note?.tone, code).toBe('warn');
+      expect(note?.text, code).toContain('Freshdesk');
+      expect(note?.text, code).not.toBe(slow);
+    }
+    expect(helpdeskPollerNote({ ...base, checkedAt: null }, 'Freshdesk', now, 'UTC')?.tone).toBe('ok');
   });
 
   it('says how the poller is doing: checked, or couldn’t reach with when it last got through (TA-03)', () => {

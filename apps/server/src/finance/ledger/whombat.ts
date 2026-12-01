@@ -4,7 +4,7 @@
  * highest plus one under the administration's lock, so a rolled-back posting leaves no hole) and its `finance_lines`,
  * in the command's transaction. A reversal is a new entry with every line's sides swapped, linked to the entry it
  * reverses (`reverses_entry_id`; the reversed entry finds it through the same column). Nothing is ever changed or
- * removed: the database refuses it (migration `0061_finance`).
+ * removed: the database refuses it (migration `0062_finance`).
  */
 import { type FinanceErrorCode, newId, type ProposalLine } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';

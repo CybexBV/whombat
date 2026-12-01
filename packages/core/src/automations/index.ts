@@ -7,6 +7,7 @@ export * from './expr.js';
 export * from './findmy.js';
 export * from './glance.js';
 export * from './hash.js';
+export * from './helpdesk.js';
 export * from './mail.js';
 export * from './match.js';
 export * from './plan.js';

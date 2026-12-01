@@ -8,7 +8,8 @@ import { formatDiggerSessionId, isDiggerSessionId } from '@whombat/core';
 import type { TurnContext, TurnResult, TurnRunner } from './runner';
 
 /** Short plain-English reply posted while Digger is in its Phase 0 skeleton stage. */
-export const DIGGER_SKELETON_REPLY = 'Digger is switched on for this chat, but it can’t do anything yet.';
+export const DIGGER_SKELETON_REPLY =
+  'Whombat Engine is switched on for this chat, but it can’t do anything yet.';
 
 export interface SkeletonTurnRunnerOptions {
   /** Override the fixed reply text (tests). */

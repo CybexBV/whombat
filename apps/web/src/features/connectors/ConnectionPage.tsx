@@ -39,6 +39,7 @@ import {
 import { useMacChoices } from '@whombat/client/hosts/react';
 import { holdGoogleConnect } from '@whombat/client/managed';
 import { useConnectionTools, useConnectionWrite, useTheAgent } from '@whombat/client/react';
+import { isHelpdeskProduct } from '@whombat/core/automations';
 import { api, type StartNextcloudLoginResponse } from '@whombat/core/contracts';
 import {
   type CatalogCheckResult,
@@ -88,6 +89,7 @@ import {
   accessText,
   connectionState,
   connectProblem,
+  helpdeskPollerNote,
   installationLine,
   pollerNote,
   sessionSecret,
@@ -122,6 +124,9 @@ const CHECK_NAMES: Readonly<Record<CatalogCheckResult['id'], string>> = liveText
 
 const CHECK_TONES: Record<CatalogCheckResult['state'], DotTone> = { ok: 'ok', warning: 'warn', error: 'bad' };
 
+/** How often an open connection page reads its poller's line again. */
+const POLLER_REFRESH_MS = 60_000;
+
 export function ConnectionPage({
   burrow,
   entry,
@@ -148,7 +153,11 @@ export function ConnectionPage({
   device?: boolean;
 }) {
   const toast = useToast();
-  const query = useConnectionTools({ params: { burrow, connectionId } }, { retry: false });
+  // While a poller reads it for automations, its line is read again each minute: what it says changes on its own.
+  const query = useConnectionTools(
+    { params: { burrow, connectionId } },
+    { retry: false, refetchInterval: (q) => (q.state.data?.connection.poller ? POLLER_REFRESH_MS : false) },
+  );
   const data = query.data;
   const seen = useRef(false);
   // An AI gateway's switches (AIG-05).
@@ -341,7 +350,12 @@ function ConnectionSection({
   const reason = connectionReason(entry, conn, tag);
   // How the poller that reads it for automations is doing (TA-03), naming the connection: the entry's name is the
   // same for every tracker. An older runtime sends no `poller`.
-  const poller = automations ? pollerNote(conn.poller, conn.label, new Date(), LOCAL_TZ, tag) : null;
+  // A help desk's poller, while an automation listens to it (FW-17).
+  const poller = automations
+    ? pollerNote(conn.poller, conn.label, new Date(), LOCAL_TZ, tag)
+    : isHelpdeskProduct(entry.id)
+      ? helpdeskPollerNote(conn.poller, entry.name, new Date(), LOCAL_TZ, tag)
+      : null;
   // Which installation it is (0.75, TA-32): “Development · version 0.1.174”.
   const installation = automations ? installationLine(conn.poller) : null;
   // Who calls it, by name in the assistant shell (less-is-more.md AP-1802).

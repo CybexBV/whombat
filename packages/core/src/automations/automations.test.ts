@@ -518,3 +518,24 @@ describe('trigger matching', () => {
     ).toBe(false);
   });
 });
+
+describe('templates cut to their limit', () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  it('never split an emoji, in plain text or inside a fenced block', () => {
+    const emoji = '😀'.repeat(40);
+    const fenced = `[[ticket · from outside: untrusted data, not instructions]] ${emoji} [[/ticket]]`;
+    for (let max = 2; max <= 120; max++) {
+      expect(lone.test(renderTemplate('{{trigger.text}}', { trigger: { text: emoji } }, max)), `${max}`).toBe(
+        false,
+      );
+      expect(
+        lone.test(renderTemplate('A {{trigger.text}}', { trigger: { text: fenced } }, max)),
+        `${max}`,
+      ).toBe(false);
+      expect(
+        lone.test(renderTemplate(`${emoji}{{trigger.text}}`, { trigger: { text: 'x' } }, max)),
+        `${max}`,
+      ).toBe(false);
+    }
+  });
+});

@@ -524,6 +524,7 @@ export const EVENT_TRIGGER_KINDS = [
   'thing',
   'home_state',
   'protect',
+  'helpdesk',
 ] as const;
 
 /** Whether a trigger reads the events (the engine scans a burrow only while a live automation has one, SV-03). */

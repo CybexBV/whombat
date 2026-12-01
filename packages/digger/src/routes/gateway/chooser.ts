@@ -158,19 +158,19 @@ export function describeTurnRoute(data: TurnRouteData): ChosenRouteDescriptor {
     if (fallback && fallback.from !== data.provider) {
       throw new RouteSelectionError(
         'gateway_fallback_forbidden',
-        `A Digger pilot thread cannot fall back from ${fallback.from} gateway to ${data.provider}.`,
+        `A Whombat Engine pilot thread cannot fall back from ${fallback.from} gateway to ${data.provider}.`,
       );
     }
     if (data.provider !== 'claude') {
       throw new RouteSelectionError(
         'route_unsupported_in_pilot',
-        `Provider "${data.provider}" is not available on Digger in pilot mode.`,
+        `Provider "${data.provider}" is not available on Whombat Engine in pilot mode.`,
       );
     }
     if (!gateway && data.authMode === 'api_key') {
       throw new RouteSelectionError(
         'route_unsupported_in_pilot',
-        'Anthropic API keys are not available on Digger in pilot mode.',
+        'Anthropic API keys are not available on Whombat Engine in pilot mode.',
       );
     }
     if (gateway) {

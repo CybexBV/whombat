@@ -8,6 +8,10 @@ them once they have been tried on Beta.
 - Finance keeps your businesses' books on your Whombat, in the web app: invoices sorted per business, bookings you
   approve, the bank matched and your accountant's figures compared. It's off until you turn it on in Settings →
   Finance.
+- Freshdesk and Freshservice connect in Settings → Connections, each with its own page, and automations can start
+  when a ticket comes in or a customer answers.
+- Digger, Whombat’s own engine on Beta, is now called Whombat Engine. Nothing else changes: your setting
+  and your chats stay as they are.
 - Voice typing in a chat now works on Android: pressing the mic no longer stops at once with “The recording
   stopped”.
 - A new message or reply now reaches your phone or browser with its text when you aren't looking at that

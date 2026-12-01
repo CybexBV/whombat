@@ -50,6 +50,8 @@ export const automations = pgTable(
     /** When this automation's mail trigger became active (mail received before it, minus skew, never fires). */
     mailActiveAt: ts('mail_active_at'),
     thingActiveAt: ts('thing_active_at'),
+    /** When its help desk trigger started listening: a ticket or answer from before it (minus skew) never fires. */
+    helpdeskActiveAt: ts('helpdesk_active_at'),
     /**
      * Deleted (`automations.delete`, docs/decisions/automation-recipes.md): switched off, its webhook and keys gone; it
      * leaves every list and never runs again. Its runs still show it.

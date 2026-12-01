@@ -82,8 +82,8 @@ export type TransportChooser = (
 function routeSelectionToPlainError(err: RouteSelectionError): ModelTransportError {
   const detail = err.message.trim();
   const message = detail
-    ? `Digger can’t run this turn’s AI route: ${detail}`
-    : 'Digger can’t run this turn’s AI route. Check Settings → AI and try again.';
+    ? `Whombat Engine can’t run this turn’s AI route: ${detail}`
+    : 'Whombat Engine can’t run this turn’s AI route. Check Settings → AI and try again.';
   return new ModelTransportError({
     message,
     code: 'request_rejected',
@@ -210,7 +210,7 @@ export async function chooseModelTransport(
         if (err instanceof ModelTransportError) throw err;
         if (err instanceof RouteSelectionError) throw routeSelectionToPlainError(err);
         throw new ModelTransportError({
-          message: `Digger couldn’t set up the AI route for this turn: ${err instanceof Error ? err.message : String(err)}`,
+          message: `Whombat Engine couldn’t set up the AI route for this turn: ${err instanceof Error ? err.message : String(err)}`,
           code: 'request_rejected',
           retryable: false,
         });
@@ -220,7 +220,7 @@ export async function chooseModelTransport(
     default: {
       const unknownKind = (route as { kind?: unknown })?.kind;
       throw new ModelTransportError({
-        message: `Digger can’t run this turn because the AI route "${String(unknownKind ?? 'unknown')}" isn’t supported.`,
+        message: `Whombat Engine can’t run this turn because the AI route "${String(unknownKind ?? 'unknown')}" isn’t supported.`,
         code: 'request_rejected',
         retryable: false,
       });

@@ -3,7 +3,7 @@
  * legal entity, the original documents they rest on, the journal, the bank, imports and mail intake. Changed only
  * through the commit pipeline.
  *
- * What only SQL says (migration `0061_finance`): the journal (`finance_entries`, `finance_lines`) refuses UPDATE,
+ * What only SQL says (migration `0062_finance`): the journal (`finance_entries`, `finance_lines`) refuses UPDATE,
  * DELETE and TRUNCATE; a deferred constraint trigger refuses an entry whose lines don't balance or that has fewer than
  * two lines; a trigger refuses an entry (or a line of one) dated in a closed month. The ledger checks the same first,
  * so a person sees a reason instead of a database error; the database is there for any path that forgets.
@@ -452,7 +452,7 @@ export const financePostings = pgTable(
   ],
 );
 
-/** The journal: append-only (migration `0061_finance`), numbered without gaps per administration. */
+/** The journal: append-only (migration `0062_finance`), numbered without gaps per administration. */
 export const financeEntries = pgTable(
   'finance_entries',
   {
@@ -487,7 +487,7 @@ export const financeEntries = pgTable(
   ],
 );
 
-/** The journal's lines: append-only; per entry the debits equal the credits (migration `0061_finance`). */
+/** The journal's lines: append-only; per entry the debits equal the credits (migration `0062_finance`). */
 export const financeLines = pgTable(
   'finance_lines',
   {

@@ -13,6 +13,7 @@ import {
   protectTriggerMatches,
 } from './direct.js';
 import { type FindMyTriggerFacts, findMyTriggerMatches } from './findmy.js';
+import { type HelpdeskTriggerFacts, helpdeskTriggerMatches } from './helpdesk.js';
 import { type MailTriggerFacts, mailTriggerMatches } from './mail.js';
 import { type ThingTriggerFacts, thingTriggerMatches } from './thing.js';
 
@@ -52,7 +53,9 @@ export type TriggerFacts =
   /** A Home Assistant entity a live automation names changed state: the `home.state_changed` event. */
   | HomeStateFacts
   /** Something UniFi Protect saw on a connection a live automation listens to: the `protect.detected` event. */
-  | ProtectFacts;
+  | ProtectFacts
+  /** A new ticket or a customer's answer in a help desk: the `helpdesk.ticket_created` and `.requester_replied` events. */
+  | HelpdeskTriggerFacts;
 
 export function triggerMatches(trigger: AutomationTrigger, facts: TriggerFacts): boolean {
   switch (trigger.kind) {
@@ -102,6 +105,8 @@ export function triggerMatches(trigger: AutomationTrigger, facts: TriggerFacts):
       return facts.kind === 'home_state' && homeStateTriggerMatches(trigger, facts);
     case 'protect':
       return facts.kind === 'protect' && protectTriggerMatches(trigger, facts);
+    case 'helpdesk':
+      return facts.kind === 'helpdesk' && helpdeskTriggerMatches(trigger, facts);
     default:
       return false;
   }

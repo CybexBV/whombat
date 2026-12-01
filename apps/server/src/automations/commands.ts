@@ -22,10 +22,10 @@ import {
   definitionHash,
   type JsonObject,
   JsonObject as JsonObjectSchema,
-  mailDefinitionProblems,
   NewAutomationSource,
   NumberParam,
   newId,
+  outsiderDefinitionProblems,
   parseAutomationExport,
   RepoFullName,
   recipeDefinition,
@@ -62,8 +62,6 @@ import {
 } from '../db/schema/index';
 import { briefAgent } from '../domain/agent-brief';
 import { postMessage } from '../domain/messages';
-import { findMyBackgroundFor } from '../hosts/findmy-background';
-import { findMyConnectionRow } from '../hosts/findmy-connection';
 import { burrowLocale } from '../i18n/locale';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { checkOutboundUrl } from '../lib/outbound';
@@ -74,7 +72,6 @@ import { engineActor, loadPrincipalRow, toActor } from '../read/principals';
 import { publishDispatch } from '../runtime/activity';
 import { askedByMember } from '../runtime/asker';
 import { outsidersTurn } from '../runtime/person';
-import type { Services } from '../services';
 import { trackerConnectionRow } from '../trackers/connection';
 import { driverIdOf, noDriverText, recipeWordsOf } from '../trackers/drivers';
 import { stopRunRequests } from '../trackers/features';
@@ -99,16 +96,9 @@ import {
   scheduleNext,
 } from './store';
 import { type AgainMark, resetOutput, resetStepsFrom } from './tries';
+import { followTriggers, listeningSince, triggerConnectionProblems } from './trigger-checks';
 import { archivedRoomText, automationRoomLabel, definitionConversations, roomProblems } from './visibility';
 import { hasWebhookTrigger, NO_WEBHOOK_TRIGGER_TEXT, refuseWebhookTrigger } from './webhook-trigger';
-
-/**
- * Follows the Home Assistant entities live automations name now. Loaded when needed, as `direct-action.ts` is: both reach
- * the connection modules, which reach these commands, so a static import would be a cycle.
- */
-function followSmartHome(services: Services): void {
-  void import('./home-triggers').then((m) => m.smartHomeTriggersFor(services).tick()).catch(() => {});
-}
 
 export const webhookSecretAad = (automationId: string) => `automation:${automationId}:webhook`;
 
@@ -173,31 +163,9 @@ export async function referenceCheck(
   def: AutomationDefinition,
   forPublish: boolean,
 ): Promise<{ problems: string[]; definition: AutomationDefinition }> {
-  const problems: string[] = [...mailDefinitionProblems(def)];
+  const problems: string[] = [...outsiderDefinitionProblems(def)];
   if (hasWebhookTrigger(def)) problems.push(NO_WEBHOOK_TRIGGER_TEXT);
-  // A tracker trigger listens to one of the burrow's tracker connections; a mail trigger to one of the person's mailboxes.
-  for (const t of def.triggers) {
-    if (t.kind === 'tracker' && !(await trackerConnectionRow(ctx.tx, ctx.burrow.id, t.connectionId)))
-      problems.push(`There is no tracker connection ${t.connectionId} on this Whombat.`);
-    if (t.kind === 'mail' && !(await mailConnectionRow(ctx.tx, ctx.burrow.id, t.connectionId)))
-      problems.push(`There is no connected mailbox ${t.connectionId} on this Whombat.`);
-    if (t.kind === 'findmy' && !(await findMyConnectionRow(ctx.tx, ctx.burrow.id, t.connectionId)))
-      problems.push(`There is no Find My connection ${t.connectionId} on this Whombat.`);
-    // Home Assistant and UniFi Protect triggers name one of the person's connections of that kind.
-    if (t.kind === 'home_state' || t.kind === 'protect') {
-      const catalogId = t.kind === 'home_state' ? 'homeassistant' : 'unifi_protect';
-      const [row] = await ctx.tx
-        .select({ catalogId: catalogConnections.catalogId })
-        .from(catalogConnections)
-        .where(
-          and(eq(catalogConnections.id, t.connectionId), eq(catalogConnections.burrowId, ctx.burrow.id)),
-        );
-      if (row?.catalogId !== catalogId)
-        problems.push(
-          `There is no ${t.kind === 'home_state' ? 'Home Assistant' : 'UniFi Protect'} connection ${t.connectionId} on this Whombat.`,
-        );
-    }
-  }
+  problems.push(...(await triggerConnectionProblems(ctx.tx, ctx.burrow.id, def)));
   problems.push(...(await roomProblems(ctx.tx, ctx.burrow.id, def)));
   // The agent runs every step for the automation's person (one-agent.md OA-15): a step names no agent of its own.
   if (def.steps.some((s) => s.kind === 'dispatch_agent') && !(await automationAgent(ctx.tx, ctx.burrow.id)))
@@ -538,7 +506,11 @@ export async function publishVersion(
   await ctx.services.newerAutomations.refuse(def);
   const tx = ctx.tx;
   const [currentAuto] = await tx
-    .select({ status: automations.status, mailActiveAt: automations.mailActiveAt })
+    .select({
+      status: automations.status,
+      mailActiveAt: automations.mailActiveAt,
+      helpdeskActiveAt: automations.helpdeskActiveAt,
+    })
     .from(automations)
     .where(eq(automations.id, row.id));
   const prevDef =
@@ -552,21 +524,19 @@ export async function publishVersion(
             )
         )[0]?.definition
       : undefined;
-  const prevMailConnections = new Set(
-    (prevDef?.triggers ?? []).flatMap((t) => (t.kind === 'mail' ? [t.connectionId] : [])),
-  );
-  const nextMailConnections = def.triggers.flatMap((t) => (t.kind === 'mail' ? [t.connectionId] : []));
-  const prevHadMail = prevMailConnections.size > 0;
-  const nextHasMail = nextMailConnections.length > 0;
-  // Keep an active mail trigger's activation time across edits to steps/wording while staying enabled on the same
-  // mailbox(es); record a fresh activation time when turning on, adding mail, or switching to a new mailbox.
-  const sameLiveMail =
-    enable &&
-    nextHasMail &&
-    currentAuto?.status === 'published' &&
-    currentAuto.mailActiveAt !== null &&
-    nextMailConnections.every((c) => prevMailConnections.has(c));
-  const mailActiveAt = !enable || !nextHasMail ? null : sameLiveMail ? currentAuto.mailActiveAt : ctx.now;
+  // What came in while a mail or help desk trigger listened still counts after an edit; what came before never does.
+  const prev = prevDef?.triggers ?? [];
+  const since = (kind: 'mail' | 'helpdesk', at: Date | null | undefined) =>
+    listeningSince(
+      kind,
+      prev,
+      def.triggers,
+      enable,
+      currentAuto && { status: currentAuto.status, since: at ?? null },
+      ctx.now,
+    );
+  const mailActiveAt = since('mail', currentAuto?.mailActiveAt);
+  const helpdeskActiveAt = since('helpdesk', currentAuto?.helpdeskActiveAt);
   const n = (row.currentVersion ?? 0) + 1;
   const hash = definitionHash(def);
   await tx.insert(automationVersions).values({
@@ -595,6 +565,7 @@ export async function publishVersion(
       scheduleAnchor: ctx.now,
       mailActiveAt,
       thingActiveAt: enable && def.triggers.some((t) => t.kind === 'thing') ? ctx.now : null,
+      helpdeskActiveAt,
       nextFireAt: enable ? scheduleNext(def, ctx.now, ctx.now) : null,
       updatedAt: ctx.now,
     })
@@ -613,18 +584,10 @@ export async function publishVersion(
     },
   });
   const services = ctx.services;
-  const touchesMail = prevHadMail || def.triggers.some((t) => t.kind === 'mail');
-  const touchesFindMy = [...(prevDef?.triggers ?? []), ...def.triggers].some((t) => t.kind === 'findmy');
-  const touchesHome = [...(prevDef?.triggers ?? []), ...def.triggers].some(
-    (t) => t.kind === 'home_state' || t.kind === 'protect',
-  );
   ctx.after(async () => {
     services.automations.nudge();
-    if (touchesMail) services.mailTriggers.nudge();
-    // A Find My connection an automation listens to reads at least every 15 minutes from now on, or no longer does.
-    if (touchesFindMy) findMyBackgroundFor(services).nudge();
-    // Home Assistant's entities it names are followed from now on, or no longer are.
-    if (touchesHome) followSmartHome(services);
+    // What the version before listened to is read no longer, what this one listens to from now on.
+    followTriggers(services, [...prev, ...def.triggers]);
   });
   return n;
 }
@@ -957,10 +920,17 @@ export const setAutomationEnabled = defineCommand({
     if (!current) throw notFound('Automation version');
     const def = current.definition;
     if (input.enabled) await ctx.services.newerAutomations.refuse(def);
-    const watchesMail = def.triggers.some((t) => t.kind === 'mail');
     const watchesThings = def.triggers.some((t) => t.kind === 'thing');
-    const watchesFindMy = def.triggers.some((t) => t.kind === 'findmy');
-    const watchesHome = def.triggers.some((t) => t.kind === 'home_state' || t.kind === 'protect');
+    // Switched on as it is: still listening since then when it was on already, else from now.
+    const since = (kind: 'mail' | 'helpdesk', at: Date | null) =>
+      listeningSince(
+        kind,
+        def.triggers,
+        def.triggers,
+        input.enabled,
+        { status: row.status, since: at },
+        ctx.now,
+      );
     // Switching on someone else's automation makes you its publisher (SUB-31): what it runs from now on runs with your
     // authority and for you, never again on the person who switched it off (to stop spending, say). Published as a
     // new version of the same definition, checked and signed the way publishing is.
@@ -982,8 +952,9 @@ export const setAutomationEnabled = defineCommand({
           currentVersion: n,
           status: 'published',
           scheduleAnchor: ctx.now,
-          mailActiveAt: watchesMail ? ctx.now : null,
+          mailActiveAt: since('mail', null),
           thingActiveAt: watchesThings ? ctx.now : null,
+          helpdeskActiveAt: since('helpdesk', null),
           nextFireAt: scheduleNext(def, ctx.now, ctx.now),
           updatedAt: ctx.now,
         })
@@ -1007,25 +978,18 @@ export const setAutomationEnabled = defineCommand({
       const services = ctx.services;
       ctx.after(async () => {
         services.automations.nudge();
-        if (watchesMail) services.mailTriggers.nudge();
-        if (watchesFindMy) findMyBackgroundFor(services).nudge();
-        if (watchesHome) followSmartHome(services);
+        followTriggers(services, def.triggers);
       });
       return { automationId: row.id };
     }
-    const nextMailActiveAt =
-      !input.enabled || !watchesMail
-        ? null
-        : row.status === 'published' && row.mailActiveAt
-          ? row.mailActiveAt
-          : ctx.now;
     await tx
       .update(automations)
       .set({
         status: input.enabled ? 'published' : 'disabled',
         scheduleAnchor: input.enabled ? ctx.now : row.scheduleAnchor,
-        mailActiveAt: nextMailActiveAt,
+        mailActiveAt: since('mail', row.mailActiveAt),
         thingActiveAt: !input.enabled || !watchesThings ? null : (row.thingActiveAt ?? ctx.now),
+        helpdeskActiveAt: since('helpdesk', row.helpdeskActiveAt),
         nextFireAt: input.enabled ? scheduleNext(def, ctx.now, ctx.now) : null,
         updatedAt: ctx.now,
       })
@@ -1041,14 +1005,10 @@ export const setAutomationEnabled = defineCommand({
     await publishAutomation(ctx, ctx.burrow.id, row.id);
     // Its first fire (or the events it reads) on time, not at the engine's next safety tick (SV-03).
     const services = ctx.services;
-    if (input.enabled || watchesMail || watchesFindMy || watchesHome) {
-      ctx.after(async () => {
-        if (input.enabled) services.automations.nudge();
-        if (watchesMail) services.mailTriggers.nudge();
-        if (watchesFindMy) findMyBackgroundFor(services).nudge();
-        if (watchesHome) followSmartHome(services);
-      });
-    }
+    ctx.after(async () => {
+      if (input.enabled) services.automations.nudge();
+      followTriggers(services, def.triggers);
+    });
     return { automationId: row.id };
   },
 });
@@ -1381,6 +1341,7 @@ export async function removeAutomation(
       deletedAt: ctx.now,
       status: row.status === 'published' ? 'disabled' : row.status,
       mailActiveAt: null,
+      helpdeskActiveAt: null,
       nextFireAt: null,
       webhookEnabled: false,
       webhookSecretEnc: null,
@@ -1399,11 +1360,7 @@ export async function removeAutomation(
   ctx.publish(topics.burrow(ctx.burrow.id), { type: 'automation.deleted', automationId: row.id });
   await republishPlanCards(ctx, row.id);
   const services = ctx.services;
-  ctx.after(async () => {
-    services.mailTriggers.nudge();
-    findMyBackgroundFor(services).nudge();
-    followSmartHome(services);
-  });
+  ctx.after(async () => followTriggers(services, 'all'));
   return active.length;
 }
 

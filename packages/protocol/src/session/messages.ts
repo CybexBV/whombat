@@ -357,7 +357,7 @@ export const DownloadResource = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('thing-image'), burrow: Burrow, thing: ThingParam, ref: ThingImageRef }),
   /**
-   * An original in the finance archive (session minor 28; Whombat finance.md), for the box's owner only: resumable with
+   * An original in the finance archive (session minor 29; Whombat finance.md), for the box's owner only: resumable with
    * `range`. `opened.meta` carries its type, name and sha256. Anything wrong is `not_found`.
    */
   z.object({ type: z.literal('finance-document'), burrow: Burrow, documentId: FinanceDocumentId }),
@@ -378,7 +378,7 @@ export const UploadTarget = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('dictation'), burrow: Burrow }),
   /**
-   * A document for the finance archive (session minor 28; Whombat finance.md), reserved with `finance.documentsUpload`:
+   * A document for the finance archive (session minor 29; Whombat finance.md), reserved with `finance.documentsUpload`:
    * resumable, its sha256 may be left out as a backup file's may; `stream_done.output` is core's
    * `FinanceDocumentStored`. The box's owner only.
    */

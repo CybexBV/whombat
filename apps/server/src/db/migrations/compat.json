@@ -376,19 +376,25 @@
       "writers": "0000_baseline",
       "note": "What each person hears about a channel (docs/decisions/notifications.md): a new table channel_notify. The release before it reads and writes past it; after a rollback everyone hears about a channel as that release decides. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0061_finance": {
+    "0061_helpdesk_triggers": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Automations started by a help desk (docs/decisions/freshworks.md): two new tables, helpdesk_cursors and helpdesk_items, and one nullable timestamptz column automations.helpdesk_active_at. The release before it reads and writes past them; its release gate keeps help desk automations off until the release it would go back to knows this schema, and it stops a help desk run it finds before any step. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0062_finance": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): new finance_* tables, and on the journal (finance_entries, finance_lines) triggers that refuse changes and removals, unbalanced entries and entries in a closed month. The release before it never reads or writes these tables; after a rollback Finance is gone from the apps and its data waits untouched. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0062_finance_dossier_problem": {
+    "0063_finance_dossier_problem": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): a nullable column finance_dossiers.problem saying why a dossier's document couldn't be read. The release before it never reads or writes it; after a rollback the reason is simply not shown. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0063_finance_details": {
+    "0064_finance_details": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
