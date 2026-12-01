@@ -30,9 +30,9 @@ import { callTool } from '../../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor, sessionFor } from '../../test/tokens';
-import { financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
+import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import { matchStoredBankLines } from './bank-lines';
-import { draftReadyDossiers } from './dossiers';
+import { draftReadyDossiers, draftStrandedDossiers, listenForReadyDossiers } from './dossiers';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -864,6 +864,65 @@ describe('closed months', () => {
     expect(shown.json().proposal.problems).toContain('closed_period');
     const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
     expect(row?.status).toBe('draft');
+  });
+});
+
+describe('ready dossiers without a draft', () => {
+  const april = (invoiceNumber: string) =>
+    invoice({
+      invoiceNumber,
+      issueDate: '2027-04-10',
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+      totalNet: 3000,
+      totalVat: 630,
+      totalGross: 3630,
+      vat: [{ vatCode: null, rate: '21', base: 3000, vat: 630 }],
+    });
+  const live = async (dossierId: string) =>
+    (await proposalsOf({ dossierId })).filter((p) => p.status === 'draft').map((p) => p.madeBy);
+  let rejected = '';
+
+  it('drafts what a restart left at start and when Finance is turned on, never one the owner rejected', async () => {
+    const left = await seedDossier('purchase_invoice', acme, april('2027-070'));
+    rejected = (await seedDossier('purchase_invoice', acme, april('2027-071'))).dossierId;
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [rejected] });
+    const [draft] = await proposalsOf({ dossierId: rejected });
+    if (!draft) throw new Error('no draft');
+    expect((await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: 1 })).statusCode).toBe(
+      200,
+    );
+
+    // As at the server's start.
+    expect(await draftStrandedDossiers(t.services)).toBeGreaterThanOrEqual(1);
+    await t.services.background.settle();
+    expect(await live(left.dossierId)).toEqual(['rule']);
+    expect(await live(rejected)).toEqual([]);
+
+    // A dossier that became ready while the switch was off gets its draft once Finance is on again.
+    const whileOff = await seedDossier('purchase_invoice', acme, april('2027-072'));
+    expect((await call('PUT', '/enabled', { enabled: false })).statusCode).toBe(200);
+    expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+    await t.services.background.settle();
+    expect(await live(whileOff.dossierId)).toEqual(['rule']);
+    expect(await live(rejected)).toEqual([]);
+  });
+
+  it('drafts again when the owner asks after rejecting the last draft', async () => {
+    const stop = listenForReadyDossiers();
+    try {
+      const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, rejected));
+      // Propose booking on the dossier's page: the owner says the fields are right again, after its April date.
+      const asked = await t.services.pipeline.commit(
+        financeActOnDossier,
+        { dossierId: rejected, act: { action: 'ready', expectedVersion: row?.version ?? 0 } },
+        { burrowId: TEST_BURROW_ID, actorId: IDS.mara, now: new Date('2027-05-01T10:00:00Z') },
+      );
+      expect(asked.status).toBe('ok');
+      await t.services.background.settle();
+      expect(await live(rejected)).toEqual(['rule']);
+    } finally {
+      stop();
+    }
   });
 });
 

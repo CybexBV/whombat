@@ -712,7 +712,7 @@ export const FinanceMailSourceUpsertBody = z.strictObject({
   administrationIds: z.array(FinanceAdministrationId).min(1).max(FINANCE_ADMINISTRATIONS_MAX),
   activeFrom: FinanceDate,
   enabled: z.boolean().default(true),
-  /** Forget the messages that left the folder before Finance could read them: the owner dealt with them. */
+  /** Forget the messages Finance couldn't read (gone first, or files it couldn't take): the owner dealt with them. */
   forgetGone: z.literal(true).optional(),
 });
 export type FinanceMailSourceUpsertBody = z.infer<typeof FinanceMailSourceUpsertBody>;

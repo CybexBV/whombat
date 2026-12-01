@@ -536,7 +536,8 @@ describe('the accountant’s VAT return', () => {
       target: 'reference',
       period: '2026-Q1',
     });
-    expect(first.id).toBe(without.id);
+    // A period is part of what the import is: the one without stays apart, blocked.
+    expect(first.id).not.toBe(without.id);
     expect(first.preview.problems).toEqual([]);
     expect(await run(first.id)).toMatchObject({ status: 'done', summary: { referenceRows: 8 } });
     const fewer = await upload(
@@ -558,6 +559,39 @@ describe('the accountant’s VAT return', () => {
     expect(rows.map((r) => [r.rubric, r.base, r.vat, r.importId])).toEqual([
       ['1a', 1000000, 210000, second.id],
     ]);
+  });
+
+  it('runs for the period it was previewed for, and the same file can be another period’s', async () => {
+    const adminId = await administration('Periods', '2026-01-01');
+    const doc = await upload('aangifte.csv', fixture('reference-vat.csv'));
+    const forPeriod = (period: string) =>
+      preview({
+        administrationId: adminId,
+        kind: 'reference_vat_csv',
+        documentId: doc,
+        target: 'reference',
+        period,
+      });
+    // Two screens preview the same file: one for Q1, then one for Q2. Run on the first runs Q1.
+    const q1 = await forPeriod('2026-Q1');
+    const q2 = await forPeriod('2026-Q2');
+    expect(q2.id).not.toBe(q1.id);
+    expect(q1.preview).toMatchObject({ from: '2026-01-01', to: '2026-03-31' });
+    expect(await run(q1.id)).toMatchObject({ status: 'done', summary: { referenceRows: 8 } });
+    const periodsOf = async () =>
+      (
+        await t.services.db
+          .select({ period: financeReferenceVat.periodKey })
+          .from(financeReferenceVat)
+          .where(eq(financeReferenceVat.adminId, adminId))
+      ).map((r) => r.period);
+    expect(new Set(await periodsOf())).toEqual(new Set(['2026-Q1']));
+    // The done Q1 import doesn't stand in for Q2.
+    const again = await forPeriod('2026-Q2');
+    expect(again).toMatchObject({ id: q2.id, status: 'previewed' });
+    expect(await run(q2.id)).toMatchObject({ status: 'done' });
+    expect(new Set(await periodsOf())).toEqual(new Set(['2026-Q1', '2026-Q2']));
+    expect(await forPeriod('2026-Q1')).toMatchObject({ id: q1.id, status: 'done' });
   });
 });
 

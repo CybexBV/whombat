@@ -863,7 +863,10 @@ export const FinanceMailSource = z.object({
   counts: z.object({
     stored: z.number().int().min(0),
     waiting: z.number().int().min(0),
-    /** Messages that left the folder before Finance could read them: their invoices may be missing. */
+    /**
+     * Messages Finance couldn't read (they left the folder first, or their files were too large or refused): their
+     * invoices may be missing.
+     */
     gone: z.number().int().min(0).optional(),
   }),
 });

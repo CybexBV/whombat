@@ -260,6 +260,8 @@ export const EN_FINANCE = {
   'fin.dos.bookingClosed': '{date} · {month} is closed',
   'fin.dos.noBooking': 'Whombat proposes the booking once you’ve chosen the business.',
   'fin.dos.noProposal': 'Whombat proposes the booking once the questions are answered.',
+  'fin.dos.noDraft': 'There’s no draft for this invoice yet.',
+  'fin.dos.propose': 'Propose a booking',
   'fin.dos.booked': 'Booked as entry {n}.',
   'fin.dos.sameAsTitle': 'Which document is this the same as?',
   'fin.dos.sameAsNone': 'No other document of this business to choose.',
@@ -710,13 +712,13 @@ export const EN_FINANCE = {
   'fin.mail.from': 'Read mail from',
   'fin.mail.enabled': 'Read this mailbox',
   'fin.mail.gone': {
-    one: '1 message left the folder before Whombat could read it',
-    other: '{n} messages left the folder before Whombat could read them',
+    one: 'Whombat couldn’t read 1 message in the folder',
+    other: 'Whombat couldn’t read {n} messages in the folder',
   },
   'fin.mail.goneLine': {
-    one: '1 message left this folder before Whombat could read it, so its invoice may be missing. Find it and add it under Documents.',
+    one: 'Whombat couldn’t read 1 message in this folder: it went first, or its file was too large. Its invoice may be missing. Find it and add it under Documents.',
     other:
-      '{n} messages left this folder before Whombat could read them, so their invoices may be missing. Find them and add them under Documents.',
+      'Whombat couldn’t read {n} messages in this folder: they went first, or their files were too large. Their invoices may be missing. Find them and add them under Documents.',
   },
   'fin.mail.goneDone': 'Mark as dealt with',
   'fin.mail.backfill': 'Read older mail…',

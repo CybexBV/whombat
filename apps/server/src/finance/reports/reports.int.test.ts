@@ -536,6 +536,24 @@ describe('the comparison of a box’s two columns', () => {
   });
 });
 
+describe('the comparison with a return of the VAT only', () => {
+  it('compares the VAT and leaves the turnover the accountant didn’t give alone', async () => {
+    const rubrics = THEIR_RETURN.flatMap((r) => (r.vat === null ? [] : [{ ...r, base: null }]));
+    const set = await call('PUT', '/reference/vat', { administrationId: admin, period: '2027-Q1', rubrics });
+    expect(set.statusCode, set.body).toBe(200);
+    const view = (await call('GET', `/reports/comparison?administrationId=${admin}&period=2027-Q1`)).json();
+    const vatRows = view.rows.filter((r: { scope: string }) => r.scope === 'vat_rubric');
+    const at = (key: string) => vatRows.find((r: { key: string }) => r.key === key);
+    expect(at('1b')).toMatchObject({ column: 'vat', theirs: 900 });
+    for (const key of ['1a.base', '1b.base', '4b.base', '3b']) expect(at(key)?.theirs ?? null).toBeNull();
+    const kept = await t.services.db
+      .select({ key: financeDifferences.key })
+      .from(financeDifferences)
+      .where(and(eq(financeDifferences.adminId, admin), eq(financeDifferences.periodKey, '2027-Q1')));
+    expect(kept.filter((d) => d.key.endsWith('.base') || d.key === '3b')).toEqual([]);
+  });
+});
+
 describe('CSV', () => {
   it('exports the VAT return, the journal and the trial balance as files', async () => {
     const res = await call('GET', `/exports/csv?administrationId=${admin}&report=vat&period=2027-Q1`);

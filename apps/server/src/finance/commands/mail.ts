@@ -125,12 +125,17 @@ export const financeMailSourceUpsert = financeCommand({
     const moved = existing.connectionId !== input.connectionId || existing.folderId !== input.folderId;
     // Records of another folder's messages say nothing about this one, and would hide its messages that share an id.
     if (moved) await tx.delete(financeMailItems).where(eq(financeMailItems.sourceId, existing.id));
-    // The owner dealt with the messages that went before they could be read: they leave the counts. Should one come
-    // back to the folder, it is read like a new one.
+    // The owner dealt with the messages Finance couldn't read (they went first, or their files couldn't be taken): they
+    // leave the counts. Should one come back to the folder, it is read like a new one.
     else if (input.forgetGone)
       await tx
         .delete(financeMailItems)
-        .where(and(eq(financeMailItems.sourceId, existing.id), eq(financeMailItems.status, 'gone')));
+        .where(
+          and(
+            eq(financeMailItems.sourceId, existing.id),
+            inArray(financeMailItems.status, ['gone', 'skipped']),
+          ),
+        );
     const [row] = await tx
       .update(financeMailSources)
       .set({
@@ -246,9 +251,12 @@ const StagedMailDocument = z.object({
 
 /**
  * One message's outcome in a source: its documents stored (in this transaction, so the message is marked read only
- * with its documents in the archive), a retry queued, gone, or without documents. A message already done keeps its
+ * with its documents in the archive), a retry queued, gone, without documents, or skipped (its documents couldn't be
+ * taken). A message already done keeps its
  * outcome and nothing is stored again. A message the same folder gave under another id before (a renumbered folder, a
- * forgotten feed) is matched by its Message-ID to the documents already stored for it.
+ * forgotten feed) is matched by its Message-ID to the documents already stored for it. `readFrom` is the connection
+ * and folder the message was read from: when the owner moved the source or switched it off meanwhile, nothing is
+ * written (`no_source`), so a late read never lands among the new folder's records.
  */
 export const financeMailRecord = financeCommand({
   name: 'finance_mail_record',
@@ -256,15 +264,21 @@ export const financeMailRecord = financeCommand({
     sourceId: FinanceMailSourceId,
     messageId: z.string().min(1).max(400),
     rfcMessageId: z.string().min(1).max(998).nullable(),
-    status: z.enum(['stored', 'retry', 'gone', 'no_documents']),
+    status: z.enum(['stored', 'retry', 'gone', 'no_documents', 'skipped']),
     attempts: z.number().int().nonnegative(),
     nextAttemptAt: z.string().datetime().nullable(),
     documents: z.array(StagedMailDocument).max(MAIL_DOCUMENTS_MAX),
+    readFrom: z.object({ connectionId: z.string().min(1).max(64), folderId: z.string().min(1).max(300) }),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     await requireFinanceMailSigner(tx, ctx.actor.id);
     const source = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
-    if (!source) return { status: 'no_source' as const, documentIds: [] as string[], used: false };
+    if (
+      !source?.enabled ||
+      source.connectionId !== input.readFrom.connectionId ||
+      source.folderId !== input.readFrom.folderId
+    )
+      return { status: 'no_source' as const, documentIds: [] as string[], used: false };
     const [item] = await tx
       .select()
       .from(financeMailItems)

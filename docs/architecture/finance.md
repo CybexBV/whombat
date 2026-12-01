@@ -104,10 +104,11 @@ months.
   accounts and the rest). The administration keeps the template's name (`chartTemplate`); a chart that started empty
   takes the name of the template applied to it later.
   Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT period, VAT id and VAT
-  tax number changes carry the day they count from, which is today when none is given. The base currency can't
-  change once an entry exists.
-- **Chart.** A chart change upserts accounts by code. It also carries the day it counts from, and it raises the
-  administration's version. A role other than `bank` belongs to one account per administration; accounts that change
+  tax number changes carry the day they count from, which is today when none is given and never a later day (a
+  change acts when it is saved, so a later day is refused). The base currency and the month the fiscal year starts in
+  can't change once an entry exists.
+- **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
+  it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
   roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
   accounts the chart lacks. A role another account already plays stays with that account. An account with lines in a
   closed month keeps its type and role (`account_in_closed_month`): reports read both as they are now, so a change
@@ -184,7 +185,9 @@ the pages' text and works out the dossier:
    (`routing/facts.ts`).
 2. Its **administration**, by core's `routeDossier` over the businesses the document's sources allow. A mail source
    lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
-   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale.
+   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. An
+   invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
+   `finance_admin_changes`).
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty`.
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). The UBL file's fields win
@@ -199,7 +202,8 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
 - The oldest live dossier with the same administration, supplier, kind and number is the original. A later one becomes
   `duplicate`, points to it with `duplicate_of`, and asks `possible_duplicate`. The status is planned before the row
   is written, so the unique index that keeps one live invoice per number never refuses.
-- Otherwise it asks `choose_administration` while it has no administration (it waits in **staging**), and
+- Otherwise it asks `choose_administration` while it has no administration (it waits in **staging**) or its routing
+  asks while it is in one (below), and
   `amounts_mismatch` or `check_fields` when core's checks fail, unless the owner accepted these exact fields. It also
   asks `check_fields` while it has no supplier or customer (a sale whose buyer has no name).
 - With nothing to ask, an administration and a supplier or customer, it becomes `ready`, and `dossiersReady` tells
@@ -214,9 +218,14 @@ The owner answers through three commands (`documents/commands.ts`), each against
 - `dossiersUpdateFields` stores the fields as the owner's (evidence `person`) and runs the checks again. A changed
   buyer or kind routes the dossier again, unless a person chose its administration. Fields the assistant sets
   (evidence `assistant`) never move the dossier into, out of or to another administration: routing then keeps the
-  dossier where it is and its routing question stays open for the owner's card.
+  dossier where it is and its routing question stays open for the owner's card. When they point a dossier that is in
+  a business away from it, the dossier stays there and its routing asks (`decision: 'ask'`, reason `conflict`, with
+  the business it is in and those the fields point to as candidates), which opens `choose_administration`. The
+  dossier's page then shows that question instead of the business.
 - `dossiersRoute` sets the administration (routing rule `person`).
 - `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
+  *Ready* on a dossier that is already ready hands it to booking again: the page's *Propose a booking* after the
+  owner rejected its draft.
 
 A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
 itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
@@ -252,7 +261,7 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
   source; remove one; and a backfill to a day. A folder new to a source is checked with the provider first, and its
   name is the provider's own. The same connection and folder again changes the source already there. A source moved
   to another folder starts over there and forgets the old folder's message records. Saving a source with `forgetGone`
-  drops its `gone` records once the owner dealt with them. Only the owner's own connections count; their sign-in
+  drops its `gone` and `skipped` records once the owner dealt with them. Only the owner's own connections count; their sign-in
   stays sealed with them.
 - **The reader** (`mail/intake.ts`) runs every 5 minutes, and right after the owner adds a source or asks for a
   backfill. It reads each enabled source of a box with Finance on, signed by Whombat's Finance mail signer
@@ -263,18 +272,22 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
   first read from the start day, a backfill, or a new look when the provider forgot the feed (Gmail's history expired,
   IMAP renumbered the folder), again from the start day. A look takes at most 500 new messages and reads at most 40
   pages. One run of a source reads at most 4 pages or feed reads and 20 retries, then the next source has its turn.
-- **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone` or
-  `no_documents`. Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
+- **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone`,
+  `no_documents`, or `skipped` when it had PDF or XML attachments but none could be taken (too large, or refused by
+  the provider). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
   logged with counts) are downloaded and staged outside any transaction. They are stored with the record in one
   commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
-  folder, message, Message-ID and attachment, and carries the source's administrations (`adminIds`) for routing.
+  folder, message, Message-ID and attachment, and carries the source's administrations (`adminIds`) for routing. The
+  record names the connection and folder the message was read from (`readFrom`); when the source reads another folder
+  by then, or is switched off, nothing is written and the run stops.
 - **The place moves only after every message before it has its record.** A box that stops between storing a message
   and moving on reads the same messages again, and their records say they are done. A message that comes again under
   another id (a renumbered folder) is matched by its Message-ID to the documents this folder already gave, so nothing
   is stored twice.
 - **A failed read** is queued as `retry`, tried again after 5 minutes, doubling to at most a day. After three failures
-  the source shows `read_failed`. A message that was deleted or left the folder becomes `gone`, a gap the owner sees
-  in the source's counts until they mark it dealt with. A broken connection shows `needs_reconnect`, a deleted label
+  the source shows `read_failed`. A message that was deleted or left the folder becomes `gone`. `gone` and `skipped`
+  messages are the gaps the owner sees in the source's counts (`counts.gone`: messages Finance couldn't read) until
+  they mark them dealt with. A broken connection shows `needs_reconnect`, a deleted label
   `folder_gone`, a provider failure `unavailable`.
 - **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
 - **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
@@ -364,8 +377,10 @@ what an exact cent count holds is `unreadable`, and an XML file of more than 2,0
 (`formats/xml.ts`). A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
 lines in and out, whether it opens where the statement stored before it closed, and whether each adds up. The command
-`finance_store_import_preview` keeps the answer as a `previewed` import. The same document, kind, administration and
-target again answers with the import made of it before, unless that one was only previewed; then it is read again.
+`finance_store_import_preview` keeps the answer as a `previewed` import. The same document, kind, administration,
+target and period (only the accountant's VAT return has one, kept in the import's `progress`) again answers with the
+import made of it before, unless that one was only previewed; then it is read again. So a return previewed for one
+period runs for that period, and the same file previewed for another period is another import.
 
 **Run.** `importsRun` marks the import `running`, notes who ran it and hands it to the runner (`imports/runner.ts`),
 which works after the commit, one import of a box at a time. The runner reads the file once and cuts it into chunks of
@@ -431,7 +446,10 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 - a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself.
 
 The draft is stored with `storeDraftProposal`, made by `rule`, and the dossier becomes `proposed`. A dossier that isn't
-`ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A booking
+`ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A ready
+dossier with an administration and no draft that a restart (or the switch) left behind gets its draft when the server
+starts and when Finance is turned on (`draftStrandedDossiers`). One whose last draft the owner rejected, or whose entry
+was reversed, waits for the owner's *Propose a booking*. A booking
 line points to the dossier's evidence document: the original first, then the UBL file, the PDF, a copy, an attachment.
 
 **Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`). The open items are the
@@ -508,7 +526,8 @@ the list. One entry comes with its trail:
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
-  rubric; the base beside a VAT column is keyed `<rubric>.base`. Per account, the balance at the period's last day against the
+  rubric; the base beside a VAT column is keyed `<rubric>.base`. A column the accountant's figures leave out (a return
+  of the VAT only, a blank cell) isn't compared. Per account, the balance at the period's last day against the
   accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. An explained row
   carries the owner's explanation and when it was given.
 
@@ -631,7 +650,8 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
 - **Documents**: the list with a filter and search, and uploads by drag and drop. A document's page
   (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
   business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
-  (`problem`) and why the last draft was rejected, and a line whose VAT is `review` has *Choose VAT*, which changes the
+  (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
+  rejection or a reversal). A line whose VAT is `review` has *Choose VAT*, which changes the
   draft against its version (and the VAT line of the same base and rate with it). Reverse charge on a purchase line
   adds the input VAT and VAT due beside it, at the invoice's rate or the one the owner picks (core's
   `withReverseChargeVat`), unless an input VAT and a VAT due line of the line's code and base are there already; input

@@ -3,7 +3,7 @@
  * bank accounts and closed months. A change to an administration or its chart goes up one version and is refused
  * against an older one (`stale`, with the administration as it is now); what changed is kept in
  * `finance_admin_changes` with the day it counts from (today for VAT settings and the chart, unless the person says
- * another day). Events carry ids, counts and versions only.
+ * an earlier day: never a later one). Events carry ids, counts and versions only.
  */
 import {
   FINANCE_ADMINISTRATIONS_MAX,
@@ -44,6 +44,7 @@ import {
   askReopenMonth,
   askUpdateAdministration,
 } from '../assistant/cards';
+import { draftStrandedDossiers } from '../booking/dossiers';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
 import { resumeImportsWhenOn } from '../imports/runner';
@@ -54,6 +55,17 @@ import { type AccountRow, type AdministrationRow, toFinanceAdministration } from
 const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber']);
 
 const today = (ctx: Pick<ApplyContext, 'now' | 'burrow'>) => dayIn(ctx.now, ctx.burrow.timeZone);
+
+/**
+ * The day a change counts from, never after today: a change acts as soon as it is saved (routing, VAT and reports read
+ * the settings as they are now), so a later day would be a promise nothing keeps. The owner saves it on that day.
+ */
+function countsFrom(ctx: Pick<ApplyContext, 'now' | 'burrow'>, day: string | undefined): string {
+  const now = today(ctx);
+  if (day && day > now)
+    throw badRequest('A change counts from today or an earlier day. Save it on the day it starts.');
+  return day ?? now;
+}
 
 /** An administration of this burrow, locked for the change. */
 export async function lockAdministration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
@@ -180,7 +192,15 @@ export const financeSetEnabled = financeCommand({
       payload: { enabled: input.enabled },
     });
     publishFinanceChanged(ctx, ownerId, null, ['module']);
-    if (input.enabled) resumeImportsWhenOn(ctx, ctx.burrow.id);
+    if (input.enabled) {
+      resumeImportsWhenOn(ctx, ctx.burrow.id);
+      // A dossier that became ready while the switch refused its draft gets it now.
+      const services = ctx.services;
+      const burrowId = ctx.burrow.id;
+      ctx.background('finance stranded dossiers', async () => {
+        await draftStrandedDossiers(services, burrowId);
+      });
+    }
     return { enabled: input.enabled };
   },
 });
@@ -267,29 +287,30 @@ export const financeUpdateAdministration = financeCommand({
     if (Object.keys(changed).length === 0) return row;
     if (changed.name && (await nameTaken(tx, ctx.burrow.id, input.changes.name as string, row.id)))
       throw financeError('name_taken', 'Another administration has that name.');
-    if (changed.baseCurrency) {
+    // The books' currency and their years are what every entry was booked in.
+    if (changed.baseCurrency || changed.fiscalYearStartMonth) {
       const [booked] = await tx
         .select({ id: financeEntries.id })
         .from(financeEntries)
         .where(eq(financeEntries.adminId, row.id))
         .limit(1);
-      if (booked) throw financeError('in_use', 'The base currency can’t change once something is booked.');
+      if (booked)
+        throw financeError(
+          'in_use',
+          changed.baseCurrency
+            ? 'The base currency can’t change once something is booked.'
+            : 'The month the fiscal year starts in can’t change once something is booked.',
+        );
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
+    const from = dated ? countsFrom(ctx, input.effectiveFrom) : null;
     const [updated] = await tx
       .update(financeAdministrations)
       .set({ ...input.changes, version: row.version + 1, updatedAt: ctx.now })
       .where(eq(financeAdministrations.id, row.id))
       .returning();
     if (!updated) throw notFound('Administration');
-    await recordChange(
-      tx,
-      ctx,
-      row,
-      updated.version,
-      changed,
-      dated ? (input.effectiveFrom ?? today(ctx)) : null,
-    );
+    await recordChange(tx, ctx, row, updated.version, changed, from);
     await ctx.emit({
       type: 'finance.administration_saved',
       kind: 'System',
@@ -368,6 +389,7 @@ export const financeUpsertAccounts = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
     checkVersion(admin, input.expectedVersion);
+    const from = countsFrom(ctx, input.effectiveFrom);
     const codes = input.accounts.map((a) => a.code);
     if (new Set(codes).size !== codes.length) throw badRequest('Each account code may appear once.');
     for (const a of input.accounts)
@@ -435,7 +457,7 @@ export const financeUpsertAccounts = financeCommand({
     saved.push(...(await insertAccounts(tx, ctx, admin.id, added)));
     if (saved.length === 0) return { administration: admin, accounts: [] as AccountRow[] };
     const updated = await bumpVersion(tx, ctx, admin);
-    await recordChange(tx, ctx, admin, updated.version, changed, input.effectiveFrom ?? today(ctx));
+    await recordChange(tx, ctx, admin, updated.version, changed, from);
     await ctx.emit({
       type: 'finance.account_saved',
       kind: 'System',
@@ -464,6 +486,7 @@ export const financeApplyTemplate = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
     checkVersion(admin, input.expectedVersion);
+    const from = countsFrom(ctx, input.effectiveFrom);
     const existing = await tx
       .select({ code: financeAccounts.code, role: financeAccounts.role })
       .from(financeAccounts)
@@ -485,7 +508,7 @@ export const financeApplyTemplate = financeCommand({
       Object.fromEntries(
         accounts.map((a) => [`accounts.${a.code}`, { from: null, to: { name: a.name, type: a.type } }]),
       ),
-      input.effectiveFrom ?? today(ctx),
+      from,
     );
     await ctx.emit({
       type: 'finance.account_saved',

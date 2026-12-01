@@ -9,7 +9,7 @@ import { financeImports, financePayrollRuns } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import { financeRunImport, financeStoreImportPreview } from '../commands/imports';
+import { financeRunImport, financeStoreImportPreview, importPeriod, sameImport } from '../commands/imports';
 import { documentBytes, documentOf } from '../imports/document';
 import { afterPage, encodePage } from '../imports/paging';
 import { previewImport } from '../imports/preview';
@@ -58,22 +58,23 @@ export const financeImportRoutes: RouteDef[] = [
     const burrowId = access.burrow.id;
     const admin = await administrationOf(services.db, burrowId, body.administrationId);
     const document = await documentOf(services.db, burrowId, body.documentId);
+    const period = importPeriod(body.kind, body.period);
     const [earlier] = await services.db
       .select()
       .from(financeImports)
       .where(
-        and(
-          eq(financeImports.adminId, admin.id),
-          eq(financeImports.kind, body.kind),
-          eq(financeImports.documentId, document.id),
-          eq(financeImports.target, body.target),
-        ),
+        sameImport({
+          adminId: admin.id,
+          kind: body.kind,
+          documentId: document.id,
+          target: body.target,
+          period,
+        }),
       );
     // The same file into the same place again: the import made of it before (the command checks again in its lock).
     if (earlier && earlier.status !== 'previewed') return { import: toFinanceImport(earlier) };
     // Read outside any transaction: parsing a large file must not hold the box's write lock.
     const bytes = await documentBytes(services, document);
-    const period = body.period ?? null;
     const preview = bytes
       ? await previewImport(services.db, {
           burrowId,

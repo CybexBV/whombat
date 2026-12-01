@@ -3,8 +3,9 @@
  * runs and the accountant's VAT return. The file is read outside any transaction; these commands only keep what was
  * read.
  *
- * - `finance_store_import_preview` keeps a preview. The same document, kind, administration and target again answers
- *   the import made of it before, unchanged once it ran (a preview not run yet is read again).
+ * - `finance_store_import_preview` keeps a preview. The same document, kind, administration, target and period (only the
+ *   accountant's VAT return has one) again answers the import made of it before, unchanged once it ran (a preview not
+ *   run yet is read again).
  * - `finance_run_import` starts it (`running`), or goes on with one that failed, and hands it to the runner after the
  *   commit (`../imports/runner.ts`).
  * - `finance_import_chunk` writes one chunk and says where the next starts; `finance_finish_import` and
@@ -21,7 +22,7 @@ import {
   newId,
   PeriodKey,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { CommandDef } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -68,6 +69,32 @@ function progressOf(
   };
 }
 
+/** The period an import is for: the accountant's VAT return names one; every other import has none. */
+export function importPeriod(kind: ImportKind, period: string | null | undefined): string | null {
+  return kind === 'reference_vat_csv' ? (period ?? null) : null;
+}
+
+/**
+ * What makes two previews the same import: the file into the same place, for the same period. The period is part of
+ * it, so a return previewed for one quarter never runs for another, and one quarter's import leaves the file free for
+ * the next.
+ */
+export function sameImport(input: {
+  adminId: string;
+  kind: ImportKind;
+  documentId: string;
+  target: 'books' | 'reference';
+  period: string | null;
+}): SQL | undefined {
+  return and(
+    eq(financeImports.adminId, input.adminId),
+    eq(financeImports.kind, input.kind),
+    eq(financeImports.documentId, input.documentId),
+    eq(financeImports.target, input.target),
+    sql`coalesce(${financeImports.progress} #>> '{next,options,period}', '') = ${input.period ?? ''}`,
+  );
+}
+
 export const financeStoreImportPreview = financeCommand({
   name: 'finance_store_import_preview',
   schema: z.object({
@@ -95,21 +122,23 @@ export const financeStoreImportPreview = financeCommand({
       .from(financeDocuments)
       .where(and(eq(financeDocuments.id, input.documentId), eq(financeDocuments.burrowId, burrowId)));
     if (!document) throw notFound('Document');
+    const period = importPeriod(input.kind, input.period);
     const [earlier] = await tx
       .select()
       .from(financeImports)
       .where(
-        and(
-          eq(financeImports.adminId, admin.id),
-          eq(financeImports.kind, input.kind),
-          eq(financeImports.documentId, document.id),
-          eq(financeImports.target, input.target),
-        ),
+        sameImport({
+          adminId: admin.id,
+          kind: input.kind,
+          documentId: document.id,
+          target: input.target,
+          period,
+        }),
       )
       .for('update');
     // The same file into the same place again: the import made of it before, so nothing is imported twice.
     if (earlier && earlier.status !== 'previewed') return earlier;
-    const next: ImportNext = { ...importNext(null), options: { period: input.period } };
+    const next: ImportNext = { ...importNext(null), options: { period } };
     if (earlier) {
       const [row] = await tx
         .update(financeImports)

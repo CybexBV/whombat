@@ -381,7 +381,7 @@ export class FinanceMailIntake {
   private async take(run: Run, header: MailHeader, attempts: number): Promise<void> {
     const id = { messageId: header.id, rfcMessageId: normalizeRfcMessageId(header.messageId) ?? null };
     const staged: Staged[] = [];
-    let outcome: 'stored' | 'gone' | 'no_documents';
+    let outcome: 'stored' | 'gone' | 'no_documents' | 'skipped';
     try {
       outcome = await this.stage(run, header, staged);
     } catch (err) {
@@ -397,14 +397,15 @@ export class FinanceMailIntake {
   }
 
   /**
-   * Stages a message's PDF and XML attachments into `staged` and says what became of the message. Throws when it
-   * couldn't be read (the caller queues a retry).
+   * Stages a message's PDF and XML attachments into `staged` and says what became of the message: `skipped` when it
+   * had some but none could be taken (too large, refused), a gap the owner sees. Throws when it couldn't be read (the
+   * caller queues a retry).
    */
   private async stage(
     run: Run,
     header: MailHeader,
     staged: Staged[],
-  ): Promise<'stored' | 'gone' | 'no_documents'> {
+  ): Promise<'stored' | 'gone' | 'no_documents' | 'skipped'> {
     let attachments = header.attachments;
     if (attachments === null) {
       const full = await run.reader.folderMessage(run.token, run.row.folderId, header.id);
@@ -413,6 +414,7 @@ export class FinanceMailIntake {
     }
     const archive = financeArchive(this.services);
     let left = 0;
+    let refused = 0;
     for (const a of attachments) {
       if (!isDocumentAttachment(a) || !a.id) continue;
       // One record holds this many documents: more would be refused every time and keep the folder from moving on.
@@ -423,6 +425,7 @@ export class FinanceMailIntake {
       const attachmentId = a.id;
       if (a.size > ATTACHMENT_MAX_BYTES) {
         this.services.log.warn({ mailSourceId: run.row.id }, 'finance mail: an attachment was too large');
+        refused++;
         continue;
       }
       let bytes: Buffer;
@@ -440,10 +443,12 @@ export class FinanceMailIntake {
             { mailSourceId: run.row.id, err: loggedError(err) },
             'finance mail: an attachment could not be had',
           );
+          refused++;
           continue;
         }
         throw err;
       }
+      if (bytes.length > ATTACHMENT_MAX_BYTES) refused++;
       if (bytes.length === 0 || bytes.length > ATTACHMENT_MAX_BYTES) continue;
       const name = (a.name || 'document').slice(0, 255);
       staged.push({ ...(await archive.stage([bytes], name)), attachmentId: attachmentId.slice(0, 2048) });
@@ -453,13 +458,13 @@ export class FinanceMailIntake {
         { mailSourceId: run.row.id, stored: staged.length, left },
         'finance mail: a message had more documents than Finance takes from one message',
       );
-    return staged.length > 0 ? 'stored' : 'no_documents';
+    return staged.length > 0 ? 'stored' : refused > 0 ? 'skipped' : 'no_documents';
   }
 
   private async record(
     run: Run,
     id: { messageId: string; rfcMessageId: string | null },
-    status: 'stored' | 'retry' | 'gone' | 'no_documents',
+    status: 'stored' | 'retry' | 'gone' | 'no_documents' | 'skipped',
     attempts: number,
     staged: Staged[] = [],
   ): Promise<void> {
@@ -481,6 +486,7 @@ export class FinanceMailIntake {
             name: s.name,
             attachmentId: s.attachmentId,
           })),
+          readFrom: { connectionId: run.row.connectionId, folderId: run.row.folderId },
         },
         { burrowId: run.burrowId, actorId: run.actorId },
       );

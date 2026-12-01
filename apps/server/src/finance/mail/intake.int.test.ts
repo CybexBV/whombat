@@ -20,6 +20,7 @@ import {
   financeMailSources,
   principals,
 } from '../../db/schema/index';
+import { ApiError } from '../../lib/errors';
 import { sweepMail } from '../../looks-ahead/mail';
 import { IDS } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
@@ -377,6 +378,37 @@ describe('reading the label', () => {
     expect((await call('GET', '/mail-sources')).json().sources[0].problem).toBeNull();
   });
 
+  it('shows a message whose files couldn’t be taken as a gap, not as mail without invoices', async () => {
+    const one = (id: string, size: number) =>
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id,
+        from: 'Acme Supplies B.V. <billing@example.com>',
+        to: ['you@example.com'],
+        subject: `Invoice ${id}`,
+        body: 'Attached.',
+        date: new Date(Date.now() - 3_600_000),
+        labelIds: [label],
+        messageId: `<${id}@example.com>`,
+        attachments: [
+          { id: 'a1', name: `${id}.pdf`, mimeType: 'application/pdf', size, contentBase64: pdf(id) },
+        ],
+      });
+    one('m-huge', 11 * 1024 * 1024);
+    one('m-refused', 40);
+    const read = fake.mailAttachment.bind(fake);
+    vi.spyOn(fake, 'mailAttachment').mockImplementation(async (token, ref) => {
+      if (ref.messageId === 'm-refused') throw new ApiError('bad_request', 'Nothing to download.');
+      return read(token, ref);
+    });
+    const [before] = (await call('GET', '/mail-sources')).json().sources;
+    await readMail();
+    vi.restoreAllMocks();
+    expect(await item('m-huge')).toMatchObject({ status: 'skipped', documentIds: [] });
+    expect(await item('m-refused')).toMatchObject({ status: 'skipped', documentIds: [] });
+    const [after] = (await call('GET', '/mail-sources')).json().sources;
+    expect(after.counts.gone).toBe((before.counts.gone ?? 0) + 2);
+  });
+
   it('backfills older mail back to a day', async () => {
     deliver('m-old', { labels: [label], date: new Date(Date.now() - 60 * DAY) });
     await readMail();
@@ -440,6 +472,47 @@ describe('around the intake', () => {
       .from(financeMailItems)
       .where(eq(financeMailItems.sourceId, sourceId));
     expect(items?.n).toBe(0);
+  });
+
+  it('records nothing a read brought in after the source moved or was switched off meanwhile', async () => {
+    const [now] = (await call('GET', '/mail-sources')).json().sources;
+    const save = (over: { folderId: string; folderName: string; enabled: boolean }) =>
+      call('PUT', '/mail-sources', {
+        id: sourceId,
+        connectionId,
+        administrationIds: [administrationId],
+        activeFrom,
+        ...over,
+      });
+    /** The owner's change lands while the intake is reading the message's attachment. */
+    const duringRead = (change: () => Promise<unknown>) => {
+      const read = fake.mailAttachment.bind(fake);
+      vi.spyOn(fake, 'mailAttachment').mockImplementationOnce(async (...args) => {
+        await change();
+        return read(...args);
+      });
+    };
+    const fromMessage = async (messageId: string) =>
+      (await mailSources()).filter((s) => s.sourceRef.messageId === messageId);
+
+    deliver('m-moving', { labels: [now.folderId] });
+    const receipts = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Receipts');
+    duringRead(() => save({ folderId: receipts, folderName: 'Receipts', enabled: true }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-moving')).toBeUndefined();
+    expect(await fromMessage('m-moving')).toEqual([]);
+
+    deliver('m-paused', { labels: [receipts] });
+    duringRead(() => save({ folderId: receipts, folderName: 'Receipts', enabled: false }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-paused')).toBeUndefined();
+    // Switched on again, the message is read as it should be.
+    expect((await save({ folderId: receipts, folderName: 'Receipts', enabled: true })).statusCode).toBe(200);
+    await readMail();
+    expect((await item('m-paused'))?.status).toBe('stored');
+    expect((await fromMessage('m-paused')).map((s) => s.sourceRef.folderId)).toEqual([receipts]);
   });
 
   it('removes a source and keeps its documents', async () => {

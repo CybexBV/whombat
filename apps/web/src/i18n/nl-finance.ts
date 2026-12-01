@@ -262,6 +262,8 @@ export const NL_FINANCE = {
   'fin.dos.bookingClosed': '{date} · {month} is afgesloten',
   'fin.dos.noBooking': 'Whombat stelt de boeking voor zodra je het bedrijf hebt gekozen.',
   'fin.dos.noProposal': 'Whombat stelt de boeking voor zodra de vragen beantwoord zijn.',
+  'fin.dos.noDraft': 'Er is nog geen concept voor deze factuur.',
+  'fin.dos.propose': 'Een boeking voorstellen',
   'fin.dos.booked': 'Geboekt als boeking {n}.',
   'fin.dos.sameAsTitle': 'Met welk document is dit hetzelfde?',
   'fin.dos.sameAsNone': 'Er is geen ander document van dit bedrijf om te kiezen.',
@@ -721,13 +723,13 @@ export const NL_FINANCE = {
   'fin.mail.from': 'Mail lezen vanaf',
   'fin.mail.enabled': 'Deze mailbox lezen',
   'fin.mail.gone': {
-    one: '1 bericht verdween uit de map voordat Whombat het kon lezen',
-    other: '{n} berichten verdwenen uit de map voordat Whombat ze kon lezen',
+    one: 'Whombat kon 1 bericht in de map niet lezen',
+    other: 'Whombat kon {n} berichten in de map niet lezen',
   },
   'fin.mail.goneLine': {
-    one: '1 bericht verdween uit deze map voordat Whombat het kon lezen, dus de factuur kan ontbreken. Zoek hem op en voeg hem toe bij Documenten.',
+    one: 'Whombat kon 1 bericht in deze map niet lezen: het was al weg, of het bestand was te groot. De factuur kan ontbreken. Zoek hem op en voeg hem toe bij Documenten.',
     other:
-      '{n} berichten verdwenen uit deze map voordat Whombat ze kon lezen, dus die facturen kunnen ontbreken. Zoek ze op en voeg ze toe bij Documenten.',
+      'Whombat kon {n} berichten in deze map niet lezen: ze waren al weg, of de bestanden waren te groot. Die facturen kunnen ontbreken. Zoek ze op en voeg ze toe bij Documenten.',
   },
   'fin.mail.goneDone': 'Markeer als afgehandeld',
   'fin.mail.backfill': 'Oudere mail lezen…',

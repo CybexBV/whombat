@@ -438,7 +438,8 @@ function BusinessCard({
   const [choice, setChoice] = useState<string | null>(null);
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
   const routing = dossier.routing;
-  if (admin && !choosing) {
+  // A dossier in a business can still ask, when what was filled in later points to another one.
+  if (admin && !choosing && routing?.decision !== 'ask') {
     const rule = routing?.rule ?? null;
     const value = routing?.evidence[0]?.value ?? '';
     const evidence = routing?.evidence[0]?.field ? dossier.evidence[routing.evidence[0].field] : undefined;
@@ -562,11 +563,32 @@ function Booking({
     proposal ? null : { params: { burrow }, query: { dossierId: dossier.id, status: 'rejected', limit: 1 } },
   );
   const lastRejected = rejected.data?.proposals[0] ?? null;
-  if (!proposal)
+  // Saying the fields are right again hands a ready dossier to booking, which drafts it anew: after the owner rejected
+  // its draft, or reversed its entry.
+  const propose = useFinanceChange(burrow, f.dossiersAct);
+  const canPropose = dossier.status === 'ready' && !!adminId && (!proposal || proposal.status === 'posted');
+  const proposeButton = canPropose ? (
+    <button
+      type="button"
+      className={cx(fin.btn, fin.small)}
+      data-propose=""
+      disabled={propose.isPending}
+      onClick={() =>
+        propose.mutate({
+          params: { dossierId: dossier.id },
+          body: { action: 'ready', expectedVersion: dossier.version },
+        })
+      }
+    >
+      {t('fin.dos.propose')}
+    </button>
+  ) : null;
+  if (!proposal) {
     return (
       <section className={fin.card} data-finance-booking="none">
         <div className={fin.ch}>
           <h3>{t('fin.dos.booking')}</h3>
+          {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
         {lastRejected ? (
           <p className={cx(fin.txt, fin.pad)} data-rejected={lastRejected.id}>
@@ -575,11 +597,19 @@ function Booking({
               : t('fin.dos.rejected')}
           </p>
         ) : null}
-        <p className={cx(fin.txt, fin.pad, fin.muted)}>
-          {adminId ? t('fin.dos.noProposal') : t('fin.dos.noBooking')}
-        </p>
+        {canPropose ? (
+          lastRejected ? null : (
+            <p className={cx(fin.txt, fin.pad, fin.muted)}>{t('fin.dos.noDraft')}</p>
+          )
+        ) : (
+          <p className={cx(fin.txt, fin.pad, fin.muted)}>
+            {adminId ? t('fin.dos.noProposal') : t('fin.dos.noBooking')}
+          </p>
+        )}
+        <Refusal error={propose.error} />
       </section>
     );
+  }
   const names = new Map((accounts.data?.accounts ?? []).map((a) => [a.code, a.name]));
   const month = monthOf(proposal.entryDate);
   const period = periods.data?.periods.find((p) => p.period === month);
@@ -600,6 +630,7 @@ function Booking({
               {t('fin.change')}
             </button>
           ) : null}
+          {proposeButton}
         </div>
       </div>
       <div className={fin.tableWrap}>
@@ -670,6 +701,7 @@ function Booking({
           {t('fin.dos.booked', { n: entry.data.entry.number })}
         </p>
       ) : null}
+      {proposeButton ? <Refusal error={propose.error} /> : null}
       {changing ? (
         <EditDraft
           burrow={burrow}
