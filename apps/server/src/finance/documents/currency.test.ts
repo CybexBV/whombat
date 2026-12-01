@@ -1,7 +1,7 @@
 import type { InvoiceFields } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
-import { amountsInCurrency, currencyAlone, rescaledMinor } from './currency';
+import { amountsInCurrency, keptInOldDecimals, rescaledMinor } from './currency';
 
 const euros: InvoiceFields = {
   ...emptyInvoiceFields(),
@@ -40,14 +40,24 @@ describe('an invoice in another currency', () => {
     expect(amountsInCurrency(euros, 'EUR', 'USD', () => false)).toEqual({ fields: euros, moved: [] });
   });
 
-  it('knows a save that changes the decimals and none of the amounts', () => {
-    expect(currencyAlone(euros, { ...euros, currency: 'JPY' })).toBe(true);
-    expect(currencyAlone(euros, { ...euros, currency: 'USD' })).toBe(false);
+  it('knows a save that changes the decimals and keeps any amount as the same number', () => {
+    expect(keptInOldDecimals(euros, { ...euros, currency: 'JPY' })).toBe('totalNet');
+    expect(keptInOldDecimals(euros, { ...euros, currency: 'USD' })).toBeNull();
     const moved = amountsInCurrency(euros, 'EUR', 'JPY', () => false);
     if (!('fields' in moved)) throw new Error('not moved');
-    expect(currencyAlone(euros, { ...moved.fields, currency: 'JPY' })).toBe(false);
+    expect(keptInOldDecimals(euros, { ...moved.fields, currency: 'JPY' })).toBeNull();
+    // One amount given anew, the others kept as the old number: those would be read anew as yen.
+    expect(keptInOldDecimals(euros, { ...euros, currency: 'JPY', totalGross: 1500 })).toBe('totalNet');
+    // One amount moved, one kept as it was beside it.
+    expect(keptInOldDecimals(euros, { ...moved.fields, currency: 'JPY', totalGross: 150000 })).toBe(
+      'totalGross',
+    );
+    // Every amount given anew or moved.
+    expect(
+      keptInOldDecimals(euros, { ...moved.fields, currency: 'JPY', totalGross: 1600, lines: [] }),
+    ).toBeNull();
     // Nothing to read anew.
     const empty = { ...emptyInvoiceFields(), currency: 'EUR' };
-    expect(currencyAlone(empty, { ...empty, currency: 'JPY' })).toBe(false);
+    expect(keptInOldDecimals(empty, { ...empty, currency: 'JPY' })).toBeNull();
   });
 });
