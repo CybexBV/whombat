@@ -6,6 +6,7 @@
  */
 import type { HermesHomeRef } from '@whombat/core';
 import type { canvases } from '../../db/schema/index';
+import { financeExisted } from '../../finance/module';
 import { exportHome, hermesHome } from '../../hermes-home/service';
 import type { Services } from '../../services';
 
@@ -31,6 +32,13 @@ export interface CollectSource {
   hermesArchive(home: HermesHomeRef): Promise<HermesArchiveSource | null>;
   /** How many skills the skills folder has, or null when unknown. */
   skillsCount(): Promise<number | null>;
+  /**
+   * Whether Finance was ever on in the burrow, read now rather than in the collectors' snapshot. The running Whombat's
+   * Hermes homes are packed after that snapshot was taken, so their sessions can hold what Finance gave back since; it
+   * is asked once they are packed. Absent (a backup opened for reading): its homes are its own copies, and its snapshot
+   * says it.
+   */
+  financeSince?(burrowId: string): Promise<boolean>;
 }
 
 /** The running Whombat's own bytes. */
@@ -52,5 +60,7 @@ export function liveSource(services: Services): CollectSource {
         .catch(() => null);
       return listed ? listed.skills.length : null;
     },
+    // Outside the snapshot's transaction: Finance switched on after it shows here.
+    financeSince: (burrowId) => financeExisted(services.db, burrowId),
   };
 }
