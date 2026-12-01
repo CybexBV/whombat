@@ -33,8 +33,7 @@ import {
 } from '@whombat/core';
 import { periodRange, rubricColumns } from '@whombat/core/finance';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { PgTransaction } from 'drizzle-orm/pg-core';
-import type { Database, Db, Tx } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import {
   financeDifferences,
   financeImports,
@@ -42,7 +41,7 @@ import {
   financeReferenceVat,
 } from '../../db/schema/index';
 import type { AdministrationRow } from '../views';
-import { balancesAt } from './balances';
+import { balancesAt, inSnapshot } from './balances';
 import { requireEuroBooks, vatReport } from './vat';
 
 type Reader = Db | Tx;
@@ -115,11 +114,7 @@ export async function compareFigures(
   period: PeriodKey,
 ): Promise<ComparedFigures> {
   requireEuroBooks(administration);
-  if (db instanceof PgTransaction) return figuresOf(db, administration, period);
-  return (db as Database).transaction((tx) => figuresOf(tx, administration, period), {
-    isolationLevel: 'repeatable read',
-    accessMode: 'read only',
-  });
+  return inSnapshot(db, (tx) => figuresOf(tx, administration, period));
 }
 
 async function figuresOf(

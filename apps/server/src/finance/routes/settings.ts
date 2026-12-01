@@ -21,6 +21,7 @@ import {
 import { dayIn, monthRange } from '../dates';
 import { financeRoute } from '../module';
 import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '../reads';
+import { inSnapshot } from '../reports/balances';
 import { financeStatus } from '../status';
 import { toFinanceAccount, toFinanceAdministration, toFinanceBankAccount, toFinancePeriod } from '../views';
 
@@ -86,12 +87,13 @@ export const financeSettingsRoutes: RouteDef[] = [
   }),
 
   financeRoute(F.accountsList, async ({ access, services, params, query }) => {
-    const admin = await administrationOf(services.db, access.burrow.id, params.administrationId);
     const today = dayIn(services.clock(), access.burrow.timeZone);
-    return {
-      administrationVersion: admin.version,
-      ...(await listAccounts(services.db, admin, today, query)),
-    };
+    // The version a change is sent with is the one these accounts were read at: a change made between the two reads
+    // would otherwise go through against accounts the screen never showed.
+    return inSnapshot(services.db, async (db) => {
+      const admin = await administrationOf(db, access.burrow.id, params.administrationId);
+      return { administrationVersion: admin.version, ...(await listAccounts(db, admin, today, query)) };
+    });
   }),
 
   financeRoute(F.accountsUpsert, async (ctx) => {

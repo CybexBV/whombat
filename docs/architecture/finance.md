@@ -72,11 +72,17 @@ the chart template are such commands. The command also re-checks the switch insi
 Members' and admins' sessions don't list any Finance op, so an op from them resolves to `unknown_op` before it
 reaches a route. The finance-document upload and download streams run the same owner and switch checks.
 
+The switch also cuts off what is underway. A read (`GET`) checks the switch again after its handler and answers
+`finance_off` when Finance was switched off while it read; a change that committed while Finance was on keeps its
+answer. A document download registers with `whenFinanceOff` before it reads the switch a last time and starts
+sending, and switching Finance off stops every one still sending on the box (`stopFinanceDownloads`, after the
+switch's commit), which reset with `forbidden`.
+
 A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERROR_CODES`:
 
 | Status | Codes |
 |---|---|
-| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings`, `vat_not_eur` |
+| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings`, `vat_not_eur`, `import_unfinished` |
 | 403 | `owner_only` |
 | 413 | `too_large` |
 | 400 | `upload_mismatch` |
@@ -105,17 +111,28 @@ months.
   takes the name of the template applied to it later.
   Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT period, VAT id and VAT
   tax number changes carry the day they count from, which is today when none is given and never a later day (a
-  change acts when it is saved, so a later day is refused). The base currency and the month the fiscal year starts in
-  can't change once an entry exists.
+  change acts when it is saved, so a later day is refused). The base currency, the month the fiscal year starts in
+  and the books' start date can't change once an entry exists (`in_use`, with the `field`). The start date also
+  stays while an opening import (`xaf` or `opening_csv`) hasn't finished: one running, or one that failed after
+  posting entries and hasn't run to the end since (`import_unfinished`).
 - **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
   it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
   roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
-  accounts the chart lacks. A role another account already plays stays with that account. An account with lines in a
-  closed month keeps its type and role (`account_in_closed_month`): reports read both as they are now, so a change
-  would rewrite that month's trial balance and VAT return.
-- **Bank accounts.** One administration per IBAN on the box, each linked to one of that administration's accounts.
+  accounts the chart lacks. A role another account already plays stays with that account. Reports read an account's
+  type and role as they are now, so a save that would change what they already show is refused (`in_use`, with the
+  `accountCode` and `field`): the type of an account with lines; the receivables or payables role of an account with
+  open-item lines, or that role given to one; a VAT return role of an account with lines, or that role given to one;
+  the retained-profit role while it holds an earlier fiscal year's result. Any other role change is refused while a
+  closed month carries the account's balance: a line on or before the last closed day finds the first closed month
+  from it (`account_in_closed_month`, with the `month`).
+- **Bank accounts.** One administration per IBAN on the box, each booked on one of that administration's asset
+  accounts, with the `bank` role or none. Once a statement is in, its IBAN, currency and ledger account stay
+  (`in_use`); its name may change. A change may carry the bank account as the device showed it (`expected`); one that
+  differs from now is refused as `stale` with the bank account as it is now.
 - **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
-  Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go back to draft.
+  No month closes while an opening import is unfinished (`import_unfinished`), since that would make half an opening
+  count as final. Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go
+  back to draft.
 
 ## The archive and documents
 
@@ -580,9 +597,13 @@ the list. One entry comes with its trail:
   year; a span across a year's start is refused (`bad_request`). Revenue and expense accounts start each fiscal year
   at zero; earlier years' result is added to the retained earnings account's opening, and while no account has that
   role and there is such a result the trial balance is refused (`no_retained_earnings`). Sums come from Postgres as
-  numerics and become numbers only while they hold every cent; past that a report is refused (`too_large`).
+  numerics and become numbers only while they hold every cent; past that a report is refused (`too_large`). Its sums
+  and the accounts they are shown under are read in one snapshot (`inSnapshot`: a repeatable-read, read-only
+  transaction on the pool, or the caller's own transaction), so a chart change while it reads shows in all of it or
+  in none.
 - **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
-  (cursor `date|number|line`). Each row names its document, dossier and bank line.
+  (cursor `date|number|line`). Each row names its document, dossier and bank line. A page's opening, the sum before
+  its cursor and its lines are read in one snapshot.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
   dossier's fields), original amount (reversals come off it) and dossier, each from that side's own first booking. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
@@ -622,7 +643,12 @@ While the comparison waits, the differences stay as they are and explaining one 
 with the difference as it is now. `finance.referenceSetVat` replaces the accountant's return for a period as typed.
 
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
-Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised.
+Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
+file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
+page) to its end, and a journal or ledger with more than 250,000 lines is refused (`too_large`) rather than cut off.
+
+The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
+version a change is sent with is the one those accounts were read at.
 
 ## The assistant
 
@@ -657,7 +683,11 @@ documents. A comparison the assistant reads keeps the differences up to date as 
 Ask, whatever the assistant holds, so the card never offers “Always allow”. The approvals engine makes the card in the
 turn's conversation. Its words are in the owner's language (EN or NL): a generic title with at most the business's
 short name, and in “What happens” the exact payload: every line's account, side and amount in the business's own
-currency, the date, the draft's version that the yes posts, the business, the dossier's party and number.
+currency (with its amount in another currency and the rate, when it has one), the date, the draft's version that the
+yes posts, the business, the dossier's party and number. A settings card shows the whole change: every account in the
+save, a new one with its kind and whatever else it is given, a changed one field by field from what it is to what it
+becomes (a field the save leaves out is emptied, so that shows too); a bank account with its currency, and a change to
+one field by field.
 
 Those words stay on the card (`approvals/finance-card.ts`, a card whose action carries `data.finance`). The action the
 log signs keeps only its type, and every event text names only the act: “Asked to post a booking in Finance”, “Approved
@@ -679,7 +709,11 @@ longer fits what it books: it runs approval's own `checkDraftFits` first and ans
 
 On the owner's yes the engine runs the command again as the assistant. `financeActor` lets that run through only when
 the owner decided the card, it was asked for them, and the turn that asked was neither capped nor a member's. The
-command checks the version it was asked with, so a draft changed since then is refused as `stale`. A posting records
+command checks the version it was asked with, so a draft changed since then is refused as `stale`. Its `requiredKey`
+also writes the card again from the books as they are, inside the transaction, and compares its title, question,
+target and lines with the approval's (`cardStillTrue`): a card that would read differently in the owner's language,
+English or Dutch (an account renamed, a line's account remapped, a bank account changed) is refused as `stale`, and the
+assistant asks again. A posting records
 the card as its `decisionRef`, and the journal's trail shows it. `finance_post` derives its key from the proposal and
 its version, `finance_reverse` from the entry, so two cards for the same draft or entry book it once.
 
@@ -813,7 +847,9 @@ The owner of a box that speaks Finance (`financeAvailable`) has Settings → Fin
 switch, a note when the disk isn't encrypted, the businesses, their accounts and bank accounts, the mailboxes Finance
 reads (with the messages that left a folder before they could be read, until the owner marks them dealt with) and
 each business's months, closed and reopened with a reason, a fiscal year at a time. A business's accounts row names
-its chart template. A business's form opens on the same page
+its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
+at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
+refused as stale rather than overwritten. A business's form opens on the same page
 (`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts.
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
@@ -929,6 +965,15 @@ one dossier, the same number at two businesses and twice at one, a credit note's
 item until the owner answers, stale changes, a business whose VAT id changed (changes saved out of their days' order,
 and a corrected invoice day routed again), the round after a restart, abandoned uploads, and owner only.
 
+`settings-history.int.test.ts` covers what settings keep once booked: an account's kind, a role that open items, a
+VAT return or an earlier year's result read, a role whose balance a closed month carries, the start date (also while
+an opening import is unfinished), no month closed while an opening import is half done, a bank account booked only on
+a bank asset, a stale bank account change, and a bank account's IBAN, currency and ledger account once a statement is
+in. `reports/snapshots.int.test.ts` lands a write between two of a report's reads (`test/after-first.ts`) and checks
+that the trial balance, a ledger page, the chart with its version and a CSV file each read one moment, that a ledger
+file holds every line past one page, and that a file past its line limit is refused. `switch-off.int.test.ts` checks
+that a read switched off while it read answers `finance_off` and that a download still sending stops with `forbidden`.
+
 `sessions.int.test.ts` drives Finance over a real session: members and admins have no op and no stream, and the owner
 uploads twice and downloads. The pure parts have unit tests beside them, and `routes/routes.test.ts` checks that
 every endpoint has exactly one route.
@@ -944,7 +989,11 @@ Finance tool was called in gets `memoryWrites: false`, that a card is said yes t
 offers Open with the fixed line, *Approve later* is refused, the work list asks no yes and shows none of its words),
 that a draft with problems gets no card, that a card to mark a document in another currency ready names its rate (a
 rate of zero is refused before it) and its yes drafts as the assistant, and that
-Finance's signers run only their own commands. `mcp/served.test.ts` checks where the tools are served, and
+Finance's signers run only their own commands. `assistant/cards.int.test.ts` checks that a booking card names a line's
+amount in another currency and its rate, that an accounts card lists every account with what changes, that a bank
+account card shows its currency and what a change changes, and that a yes to a card an account rename made untrue is
+refused while one asked again posts. The web's `accountsModal.test.tsx` checks the chart dialog saves against the
+chart it showed. `mcp/served.test.ts` checks where the tools are served, and
 `mcp/failure-log.test.ts` what a failure logs. The policy's tests (`hermes/policy.test.ts`, `digger/digger.test.ts`)
 and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused, and that Digger neither
 offers nor names it; `turn-runner.test.ts` also checks that a turn that ran a Finance tool writes no memory and is not

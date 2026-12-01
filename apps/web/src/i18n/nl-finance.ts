@@ -84,6 +84,8 @@ export const NL_FINANCE = {
     'Een andere factuur van deze leverancier heeft dat nummer al. Pas eerst het nummer aan.',
   'fin.err.import_problems':
     'Deze import kan niet draaien: het voorbeeld vond een probleem. Bekijk eerst de problemen.',
+  'fin.err.import_unfinished':
+    'Een import van de beginbalans is nog niet klaar. Laat hem eerst tot het eind draaien, in Financiën → Importeren.',
   'fin.err.not_found': 'Dit is er niet meer.',
   'fin.err.invalid': 'Er klopt iets niet. Controleer de velden.',
   'fin.err.failed': 'Dat lukte niet. Probeer het opnieuw.',

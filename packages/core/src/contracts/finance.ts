@@ -159,6 +159,9 @@ export const FINANCE_ERROR_CODES = [
   'duplicate_number',
   // An import whose preview found a problem that keeps it from running (`details.problems`: `ImportProblem[]`).
   'import_problems',
+  // An import of the opening balance that hasn't finished (`details.importId`): no month closes and the first day of
+  // the books stays until it runs to the end.
+  'import_unfinished',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -278,8 +281,15 @@ export const FinanceBankAccountUpsertBody = z.strictObject({
   iban: Iban,
   name: z.string().trim().min(1).max(80),
   currency: CurrencyCode.default('EUR'),
-  /** The ledger account its lines are booked on (one with the `bank` role, usually). */
+  /** The ledger account its lines are booked on: an asset account with the `bank` role, or with no role. */
   accountCode: AccountCode,
+  /**
+   * The bank account as the device showed it, when it changes one: a change another device made meanwhile is refused
+   * as `stale` (with the bank account as it is now) rather than overwritten. Older apps leave it out.
+   */
+  expected: z
+    .object({ iban: Iban, name: z.string().trim().max(80), currency: CurrencyCode, accountCode: AccountCode })
+    .optional(),
 });
 export type FinanceBankAccountUpsertBody = z.infer<typeof FinanceBankAccountUpsertBody>;
 export const FinanceBankAccountAnswer = z.object({ bankAccount: FinanceBankAccount });

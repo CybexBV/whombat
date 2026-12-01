@@ -5,16 +5,21 @@
  * with a point (`-1234.50`), dates as `YYYY-MM-DD`, and spreadsheet formulas neutralised (`toCsv`). Reads only: the
  * comparison shows the differences as last kept, or one line saying it waits for the accountant's figures to finish
  * coming in.
+ *
+ * A file is whole or refused: everything in it is read in one snapshot (a booking that lands meanwhile is in all of it
+ * or in none), a ledger is read page after page to its end, and a journal or ledger with more lines than one file
+ * holds is refused (`too_large`) rather than cut off.
  */
 import { type PeriodKey, toCsv } from '@whombat/core';
 import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
 import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
+import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
-import { generalLedger, trialBalance } from './balances';
+import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
 import { vatReport } from './vat';
 
@@ -30,14 +35,72 @@ export interface CsvQuery {
 
 type Cell = string | number | null;
 
-/** The rows of a ledger page; enough for any account's year. */
-const LEDGER_PAGE = 100_000;
+/** How a file is read: the lines of a ledger page, and the most lines a journal or ledger file holds. */
+export interface CsvLimits {
+  pageRows: number;
+  maxRows: number;
+}
+
+/** A ledger is read in pages of this many lines; a file holds at most this many (some tens of megabytes). */
+const LIMITS: CsvLimits = { pageRows: 10_000, maxRows: 250_000 };
+
+function tooManyLines(): never {
+  throw financeError('too_large', 'This has more lines than one file holds. Export a shorter span.');
+}
 
 export async function financeCsv(
   db: Db,
   administration: AdministrationRow,
   query: CsvQuery,
   today: string,
+  limits: CsvLimits = LIMITS,
+): Promise<{ csv: string; fileName: string }> {
+  return inSnapshot(db, (tx) => csvOf(tx, administration, query, today, limits));
+}
+
+/** Every line of one account's ledger in the span, page after page, or refused past `maxRows`. */
+async function wholeLedger(
+  db: Db | Tx,
+  administration: AdministrationRow,
+  account: typeof financeAccounts.$inferSelect,
+  span: { from: string; to: string },
+  limits: CsvLimits,
+): Promise<Pick<LedgerPage, 'opening' | 'rows'>> {
+  const noDossiers = async () => new Map<string, string>();
+  let page = await generalLedger(
+    db,
+    administration,
+    account,
+    { ...span, limit: limits.pageRows },
+    noDossiers,
+  );
+  const opening = page.opening;
+  const rows = [...page.rows];
+  while (page.nextCursor) {
+    if (rows.length >= limits.maxRows) tooManyLines();
+    page = await generalLedger(
+      db,
+      administration,
+      account,
+      {
+        ...span,
+        cursor: page.nextCursor,
+        limit: Math.min(limits.pageRows, limits.maxRows - rows.length + 1),
+      },
+      noDossiers,
+    );
+    rows.push(...page.rows);
+  }
+  if (rows.length > limits.maxRows) tooManyLines();
+  return { opening, rows };
+}
+
+async function csvOf(
+  db: Db | Tx,
+  administration: AdministrationRow,
+  query: CsvQuery,
+  today: string,
+  limits: CsvLimits,
 ): Promise<{ csv: string; fileName: string }> {
   const exp = currencyExponent(administration.baseCurrency);
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
@@ -84,7 +147,9 @@ export async function financeCsv(
             lte(financeEntries.entryDate, to),
           ),
         )
-        .orderBy(asc(financeEntries.number), asc(financeLines.lineNo));
+        .orderBy(asc(financeEntries.number), asc(financeLines.lineNo))
+        .limit(limits.maxRows + 1);
+      if (lines.length > limits.maxRows) tooManyLines();
       rows = [
         [
           'entry',
@@ -139,13 +204,7 @@ export async function financeCsv(
           and(eq(financeAccounts.adminId, administration.id), eq(financeAccounts.code, query.accountCode)),
         );
       if (!account) throw notFound('Account');
-      const page = await generalLedger(
-        db,
-        administration,
-        account,
-        { from, to, limit: LEDGER_PAGE },
-        async () => new Map(),
-      );
+      const page = await wholeLedger(db, administration, account, { from, to }, limits);
       rows = [
         ['date', 'entry', 'description', 'debit', 'credit', 'balance', 'document id', 'bank line id'],
         [from, null, 'opening balance', null, null, money(page.opening), null, null],

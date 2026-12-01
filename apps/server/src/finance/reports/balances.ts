@@ -7,12 +7,14 @@
  * account instead, so the opening balances still add up to zero without a year-end entry. A trial balance covers one
  * fiscal year, and is refused while earlier years' result has no retained earnings account to go to.
  *
- * Sums stay exact: one past what a number holds to the cent is refused, never rounded.
+ * Sums stay exact: one past what a number holds to the cent is refused, never rounded. Each report reads in one
+ * snapshot (`inSnapshot`), so a posting or a chart change that lands while it reads is in all of it or in none.
  */
 import type { FinanceAccount, LedgerRow, TrialBalance, TrialBalanceRow } from '@whombat/core';
 import { addDays, addMinor, dateOf, MoneyRangeError, sumMinor } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte, type SQL, sql } from 'drizzle-orm';
-import type { Db, Tx } from '../../db/client';
+import { PgTransaction } from 'drizzle-orm/pg-core';
+import type { Database, Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
 import { badRequest } from '../../lib/errors';
 import { fiscalYearOf } from '../dates';
@@ -20,6 +22,18 @@ import { financeError } from '../module';
 import { type AccountRow, type AdministrationRow, toFinanceAccount } from '../views';
 
 type Reader = Db | Tx;
+
+/**
+ * Runs a report's reads in one snapshot: on the pool in a repeatable-read, read-only transaction of their own; given a
+ * transaction (a command's, which holds the burrow's lock, or a snapshot already open), in that one.
+ */
+export function inSnapshot<T>(db: Reader, read: (tx: Reader) => Promise<T>): Promise<T> {
+  if (db instanceof PgTransaction) return read(db);
+  return (db as Database).transaction((tx) => read(tx), {
+    isolationLevel: 'repeatable read',
+    accessMode: 'read only',
+  });
+}
 
 function tooLarge(): never {
   throw financeError('too_large', 'These figures add up past what Whombat counts to the cent.');
@@ -168,7 +182,10 @@ export async function trialBalance(
     throw badRequest(
       'A trial balance covers days of one fiscal year: choose a span that doesn’t cross its start.',
     );
-  const { movements, unplacedResult } = await movementsAndResult(db, administration, from, to, from);
+  // The sums and the accounts they are shown under come from the same moment.
+  const { movements, unplacedResult } = await inSnapshot(db, (tx) =>
+    movementsAndResult(tx, administration, from, to, from),
+  );
   if (unplacedResult !== 0)
     throw financeError(
       'no_retained_earnings',
@@ -202,9 +219,20 @@ function parseCursor(cursor: string | undefined): { date: string; number: number
 
 /**
  * One account's lines from `from` through `to` in date and entry order, with the balance after each, a page at a
- * time. `dossierOf` names the dossier behind an entry, for the click-through.
+ * time. `dossierOf` names the dossier behind an entry, for the click-through. The opening, the sum up to the cursor
+ * and the page's lines are read in one snapshot, so the balances always add up.
  */
 export async function generalLedger(
+  db: Reader,
+  administration: AdministrationRow,
+  account: AccountRow,
+  query: { from: string; to: string; cursor?: string; limit: number },
+  dossierOf: (entryIds: string[]) => Promise<Map<string, string>>,
+): Promise<LedgerPage> {
+  return inSnapshot(db, (tx) => ledgerPage(tx, administration, account, query, dossierOf));
+}
+
+async function ledgerPage(
   db: Reader,
   administration: AdministrationRow,
   account: AccountRow,

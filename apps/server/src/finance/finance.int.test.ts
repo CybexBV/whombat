@@ -581,7 +581,7 @@ describe('the journal', () => {
     });
   });
 
-  it('keeps the kind and role of an account with bookings in a closed month', async () => {
+  it('keeps the kind of an account with bookings, and its role while a closed month shows them', async () => {
     expect((await call('POST', `/administrations/${adminRowId}/periods/2027-03/close`)).statusCode).toBe(200);
     const version = async () =>
       (await call('GET', `/administrations/${adminRowId}/accounts?limit=1`)).json().administrationVersion;
@@ -590,7 +590,7 @@ describe('the journal', () => {
         expectedVersion: await version(),
         accounts: [account],
       });
-    // 4200 has lines in March: a new kind or a role would change March's trial balance and VAT return.
+    // 4200 has lines: a new kind would change the trial balance and VAT return of every month they are in.
     const kind = await save({
       code: '4200',
       name: 'Kantoorbenodigdheden',
@@ -598,7 +598,7 @@ describe('the journal', () => {
       defaultVatCode: 'nl_high',
     });
     expect(kind.statusCode).toBe(409);
-    expect(kind.json().error.details).toMatchObject({ code: 'account_in_closed_month', accountCode: '4200' });
+    expect(kind.json().error.details).toMatchObject({ code: 'in_use', accountCode: '4200', field: 'type' });
     const role = await save({
       code: '4200',
       name: 'Kantoorbenodigdheden',
@@ -612,12 +612,20 @@ describe('the journal', () => {
     expect(name.statusCode, name.body).toBe(200);
     const other = await save({ code: '4310', name: 'Brandstof', type: 'asset', defaultVatCode: 'nl_high' });
     expect(other.statusCode, other.body).toBe(200);
-    // Once March is open again, so is the account's kind.
+    // Once March is open again, so is a role nothing reads back; the kind stays.
     await call('POST', `/administrations/${adminRowId}/periods/2027-03/reopen`, {
       reason: 'A new account kind',
     });
     const reopened = await save({ code: '4200', name: 'Kantoor', type: 'asset', defaultVatCode: 'nl_high' });
-    expect(reopened.statusCode, reopened.body).toBe(200);
+    expect(reopened.json().error.details).toMatchObject({ code: 'in_use', field: 'type' });
+    const bank = await save({
+      code: '4200',
+      name: 'Kantoor',
+      type: 'expense',
+      defaultVatCode: 'nl_high',
+      role: 'bank',
+    });
+    expect(bank.statusCode, bank.body).toBe(200);
   });
 
   it('refuses a posting whose proposal can’t be posted, saying why', async () => {

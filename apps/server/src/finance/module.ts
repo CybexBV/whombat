@@ -8,6 +8,9 @@
  * else is refused with `finance_off`, and no command writes. `financeRoute` and `financeCommand` put these checks in
  * front of every handler, so a later part of Finance gets them by being written with them.
  *
+ * The switch cuts off what is underway too: a read answers only when Finance was still on after it read, and a
+ * document download that is still sending stops when Finance is switched off (`whenFinanceOff`).
+ *
  * What the assistant may run is each command's `assistant`: nothing by default, `direct` for what only changes drafts
  * and fields, or the card it asks the owner with (`FinanceAsk`), whatever keys the assistant holds.
  */
@@ -48,6 +51,7 @@ import { ApiError } from '../lib/errors';
 import type { PrincipalRow } from '../read/principals';
 import { type Handler, type RouteDef, type RouteOptions, route } from '../routes/define';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
+import type { Services } from '../services';
 import { SYSTEM_FINANCE_MAIL } from './mail/principal';
 import { SYSTEM_FINANCE } from './principal';
 
@@ -390,10 +394,71 @@ async function ownerLocale(db: Db, owner: PrincipalRow): Promise<string | null> 
   return (row?.preferences as { locale?: string | null } | null)?.locale ?? null;
 }
 
+/** A card's words as the owner sees them, cut to what an approval keeps. */
+function cardWords(card: FinanceCard): {
+  title: string;
+  question: string;
+  target: string;
+  whatHappens: string[];
+} {
+  return {
+    title: clip(card.title, 160),
+    question: clip(card.question, 200),
+    target: clip(card.target, 120),
+    whatHappens: card.whatHappens
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => clip(line, 280)),
+  };
+}
+
+/**
+ * The owner's yes holds only for what their card showed: at the yes the card is written again from the books as they
+ * are now, and a card that would read differently (an account renamed, a rate or a bank account changed, a draft's
+ * accounts remapped) is refused as `stale`, so the assistant asks again. The owner may have switched language since
+ * the card was made, so the same words in either language stand.
+ */
+async function cardStillTrue<I>(ask: FinanceAsk<I>, input: I, rctx: RequirementContext): Promise<void> {
+  const approvalId = rctx.approvalId as string;
+  const [shown] = await rctx.db
+    .select({
+      title: approvals.title,
+      question: approvals.question,
+      target: approvals.target,
+      whatHappens: approvals.whatHappens,
+    })
+    .from(approvals)
+    .where(eq(approvals.id, approvalId));
+  const owner = await thePerson(rctx.db, rctx.burrow.id);
+  if (shown && owner) {
+    const locales = new Set([await ownerLocale(rctx.db, owner), 'en', 'nl']);
+    for (const locale of locales) {
+      const card = await ask(input, {
+        db: rctx.db,
+        burrowId: rctx.burrow.id,
+        locale,
+        agent: rctx.actor.shortName,
+      });
+      if (!card) break;
+      const now = cardWords(card);
+      if (
+        now.title === shown.title &&
+        now.question === shown.question &&
+        now.target === shown.target &&
+        now.whatHappens.length === shown.whatHappens.length &&
+        now.whatHappens.every((line, i) => line === shown.whatHappens[i])
+      )
+        return;
+    }
+  }
+  throw financeError('stale', 'What this card showed has changed since. Ask again.', { approvalId });
+}
+
 /**
  * The key requirement of a command the assistant runs on the owner's card: forced to Ask whatever it holds, with the
  * card's words. Refused up front outside the owner's own turn or while Finance is off, so no card asks for what the
- * owner couldn't say yes to. Persons and Whombat's signers need no card; the yes's own run needs no second one.
+ * owner couldn't say yes to. Persons and Whombat's signers need no card; the yes's own run needs no second one, but
+ * runs only while its card still says what the yes does (`cardStillTrue`).
  */
 async function financeRequirement<I>(
   ask: FinanceAsk<I>,
@@ -407,7 +472,10 @@ async function financeRequirement<I>(
     .where(eq(principals.id, rctx.actor.id));
   if (row && row.system !== null) return null;
   const grants = [{ agentId: rctx.actor.id, keyId: FINANCE_KEY_ID, tier: 'ask' as const }];
-  if (rctx.approvalId) return { keyId: FINANCE_KEY_ID, grants, attempt: 'change Finance', where: 'Finance' };
+  if (rctx.approvalId) {
+    await cardStillTrue(ask, input, rctx);
+    return { keyId: FINANCE_KEY_ID, grants, attempt: 'change Finance', where: 'Finance' };
+  }
   await requireFinanceOn(rctx.db, rctx.burrow.id);
   const owner = await thePerson(rctx.db, rctx.burrow.id);
   if (!owner || !(await inOwnersTurn(rctx.db, owner, rctx.actor.id)))
@@ -429,13 +497,7 @@ async function financeRequirement<I>(
     action: { type: 'custom', params: { name: attempt, keyId: FINANCE_KEY_ID, data: { finance: card.act } } },
     where: 'Finance',
     approval: {
-      title: clip(card.title, 160),
-      question: clip(card.question, 200),
-      target: clip(card.target, 120),
-      whatHappens: card.whatHappens
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => clip(line, 280)),
+      ...cardWords(card),
       explainer: clip(card.explainer, 600),
       summary: '',
       cardText: card.cardText,
@@ -491,11 +553,48 @@ export function financeRoute<E extends AnyEndpoint>(
     endpoint,
     async (ctx) => {
       await financeOwner(ctx.services.db, ctx.access);
-      if (!whileOff) await requireFinanceOn(ctx.services.db, ctx.access.burrow.id);
-      return handler(ctx);
+      if (whileOff) return handler(ctx);
+      await requireFinanceOn(ctx.services.db, ctx.access.burrow.id);
+      const answer = await handler(ctx);
+      // A read answers only when Finance was still on after it read: switched off meanwhile, nothing it read leaves.
+      // A change already committed while Finance was on, so its answer stands.
+      if (endpoint.method === 'GET') await requireFinanceOn(ctx.services.db, ctx.access.burrow.id);
+      return answer;
     },
     rest,
   );
+}
+
+/** How each Finance download still sending stops, per running server and box. */
+const sending = new WeakMap<Services, Map<string, Set<() => void>>>();
+
+/**
+ * Says how a Finance download stops when the owner switches Finance off while it sends; call what it returns once the
+ * download ended. Register before checking the switch: then either that check sees Finance off, or the switch-off
+ * finds the download here.
+ */
+export function whenFinanceOff(services: Services, burrowId: string, stop: () => void): () => void {
+  let boxes = sending.get(services);
+  if (!boxes) {
+    boxes = new Map();
+    sending.set(services, boxes);
+  }
+  let stops = boxes.get(burrowId);
+  if (!stops) {
+    stops = new Set();
+    boxes.set(burrowId, stops);
+  }
+  stops.add(stop);
+  const own = stops;
+  return () => {
+    own.delete(stop);
+    if (own.size === 0 && boxes.get(burrowId) === own) boxes.delete(burrowId);
+  };
+}
+
+/** Stops every Finance download of the box; run once the switch-off committed. */
+export function stopFinanceDownloads(services: Services, burrowId: string): void {
+  for (const stop of [...(sending.get(services)?.get(burrowId) ?? [])]) stop();
 }
 
 /**
