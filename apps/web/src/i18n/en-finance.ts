@@ -291,7 +291,7 @@ export const EN_FINANCE = {
   'fin.vat.non_eu_services': 'Services from outside the EU',
   'fin.vat.none': 'No VAT',
   'fin.vat.review': 'To review',
-  'fin.problem.unbalanced': 'The booking isn’t in balance.',
+  'fin.problem.unbalanced': 'The booking isn’t in balance, or a foreign amount doesn’t match its rate.',
   'fin.problem.too_few_lines': 'A booking needs at least two lines.',
   'fin.problem.unknown_account': 'An account isn’t in the chart.',
   'fin.problem.inactive_account': 'An account is closed on that day.',

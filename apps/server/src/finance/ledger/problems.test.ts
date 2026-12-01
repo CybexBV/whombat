@@ -21,6 +21,7 @@ const facts = (over: Partial<ProblemFacts> = {}): ProblemFacts => ({
     ]),
   ),
   closed: false,
+  baseCurrency: 'EUR',
   ...over,
 });
 
@@ -105,6 +106,46 @@ describe('what keeps a booking from being posted', () => {
       line('1610', 0, 20000),
     ];
     expect(proposalProblems(stale, facts())).toEqual(['vat_review']);
+  });
+
+  it('holds a line’s euros to its foreign amount at its rate', () => {
+    const usd = (
+      accountCode: string,
+      debit: number,
+      credit: number,
+      sourceAmount: number,
+      fxRate = '0.9',
+    ) => ({
+      ...line(accountCode, debit, credit),
+      sourceCurrency: 'USD',
+      sourceAmount,
+      fxRate,
+      fxSource: 'manual' as const,
+    });
+    expect(proposalProblems([usd('4200', 9000, 0, 10000), usd('1610', 0, 9000, 10000)], facts())).toEqual([]);
+    // A zero rate, a rate without where it came from, or euros that aren't $100 at 0.9.
+    expect(proposalProblems([usd('4200', 9000, 0, 10000, '0'), line('1610', 0, 9000)], facts())).toEqual([
+      'unbalanced',
+    ]);
+    const unsourced = { ...usd('4200', 9000, 0, 10000), fxSource: null };
+    expect(proposalProblems([unsourced, line('1610', 0, 9000)], facts())).toEqual(['unbalanced']);
+    expect(proposalProblems([usd('4200', 20000, 0, 10000), line('1610', 0, 20000)], facts())).toEqual([
+      'unbalanced',
+    ]);
+    // A reverse-charge pair whose dollars agree, its euros both €21.00 where $21.00 at 0.9 is €18.90.
+    const rc = (accountCode: string, debit: number, credit: number, sourceAmount: number) => ({
+      ...usd(accountCode, debit, credit, sourceAmount),
+      vatCode: 'eu_services' as const,
+      vatRate: '21',
+      vatBase: 9000,
+    });
+    const purchase = [rc('4200', 9000, 0, 10000), line('1610', 0, 9000)];
+    expect(
+      proposalProblems([...purchase, rc('1520', 1890, 0, 2100), rc('1530', 0, 1890, 2100)], facts()),
+    ).toEqual([]);
+    expect(
+      proposalProblems([...purchase, rc('1520', 2100, 0, 2100), rc('1530', 0, 2100, 2100)], facts()),
+    ).toEqual(['unbalanced']);
   });
 
   it('refuses sums past what a number holds exactly', () => {

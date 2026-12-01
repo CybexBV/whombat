@@ -47,7 +47,11 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
       ? [[], [], []]
       : await Promise.all([
           db
-            .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
+            .select({
+              id: financeAdministrations.id,
+              startDate: financeAdministrations.startDate,
+              baseCurrency: financeAdministrations.baseCurrency,
+            })
             .from(financeAdministrations)
             .where(inArray(financeAdministrations.id, adminIds)),
           db
@@ -72,6 +76,7 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
             .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
         ]);
   const start = new Map(admins.map((a) => [a.id, a.startDate]));
+  const books = new Map(admins.map((a) => [a.id, a.baseCurrency]));
   const charts = new Map<string, Map<string, ProblemAccount>>();
   for (const a of accounts) {
     const chart = charts.get(a.adminId) ?? new Map<string, ProblemAccount>();
@@ -89,6 +94,7 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
         closed: closed.some(
           (p) => p.adminId === row.adminId && p.startsOn <= row.entryDate && p.endsOn >= row.entryDate,
         ),
+        baseCurrency: books.get(row.adminId) ?? 'EUR',
       },
       row,
     );

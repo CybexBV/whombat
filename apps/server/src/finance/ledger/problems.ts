@@ -10,7 +10,7 @@
  * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
  */
 import type { AccountRole, AccountType, ProposalLine, ProposalProblem } from '@whombat/core';
-import { reverseChargeMisfits } from '@whombat/core/finance';
+import { fxMisfits, reverseChargeMisfits } from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeAccounts, financePeriods } from '../../db/schema/index';
@@ -32,6 +32,8 @@ export interface ProblemFacts {
   accounts: ReadonlyMap<string, ProblemAccount>;
   /** Whether the entry's day falls in a closed month. */
   closed: boolean;
+  /** The books' currency: each line's foreign amount must be its amount here at its rate. */
+  baseCurrency: string;
 }
 
 type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'> &
@@ -88,8 +90,14 @@ export function proposalProblems(
   // A purchase under reverse charge whose VAT pair no longer fits its amount and rate would reach the return wrong.
   if (reverseChargeMisfits(lines.map(fullLine), [...facts.accounts.values()].map(chartAccount)).length > 0)
     found.add('vat_review');
-  // A sum past what a number holds exactly can't be checked, so it can't be posted either.
-  if (debit !== credit || !Number.isSafeInteger(debit) || !Number.isSafeInteger(credit))
+  // A sum past what a number holds exactly can't be checked, so it can't be posted either; nor can a line whose euros
+  // aren't its foreign amount at its rate, which doesn't balance with what its documents say.
+  if (
+    debit !== credit ||
+    !Number.isSafeInteger(debit) ||
+    !Number.isSafeInteger(credit) ||
+    fxMisfits(lines.map(fullLine), facts.baseCurrency).length > 0
+  )
     found.add('unbalanced');
   if (facts.closed) found.add('closed_period');
   if (facts.entryDate < facts.startDate) found.add('before_start');
@@ -149,7 +157,7 @@ export async function inClosedPeriod(tx: Tx, adminId: string, day: string): Prom
 /** The facts `proposalProblems` needs for a booking of an administration on a day. */
 export async function problemFacts(
   tx: Tx,
-  administration: { id: string; startDate: string },
+  administration: { id: string; startDate: string; baseCurrency: string },
   entryDate: string,
   codes: readonly string[],
 ): Promise<ProblemFacts> {
@@ -173,5 +181,6 @@ export async function problemFacts(
     startDate: administration.startDate,
     accounts: new Map(rows.map((r) => [r.code, r])),
     closed: await inClosedPeriod(tx, administration.id, entryDate),
+    baseCurrency: administration.baseCurrency,
   };
 }

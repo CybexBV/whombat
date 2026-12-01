@@ -56,7 +56,7 @@ describe('a draft booking the owner changes', () => {
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(within(draft()).getByText(/Printing and paper, .*Bank costs/)).toBeTruthy());
     // Out of balance by the euro just added: it waits.
-    expect(within(draft()).getByText('The booking isn’t in balance.')).toBeTruthy();
+    expect(within(draft()).getByText(/isn’t in balance/)).toBeTruthy();
 
     expect(await screen.findByText(/^Reverses \d+$/)).toBeTruthy();
   });

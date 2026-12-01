@@ -8,6 +8,7 @@ import {
   buildInvoiceProposal,
   buildMemorialLines,
   buildPaymentProposal,
+  fxMisfits,
   type InvoiceBookingInput,
   itemRefFor,
   type OpenItemFacts,
@@ -570,11 +571,15 @@ describe('another currency', () => {
         accounts: ACCOUNTS.filter((a) => a.role !== 'rounding'),
       }),
     );
+    // The cent goes on a line of its own beside the largest, so the foreign line stays $1.01 at 0.5.
     expect(brief(result.lines)).toEqual([
-      ['4500', 50, 0, 'nl_high'],
+      ['4500', 51, 0, 'nl_high'],
       ['1520', 11, 0, 'nl_high'],
       ['1600', 0, 61, null],
+      ['4500', 0, 1, 'nl_high'],
     ]);
+    expect(result.lines[3]).toMatchObject({ sourceCurrency: null, sourceAmount: null, fxRate: null });
+    expect(fxMisfits(result.lines, 'EUR')).toEqual([]);
     expect(result.notes).toContain('rounding_on_line');
   });
 });
