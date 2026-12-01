@@ -639,40 +639,33 @@ export function compileGlob(pattern: string): GlobMatcher {
   }
 
   const accept = cur;
-  // Every state reachable from each state by free steps alone, itself included.
-  const reach = free.map((_, origin) => {
-    const seen = new Set<number>([origin]);
-    const todo = [origin];
-    while (todo.length > 0) {
-      for (const next of free[todo.pop() as number] ?? []) {
-        if (!seen.has(next)) {
-          seen.add(next);
-          todo.push(next);
-        }
-      }
-    }
-    return [...seen];
-  });
-  const start = reach[0] ?? [0];
   const mark = new Array<number>(steps.length).fill(0);
   let round = 0;
+  // Adds a state and every state its free steps reach. Worked out as the path is read, never as a table for every
+  // state: a long pattern with many optional parts would make that table grow with the square of its length.
+  const enter = (origin: number, into: number[]): void => {
+    const todo = [origin];
+    while (todo.length > 0) {
+      const s = todo.pop() as number;
+      if (mark[s] === round) continue;
+      mark[s] = round;
+      into.push(s);
+      for (const next of free[s] ?? []) if (mark[next] !== round) todo.push(next);
+    }
+  };
 
   return {
     test(path: string): boolean {
-      let current = start;
+      round += 1;
+      let current: number[] = [];
+      enter(0, current);
       for (let k = 0; k < path.length; k += 1) {
         const ch = path[k] as string;
         round += 1;
         const next: number[] = [];
         for (const s of current) {
           for (const { to, test } of steps[s] ?? []) {
-            if (!test(ch)) continue;
-            for (const r of reach[to] ?? []) {
-              if (mark[r] !== round) {
-                mark[r] = round;
-                next.push(r);
-              }
-            }
+            if (test(ch)) enter(to, next);
           }
         }
         if (next.length === 0) return false;

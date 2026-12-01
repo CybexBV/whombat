@@ -242,6 +242,14 @@ describe('compileGlob', () => {
     expect(compileGlob(pattern).test(path)).toBe(expected);
   });
 
+  it('compiles a long pattern of optional parts without a table that grows with its square', () => {
+    const started = performance.now();
+    const glob = compileGlob('{a,}'.repeat(10_000));
+    expect(glob.test('a'.repeat(100))).toBe(true);
+    expect(glob.test('b')).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('matches a pattern with many stars without backtracking', () => {
     // A backtracking regex took about ten seconds for this one name, and Digger could read nothing meanwhile.
     const glob = compileGlob('*a*a*a*a*a*a*a*b');
