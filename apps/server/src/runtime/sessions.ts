@@ -703,17 +703,35 @@ export async function turnEnded(
 }
 
 /**
- * What a turn someone stopped reports when its runner lets go: its session when it ended well, and one it names after an
- * edit forgot what it read is forgotten however it ended.
+ * Whether the session a turn names was forgotten after its claim chose it (an edit, a delete or a repair that came
+ * between the choice and the runner): the runner then gets a fresh session and the whole window.
+ */
+export async function namesForgottenSession(
+  db: Db,
+  row: Pick<DispatchRow, 'providerSessionId' | 'onBehalfOfAccountId'>,
+): Promise<boolean> {
+  return (
+    row.providerSessionId !== null &&
+    (await sessionForgotten(db, homeOf(row.onBehalfOfAccountId), row.providerSessionId))
+  );
+}
+
+/**
+ * What a turn someone stopped reports when its runner lets go: its session when it ended well. One a stopped turn that
+ * failed names for the first time is forgotten at once, like one named after an edit forgot what it read: no turn
+ * carries it on, so it doesn't stay behind in the owner's past-session search.
  */
 export function stoppedSessionReport(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
   row: Parameters<typeof sessionReport>[1],
   body: { outcome: string; providerSessionId?: string | undefined },
 ): Promise<{ providerSessionId?: string }> {
-  return body.outcome !== 'failed' || row.contextForgottenAt
-    ? sessionReport(ctx, row, body)
-    : Promise.resolve({});
+  const failed = body.outcome === 'failed';
+  return sessionReport(
+    ctx,
+    failed ? { ...row, contextForgottenAt: row.contextForgottenAt ?? ctx.now } : row,
+    body,
+  );
 }
 
 /**
