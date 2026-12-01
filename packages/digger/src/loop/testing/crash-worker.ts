@@ -6,7 +6,7 @@
 import { closeSync, fsyncSync, openSync, writeSync } from 'node:fs';
 import { FakeModelTransport, fakeTextReply, fakeToolCallReply } from '../../model/index.js';
 import { SessionStore } from '../../session/index.js';
-import { WriteRecordStore } from '../../writes/index.js';
+import { digestToolInput, WriteRecordStore } from '../../writes/index.js';
 import { type LoopTool, type LoopTurnEvent, runDiggerLoop } from '../index.js';
 
 interface WorkerConfig {
@@ -16,6 +16,11 @@ interface WorkerConfig {
   dispatchId: string;
   attempt: number;
   resumeSessionId?: string;
+  /**
+   * The tool cut off by the crash: an outside change (default), a file `Edit`, or a `Bash` command that only reads and,
+   * like Digger's registry tools, records its own start.
+   */
+  tool?: 'apply_change' | 'Edit' | 'Bash';
 }
 
 function appendSideEffectDurable(filePath: string, line: string): void {
@@ -42,16 +47,34 @@ async function main(): Promise<void> {
   const events: LoopTurnEvent[] = [];
   let activeSessionId: string | null = config.resumeSessionId ?? null;
 
+  const toolName = config.tool ?? 'apply_change';
+  const callInput: Record<string, unknown> =
+    toolName === 'Edit'
+      ? { file_path: 'notes.txt', old_string: 'draft', new_string: 'final' }
+      : toolName === 'Bash'
+        ? { command: 'ls -la' }
+        : { value: 'v1' };
+
   const writeTool: LoopTool = {
-    name: 'apply_change',
-    description: 'Applies an external change to a record file',
-    inputSchema: { type: 'object', required: ['value'] },
+    name: toolName,
+    description: 'Applies a change to a record file',
+    inputSchema: { type: 'object' },
     readOnly: false,
+    ...(toolName === 'Bash' ? { managesWriteRecord: true } : {}),
     writeLabel: 'updating your file',
-    run: async (input) => {
+    run: async (input, ctx) => {
+      if (toolName === 'Bash') {
+        await writeStore.recordStart(ctx.dispatchId, {
+          callId: ctx.callId,
+          tool: 'Bash',
+          input,
+          inputDigest: digestToolInput(input),
+          attempt: ctx.attempt,
+        });
+      }
       appendSideEffectDurable(
         config.sideEffectFile,
-        `effect:${String(input.value)}:attempt=${config.attempt}`,
+        `effect:${String(input.value ?? input.file_path ?? input.command)}:attempt=${config.attempt}`,
       );
       if (config.mode === 'crash_mid_write') {
         signalParent({ kind: 'ready_for_kill', sessionId: activeSessionId });
@@ -65,7 +88,7 @@ async function main(): Promise<void> {
   let transport: FakeModelTransport;
   if (config.mode === 'crash_mid_write') {
     transport = new FakeModelTransport([
-      fakeToolCallReply([{ id: 'call_write_1', name: 'apply_change', input: { value: 'v1' } }]),
+      fakeToolCallReply([{ id: 'call_write_1', name: toolName, input: callInput }]),
       fakeTextReply('Should never reach call 2'),
     ]);
   } else if (config.mode === 'crash_after_write') {
@@ -77,7 +100,9 @@ async function main(): Promise<void> {
       },
     ]);
   } else {
-    transport = new FakeModelTransport([fakeTextReply('Already applied, all set.')]);
+    transport = new FakeModelTransport([
+      fakeTextReply(toolName === 'apply_change' ? 'Already applied, all set.' : 'Checked it and carried on.'),
+    ]);
   }
 
   const result = await runDiggerLoop({

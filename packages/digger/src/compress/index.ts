@@ -1,7 +1,8 @@
 /**
  * Digger's context compression module: fast token estimation, tool-pair-safe cut-point selection,
- * Hermes-adapted structured handoff summarization, in-turn compaction preserving prompt-cache
- * prefixes, and race-free between-turn background compression.
+ * Hermes-adapted structured handoff summarization with sections built without the model, retries and a
+ * fallback summary, in-turn and forced (overflow) compaction preserving prompt-cache prefixes, and race-free
+ * between-turn background compression.
  */
 export {
   type BackgroundCompressionResult,
@@ -23,14 +24,26 @@ export {
   type CompactionParams,
   type CompactionSkipReason,
   type CompactionStats,
+  compactForOverflow,
   compactHistory,
   compactIfNeeded,
   DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_PROTECTED_PREFIX_COUNT,
   DEFAULT_RESERVE_TOKENS,
   DEFAULT_UNPINNED_1M_WINDOW,
+  fitOutcomeToolOutput,
+  isOutageFailure,
+  isRecoverableSummaryFailure,
+  knownContextWindow,
+  OVERFLOW_TARGET_RATIO,
+  type OverflowCompactionParams,
+  PROTECTED_PREFIX_MAX_SHARE,
+  planCompactionCut,
   resolveCompactionThreshold,
   resolveContextWindow,
   resolveKeepRecentTokens,
+  resolveProtectedPrefixCount,
+  SUMMARY_INPUT_STEPS,
   shouldCompact,
   type ThresholdOptions,
 } from './compact.js';
@@ -46,6 +59,21 @@ export {
   hasToolResultBlocks,
   isTurnStartMessage,
 } from './cut.js';
+export {
+  ANCHOR_INDEX_HEADING,
+  buildSummaryExtras,
+  CONTEXT_RECOVERY_HEADING,
+  collectLoadedSkills,
+  hasSessionSearch,
+  PRUNED_SKILLS_HEADING,
+  parseSkillReloadMarkers,
+  type SummaryExtrasParams,
+  skillReloadMarker,
+  stripSummaryExtras,
+  USER_MESSAGES_BUDGET_CHARS,
+  USER_MESSAGES_HEADING,
+} from './extras.js';
+export { buildFallbackSummary, type FallbackSummaryParams } from './fallback.js';
 export {
   type BuildSummaryPromptParams,
   boundSummaryInput,
@@ -70,6 +98,7 @@ export {
   type TrackedFileOperations,
   UNVERIFIED_SECTION_HEADING,
 } from './prompt.js';
+export { SUMMARY_SAMPLE_SLICES, sampleSummaryRecords } from './sample.js';
 export {
   CHARS_PER_TOKEN,
   type ContextUsageAnchor,
@@ -90,3 +119,4 @@ export {
   TOOL_CALL_OVERHEAD_TOKENS,
   TOOL_DEF_OVERHEAD_TOKENS,
 } from './tokens.js';
+export { type FitToolOutputParams, type FitToolOutputResult, fitToolOutput, trimToolOutput } from './trim.js';

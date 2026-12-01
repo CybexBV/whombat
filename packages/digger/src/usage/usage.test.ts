@@ -8,11 +8,16 @@ import {
 } from '../../../agent-runtime/src/failures.ts';
 import {
   addTurnUsage,
+  CONTEXT_OVERFLOW_ERROR_CODE,
+  CONTEXT_OVERFLOW_MESSAGE,
   cacheHitRate,
+  contextOverflowOf,
   foldTurnUsage,
   formatResetTimestampUtc,
+  mapModelErrorInfo,
   mapModelFailure,
   normalizeAnthropicUsage,
+  parseContextLimitTokens,
   TurnUsageAccumulator,
   toTurnErrorEvent,
 } from './index.ts';
@@ -266,5 +271,127 @@ describe('Model failure mapping compatibility with classifyTurnFailure', () => {
         credentialUntil: planWithReset.credentialUntil,
       }),
     ).toEqual({ code: 'usage_limit', resetsAt: '2026-12-01T08:00:00.000Z' });
+  });
+});
+
+describe('a conversation too long for the context window', () => {
+  it('recognises each provider’s wording and the limit it names', () => {
+    const cases: [string, number | undefined][] = [
+      ['prompt is too long: 212345 tokens > 200000 maximum', 200_000],
+      [
+        "This model's maximum context length is 128,000 tokens. However, you requested 130,512 tokens",
+        128_000,
+      ],
+      ['Your input exceeds the context window of this model.', undefined],
+      ['context_length_exceeded', undefined],
+      ['the request exceeds the available context size (n_ctx_slot = 8192)', 8192],
+      ['Prompt is too long', undefined],
+      [
+        'input length and `max_tokens` exceed context limit: 197000 + 21333 > 200000, decrease input length or `max_tokens` and try again',
+        200_000,
+      ],
+      ['request_too_large: Request exceeds the maximum size', undefined],
+      [
+        'API Error: 413 {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}',
+        undefined,
+      ],
+    ];
+    for (const [message, limit] of cases) {
+      expect(contextOverflowOf({ message, code: 'native_error', retryable: false }), message).toEqual(
+        limit === undefined ? {} : { limitTokens: limit },
+      );
+      expect(parseContextLimitTokens(message), message).toBe(limit);
+    }
+  });
+
+  it('never takes a rate limit, an outage or a sign-in problem for an overflow', () => {
+    const tooLong = 'prompt is too long';
+    expect(
+      contextOverflowOf({ message: tooLong, code: 'rate_limit', statusCode: 429, retryable: true }),
+    ).toBeNull();
+    expect(
+      contextOverflowOf({ message: tooLong, code: 'server_error', statusCode: 500, retryable: true }),
+    ).toBeNull();
+    expect(
+      contextOverflowOf({
+        message: tooLong,
+        code: 'native_error',
+        retryable: false,
+        credentialState: 'auth_expired',
+      }),
+    ).toBeNull();
+    expect(contextOverflowOf({ message: 'Overloaded', code: 'overloaded', retryable: true })).toBeNull();
+    // OpenAI's tokens-per-minute limit says "Request too large" too, but it is a rate limit.
+    expect(
+      contextOverflowOf({
+        message: 'Request too large for gpt-4o on tokens per min (TPM): Limit 30000, Requested 41000.',
+        code: 'rate_limit',
+        statusCode: 429,
+        retryable: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('takes a request too large to send (HTTP 413) for an overflow, whatever its words', () => {
+    expect(
+      contextOverflowOf({
+        message: 'The request is larger than the AI gateway takes (64 MiB).',
+        code: 'request_rejected',
+        statusCode: 413,
+        retryable: false,
+      }),
+    ).toEqual({});
+    expect(toTurnErrorEvent({ message: 'Payload Too Large', status: 413 }).code).toBe(
+      CONTEXT_OVERFLOW_ERROR_CODE,
+    );
+    expect(
+      toTurnErrorEvent({
+        message: 'input length and `max_tokens` exceed context limit: 197000 + 21333 > 200000',
+        status: 400,
+      }).code,
+    ).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
+    expect(
+      mapModelErrorInfo({
+        message:
+          'API Error: 413 {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}',
+        code: 'native_error',
+        retryable: false,
+      }).code,
+    ).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
+  });
+
+  it('tells the person in plain words that a fresh chat helps', () => {
+    const mapped = mapModelErrorInfo({
+      message: 'prompt is too long',
+      code: 'request_rejected',
+      retryable: false,
+    });
+    expect(mapped).toMatchObject({
+      code: CONTEXT_OVERFLOW_ERROR_CODE,
+      message: CONTEXT_OVERFLOW_MESSAGE,
+      retryable: false,
+    });
+    expect(toTurnErrorEvent({ message: 'maximum context length is 8192 tokens', status: 400 })).toMatchObject(
+      {
+        code: CONTEXT_OVERFLOW_ERROR_CODE,
+      },
+    );
+    expect(toTurnErrorEvent({ message: 'Too many requests', status: 429 }).code).not.toBe(
+      CONTEXT_OVERFLOW_ERROR_CODE,
+    );
+  });
+
+  it('ends every route with the same final refusal, whichever mapper saw the overflow', () => {
+    const seen = [
+      mapModelErrorInfo({ message: 'prompt is too long', code: 'native_error', retryable: false }),
+      mapModelErrorInfo({ message: 'too long', code: 'context_overflow', retryable: false }),
+      toTurnErrorEvent({ message: 'maximum context length is 8192 tokens', status: 400 }),
+      toTurnErrorEvent({ message: 'whatever', code: 'context_overflow' }),
+      mapModelFailure({ kind: 'context_overflow' }),
+    ];
+    for (const event of seen) {
+      expect(event.code).toBe(CONTEXT_OVERFLOW_ERROR_CODE);
+      expect(classifyTurnFailure({ refusalCode: event.code })).toEqual({ code: 'refused' });
+    }
   });
 });

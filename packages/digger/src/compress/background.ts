@@ -18,9 +18,13 @@ import type {
   ModelToolDefinition,
   ModelTransport,
 } from '../model/types.js';
-import { type CompactionOutcome, compactHistory, resolveKeepRecentTokens, shouldCompact } from './compact.js';
-import { findCutPoint } from './cut.js';
-import { isCompactionSummaryMessage } from './prompt.js';
+import {
+  type CompactionOutcome,
+  compactHistory,
+  planCompactionCut,
+  resolveKeepRecentTokens,
+  shouldCompact,
+} from './compact.js';
 import type { ContextUsageAnchor } from './tokens.js';
 
 /** Default lower threshold ratio for between-turn background compaction (65% of context window). */
@@ -46,6 +50,8 @@ export interface BackgroundSessionSnapshot {
   maxTokens?: number;
   focusTopic?: string;
   todayIsoDate?: string;
+  /** The session's id, named in the summary so lost detail can be found with `session_search`. */
+  sessionId?: string;
 }
 
 /** Callbacks binding a background compaction pass to the session store without coupling to it. */
@@ -96,7 +102,7 @@ export interface BackgroundCompressorOptions {
   toolsMarginTokens?: number;
   /** Recent token budget kept verbatim (default 20,000, scaled on small windows). */
   keepRecentTokens?: number;
-  /** Optional leading protected prefix count (default 0). */
+  /** Leading messages kept as they are ahead of the summary (default 3, see `resolveProtectedPrefixCount`). */
   protectedPrefixCount?: number;
   /** Optional model override for summary calls. */
   summaryModel?: string;
@@ -382,13 +388,15 @@ export class BackgroundCompressor {
         thresholdTokens: check.thresholdTokens,
         ...(this.#keepRecentTokens !== undefined ? { keepRecentTokens: this.#keepRecentTokens } : {}),
       });
-      const preCut = findCutPoint(snapshotMessages, {
+      const preCut = planCompactionCut(snapshotMessages, {
         keepRecentTokens,
         ...(this.#protectedPrefixCount !== undefined
           ? { protectedPrefixCount: this.#protectedPrefixCount }
           : {}),
-        isSummaryMessage: isCompactionSummaryMessage,
+        thresholdTokens: check.thresholdTokens,
       });
+      // Passed on as is so the compaction keeps the same opening messages as this check.
+      const protectedPrefixCount = preCut.protectedPrefix.length;
       if (!preCut.hasCompactableMessages) {
         return complete({ sessionId: originalSessionId, status: 'skipped_nothing_to_compact' });
       }
@@ -412,13 +420,12 @@ export class BackgroundCompressor {
         ...(this.#toolsMarginTokens !== undefined ? { toolsMarginTokens: this.#toolsMarginTokens } : {}),
         thresholdRatio: this.#thresholdRatio,
         keepRecentTokens,
-        ...(this.#protectedPrefixCount !== undefined
-          ? { protectedPrefixCount: this.#protectedPrefixCount }
-          : {}),
+        protectedPrefixCount,
         ...(this.#summaryModel ? { summaryModel: this.#summaryModel } : {}),
         ...(this.#summaryEffort ? { summaryEffort: this.#summaryEffort } : {}),
         ...(snapshot.focusTopic ? { focusTopic: snapshot.focusTopic } : {}),
         ...(snapshot.todayIsoDate ? { todayIsoDate: snapshot.todayIsoDate } : {}),
+        ...(snapshot.sessionId ? { sessionId: snapshot.sessionId } : {}),
         ...(this.#timeoutMs !== undefined ? { timeoutMs: this.#timeoutMs } : {}),
         signal: pass.controller.signal,
         requireShrink: this.#requireShrink,

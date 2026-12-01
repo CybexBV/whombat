@@ -63,15 +63,59 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
 
 - **Loop**: `runDiggerLoop` (`packages/digger/src/loop/`) runs a small Whombat-owned agent loop modelled on
   `pi-agent-core`. It validates tool calls in order, runs only explicitly read-only allowlisted calls in parallel while
-  writes, approvals and file edits run one after another, saves results in the order the model requested, supports
-  steering (`turn.steer` → `turn.steered`) and follow-up queues, cancels cleanly on Stop (`turn.cancel`), and guards
-  against repeated calls.
+  writes, approvals and file edits run one after another (identical calls in one parallel run share one result), saves
+  results in the order the model requested, supports
+  steering (`turn.steer` → `turn.steered`) and follow-up queues, and cancels cleanly on Stop (`turn.cancel`).
+- **Keeping the job going** (`packages/digger/src/loop/retry.ts`, `answers.ts`, `repeat-guard.ts`):
+  - a failed model call is retried twice with backoff, then waited out in rounds of 15–60 s (five at most) while the
+    provider is overloaded, down, timing out or cut the stream short; never after text streamed, nor for sign-in,
+    quota, billing or a usage limit that resets later (the runner carries that turn over). Waiting emits `thinking`,
+    and Stop ends the wait at once;
+  - a turn may send 250 model requests, retries included; then one last request, told not to use tools and never
+    retried, sums up what was done and what is left, and the turn ends answered (with no summary, the turn's last words
+    and a plain sentence that it stopped). A passing failure on the last allowed request sums up the same way. Summary
+    calls of a compaction count against the same budget, and the summing-up request's compaction runs without the
+    model.
+    That request still offers the tools, because the history's tool calls need them and the cached prompt stays the
+    same; a reply that reaches for one is ignored for what the turn already said. An explicit `maxModelCalls`, as
+    delegated helpers have, stays a hard cap that counts retries too and is never passed, not even to sum up. Near
+    either limit no new nudge, retry or continuation starts, and the turn answers with what it already said, cut-off
+    pieces included;
+  - a short reply that ends by announcing it will act now (Hermes's narrow form for visible text: “let me now…”, “I'll
+    now…”, “next, I…”, Dutch “ik ga nu…”) gets a runtime note to act (twice at most); a promise for later is an
+    answer. An empty reply is asked again (three times at most), and a reply cut off at the output limit is asked to
+    carry on (four times) with the pieces joined. These notes go to the model, never into the reply, and are saved
+    only together with the reply they asked for, so a turn never ends on one. A nudged reply stays part of the answer,
+    unless the answer is only `NO_REPLY`, which stays silent. With still no text, the turn's earlier text, joined with
+    blank lines, is the answer. Three tool calls in a row cut off at the output limit end the turn as stuck. The loop's
+    own words to the person (out of steps, stuck, too long) follow the turn's reply language (`turn.*` in
+    `@whombat/core`'s status catalog);
+  - the repeat guard catches the same call made again within 30 s, and short cycles (A-B-A-B): a reading call repeats
+    only with the same result, a call that changes something on its arguments alone. It warns the model at three
+    repeats and from the fifth blocks every call of the repeating round, also when they come in one batch, until
+    something new runs; the block says to wait or try another way. The 30 s count from a changing call's finish and
+    from a reading call's start (a check that waits inside itself isn't blocked). After three replies in a row whose
+    calls were all blocked the turn sums up;
+  - a request refused as too long or too large to send (`context_overflow`, from every route, HTTP 413 included, with
+    the limit when the provider names it)
+    calls `beforeModelCall` again with `forceCompaction` and `overflowAttempt`, and is retried, twice at most (the
+    second aims at half the size); then the turn ends with `provider.context_overflow`, a final refusal whose plain
+    sentence says a fresh chat helps;
+  - a failed model call closes its stream at once, so the Claude route's slot is free for the retry;
+  - the output limit isn't raised for a tool call cut off at it: Digger sets no `maxTokens` of its own, so
+    `boostedOutputLimit` (`answers.ts`) waits for a route that does, and it is never raised once the reply's words
+    streamed.
 - **Per-request configuration**: Digger sends the current tool list and reasoning effort with every model request
   rather than freezing them at session start, so a changed tool list or effort never forces a new session.
 - **Caching, usage and failures**: `packages/digger/src/context/cache.ts` is the single prompt-cache planner
   (`planModelRequestCache` for model requests and `planAnthropicCache` for Anthropic payloads), placing up to four
-  breakpoints with changing per-turn context (`<turn-context>`, including reply language and working directory) attached
-  as a late block on the turn's user message so the system prompt stays byte-stable across turns. Claude Code's
+  breakpoints with changing per-turn context (`<turn-context>`, including working directory, reply language when the
+  turn's prompt doesn't carry it, and any change to the skills) attached as a late block before the turn's prompt, so
+  the system prompt stays byte-stable across turns and the reply-length line stays the last thing the model reads.
+- **Prompt order** (`packages/digger/src/context/prompt.ts`), as Hermes's: the runner's soul text and Digger's
+  operational guidance, which names Digger's own tools, form the stable prefix; the skills index, the memory snapshot,
+  Whombat's persona text (`whombat.md`) and the person's notes follow as the session's tier, so the reply rules sit
+  late as in Hermes. Claude Code's
   admission relay (`packages/digger/src/claude/admission-transforms.ts`) stabilizes only the raw wire body emitted by
   `claude -p` and honours `oneShot`. `packages/digger/src/usage/` owns all token/cost accumulation
   (`TurnUsageAccumulator`) and model failure mapping (`mapModelFailure`, `mapModelErrorInfo`).
@@ -95,7 +139,8 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   - `memory`, `skills_list`, `skill_view` and `skill_manage` (off for outsiders and assessments), all gated by
     `disabledToolsets`, `outside`/`assessment` flags, sandbox posture and the fail-closed tool policy;
   - keyed asks (`createTurnAsker` bridged to `turn.ask` / `turn.ask_answer`), policy refusals on unadvertised tool
-    calls, and write recording bridged to `WriteRecordStore`.
+    calls, a tool error naming Digger's own tool for a call by a Hermes tool name (`terminal` → `Bash`, `read_file` →
+    `Read`, `patch` → `Edit`, …; `skills/hermes-names.ts`), and write recording bridged to `WriteRecordStore`.
 - **Attachments**: `packages/digger/src/attachments/` converts `turn.start` and `turn.steer` attachments into
   provider-neutral blocks (sniffed and bounded images, fenced text excerpts, native PDF document blocks on Claude routes
   with text-extraction fallback on other routes, and honest file references) and feeds native image paths into
@@ -103,20 +148,43 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
 - **Context compression**: `packages/digger/src/turn-compression.ts` wires `compactIfNeeded` into the loop's
   `beforeModelCall` seam to summarize older history when context nears the model's window without splitting tool
   call/result pairs, preserves active `todo_list` items in the compaction summary, writes an append-only compaction
-  checkpoint to the session log, counts summary tokens in turn usage, and cancels cleanly on Stop. Between turns,
+  checkpoint to the session log, counts summary tokens in turn usage, and cancels cleanly on Stop. The first three
+  messages stay as they are (unless they are large), oversized history is sampled evenly, and each summary adds, built
+  without the model (`compress/extras.ts`): the person's own words from the summarised part, an index of exact ids,
+  paths, errors and links, reload markers for skills loaded there and, when `session_search` is on, a pointer to it.
+  Every message is cleaned before anything is taken from it or cut: links of any scheme and length keep their shape
+  but lose any login and the values of secret-looking parameters and path tokens (webhooks, reset and invite links),
+  and `Authorization`, `Cookie`, `Bearer`/`Basic` values, known key shapes (GitHub, AWS, Google, Slack, `sk-…`), private
+  key blocks and stated passwords or tokens are removed; tool arguments lose secret-named fields before they are
+  written out or shortened. Links also lose `session` parameters, routes after `#`, generic webhook tokens and short
+  codes after reset, verify or invite. Summary calls never go past the turn's request budget; with none left the
+  summary is written without the model. The engine's own
+  `[System note: …]` notes are never quoted as the person's words. In a turn the summary is tried three times with a
+  shorter prompt each time, then written without the model (`compress/fallback.ts`); an outage (overloaded, server
+  error, timeout, dropped connection) during a routine compaction skips it and keeps the messages, so the summary
+  written without the model is only for an overflow or an unusable summary; a forced compaction after an overflow aims at 70% of the named limit (half that, with half
+  the recent part kept, the second time) and also cuts huge old tool output (`compress/trim.ts`). Between turns,
   `BackgroundCompressor` compacts idle sessions at a lower threshold with optimistic revision commits and aborts
   immediately whenever a live turn starts on that session.
 - **Post-answer review**: `DiggerTurnRunner` runs `createPostTurnReviewer` (`packages/digger/src/review/`) after the
-  loop emits `final` and `answered` without delaying the answer. `beginTurn` cancels any running review for the same
+  loop emits `final` and `answered` without delaying the answer. The review offers the chat's own tool list (so it
+  reuses the chat's prompt cache) and refuses any tool outside its own when called; its token budget is 75% of the
+  model's known window, at most 600k (120k when unknown). `beginTurn` cancels any running review for the same
   session, `forgetSession` and engine `close` stop active reviews, and review usage is logged and recorded as session
   auxiliary usage (`aux_usage`).
-- **Memory and skills**: Digger reads `SOUL.md` (falling back to `turn.start`'s persona) and reads/writes
-  `memories/MEMORY.md` and `memories/USER.md` in the person's profile in Hermes's format, keeping a frozen memory
-  snapshot per warm session so writes never bust the prompt cache, taking Hermes's locks (`MEMORY.md.lock` and
+- **Memory and skills**: Digger takes its voice from `turn.start`'s persona (`SOUL.md` on disk only when the runner
+  sent none) and reads/writes `memories/MEMORY.md` and `memories/USER.md` in the person's profile in Hermes's format,
+  keeping a frozen memory snapshot and skills index per warm session so writes and skill changes never bust the prompt
+  cache (a skill change reaches the model once as a note in `<turn-context>`; a cold start or a compaction rebuilds
+  both), taking Hermes's locks (`MEMORY.md.lock` and
   `USER.md.lock` via util-linux `flock`) and scanning for injected instructions on both write and read. Skills read from
   the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's four own skills
   (`settings`, `council`, `delegate`, `connection-pages`), and `SkillManager` handles atomic, scanned, `flock`-locked
-  skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only.
+  skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only. Skill headers are read as
+  YAML, and the index shows a skill only where Hermes would (its `platforms`, `environments`, `requires_*` and
+  `fallback_for_*` conditions, Hermes's toolset names read through what Digger's tools stand for), one row per
+  top-level skill, with one line translating Hermes's tool names; `skill_view` fills in `${HERMES_SKILL_DIR}` and
+  `${HERMES_SESSION_ID}`. The index tells the model to fix or save skills only when `skill_manage` is on.
 - **Extension seams**: `DiggerTurnRunner` keeps `resolveTransport`, `extraTools`, `beforeModelCall` and test driver
   overrides so unit and pod tests exercise turns deterministically without external APIs.
 
@@ -128,11 +196,19 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   restores (`HERMES_HOME_ENTRIES`).
 - **Per-dispatch write records**: write-capable tool calls are recorded per dispatch (not per session) in
   `digger/writes/<dispatchId>.jsonl` via `WriteRecordStore` before the tool runs (only after policy and keyed-ask checks
-  succeed), and updated with their result when it returns (left open on in-flight abort or crash). On a retry of a
-  dispatch (`attempt > 1`), Digger resumes its existing session and inspects that record before calling the model; if a
-  write may have happened with an unknown result, the loop emits `provider.uncertain_write` (`retryable: false`),
+  succeed), and updated with their result when it returns (left open on in-flight abort or crash). A `Bash` command made
+  only of known reading commands, with no redirection, substitution, shell expansion in a checked command or unknown
+  command, and not continued over lines, isn't recorded (`writes/effects.ts` `writeEffectOf`). Options that write or run a program (`sort -o`,
+  `rg --pre`/`--hostname-bin`, `find -exec`, `journalctl --vacuum…`, any GNU abbreviation of them) make it a write, and
+  `git` always counts as one: its settings can run programs (diff and text-conversion helpers, a file monitor) that no
+  option check can see. Server reading commands count as reading: `systemctl status|show|is-…|list-…|cat`,
+  `journalctl`, `docker ps|logs|inspect|images|version|info`, `sleep`, `uptime`, `free`, `id`. On a retry of a dispatch (`attempt > 1`), Digger resumes its existing session
+  and inspects that record before calling the model. A cut-off `Write` or `Edit` on the person's files doesn't stop the
+  turn: its tool result tells the model the file may or may not have changed and to look before redoing it. If any
+  other write may have happened with an unknown result, the loop emits `provider.uncertain_write` (`retryable: false`),
   `TurnVerdict` records it as a final refusal, `packages/agent-runtime/src/failures.ts` classifies it as `refused`, and
-  `apps/server/src/runtime/failure.ts` posts its short plain-English message without automatic retry.
+  `apps/server/src/runtime/failure.ts` posts its short plain-English message without automatic retry
+  (`provider.context_overflow` takes the same path).
 - **Deleting and clearing**: deleting a thread, editing a message and Clear chats forget Digger sessions through the
   durable session-forget path (`hermes_session_drops` and the runner's `sessions.delete`). `DiggerServer` routes
   `session.forget` to `DiggerTurnRunner.forgetSession` → `SessionStore.forget`, dropping the warm copy and memory
@@ -148,7 +224,10 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   plain-English refusal on any route it cannot run:
   - **Claude DirectSDK** (`packages/digger/src/claude/` and `packages/digger/src/model/`): TypeScript port of Nous's
     DirectSDK model client scoped to Linux, driving the unmodified Claude Code binary from the signed client channel
-    shared with Hermes, with request admission, tool-call replay and process-tree cancellation on Stop:
+    shared with Hermes, with request admission, tool-call replay and process-tree cancellation on Stop. A turn that
+    names no model sends `--model default`, as Hermes does, so the plan's own default answers (routes that must name a
+    model keep `sonnet`); the model that answered (Claude Code's, or the provider's on the API, Responses and Chat
+    Completions routes) rides on `final.model`, and the runner reports it as what the turn ran on when it sent none:
     - **Owner's own plan** (`claude auth login`, [claude-directsdk.md](../decisions/claude-directsdk.md)): keeps Claude
       Code's own caller name (`sdk-cli`) and reporting on, and checks an extra-usage guard against a cached reading
       refreshed at most every 15 minutes, failing closed when billing state is unknown or extra usage would apply.

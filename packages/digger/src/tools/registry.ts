@@ -7,6 +7,8 @@
  * `recordWrite` hooks around every write-capable tool call.
  */
 import { randomBytes } from 'node:crypto';
+import { hermesToolCallError } from '../skills/hermes-names.js';
+import { writeEffectOf } from '../writes/effects.js';
 import { type CommandToolOptions, createCommandTool } from './commands';
 import { createFileTools, type FileToolsOptions } from './files';
 import { type McpToolsOptions, mcpToolsFromClient, type TurnMcpClient } from './mcp';
@@ -51,6 +53,8 @@ export function canRunInParallel(
 
 /**
  * Executes a single tool call through Digger's fail-closed pipeline:
+ * 0. A call by one of Hermes Agent's tool names that no tool here carries (`terminal`, `read_file`, …) gets an
+ *    ordinary tool error naming the tool to use instead; nothing runs.
  * 1. Evaluate turn policy (unknown tool or disallowed call → refusal + `permission` event).
  * 2. If policy requires a keyed ask, ask the person via `ctx.ask` and emit a `permission` event.
  * 3. Verify the tool exists in the registry and respect `read-only` sandbox for workspace writers.
@@ -70,6 +74,13 @@ export async function executeToolCall(
     ctx.onEvent?.(event);
     return event;
   };
+
+  // 0. Skills written for Hermes Agent name its tools. Such a call is a wrong name, not a request the policy turned
+  // down, so it gets a pointer to the right tool instead of a policy refusal and a denied-permission event.
+  if (!registry.has(call.name)) {
+    const hint = hermesToolCallError(call.name);
+    if (hint) return makeToolResult({ ok: false, output: hint, error: 'error' });
+  }
 
   // 1. Fail-closed policy check BEFORE anything else runs.
   const decision = await ctx.policy.evaluate(call.name, call.input, {
@@ -163,8 +174,9 @@ export async function executeToolCall(
     return permission ? { ...res, permission } : res;
   }
 
-  // 5. Record write intent BEFORE running any write-capable tool; fail closed if recording fails.
-  const isWrite = !tool.readOnly;
+  // 5. Record write intent BEFORE running any write-capable tool; fail closed if recording fails. A command that only
+  //    reads changes nothing a retry could repeat, so it isn't recorded.
+  const isWrite = !tool.readOnly && writeEffectOf(tool.name, call.input) !== 'none';
   if (isWrite) {
     try {
       await ctx.recordWrite.before({

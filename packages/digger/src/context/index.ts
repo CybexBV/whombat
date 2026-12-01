@@ -56,6 +56,13 @@ export {
   type TurnContextInput,
 } from './prompt.ts';
 export {
+  SKILLS_CHANGED_TAG,
+  type SkillsChange,
+  skillIndexRows,
+  skillsChange,
+  skillsChangeNote,
+} from './skills-delta.ts';
+export {
   DEFAULT_CONTEXT_FILE_MAX_CHARS,
   type LoadedSoul,
   loadSoulMd,

@@ -129,7 +129,10 @@ export function buildTurnTools(params: BuildTurnToolsParams): BuiltTurnTools {
   if (!disabled('skills') && params.skillCatalog) {
     wiredTools.push(
       adaptSimpleTool(createSkillsListTool(params.skillCatalog), { category: 'read', parallelSafe: true }),
-      adaptSimpleTool(createSkillViewTool(params.skillCatalog), { category: 'read', parallelSafe: true }),
+      adaptSimpleTool(createSkillViewTool(params.skillCatalog, { getSessionId: params.getSessionId }), {
+        category: 'read',
+        parallelSafe: true,
+      }),
     );
     if (!outside && !assessment && params.skillManager) {
       wiredTools.push(

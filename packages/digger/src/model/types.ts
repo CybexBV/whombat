@@ -245,6 +245,8 @@ export type ModelErrorCode =
   | 'overloaded'
   | 'server_error'
   | 'request_rejected'
+  /** The request no longer fits the model's context window ("prompt is too long", `context_length_exceeded`). */
+  | 'context_overflow'
   | 'cli_missing'
   | 'gateway_config'
   | 'upstream_incomplete'
@@ -318,6 +320,8 @@ export type ModelEvent =
       usage: ModelUsage;
       refusal?: string | null;
       requestId?: string | null;
+      /** The model the provider says answered (a plan's default resolves to a real model only here). */
+      model?: string | null;
     }
   | { type: 'error'; error: ModelErrorInfo };
 

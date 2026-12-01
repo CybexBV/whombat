@@ -234,7 +234,7 @@ describe('renderSkillsIndex & read-only tools', () => {
     expect(index).toContain('whombat:settings:');
     expect(index).not.toContain('whombat:delegate');
     expect(index).not.toContain('skill_manage');
-    expect(index).toContain('basic tools like terminal.');
+    expect(index).toContain('basic tools like Bash.');
     // Profile skill description is clipped at 60 chars.
     const longLine = index.split('\n').find((l) => l.includes('long-desc:'));
     expect(longLine).toBeDefined();

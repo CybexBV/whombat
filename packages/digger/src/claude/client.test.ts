@@ -815,4 +815,100 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     // Verify no leftover temp dirs from `createGatewayConfigDir` remain.
     expect(readdirSync(dir).filter((f) => f.startsWith('digger-claude-gateway-'))).toEqual([]);
   });
+
+  it('sends `--model default` for the account default and names the model that answered', async () => {
+    const dir = makeTemp('digger-answered-');
+    const subscription = (cfg: string) =>
+      trackClient(
+        new ClaudeModelTransport({
+          mode: 'subscription',
+          command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+          env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: join(dir, 'login') },
+          extraUsageStore: new ExtraUsageStore(),
+          usageProbe: async () => ({
+            limits: { extra_usage: { is_enabled: false }, limits: [] },
+            reason: null,
+          }),
+        }),
+      );
+    const completeOf = async (client: ClaudeModelTransport) => {
+      const events: ModelEvent[] = [];
+      for await (const ev of client.stream({
+        model: 'default',
+        messages: [{ role: 'user', content: 'hi' }],
+      })) {
+        events.push(ev);
+      }
+      return events.find((e) => e.type === 'message_complete');
+    };
+
+    // The answer's own model wins over the init line's.
+    const record = join(dir, 'rec.json');
+    const both = writeFakeConfig(dir, 'both.json', {
+      recordPath: record,
+      initModel: 'claude-opus-5-5[1m]',
+      assistantModel: 'claude-opus-5-5',
+    });
+    const done = await completeOf(subscription(both));
+    expect(done).toMatchObject({ type: 'message_complete', model: 'claude-opus-5-5' });
+    const rec = JSON.parse(readFileSync(record, 'utf8'));
+    expect(rec.argv[rec.argv.indexOf('--model') + 1]).toBe('default');
+
+    // Only the init line names it; a synthetic answer's name is never reported.
+    const initOnly = writeFakeConfig(dir, 'init.json', {
+      initModel: 'claude-sonnet-5-5[1m]',
+      assistantModel: '<synthetic>',
+    });
+    expect(await completeOf(subscription(initOnly))).toMatchObject({ model: 'claude-sonnet-5-5[1m]' });
+
+    // Nothing names a model: none is reported.
+    const silent = writeFakeConfig(dir, 'silent.json', {});
+    expect(await completeOf(subscription(silent))).not.toHaveProperty('model');
+  });
+
+  it('names the model of the upstream reply the admission relay captured', async () => {
+    const dir = makeTemp('digger-answered-relay-');
+    const upstream = await startUpstream(() => ({
+      status: 200,
+      sseEvents: [
+        {
+          type: 'message_start',
+          message: {
+            id: 'msg_1',
+            role: 'assistant',
+            model: 'claude-opus-5-5',
+            content: [],
+            usage: { input_tokens: 3, output_tokens: 0 },
+          },
+        },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
+        { type: 'message_stop' },
+      ],
+    }));
+    try {
+      const cfg = writeFakeConfig(dir, 'cfg.json', { mode: 'relay', initModel: 'claude-sonnet-5-5' });
+      const client = trackClient(
+        new ClaudeModelTransport({
+          mode: 'gateway',
+          gatewayBaseUrl: upstream.url,
+          gatewayToken: 'turn-token-1',
+          command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+          env: { PATH: process.env.PATH, HOME: dir },
+        }),
+      );
+      const events: ModelEvent[] = [];
+      for await (const ev of client.stream({
+        model: 'default',
+        messages: [{ role: 'user', content: 'hi' }],
+      })) {
+        events.push(ev);
+      }
+      expect(events.find((e) => e.type === 'message_complete')).toMatchObject({ model: 'claude-opus-5-5' });
+    } finally {
+      await upstream.close();
+    }
+  });
 });

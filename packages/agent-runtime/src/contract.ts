@@ -365,7 +365,13 @@ export type TurnEvent =
    * The reply to post unless that same text was already delivered through MCP. A turn that took a follow-up (`steered`) after
    * it had answered may give another: each is the answer so far, `usage` the turn's total so far.
    */
-  | { type: 'final'; text: string; usage?: TurnUsage }
+  | {
+      type: 'final';
+      text: string;
+      usage?: TurnUsage;
+      /** The model the provider says answered; set when a provider reports it (Digger), else absent. */
+      model?: string;
+    }
   /**
    * The turn's answer is complete — its last `final` stands — and what the provider still does is its own upkeep (Hermes's
    * memory and skill review after a Claude Code turn, hermes-engine.md HE-S20): the runner posts the answer now rather

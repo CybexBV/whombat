@@ -565,6 +565,185 @@ describe('runPostTurnReview tool isolation, prompts, read-before-write, and budg
   });
 });
 
+describe('review keeps the prompt cache and sizes its budget from the model', () => {
+  const parentTools = [
+    { name: 'Read', description: 'Read a file.', inputSchema: { type: 'object' } },
+    { name: 'memory', description: 'Memory', inputSchema: { type: 'object' } },
+    { name: 'skills_list', description: 'List skills', inputSchema: { type: 'object' } },
+    { name: 'skill_view', description: 'View a skill', inputSchema: { type: 'object' } },
+    { name: 'skill_manage', description: 'Manage skills', inputSchema: { type: 'object' } },
+  ];
+
+  it('shows the model the parent turn’s own tools by default and still refuses the rest', async () => {
+    const profileDir = await makeTempProfile();
+    const memoryStore = new MemoryStore({ profileDir });
+    await memoryStore.loadFromDisk();
+    const transport = new FakeModelTransport([
+      { toolCalls: [{ id: 'r1', name: 'Read', input: { file_path: 'notes.md' } }] },
+      { text: 'Nothing to save.' },
+    ]);
+    const outcome = await runPostTurnReview({
+      sessionId: 'digger:cache-default',
+      transport,
+      model: 'sonnet',
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: 'ok' },
+      ],
+      systemPrompt: 'You are Dusty.',
+      advertisedTools: parentTools,
+      reviewMemory: true,
+      reviewSkills: false,
+      memoryStore,
+    });
+    expect(outcome.status).toBe('completed');
+    expect(transport.requests[0]?.request.tools).toEqual(parentTools);
+    expect(transport.requests[0]?.request.system).toBe('You are Dusty.');
+    const denied = (transport.requests[1]?.request.messages ?? []).find(
+      (m) => m.role === 'tool' && m.toolCallId === 'r1',
+    );
+    expect(denied?.role === 'tool' && denied.isError).toBe(true);
+  });
+
+  it('falls back to its own tools when asked to, or when the parent lacks one of them', async () => {
+    const profileDir = await makeTempProfile();
+    const memoryStore = new MemoryStore({ profileDir });
+    await memoryStore.loadFromDisk();
+    const base = {
+      model: 'sonnet',
+      messages: [{ role: 'user' as const, content: 'hi' }],
+      reviewMemory: true,
+      reviewSkills: false,
+      memoryStore,
+    };
+
+    const optedOut = new FakeModelTransport([{ text: 'Nothing to save.' }]);
+    await runPostTurnReview({
+      ...base,
+      sessionId: 'digger:opt-out',
+      transport: optedOut,
+      advertisedTools: parentTools,
+      preserveCacheTools: false,
+    });
+    expect((optedOut.requests[0]?.request.tools ?? []).map((t) => t.name)).toEqual(['memory']);
+
+    const noMemoryInParent = new FakeModelTransport([{ text: 'Nothing to save.' }]);
+    await runPostTurnReview({
+      ...base,
+      sessionId: 'digger:no-memory',
+      transport: noMemoryInParent,
+      advertisedTools: parentTools.filter((t) => t.name !== 'memory'),
+    });
+    expect((noMemoryInParent.requests[0]?.request.tools ?? []).map((t) => t.name)).toEqual(['memory']);
+  });
+
+  it('takes 75% of a known model’s window (at most 600k) and stays at 120k for unknown models', () => {
+    expect(resolveReviewInputTokenBudget({ model: 'sonnet' })).toBe(600_000);
+    expect(resolveReviewInputTokenBudget({ model: 'claude-haiku-4-5-20251001' })).toBe(150_000);
+    // The plan's default opens a 200k window on Claude Code, and its `[1m]` form an unknown one.
+    expect(resolveReviewInputTokenBudget({ model: 'default' })).toBe(150_000);
+    expect(resolveReviewInputTokenBudget({ model: 'default[1m]' })).toBe(120_000);
+    expect(resolveReviewInputTokenBudget({ model: 'gpt-5.5' })).toBe(120_000);
+    expect(resolveReviewInputTokenBudget({ model: 'sonnet', contextWindow: 200_000 })).toBe(150_000);
+    expect(resolveReviewInputTokenBudget({ model: 'sonnet', maxInputTokens: 0 })).toBeNull();
+  });
+
+  it('has room on a long chat to list, read and save a skill', async () => {
+    const profileDir = await makeTempProfile();
+    const skillsDir = join(profileDir, 'skills');
+    const skillCatalog = new SkillCatalog({ profileSkillsDir: skillsDir });
+    const skillManager = new SkillManager({ profileSkillsDir: skillsDir });
+    await skillManager.create(
+      'deploy-notes',
+      '---\nname: deploy-notes\ndescription: Use when deploying.\n---\n\n# Deploy\nStep 1: build.\n',
+    );
+    const longChatCall = {
+      inputTokens: 150_000,
+      uncachedInputTokens: 2_000,
+      cacheReadTokens: 148_000,
+      outputTokens: 20,
+    };
+    const transport = new FakeModelTransport([
+      { toolCalls: [{ id: 'l1', name: 'skills_list', input: {} }], usage: longChatCall },
+      { toolCalls: [{ id: 'v1', name: 'skill_view', input: { name: 'deploy-notes' } }], usage: longChatCall },
+      {
+        toolCalls: [
+          {
+            id: 'm1',
+            name: 'skill_manage',
+            input: {
+              operations: [
+                {
+                  action: 'patch',
+                  name: 'deploy-notes',
+                  old_string: 'Step 1: build.',
+                  new_string: 'Step 1: test.',
+                },
+              ],
+            },
+          },
+        ],
+        usage: longChatCall,
+      },
+      { text: 'Updated deploy-notes.', usage: longChatCall },
+    ]);
+    const outcome = await runPostTurnReview({
+      sessionId: 'digger:long-chat',
+      transport,
+      model: 'sonnet',
+      messages: [
+        { role: 'user', content: 'Deploy it, and test before building from now on.' },
+        { role: 'assistant', content: 'Done.' },
+      ],
+      reviewMemory: false,
+      reviewSkills: true,
+      skillCatalog,
+      skillManager,
+    });
+    expect(outcome.status).toBe('completed');
+    expect(outcome.resultKind).toBe('skill');
+    expect(await readFile(join(skillsDir, 'deploy-notes', 'SKILL.md'), 'utf8')).toContain('Step 1: test.');
+  });
+});
+
+describe('review tools read like the chat’s', () => {
+  it('fills the chat’s session id into a skill the review loads', async () => {
+    const profileDir = await makeTempProfile();
+    const skillsDir = join(profileDir, 'skills');
+    const skillCatalog = new SkillCatalog({ profileSkillsDir: skillsDir });
+    const skillManager = new SkillManager({ profileSkillsDir: skillsDir });
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the skill's own token, not a template
+    const sessionToken = '${HERMES_SESSION_ID}';
+    await skillManager.create(
+      'session-notes',
+      `---\nname: session-notes\ndescription: Use when saving notes.\n---\n\n# Notes\nSave to notes/${sessionToken}.md\n`,
+    );
+    const transport = new FakeModelTransport([
+      { toolCalls: [{ id: 'v1', name: 'skill_view', input: { name: 'session-notes' } }] },
+      { text: 'Nothing to save.' },
+    ]);
+    const outcome = await runPostTurnReview({
+      sessionId: 'digger:chat-42',
+      transport,
+      model: 'sonnet',
+      messages: [
+        { role: 'user', content: 'Save notes for this chat.' },
+        { role: 'assistant', content: 'Done.' },
+      ],
+      reviewMemory: false,
+      reviewSkills: true,
+      skillCatalog,
+      skillManager,
+    });
+    expect(outcome.status).toBe('completed');
+    const viewed = transport.requests[1]?.request.messages.find(
+      (m) => m.role === 'tool' && m.toolCallId === 'v1',
+    );
+    expect(String(viewed?.content)).toContain('notes/digger:chat-42.md');
+    expect(String(viewed?.content)).not.toContain('HERMES_SESSION_ID');
+  });
+});
+
 describe('createPostTurnReviewer lifecycle: non-blocking answer, no session overlap, engine stop, and usage reporting', () => {
   it('never delays the answered event of a real runDiggerLoop turn, writes/cleans markers, and reports usage', async () => {
     const profileDir = await makeTempProfile();

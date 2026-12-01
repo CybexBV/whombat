@@ -200,6 +200,8 @@ sf = search_files("*.txt", target="files", path=".")
 assert any("out.txt" in f for f in sf["files"]), sf
 t = terminal("echo " + shell_quote("ok from bash"))
 assert t["exit_code"] == 0 and "ok from bash" in t["output"], t
+w = terminal("touch bash-made.txt")
+assert w["exit_code"] == 0, w
 ws = web_search("whombat")
 assert ws["results"][0]["url"] == "https://example.com/doc", ws
 parsed = json_parse("\\ufeff{\\"k\\": 42}")
@@ -217,16 +219,17 @@ print(parsed["k"], retry(flaky, max_attempts=3, delay=0))
     const body = JSON.parse(res.output) as { status: string; output: string; tool_calls_made: number };
     expect(body.status).toBe('success');
     expect(body.output.trim()).toBe('42 recovered');
-    expect(body.tool_calls_made).toBe(7);
+    expect(body.tool_calls_made).toBe(8);
 
     expect(await readFile(join(work, 'out.txt'), 'utf8')).toBe('line1\nnew-token\n');
 
-    // Write recording ran for execute_code and for nested write-capable tools (Write, Edit, Bash)
+    // Write recording ran for execute_code and for nested write-capable tools (Write, Edit, a Bash command that
+    // writes); a Bash command that only reads (the echo) isn't recorded.
     const recordedTools = befores.map((b) => b.tool);
     expect(recordedTools).toContain(EXECUTE_CODE_TOOL_NAME);
     expect(recordedTools).toContain('Write');
     expect(recordedTools).toContain('Edit');
-    expect(recordedTools).toContain('Bash');
+    expect(befores.filter((b) => b.tool === 'Bash')).toHaveLength(1);
     expect(afters.length).toBe(befores.length);
   });
 

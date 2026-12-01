@@ -27,7 +27,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClaudeModelTransport, ExtraUsageStore, RECHECK_MS } from './claude/index.js';
 import { attachLineReader, writeDiggerMessage } from './framing.js';
-import { type LoopTool, type LoopTurnEvent, runDiggerLoop, TOOL_REPEAT_LIMIT_CODE } from './loop/index.js';
+import { type LoopTool, type LoopTurnEvent, runDiggerLoop } from './loop/index.js';
 import { collectCompletion, FakeModelTransport, fakeTextReply, fakeToolCallReply } from './model/index.js';
 import { createTurnStores, OutsiderProfileError, resolveTurnProfile } from './profile.js';
 import type { TurnContext, TurnResult, TurnRunner } from './runner.js';
@@ -693,7 +693,7 @@ describe('Security 8: Capped turns (model calls, repeat guard, output limits)', 
     expect(toolRuns).toBe(2);
   });
 
-  it('triggers repeat guard redirect warning at warnAt and halts at stopAt regardless of JSON key order', async () => {
+  it('warns on repeats and blocks only the fifth identical call, regardless of JSON key order', async () => {
     const profileDir = makeTemp('digger-sec-repeat-');
     const sessionStore = new SessionStore(profileDir);
     const writeStore = new WriteRecordStore(profileDir);
@@ -715,6 +715,7 @@ describe('Security 8: Capped turns (model calls, repeat guard, output limits)', 
       fakeToolCallReply([{ id: 'r3', name: 'lookup', input: { a: 1, b: 2 } }]),
       fakeToolCallReply([{ id: 'r4', name: 'lookup', input: { b: 2, a: 1 } }]),
       fakeToolCallReply([{ id: 'r5', name: 'lookup', input: { a: 1, b: 2 } }]),
+      fakeTextReply('Not found.'),
     ]);
 
     const events: LoopTurnEvent[] = [];
@@ -731,8 +732,8 @@ describe('Security 8: Capped turns (model calls, repeat guard, output limits)', 
       },
     });
 
-    expect(result.status).toBe('repeat_limit');
-    expect(result.error).toMatchObject({ code: TOOL_REPEAT_LIMIT_CODE, retryable: false });
+    // The turn carries on after the blocked call and ends with the model's answer.
+    expect(result.status).toBe('done');
     // Calls 1..4 ran; call 5 was blocked before execution.
     expect(runs).toBe(4);
     // Call 3's tool result carried the redirect note to the model.

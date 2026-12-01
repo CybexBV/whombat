@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   acceptsThinkingDisable,
+  answeredModelName,
   buildRequestBody,
+  CLAUDE_DEFAULT_MODEL,
   modelContextLength,
   nativeModel,
   PICKER_ROUTES,
@@ -115,5 +117,29 @@ describe('Claude model catalog (ported from DirectSDK upstream tests)', () => {
     });
     expect(sonnet.body.thinking).toEqual({ type: 'adaptive', display: 'summarized' });
     expect(sonnet.body.output_config).toEqual({ effort: 'high' });
+  });
+
+  it('passes the account default through as `default` and keeps everything that keys on the model safe', () => {
+    expect(CLAUDE_DEFAULT_MODEL).toBe('default');
+    expect(nativeModel('default')).toBe('default');
+    // Unknown until it answers: a 200K window, no thinking disable, adaptive thinking allowed.
+    expect(modelContextLength('default')).toBe(200_000);
+    expect(acceptsThinkingDisable('default')).toBe(false);
+    expect(supportsAdaptiveThinking('default')).toBe(true);
+    const { body } = buildRequestBody({
+      model: 'default',
+      messages: [{ role: 'user', content: 'go' }],
+      reasoning: { enabled: false },
+    });
+    expect(body.thinking).toBeUndefined();
+    expect(body.output_config).toEqual({ effort: 'low' });
+  });
+
+  it('reports only real model names Claude Code says answered', () => {
+    expect(answeredModelName('claude-opus-5-5')).toBe('claude-opus-5-5');
+    expect(answeredModelName(' claude-opus-5-5[1m] ')).toBe('claude-opus-5-5[1m]');
+    for (const raw of ['<synthetic>', 'default', '', 42, null, 'x'.repeat(121), 'two words']) {
+      expect(answeredModelName(raw)).toBeNull();
+    }
   });
 });

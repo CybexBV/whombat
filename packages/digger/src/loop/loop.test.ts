@@ -20,7 +20,6 @@ import {
   type LoopTool,
   type LoopTurnEvent,
   runDiggerLoop,
-  TOOL_REPEAT_LIMIT_CODE,
 } from './index.js';
 
 async function makeStores(): Promise<{
@@ -593,7 +592,7 @@ describe('Digger agent loop', () => {
     ]);
   });
 
-  it('warns and then stops repeated identical tool calls, while exempting repeatable tools and resetting on steer', async () => {
+  it('warns about repeated identical calls, then blocks only the repeat and lets the turn carry on', async () => {
     const { sessionStore, writeStore } = await makeStores();
     let runCount = 0;
     const flakyTool: LoopTool = {
@@ -612,6 +611,7 @@ describe('Digger agent loop', () => {
       fakeToolCallReply([{ id: 'c2', name: 'lookup', input: { q: 'same' } }]),
       fakeToolCallReply([{ id: 'c3', name: 'lookup', input: { q: 'same' } }]),
       fakeToolCallReply([{ id: 'c4', name: 'lookup', input: { q: 'same' } }]),
+      fakeTextReply('Nothing turned up, so the record is not there yet.'),
     ]);
 
     const events: LoopTurnEvent[] = [];
@@ -629,9 +629,8 @@ describe('Digger agent loop', () => {
       },
     });
 
-    expect(result.status).toBe('repeat_limit');
-    expect(result.error?.code).toBe(TOOL_REPEAT_LIMIT_CODE);
-    expect(result.error?.retryable).toBe(false);
+    expect(result.status).toBe('done');
+    expect(result.finalText).toContain('not there yet');
     // Calls 1, 2, 3 ran; call 4 was blocked before running.
     expect(runCount).toBe(3);
 
@@ -640,6 +639,16 @@ describe('Digger agent loop', () => {
       (m): m is ModelToolResultMessage => m.role === 'tool',
     );
     expect(String(req3Tools[1]?.content)).toContain('2 times in a row');
+    // The person's tool card shows the plain result, not the note for the model.
+    const results = events.filter((e) => e.type === 'tool_result');
+    expect(results[1]).toMatchObject({ ok: true, outcome: { output: 'still empty' } });
+    // The blocked repeat says why, and the model got to answer.
+    const req5Tools = (transport.requests[4]?.request.messages ?? []).filter(
+      (m): m is ModelToolResultMessage => m.role === 'tool',
+    );
+    expect(req5Tools.at(-1)).toMatchObject({ toolCallId: 'c4', isError: true });
+    expect(String(req5Tools.at(-1)?.content)).toContain('Not run');
+    expect(results.at(-1)).toMatchObject({ ok: false, outcome: { error: 'denied' } });
 
     // A repeatable polling tool never trips the guard.
     let polls = 0;
@@ -968,6 +977,7 @@ describe('Digger agent loop', () => {
       model: 'claude-sonnet-5-5',
       tools: [writeTool],
       prompt: 'Write report.txt',
+      retry: { maxRetries: 0 },
       emit: () => {},
     });
 

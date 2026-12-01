@@ -4,7 +4,7 @@
  * says it ran on (CR-07; chat-runtime-runner.md CR-R05).
  */
 
-import { type TurnInput, turnEffortKind } from '@whombat/agent-runtime';
+import { claudeApiModel, type TurnInput, turnEffortKind } from '@whombat/agent-runtime';
 import {
   type DispatchContext,
   type ModelFallbackReport,
@@ -65,6 +65,20 @@ export class TurnModel {
       effortsOf(this.models, input.model),
     );
     input.fast = fastFor(this.#ctx.agent.runtime.fast, this.models, input.model, this.#gateway);
+  }
+
+  /**
+   * The model a provider said answered, by this runner's list when it is there (`claude-opus-5-5` → `opus`, so it reads
+   * with the list's label); else as the provider named it.
+   */
+  answeredId(answered: string): string {
+    const name = answered.trim();
+    const list = this.models ?? [];
+    if (list.some((m) => m.id === name)) return name;
+    const bare = (id: string) => (id.endsWith('[1m]') ? id.slice(0, -4) : id);
+    const exact = list.find((m) => claudeApiModel(m.id) === name);
+    const loose = exact ?? list.find((m) => bare(claudeApiModel(m.id)) === bare(name));
+    return loose?.id ?? name;
   }
 
   /** What an attempt runs on (CR-R05): what it was started with; its speed as the provider says (CR-R04). */

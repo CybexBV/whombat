@@ -18,7 +18,30 @@ import {
 } from './routes/index.js';
 import { createScriptedDevTransport } from './scripted.js';
 
-export const DEFAULT_DIGGER_MODEL = CLAUDE_DEFAULT_MODEL;
+/** The model a route that needs one named (API keys, ChatGPT, the scripted stand-in) takes when the turn names none. */
+export const DEFAULT_DIGGER_MODEL = 'sonnet';
+
+/** True when the route runs on Claude Code: the owner's own Claude plan or the AI gateway's Claude form. */
+export function routeRunsClaudeCode(route: DiggerRoute): boolean {
+  switch (route.kind) {
+    case 'gateway':
+      return (route.provider ?? 'claude') === 'claude';
+    case 'own_plan':
+      return (route.provider ?? 'claude') === 'claude' && route.authMode !== 'api_key';
+    default:
+      return false;
+  }
+}
+
+/**
+ * The model a turn runs on when it names none: the account's own default on Claude Code (`--model default`, as Hermes
+ * sends it), the local route's configured model, else `DEFAULT_DIGGER_MODEL` for routes that must name one.
+ */
+export function defaultModelForRoute(route: DiggerRoute): string {
+  if (routeRunsClaudeCode(route)) return CLAUDE_DEFAULT_MODEL;
+  if (route.kind === 'local' && route.model.trim()) return route.model.trim();
+  return DEFAULT_DIGGER_MODEL;
+}
 
 export interface TransportChooserContext {
   readonly route: DiggerRoute;

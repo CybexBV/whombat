@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { conversationSessionId, prepareHistory } from '../claude/request.js';
-import { FakeModelTransport, fakeTextReply, fakeToolCallReply } from '../model/fake.js';
+import { FakeModelTransport, fakeErrorReply, fakeTextReply, fakeToolCallReply } from '../model/fake.js';
 import type {
   ModelCacheBreakpoints,
   ModelMessage,
@@ -9,10 +9,15 @@ import type {
 } from '../model/types.js';
 import {
   CompactionError,
+  compactForOverflow,
   compactHistory,
   compactIfNeeded,
+  knownContextWindow,
+  OVERFLOW_TARGET_RATIO,
+  planCompactionCut,
   resolveCompactionThreshold,
   resolveContextWindow,
+  resolveProtectedPrefixCount,
   shouldCompact,
 } from './compact.js';
 import { COMPACTION_SUMMARY_PREFIX, isCompactionSummaryMessage } from './prompt.js';
@@ -292,6 +297,7 @@ describe('in-turn compaction', () => {
       contextWindow: 10_000,
       reserveTokens: 1_000,
       keepRecentTokens: 50,
+      protectedPrefixCount: 0,
       messages,
       lastUsage: { inputTokens: 9_100, outputTokens: 150, measuredMessageCount: 2 },
     });
@@ -466,26 +472,50 @@ describe('in-turn compaction', () => {
       fakeTextReply('partial summary...', { stopReason: 'max_tokens' }),
     ]);
     await expect(
-      compactHistory({ transport: truncated, model: 'sonnet', keepRecentTokens: 50, messages }),
+      compactHistory({
+        transport: truncated,
+        model: 'sonnet',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        messages,
+      }),
     ).rejects.toMatchObject({ name: 'CompactionError', code: 'truncated' });
 
     const refused = new FakeModelTransport([
       fakeTextReply('', { stopReason: 'refusal', refusal: 'Cannot summarize.' }),
     ]);
     await expect(
-      compactHistory({ transport: refused, model: 'sonnet', keepRecentTokens: 50, messages }),
+      compactHistory({
+        transport: refused,
+        model: 'sonnet',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        messages,
+      }),
     ).rejects.toMatchObject({ name: 'CompactionError', code: 'refusal' });
 
     const toolCalling = new FakeModelTransport([
       fakeToolCallReply([{ id: 'bad_1', name: 'Read', input: { file_path: 'a.ts' } }]),
     ]);
     await expect(
-      compactHistory({ transport: toolCalling, model: 'sonnet', keepRecentTokens: 50, messages }),
+      compactHistory({
+        transport: toolCalling,
+        model: 'sonnet',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        messages,
+      }),
     ).rejects.toBeInstanceOf(CompactionError);
 
     const empty = new FakeModelTransport([fakeTextReply('<think>internal only</think>   ')]);
     await expect(
-      compactHistory({ transport: empty, model: 'sonnet', keepRecentTokens: 50, messages }),
+      compactHistory({
+        transport: empty,
+        model: 'sonnet',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        messages,
+      }),
     ).rejects.toMatchObject({ name: 'CompactionError', code: 'empty' });
   });
 
@@ -504,6 +534,7 @@ describe('in-turn compaction', () => {
       transport,
       model: 'sonnet',
       keepRecentTokens: 50,
+      protectedPrefixCount: 0,
       messages,
     });
 
@@ -512,5 +543,385 @@ describe('in-turn compaction', () => {
     expect(sentPrompt).toContain('[REDACTED]');
     expect(outcome.summary).not.toContain(fakeSecret);
     expect(outcome.summary).toContain('[REDACTED]');
+  });
+});
+
+describe('Hermes lean-mode compaction', () => {
+  function chat(turns: number, chars = 1_200): ModelMessage[] {
+    const messages: ModelMessage[] = [];
+    for (let i = 0; i < turns; i += 1) {
+      messages.push({ role: 'user', content: longText(`ask-${i}`, chars) });
+      messages.push({ role: 'assistant', content: longText(`reply-${i}`, chars) });
+    }
+    return messages;
+  }
+
+  it('keeps the first three messages as they are and puts the summary after them', async () => {
+    const transport = new FakeModelTransport([fakeTextReply('## Goal\nSummarised middle.')]);
+    const messages = chat(6);
+    const outcome = await compactHistory({
+      transport,
+      model: 'sonnet',
+      contextWindow: 20_000,
+      reserveTokens: 1_000,
+      keepRecentTokens: 400,
+      messages,
+    });
+    expect(outcome.compacted).toBe(true);
+    expect(outcome.stats.protectedPrefixMessages).toBe(3);
+    expect(outcome.messages.slice(0, 3)).toEqual(messages.slice(0, 3));
+    expect(outcome.messages[3] && isCompactionSummaryMessage(outcome.messages[3])).toBe(true);
+
+    // The next compaction keeps the same opening and updates the summary in place.
+    const again = await compactHistory({
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nUpdated.')]),
+      model: 'sonnet',
+      contextWindow: 20_000,
+      reserveTokens: 1_000,
+      keepRecentTokens: 400,
+      messages: [...outcome.messages, ...chat(4)],
+    });
+    expect(again.messages.slice(0, 3)).toEqual(messages.slice(0, 3));
+    expect(again.messages.filter((m) => isCompactionSummaryMessage(m))).toHaveLength(1);
+  });
+
+  it('keeps an older summary first and summarises a huge opening message like the rest', async () => {
+    const oldLog: ModelMessage[] = [
+      { role: 'user', content: `${COMPACTION_SUMMARY_PREFIX}\n\n## Goal\nOld summary.` },
+      ...chat(5),
+    ];
+    const fromOldLog = await compactHistory({
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nMerged.')]),
+      model: 'sonnet',
+      contextWindow: 20_000,
+      keepRecentTokens: 400,
+      messages: oldLog,
+    });
+    expect(fromOldLog.stats.protectedPrefixMessages).toBe(0);
+    expect(fromOldLog.messages[0] && isCompactionSummaryMessage(fromOldLog.messages[0])).toBe(true);
+
+    const hugeOpening: ModelMessage[] = [
+      { role: 'user', content: longText('pasted-doc', 20_000) },
+      ...chat(5),
+    ];
+    const fromHuge = await compactHistory({
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nDoc summarised.')]),
+      model: 'sonnet',
+      contextWindow: 30_000,
+      reserveTokens: 1_000,
+      keepRecentTokens: 400,
+      messages: hugeOpening,
+    });
+    expect(fromHuge.stats.protectedPrefixMessages).toBe(0);
+  });
+
+  it('never drops the opening an earlier compaction kept, and gives it up only when nothing else is left', () => {
+    const opening: ModelMessage[] = [
+      { role: 'user', content: longText('opening', 4_000) },
+      { role: 'assistant', content: 'ok' },
+      { role: 'user', content: 'next' },
+    ];
+    const afterSummary: ModelMessage[] = [
+      ...opening,
+      { role: 'user', content: `${COMPACTION_SUMMARY_PREFIX}\n\n## Goal\nX` },
+      ...chat(3),
+    ];
+    // Too big for the share now (a lower threshold, as between turns), but it was kept before: it stays.
+    expect(resolveProtectedPrefixCount(afterSummary, { thresholdTokens: 1_000 })).toBe(3);
+    expect(resolveProtectedPrefixCount(afterSummary, { requested: 0, thresholdTokens: 1_000 })).toBe(3);
+
+    const short: ModelMessage[] = [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'hello' },
+      { role: 'user', content: 'go' },
+      { role: 'assistant', content: longText('answer', 4_000) },
+    ];
+    const plan = planCompactionCut(short, { keepRecentTokens: 500, thresholdTokens: 100_000 });
+    expect(plan.protectedPrefix).toHaveLength(0);
+    expect(plan.hasCompactableMessages).toBe(true);
+  });
+
+  it('adds the person’s words, exact ids and the session_search pointer, and keeps them across updates', async () => {
+    const tools: ModelToolDefinition[] = [
+      { name: 'session_search', description: 'Search past sessions.', inputSchema: { type: 'object' } },
+    ];
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Opening message.' },
+      { role: 'assistant', content: 'Hello.' },
+      { role: 'user', content: 'Second message.' },
+      { role: 'user', content: `Use branch fix/backup-window and ticket #4821. ${longText('pad', 1_500)}` },
+      { role: 'assistant', content: longText('reply', 1_500) },
+      { role: 'user', content: longText('latest', 800) },
+    ];
+    const transport = new FakeModelTransport([
+      // The summariser copies a section it shouldn't; it is replaced by the rebuilt one.
+      fakeTextReply('## Goal\nBackups.\n\n## User Messages (verbatim, newest first)\n> paraphrased'),
+      fakeTextReply('## Goal\nBackups, updated.'),
+    ]);
+    const first = await compactHistory({
+      transport,
+      model: 'sonnet',
+      contextWindow: 20_000,
+      keepRecentTokens: 200,
+      messages,
+      tools,
+      sessionId: 'digger:s-1',
+    });
+    expect(first.summary).toContain('> Use branch fix/backup-window and ticket #4821.');
+    expect(first.summary).not.toContain('> paraphrased');
+    expect(first.summary).toContain('fix/backup-window');
+    expect(first.summary).toContain('#4821');
+    expect(first.summary).toContain("session_id='digger:s-1'");
+
+    const second = await compactHistory({
+      transport,
+      model: 'sonnet',
+      contextWindow: 20_000,
+      keepRecentTokens: 200,
+      messages: [
+        ...first.messages,
+        { role: 'user', content: longText('newer', 1_500) },
+        { role: 'user', content: 'x' },
+      ],
+      tools,
+      sessionId: 'digger:s-1',
+    });
+    // The summariser reads the previous summary without the rebuilt sections...
+    const secondPrompt = String(transport.requests[1]?.request.messages[0]?.content ?? '');
+    expect(secondPrompt).toContain('Backups.');
+    expect(secondPrompt).not.toContain('## User Messages');
+    // ...and the person's earlier words still come through.
+    expect(second.summary).toContain('ticket #4821');
+    expect(second.summary?.match(/## User Messages/g)).toHaveLength(1);
+  });
+
+  it('retries a failed summary with shorter tool output and counts every attempt', async () => {
+    const transport = new FakeModelTransport([
+      fakeTextReply('cut off...', {
+        stopReason: 'max_tokens',
+        usage: { inputTokens: 300, outputTokens: 50 },
+      }),
+      fakeTextReply('## Goal\nSecond try worked.', { usage: { inputTokens: 200, outputTokens: 40 } }),
+    ]);
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Check the log.' },
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 't1', name: 'Read', input: { file_path: 'a.log' } }],
+      },
+      { role: 'tool', toolCallId: 't1', content: longText('log-body', 3_000) },
+      { role: 'user', content: longText('next', 2_000) },
+      { role: 'assistant', content: longText('answer', 400) },
+    ];
+    const outcome = await compactHistory({
+      transport,
+      model: 'sonnet',
+      keepRecentTokens: 100,
+      protectedPrefixCount: 0,
+      summaryAttempts: 3,
+      messages,
+    });
+    expect(outcome.compacted).toBe(true);
+    expect(outcome.stats.summaryAttempts).toBe(2);
+    expect(outcome.stats.fallbackUsed).toBe(false);
+    expect(outcome.stats.summaryError).toContain('output token limit');
+    expect(outcome.stats.summaryUsage).toMatchObject({ inputTokens: 500, outputTokens: 90 });
+    const firstPrompt = String(transport.requests[0]?.request.messages[0]?.content ?? '');
+    const retryPrompt = String(transport.requests[1]?.request.messages[0]?.content ?? '');
+    expect(retryPrompt.length).toBeLessThan(firstPrompt.length);
+  });
+
+  it('writes the summary without the model after three failed attempts instead of failing the turn', async () => {
+    const overloaded = { message: 'Overloaded', code: 'overloaded' as const, retryable: true };
+    const transport = new FakeModelTransport([
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+    ]);
+    const messages: ModelMessage[] = [
+      { role: 'user', content: `Please rotate the keys on the NAS. ${longText('pad', 1_500)}` },
+      { role: 'assistant', content: longText('working', 1_500) },
+      { role: 'user', content: longText('latest', 300) },
+    ];
+    await expect(
+      compactHistory({
+        transport: new FakeModelTransport([fakeErrorReply(overloaded)]),
+        model: 'sonnet',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        messages,
+      }),
+    ).rejects.toMatchObject({ code: 'overloaded' });
+
+    const outcome = await compactHistory({
+      transport,
+      model: 'sonnet',
+      keepRecentTokens: 50,
+      protectedPrefixCount: 0,
+      summaryAttempts: 3,
+      fallbackSummary: true,
+      messages,
+    });
+    expect(transport.requests).toHaveLength(3);
+    expect(outcome.compacted).toBe(true);
+    expect(outcome.stats.fallbackUsed).toBe(true);
+    expect(outcome.stats.summaryAttempts).toBe(3);
+    expect(outcome.summary).toContain('## Historical Task Snapshot');
+    expect(outcome.summary).toContain('Please rotate the keys on the NAS.');
+    expect(outcome.messages[0] && isCompactionSummaryMessage(outcome.messages[0])).toBe(true);
+  });
+
+  it('does not retry or fall back when signed out or stopped', async () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: longText('old', 1_500) },
+      { role: 'assistant', content: longText('older', 1_500) },
+      { role: 'user', content: 'recent' },
+    ];
+    const signedOut = new FakeModelTransport([
+      fakeErrorReply({ message: 'Signed out', code: 'logged_out', retryable: false }),
+    ]);
+    await expect(
+      compactHistory({
+        transport: signedOut,
+        model: 'sonnet',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        summaryAttempts: 3,
+        fallbackSummary: true,
+        messages,
+      }),
+    ).rejects.toMatchObject({ code: 'logged_out' });
+    expect(signedOut.requests).toHaveLength(1);
+
+    const stop = new AbortController();
+    stop.abort();
+    const stopped = new FakeModelTransport([fakeTextReply('## Goal\nnever used')]);
+    await expect(
+      compactHistory({
+        transport: stopped,
+        model: 'sonnet',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        summaryAttempts: 3,
+        fallbackSummary: true,
+        signal: stop.signal,
+        messages,
+      }),
+    ).rejects.toBeDefined();
+    expect(stopped.requests.length).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps the messages when the provider is down during routine compaction, and falls back only on overflow', async () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: `Please rotate the keys on the NAS. ${longText('pad', 1_500)}` },
+      { role: 'assistant', content: longText('working', 1_500) },
+      { role: 'user', content: longText('latest', 300) },
+    ];
+    const params = {
+      model: 'sonnet',
+      contextWindow: 900,
+      reserveTokens: 200,
+      keepRecentTokens: 50,
+      protectedPrefixCount: 0,
+      summaryAttempts: 3,
+      fallbackSummary: true,
+      messages,
+    };
+    const overloaded = { message: 'Overloaded', code: 'overloaded' as const, retryable: true };
+    const routine = new FakeModelTransport([fakeErrorReply(overloaded), fakeErrorReply(overloaded)]);
+    await expect(compactIfNeeded({ ...params, transport: routine })).rejects.toMatchObject({
+      code: 'overloaded',
+    });
+    expect(routine.requests).toHaveLength(1);
+
+    // A summary that is merely unusable still falls back on the routine path.
+    const cutOff = () => fakeTextReply('## Goal\nCut off', { stopReason: 'max_tokens' });
+    const unusable = await compactIfNeeded({
+      ...params,
+      transport: new FakeModelTransport([cutOff(), cutOff(), cutOff()]),
+    });
+    expect(unusable.stats.fallbackUsed).toBe(true);
+
+    const overflow = new FakeModelTransport([
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+      fakeErrorReply(overloaded),
+    ]);
+    const forced = await compactForOverflow({ ...params, transport: overflow, overflowLimitTokens: 900 });
+    expect(overflow.requests).toHaveLength(3);
+    expect(forced.compacted).toBe(true);
+    expect(forced.stats.fallbackUsed).toBe(true);
+  });
+
+  it('compacts on overflow whatever the threshold and cuts a huge new tool output so the retry fits', async () => {
+    const transport = new FakeModelTransport([fakeTextReply('## Goal\nRead the big file.')]);
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Opening.' },
+      { role: 'assistant', content: 'Sure.' },
+      { role: 'user', content: 'Read the export.' },
+      ...chat(3, 1_000),
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'big', name: 'Read', input: { file_path: 'export.csv' } }],
+      },
+      { role: 'tool', toolCallId: 'big', content: longText('csv-rows', 120_000) },
+    ];
+    // Far below the model's 1M window: only the forced path compacts this.
+    expect(shouldCompact({ model: 'sonnet', messages }).needed).toBe(false);
+
+    const outcome = await compactForOverflow({
+      transport,
+      model: 'sonnet',
+      messages,
+      overflowLimitTokens: 40_000,
+      reserveTokens: 4_000,
+    });
+    const target = Math.floor((40_000 - 4_000) * OVERFLOW_TARGET_RATIO);
+    expect(outcome.compacted).toBe(true);
+    expect(outcome.summary).toContain('Read the big file.');
+    expect(outcome.stats.trimmedToolOutputs).toBe(1);
+    expect(outcome.stats.tokensAfter).toBeLessThanOrEqual(target);
+    const last = outcome.messages[outcome.messages.length - 1];
+    const call = outcome.messages[outcome.messages.length - 2];
+    expect(last?.role === 'tool' && last.toolCallId).toBe('big');
+    expect(call?.role === 'assistant' && call.toolCalls?.[0]?.id).toBe('big');
+  });
+
+  it('aims lower when asked to, so a second recovery doesn’t send the same request again', async () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Read the export.' },
+      ...chat(3, 1_000),
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [{ id: 'big', name: 'Read', input: { file_path: 'export.csv' } }],
+      },
+      { role: 'tool', toolCallId: 'big', content: longText('csv-rows', 120_000) },
+    ];
+    // The first try's target fits the big output once it is cut a little; the lower one needs it cut further.
+    const params = { model: 'sonnet', messages, overflowLimitTokens: 12_000, reserveTokens: 1_000 };
+    const first = await compactForOverflow({
+      ...params,
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nRead it.')]),
+    });
+    const lower = await compactForOverflow({
+      ...params,
+      transport: new FakeModelTransport([fakeTextReply('## Goal\nRead it.')]),
+      targetRatio: OVERFLOW_TARGET_RATIO / 2,
+    });
+    expect(first.stats.tokensAfter).toBeLessThanOrEqual(Math.floor(11_000 * OVERFLOW_TARGET_RATIO));
+    expect(lower.stats.tokensAfter).toBeLessThanOrEqual(Math.floor(11_000 * (OVERFLOW_TARGET_RATIO / 2)));
+    expect(lower.stats.tokensAfter).toBeLessThan(first.stats.tokensAfter);
+  });
+
+  it('knows the window of pinned models and of the plan’s default', () => {
+    expect(knownContextWindow('sonnet')).toBe(1_000_000);
+    expect(knownContextWindow('claude-haiku-4-5-20251001')).toBe(200_000);
+    // Claude Code opens 200k for the account's default unless `[1m]` is named, whatever model answers.
+    expect(knownContextWindow('default')).toBe(200_000);
+    expect(knownContextWindow('default[1m]')).toBeNull();
+    expect(knownContextWindow('gpt-5.5')).toBeNull();
   });
 });

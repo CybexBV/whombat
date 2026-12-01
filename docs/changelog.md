@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 1 December 2026
 
+- On Beta, Digger answers on the Claude model your plan picks, the same one your assistant used before, so its
+  replies read as well.
+- On Beta, Digger keeps going through a short Claude outage, finishes long jobs and replies that stopped halfway, and
+  a long chat no longer gets stuck.
+- On Beta, Digger remembers more of a long chat and offers the same skills you see in Settings.
 - While T3 Code works on a job, your phone buzzes again when it finishes or asks you something.
 - Chat no longer reloads itself every few seconds while T3 Code works on a job.
 - The Servers page follows your servers live again instead of waiting for a refresh, and picks up again by itself

@@ -29,6 +29,15 @@ export function isAppErrorCode(code: string): boolean {
   return /^(provider|client|managed)\.[a-z0-9_]+$/.test(code);
 }
 
+/**
+ * Digger's final refusals: a write that may have happened, and a conversation still too long after shortening. Its
+ * plain sentence is what the person reads, and the server doesn't try the turn again.
+ */
+const ENGINE_REFUSALS: ReadonlySet<string> = new Set([
+  'provider.uncertain_write',
+  'provider.context_overflow',
+]);
+
 /** Managed outcomes that are about a person's sign-in: not a gateway turn's (AIG-10). */
 const SIGN_IN_OUTCOMES: ReadonlySet<ManagedOutcome> = new Set([
   'not_signed_in',
@@ -55,7 +64,7 @@ export class TurnVerdict {
     this.failure = ev.message;
     this.credentialState = ev.credentialState ?? this.credentialState;
     this.credentialUntil = ev.credentialUntil ?? this.credentialUntil;
-    if (ev.code === 'provider.uncertain_write' && !ev.retryable) {
+    if (ev.code && ENGINE_REFUSALS.has(ev.code) && !ev.retryable) {
       this.refusal = ev.message;
       this.refusalReason = ev.code;
       this.refusalCode = ev.code;

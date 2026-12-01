@@ -5,6 +5,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import type { RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages/messages.js';
+import { answeredModelName } from '../../claude/catalog.js';
 import type {
   ModelAssistantMessage,
   ModelContentBlock,
@@ -159,6 +160,8 @@ export class AnthropicApiModelTransport implements ModelTransport {
       let rawStopReason: string | null = null;
       let refusalText: string | null = null;
       let sawTerminal = false;
+      // The model the API says answered, which can differ from the one asked for (an alias, a gateway's choice).
+      let answeredModel: string | null = null;
 
       let uncachedInputTokens = 0;
       let outputTokens = 0;
@@ -202,6 +205,7 @@ export class AnthropicApiModelTransport implements ModelTransport {
         }
 
         if (event.type === 'message_start') {
+          answeredModel = answeredModelName(event.message.model) ?? answeredModel;
           const msgUsage = event.message.usage;
           uncachedInputTokens = msgUsage.input_tokens ?? 0;
           outputTokens = msgUsage.output_tokens ?? 0;
@@ -426,6 +430,7 @@ export class AnthropicApiModelTransport implements ModelTransport {
         usage,
         ...(effectiveRefusal ? { refusal: effectiveRefusal } : {}),
         requestId,
+        ...(answeredModel ? { model: answeredModel } : {}),
       };
     } catch (err) {
       yield {

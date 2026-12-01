@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ModelTransportError } from '../../model/types.js';
-import { classifyRouteException, classifyRouteHttpError } from './errors.js';
+import {
+  classifyRouteException,
+  classifyRouteHttpError,
+  inferStreamErrorStatus,
+  type RouteErrorKind,
+} from './errors.js';
 import {
   parseAnthropicRateLimitHeaders,
   parseCodexRateLimitEvent,
@@ -274,5 +279,134 @@ describe('shared route error classification and rate-limit parsing', () => {
     );
     expect(openai?.utilization).toBeCloseTo(0.1);
     expect(openai?.resetsAt).toBe('2026-11-30T18:00:12Z');
+  });
+
+  it('marks every route’s “too long for the context window” error as an overflow, not a retry or a refusal', () => {
+    const anthropic = classifyRouteHttpError({
+      providerLabel: 'Anthropic API',
+      routeKind: 'anthropic-api',
+      status: 400,
+      bodyText: JSON.stringify({
+        error: {
+          type: 'invalid_request_error',
+          message: 'prompt is too long: 212000 tokens > 200000 maximum',
+        },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(anthropic).toMatchObject({ code: 'context_overflow', retryable: false, statusCode: 400 });
+
+    const openai = classifyRouteHttpError({
+      providerLabel: 'OpenAI API',
+      routeKind: 'openai-api',
+      status: 400,
+      bodyText: JSON.stringify({
+        error: {
+          code: 'context_length_exceeded',
+          message: 'Your input exceeds the context window of this model.',
+        },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(openai.code).toBe('context_overflow');
+
+    // A rate limit that happens to mention the context stays a rate limit.
+    const limited = classifyRouteHttpError({
+      providerLabel: 'OpenAI API',
+      routeKind: 'openai-api',
+      status: 429,
+      bodyText: JSON.stringify({ error: { message: 'maximum context length is 8192 tokens; slow down' } }),
+      nowMs: NOW_MS,
+    });
+    expect(limited.code).not.toBe('context_overflow');
+
+    expect(inferStreamErrorStatus('invalid_request_error', 'prompt is too long')).toBe(400);
+  });
+
+  it('marks Anthropic’s input-plus-output limit and a request too large (413) as an overflow on every route', () => {
+    const routes: readonly RouteErrorKind[] = [
+      'anthropic-api',
+      'openai-api',
+      'chat-completions',
+      'chatgpt-subscription',
+      'chatgpt-gateway',
+    ];
+    const cases: readonly { status: number; bodyText: string }[] = [
+      {
+        status: 400,
+        bodyText: JSON.stringify({
+          type: 'error',
+          error: {
+            type: 'invalid_request_error',
+            message:
+              'input length and `max_tokens` exceed context limit: 197000 + 21333 > 200000, decrease input length or `max_tokens` and try again',
+          },
+        }),
+      },
+      {
+        status: 413,
+        bodyText: JSON.stringify({
+          type: 'error',
+          error: { type: 'request_too_large', message: 'Request exceeds the maximum size' },
+        }),
+      },
+      // The AI gateway's own refusal, in OpenAI's shape, and a proxy's plain page.
+      {
+        status: 413,
+        bodyText: JSON.stringify({
+          error: {
+            message: 'The request is larger than the AI gateway takes (64 MiB).',
+            type: 'invalid_request_error',
+            code: 'request_too_large',
+            param: null,
+          },
+        }),
+      },
+      { status: 413, bodyText: '<html><title>413 Request Entity Too Large</title></html>' },
+    ];
+    for (const routeKind of routes) {
+      for (const { status, bodyText } of cases) {
+        const info = classifyRouteHttpError({
+          providerLabel: 'Provider',
+          routeKind,
+          status,
+          bodyText,
+          nowMs: NOW_MS,
+        });
+        expect(info, `${routeKind} ${status} ${bodyText}`).toMatchObject({
+          code: 'context_overflow',
+          retryable: false,
+          statusCode: status,
+        });
+      }
+      // From an SDK error, and from an error event in the middle of a stream (no HTTP status of its own).
+      const fromSdk = classifyRouteException(
+        Object.assign(new Error('413 Request exceeds the maximum size'), {
+          name: 'APIError',
+          status: 413,
+          error: {
+            type: 'error',
+            error: { type: 'request_too_large', message: 'Request exceeds the maximum size' },
+          },
+        }),
+        { providerLabel: 'Provider', routeKind, nowMs: NOW_MS },
+      );
+      expect(fromSdk.code, routeKind).toBe('context_overflow');
+      const midStream = classifyRouteException(
+        Object.assign(new Error('stream error'), {
+          name: 'APIError',
+          error: {
+            type: 'error',
+            error: {
+              type: 'invalid_request_error',
+              message: 'input length and `max_tokens` exceed context limit: 197000 + 21333 > 200000',
+            },
+          },
+        }),
+        { providerLabel: 'Provider', routeKind, nowMs: NOW_MS },
+      );
+      expect(midStream.code, routeKind).toBe('context_overflow');
+    }
+    expect(inferStreamErrorStatus('request_too_large', 'Request exceeds the maximum size')).toBe(413);
   });
 });

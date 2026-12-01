@@ -272,6 +272,7 @@ export class WriteRecordStore {
           callId: start.callId,
           tool: start.tool,
           inputDigest: start.inputDigest,
+          ...(start.input !== undefined ? { input: start.input } : {}),
           ...(start.label !== undefined ? { label: start.label } : {}),
           attempt: start.attempt,
           startedAtMs: start.atMs,

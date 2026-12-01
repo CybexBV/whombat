@@ -2,6 +2,7 @@
  * Chat Completions `ModelTransport` directly over `fetch` for local models (Ollama, LM Studio,
  * vLLM, llama.cpp) and other OpenAI-compatible endpoints.
  */
+import { answeredModelName } from '../../claude/catalog.js';
 import type {
   ModelAssistantMessage,
   ModelEvent,
@@ -215,6 +216,8 @@ export class ChatCompletionsModelTransport implements ModelTransport {
       let finishReason: string | null = null;
       let usage: ModelUsage | null = null;
       let sawAnyChunk = false;
+      // The model the server says answered (`model` on each chunk), which can differ from the one asked for.
+      let answeredModel: string | null = null;
 
       const toolSlotsByStreamIndex = new Map<number, StreamingToolSlot>();
       const toolSlotsInOrder: StreamingToolSlot[] = [];
@@ -224,6 +227,7 @@ export class ChatCompletionsModelTransport implements ModelTransport {
           throw new Error('Request cancelled');
         }
         sawAnyChunk = true;
+        answeredModel = answeredModelName(chunk.model) ?? answeredModel;
 
         if (isObj(chunk.error)) {
           const errMsg = typeof chunk.error.message === 'string' ? chunk.error.message : 'Stream error';
@@ -408,6 +412,7 @@ export class ChatCompletionsModelTransport implements ModelTransport {
         usage: finalUsage,
         ...(effectiveRefusal ? { refusal: effectiveRefusal } : {}),
         requestId,
+        ...(answeredModel ? { model: answeredModel } : {}),
       };
     } catch (err) {
       yield {
@@ -475,6 +480,7 @@ export class ChatCompletionsModelTransport implements ModelTransport {
     const visibleCalls = refused ? [] : calls;
     const effectiveRefusal = refused ? refusal.trim() || 'The model declined to answer this request.' : null;
     const stopReason = mapFinishReason(finishReason, visibleCalls.length > 0, refused);
+    const answeredModel = answeredModelName(payload.model);
     const usage = parseUsageObject(payload.usage) ?? {
       inputTokens: 0,
       uncachedInputTokens: 0,
@@ -496,6 +502,7 @@ export class ChatCompletionsModelTransport implements ModelTransport {
       usage,
       ...(effectiveRefusal ? { refusal: effectiveRefusal } : {}),
       requestId,
+      ...(answeredModel ? { model: answeredModel } : {}),
     };
   }
 }

@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { AgentProvider } from '../domain/agent.js';
 import { DIGGER_SESSION_PREFIX, DiggerRouteStage } from '../domain/engine.js';
 import { GatewayKind, GatewayProvider, GatewayRefusalCode } from '../domain/gateway.js';
-import { AgentEffort, FastSkippedReason } from '../domain/models.js';
+import { AgentEffort, FastSkippedReason, ModelId } from '../domain/models.js';
 import { KeyId } from '../keys/catalog.js';
 import { utf8ByteLength } from '../text/utf8.js';
 import { ProbeUsage } from './runner.js';
@@ -320,6 +320,8 @@ export const DiggerTurnEvent = z.discriminatedUnion('type', [
     type: z.literal('final'),
     text: z.string().max(DIGGER_PROMPT_MAX),
     usage: DiggerTurnUsage.optional(),
+    /** The model the provider says answered (what the account's default resolved to when no model was named). */
+    model: ModelId.optional(),
   }),
   z.object({ type: z.literal('answered') }),
   z.object({ type: z.literal('steered'), id: z.string().min(1).max(DIGGER_ID_MAX) }),
@@ -369,6 +371,8 @@ export const DiggerTurnStart = z.object({
   policy: DiggerToolPolicy,
   persona: DiggerPersona,
   replyLanguage: z.string().min(1).max(32).nullable().optional(),
+  /** The prompt already says which language to reply in: Digger leaves its own language lines out of the turn. */
+  languageInPrompt: z.boolean().optional(),
   braveApiKey: z.string().min(1).max(DIGGER_TOKEN_MAX).nullable().optional(),
   /** Optional browser relay and Vault login descriptors for this turn (absent/null: browser tools off). */
   browser: DiggerBrowserAccess.nullable().optional(),

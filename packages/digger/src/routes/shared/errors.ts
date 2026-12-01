@@ -9,6 +9,7 @@ import {
   type ModelErrorInfo,
   ModelTransportError,
 } from '../../model/types.js';
+import { isContextOverflowText, REQUEST_TOO_LARGE_STATUS } from '../../usage/failures.js';
 import { getHeader, type HeaderLookup, parseResetValue, toIsoUtc } from './rate-limits.js';
 
 export type RouteErrorKind =
@@ -157,6 +158,8 @@ export function inferStreamErrorStatus(errorTag: string, message: string): numbe
   const combined = `${errorTag} ${message}`;
   if (THIRD_PARTY_EXTRA_USAGE.test(combined)) return 400;
   if (GATEWAY_NO_ROOM.test(combined)) return 429;
+  if (/request_too_large|request exceeds the maximum size/i.test(combined)) return REQUEST_TOO_LARGE_STATUS;
+  if (isContextOverflowText(combined)) return 400;
   if (/overloaded/i.test(combined)) return 529;
   if (/rate[_ ]limit|usage[_ ]limit|insufficient[_ ]quota|quota/i.test(combined)) return 429;
   if (/credit balance is too low|billing_hard_limit|payment[_ ]required/i.test(combined)) return 402;
@@ -262,6 +265,25 @@ export function classifyRouteHttpError(options: {
     };
   }
 
+  // The conversation no longer fits the model's context window, or the request is too large to take (413, whatever
+  // the body says): the loop compacts and tries again, so it keeps the provider's own words, which may name the limit.
+  if (
+    status === REQUEST_TOO_LARGE_STATUS ||
+    (status !== 429 && status < 500 && isContextOverflowText(`${errorTag} ${upstreamDetail}`))
+  ) {
+    return {
+      message: withRequestId(
+        `${options.providerLabel} context window exceeded (${status}): ${upstreamDetail}`,
+      ),
+      code: 'context_overflow',
+      statusCode: status,
+      retryable: false,
+      credentialState: null,
+      credentialUntil: null,
+      requestId,
+    };
+  }
+
   // Rate limits and subscription usage limits (429).
   if (status === 429) {
     const unifiedRejected =
@@ -342,7 +364,7 @@ export function classifyRouteHttpError(options: {
     };
   }
 
-  // Other 4xx request rejections (model_not_found, malformed schema, 409/413 relay refusals).
+  // Other 4xx request rejections (model_not_found, malformed schema, 409 relay refusals).
   return {
     message: withRequestId(`${options.providerLabel} request rejected (${status}): ${upstreamDetail}`),
     code: 'request_rejected',

@@ -82,7 +82,7 @@ function appCode(code: string): TurnFailureCode | null {
   if (code === 'managed.acp_runtimes') return 'provider';
   if (code.startsWith('managed.')) return 'signin';
   if (code === 'provider.usage_failed') return 'provider';
-  if (code === 'provider.uncertain_write') return 'refused';
+  if (code === 'provider.uncertain_write' || code === 'provider.context_overflow') return 'refused';
   if (code.startsWith('provider.')) return 'signin';
   return null;
 }

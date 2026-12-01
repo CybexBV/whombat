@@ -6,8 +6,13 @@
  * `skills_list`, `skill_view` and `skill_manage` with read-before-write when skill review is due),
  * never touching the parent session history, enforcing iteration/token/time budgets, and always
  * returning accumulated usage.
+ *
+ * Like Hermes, the review shows the model the parent turn's own tool list, so its request starts
+ * exactly like the chat's and reads the conversation from the prompt cache instead of paying for
+ * it again; any tool outside the review's own set is refused when called.
  */
 import { join } from 'node:path';
+import { knownContextWindow } from '../compress/compact.js';
 import { planModelRequestCache } from '../context/cache.js';
 import type { MemoryStore } from '../memory/store.ts';
 import { createMemoryTool, type DiggerTool, type MemoryToolInput } from '../memory/tool.ts';
@@ -40,7 +45,7 @@ export const DEFAULT_REVIEW_MAX_ITERATIONS = 16;
 export const DEFAULT_REVIEW_MAX_INPUT_TOKENS_CAP = 600_000;
 /** Hermes `_REVIEW_INPUT_CONTEXT_FRACTION`. */
 export const DEFAULT_REVIEW_INPUT_CONTEXT_FRACTION = 0.75;
-/** Hermes `_REVIEW_MAX_INPUT_TOKENS_FALLBACK` when the model's context window is unknown. */
+/** Hermes `_REVIEW_MAX_INPUT_TOKENS_FALLBACK` when neither a context window nor a known model is given. */
 export const DEFAULT_REVIEW_MAX_INPUT_TOKENS_FALLBACK = 120_000;
 /** Default wall-clock cap for one review pass (2 minutes, matching Whombat's review window). */
 export const DEFAULT_REVIEW_TIMEOUT_MS = 120_000;
@@ -80,7 +85,7 @@ export interface ReviewBudgetOptions {
   /**
    * Explicit aggregate input-token budget across all model calls in the review.
    * Values `<= 0` disable the input-token cap; omitted derives `min(600_000, floor(contextWindow * 0.75))`
-   * or falls back to `120_000`.
+   * from `contextWindow`, else from the review model's known window, else falls back to `120_000`.
    */
   maxInputTokens?: number | null;
   /** Model context window size in tokens (used to derive default `maxInputTokens`). */
@@ -99,11 +104,15 @@ export interface RunPostTurnReviewOptions extends ReviewBudgetOptions {
   /** Same system prompt as the parent turn for prompt-cache prefix parity. */
   systemPrompt?: string | readonly ModelTextBlock[];
   /**
-   * Optional parent tool schemas to advertise when `preserveCacheTools` is true so the prompt-cache
-   * prefix stays byte-identical while dispatch strictly enforces the review tool allowlist.
+   * The parent turn's tool schemas, advertised as they are so the prompt-cache prefix stays byte-identical
+   * while dispatch strictly enforces the review tool allowlist.
    */
   advertisedTools?: readonly ModelToolDefinition[];
-  /** Advertise `advertisedTools` on the wire for cache parity (default false: advertise review tools only). */
+  /**
+   * Advertise `advertisedTools` on the wire for cache parity (default true). The review's own tools are
+   * advertised instead when this is false, when no parent tools are given, or when the parent's list lacks
+   * one of the review's tools (the model couldn't call it, and the cache can't match anyway).
+   */
   preserveCacheTools?: boolean;
   reviewMemory: boolean;
   reviewSkills: boolean;
@@ -134,12 +143,23 @@ export interface RunPostTurnReviewOptions extends ReviewBudgetOptions {
 const UNATTENDED_MEMORY_DELETE_ERROR =
   "Background review may not delete memory entries ('patch'/'remove', including in a batch); 'add' is still available.";
 
-/** Resolves Hermes's aggregate input-token budget for one review pass (`null` = disabled). */
-export function resolveReviewInputTokenBudget(options: ReviewBudgetOptions = {}): number | null {
+/**
+ * Resolves Hermes's aggregate input-token budget for one review pass (`null` = disabled): 75% of the
+ * context window, at most 600k, so a long chat leaves room to list, read and save a skill. Without a given
+ * window the review model's known window is used; an unknown model keeps the cautious 120k.
+ */
+export function resolveReviewInputTokenBudget(
+  options: ReviewBudgetOptions & { model?: string } = {},
+): number | null {
   if (typeof options.maxInputTokens === 'number' && Number.isFinite(options.maxInputTokens)) {
     return options.maxInputTokens > 0 ? Math.trunc(options.maxInputTokens) : null;
   }
-  const win = options.contextWindow;
+  const win =
+    typeof options.contextWindow === 'number' && options.contextWindow > 0
+      ? options.contextWindow
+      : options.model
+        ? knownContextWindow(options.model)
+        : null;
   if (typeof win === 'number' && Number.isFinite(win) && win > 0) {
     return Math.min(
       DEFAULT_REVIEW_MAX_INPUT_TOKENS_CAP,
@@ -185,10 +205,14 @@ export function createReviewMemoryTool(
   };
 }
 
-/** Wraps `skill_view` to record viewed skill files into `readTracker` for read-before-write enforcement. */
+/**
+ * Wraps `skill_view` to record viewed skill files into `readTracker` for read-before-write enforcement. The skill
+ * reads as it did in the chat: `sessionId` (the reviewed chat's) fills `${HERMES_SESSION_ID}` in its text.
+ */
 export function createReviewSkillViewTool(
   catalog: SkillCatalog,
   readTracker: SkillReadTracker,
+  sessionId?: string | null,
 ): DiggerTool<SkillViewInput> {
   const inner = createSkillViewTool(catalog);
   return {
@@ -197,7 +221,7 @@ export function createReviewSkillViewTool(
       const name = typeof input?.name === 'string' ? input.name : '';
       const filePath =
         typeof input?.file_path === 'string' && input.file_path.trim() ? input.file_path.trim() : undefined;
-      const result = await catalog.view(name, filePath);
+      const result = await catalog.view(name, filePath, { sessionId: sessionId ?? null });
       if (result.success && result.skill_dir) {
         const viewedPath = filePath ? join(result.skill_dir, filePath) : join(result.skill_dir, 'SKILL.md');
         await readTracker.markRead(viewedPath);
@@ -458,7 +482,10 @@ export async function runPostTurnReview(options: RunPostTurnReviewOptions): Prom
           reviewTools.set('skills_list', createSkillsListTool(options.skillCatalog));
         }
         if (!options.policy || options.policy.canAllowTool('skill_view')) {
-          reviewTools.set('skill_view', createReviewSkillViewTool(options.skillCatalog, readTracker));
+          reviewTools.set(
+            'skill_view',
+            createReviewSkillViewTool(options.skillCatalog, readTracker, options.sessionId),
+          );
         }
       }
       reviewTools.set(
@@ -476,10 +503,14 @@ export async function runPostTurnReview(options: RunPostTurnReviewOptions): Prom
       inputSchema: t.inputSchema,
     }));
 
-    // Optionally advertise the parent's exact tools[] for prompt-cache parity; dispatch always enforces reviewTools.
+    // Advertise the parent's exact tools[] for prompt-cache parity; dispatch always enforces reviewTools.
+    const parentTools = options.advertisedTools ?? [];
+    const parentNames = new Set(parentTools.map((t) => t.name));
     const advertisedTools: readonly ModelToolDefinition[] =
-      options.preserveCacheTools && options.advertisedTools && options.advertisedTools.length > 0
-        ? options.advertisedTools
+      options.preserveCacheTools !== false &&
+      parentTools.length > 0 &&
+      reviewToolDefs.every((t) => parentNames.has(t.name))
+        ? parentTools
         : reviewToolDefs;
 
     const reviewPrompt = buildReviewPrompt({

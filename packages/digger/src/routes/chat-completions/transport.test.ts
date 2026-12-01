@@ -1,4 +1,5 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -256,5 +257,54 @@ describe('ChatCompletionsModelTransport', () => {
     } finally {
       releaseHold();
     }
+  });
+});
+
+describe('the model that answered on a Chat Completions endpoint', () => {
+  async function answeredModel(reply: (res: ServerResponse) => void) {
+    const server = await startFakeHttpServer((_req, res) => reply(res));
+    servers.push(server);
+    const transport = new ChatCompletionsModelTransport({
+      baseUrl: `${server.baseUrl}/v1`,
+      now: () => NOW_MS,
+    });
+    const events: ModelEvent[] = [];
+    for await (const ev of transport.stream({ model: 'auto', messages: [{ role: 'user', content: 'hi' }] })) {
+      events.push(ev);
+    }
+    const complete = events.find((ev) => ev.type === 'message_complete');
+    expect(complete).toBeDefined();
+    return complete?.type === 'message_complete' ? complete.model : undefined;
+  }
+
+  it('reports the model the chunks name, streamed or not, and nothing for a name that isn’t a model id', async () => {
+    const chunk = (model: unknown, content: string, finish: string | null = null) => ({
+      id: 'chatcmpl_m',
+      model,
+      choices: [{ index: 0, delta: { content }, finish_reason: finish }],
+    });
+    expect(
+      await answeredModel((res) =>
+        writeSseResponse(res, [
+          chunk('example-org/coder-7b', 'Do'),
+          chunk('example-org/coder-7b', 'ne.', 'stop'),
+          '[DONE]',
+        ]),
+      ),
+    ).toBe('example-org/coder-7b');
+    expect(
+      await answeredModel((res) =>
+        writeSseResponse(res, [chunk('/models/coder 7b.gguf', 'Done.', 'stop'), '[DONE]']),
+      ),
+    ).toBeUndefined();
+    expect(
+      await answeredModel((res) =>
+        writeJsonResponse(res, 200, {
+          id: 'chatcmpl_json',
+          model: 'llama3.3:70b',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Done.' }, finish_reason: 'stop' }],
+        }),
+      ),
+    ).toBe('llama3.3:70b');
   });
 });
