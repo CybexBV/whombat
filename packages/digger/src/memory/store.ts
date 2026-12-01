@@ -835,7 +835,8 @@ export class MemoryStore {
         // wherever it stands, between two others. Only what this change adds or edits is checked, so an older entry
         // never blocks every later write.
         const readsBack = (entry: string): boolean => {
-          const asRead = entry.replace(/\r\n?/g, '\n');
+          // Read back trimmed, as the file is read: spaces after a separator line don't hide it.
+          const asRead = entry.replace(/\r\n?/g, '\n').trim();
           const parts = `x${ENTRY_DELIMITER}${asRead}${ENTRY_DELIMITER}x`.split(ENTRY_DELIMITER);
           return parts.length === 3 && parts[1] === asRead;
         };

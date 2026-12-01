@@ -121,6 +121,8 @@ describe('MemoryStore format and Hermes compatibility', () => {
     expect((await store.patch('memory', '02:00', '02:00\r\n§\r\nPhotos weekly')).success).toBe(false);
     // A separator line at the very end joins with the next entry's separator and splits that one on reload.
     expect((await store.add('memory', 'Router at 10.100.0.1\n§')).success).toBe(false);
+    // Spaces after it don't hide it: entries are read back trimmed.
+    expect((await store.patch('memory', '02:00', '02:00\n§ ')).success).toBe(false);
     expect((await store.add('memory', 'Printer on floor 2')).success).toBe(true);
 
     const reloaded = new MemoryStore({ profileDir });
