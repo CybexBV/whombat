@@ -1026,6 +1026,16 @@ describe('VAT the owner chooses', () => {
     expect(withReverseChargeVat(at19, 0, { accounts: ACCOUNTS })).toEqual({ ok: false, missing: ['rate'] });
     const at21 = withReverseChargeVat(at19, 0, { accounts: ACCOUNTS, rate: '21' });
     expect(at21.ok && brief(at21.lines).map((l) => l[1] || l[2])).toEqual([10000, 2100, 2100, 10000]);
+    // A line naming no rate may carry either Dutch rate, and no other.
+    const unnamed = (vat: number) => [
+      proposalLine('4500', 10000, { vatCode: 'eu_services', vatBase: 10000 }),
+      proposalLine('1520', vat, { vatCode: 'eu_services', vatBase: 10000 }),
+      proposalLine('1530', -vat, { vatCode: 'eu_services', vatBase: 10000 }),
+      proposalLine('1600', -10000),
+    ];
+    expect(reverseChargeMisfits(unnamed(2100), ACCOUNTS)).toEqual([]);
+    expect(reverseChargeMisfits(unnamed(900), ACCOUNTS)).toEqual([]);
+    expect(reverseChargeMisfits(unnamed(1900), ACCOUNTS)).toEqual([0]);
     // A pair worked out at 19% is held back.
     const pair19 = [
       at19[0] as ProposalLine,

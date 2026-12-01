@@ -858,8 +858,8 @@ function isPurchaseLine(
 
 /**
  * The lines under reverse charge whose VAT doesn't fit: a purchase line without an input VAT and VAT due pair of its
- * code and base beside it, with a pair that isn't its (Dutch) rate of that base, or with a base that is no longer its
- * own amount (a changed amount whose VAT stayed behind); and VAT under a reverse-charge code that no purchase line's
+ * code and base beside it, with a pair that isn't its Dutch rate of that base (21% or 9% when it names no rate above
+ * 0%), at a foreign rate, or with a base that is no longer its own amount (a changed amount whose VAT stayed behind); and VAT under a reverse-charge code that no purchase line's
  * pair holds (the supplier's VAT, or a pair left behind). Posting one would put the purchase in the return with the VAT
  * of another amount, or none, or deduct VAT the buyer can't. A purchase kept in another currency is checked in that
  * currency when its pair is too, so a conversion's cent never counts against it.
@@ -874,25 +874,28 @@ export function reverseChargeMisfits(
     if (!isReverseCharge(line.vatCode) || !isPurchaseLine(lines, index, accounts)) return [];
     const pair = reverseChargePair(lines, index, accounts);
     if (pair) paired.add(pair.input).add(pair.due);
-    const rate = line.vatRate;
+    // The line's own rate when it names a Dutch one; a line that names none above 0% (an EU invoice shows 0%) may
+    // carry either Dutch rate; a foreign rate is none the buyer charges.
+    const rates = dutchRate(line.vatRate) ? [line.vatRate] : positiveRate(line.vatRate) ? [] : ['21', '9'];
     const foreign = line.sourceCurrency !== null && line.sourceAmount !== null;
     const ownBase =
       foreign || line.vatBase === null || Math.abs(line.vatBase) === Math.abs(signedAmount(line));
-    if (!dutchRate(rate) || !ownBase) return [index];
-    const vat = percentOf(baseOf(line), rate);
+    if (rates.length === 0 || !ownBase) return [index];
     // A base so small its VAT rounds to nothing has no pair to carry it.
-    if (!pair) return vat === 0 ? [] : [index];
+    if (!pair) return rates.some((rate) => percentOf(baseOf(line), rate) === 0) ? [] : [index];
     const input = lines[pair.input] as ProposalLine;
     const due = lines[pair.due] as ProposalLine;
     const sign = Math.sign(signedAmount(line));
     const inSource =
       foreign &&
       [input, due].every((l) => l.sourceCurrency === line.sourceCurrency && l.sourceAmount !== null);
-    const fits = inSource
-      ? input.sourceAmount === percentOf(line.sourceAmount as number, rate) &&
-        due.sourceAmount === input.sourceAmount &&
-        Math.sign(signedAmount(input)) === sign
-      : signedAmount(input) === sign * vat;
+    const fits = rates.some((rate) =>
+      inSource
+        ? input.sourceAmount === percentOf(line.sourceAmount as number, rate) &&
+          due.sourceAmount === input.sourceAmount &&
+          Math.sign(signedAmount(input)) === sign
+        : signedAmount(input) === sign * percentOf(baseOf(line), rate),
+    );
     return fits ? [] : [index];
   });
   const stray = lines.flatMap((l, i) =>
