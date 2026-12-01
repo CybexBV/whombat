@@ -23,7 +23,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { type ServerMessageKey, tpServer, tServer } from '../../i18n/catalog';
-import { conflict, notFound } from '../../lib/errors';
+import { badRequest, conflict, notFound } from '../../lib/errors';
 import { proposalView } from '../booking/proposals';
 import { toFinanceDossierSummary } from '../documents/views';
 import { checkDraftFits } from '../ledger/approve';
@@ -321,8 +321,12 @@ type DossierAct =
 export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> = async (input, ask) => {
   const t = wordsFor(ask);
   const act = input.act;
+  // The yes drafts at this rate: one that isn't above zero would only be refused after it.
+  if (act.action === 'ready' && act.fxRate !== undefined && !(Number(act.fxRate) > 0))
+    throw badRequest('The rate must be above zero.');
   const row = await dossierAt(ask.db, ask.burrowId, input.dossierId, act.expectedVersion);
-  const business = await businessName(ask.db, ask.burrowId, row.adminId);
+  const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
+  const business = admin?.name ?? null;
   const title =
     act.action === 'link'
       ? t(act.relatedDossierId ? 'finance.card.link.title' : 'finance.card.unlink.title')
@@ -338,7 +342,16 @@ export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> =
         document: await dossierLine(ask.db, ask.burrowId, act.relatedDossierId, t),
       }),
     );
-  if (act.action === 'ready') extra.push(t('finance.card.ready.after'));
+  if (act.action === 'ready') {
+    // The rate is used only for an invoice in another currency than the books': the owner sees the one the yes uses.
+    const currency = row.fields.currency;
+    const rate = act.fxRate && admin && currency && currency !== admin.currency ? act.fxRate : null;
+    extra.push(
+      rate
+        ? t('finance.card.ready.afterAtRate', { rate, base: admin?.currency ?? '', currency: currency ?? '' })
+        : t('finance.card.ready.after'),
+    );
+  }
   if (act.action === 'not_invoice' || act.action === 'duplicate')
     extra.push(t('finance.card.not_invoice.after'));
   if (act.action === 'reopen') extra.push(t('finance.card.reopen.after'));

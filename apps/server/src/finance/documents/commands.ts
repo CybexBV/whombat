@@ -395,7 +395,10 @@ export const financeActOnDossier = financeCommand({
         });
         const saved = await save({ ...bumped, problem: null }, { promote: true }, null);
         if (!input.fxRate) return toFinanceDossier(tx, saved.row);
-        return toFinanceDossier(tx, await draftAtOwnersRate(tx, ctx, saved.row, input.fxRate, ownerId));
+        return toFinanceDossier(
+          tx,
+          await draftAtOwnersRate(tx, ctx, saved.row, input.fxRate, ownerId, madeBy(ctx)),
+        );
       }
       case 'not_invoice': {
         refuseBooking(row);

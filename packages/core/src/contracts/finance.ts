@@ -407,7 +407,8 @@ export const FinanceDossierRouteBody = z.strictObject({
 export const FinanceDossierActBody = z.discriminatedUnion('action', [
   /**
    * The fields are checked: it may become a booking proposal. An invoice in another currency than the books' is drafted
-   * only at a rate: `fxRate` (books' currency per unit of the invoice's) drafts it at once as the owner's own.
+   * only at a rate: `fxRate` (books' currency per unit of the invoice's) drafts it at once, as the owner's own (the
+   * assistant's when the yes was to its card).
    */
   z.strictObject({ action: z.literal('ready'), expectedVersion: ExpectedVersion, fxRate: FxRate.optional() }),
   z.strictObject({ action: z.literal('not_invoice'), expectedVersion: ExpectedVersion }),

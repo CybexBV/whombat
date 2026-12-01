@@ -102,8 +102,9 @@ export async function draftFromDossier(
 
 /**
  * Propose booking with the owner's rate: booking drafts nothing for an invoice in another currency than the books'
- * without one, so the owner's press drafts it at once, as the owner's own draft (the rate is theirs, `manual`). The
- * dossier as it is afterwards; still `ready` when the draft can't be made (what else it lacks shows as before).
+ * without one, so the owner's press drafts it at once (the rate is given, `manual`). The draft is the owner's own, or
+ * the assistant's when the yes was to its card, which named the rate. The dossier as it is afterwards; still `ready`
+ * when the draft can't be made (what else it lacks shows as before).
  */
 export async function draftAtOwnersRate(
   tx: Tx,
@@ -111,10 +112,11 @@ export async function draftAtOwnersRate(
   dossier: DossierRow,
   rate: string,
   ownerId: string,
+  madeBy: 'person' | 'assistant',
 ): Promise<DossierRow> {
   if (!dossier.adminId || dossier.status !== 'ready') return dossier;
   if (!(Number(rate) > 0)) throw badRequest('The rate must be above zero.');
-  const out = await draftFromDossier(tx, ctx, dossier, 'person', { rate, source: 'manual' });
+  const out = await draftFromDossier(tx, ctx, dossier, madeBy, { rate, source: 'manual' });
   if ('missing' in out) return dossier;
   await ctx.emit({
     type: 'finance.drafts_made',

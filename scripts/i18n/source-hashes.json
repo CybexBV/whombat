@@ -13437,6 +13437,7 @@
   "server:finance.card.post.question": "26c6b49e7a67797f",
   "server:finance.card.post.title": "f3163d60bc3d789c",
   "server:finance.card.ready.after": "49d29cfd433758c3",
+  "server:finance.card.ready.afterAtRate": "b964fb5d23cbcd44",
   "server:finance.card.ready.title": "4d04fe2284f1b799",
   "server:finance.card.reject.after": "0a2b75898c6fecdb",
   "server:finance.card.reject.ask": "0f0ac5b39ead3fec",

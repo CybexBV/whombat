@@ -498,7 +498,7 @@ export const FINANCE_MCP_TOOLS = {
   finance_dossier_act: write({
     name: 'finance_dossier_act',
     title: 'Decide on a Finance document',
-    description: `Asks the owner to mark a dossier ready to book, not an invoice, a duplicate (of) or not, link a credit note to its invoice, or reopen it. ${CARD}`,
+    description: `Asks the owner to mark a dossier ready to book, not an invoice, a duplicate (of) or not, link a credit note to its invoice, or reopen it. An invoice in another currency than the books' needs fxRate with ready (above zero, books' currency per 1 of the invoice's): the card names it, and the draft it makes is yours. ${CARD}`,
     input: FinanceDossierActInput,
     output: commitOutcome({ dossier: FinanceDossier }),
   }),
