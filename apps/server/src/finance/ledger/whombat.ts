@@ -100,6 +100,7 @@ async function writeEntry(
     reversesEntryId: entry.reversesEntryId,
     reason: entry.reason ?? null,
     importId: entry.importId,
+    lineCount: lines.length,
     at: ctx.now,
     by: ctx.actor.id,
   });

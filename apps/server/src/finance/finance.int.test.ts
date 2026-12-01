@@ -275,8 +275,9 @@ describe('the journal', () => {
     `) as unknown as [{ next: number }];
     await t.services.sql.begin(async (tx) => {
       await tx`
-        insert into finance_entries (id, burrow_id, admin_id, number, entry_date, kind, description, at)
-        values (${entryId}, ${TEST_BURROW_ID}, ${adminRowId}, ${next}, ${day}, 'memorial', 'Test', now())
+        insert into finance_entries (id, burrow_id, admin_id, number, entry_date, kind, description, line_count, at)
+        values (${entryId}, ${TEST_BURROW_ID}, ${adminRowId}, ${next}, ${day}, 'memorial', 'Test', ${lines.length},
+          now())
       `;
       for (const [i, l] of lines.entries())
         await tx`
@@ -326,6 +327,28 @@ describe('the journal', () => {
     );
     await expect(sql`delete from finance_entries where id = ${entryId}`).rejects.toThrow(/append-only/);
     await expect(sql`truncate finance_lines`).rejects.toThrow(/append-only/);
+  });
+
+  it('refuses lines added to a posted entry later, even a balanced pair', async () => {
+    const entryId = await rawEntry('2027-03-05', [
+      { code: '4200', debit: 1000, credit: 0 },
+      { code: '1600', debit: 0, credit: 1000 },
+    ]);
+    const append = t.services.sql.begin(async (tx) => {
+      for (const [i, l] of [
+        { code: '4200', debit: 700, credit: 0 },
+        { code: '1600', debit: 0, credit: 700 },
+      ].entries())
+        await tx`
+          insert into finance_lines (id, burrow_id, entry_id, admin_id, line_no, account_id, debit, credit, description)
+          values (${newId('financeLine')}, ${TEST_BURROW_ID}, ${entryId}, ${adminRowId}, ${i + 3},
+            ${accountIds.get(l.code) as string}, ${l.debit}, ${l.credit}, 'Test')
+        `;
+    });
+    await expect(append).rejects.toThrow(/takes no new lines/);
+    const [left] = await t.services
+      .sql`select count(*)::int as n from finance_lines where entry_id = ${entryId}`;
+    expect(left?.n).toBe(2);
   });
 
   it('refuses an entry dated in a closed month, and takes it again once reopened', async () => {
@@ -427,8 +450,8 @@ describe('the journal', () => {
       idempotencyKey: 'reverse-hosting-0002',
     });
     expect(otherUndo.statusCode).toBe(409);
-    // Numbers stay gapless: the earlier raw entries took 1 and 2, the posting 3, its reversal 4.
-    expect([posted.entry.number, reversal.number]).toEqual([3, 4]);
+    // Numbers stay gapless: the earlier raw entries took 1 to 3, the posting 4, its reversal 5.
+    expect([posted.entry.number, reversal.number]).toEqual([4, 5]);
   });
 
   it('refuses a posting whose proposal can’t be posted, saying why', async () => {

@@ -472,6 +472,11 @@ export const financeEntries = pgTable(
     /** On a reversal: the owner's reason for it. */
     reason: text('reason'),
     importId: text('import_id'),
+    /**
+     * How many lines it was posted with. The database holds the entry to it at commit, so no later transaction can
+     * add lines to a posted entry, balanced or not.
+     */
+    lineCount: integer('line_count').notNull(),
     at: ts('at').notNull(),
     /** Who posted it (a principal id), kept as written: a journal row never changes. */
     by: text('by'),
