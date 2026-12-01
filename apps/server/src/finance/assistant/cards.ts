@@ -28,7 +28,7 @@ import { toFinanceDossierSummary } from '../documents/views';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { staleError } from '../module';
 
-/** The most booking or account lines a card lists; the rest are counted. */
+/** The most accounts a card lists; the rest are counted. */
 const CARD_LINES = 12;
 
 type Words = (key: ServerMessageKey, vars?: Record<string, string | number>) => string;
@@ -59,12 +59,17 @@ function card(
 }
 
 async function businessName(db: Db, burrowId: string, adminId: string | null): Promise<string | null> {
+  return (await businessOf(db, burrowId, adminId))?.name ?? null;
+}
+
+/** A business's short name and the currency its books are kept in. */
+async function businessOf(db: Db, burrowId: string, adminId: string | null) {
   if (!adminId) return null;
   const [row] = await db
-    .select({ name: financeAdministrations.name })
+    .select({ name: financeAdministrations.name, currency: financeAdministrations.baseCurrency })
     .from(financeAdministrations)
     .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, burrowId)));
-  return row?.name ?? null;
+  return row ?? null;
 }
 
 async function requireBusiness(db: Db, burrowId: string, adminId: string) {
@@ -76,12 +81,15 @@ async function requireBusiness(db: Db, burrowId: string, adminId: string) {
   return row;
 }
 
-/** A booking's lines as `4000 Office costs: debit €121,00`, at most `CARD_LINES` of them. */
+/**
+ * A booking's lines as `4000 Office costs: debit €121,00`, every one of them in the business's own currency: the card is
+ * all the owner sees before their yes posts it.
+ */
 async function bookingLines(
   db: Db,
   adminId: string,
   lines: readonly ProposalLine[],
-  ask: FinanceAskContext,
+  currency: string,
   t: Words,
 ): Promise<string[]> {
   const codes = [...new Set(lines.map((l) => l.accountCode))];
@@ -92,24 +100,17 @@ async function bookingLines(
         .where(and(eq(financeAccounts.adminId, adminId), inArray(financeAccounts.code, codes)))
     : [];
   const names = new Map(named.map((a) => [a.code, a.name]));
-  const out = lines.slice(0, CARD_LINES).map((l) => {
+  return lines.map((l) => {
     const account = t('finance.card.account', {
       code: l.accountCode,
       name: names.get(l.accountCode) ?? '',
     }).trim();
     const side =
       l.debit > 0
-        ? t('finance.card.debit', { account, amount: cardMoney(l.debit) })
-        : t('finance.card.credit', { account, amount: cardMoney(l.credit) });
+        ? t('finance.card.debit', { account, amount: cardMoney(l.debit, currency) })
+        : t('finance.card.credit', { account, amount: cardMoney(l.credit, currency) });
     return l.vatCode ? t('finance.card.vat', { line: side, code: l.vatCode }) : side;
   });
-  if (lines.length > CARD_LINES)
-    out.push(
-      tpServer(ask.locale, 'finance.card.more', lines.length - CARD_LINES, {
-        count: lines.length - CARD_LINES,
-      }),
-    );
-  return out;
 }
 
 /** A draft booking at the version the assistant read, or refused as the owner would be. */
@@ -160,7 +161,8 @@ async function dossierAt(db: Db, burrowId: string, dossierId: string, expectedVe
 export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }> = async (input, ask) => {
   const t = wordsFor(ask);
   const row = await draftAt(ask.db, ask.burrowId, input.proposalId, input.expectedVersion);
-  const business = await businessName(ask.db, ask.burrowId, row.adminId);
+  const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
+  const business = admin?.name ?? null;
   return card(ask, t, {
     attempt: 'post a booking in Finance',
     act: 'post',
@@ -172,7 +174,9 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
         date: row.entryDate,
         description: row.description || t('finance.card.noDescription'),
       }),
-      ...(await bookingLines(ask.db, row.adminId, row.lines, ask, t)),
+      // The yes posts exactly this version of the draft: a later change asks again.
+      t('finance.card.version', { version: row.version }),
+      ...(await bookingLines(ask.db, row.adminId, row.lines, admin?.currency ?? 'EUR', t)),
       t('finance.card.post.after'),
     ],
     cardText: t('finance.card.post.ask'),
@@ -187,7 +191,8 @@ export const askReject: FinanceAsk<{
 }> = async (input, ask) => {
   const t = wordsFor(ask);
   const row = await draftAt(ask.db, ask.burrowId, input.proposalId, input.expectedVersion);
-  const business = await businessName(ask.db, ask.burrowId, row.adminId);
+  const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
+  const business = admin?.name ?? null;
   return card(ask, t, {
     attempt: 'reject a draft booking in Finance',
     act: 'reject',
@@ -199,7 +204,8 @@ export const askReject: FinanceAsk<{
         date: row.entryDate,
         description: row.description || t('finance.card.noDescription'),
       }),
-      ...(await bookingLines(ask.db, row.adminId, row.lines, ask, t)),
+      t('finance.card.version', { version: row.version }),
+      ...(await bookingLines(ask.db, row.adminId, row.lines, admin?.currency ?? 'EUR', t)),
       ...(input.reason ? [t('finance.card.why', { reason: input.reason })] : []),
       t('finance.card.reject.after'),
     ],
@@ -353,7 +359,9 @@ export const askExplain: FinanceAsk<{
     .from(financeDifferences)
     .where(and(eq(financeDifferences.id, input.differenceId), eq(financeDifferences.burrowId, ask.burrowId)));
   if (!row) throw notFound('Difference');
-  const business = await businessName(ask.db, ask.burrowId, row.adminId);
+  const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
+  const business = admin?.name ?? null;
+  const currency = admin?.currency ?? 'EUR';
   return card(ask, t, {
     attempt: 'explain a difference in Finance',
     act: 'explain',
@@ -365,7 +373,10 @@ export const askExplain: FinanceAsk<{
         key: row.key,
         period: row.periodKey,
       }),
-      t('finance.card.explain.amounts', { ours: cardMoney(input.ours), theirs: cardMoney(input.theirs) }),
+      t('finance.card.explain.amounts', {
+        ours: cardMoney(input.ours, currency),
+        theirs: cardMoney(input.theirs, currency),
+      }),
       t('finance.card.explain.text', { text: input.explanation }),
     ],
     cardText: t('finance.card.explain.ask'),
