@@ -374,6 +374,12 @@ export const DiggerTurnStart = z.object({
   resumeSessionId: z.string().min(1).max(DIGGER_ID_MAX).nullable().optional(),
   freshIfSessionGone: z.boolean().optional(),
   replyOnly: z.boolean().optional(),
+  /**
+   * The turn has the owner's books open from its start (`DispatchContext.financeTurn`): Digger's policy counts them as
+   * in view before its first call, so every tool result of the turn says so. Absent: they come into view during the
+   * turn, if at all.
+   */
+  financeTurn: z.literal(true).optional(),
   prompt: z.string().max(DIGGER_PROMPT_MAX),
   attachments: z.array(DiggerAttachment).max(DIGGER_ATTACHMENTS_MAX),
   model: z.string().min(1).max(200).nullable().optional(),

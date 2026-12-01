@@ -153,6 +153,8 @@ describe('digger wire protocol', () => {
       apiKeyStart,
       localStart,
       { ...sampleTurnStart(), route: { kind: 'none', stage: 'parity', provider: 'claude' } },
+      // A turn with the owner's books open from its start says so, so Digger counts them in view before its first call.
+      { ...sampleTurnStart(), financeTurn: true },
       { type: 'turn.steer', dispatchId: 'dsp_01', id: 'msg_2', prompt: 'Also check the shed.' },
       { type: 'turn.cancel', dispatchId: 'dsp_01', reason: 'cancelled' },
       {

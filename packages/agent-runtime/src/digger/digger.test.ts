@@ -283,6 +283,29 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     });
   });
 
+  it('tells Digger over the wire when a turn has the books open from its start', async () => {
+    const seen: DiggerTurnStart[] = [];
+    const server = await startServer({
+      async run(start, ctx) {
+        seen.push(start);
+        const { sessionId } = ctx.sessions.create();
+        ctx.emit({ type: 'session', sessionId });
+        ctx.emit({ type: 'final', text: DIGGER_SKELETON_REPLY });
+        return { stopReason: 'end_turn' };
+      },
+    });
+    const provider = new DiggerProvider({
+      kind: 'claude',
+      root: join(dir, 'hermes'),
+      connect: directConnect(server.socketPath),
+    });
+    const books = makeCtx();
+    books.financeTurn = true;
+    await collect(provider.runTurn(makeInput(dir, { context: books }), new AbortController().signal));
+    await collect(provider.runTurn(makeInput(dir, { context: makeCtx() }), new AbortController().signal));
+    expect(seen.map((s) => s.financeTurn)).toEqual([true, undefined]);
+  });
+
   it('tells Digger when the prompt already carries the reply-language lines', async () => {
     const seen: DiggerTurnStart[] = [];
     const server = await startServer({
