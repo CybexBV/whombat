@@ -878,7 +878,8 @@ export type ImportSummaryPart =
         | 'fin.imp.sum.balances'
         | 'fin.imp.sum.payrollRuns'
         | 'fin.imp.sum.accounts'
-        | 'fin.imp.sum.skipped';
+        | 'fin.imp.sum.skipped'
+        | 'fin.imp.sum.changedRuns';
       n: number;
     };
 
