@@ -139,9 +139,11 @@ export class HostsRealtime {
     if (this.#timer || !this.#off) return;
     this.#timer = setTimeout(() => {
       this.#timer = null;
-      this.#flushing = this.flush().finally(() => {
-        this.#flushing = null;
+      // A later flush may already wait on this one and stand in its place: only this flush's own mark is cleared.
+      const flushing = this.flush().finally(() => {
+        if (this.#flushing === flushing) this.#flushing = null;
       });
+      this.#flushing = flushing;
     }, this.flushMs);
     this.#timer.unref?.();
   }
