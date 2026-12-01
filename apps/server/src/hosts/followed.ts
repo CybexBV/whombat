@@ -200,6 +200,7 @@ async function wakeFor(ctx: ApplyContext, row: FollowedTaskRow, threadRootId: st
         threadRootId ? eq(dispatches.threadRootId, threadRootId) : isNull(dispatches.threadRootId),
         person ? eq(dispatches.onBehalfOfAccountId, person) : isNull(dispatches.onBehalfOfAccountId),
         eq(dispatches.capped, asked.capped),
+        asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
       ),
     )
     .orderBy(asc(dispatches.createdAt));

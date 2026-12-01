@@ -4,6 +4,7 @@ import { api, buildPath, DelegationCard, newId } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { addTestMember } from '../channels/testing';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { hashToken } from '../council/run';
 import { inProcessShots, setShotRunner } from '../council/shots-pool';
@@ -1304,5 +1305,63 @@ describe('a task’s pictures', () => {
       .where(and(eq(attachments.conversationId, IDS.dmDusty), eq(attachments.state, 'deleted')));
     expect(raw.length).toBeGreaterThanOrEqual(2);
     expect((await post(shot('after'), page(true), 'image/png')).status).toBe(404);
+  });
+});
+
+describe('a list a member asked for', () => {
+  it('wakes the agent as that member’s turn, also once the owner’s turn moved its card', async () => {
+    await doneWithWakes();
+    const otto = await addTestMember(t, 'Otto', 'ask', IDS.mara);
+    const a = await turn();
+    const res = await a.call('delegate_offer', {
+      title: 'Plainer footer',
+      intro: 'Otto asked for a plainer footer.',
+      project: 'Demo site',
+      start: true,
+      pullRequests: false,
+      merge: false,
+      tasks: [{ title: 'Plainer footer', brief: 'Make the footer plainer.' }],
+    });
+    await a.end();
+    const id = res.delegationId as string;
+    try {
+      await db().update(dispatches).set({ askedById: otto, capped: true }).where(eq(dispatches.id, a.id));
+      const offered = (await card(id)).message?.id;
+      // Mara writes under it, and her turn changes the card: it moves to the thread's end.
+      const ep = api.messages.send;
+      const sent = await t.api.inject({
+        method: ep.method,
+        url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq', conversationId: IDS.dmDusty })}`,
+        headers: { cookie },
+        payload: { text: 'Keep the links, though.', threadRootId: ROOT },
+      });
+      expect(sent.statusCode).toBe(201);
+      await db()
+        .update(dispatches)
+        .set({ state: 'done' })
+        .where(and(eq(dispatches.agentId, IDS.dusty), eq(dispatches.state, 'queued')));
+      const b = await turn();
+      expect(
+        await b.call('delegate_update', {
+          delegationId: id,
+          add: [{ title: 'Keep the links', brief: 'Keep the footer’s links.' }],
+        }),
+      ).toMatchObject({ status: 'ok' });
+      await b.end();
+      const moved = (await card(id)).message;
+      expect(moved?.id).not.toBe(offered);
+      expect(moved?.dispatchId).toBe(a.id);
+
+      for (const task of await tasksOf(id))
+        if (task.state === 'working') t3.finish(task.threadId as string, `Done: ${task.title}.`);
+      await pass();
+      expect((await tasksOf(id)).map((x) => x.state)).toEqual(['done', 'done']);
+      const woken = (await wakes()).filter((w) => w.state === 'queued');
+      expect(woken).toHaveLength(1);
+      expect(woken[0]).toMatchObject({ askedById: otto, capped: true });
+    } finally {
+      await press('stop', { delegationId: id });
+      await doneWithWakes();
+    }
   });
 });

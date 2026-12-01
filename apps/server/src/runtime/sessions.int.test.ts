@@ -27,7 +27,12 @@ import { sendMessage } from '../commands/messages';
 import { dispatches, hermesSessionDrops, messages, principals, runs } from '../db/schema/index';
 import { indexMessage } from '../domain/search-index';
 import { recordGatewayRoute } from '../gateway/claim';
-import { hermesHomeRestored, hermesHousekeeping, kickHermesHousekeeping } from '../hermes-home/housekeeping';
+import {
+  hermesHomeRestored,
+  hermesHousekeeping,
+  homeOf,
+  kickHermesHousekeeping,
+} from '../hermes-home/housekeeping';
 import { PRUNE_EVERY_MS } from '../hermes-home/prune';
 import { useHermesHome } from '../hermes-home/service';
 import { onBehalfOf, TOOL_HANDLERS, type ToolContext } from '../mcp/tools';
@@ -36,7 +41,7 @@ import { useTestServer } from '../test/harness';
 import { waitFor } from '../test/runner';
 import { CHANNEL_GONE } from './asker';
 import { buildDispatchContext } from './context';
-import { chooseSession, sessionForClaim } from './sessions';
+import { chooseSession, dropSessions, sessionForClaim } from './sessions';
 import { cancelDispatch } from './stop';
 
 const t = useTestServer({ seed: true, app: true });
@@ -696,6 +701,61 @@ describe('a Chat thread’s Hermes session', () => {
       .from(hermesSessionDrops)
       .where(eq(hermesSessionDrops.sessionId, 'local-bike'));
     expect(drops).toHaveLength(1);
+  });
+
+  it('a stopped turn that failed in a session it names only then has that session forgotten', async () => {
+    await say(IDS.mara, IDS.dmDusty, 'Sort the garden tools.');
+    const turn = await claim();
+    expect((await t.commit(IDS.mara, cancelDispatch, { dispatchId: turn.dispatch.id })).status).toBe('ok');
+    await complete(turn, { outcome: 'failed', error: 'stopped', providerSessionId: 'hermes:local-tools' });
+    const [ended] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.dispatch.id));
+    expect(ended).toMatchObject({ state: 'cancelled', providerSessionId: null, leaseExpiresAt: null });
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-tools'));
+    expect(drops).toHaveLength(1);
+  });
+
+  it('a turn Whombat ended before its runner let go has a session it names only then forgotten', async () => {
+    await say(IDS.mara, IDS.dmDusty, 'Water the plants.');
+    const turn = await claim();
+    // Taken over: Whombat ended it while the runner still held it.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', cancelReason: 'cancelled', finishedAt: new Date() })
+      .where(eq(dispatches.id, turn.dispatch.id));
+    await complete(turn, { outcome: 'done', providerSessionId: 'hermes:local-watering' });
+    const [ended] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.dispatch.id));
+    expect(ended).toMatchObject({ state: 'cancelled', providerSessionId: null });
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-watering'));
+    expect(drops).toHaveLength(1);
+  });
+
+  it('a session forgotten after the claim chose it reaches the runner as a fresh one, with the whole window', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Plan the barbecue.');
+    const first = await claim();
+    await say(IDS.dusty, IDS.dmDusty, 'I’ll start with the grill.', root);
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-bbq' });
+    await say(IDS.mara, IDS.dmDusty, 'Add corn.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:local-bbq');
+    const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, second.dispatch.id));
+    if (!row) throw new Error('no turn');
+    // Forgotten between the claim's choice and the runner: as an edit committing just then leaves it.
+    await t.services.pipeline.transactAccount((tx, session) =>
+      dropSessions(
+        { tx, services: t.services, background: session.background.bind(session), now: new Date() },
+        [{ home: homeOf(row.onBehalfOfAccountId), session: 'local-bbq', dispatchIds: [] }],
+      ),
+    );
+    const again = await buildDispatchContext(t.services, row);
+    expect(again.dispatch.providerSessionId).toBeNull();
+    expect(shown(again)).toEqual(expect.arrayContaining(['I’ll start with the grill.', 'Add corn.']));
+    await complete(second, { outcome: 'done', providerSessionId: 'hermes:local-bbq-2' });
   });
 
   it('a turn an edit marked between its claim and its session’s choice starts fresh', async () => {

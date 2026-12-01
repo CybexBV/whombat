@@ -140,11 +140,11 @@ export function toolItem(row: ScheduleRow, timeZone: string, now: Date): z.input
 
 /**
  * What a turn may see of its agent's schedules (RA-DC15): active and paused ones in this conversation or for the
- * person this turn is for; the rest only counted.
+ * person this turn is for, never one in a channel hidden from the turn (`channelsHiddenInTurn`); the rest only counted.
  */
 export async function schedulesForTurn(
   db: Db | Tx,
-  turn: { agentId: string; conversationId: string; forAccountId: string | null },
+  turn: { agentId: string; conversationId: string; forAccountId: string | null; hidden: readonly string[] },
 ): Promise<{ seen: ScheduleRow[]; others: number }> {
   const rows = await db
     .select()
@@ -153,8 +153,9 @@ export async function schedulesForTurn(
     .orderBy(agentSchedules.createdAt, agentSchedules.id);
   const seen = rows.filter(
     (r) =>
-      r.conversationId === turn.conversationId ||
-      (turn.forAccountId !== null && r.forAccountId === turn.forAccountId),
+      !turn.hidden.includes(r.conversationId) &&
+      (r.conversationId === turn.conversationId ||
+        (turn.forAccountId !== null && r.forAccountId === turn.forAccountId)),
   );
   return { seen, others: rows.length - seen.length };
 }

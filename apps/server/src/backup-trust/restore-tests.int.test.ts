@@ -12,7 +12,7 @@
 import { RESTORE_TEST_FAILED_HINT, RESTORE_TEST_TAG } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { restoreTests } from '../db/schema/index';
+import { burrows, restoreTests } from '../db/schema/index';
 import { startHosts } from '../hosts/index';
 import { hostsFor } from '../hosts/service';
 import { FakeHostsService, problem } from '../hosts/testing/fake';
@@ -113,6 +113,23 @@ async function finished() {
 }
 
 beforeAll(async () => {
+  // The weekly test starts by itself in the quiet hours (03:00 to 05:00 unless moved): hours away from now, so a run
+  // at night sees only the tests' own.
+  const [home] = await t.services.db
+    .select({ timeZone: burrows.timeZone })
+    .from(burrows)
+    .where(eq(burrows.id, TEST_BURROW_ID));
+  const clockIn = (hours: number) =>
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: home?.timeZone ?? 'UTC',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date(t.services.clock().getTime() + hours * 3_600_000));
+  await t.services.db
+    .update(burrows)
+    .set({ changeWindowStart: clockIn(6), changeWindowEnd: clockIn(7) })
+    .where(eq(burrows.id, TEST_BURROW_ID));
   await fake.start();
   cookie = (await sessionFor(t.services, IDS.mara)).cookie;
   startHosts(t.services);

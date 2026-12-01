@@ -5,7 +5,7 @@
  * returning, so "immediately" here means: call the command, then search, with nothing in between.
  */
 import { api, endpointUrl } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { deleteMessage } from '../commands/message-edits';
@@ -19,7 +19,7 @@ import type { InProcessApi } from '../test/api';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { postMessage } from './messages';
-import { dropEntriesOfGoneMessages, indexMessage } from './search-index';
+import { dropEntriesOfGoneMessages, indexMessage, reindexEditedMessages } from './search-index';
 
 const t = useTestServer({ seed: true });
 
@@ -213,6 +213,35 @@ describe('a message edited while its older words were being indexed', () => {
     );
     expect(ids).not.toContain(left.id);
     expect(ids).toEqual(expect.arrayContaining([kept, history.id]));
+  });
+
+  it('is found by its edited words on the hourly round when the reindex after the edit never ran', async () => {
+    const posted = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'The pantry code is hazelbrook.',
+    });
+    if (posted.status !== 'ok') throw new Error('send failed');
+    const id = posted.result.id as string;
+    // The entry was written a minute ago; the edit committed after it and the server stopped before its reindex.
+    await t.services.db
+      .update(searchDocuments)
+      .set({ updatedAt: new Date(Date.now() - 60_000) })
+      .where(eq(searchDocuments.id, id));
+    await t.services.db
+      .update(messages)
+      .set({ text: 'The pantry code is in the vault.', editedAt: new Date(Date.now() - 30_000) })
+      .where(eq(messages.id, id));
+    expect(await reindexEditedMessages(t.services.db)).toBeGreaterThanOrEqual(1);
+    const [doc] = await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(doc?.text).toContain('vault');
+    expect(doc?.text).not.toContain('hazelbrook');
+    // Indexed once: the next round leaves it alone.
+    const again = await t.services.db
+      .select({ id: messages.id })
+      .from(messages)
+      .innerJoin(searchDocuments, eq(searchDocuments.id, messages.id))
+      .where(and(eq(messages.id, id), sql`${messages.editedAt} > ${searchDocuments.updatedAt}`));
+    expect(again).toEqual([]);
   });
 
   it('loses its entry when an edit left it no words (an attachment kept)', async () => {

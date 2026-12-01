@@ -99,6 +99,7 @@ import { dispatchPerson, outsidersTurn } from './person';
 import { dispatchReplyLanguage } from './reply-language';
 import {
   isEngineSessionId,
+  namesForgottenSession,
   sessionMatchesEngine,
   sessionSince,
   turnSession,
@@ -277,11 +278,12 @@ export async function buildDispatchContext(
       row.providerSessionId !== null &&
       isEngineSessionId(row.providerSessionId) &&
       !sessionMatchesEngine(row.providerSessionId, row.engine);
-    if (fresh || wrongEngineSession) {
+    const forgotten = await namesForgottenSession(db, row);
+    if (fresh || wrongEngineSession || forgotten) {
       runnerRow = { ...row, providerSessionId: null };
       // A session the claim took from another turn and the runner won't get stays that turn's: the one the runner
-      // starts instead doesn't make this turn leave (delete) it.
-      if (row.providerSessionId && route.borrowedSession) await withholdSession(services, row);
+      // starts instead doesn't make this turn leave (delete) it. One forgotten meanwhile is no turn's to carry on.
+      if (row.providerSessionId && (route.borrowedSession || forgotten)) await withholdSession(services, row);
     }
     const since = await sessionSince(
       db,

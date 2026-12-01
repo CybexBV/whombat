@@ -8,7 +8,7 @@ import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { approvals, dispatches, messages, runs } from '../db/schema/index';
+import { approvals, councils, dispatches, messages, runs } from '../db/schema/index';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { accountInBurrow, loadPrincipalRow } from '../read/principals';
 import { publishDispatch } from '../runtime/activity';
@@ -60,6 +60,8 @@ export async function askedFrom(
     approvalId?: string | null;
     runId?: string | null;
     messageId?: string | null;
+    /** A council: the cards it posted (a checklist that carries out its plan reads them too). */
+    councilId?: string | null;
     dispatchId?: string | null;
   },
 ): Promise<Asked> {
@@ -76,12 +78,21 @@ export async function askedFrom(
     const [row] = await db.select({ id: runs.dispatchId }).from(runs).where(eq(runs.id, from.runId));
     if (row?.id) ids.add(row.id);
   }
-  if (from.messageId) {
-    const [row] = await db
+  const cards = [from.messageId];
+  if (from.councilId) {
+    const [council] = await db
+      .select({ live: councils.liveMessageId, final: councils.finalMessageId })
+      .from(councils)
+      .where(eq(councils.id, from.councilId));
+    if (council) cards.push(council.live, council.final);
+  }
+  const messageIds = cards.filter((id): id is string => !!id);
+  if (messageIds.length) {
+    const rows = await db
       .select({ id: messages.dispatchId })
       .from(messages)
-      .where(eq(messages.id, from.messageId));
-    if (row?.id) ids.add(row.id);
+      .where(inArray(messages.id, messageIds));
+    for (const row of rows) if (row.id) ids.add(row.id);
   }
   if (!ids.size) return NOT_ASKED;
   const rows = await db

@@ -548,6 +548,14 @@ export async function withholdSession(
   );
 }
 
+/** What an attempt the runner never got leaves on its turn: no claim time, and a session its claim took goes back. */
+export function unsentFields(unsent: boolean | 'borrowed' | undefined): {
+  claimedAt?: null;
+  providerSessionId?: null;
+} {
+  return unsent ? { claimedAt: null, ...(unsent === 'borrowed' ? { providerSessionId: null } : {}) } : {};
+}
+
 /**
  * Marks the conversation's turns at work when an edit, a delete or a restore's repair forgets what the assistant read
  * there: a session such a turn names only later began with the old words (`sessionReport`). Marked before the sessions
@@ -703,17 +711,43 @@ export async function turnEnded(
 }
 
 /**
- * What a turn someone stopped reports when its runner lets go: its session when it ended well, and one it names after an
- * edit forgot what it read is forgotten however it ended.
+ * Whether the session a turn names was forgotten after its claim chose it (an edit, a delete or a repair that came
+ * between the choice and the runner): the runner then gets a fresh session and the whole window.
+ */
+export async function namesForgottenSession(
+  db: Db,
+  row: Pick<DispatchRow, 'providerSessionId' | 'onBehalfOfAccountId'>,
+): Promise<boolean> {
+  return (
+    row.providerSessionId !== null &&
+    (await sessionForgotten(db, homeOf(row.onBehalfOfAccountId), row.providerSessionId))
+  );
+}
+
+/**
+ * What a turn someone stopped reports when its runner lets go: its session when it ended well. One a stopped turn that
+ * failed names for the first time is forgotten at once, like one named after an edit forgot what it read: no turn
+ * carries it on, so it doesn't stay behind in the owner's past-session search.
  */
 export function stoppedSessionReport(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
   row: Parameters<typeof sessionReport>[1],
   body: { outcome: string; providerSessionId?: string | undefined },
 ): Promise<{ providerSessionId?: string }> {
-  return body.outcome !== 'failed' || row.contextForgottenAt
-    ? sessionReport(ctx, row, body)
-    : Promise.resolve({});
+  return body.outcome === 'failed' ? forgetLateSession(ctx, row, body) : sessionReport(ctx, row, body);
+}
+
+/**
+ * A session a turn names for the first time when no turn will carry it on (a stopped turn that failed, or a completion
+ * of a turn Whombat had already ended: taken over, cancelled): forgotten at once rather than left in the owner's home,
+ * and its past-session search, until the idle prune. The session the turn already named stays as it was.
+ */
+export function forgetLateSession(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  row: Parameters<typeof sessionReport>[1],
+  body: { providerSessionId?: string | undefined },
+): Promise<{ providerSessionId?: string }> {
+  return sessionReport(ctx, { ...row, contextForgottenAt: row.contextForgottenAt ?? ctx.now }, body);
 }
 
 /**

@@ -25,6 +25,7 @@ import {
 import { LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
 import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { agentSchedules, dispatches } from '../db/schema/index';
@@ -332,13 +333,15 @@ export const cancelScheduleByAgent = defineCommand({
     const turn = await turnOf(ctx, input.dispatchId);
     if (!turn) throw notFound('Turn');
     const row = await lockSchedule(tx, input.scheduleId);
-    // Only one of the schedules this turn may see (RA-DC15): its agent's, in this room or for this turn's person.
+    // Only one of the schedules this turn may see (RA-DC15): its agent's, in this room or for this turn's person, and
+    // not in a channel hidden from the turn.
     const visible =
       row &&
       row.agentId === ctx.actor.id &&
       row.status !== 'ended' &&
       (row.conversationId === turn.conversationId ||
-        (turn.onBehalfOfAccountId !== null && row.forAccountId === turn.onBehalfOfAccountId));
+        (turn.onBehalfOfAccountId !== null && row.forAccountId === turn.onBehalfOfAccountId)) &&
+      !(await channelsHiddenInTurn(tx, turn)).includes(row.conversationId);
     if (!row || !visible) throw notFound('Schedule');
     const { eventId } = await endSchedule(ctx, row, 'cancelled', {
       signerId: ctx.actor.id,

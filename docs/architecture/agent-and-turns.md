@@ -46,8 +46,9 @@ Automations. Code finds it by kind
   model's own code, its process tool, helpers and the Vault's servers in a capped turn, and turns the post-answer
   review off; reading stays. Capped and uncapped requests never share a queued turn, a running turn, its follow-ups or a
   Hermes session, and what a capped turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or
-  followed thread's news, a reminder, a guide's wake, a retry) stays capped and keeps who asked (`askedOf`,
-  `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`); More detail on its reply stays capped as the turn of whoever
+  followed thread's news, a checklist's or council's news, a server task's end, a reminder, a guide's wake, a retry)
+  stays capped and keeps who asked (`askedOf`, `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`, read from the card
+  the turn posted, which keeps that turn when it moves); More detail on its reply stays capped as the turn of whoever
   asked for it. A wake joins a queued turn only of the same asker and cap, and a followed T3 Code thread wakes as the
   turn that last handed it work (`t3_watches.origin_dispatch_id`). When a turn is claimed, who asked is read again: a
   member removed or now only talking cancels it quietly, as does one who no longer sees the channel it was asked in, one

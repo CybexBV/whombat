@@ -106,12 +106,14 @@ import { afterRunTurn, reconcileLiveRuns } from './run-recovery';
 import {
   claimedSession,
   forgetAheadSession,
+  forgetLateSession,
   resumedCacheResult,
   retriesFresh,
   sessionForClaim,
   sessionReport,
   stoppedSessionReport,
   turnEnded,
+  unsentFields,
   usesSessions,
 } from './sessions';
 import { FollowUps } from './steering';
@@ -1040,9 +1042,8 @@ export class RunnerRuntime {
           },
           'the agent’s model wasn’t available; the turn ran on the default model',
         );
-      // Stopped by a person while the runner held it (RF-01): what the turn used and the session it ran still count, and
-      // its lease ends, so the agent's next turn here may start (and resume it).
-      // So does a step's turn Whombat stopped after it handed its T3 Code wait over: its usage counts in the step's limits.
+      // Stopped by a person while the runner held it, or a step's turn Whombat stopped after handing its T3 Code wait over:
+      // what it used and the session it ran still count, and its lease ends so the next turn here may start (and resume it).
       if (
         row.state === 'cancelled' &&
         (row.stoppedById || (row.waitsOn && row.error === HANDED_OVER_ERROR)) &&
@@ -1060,8 +1061,10 @@ export class RunnerRuntime {
           .where(eq(dispatches.id, id));
         return { row, state: row.state, final: false, changed: false };
       }
-      if (row.state === 'done' || row.state === 'failed' || row.state === 'cancelled')
+      if (row.state === 'done' || row.state === 'failed' || row.state === 'cancelled') {
+        if (guard.lease) await forgetLateSession(ctx, row, body);
         return { row, state: row.state, final: false, changed: false };
+      }
       // A chat turn that resumed its session and ended: whether it read the session's prompt cache, stored with its
       // usage (PE-12).
       const cache =
@@ -1079,11 +1082,8 @@ export class RunnerRuntime {
         : undefined;
       const base = {
         leaseExpiresAt: null,
-        // An attempt the runner never got didn't run: its claim time would say a session holds what it never read,
-        // and a session its claim took from another turn stays that turn's.
-        ...(guard.unsent
-          ? { claimedAt: null, ...(guard.unsent === 'borrowed' ? { providerSessionId: null } : {}) }
-          : {}),
+        // An attempt the runner never got didn't run: no claim time, and a session its claim took goes back to its turn.
+        ...unsentFields(guard.unsent),
         ...(await sessionReport(ctx, row, body)),
         ...(usage ? { usage } : {}),
       };
