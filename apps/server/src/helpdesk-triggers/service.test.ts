@@ -20,6 +20,7 @@ import {
   type FakeTicket,
   FAKE_REQUESTER as REQUESTER,
   SOURCE,
+  seconds,
 } from '../test/fake-helpdesk';
 import { BORROW_MAX, CREDITS_BURST, CREDITS_PER_MINUTE } from './budget';
 import { deskTime } from './client';
@@ -1584,6 +1585,151 @@ describe('the help desk poller', () => {
     behind = false;
     await s.passes(3);
     expect(s.keys()).toEqual(['created:84', 'created:85']);
+  });
+
+  it('looks at a ticket only the read with embeds shows, so the list doesn’t move past it', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    s.advance(60_000);
+    await s.pass();
+    // The help desk is down for a few minutes, and a ticket comes in meanwhile.
+    let down = true;
+    s.desk.refuse = (u) => (down && u.searchParams.has('updated_since') ? 503 : undefined);
+    const missing = s.desk.open(91, s.at(30_000));
+    await s.passes(5);
+    // Once it is back its bare reads leave that ticket out for a while; a new ticket makes the poller read with embeds,
+    // and that read shows it.
+    down = false;
+    s.desk.open(92, s.at(0));
+    let hidden = true;
+    s.desk.beforeAnswer = (u) => {
+      if (hidden && u.pathname === '/api/v2/tickets' && !u.searchParams.has('include'))
+        s.desk.tickets.delete(91);
+    };
+    s.desk.afterAnswer = () => {
+      s.desk.tickets.set(91, missing);
+    };
+    await s.passes(10);
+    hidden = false;
+    await s.passes(3);
+    expect(s.keys()).toEqual(['created:91', 'created:92']);
+  });
+
+  it('looks again at a ticket whose two reads of one update say different things', async () => {
+    const s = setup('freshdesk', [{ ...created, priorities: ['urgent'] }]);
+    await s.pass();
+    s.advance(60_000);
+    // A new ticket made low and raised to urgent within one second, so both copies have the same time: the bare read
+    // shows the low one, the read with embeds (which another new ticket asks for) the urgent one.
+    const raised = s.desk.open(93, s.at(-30_000), { priority: 4 });
+    const low = { ...raised, priority: 1 };
+    s.desk.open(94, s.at(-20_000), { priority: 4 });
+    let behind = true;
+    lagging(
+      s.desk,
+      [low],
+      (u) => behind && u.pathname === '/api/v2/tickets' && !u.searchParams.has('include'),
+    );
+    await s.pass();
+    expect(s.keys()).toEqual(['created:94']);
+    // Looked at again the next minute, when both reads show it urgent.
+    behind = false;
+    await s.passes(3);
+    expect(s.keys()).toEqual(['created:94', 'created:93']);
+  });
+
+  it('decides on the ticket’s own read which events may fire, when that read is newer than the list’s', async () => {
+    const s = setup('freshdesk', [
+      { ...created, priorities: ['urgent'] },
+      { ...replied, priorities: ['low'] },
+    ]);
+    // Lists without the tickets' text, so a new ticket is read on its own.
+    s.desk.listsDescriptions = false;
+    await s.pass();
+    s.advance(60_000);
+    // A new urgent ticket; the customer writes again and an agent takes it down to low. The lists still show the first
+    // copy, its own read the ticket as it is now.
+    const ticket = s.desk.open(95, s.at(-40_000), { priority: 4 });
+    const first = { ...ticket, conversations: [...ticket.conversations] };
+    s.desk.answer(95, s.at(-30_000), REQUESTER, 'Any news?');
+    ticket.priority = 1;
+    s.desk.touch(95, s.at(-20_000));
+    let behind = true;
+    lagging(s.desk, [first], (u) => behind && u.pathname === '/api/v2/tickets');
+    await s.pass();
+    behind = false;
+    await s.passes(3);
+    expect(s.memory.signed.map((i) => i.excerpt)).toEqual(['Any news?']);
+  });
+
+  it('weighs the copies of the list’s first read before a ticket kept apart on it is decided', async () => {
+    const s = setup('freshdesk', [{ ...replied, priorities: ['urgent'] }]);
+    s.desk.open(96, s.at(-60 * 60_000), { priority: 4 });
+    await s.pass();
+    s.advance(60_000);
+    // The customer answers on an urgent ticket whose answers the key's agent is refused for a while: kept apart.
+    s.desk.answer(96, s.at(-10_000), REQUESTER, 'First.');
+    let refusing = true;
+    s.desk.refuse = (u) => (refusing && u.pathname === '/api/v2/tickets/96/conversations' ? 403 : undefined);
+    await s.pass();
+    expect(s.cursor()?.retries).toMatchObject([{ ticketId: '96' }]);
+    refusing = false;
+    // Before it is due again the customer answers once more, then an agent takes it down to low. The read with embeds
+    // shows that; the bare read and the ticket's own read still show it urgent.
+    s.advance(4 * 60_000);
+    s.desk.answer(96, s.at(-20_000), REQUESTER, 'Second.');
+    const ticket = s.desk.tickets.get(96) as FakeTicket;
+    const urgent = { ...ticket };
+    ticket.priority = 1;
+    s.desk.touch(96, s.at(-5_000));
+    let behind = true;
+    lagging(
+      s.desk,
+      [urgent],
+      (u) =>
+        behind &&
+        (u.pathname === '/api/v2/tickets/96' ||
+          (u.pathname === '/api/v2/tickets' && !u.searchParams.has('include'))),
+    );
+    await s.passes(1);
+    behind = false;
+    await s.passes(30);
+    expect(s.keys()).toEqual([]);
+  });
+
+  it('keeps the newest copy of a ticket on a read the cycle didn’t finish, whatever the cap', async () => {
+    const urgent = { priorities: ['urgent' as const] };
+    const s = setup('freshservice', [
+      { ...created, ...urgent },
+      { ...replied, ...urgent },
+    ]);
+    await s.pass();
+    s.advance(60_000);
+    // Two thousand older tickets, listed first, changed lately and low.
+    for (let i = 0; i < 2000; i++)
+      s.desk.open(10_000 + i, s.at(-3 * 60 * 60_000 + i * 1000), {
+        priority: 1,
+        updatedAt: seconds(s.at(-5_000)),
+      });
+    // Then a new urgent ticket with more answers than a cycle signs, and another new one, taken down to low. The bare
+    // reads show that one urgent for a while; then the reads with embeds too.
+    s.desk.open(98, s.at(-30_000), { priority: 4 });
+    for (let i = 0; i < 25; i++) s.desk.answer(98, s.at(-29_000 + i * 100), REQUESTER, `Answer ${i}`);
+    const ticket = s.desk.open(99, s.at(-20_000), { priority: 4 });
+    const first = { ...ticket };
+    ticket.priority = 1;
+    s.desk.touch(99, s.at(-10_000));
+    let both = false;
+    lagging(
+      s.desk,
+      [first],
+      (u) => u.pathname === '/api/v2/tickets' && (both || !u.searchParams.has('include')),
+    );
+    for (let i = 0; i < 30 && s.keys().length < 20; i++) await s.passes(1);
+    expect(s.keys()).toHaveLength(20);
+    both = true;
+    await s.passes(5);
+    expect(s.keys()).not.toContain('created:99');
   });
 
   it('decides on the newest copy of a ticket’s group when the list of every workspace leaves it out', async () => {

@@ -188,7 +188,8 @@ published automation details read their definition and publisher from one versio
   cursor (`helpdesk_cursors`: the window, its position, the last read's tickets and ties, the tickets done on this
   read, a long thread's progress, threads to try again and a saved 429 wait): Freshdesk by last update, starting again
   from each read page's last update, Freshservice by when tickets were made, each read overlapping the last and checked
-  against it (`paging.ts`, `read.ts`); each page bare and again with embeds only when a ticket on it may fire, and, for
+  against it (`paging.ts`, `read.ts`); each page bare and again with embeds only when a ticket on it may fire, each
+  ticket decided on the newest copy any read showed, kept with the cursor (`copies.ts`), and, for
   an answer, the ticket's conversations to the last page the `Link` header shows, counting the requester's replies by
   their `source` (`tickets.ts`); a ticket the help desk won't show in full (a refused later page, or a 403 on it) is tried again apart, the oldest due one first each cycle with a bounded share (`retries.ts`). What keeps the automations from starting is kept on the cursor (`problem`, a notice for a day) and shown on the connection's page (`views.ts`). The budget
   counts Freshworks' credits (`budget.ts`). At most 20

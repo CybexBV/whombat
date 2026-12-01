@@ -7,6 +7,20 @@
 import type { DeskTicket } from './client';
 import { HELPDESK_OVERLAP_MS, SEEN_MAX, ticketMap } from './paging';
 
+/**
+ * The newer of two copies of one ticket; of two with the same time, the second when they say the same about what
+ * decides an automation, else null: the help desk changed it twice within that second and neither copy shows which
+ * came last, so it is looked at again later.
+ */
+export function newerCopy(a: DeskTicket, b: DeskTicket): DeskTicket | null {
+  if (a.updatedAt.getTime() !== b.updatedAt.getTime()) return a.updatedAt > b.updatedAt ? a : b;
+  const same =
+    a.priority === b.priority &&
+    a.requesterId === b.requesterId &&
+    (a.partial || b.partial || (a.groupId === b.groupId && a.type === b.type));
+  return same ? b : null;
+}
+
 export class NewestCopies {
   readonly #at = new Map<string, number>();
 
@@ -37,16 +51,17 @@ export class NewestCopies {
 
   /**
    * What the cursor keeps: the tickets updated within the overlap before `since` or later (no list shows an older
-   * copy), the newest `SEEN_MAX` of them, and every ticket in `apart`, which is read on its own whenever it is.
+   * copy), the newest `SEEN_MAX` of them, and every ticket in `keep` whatever the cap: one kept apart, read on its own
+   * whenever it is, and one on a read the cycle didn't finish, read again next time.
    */
-  kept(since: Date, apart: readonly string[]): Record<string, string> {
+  kept(since: Date, keep: Iterable<string>): Record<string, string> {
     const from = since.getTime() - HELPDESK_OVERLAP_MS;
     const recent = [...this.#at]
       .filter(([, at]) => at >= from)
       .sort(([, a], [, b]) => b - a)
       .slice(0, SEEN_MAX);
     const out = Object.fromEntries(recent.map(([id, at]) => [id, new Date(at).toISOString()]));
-    for (const id of apart) {
+    for (const id of keep) {
       const at = this.#at.get(id);
       if (at !== undefined) out[id] = new Date(at).toISOString();
     }

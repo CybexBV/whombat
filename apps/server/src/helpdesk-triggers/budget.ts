@@ -30,6 +30,18 @@ export class Budget {
   spend(credits: number): void {
     this.left -= credits;
   }
+  /**
+   * Runs `part` on the budget as it was before the last `credits` were spent: a part that goes first though it runs
+   * after those reads. What it spends counts all the same.
+   */
+  async ahead<T>(credits: number, part: () => Promise<T>): Promise<T> {
+    this.left += credits;
+    try {
+      return await part();
+    } finally {
+      this.left -= credits;
+    }
+  }
 }
 
 /** The new items a cycle signs: at most `EVENTS_PER_CYCLE`, and none signed before. */

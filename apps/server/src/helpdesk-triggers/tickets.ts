@@ -163,12 +163,18 @@ export async function ticketItems(
   // A new ticket: made after the baseline, and within what this list covers (one made long ago and changed now
   // isn't). The requester's answers: when the stats (where the help desk gives them) say the requester answered
   // within what this list covers; without them any change may be one, so the conversations say.
-  const answered = ticket.requesterRespondedAt;
-  const maybeCreated = isNew(ticket, w) && isFor('ticket_created', undefined);
-  const maybeReplied =
-    !!ticket.requesterId &&
-    isFor('requester_replied', undefined) &&
-    (answered === undefined || (answered !== null && answered >= w.windowStart && answered >= w.baseline));
+  const mayFire = () => {
+    const answered = ticket.requesterRespondedAt;
+    return {
+      created: isNew(ticket, w) && isFor('ticket_created', undefined),
+      replied:
+        !!ticket.requesterId &&
+        isFor('requester_replied', undefined) &&
+        (answered === undefined ||
+          (answered !== null && answered >= w.windowStart && answered >= w.baseline)),
+    };
+  };
+  let { created: maybeCreated, replied: maybeReplied } = mayFire();
   if (!maybeCreated && !maybeReplied) return ticket;
 
   // The ticket itself, for what the list left out: a new ticket's text and who asked, and, from a list of every
@@ -190,6 +196,9 @@ export async function ticketItems(
             requesterName: ticket.requesterName ?? full.requesterName,
             ...(ticket.partial ? { groupId: full.groupId, type: full.type, partial: false } : {}),
           };
+    // Its own read may say another priority, requester, group or type: what may fire is weighed again on it.
+    ({ created: maybeCreated, replied: maybeReplied } = mayFire());
+    if (!maybeCreated && !maybeReplied) return ticket;
   }
 
   // The group's name. The item is the same for every automation on the help desk, so while any trigger that names
