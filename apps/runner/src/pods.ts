@@ -493,13 +493,14 @@ export class PodManager {
       const pod = this.#pod;
       if (pod && (pod.state === 'stopping' || pod.state === 'stopped')) {
         waited = true;
-        await pod.stopped;
+        // A Stop while the pod stops ends the wait at once; the pod goes on stopping.
+        await untilAborted(pod.stopped as Promise<void>, signal);
         continue;
       }
       const fitting = pod ? fits(pod, shape, stamp) : true;
       if (pod && pod.turns.size === 0 && (!fitting || this.#tooOld(pod))) {
         this.#deps.log('info', `pod ${pod.name}: restarting (${!fitting ? 'another shape' : 'its age'})`);
-        await this.#stop(pod);
+        await untilAborted(this.#stop(pod), signal);
         continue;
       }
       // One turn per thread, and at most `diggerCap` live Digger turns per pod.
@@ -528,11 +529,22 @@ export class PodManager {
       if (target.idleTimer) clearTimeout(target.idleTimer);
       target.idleTimer = null;
       target.session?.setEgress(target.egress(this.#now()));
+      const ready = target.ready ?? Promise.resolve();
       try {
-        await target.ready;
+        // A Stop while the pod starts ends the wait at once; the pod goes on starting for the turns after.
+        await untilAborted(ready, signal);
       } catch (err) {
         target.turns.delete(live);
         this.#changed();
+        // Left without a turn by a Stop: once it runs it stops after the idle time, like a pod whose turns ended.
+        if (signal?.aborted)
+          void ready.then(
+            () => {
+              if (target.turns.size === 0 && target.state === 'running' && !target.idleTimer)
+                this.#idle(target);
+            },
+            () => {},
+          );
         throw err;
       }
       if (target.state !== 'running') {

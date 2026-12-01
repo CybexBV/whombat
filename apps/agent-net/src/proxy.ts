@@ -4,14 +4,15 @@
  * absolute-form `http://` requests, resolves names itself (IPv4), and connects only to an address the wall allows
  * (`rules.ts`: the public space on every TCP port but 25, never this host, the home networks and the local network as
  * the person allowed, production servers only once a person said yes, the agent's own services on 20000–20099). It
- * connects to the address it checked, never to a name, so the check and the connection can't disagree. A tunnel to a
- * production server lasts only as long as the opening that let it through: once that is gone, the tunnel is cut.
+ * connects to the address it checked, never to a name, so the check and the connection can't disagree. A tunnel lasts
+ * only as long as the wall lets it through: once the opening that let it reach a production server is gone, or its
+ * address turns out to be a production server's (a name that resolved later), the tunnel is cut.
  */
 import { lookup } from 'node:dns/promises';
 import { chmod, rm } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import { isIP, connect as netConnect, type Socket } from 'node:net';
-import { decide as decideAddress, type HostFacts, inAny, type WallPolicy } from './rules';
+import { decide as decideAddress, type HostFacts, type WallPolicy } from './rules';
 
 export type Verdict = { ok: true; address: string } | { ok: false; reason: string };
 
@@ -78,13 +79,13 @@ export interface ProxyOptions {
   onRefused?: (host: string, port: number, reason: string) => void;
   /** Where a checked destination is really dialled (tests). */
   dial?: (address: string, port: number) => { host: string; port: number };
-  /** How often the tunnels to production servers are checked against their openings (default a second). */
+  /** How often the open tunnels are checked against the policy now (default a second). */
   recheckMs?: number;
 }
 
 export interface Proxy {
   readonly path: string;
-  /** Checks the tunnels to production servers now (after a new policy): one whose opening is gone is cut. */
+  /** Checks the open tunnels now (after a new policy): one the wall no longer lets through is cut. */
   recheck(): void;
   close(): Promise<void>;
 }
@@ -94,16 +95,21 @@ const RECHECK_MS = 1_000;
 export async function startProxy(o: ProxyOptions): Promise<Proxy> {
   const dial = o.dial ?? ((host: string, port: number) => ({ host, port }));
   // Every open tunnel, so closing the proxy can cut them all (a tunnel isn't the http server's connection any more, so
-  // closing the server alone would wait on it). Those to a production server are rechecked: only an opening let them
-  // through.
-  const tunnels = new Set<{ address: string; port: number; production: boolean; cut: () => void }>();
+  // closing the server alone would wait on it). Each is rechecked against the policy now, not only those that went to
+  // a production server when they opened: the runner may learn only later that an address is a production server's.
+  const tunnels = new Set<{ address: string; port: number; cut: () => void }>();
   const recheck = () => {
+    if (tunnels.size === 0) return;
     const policy = o.policy();
-    for (const t of tunnels)
-      if (t.production && (!policy || !decideAddress(t.address, t.port, policy, o.facts()).ok)) {
-        o.onRefused?.(t.address, t.port, 'its opening is gone');
-        t.cut();
-      }
+    const facts = o.facts();
+    for (const t of tunnels) {
+      const v = policy
+        ? decideAddress(t.address, t.port, policy, facts)
+        : { ok: false as const, reason: 'the agent’s network isn’t set up' };
+      if (v.ok) continue;
+      o.onRefused?.(t.address, t.port, v.reason);
+      t.cut();
+    }
   };
   const rechecking = setInterval(recheck, o.recheckMs ?? RECHECK_MS);
   rechecking.unref();
@@ -187,9 +193,7 @@ export async function startProxy(o: ProxyOptions): Promise<Proxy> {
         client.destroy();
         upstream.destroy();
       };
-      const policy = o.policy();
-      const production = policy !== null && inAny(v.address, policy.production);
-      const tunnel = { address: v.address, port: where.port, production, cut: done };
+      const tunnel = { address: v.address, port: where.port, cut: done };
       tunnels.add(tunnel);
       upstream.on('error', () => {
         if (!client.destroyed) client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');

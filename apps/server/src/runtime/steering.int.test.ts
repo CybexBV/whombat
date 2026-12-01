@@ -332,6 +332,33 @@ describe('a follow-up joins the running turn (SX-07, SX-10, SX-11)', () => {
     await complete(again);
   });
 
+  it('a late report of an earlier attempt leaves what was offered to the attempt running now', async () => {
+    const turn = await maraAsks();
+    await say(IDS.mara, '@Dusty refunds too', at(turn));
+    const [q] = await queued();
+    // The runner restarts; another one takes the turn and is offered the follow-up.
+    await complete(turn, { outcome: 'failed', error: 'runner_shutdown' });
+    const res = await post('/internal/runner/claim', {
+      runnerId: 'rnr_steer_2',
+      providers: ['claude'],
+      waitMs: 0,
+    });
+    const again = runnerApi.claim.response.parse(res.json()).dispatch;
+    if (!again) throw new Error('nothing was claimed');
+    const theirs = { runnerId: 'rnr_steer_2', attempt: again.dispatch.attempts };
+    expect((await beat(again, theirs)).inject?.map((i) => i.dispatchId)).toEqual([q?.id]);
+    // The first runner's report of its attempt arrives late: refused, and the offer stands.
+    const late = await post(`/internal/runner/dispatches/${turn.dispatch.id}/complete`, {
+      runnerId: RUNNER,
+      attempt: turn.dispatch.attempts,
+      outcome: 'done',
+    });
+    expect(late.statusCode).toBe(409);
+    await beat(again, { ...theirs, injected: [q?.id] });
+    expect((await row(q?.id as string)).state).toBe('cancelled');
+    await complete(again, { outcome: 'done', ...theirs });
+  });
+
   it('a server restart forgets what was offered: the next report merges nothing, the one after does', async () => {
     const turn = await maraAsks();
     await say(IDS.mara, '@Dusty refunds too', at(turn));

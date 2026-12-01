@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EMPTY_POLICY, HeldPolicy, startControl } from '@whombat/agent-net';
+import { EMPTY_POLICY, HeldPolicy, PRODUCTION_ADDRESSES_MAX, startControl } from '@whombat/agent-net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentNet, OPENING_LEASE_MS } from './net';
 
@@ -70,6 +70,27 @@ describe('the runner’s openings', () => {
     net.close();
     d.advance(OPENING_LEASE_MS);
     expect(d.held.get()?.open).toEqual([]);
+    await d.control.close();
+  });
+
+  it('sends a turn’s whole production list, and past the daemon’s limit keeps the addresses named last', async () => {
+    const d = await daemon();
+    const net = new AgentNet({ control: join(root, 'control.sock'), log: () => {} });
+    const address = (i: number) =>
+      `10.${100 + Math.floor(i / 65_536)}.${Math.floor(i / 256) % 256}.${i % 256}`;
+    // As many as a turn may name: 200 servers of 16 addresses each, and more that their names resolved to.
+    const named = Array.from({ length: 200 * 16 + 500 }, (_, i) => address(i));
+    await net.turn('dsp_a', { homeNetworks: [], lan: false, production: named });
+    expect(d.held.get()?.production).toHaveLength(named.length);
+    // A later turn names others: the daemon still takes the policy, with the latest and as many earlier as fit.
+    const later = Array.from({ length: 1_000 }, (_, i) => address(10_000 + i));
+    await net.turn('dsp_b', { homeNetworks: [], lan: false, production: later });
+    const held = d.held.get()?.production ?? [];
+    expect(held).toHaveLength(PRODUCTION_ADDRESSES_MAX);
+    expect(held).toEqual(expect.arrayContaining(later));
+    expect(held).not.toContain(named[0]);
+    await net.open('dsp_b', [server]);
+    expect(d.held.get()?.open).toMatchObject([server]);
     await d.control.close();
   });
 });

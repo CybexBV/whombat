@@ -6,4 +6,5 @@ export {
   EMPTY_POLICY,
   NetPolicy,
   Opening,
+  PRODUCTION_ADDRESSES_MAX,
 } from './rules';

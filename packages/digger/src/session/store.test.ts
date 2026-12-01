@@ -149,6 +149,21 @@ describe('SessionStore', () => {
     expect(await store.listIds()).toEqual([]);
   });
 
+  it('tells its listeners which session the warm cache let go of to stay within its size', async () => {
+    const store = new SessionStore(await makeProfile(), { maxWarmSessions: 2 });
+    const evicted: string[] = [];
+    const stop = store.onEvicted((id) => evicted.push(id));
+    const a = await store.create();
+    const b = await store.create();
+    expect(evicted).toEqual([]);
+    const c = await store.create();
+    expect(evicted).toEqual([a.id]);
+    expect(store.hasWarm(b.id) && store.hasWarm(c.id)).toBe(true);
+    stop();
+    await store.create();
+    expect(evicted).toEqual([a.id]);
+  });
+
   it('resumes a 200-message session well within the warm (<= 20 ms) and disk (<= 200 ms) budgets', async () => {
     const profile = await makeProfile();
     const store = new SessionStore(profile);

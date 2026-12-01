@@ -402,7 +402,9 @@ export class SessionEventLog {
     const db = this.services.db;
     let burrowId: string | null = null;
     switch (parsed.kind) {
+      // The servers' topic is named by its burrow, like the burrow's own.
       case 'burrow':
+      case 'hosts':
         burrowId = parsed.id;
         break;
       case 'me': {

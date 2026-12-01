@@ -210,10 +210,7 @@ async function consumeModelStream(
     iterator = transport.stream(request)[Symbol.asyncIterator]();
     while (true) {
       const step = await nextEventWithAbort(iterator, signal);
-      if (step.aborted || signal.aborted) {
-        await closeIteratorWithGrace(iterator);
-        return { kind: 'cancelled' };
-      }
+      if (step.aborted || signal.aborted) return { kind: 'cancelled' };
       if (step.result.done) break;
       const ev = step.result.value;
 
@@ -245,17 +242,13 @@ async function consumeModelStream(
           break;
         case 'error':
           await emitResponseTiming();
-          if (signal.aborted || ev.error.code === 'cancelled') {
-            await closeIteratorWithGrace(iterator);
-            return { kind: 'cancelled' };
-          }
+          if (signal.aborted || ev.error.code === 'cancelled') return { kind: 'cancelled' };
           return { kind: 'error', error: ev.error, emittedText: streamedText.length > 0 };
         default:
           break;
       }
     }
   } catch (err) {
-    await closeIteratorWithGrace(iterator);
     if (signal.aborted) return { kind: 'cancelled' };
     await emitResponseTiming();
     if (err instanceof ModelTransportError) {
@@ -270,6 +263,11 @@ async function consumeModelStream(
       },
       emittedText: streamedText.length > 0,
     };
+  } finally {
+    // Every way out closes the stream. A transport holds a model slot, a process and a temp folder until its own
+    // cleanup runs, and a stream left waiting after its error event never runs it. Closing a finished stream does
+    // nothing.
+    await closeIteratorWithGrace(iterator);
   }
 
   if (signal.aborted) return { kind: 'cancelled' };

@@ -442,6 +442,7 @@ export class RunnerRuntime {
       const row = await this.claimOne(body.runnerId, body.providers, engines);
       if (row) {
         const unsent = this.borrowed.delete(row.id) ? 'borrowed' : true;
+        if (signal?.aborted) return this.giveBack(row, unsent);
         const outcome = await resolveClaimRouteAndEngine(this.services, row, body.providers, engines);
         if (outcome.kind === 'refused') {
           // Refused before the runner got it: the turn didn't run, and its session is as it was.
@@ -455,12 +456,14 @@ export class RunnerRuntime {
         const { gateway, gatewayFallback, diggerStage } = outcome;
         await this.settleStatus(row);
         try {
-          return await buildDispatchContext(this.services, row, {
+          const context = await buildDispatchContext(this.services, row, {
             gateway,
             gatewayFallback,
             ...(diggerStage ? { diggerStage } : {}),
             borrowedSession: unsent === 'borrowed',
           });
+          if (signal?.aborted) return this.giveBack(row, unsent);
+          return context;
         } catch (err) {
           // A retried assessment turn whose assessment is already recorded: done, without a turn or a message.
           if (err instanceof AssessmentAlreadyRecorded) {
@@ -494,6 +497,17 @@ export class RunnerRuntime {
       if (left <= 0) return null;
       await this.waitForWork(Math.min(this.options.pollMs, left), signal);
     }
+  }
+
+  /**
+   * The runner hung up while its claim was answered, so nobody will get the turn. It goes back to the queue at once,
+   * like a turn whose runner stopped on purpose: its attempt isn't counted, rather than the lease running out a minute
+   * later and costing the turn its retry.
+   */
+  private async giveBack(row: DispatchRow, unsent: Unsent): Promise<null> {
+    const lease = { ...(row.runnerId ? { runnerId: row.runnerId } : {}), attempt: row.attempts };
+    await this.finalize(row.id, { outcome: 'failed', error: RUNNER_SHUTDOWN }, { lease, unsent });
+    return null;
   }
 
   /** Leases the oldest claimable dispatch, or returns null. */
@@ -951,7 +965,6 @@ export class RunnerRuntime {
     guard: FinalizeGuard = {},
   ): Promise<DispatchRow['state'] | 'lease_lost'> {
     const now = this.services.clock();
-    this.followUps.forget(id);
     const result = await this.services.pipeline.transactAccount(async (tx, session) => {
       const outcome = await this.finalizeIn(tx, session, id, body, guard, now);
       // A mail run's turn may tell its session only now, after Whombat ended it: forgotten with the email.
@@ -971,7 +984,9 @@ export class RunnerRuntime {
       return outcome;
     });
     if (!result) throw notFound('Dispatch');
+    // A late report of an earlier attempt leaves the follow-ups offered to the attempt running now.
     if (result === 'lease_lost') return result;
+    this.followUps.forget(id);
     const { row, state, final } = result;
     // A schedule's card that still waits for the turn's reply goes onto it, or out on its own, once the turn ended for
     // good: a retry may still post the reply, and must not find a second message already there.
@@ -1346,12 +1361,12 @@ export class RunnerRuntime {
     if (body.active.length === 0) return { cancel: [], ...recheck, ...gateway };
     const rows = await this.services.db.select().from(dispatches).where(inArray(dispatches.id, body.active));
     const cancel = new Set(body.active.filter((id) => !rows.some((r) => r.id === id)));
-    const renew: string[] = [];
+    const renew: Pick<DispatchRow, 'id' | 'attempts'>[] = [];
     for (const row of rows) {
       const live = row.state === 'claimed' || row.state === 'running';
       if (!live || row.runnerId !== body.runnerId || (await this.stopReason(this.services.db, row)))
         cancel.add(row.id);
-      else renew.push(row.id);
+      else renew.push(row);
     }
     if (renew.length) {
       const now = this.services.clock();
@@ -1362,7 +1377,21 @@ export class RunnerRuntime {
             leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
             tokenExpiresAt: slidTokenExpiry(this.services, now),
           })
-          .where(and(inArray(dispatches.id, renew), inArray(dispatches.state, [...LIVE]))),
+          // Only the leases read above: a turn requeued and claimed again since (by another runner, or as a new attempt)
+          // keeps the lease its new claim holds.
+          .where(
+            and(
+              inArray(dispatches.state, [...LIVE]),
+              or(
+                ...renew.map((row) =>
+                  and(
+                    eq(dispatches.id, row.id),
+                    ...holding({ runnerId: body.runnerId, attempt: row.attempts }),
+                  ),
+                ),
+              ),
+            ),
+          ),
       );
     }
     return { cancel: [...cancel], ...recheck, ...gateway };

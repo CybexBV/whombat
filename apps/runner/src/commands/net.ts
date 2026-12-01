@@ -5,13 +5,19 @@
  *
  * - The person's home networks and “Agents may reach your local network”: the latest turn's (the burrow's settings).
  * - Production servers: every address a turn named stays closed for as long as the runner runs — a background job keeps
- *   running after its turn, and must not reach one either.
+ *   running after its turn, and must not reach one either — up to the most the daemon takes, the latest named kept.
  * - Openings: a person's yes opens a production server for the command (until a minute after it ended, AC-DR16) or for
  *   the rest of the turn; they go with the turn. Each goes to the daemon with a time limit, at most `OPENING_LEASE_MS`,
  *   that every policy renews: the daemon closes it by itself when the runner stops renewing it or a removal is lost.
  *   A removal the daemon didn't take is a failure for whoever asked for it.
  */
-import { type ControlAnswer, controlRequest, type NetPolicy, type Opening } from '@whombat/agent-net';
+import {
+  type ControlAnswer,
+  controlRequest,
+  type NetPolicy,
+  type Opening,
+  PRODUCTION_ADDRESSES_MAX,
+} from '@whombat/agent-net';
 
 type Log = (level: 'error' | 'warn' | 'info' | 'debug', msg: string, extra?: Record<string, unknown>) => void;
 
@@ -65,7 +71,7 @@ export class AgentNet {
   ) {
     this.#homeNetworks = [...new Set(settings.homeNetworks)];
     this.#lan = settings.lan;
-    for (const a of settings.production) this.#production.add(a);
+    this.#closeAll(settings.production);
     if (!this.#turns.has(id)) this.#turns.set(id, { open: new Map() });
     await this.push();
   }
@@ -75,9 +81,34 @@ export class AgentNet {
    * latest turn's home networks and local network stay as they are.
    */
   async closeProduction(addresses: readonly string[]): Promise<void> {
-    const before = this.#production.size;
-    for (const a of addresses) this.#production.add(a);
-    if (this.#production.size !== before) await this.push();
+    const fresh = addresses.some((a) => !this.#production.has(a));
+    this.#closeAll(addresses);
+    if (fresh) await this.push();
+  }
+
+  /**
+   * Keeps `addresses` closed, as the ones named last. The daemon takes at most `PRODUCTION_ADDRESSES_MAX`: past that the
+   * ones no turn named for longest go. Every turn names all the person's production servers, so those are servers the
+   * person no longer has, and the rest of the policy still reaches the daemon.
+   */
+  #closeAll(addresses: readonly string[]): void {
+    for (const a of addresses) {
+      this.#production.delete(a);
+      this.#production.add(a);
+    }
+    let over = this.#production.size - PRODUCTION_ADDRESSES_MAX;
+    if (over <= 0) return;
+    this.#log(
+      'warn',
+      'too many production addresses for the commands’ network: the oldest are no longer closed',
+      {
+        dropped: over,
+      },
+    );
+    for (const a of this.#production) {
+      if (over-- <= 0) break;
+      this.#production.delete(a);
+    }
   }
 
   /** Opens production addresses for a turn's command (`until`: when a “once” opening closes; null: with the turn). */
