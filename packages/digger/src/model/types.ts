@@ -245,6 +245,8 @@ export type ModelErrorCode =
   | 'overloaded'
   | 'server_error'
   | 'request_rejected'
+  /** The request no longer fits the model's context window ("prompt is too long", `context_length_exceeded`). */
+  | 'context_overflow'
   | 'cli_missing'
   | 'gateway_config'
   | 'upstream_incomplete'

@@ -1012,6 +1012,9 @@ importers:
       openai:
         specifier: ^7.62.0
         version: 7.65.0(undici@8.11.0)(ws@8.21.3)(zod@4.6.5)
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
       zod:
         specifier: ^4.6.5
         version: 4.6.5

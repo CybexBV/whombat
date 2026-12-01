@@ -251,6 +251,13 @@ export interface BeforeModelCallContext {
   readonly usage: LoopTurnUsage;
   readonly lastCallUsage?: BeforeModelCallUsageAnchor | null;
   readonly signal: AbortSignal;
+  /**
+   * The previous request was refused because the conversation no longer fits the model's context window: compact now,
+   * whatever the usual threshold says.
+   */
+  readonly forceCompaction?: boolean;
+  /** The context limit the provider named in that refusal, in tokens, when it named one. */
+  readonly overflowLimitTokens?: number;
 }
 
 /** Optional overrides returned by `beforeModelCall` for the upcoming model request. */
