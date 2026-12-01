@@ -9,7 +9,8 @@ import { connect, createServer, type Server, type Socket } from 'node:net';
 import { z } from 'zod';
 import { NetPolicy } from './rules';
 
-const LINE_MAX = 256 * 1024;
+/** Room for the largest policy the daemon takes (`NetPolicy` at every maximum), with its answer to `status`. */
+const LINE_MAX = 1024 * 1024;
 
 export const ControlRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('policy'), policy: NetPolicy }),
