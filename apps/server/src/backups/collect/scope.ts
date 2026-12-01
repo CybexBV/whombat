@@ -92,6 +92,7 @@ export class CategoryOut {
       this.out.channels = true;
       if (value.visibility === 'picked') this.out.channelAccess = true;
     }
+    if (value.finance === true) this.out.finance = true;
     const line = encodeBackupLine(value);
     await this.spool.write(line);
     this.bytes += line.length;
@@ -141,6 +142,8 @@ export class CollectOut {
   channels = false;
   /** Whether a channel open only to the members picked went into a category's records. */
   channelAccess = false;
+  /** Whether a record carrying the Finance mark (a message, a Hermes home) went in. */
+  finance = false;
 
   constructor(
     readonly services: Services,
@@ -148,17 +151,22 @@ export class CollectOut {
   ) {}
 
   /**
-   * The schema version the file is written as: the newest only when it holds a picked channel or an admin, the one
-   * before when it holds a channel or a member, so a file without them stays readable by the releases before them. A
-   * channel counts in the directory too: a backup of files alone names the channel its files are in there, with no
-   * channel record of its own.
+   * The schema version the file is written as: the newest only when it holds the Finance mark, so a release that would
+   * drop the mark refuses the file; then the one for a picked channel or an admin, then a channel or a member, so a file
+   * without them stays readable by the releases before them. A channel counts in the directory too: a backup of files
+   * alone names the channel its files are in there, with no channel record of its own.
    */
   schemaVersion(): number {
     const entries = [...this.directory.values()];
     const members = entries.some((e) => e.type === 'person' && e.member !== null);
     const admins = entries.some((e) => e.type === 'person' && e.member?.role === 'admin');
     const channels = this.channels || entries.some((e) => e.type === 'conversation' && e.kind === 'channel');
-    return backupSchemaVersionFor({ channels, members, access: this.channelAccess || admins });
+    return backupSchemaVersionFor({
+      channels,
+      members,
+      access: this.channelAccess || admins,
+      finance: this.finance,
+    });
   }
 }
 
