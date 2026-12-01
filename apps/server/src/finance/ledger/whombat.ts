@@ -233,17 +233,18 @@ export const whombatLedger: LedgerPort = {
     const mirrored = lines.map(({ row, code }) => ({
       accountCode: code,
       accountId: row.accountId,
-      // Both sides swap and the amounts kept beside a line change sign, so every sum over the journal (by side, or of
-      // VAT bases and foreign amounts) cancels the original exactly, open items included.
+      // Both sides swap, so every sum over the journal by side cancels the original exactly, open items included. The
+      // amounts kept beside a line (its VAT base, its foreign amount) are read with the line's side, as on any other
+      // line, so they stay as the original has them.
       debit: row.credit,
       credit: row.debit,
       line: {
         description: row.description,
         vatCode: row.vatCode,
         vatRate: row.vatRate,
-        vatBase: row.vatBase === null ? null : -row.vatBase,
+        vatBase: row.vatBase,
         sourceCurrency: row.sourceCurrency,
-        sourceAmount: row.sourceAmount === null ? null : -row.sourceAmount,
+        sourceAmount: row.sourceAmount,
         fxRate: row.fxRate,
         fxSource: row.fxSource,
         counterpartyId: row.counterpartyId,

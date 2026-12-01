@@ -414,7 +414,19 @@ describe('the journal', () => {
       entryDate: '2027-05-02',
       description: 'Hosting',
       lines: [
-        { ...line, accountCode: '4220', debit: 12100, credit: 0 },
+        {
+          ...line,
+          accountCode: '4220',
+          debit: 12100,
+          credit: 0,
+          vatCode: 'nl_high',
+          vatRate: '21',
+          vatBase: 10000,
+          sourceCurrency: 'USD',
+          sourceAmount: 13310,
+          fxRate: '0.9091',
+          fxSource: 'document',
+        },
         { ...line, accountCode: '1600', debit: 0, credit: 12100, itemRef: 'fcp_aaaaaaaaaaaa:2027-001' },
       ],
       madeBy: 'person',
@@ -460,6 +472,8 @@ describe('the journal', () => {
       [0, 12100],
       [12100, 0],
     ]);
+    // The sides swap; the amounts kept beside a line stay as the original has them, unsigned like every line's.
+    expect(reversal.lines[0]).toMatchObject({ vatBase: 10000, sourceAmount: 13310, sourceCurrency: 'USD' });
     const twice = await call('POST', `/entries/${posted.entry.id}/reverse`, undo);
     expect(twice.json().reversal.id).toBe(reversal.id);
     const otherUndo = await call('POST', `/entries/${posted.entry.id}/reverse`, {
