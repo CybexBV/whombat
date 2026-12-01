@@ -285,8 +285,17 @@ interface FrozenSessionContext {
   told: string;
 }
 
-function toWireEvent(event: LoopTurnEvent): DiggerTurnEvent | null {
+/**
+ * A loop event as the runner gets it. Once the owner's books are in view (`booksInView`: from the turn's start, or since
+ * a Finance call or an answer that showed them, a helper's included), every tool result says so, whichever part of the
+ * turn made it: a tool's own answer, or the loop's refusal of a call it never ran (an unknown tool, bad arguments, a
+ * repeat). The runner's activity keeps such a turn to kind and state from the first one it sees.
+ */
+function toWireEvent(event: LoopTurnEvent, booksInView: boolean): DiggerTurnEvent | null {
   if (event.type === 'steered') return null;
+  if (booksInView && event.type === 'tool_result') {
+    return { ...event, outcome: { ...event.outcome, financeTurn: true } };
+  }
   return event;
 }
 
@@ -1183,7 +1192,7 @@ export class DiggerTurnRunner implements TurnRunner {
             ctx.steered(ev.id);
             return;
           }
-          const wire = toWireEvent(ev);
+          const wire = toWireEvent(ev, start.financeTurn === true || registry.policy.privateInView === true);
           if (wire?.type === 'final' && answeredModel) ctx.emit({ ...wire, model: answeredModel });
           else if (wire) ctx.emit(wire);
         },

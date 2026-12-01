@@ -951,10 +951,14 @@ one through a read switches the same way before its model reads that answer, fro
 Hermes's MCP bridge (`hermes/mcp-bridge.mjs`) first leaves a file in the profile (`whombat-finance/<dispatch>`,
 `hermesFinanceMark` in `hermes/config.ts`), which the policy names as `privateTools.seen` and the plugin reads before each
 call and before the review. An answer the bridge can't mark is held back. The Hermes provider flags every tool result
-once the file is there and removes it when the turn ends; the plugin keeps the switch for the session. Digger flags
-every result it hands on once its policy has Finance in view (`privateInView`, `adaptRegistryToLoopTools` in
-`digger/src/tool-adapter.ts`), so a helper's or a code run's call that showed the books, whose own events stay inside
-that call, still reaches the runner on the parent's result. A missing answer's recovery (`replyOnly`) runs no tools and
+once the file is there and removes it when the turn ends; the plugin keeps the switch for the session. Digger's
+`turn.start` says `financeTurn` when the dispatch context does, and Digger marks the turn's policy before its first call
+(`buildTurnTools` in `digger/src/turn-tools.ts`). It flags every tool result it hands on once its policy has Finance in
+view (`privateInView`), at the one place the loop's events leave for the runner (`toWireEvent` in
+`digger/src/turn-runner.ts`): a tool's own answer and the loop's refusal of a call it never ran (an unknown tool, bad
+arguments, a repeat) alike, and a helper's or a code run's call that showed the books, whose own events stay inside
+that call, reaches the runner on the parent's result. A result cut down to fit the wire keeps the flag
+(`digger/src/wire-bounds.ts`). A missing answer's recovery (`replyOnly`) runs no tools and
 has no post-answer review in either engine, and when the runner's activity saw the books in the first run, the runner
 starts it with `financeTurn: true` and `memoryWrites: false` (`carriedContext` in `runner/src/turn/attempts.ts`): the
 bridge's file ended with that run.
@@ -1211,7 +1215,9 @@ after the window moved on (carried on only by a turn served Finance), that its p
 line, that a desk follow-up reads a phone's Finance answer in its thread as the line in its prompt and its reads, without
 its file, marked or not, and that its failure keeps no detail and posts no words; `mcp/finance-turn.test.ts` checks the
 list, the code a row keeps, the logs and the stored error. The engines' policy tests and the plugin's check the short
-list from the start, from the first Finance call and from the `_meta` mark (Digger's `tools/mcp.test.ts`, the bridge's
+list from the start, from the first Finance call and from the `_meta` mark (Digger's `tools/mcp.test.ts` and
+`turn-runner.test.ts`, which also checks that every result is flagged, the loop's own refusals and a turn's first local
+read included, and `wire-bounds.test.ts`, the bridge's
 `hermes/mcp-bridge.test.ts`, the provider's `hermes/hermes.test.ts`, the plugin's `privateTools.seen`), and the
 runner's `activity.test.ts` its bare rows, from a flagged result too. `backups/look/look.int.test.ts` brings a chat back from a backup
 whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9.

@@ -44,7 +44,7 @@ import { HERMES_PROFILE_BUSY } from '../failures';
 import { HERMES_TOOLSETS } from '../hermes/assessment';
 import { clearHermesLogins } from '../hermes/config';
 import { HERMES_MCP_BRIDGE, personPodNeeds } from '../hermes/pod-needs';
-import { cappedTurn, hermesPolicy } from '../hermes/policy';
+import { cappedTurn, financeTurn, hermesPolicy } from '../hermes/policy';
 import {
   clearLentLogin,
   HERMES_PRIVATE_DIRS,
@@ -459,6 +459,7 @@ export class DiggerProvider implements AgentProvider {
       resumeSessionId: isDiggerSessionId(input.resumeSessionId) ? input.resumeSessionId : null,
       ...(input.freshIfSessionGone !== undefined ? { freshIfSessionGone: input.freshIfSessionGone } : {}),
       ...(input.replyOnly !== undefined ? { replyOnly: input.replyOnly } : {}),
+      ...(financeTurn(ctx) ? { financeTurn: true as const } : {}),
       ...(outside ? { outside: true } : {}),
       ...(assessment ? { assessment: true } : {}),
       profileDir: profile,
