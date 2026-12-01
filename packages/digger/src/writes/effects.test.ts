@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the commands under test use bash's own ${…}, not templates
 import { describe, expect, it } from 'vitest';
 import { editedFileOf, isReadOnlyShellCommand, writeEffectOf } from './effects.js';
 
@@ -263,6 +264,33 @@ describe('what a recorded tool call could have changed', () => {
     expect(isReadOnlyShellCommand(command)).toBe(true);
     expect(writeEffectOf('Bash', { command })).toBe('none');
   });
+
+  // Bash evaluates these as it expands them: `@P` runs a `$(…)` held in the variable, and substring offsets, array
+  // subscripts, indirection and `$[…]` read the variable as arithmetic, whose subscripts can run one too.
+  it.each([
+    ['prompt expansion, quoted', 'cat "${X@P}"'],
+    ['prompt expansion, unquoted', 'cat ${X@P}'],
+    ['a substring offset', 'echo "${X:Y}"'],
+    ['a substring offset with a length', 'echo "${X:0:N}"'],
+    ['an array subscript', 'echo "${a[i]}"'],
+    ['indirection', 'echo "${!X}"'],
+    ['a default value', 'cat "${X:-notes.txt}"'],
+    ['a length', 'echo "${#X}"'],
+    ['an unterminated brace', 'echo "${X"'],
+    ['old-style arithmetic, quoted', 'echo "$[x]"'],
+    ['old-style arithmetic, unquoted', 'echo $[x]'],
+  ])('counts a command with %s as a write', (_label, command) => {
+    expect(isReadOnlyShellCommand(command)).toBe(false);
+    expect(writeEffectOf('Bash', { command })).toBe('outside');
+  });
+
+  it.each(['cat "${HOME}/notes.txt"', 'cat ${HOME}/notes.txt', 'ls $HOME', 'echo "${1}" "$_x1"'])(
+    'treats a plain variable in %s as read-only',
+    (command) => {
+      expect(isReadOnlyShellCommand(command)).toBe(true);
+      expect(writeEffectOf('Bash', { command })).toBe('none');
+    },
+  );
 
   it('sorts tool calls into no change, a local file change and an outside change', () => {
     expect(writeEffectOf('Bash', { command: 'ls -la' })).toBe('none');

@@ -66,6 +66,19 @@ type ShellToken = ShellWord | { kind: 'op'; text: string };
 /** Characters a backslash escapes inside double quotes; before any other character the backslash stays. */
 const DOUBLE_QUOTE_ESCAPES = new Set(['$', '`', '"', '\\']);
 
+/**
+ * A `${…}` holding only a variable name or a positional number, which bash fills in without evaluating anything. Any
+ * other form may run code as it expands: `${X@P}` runs a `$(…)` held in `X`, and substring offsets, array subscripts
+ * and indirection read a variable as arithmetic, whose array subscripts can hold a `$(…)` too.
+ */
+const PLAIN_BRACED_PARAMETER = /\$\{(?:[A-Za-z_][A-Za-z0-9_]*|\d+)\}/y;
+
+/** The plain `${NAME}` starting at `index`, or null when the braces hold anything else (or never close). */
+function plainBracedParameterAt(command: string, index: number): string | null {
+  PLAIN_BRACED_PARAMETER.lastIndex = index;
+  return PLAIN_BRACED_PARAMETER.exec(command)?.[0] ?? null;
+}
+
 /** Output redirections that change nothing: to `/dev/null` or onto another output stream. */
 function harmlessRedirect(op: string, target: string): boolean {
   if (op === '>&') return target === '1' || target === '2';
@@ -74,8 +87,9 @@ function harmlessRedirect(op: string, target: string): boolean {
 
 /**
  * Splits a command line into words and the operators between commands. Returns null for anything this small reader
- * does not understand or that could run or write something: command substitution, subshells, braces, background jobs,
- * here-documents, input redirection, comments and any output redirection other than to `/dev/null`.
+ * does not understand or that could run or write something: command substitution, arithmetic, subshells, braces and
+ * any `${…}` but a plain variable, background jobs, here-documents, input redirection, comments and any output
+ * redirection other than to `/dev/null`.
  */
 function tokenizeShell(command: string): ShellToken[] | null {
   // Bash drops a backslash-newline before it reads anything else, even inside double quotes, so `"$\<newline>(cmd)"`
@@ -110,6 +124,16 @@ function tokenizeShell(command: string): ShellToken[] | null {
       while (j < command.length && command[j] !== '"') {
         const d = command[j] as string;
         if (d === '`' || (d === '$' && command[j + 1] === '(')) return null;
+        // `$[…]` is old-style arithmetic, which can run a `$(…)` held in a variable it names.
+        if (d === '$' && command[j + 1] === '[') return null;
+        if (d === '$' && command[j + 1] === '{') {
+          const parameter = plainBracedParameterAt(command, j);
+          if (!parameter) return null;
+          text += parameter;
+          expands = true;
+          j += parameter.length;
+          continue;
+        }
         if (d === '$') expands = true;
         if (d === '\\' && j + 1 < command.length) {
           const escaped = command[j + 1] as string;
@@ -141,8 +165,19 @@ function tokenizeShell(command: string): ShellToken[] | null {
       i += 2;
       continue;
     }
+    if (c === '$' && next === '{') {
+      const parameter = plainBracedParameterAt(command, i);
+      if (!parameter) return null;
+      word += parameter;
+      inWord = true;
+      expands = true;
+      i += parameter.length;
+      continue;
+    }
     if (c === '`' || c === '(' || c === ')' || c === '{' || c === '}' || c === '<') return null;
     if (c === '$' && next === '(') return null;
+    // `$[…]` is old-style arithmetic, which can run a `$(…)` held in a variable it names.
+    if (c === '$' && next === '[') return null;
     // In `$'…'` a backslash escapes the quote (`$'it\'s'`), so the string ends later than a plain single-quoted one:
     // reading it as plain quotes would hide whatever follows the escaped quote from this check.
     if (c === '$' && next === "'") return null;
