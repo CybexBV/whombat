@@ -532,4 +532,37 @@ describe('shared route error classification and rate-limit parsing', () => {
       });
     });
   });
+
+  it('waits out an untagged 429 that names a short wait, whatever its words say', () => {
+    // A compatible server sends OpenAI's wording without its error code.
+    const info = classifyRouteHttpError({
+      providerLabel: 'OpenAI',
+      routeKind: 'openai-api',
+      status: 429,
+      bodyText: JSON.stringify({
+        error: { message: 'Rate limit reached for gpt-6-sol on requests per min. Please try again in 1.2s.' },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(info).toMatchObject({
+      code: 'rate_limit',
+      retryable: true,
+      credentialState: null,
+      retryAfterMs: 1200,
+    });
+  });
+
+  it('still reads a quota code as the limit when a wait is named beside it', () => {
+    const info = classifyRouteHttpError({
+      providerLabel: 'OpenAI',
+      routeKind: 'openai-api',
+      status: 429,
+      headers: { 'retry-after': '20' },
+      bodyText: JSON.stringify({
+        error: { code: 'insufficient_quota', message: 'You exceeded your current quota.' },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(info).toMatchObject({ retryable: false, credentialState: 'quota_exhausted' });
+  });
 });

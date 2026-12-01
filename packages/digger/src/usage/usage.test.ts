@@ -383,6 +383,15 @@ describe('a conversation too long for the context window', () => {
     expect(mapped.retryable).toBe(true);
     expect(mapped.message).toMatch(/^Rate limit \(HTTP 429\)/);
     expect(mapped).not.toHaveProperty('credentialState', 'quota_exhausted');
+
+    // The route already told it apart from the plan's limit, also when the provider named no wait.
+    const unnamed = mapModelErrorInfo({
+      message: 'ChatGPT rate limit (429): Rate limit reached for gpt-5 on tokens per min.',
+      code: 'rate_limit',
+      retryable: true,
+    });
+    expect(unnamed.retryable).toBe(true);
+    expect(unnamed.message).toMatch(/^Rate limit \(HTTP 429\)/);
   });
 
   it('tells the person in plain words that a fresh chat helps', () => {

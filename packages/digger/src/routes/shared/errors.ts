@@ -349,12 +349,20 @@ export function classifyRouteHttpError(options: {
         payload.resetsInSeconds !== null ||
         getHeader(options.headers, 'x-codex-rate-limit-reached-type') !== null ||
         tags.some((tag) => /^(?:usage_limit_reached|usage_not_included)$/i.test(tag)));
-    // A short limit the provider names as one ("Rate limit reached for … Please try again in 1.2s") isn't a quota,
-    // whatever its words say.
-    const saysShortLimit = tags.some((tag) => /^rate_limit_exceeded$/i.test(tag));
+    // How long the limit asks to wait: from the limit itself, never from a plan window's reset hours away, which
+    // would end the turn instead of waiting a second or two.
+    const retryAfterMs = extractRetryAfterMs({
+      headers: options.headers,
+      bodyText: `${upstreamDetail} ${rawText}`,
+      nowMs,
+    });
+    // A short limit the provider names as one (`rate_limit_exceeded`) or gives a short wait for ("Rate limit reached
+    // for … Please try again in 1.2s") isn't a quota, whatever its words say; a quota code still is.
+    const saysShortLimit = tags.some((tag) => /^rate_limit_exceeded$/i.test(tag)) || retryAfterMs !== null;
     const isQuota =
       unifiedRejected ||
       codexLimitReached ||
+      tags.some((tag) => QUOTA_PATTERN.test(tag)) ||
       (!saysShortLimit && QUOTA_PATTERN.test(`${errorTag} ${upstreamDetail}`));
 
     if (isQuota) {
@@ -373,13 +381,6 @@ export function classifyRouteHttpError(options: {
       };
     }
 
-    // The wait comes from the limit itself, never from a plan window's reset hours away, which would end the turn
-    // instead of waiting a second or two.
-    const retryAfterMs = extractRetryAfterMs({
-      headers: options.headers,
-      bodyText: `${upstreamDetail} ${rawText}`,
-      nowMs,
-    });
     const shortReset =
       retryAfterMs !== null
         ? toIsoUtc(nowMs + retryAfterMs)
