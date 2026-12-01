@@ -472,21 +472,38 @@ export function serverFigures(server: HostServer, metrics: unknown): MachineFigu
 interface CachedMachine {
   at: number;
   value: Promise<MachineFigures | null>;
-  /** What the read gave, once it did. */
-  settled?: { figures: MachineFigures | null };
+  /**
+   * The last figures read well and when: this read's once it gave them, until then (or when it failed) the read
+   * before's, so a slow or failed read never hides figures that are still good.
+   */
+  settled?: { figures: MachineFigures | null; at: number };
+  /** This read has ended, well or not. */
+  done: boolean;
 }
 
 const machineReads = new WeakMap<Services, Map<string, CachedMachine>>();
 
 /** How long a machine's read is kept per range (a page's 30 s, CP-04). */
 export const MACHINE_CACHE_MS = 30_000;
-/** How long a machine's last figures serve while new ones are read (page-speed.md PS-03). */
+/** How long a machine's last figures serve while new ones are read or can't be (docs/decisions/page-speed.md). */
 const MACHINE_KEEP_MS = 15 * 60_000;
+
+/** A read's figures, or its last good ones once it has taken longer than a page waits. */
+function served(entry: CachedMachine): Promise<MachineFigures | null> {
+  const last = entry.settled;
+  if (entry.done || !last) return entry.value;
+  return Promise.race([
+    entry.value,
+    new Promise<MachineFigures | null>((resolve) => {
+      setTimeout(() => resolve(last.figures), PAGE_WAIT_MS).unref?.();
+    }),
+  ]);
+}
 
 /**
  * Reads the figures of the machine a connection runs on (null when it can't be read now), with its CPU and memory over
  * `range` (none without one: the health pass wants the figures only). Kept 30 seconds per machine and range; past that,
- * a new read is waited for up to `PAGE_WAIT_MS` and else the last figures serve (PS-03).
+ * a new read is waited for up to `PAGE_WAIT_MS` and else the last figures serve, as they do when it fails.
  */
 export function readMachine(
   services: Services,
@@ -501,23 +518,31 @@ export function readMachine(
   const key = `${at.serverId}|${at.guestId ?? ''}|${range ?? ''}|${at.runsOn.name}`;
   const now = Date.now();
   const hit = cache.get(key);
-  if (hit && now - hit.at <= MACHINE_CACHE_MS) return hit.value;
+  if (hit && now - hit.at <= MACHINE_CACHE_MS) return served(hit);
   for (const [k, v] of cache) if (now - v.at > MACHINE_KEEP_MS) cache.delete(k);
-  const entry: CachedMachine = { at: now, value: loadMachine(services, at, range) };
+  const carried = hit?.settled && now - hit.settled.at <= MACHINE_KEEP_MS ? hit.settled : undefined;
+  const entry: CachedMachine = {
+    at: now,
+    value: Promise.resolve(null),
+    ...(carried ? { settled: carried } : {}),
+    done: false,
+  };
+  entry.value = loadMachine(services, at, range).then(
+    (figures) => {
+      entry.settled = { figures, at: Date.now() };
+      entry.done = true;
+      return figures;
+    },
+    () => {
+      entry.done = true;
+      return entry.settled?.figures ?? null;
+    },
+  );
   cache.set(key, entry);
-  void entry.value.then((figures) => {
-    entry.settled = { figures };
-  });
-  const last = hit?.settled;
-  if (!last) return entry.value;
-  return Promise.race([
-    entry.value,
-    new Promise<MachineFigures | null>((resolve) => {
-      setTimeout(() => resolve(last.figures), PAGE_WAIT_MS).unref?.();
-    }),
-  ]);
+  return served(entry);
 }
 
+/** The machine's figures; null when it isn't there any more. Throws when the hosts service can't be read. */
 async function loadMachine(
   services: Services,
   at: Pick<ResolvedMachine, 'serverId' | 'guestId'> & { runsOn: Pick<ThingRunsOn, 'name'> },
@@ -529,48 +554,44 @@ async function loadMachine(
     range
       ? hosts.call<unknown>({ path, query: { range, series }, actor: WHOMBAT_ACTOR }).catch(() => null)
       : Promise.resolve(null);
-  try {
-    if (at.guestId) {
-      const raw = (await hosts.guestsRaw(at.serverId)).find((g) => obj(g).id === at.guestId);
-      if (!raw) return null;
-      const guest = toHostGuest(raw, at.serverId);
-      const G = `${S}/guests/${seg(at.guestId)}`;
-      const [config, metrics, jobs, backups] = await Promise.all([
-        guest.platform === 'pve'
-          ? hosts
-              .call<unknown>({ path: `${G}/config`, actor: { ...WHOMBAT_ACTOR, role: 'operator' } })
-              .catch(() => null)
-          : Promise.resolve(null),
-        metricsOf(`${G}/metrics`, 'cpu_pct,mem_mb'),
-        guest.platform === 'pve' && guest.backupJob
-          ? hosts
-              .call<unknown>({ path: `${S}/backup-jobs`, actor: { ...WHOMBAT_ACTOR, role: 'operator' } })
-              .catch(() => null)
-          : null,
-        guest.platform === 'pve' && guest.backupJob && guest.lastBackup?.result === 'error'
-          ? hosts
-              .call<unknown>({ path: `${G}/backups`, actor: { ...WHOMBAT_ACTOR, role: 'operator' } })
-              .catch(() => undefined)
-          : null,
-      ]);
-      return {
-        ...guestFigures(guest, at.serverId, config, metrics),
-        name: at.runsOn.name,
-        backupRhythmMs: backupRhythm(arr(obj(jobs).items).map(toHostBackupJob), guest),
-        lastSuccessfulBackupAt:
-          backups === undefined
-            ? undefined
-            : (toHostBackupVolumes(backups).find(
-                (b) => b.verified !== 'failed' && Number.isFinite(Date.parse(b.created ?? '')),
-              )?.created ?? null),
-      };
-    }
-    const fleet = await hosts.fleetRaw();
-    const card = arr(fleet.servers).find((s) => obj(s).id === at.serverId);
-    if (!card) return null;
-    const metrics = await metricsOf(`${S}/metrics`, 'cpu_pct,mem_pct');
-    return serverFigures(toHostServer(card, arr(fleet.alerts)), metrics);
-  } catch {
-    return null;
+  if (at.guestId) {
+    const raw = (await hosts.guestsRaw(at.serverId)).find((g) => obj(g).id === at.guestId);
+    if (!raw) return null;
+    const guest = toHostGuest(raw, at.serverId);
+    const G = `${S}/guests/${seg(at.guestId)}`;
+    const [config, metrics, jobs, backups] = await Promise.all([
+      guest.platform === 'pve'
+        ? hosts
+            .call<unknown>({ path: `${G}/config`, actor: { ...WHOMBAT_ACTOR, role: 'operator' } })
+            .catch(() => null)
+        : Promise.resolve(null),
+      metricsOf(`${G}/metrics`, 'cpu_pct,mem_mb'),
+      guest.platform === 'pve' && guest.backupJob
+        ? hosts
+            .call<unknown>({ path: `${S}/backup-jobs`, actor: { ...WHOMBAT_ACTOR, role: 'operator' } })
+            .catch(() => null)
+        : null,
+      guest.platform === 'pve' && guest.backupJob && guest.lastBackup?.result === 'error'
+        ? hosts
+            .call<unknown>({ path: `${G}/backups`, actor: { ...WHOMBAT_ACTOR, role: 'operator' } })
+            .catch(() => undefined)
+        : null,
+    ]);
+    return {
+      ...guestFigures(guest, at.serverId, config, metrics),
+      name: at.runsOn.name,
+      backupRhythmMs: backupRhythm(arr(obj(jobs).items).map(toHostBackupJob), guest),
+      lastSuccessfulBackupAt:
+        backups === undefined
+          ? undefined
+          : (toHostBackupVolumes(backups).find(
+              (b) => b.verified !== 'failed' && Number.isFinite(Date.parse(b.created ?? '')),
+            )?.created ?? null),
+    };
   }
+  const fleet = await hosts.fleetRaw();
+  const card = arr(fleet.servers).find((s) => obj(s).id === at.serverId);
+  if (!card) return null;
+  const metrics = await metricsOf(`${S}/metrics`, 'cpu_pct,mem_pct');
+  return serverFigures(toHostServer(card, arr(fleet.alerts)), metrics);
 }

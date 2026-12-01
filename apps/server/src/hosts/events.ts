@@ -61,7 +61,12 @@ export interface EventStreamOptions {
   onState?(up: boolean): void;
   minDelayMs?: number;
   maxDelayMs?: number;
+  /** How long the stream may stay quiet before it counts as dead (the service says something every 20 s). */
+  idleMs?: number;
 }
+
+/** The service sends a keepalive every 20 seconds: a minute without a byte is a connection that died. */
+export const EVENTS_IDLE_MS = 60_000;
 
 export class HostsEventStream {
   #lastId: string | null = null;
@@ -112,6 +117,7 @@ export class HostsEventStream {
         actor: { id: 'whombat-server', name: 'Whombat', role: 'admin' },
         headers: { Accept: 'text/event-stream', ...(this.#lastId ? { 'Last-Event-ID': this.#lastId } : {}) },
         timeoutMs: 10_000,
+        idleTimeoutMs: this.options.idleMs ?? EVENTS_IDLE_MS,
       });
       if (this.#closed) {
         res.destroy();

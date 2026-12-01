@@ -4,8 +4,10 @@
  * cache (page-speed.md PS-03).
  */
 import type { HostGuest } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
-import type { HostsService } from '../hosts/service';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type HostsService, setHostsFor } from '../hosts/service';
+import type { Services } from '../services';
+import { PAGE_WAIT_MS } from './kinds/read';
 import {
   type AddressIndex,
   addressIndex,
@@ -14,11 +16,13 @@ import {
   connectionHostname,
   guestFigures,
   guestLabel,
+  MACHINE_CACHE_MS,
   machineHref,
   matchMachine,
   matchServerName,
   metricSeries,
   nicAddresses,
+  readMachine,
   uptimeHostname,
 } from './runs-on';
 
@@ -222,5 +226,76 @@ describe('runs on', () => {
     await fleet;
     await new Promise((resolve) => setImmediate(resolve));
     expect((await addressIndex(hosts, later + 1)).machines[0]?.addresses).toEqual(['10.100.0.11']);
+  });
+});
+
+describe('a machine’s figures', () => {
+  /** A hosts service whose fleet reads the test settles by hand, and services that use it. */
+  function servedBy() {
+    const reads: { resolve: (fleet: unknown) => void; reject: (err: Error) => void }[] = [];
+    const hosts = {
+      present: true,
+      close: () => undefined,
+      fleetRaw: () =>
+        new Promise((resolve, reject) => {
+          reads.push({ resolve, reject });
+        }),
+    } as unknown as HostsService;
+    const services = {} as Services;
+    setHostsFor(services, hosts);
+    const fleet = (cpu: number) => ({ servers: [{ id: 'shale', current: { cpu_pct: cpu } }], alerts: [] });
+    const read = () =>
+      readMachine(services, { serverId: 'shale', guestId: null, runsOn: { name: 'shale' } }, null);
+    return { reads, fleet, read };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('serves the last figures while a read is slow, also when the read before is still going', async () => {
+    vi.useFakeTimers();
+    const { reads, fleet, read } = servedBy();
+    const first = read();
+    reads[0]?.resolve(fleet(10));
+    expect((await first)?.cpuPct).toBe(10);
+    // Past the cache: a new read that takes long, and the page waits only a moment for it.
+    vi.advanceTimersByTime(MACHINE_CACHE_MS + 1);
+    const slow = read();
+    await vi.advanceTimersByTimeAsync(PAGE_WAIT_MS);
+    expect((await slow)?.cpuPct).toBe(10);
+    // Asked again while it still reads: the same short wait.
+    const meanwhile = read();
+    await vi.advanceTimersByTimeAsync(PAGE_WAIT_MS);
+    expect((await meanwhile)?.cpuPct).toBe(10);
+    // Still going a cache later: the next read falls back to the good figures too.
+    vi.advanceTimersByTime(MACHINE_CACHE_MS + 1);
+    const again = read();
+    await vi.advanceTimersByTimeAsync(PAGE_WAIT_MS);
+    expect((await again)?.cpuPct).toBe(10);
+    expect(reads).toHaveLength(3);
+    reads[2]?.resolve(fleet(40));
+    expect((await read())?.cpuPct).toBe(40);
+  });
+
+  it('keeps the good figures when a read fails, and none when there were none', async () => {
+    vi.useFakeTimers();
+    const { reads, fleet, read } = servedBy();
+    const never = read();
+    reads[0]?.reject(new Error('hosts service gone'));
+    expect(await never).toBeNull();
+    vi.advanceTimersByTime(MACHINE_CACHE_MS + 1);
+    const good = read();
+    reads[1]?.resolve(fleet(25));
+    expect((await good)?.cpuPct).toBe(25);
+    vi.advanceTimersByTime(MACHINE_CACHE_MS + 1);
+    const failed = read();
+    reads[2]?.reject(new Error('hosts service gone'));
+    expect((await failed)?.cpuPct).toBe(25);
+    // A server gone from the fleet is gone: that read went well.
+    vi.advanceTimersByTime(MACHINE_CACHE_MS + 1);
+    const gone = read();
+    reads[3]?.resolve({ servers: [], alerts: [] });
+    expect(await gone).toBeNull();
   });
 });
