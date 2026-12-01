@@ -74,7 +74,11 @@ describe('money in another currency on the bank screens', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(sent.mock.calls.find(([ep]) => ep.id === f.bankAccountsUpsert.id)?.[1]).toMatchObject({
-        body: { id: bank.id, currency: 'USD' },
+        body: {
+          id: bank.id,
+          currency: 'USD',
+          expected: { iban: bank.iban, currency: 'USD', accountCode: bank.accountCode },
+        },
       }),
     );
   });

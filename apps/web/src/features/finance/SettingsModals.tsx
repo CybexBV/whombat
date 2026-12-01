@@ -268,6 +268,8 @@ export function BankAccountModal({
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
+  // The account as this form opened it: a change another device made meanwhile is refused as stale, not overwritten.
+  const [opened] = useState(account);
   const [adminId, setAdminId] = useState(account?.administrationId ?? admins[0]?.id ?? '');
   const [iban, setIban] = useState(account?.iban ?? '');
   const [name, setName] = useState(account?.name ?? '');
@@ -298,7 +300,17 @@ export function BankAccountModal({
             {
               params: { administrationId: adminId },
               body: {
-                ...(account ? { id: account.id } : {}),
+                ...(opened
+                  ? {
+                      id: opened.id,
+                      expected: {
+                        iban: opened.iban,
+                        name: opened.name,
+                        currency: opened.currency,
+                        accountCode: opened.accountCode,
+                      },
+                    }
+                  : {}),
                 iban: normal,
                 name: name.trim() || t('fin.bka.namePlaceholder'),
                 currency: chosenCurrency,
