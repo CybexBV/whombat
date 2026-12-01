@@ -5,11 +5,13 @@
  */
 import { HostFindMy, HostFindMyMap, HostFindMyPicture } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { Housekeeping } from '../lib/housekeeping';
 import type { HostsActor } from './client';
 import {
   cropOf,
   FIND_MY_APP,
   FindMyStore,
+  findMyFor,
   findMyPersonId,
   findMyRows,
   geocodeQuery,
@@ -519,5 +521,17 @@ describe('the map', () => {
       'Studio',
     );
     expect(map.points).toEqual([]);
+  });
+});
+
+describe('the process’s Find My store', () => {
+  it('forgets on time through the server’s housekeeping, which stops it on shutdown', async () => {
+    const log = { warn: () => undefined };
+    const housekeeping = new Housekeeping(() => log, 1e9);
+    const services = { clock: () => new Date(), log, housekeeping };
+    const store = findMyFor(services);
+    expect(findMyFor(services)).toBe(store);
+    expect(housekeeping.jobs().map((j) => j.name)).toEqual(['find my forget']);
+    await housekeeping.close(0);
   });
 });
