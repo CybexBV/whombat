@@ -416,6 +416,7 @@ export const EN_FINANCE = {
   'fin.rep.partial': '{boxes}: Whombat fills in the usual cases. Anything else is among the lines to review.',
   'fin.rep.notCovered': '{boxes}: Whombat doesn’t fill these in. You or your accountant do, on the return.',
   'fin.rep.noneOpen': 'Nothing open.',
+  'fin.rep.openTruncated': 'Only the first {n} open invoices are listed and added up here.',
   'fin.rep.toReview': { one: '1 line to review', other: '{n} lines to review' },
   'fin.rep.toReviewLine': 'The return isn’t complete until you’ve decided these',
   'fin.rep.review.review_code': 'Its VAT is marked to review',

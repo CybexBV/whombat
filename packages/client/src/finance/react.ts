@@ -21,7 +21,14 @@ import { endpointKey } from '../query/keys';
 import { useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import type { ChunkSource, UploadProgress } from '../session/types';
-import { attemptKeys, type FinanceChart, financeRefusal, loadFinanceChart } from './index';
+import {
+  attemptKeys,
+  type FinanceChart,
+  type FinanceOpenItems,
+  financeRefusal,
+  loadFinanceChart,
+  loadFinanceOpenItems,
+} from './index';
 
 const f = api.finance;
 
@@ -82,6 +89,33 @@ export const useFinancePayrollRuns = read(f.payrollRuns);
 export const useFinanceTrialBalance = read(f.reportsTrialBalance);
 export const useFinanceLedger = read(f.reportsLedger);
 export const useFinanceOpenItems = read(f.reportsOpenItems);
+
+/**
+ * A business's open items today, every page (`loadFinanceOpenItems`): what a screen counts and adds up, so its totals
+ * cover more than the first 200. Null waits. Kept under the list's own name, so `finance.changed` and every change read
+ * it again like any Finance read.
+ */
+export function useFinanceAllOpenItems(burrow: string, administrationId: string | null | undefined) {
+  const { client } = useWhombat();
+  const params = { burrow };
+  const query = { administrationId: administrationId ?? '' };
+  return useQuery<FinanceOpenItems, Error>({
+    queryKey: [...endpointKey(f.reportsOpenItems, { params, query }), 'all'],
+    enabled: !!administrationId,
+    retry: false,
+    staleTime: FRESH_MS,
+    queryFn: ({ signal }) =>
+      loadFinanceOpenItems(async (cursor) =>
+        okOrThrow(
+          await client.request(f.reportsOpenItems, {
+            params,
+            query: { ...query, limit: 200, ...(cursor ? { cursor } : {}) },
+            signal,
+          }),
+        ),
+      ),
+  });
+}
 export const useFinanceVat = read(f.reportsVat);
 export const useFinanceComparison = read(f.reportsComparison);
 export const useFinanceMailSources = read(f.mailSourcesList);

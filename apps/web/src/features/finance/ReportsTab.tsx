@@ -7,6 +7,7 @@
 
 import { financeRefusal } from '@whombat/client/finance';
 import {
+  useFinanceAllOpenItems,
   useFinanceChange,
   useFinanceComparison,
   useFinanceCsv,
@@ -14,7 +15,6 @@ import {
   useFinanceEntry,
   useFinanceImports,
   useFinanceLedger,
-  useFinanceOpenItems,
   useFinanceTrialBalance,
   useFinanceVat,
 } from '@whombat/client/finance/react';
@@ -28,6 +28,7 @@ import {
   rubricColumns,
   vatPeriodOf,
 } from '@whombat/core/finance';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import { Check, Ellipsis, Info, List } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -379,10 +380,8 @@ function OpenItems({
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
-  const items = useFinanceOpenItems({
-    params: { burrow },
-    query: { administrationId: admin.id, limit: 200 },
-  });
+  // Every page, so each side's count and total cover all of its items.
+  const items = useFinanceAllOpenItems(burrow, admin.id);
   if (items.error && !items.data) return <EmptyCard title={t('fin.loadFailed')} />;
   const list = items.data?.items ?? [];
   const day = today();
@@ -431,10 +430,17 @@ function OpenItems({
     );
   };
   return (
-    <div className={fin.two}>
-      {group('receivable', t('fin.rep.owedToYou'))}
-      {group('payable', t('fin.rep.youOwe'))}
-    </div>
+    <>
+      {items.data?.truncated ? (
+        <p className={cx(fin.txt, fin.pad, fin.warnText)} role="status" data-open-items-truncated="">
+          {t('fin.rep.openTruncated', { n: formatLocaleNumber(list.length, fmt.locale) })}
+        </p>
+      ) : null}
+      <div className={fin.two}>
+        {group('receivable', t('fin.rep.owedToYou'))}
+        {group('payable', t('fin.rep.youOwe'))}
+      </div>
+    </>
   );
 }
 

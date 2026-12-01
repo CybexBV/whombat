@@ -343,6 +343,34 @@ export async function ledgerOf(
   };
 }
 
+/** Where an open item stands in the pages: its day, its key, then its side (one key can be open on both sides). */
+interface OpenItemKey {
+  entryDate: string;
+  itemRef: string;
+  side: string;
+}
+
+/** Plain code-unit order, the same for sorting and for the cursor, so a page boundary never skips or repeats an item. */
+function compareOpenItems(a: OpenItemKey, b: OpenItemKey): number {
+  for (const k of ['entryDate', 'itemRef', 'side'] as const) if (a[k] !== b[k]) return a[k] < b[k] ? -1 : 1;
+  return 0;
+}
+
+/** `day|side|key`; a cursor from before the side was in it (`day|key`) reads with no side. */
+export function openItemCursor(key: OpenItemKey): string {
+  return `${key.entryDate}|${key.side}|${key.itemRef}`;
+}
+
+function readOpenItemCursor(cursor: string): OpenItemKey {
+  const entryDate = cursor.slice(0, 10);
+  const rest = cursor.slice(11);
+  const bar = rest.indexOf('|');
+  const side = bar > 0 ? rest.slice(0, bar) : '';
+  return side === 'receivable' || side === 'payable'
+    ? { entryDate, side, itemRef: rest.slice(bar + 1) }
+    : { entryDate, side: '', itemRef: rest };
+}
+
 /** Open receivables and payables on a day, a page at a time. */
 export async function openItemsOf(
   db: Db,
@@ -354,13 +382,15 @@ export async function openItemsOf(
     limit: number;
   },
 ): Promise<{ items: OpenItem[]; nextCursor: string | null }> {
-  const all = await openItems(db, [admin.id], { at: query.at, ...(query.side ? { side: query.side } : {}) });
-  const after = query.cursor;
-  const rest = after ? all.filter((i) => `${i.entryDate}|${i.itemRef}` > after) : all;
+  const all = (
+    await openItems(db, [admin.id], { at: query.at, ...(query.side ? { side: query.side } : {}) })
+  ).sort(compareOpenItems);
+  const after = query.cursor ? readOpenItemCursor(query.cursor) : null;
+  const rest = after ? all.filter((i) => compareOpenItems(i, after) > 0) : all;
   const page = rest.slice(0, query.limit);
   const last = page.at(-1);
   return {
     items: page.map(toOpenItem),
-    nextCursor: rest.length > query.limit && last ? `${last.entryDate}|${last.itemRef}` : null,
+    nextCursor: rest.length > query.limit && last ? openItemCursor(last) : null,
   };
 }

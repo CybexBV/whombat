@@ -4,7 +4,7 @@
  * Pure, so web and phone read it the same way. The hooks are `@whombat/client/finance/react`; the sidebar's one read
  * is `@whombat/client/finance/status`, so the page's first download doesn't carry the rest.
  */
-import type { FinanceAccount, QuestionReason } from '@whombat/core';
+import type { FinanceAccount, OpenItem, QuestionReason } from '@whombat/core';
 import type { FinanceAccountsList, FinanceErrorCode } from '@whombat/core/contracts';
 import { FINANCE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
@@ -111,17 +111,49 @@ export async function loadFinanceChart(
     cursor: string | null,
   ) => Promise<Pick<FinanceAccountsList, 'administrationVersion' | 'accounts' | 'nextCursor'>>,
 ): Promise<FinanceChart> {
-  const accounts: FinanceAccount[] = [];
-  let version: number | null = null;
+  const read = await everyPage(page, FINANCE_CHART_PAGES_MAX);
+  return {
+    administrationVersion: read.pages[0]?.administrationVersion ?? 1,
+    accounts: read.pages.flatMap((p) => p.accounts),
+    truncated: read.truncated,
+  };
+}
+
+/** Most pages of open items one screen reads (200 each): past 10,000 it says it stops there. */
+export const FINANCE_OPEN_ITEMS_PAGES_MAX = 50;
+
+/** A business's open items on a day, every page, in the list's order. */
+export interface FinanceOpenItems {
+  items: OpenItem[];
+  /** More items than `FINANCE_OPEN_ITEMS_PAGES_MAX` pages hold: counts and totals cover only those read. */
+  truncated: boolean;
+}
+
+/**
+ * Every open item, page after page (`finance.reportsOpenItems` gives at most 200 at a time), so a screen's count and
+ * total cover all of them, not the first page's.
+ */
+export async function loadFinanceOpenItems(
+  page: (cursor: string | null) => Promise<{ items: OpenItem[]; nextCursor: string | null }>,
+): Promise<FinanceOpenItems> {
+  const read = await everyPage(page, FINANCE_OPEN_ITEMS_PAGES_MAX);
+  return { items: read.pages.flatMap((p) => p.items), truncated: read.truncated };
+}
+
+/** A list's pages from the first, following each page's cursor, at most `max` of them. */
+async function everyPage<P extends { nextCursor: string | null }>(
+  page: (cursor: string | null) => Promise<P>,
+  max: number,
+): Promise<{ pages: P[]; truncated: boolean }> {
+  const pages: P[] = [];
   let cursor: string | null = null;
-  for (let n = 0; n < FINANCE_CHART_PAGES_MAX; n += 1) {
+  for (let n = 0; n < max; n += 1) {
     const data = await page(cursor);
-    version ??= data.administrationVersion;
-    accounts.push(...data.accounts);
+    pages.push(data);
     cursor = data.nextCursor;
-    if (!cursor) return { administrationVersion: version, accounts, truncated: false };
+    if (!cursor) return { pages, truncated: false };
   }
-  return { administrationVersion: version ?? 1, accounts, truncated: true };
+  return { pages, truncated: true };
 }
 
 /** Why the box refused a Finance change, read from its answer. */

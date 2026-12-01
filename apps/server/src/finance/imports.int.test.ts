@@ -237,6 +237,32 @@ describe('an opening balance', () => {
   });
 });
 
+describe('open items, page by page', () => {
+  it('lists every item once, also a receivable and a payable with the same number at a page boundary', async () => {
+    const adminId = await administration('Pages', '2027-01-01');
+    const csv = [
+      'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort',
+      'Example Trading B.V.;X1;15-12-2026;;100,00;debiteur',
+      'Example Trading B.V.;X1;15-12-2026;;40,00;crediteur',
+      'Example Trading B.V.;X2;16-12-2026;;10,00;debiteur',
+    ].join('\n');
+    const doc = await upload('openstaande-posten-pages.csv', Buffer.from(csv));
+    const items = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+    expect(await run(items.id)).toMatchObject({ status: 'done', summary: { openItems: 3 } });
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const query = `administrationId=${adminId}&at=2027-12-31&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const res = await call('GET', `/reports/open-items?${query}`);
+      expect(res.statusCode, res.body).toBe(200);
+      for (const i of res.json().items) seen.push(`${i.side} ${i.invoiceNumber}`);
+      cursor = res.json().nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen.sort()).toEqual(['payable X1', 'receivable X1', 'receivable X2']);
+  });
+});
+
 describe('an audit file', () => {
   it('ties a closed month of the accountant’s balances to the books, to the cent', async () => {
     const adminId = await administration('Audit', '2026-01-01');
