@@ -12,13 +12,16 @@ import type {
   FinanceCounts,
   FinanceDossier,
   FinanceDossierSummary,
+  FinanceImport,
   FinancePeriod,
   FinanceQuestion,
+  ProposalLine,
   QuestionReason,
+  VatCode,
   VatRubric,
   VatRubricRow,
 } from '@whombat/core';
-import { QuestionReason as Reasons, VatRubric as Rubrics } from '@whombat/core';
+import { QuestionReason as Reasons, VatRubric as Rubrics, VatCode as VatCodes } from '@whombat/core';
 import { FINANCE_ERROR_CODES, type FinanceErrorCode } from '@whombat/core/contracts';
 import type { DocumentFilter } from './search';
 
@@ -175,13 +178,10 @@ export interface QuestionGroup {
 export function groupQuestions(
   questions: readonly FinanceQuestion[],
   adminOrder: readonly string[],
-  only?: { administrationId?: string | null | undefined; reason?: QuestionReason | undefined },
 ): QuestionGroup[] {
   const groups = new Map<string | null, Map<QuestionReason, FinanceQuestion[]>>();
   for (const q of questions) {
     if (q.status !== 'open') continue;
-    if (only?.administrationId !== undefined && q.administrationId !== only.administrationId) continue;
-    if (only?.reason && q.reason !== only.reason) continue;
     const byReason = groups.get(q.administrationId) ?? new Map<QuestionReason, FinanceQuestion[]>();
     groups.set(q.administrationId, byReason);
     byReason.set(q.reason, [...(byReason.get(q.reason) ?? []), q]);
@@ -389,6 +389,38 @@ export function bookingTotals(lines: readonly { debit: number; credit: number }[
   return { debit, credit, balanced: debit === credit && debit > 0 };
 }
 
+/** The VAT codes the owner can choose for a line Whombat couldn't decide on. */
+export const VAT_CHOICES: readonly VatCode[] = VatCodes.options.filter((c) => c !== 'review');
+
+/** Codes whose rate is fixed by the code itself; the others keep the line's own rate. */
+const FIXED_RATE: Partial<Record<VatCode, string | null>> = {
+  nl_high: '21',
+  nl_low: '9',
+  nl_zero: '0',
+  nl_exempt: null,
+  none: null,
+};
+
+/** The rate a line has once the owner chose this code for it. */
+export function rateFor(code: VatCode, rate: string | null): string | null {
+  return code in FIXED_RATE ? (FIXED_RATE[code] ?? null) : rate;
+}
+
+/**
+ * A draft's lines with the VAT the owner chose for one of them. The other lines still to review with the same base
+ * and rate (the VAT line Whombat made beside it) take the same code, so the draft doesn't wait on them too.
+ */
+export function chooseVat(lines: readonly ProposalLine[], index: number, code: VatCode): ProposalLine[] {
+  const target = lines[index];
+  if (!target) return [...lines];
+  const base = (l: ProposalLine) => (l.vatBase === null ? null : Math.abs(l.vatBase));
+  return lines.map((l, i) =>
+    l.vatCode === 'review' && (i === index || (base(l) === base(target) && l.vatRate === target.vatRate))
+      ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) }
+      : l,
+  );
+}
+
 /* Reports --------------------------------------------------------------------------------------------------------- */
 
 /** The return's totals, shown even when they are zero. */
@@ -399,6 +431,8 @@ export interface VatLine {
   base: number | null;
   vat: number | null;
   lineCount: number;
+  /** How much of the box Whombat fills from the books (`computed` when the box doesn't say). */
+  coverage: NonNullable<VatRubricRow['coverage']>;
   /** Nothing in it: written quietly. */
   zero: boolean;
   /** The amount to pay: written in bold. */
@@ -417,10 +451,62 @@ export function vatLines(rows: readonly VatRubricRow[]): VatLine[] {
       base,
       vat,
       lineCount: r?.lineCount ?? 0,
+      coverage: r?.coverage ?? 'computed',
       zero: !base && !vat && !TOTAL_RUBRICS.includes(rubric),
       strong: rubric === '5g',
     };
   });
+}
+
+/** The boxes Whombat fills only partly, and those it leaves to the owner or the accountant, as the return lists them. */
+export function vatCoverage(lines: readonly VatLine[]): { partial: VatRubric[]; notCovered: VatRubric[] } {
+  return {
+    partial: lines.filter((l) => l.coverage === 'partial').map((l) => l.rubric),
+    notCovered: lines.filter((l) => l.coverage === 'not_covered').map((l) => l.rubric),
+  };
+}
+
+/** How many days an open invoice is past its due date; 0 while it isn't. */
+export function daysLate(dueDate: string, today: string): number {
+  const ms = Date.parse(`${today}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`);
+  return ms > 0 ? Math.round(ms / 86_400_000) : 0;
+}
+
+/* Imports --------------------------------------------------------------------------------------------------------- */
+
+export type ImportSummaryPart =
+  | { key: 'fin.imp.sum.opening' | 'fin.imp.sum.nothing' }
+  | {
+      key:
+        | 'fin.imp.sum.openItems'
+        | 'fin.imp.sum.lines'
+        | 'fin.imp.sum.boxes'
+        | 'fin.imp.sum.balances'
+        | 'fin.imp.sum.payrollRuns'
+        | 'fin.imp.sum.accounts'
+        | 'fin.imp.sum.skipped';
+      n: number;
+    };
+
+/** What a finished import brought, in a few counted words (“opening balance · 5 open invoices”); none before it is done. */
+export function importSummaryParts(imp: Pick<FinanceImport, 'kind' | 'summary'>): ImportSummaryPart[] {
+  const s = imp.summary;
+  if (!s) return [];
+  const parts: ImportSummaryPart[] = [];
+  if (s.entries > 0 && (imp.kind === 'xaf' || imp.kind === 'opening_csv'))
+    parts.push({ key: 'fin.imp.sum.opening' });
+  if (s.openItems) parts.push({ key: 'fin.imp.sum.openItems', n: s.openItems });
+  if (s.bankLines) parts.push({ key: 'fin.imp.sum.lines', n: s.bankLines });
+  if (s.payrollRuns) parts.push({ key: 'fin.imp.sum.payrollRuns', n: s.payrollRuns });
+  if (s.referenceRows)
+    parts.push({
+      key: imp.kind === 'reference_vat_csv' ? 'fin.imp.sum.boxes' : 'fin.imp.sum.balances',
+      n: s.referenceRows,
+    });
+  if (s.accountsAdded) parts.push({ key: 'fin.imp.sum.accounts', n: s.accountsAdded });
+  const skipped = s.bankLinesSkipped + s.payrollRunsSkipped;
+  if (skipped) parts.push({ key: 'fin.imp.sum.skipped', n: skipped });
+  return parts.length ? parts : [{ key: 'fin.imp.sum.nothing' }];
 }
 
 /** The comparison's differences still to explain. */

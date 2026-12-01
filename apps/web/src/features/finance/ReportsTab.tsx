@@ -1,8 +1,8 @@
 /**
  * Finance → Reports (Whombat finance.md): four views of one business's books. The trial balance (an account opens to
- * its lines), open invoices on a day, the VAT return per box in whole euros with what Whombat won't decide (to review),
- * and the comparison with the accountant's figures, each difference with Explain until explained. Every view saves as
- * CSV from ⋯.
+ * its lines), open invoices on a day with when each is due, the VAT return per box in whole euros with what Whombat
+ * won't decide (to review) and the boxes it fills only partly or not at all, and the comparison with the accountant's
+ * figures, each difference with Explain until explained and then its explanation. Every view saves as CSV from ⋯.
  */
 import {
   useFinanceChange,
@@ -25,7 +25,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { openDifferences, vatDueDate, vatLines } from './model';
+import { daysLate, openDifferences, vatCoverage, vatDueDate, vatLines } from './model';
 import { BusinessSelect, Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today } from './parts';
 import { type FinanceReport, type FinanceSearch, STAGING } from './search';
 
@@ -98,7 +98,7 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
     <div className={fin.body} data-finance-report={report}>
       <div className={fin.filters}>
         {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not form fields */}
-        <div className={fin.seg} role="group" aria-label={t('fin.rep.label')}>
+        <div className={cx(fin.seg, fin.segScroll)} role="group" aria-label={t('fin.rep.label')}>
           {(['trial', 'open', 'vat', 'compare'] as const).map((r) => (
             <button
               key={r}
@@ -344,6 +344,7 @@ function OpenItems({
   });
   if (items.error && !items.data) return <EmptyCard title={t('fin.loadFailed')} />;
   const list = items.data?.items ?? [];
+  const day = today();
   const group = (side: OpenItem['side'], title: string) => {
     const rows = list.filter((i) => i.side === side);
     const total = rows.reduce((n, i) => n + i.open, 0);
@@ -375,6 +376,12 @@ function OpenItems({
                     original: fmt.money(i.original, admin.baseCurrency),
                   })}
                 </small>
+              ) : i.dueDate && daysLate(i.dueDate, day) > 0 ? (
+                <small className={fin.warnText} data-late="">
+                  {fmt.tp('fin.rep.late', daysLate(i.dueDate, day))}
+                </small>
+              ) : i.dueDate ? (
+                <small>{t('fin.rep.due', { date: fmt.dayShort(i.dueDate) })}</small>
               ) : null}
             </div>
           </div>
@@ -406,6 +413,7 @@ function Vat({
   if (vat.error && !vat.data) return <EmptyCard title={t('fin.loadFailed')} />;
   if (!vat.data) return null;
   const lines = vatLines(vat.data.rubrics);
+  const coverage = vatCoverage(lines);
   const review = vat.data.toReview;
   const known = ['review_code', 'no_code', 'unexpected_vat', 'estimate'] as const;
   // A reason this app doesn't know yet (a newer box) still gets plain words.
@@ -490,6 +498,18 @@ function Vat({
         <Icon icon={Info} size={16} />
         <span>{t('fin.rep.wholeEuros')}</span>
       </p>
+      {coverage.notCovered.length ? (
+        <p className={fin.shadow} data-vat-coverage="not_covered">
+          <Icon icon={Info} size={16} />
+          <span>{t('fin.rep.notCovered', { boxes: coverage.notCovered.join(', ') })}</span>
+        </p>
+      ) : null}
+      {coverage.partial.length ? (
+        <p className={fin.shadow} data-vat-coverage="partial">
+          <Icon icon={Info} size={16} />
+          <span>{t('fin.rep.partial', { boxes: coverage.partial.join(', ') })}</span>
+        </p>
+      ) : null}
     </>
   );
 }
@@ -622,6 +642,13 @@ function CompareTable({
                 <td className={cx(fin.code, fin.codeInk)}>{r.key}</td>
                 <td className={fin.nm}>
                   {r.scope === 'vat_rubric' ? t(`fin.rub.${r.key}` as never) : (r.name ?? '')}
+                  {r.status === 'explained' && r.explanation ? (
+                    <small data-explanation="">
+                      {r.explainedAt
+                        ? t('fin.cmp.explanation', { text: r.explanation, date: fmt.dayShort(r.explainedAt) })
+                        : `“${r.explanation}”`}
+                    </small>
+                  ) : null}
                 </td>
                 <td className={fin.num}>{amount(r.ours)}</td>
                 <td className={fin.num}>{r.theirs === null ? t('fin.none') : amount(r.theirs)}</td>

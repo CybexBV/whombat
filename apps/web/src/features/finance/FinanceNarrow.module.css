@@ -1,0 +1,39 @@
+/*
+ * Finance in the web's narrow layout (720px and less, a phone), where it differs from the wide one beyond what
+ * Finance.module.css already says (docs/design-handoff/finance/index.html, its phone width). Tokens only.
+ */
+
+/* Only on a phone, or only wider. The class is doubled so it wins over the element's own display. */
+@media (min-width: 721px) {
+  .narrowOnly.narrowOnly {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .wideOnly.wideOnly {
+    display: none;
+  }
+
+  /* The page's main button takes the row, beside ⋯. */
+  .growNarrow {
+    flex: 1;
+  }
+
+  /* ⋯ keeps to the right edge, so its menu opens on the screen. */
+  .endNarrow {
+    margin-left: auto;
+  }
+
+  /* The report switcher scrolls sideways, as the mock's does, rather than widening the page. */
+  .segScroll {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* A card's heading with more than one button puts them under its title. */
+  .chWrap {
+    flex-wrap: wrap;
+  }
+}

@@ -216,6 +216,7 @@ function AccountsRow({
         <b>{admin.legalName}</b>
         <small>
           {[
+            admin.chartTemplate === 'nl_small_business' ? t('fin.set.template.nl_small_business') : null,
             count === undefined ? null : tp('fin.set.accountsCount', count),
             t('fin.set.since', { date: fmt.day(admin.startDate) }),
           ]
@@ -444,7 +445,7 @@ function BusinessMonths({
     close.mutate({ params: { administrationId: admin.id, period: p.period } });
   return (
     <>
-      <div className={cx(fin.ch, !first && fin.chLine)}>
+      <div className={cx(fin.ch, fin.chWrap, !first && fin.chLine)}>
         <div>
           <h3>{admin.legalName}</h3>
           <small>

@@ -1,14 +1,18 @@
 /**
  * Finance → Journal (Whombat finance.md): one business's entries, newest number first, each with its accounts, debit
  * and credit; a reversal and the entry it undoes point at each other (“Reverses 141”, “Reversed by 144”), and a posted
- * entry is never changed: Reverse books a new entry that undoes it. Draft bookings wait above, to approve (one key per
- * attempt) or reject; New entry makes a draft of the person's own.
+ * entry is never changed: Reverse books a new entry that undoes it, and the reversal says why. “Where it came from” opens
+ * an entry's trail: its draft and who made it, the approval, its document, bank line, files and import. Draft bookings
+ * wait above, to approve (one key per attempt) or reject; New entry makes a draft of the person's own.
  */
 import {
   useApproveProposal,
   useFinanceAccounts,
   useFinanceChange,
+  useFinanceDocument,
   useFinanceEntries,
+  useFinanceEntry,
+  useFinanceOriginal,
   useFinanceProposals,
   useReverseEntry,
 } from '@whombat/client/finance/react';
@@ -17,12 +21,24 @@ import type { FinanceAccount, FinanceAdministration, FinanceEntry, FinancePropos
 import { api } from '@whombat/core/contracts';
 import { addMonths, monthOf, parseAmount, periodRange } from '@whombat/core/finance';
 import { Plus, Undo2, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { saveBlob } from '../../lib/saveBlob';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { bookingTotals } from './model';
-import { BusinessSelect, Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today } from './parts';
+import {
+  BusinessSelect,
+  DossierLink,
+  Dot,
+  EmptyCard,
+  FinanceModal,
+  fin,
+  PlainSelect,
+  Refusal,
+  TabLink,
+  today,
+} from './parts';
 import { type FinanceSearch, STAGING } from './search';
 
 export function JournalTab({
@@ -131,6 +147,8 @@ export function JournalTab({
                 {list.map((e) => (
                   <EntryRows
                     key={e.id}
+                    burrow={burrow}
+                    assistant={agent.words.name}
                     entry={e}
                     reverses={e.reversesEntryId ? numberOf.get(e.reversesEntryId) : undefined}
                     reversedBy={e.reversedByEntryId ? numberOf.get(e.reversedByEntryId) : undefined}
@@ -159,12 +177,16 @@ export function JournalTab({
 }
 
 function EntryRows({
+  burrow,
+  assistant,
   entry,
   reverses,
   reversedBy,
   fmt,
   onReverse,
 }: {
+  burrow: string;
+  assistant: string;
   entry: FinanceEntry;
   reverses: number | undefined;
   reversedBy: number | undefined;
@@ -172,6 +194,7 @@ function EntryRows({
   onReverse: () => void;
 }) {
   const { t } = fmt;
+  const [trail, setTrail] = useState(false);
   const undone = !!entry.reversedByEntryId;
   return (
     <>
@@ -197,12 +220,23 @@ function EntryRows({
               {t('fin.jr.reverse')}
             </button>
           )}
+          <button
+            type="button"
+            // Open, it stays in sight to close again; shut, it shows on hover like Reverse.
+            className={cx(fin.linkish, trail ? fin.trailOpen : fin.reverse)}
+            aria-expanded={trail}
+            data-trail-toggle=""
+            onClick={() => setTrail(!trail)}
+          >
+            {t('fin.jr.trail')}
+          </button>
+          {entry.reason ? <small>{t('fin.jr.why', { reason: entry.reason })}</small> : null}
         </td>
         <td />
         <td />
       </tr>
       {entry.lines.map((l, i) => (
-        <tr key={l.id} className={cx(fin.sub, i === entry.lines.length - 1 && fin.last)}>
+        <tr key={l.id} className={cx(fin.sub, i === entry.lines.length - 1 && !trail && fin.last)}>
           <td />
           <td />
           <td>
@@ -213,7 +247,109 @@ function EntryRows({
           <td className={fin.num}>{l.credit ? fmt.money(l.credit) : ''}</td>
         </tr>
       ))}
+      {trail ? (
+        <tr className={cx(fin.sub, fin.last)} data-trail={entry.id}>
+          <td />
+          <td />
+          <td colSpan={3}>
+            <EntryTrail burrow={burrow} entryId={entry.id} assistant={assistant} fmt={fmt} />
+          </td>
+        </tr>
+      ) : null}
     </>
+  );
+}
+
+/** Where an entry came from: who made its draft and when it was approved, and the way to its document and files. */
+function EntryTrail({
+  burrow,
+  entryId,
+  assistant,
+  fmt,
+}: {
+  burrow: string;
+  entryId: string;
+  assistant: string;
+  fmt: FinanceFormat;
+}) {
+  const { t, tp } = fmt;
+  const read = useFinanceEntry({ params: { burrow, entryId } });
+  if (read.error && !read.data) return <small className={fin.warnText}>{t('fin.loadFailed')}</small>;
+  const trail = read.data?.trail;
+  if (!trail) return null;
+  const p = trail.proposal;
+  // A payroll draft is made by its import: the import's own link says so.
+  const made = p && !(p.madeBy === 'import' && trail.importId) ? p.madeBy : null;
+  const items: { key: string; node: ReactNode }[] = [];
+  if (made || trail.approval)
+    items.push({
+      key: 'made',
+      node: [
+        made ? t(`fin.jr.madeBy.${made}`, { assistant }) : null,
+        trail.approval ? t('fin.jr.trail.approved', { date: fmt.dayShort(trail.approval.at) }) : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  if (trail.dossierId)
+    items.push({
+      key: 'dossier',
+      node: (
+        <DossierLink id={trail.dossierId} className={fin.linkish}>
+          {t('fin.jr.trail.document')}
+        </DossierLink>
+      ),
+    });
+  if (trail.bankLineIds.length)
+    items.push({ key: 'bank', node: tp('fin.jr.trail.bankLines', trail.bankLineIds.length) });
+  if (trail.importId)
+    items.push({
+      key: 'import',
+      node: (
+        <TabLink tab="import" className={fin.linkish}>
+          {t('fin.jr.madeBy.import')}
+        </TabLink>
+      ),
+    });
+  for (const id of trail.documentIds.slice(0, 5))
+    items.push({ key: id, node: <TrailFile burrow={burrow} documentId={id} fmt={fmt} /> });
+  return (
+    <div className={fin.trail}>
+      <b>{t('fin.jr.trail')}</b>
+      {items.length ? (
+        <ul>
+          {items.map((i) => (
+            <li key={i.key}>{i.node}</li>
+          ))}
+        </ul>
+      ) : (
+        <span>{t('fin.jr.trail.none')}</span>
+      )}
+    </div>
+  );
+}
+
+/** One of an entry's files, saved as it came in. */
+function TrailFile({ burrow, documentId, fmt }: { burrow: string; documentId: string; fmt: FinanceFormat }) {
+  const { t } = fmt;
+  const doc = useFinanceDocument({ params: { burrow, documentId } }).data?.document;
+  const original = useFinanceOriginal(burrow);
+  const [failed, setFailed] = useState(false);
+  if (!doc) return null;
+  return (
+    <button
+      type="button"
+      className={cx(fin.linkish, failed && fin.warnText)}
+      onClick={() => {
+        setFailed(false);
+        original(doc.id).then(
+          ({ bytes, type }) => saveBlob(new Blob([bytes.slice()], { type: type || doc.mediaType }), doc.name),
+          () => setFailed(true),
+        );
+      }}
+    >
+      {failed ? t('fin.dos.originalFailed') : t('fin.jr.trail.save', { name: doc.name })}
+    </button>
   );
 }
 

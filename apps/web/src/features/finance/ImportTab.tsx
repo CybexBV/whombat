@@ -1,8 +1,8 @@
 /**
  * Finance → Import (Whombat finance.md): pick the kind (an audit file, an opening balance, a bank statement, a payroll
  * journal or the accountant's VAT figures) and the business, drop the file, read what it would do (the period, counts,
- * totals and anything to know) before anything changes, then Import and follow its progress. Earlier imports and the
- * pay runs a payroll journal brought in are listed below.
+ * totals and anything to know) before anything changes, then Import and follow its progress and what it brought. Earlier
+ * imports, each with what it brought, and the pay runs a payroll journal brought in are listed below.
  */
 import { blobChunkSource } from '@whombat/client';
 import {
@@ -22,11 +22,12 @@ import {
   type ImportPreview,
 } from '@whombat/core';
 import { api, FINANCE_ERROR_CODES } from '@whombat/core/contracts';
-import { Copy, FileText, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { Copy, FileText, Landmark, Upload } from 'lucide-react';
+import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { type FinanceFormat, useFinanceFormat } from './format';
+import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
+import { importSummaryParts } from './model';
 import { BusinessSelect, Dot, fin, Refusal, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 
@@ -203,6 +204,7 @@ export function ImportTab({
       {imp ? (
         <PreviewCard
           imp={imp}
+          business={admins.find((a) => a.id === imp.administrationId)?.name ?? ''}
           fmt={fmt}
           running={run.isPending}
           onRun={() => run.mutate({ params: { importId: imp.id } })}
@@ -214,6 +216,13 @@ export function ImportTab({
       <PayRuns burrow={burrow} admin={admin} fmt={fmt} />
     </div>
   );
+}
+
+/** What a finished import brought, in a few words (“opening balance · 5 open invoices”). */
+function broughtWords(imp: FinanceImport, fmt: FinanceFormat): string {
+  return importSummaryParts(imp)
+    .map((p) => ('n' in p ? fmt.tp(p.key, p.n) : fmt.t(p.key)))
+    .join(' · ');
 }
 
 function counts(preview: ImportPreview, kind: ImportKind, fmt: FinanceFormat) {
@@ -242,12 +251,14 @@ function counts(preview: ImportPreview, kind: ImportKind, fmt: FinanceFormat) {
 
 function PreviewCard({
   imp,
+  business,
   fmt,
   running,
   onRun,
   onCancel,
 }: {
   imp: FinanceImport;
+  business: string;
   fmt: FinanceFormat;
   running: boolean;
   onRun: () => void;
@@ -271,7 +282,9 @@ function PreviewCard({
           <span>{imp.status === 'previewed' ? t('fin.imp.nothingYet') : null}</span>
         </div>
       </div>
-      {p ? (
+      {p?.bank ? (
+        <BankFigures preview={p} bank={p.bank} business={business} fmt={fmt} />
+      ) : p ? (
         <>
           {p.from && p.to ? (
             <div className={cx(fin.row, fin.first)}>
@@ -305,24 +318,24 @@ function PreviewCard({
               ) : null}
             </div>
           </div>
-          {p.problems.length ? (
-            <div className={fin.row}>
-              <span className={cx(fin.ic, fin.icWarn)}>
-                <Icon icon={Copy} size={17} />
-              </span>
-              <div className={fin.tx}>
-                <b>{fmt.tp('fin.imp.problems', p.problems.length)}</b>
-                {p.problems.slice(0, 8).map((x, i) => (
-                  <small key={`${x.code}:${x.at ?? i}`} className={x.blocking ? fin.warnText : undefined}>
-                    {t(`fin.imp.problem.${x.code}`)}
-                    {x.at ? ` · ${x.at}` : ''}
-                    {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
-                  </small>
-                ))}
-              </div>
-            </div>
-          ) : null}
         </>
+      ) : null}
+      {p?.problems.length ? (
+        <div className={fin.row}>
+          <span className={cx(fin.ic, fin.icWarn)}>
+            <Icon icon={Copy} size={17} />
+          </span>
+          <div className={fin.tx}>
+            <b>{fmt.tp('fin.imp.problems', p.problems.length)}</b>
+            {p.problems.slice(0, 8).map((x, i) => (
+              <small key={`${x.code}:${x.at ?? i}`} className={x.blocking ? fin.warnText : undefined}>
+                {t(`fin.imp.problem.${x.code}`)}
+                {x.at ? ` · ${x.at}` : ''}
+                {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
+              </small>
+            ))}
+          </div>
+        </div>
       ) : null}
       {imp.status === 'running' ? (
         <>
@@ -343,7 +356,7 @@ function PreviewCard({
         </>
       ) : imp.status === 'done' ? (
         <p className={cx(fin.toast, fin.pad)} role="status">
-          {t('fin.imp.done')}
+          {imp.summary ? t('fin.imp.doneWhat', { what: broughtWords(imp, fmt) }) : t('fin.imp.done')}
         </p>
       ) : imp.status === 'failed' ? (
         <p className={cx(fin.formError, fin.pad)} role="alert">
@@ -366,6 +379,87 @@ function PreviewCard({
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * A bank statement file for one account, as the mock has it: the account and period, its opening and closing balance
+ * with the money in and out between them, and the lines an earlier file brought in already.
+ */
+function BankFigures({
+  preview,
+  bank,
+  business,
+  fmt,
+}: {
+  preview: ImportPreview;
+  bank: NonNullable<ImportPreview['bank']>;
+  business: string;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const c = preview.counts;
+  const known = c.bankLines - c.bankLinesNew;
+  const tiles: { key: string; amount: number; note: ReactNode }[] = [
+    {
+      key: 'opening',
+      amount: bank.opening,
+      note:
+        bank.followsOn === null ? null : bank.followsOn ? (
+          t('fin.imp.bank.followsOn')
+        ) : (
+          <span className={fin.warnText}>{t('fin.imp.bank.notFollowing')}</span>
+        ),
+    },
+    { key: 'moneyIn', amount: preview.totals.debit, note: fmt.tp('fin.imp.sum.lines', bank.linesIn) },
+    { key: 'moneyOut', amount: -preview.totals.credit, note: fmt.tp('fin.imp.sum.lines', bank.linesOut) },
+    {
+      key: 'closing',
+      amount: bank.closing,
+      note: bank.addsUp ? (
+        <>
+          <Dot tone="ok" /> {t('fin.imp.addsUp')}
+        </>
+      ) : null,
+    },
+  ];
+  return (
+    <>
+      <div className={cx(fin.row, fin.first)} data-preview-bank="">
+        <span className={fin.ic}>
+          <Icon icon={Landmark} size={17} />
+        </span>
+        <div className={fin.tx}>
+          <b>{t('fin.imp.bank.head', { iban: ibanGroups(bank.iban), business })}</b>
+          <small>
+            {preview.from && preview.to
+              ? `${t('fin.imp.span', { from: fmt.day(preview.from), to: fmt.day(preview.to) })} · `
+              : ''}
+            {fmt.tp('fin.imp.bank.lines', c.bankLines, { fresh: c.bankLinesNew })}
+          </small>
+        </div>
+      </div>
+      <div className={fin.kpis}>
+        {tiles.map((tile) => (
+          <div key={tile.key} className={fin.kpi}>
+            <span className={fin.label}>{t(`fin.imp.bank.${tile.key}` as never)}</span>
+            <b>{fmt.money(tile.amount)}</b>
+            {tile.note ? <small>{tile.note}</small> : null}
+          </div>
+        ))}
+      </div>
+      {known > 0 ? (
+        <div className={fin.row} data-preview-known={known}>
+          <span className={cx(fin.ic, fin.icWarn)}>
+            <Icon icon={Copy} size={17} />
+          </span>
+          <div className={fin.tx}>
+            <b>{fmt.tp('fin.imp.bank.known', known)}</b>
+            <small>{fmt.tp('fin.imp.bank.skipped', known)}</small>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -419,6 +513,7 @@ function EarlierRow({
   const { t } = fmt;
   const doc = useFinanceDocument({ params: { burrow, documentId: imp.documentId } });
   const when = fmt.dayShort(imp.finishedAt ?? imp.createdAt);
+  const brought = imp.status === 'done' ? broughtWords(imp, fmt) : '';
   return (
     <div className={cx(fin.row, first && fin.first)} data-import={imp.id}>
       <span className={fin.ic}>
@@ -429,6 +524,7 @@ function EarlierRow({
         <small>{t('fin.imp.earlierLine', { kind: t(`fin.imp.kind.${imp.kind}`), business })}</small>
       </div>
       <div className={fin.fg}>
+        {brought ? <span className={fin.brought}>{brought}</span> : null}
         <small className={imp.status === 'failed' ? fin.warnText : undefined}>
           {t(`fin.imp.state.${imp.status}`, { date: when })}
         </small>

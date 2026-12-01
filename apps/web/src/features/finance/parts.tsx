@@ -13,12 +13,14 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Finance.module.css';
 import forms from './FinanceForms.module.css';
+import narrow from './FinanceNarrow.module.css';
+import trail from './FinanceTrail.module.css';
 import type { FinanceFormat } from './format';
 import { type ChipTone, refusalKey, type SourceMark } from './model';
 import type { FinanceSearch } from './search';
 
 /** Finance's classes: the screens' and the forms' (two files, each under the size a file may have). */
-export const fin: Readonly<Record<string, string>> = { ...styles, ...forms };
+export const fin: Readonly<Record<string, string>> = { ...styles, ...forms, ...trail, ...narrow };
 
 export function Dot({ tone }: { tone: 'ok' | 'warn' | 'off' }) {
   return (

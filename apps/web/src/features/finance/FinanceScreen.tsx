@@ -100,7 +100,8 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
 
   return (
     <Frame>
-      <div className={fin.top}>
+      {/* A document's page on a phone starts at its own back link, as the mock has it. */}
+      <div className={cx(fin.top, dossierId && fin.wideOnly)}>
         <h1 className={fin.title}>{t('fin.place')}</h1>
         <div className={fin.acts}>
           {picker && admins.length > 0 ? (
@@ -140,7 +141,7 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
           </button>
         </div>
       </div>
-      <nav className={fin.tabs} aria-label={t('fin.place')}>
+      <nav className={cx(fin.tabs, dossierId && fin.wideOnly)} aria-label={t('fin.place')}>
         {FINANCE_TABS.map((id) => (
           <TabLink
             key={id}
