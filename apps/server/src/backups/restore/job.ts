@@ -236,6 +236,20 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
   };
   const agentsAgain = (phase: RestorePhase, wanted: (type: unknown) => boolean) =>
     recordsAgain('agents', phase, wanted);
+  /**
+   * The runner puts a Hermes home in place outside the batches' transactions: that Finance was here, when a home may
+   * hold what it gave back, commits first, in a batch of its own (`guardMemories`).
+   */
+  const guardHomes = async () => {
+    const spool = read.spools.get('memories');
+    if (!spool) return;
+    for await (const line of spooledLines(spool.spool)) {
+      const l = line as { type?: unknown; finance?: unknown };
+      if (l.type !== 'hermes_home' || l.finance !== true) continue;
+      await commitBatch('memories', [line], 'guard');
+      return;
+    }
+  };
   try {
     for (const category of RESTORE_ORDER) {
       // The person's widgets read connections: once those are back (BF-S17), whether or not they were chosen.
@@ -262,6 +276,7 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
         tick(s.lines);
         continue;
       }
+      if (category === 'memories') await guardHomes();
       const size = category === 'messages' || category === 'files' ? BIG_BATCH : BATCH;
       let batch: unknown[] = [];
       for await (const line of spooledLines(s.spool)) {
