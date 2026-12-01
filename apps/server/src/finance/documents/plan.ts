@@ -19,7 +19,7 @@ import {
   sha256Hex,
 } from '@whombat/core';
 import { checkFields, normalizeInvoiceNumber, ourParty } from '@whombat/core/finance';
-import { and, asc, eq, isNull, ne, notInArray, or } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeQuestions } from '../../db/schema/index';
@@ -127,6 +127,61 @@ export async function creditedInvoice(
     )
     .limit(2);
   return found.length === 1 ? (found[0]?.id ?? null) : null;
+}
+
+/**
+ * Whether a credit note may point to this dossier: an invoice of its own side (a purchase credit note to a purchase
+ * invoice), in its business when both are in one. Who it is from may differ: a link the owner chose stays theirs.
+ */
+export function linkFits(
+  note: Pick<DossierRow, 'kind' | 'adminId'>,
+  invoice: Pick<DossierRow, 'kind' | 'adminId'>,
+): boolean {
+  const kind = invoiceKindOf(note.kind as DossierKind);
+  return (
+    kind !== null &&
+    invoice.kind === kind &&
+    !(note.adminId && invoice.adminId && note.adminId !== invoice.adminId)
+  );
+}
+
+/** A dossier's link once it moved to another business: kept while it still fits, else what its number names there. */
+export async function relatedThatFits(
+  tx: Pick<Tx, 'select'>,
+  row: Pick<
+    DossierRow,
+    'id' | 'burrowId' | 'adminId' | 'counterpartyId' | 'kind' | 'fields' | 'relatedDossierId'
+  >,
+): Promise<string | null> {
+  if (row.relatedDossierId) {
+    const [related] = await tx
+      .select({ kind: financeDossiers.kind, adminId: financeDossiers.adminId })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, row.relatedDossierId));
+    if (related && linkFits(row, related)) return row.relatedDossierId;
+  }
+  return creditedInvoice(tx, row);
+}
+
+/** Credit notes in another business than this invoice, which moved, no longer point to it. */
+export async function unlinkElsewhere(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'now'>,
+  invoice: Pick<DossierRow, 'id' | 'adminId'>,
+): Promise<string[]> {
+  if (!invoice.adminId) return [];
+  const rows = await tx
+    .update(financeDossiers)
+    .set({ relatedDossierId: null, version: sql`${financeDossiers.version} + 1`, updatedAt: ctx.now })
+    .where(
+      and(
+        eq(financeDossiers.relatedDossierId, invoice.id),
+        isNotNull(financeDossiers.adminId),
+        ne(financeDossiers.adminId, invoice.adminId),
+      ),
+    )
+    .returning({ id: financeDossiers.id });
+  return rows.map((r) => r.id);
 }
 
 /**

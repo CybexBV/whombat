@@ -278,6 +278,8 @@ describe('documents Whombat can’t read', () => {
 });
 
 let invoiceId = '';
+let tradingInvoiceId = '';
+let noteId = '';
 
 describe('invoices', () => {
   it('makes one dossier of an invoice’s PDF and its UBL file, drafted for its business from the UBL file', async () => {
@@ -311,6 +313,7 @@ describe('invoices', () => {
       await upload('trading.pdf', invoicePdf({ number: 'INV-2026-0042', buyer: TO_TRADING })),
     );
     expect(other.id).not.toBe(invoiceId);
+    tradingInvoiceId = other.id;
     expect(other).toMatchObject({ administrationId: trading, duplicateOf: null });
     expect(other.status).not.toBe('duplicate');
   });
@@ -344,6 +347,45 @@ describe('invoices', () => {
       kind: 'purchase_credit_note',
       administrationId: holding,
       relatedDossierId: invoiceId,
+    });
+    noteId = note.id;
+  });
+
+  it('links a credit note, or marks a copy, only within one business and to an invoice of its side', async () => {
+    const act = async (id: string, body: Record<string, unknown>) => {
+      await t.services.background.settle();
+      const now = (await call('GET', `/dossiers/${id}`)).json().dossier;
+      return call('POST', `/dossiers/${id}/act`, { expectedVersion: now.version, ...body });
+    };
+    const elsewhere = await act(noteId, { action: 'link', relatedDossierId: tradingInvoiceId });
+    expect(elsewhere.statusCode).toBe(409);
+    expect(elsewhere.json().error.details.code).toBe('not_ready');
+    // A credit note isn't the invoice another credit note corrects.
+    expect((await act(noteId, { action: 'link', relatedDossierId: noteId })).statusCode).toBe(409);
+    const copy = await dossierOf(
+      await upload(
+        'kopie-0042.pdf',
+        invoicePdf({ number: 'INV-2026-0042', buyer: TO_HOLDING, title: 'Kopie' }),
+      ),
+    );
+    const across = await act(copy.id, { action: 'duplicate', of: tradingInvoiceId });
+    expect(across.statusCode).toBe(409);
+    expect((await act(noteId, { action: 'link', relatedDossierId: invoiceId })).statusCode).toBe(200);
+  });
+
+  it('links a credit note moved to another business to the invoice it names there, not the one it left', async () => {
+    await t.services.background.settle();
+    const linked = (await call('GET', `/dossiers/${noteId}`)).json().dossier;
+    expect(linked).toMatchObject({ administrationId: holding, relatedDossierId: invoiceId });
+    const now = linked;
+    const moved = await call('POST', `/dossiers/${noteId}/route`, {
+      expectedVersion: now.version,
+      administrationId: trading,
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(moved.json().dossier).toMatchObject({
+      administrationId: trading,
+      relatedDossierId: tradingInvoiceId,
     });
   });
 });

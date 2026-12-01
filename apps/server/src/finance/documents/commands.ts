@@ -41,6 +41,7 @@ import {
   counterpartyFor,
   creditedInvoice,
   fieldsKey,
+  linkFits,
   linkWaitingCreditNotes,
   liveTwin,
   type PlanOptions,
@@ -412,10 +413,17 @@ export const financeActOnDossier = financeCommand({
         refuseBooking(row);
         if (input.of === row.id) throw financeError('not_ready', 'A dossier can’t be a duplicate of itself.');
         const [of] = await tx
-          .select({ id: financeDossiers.id, duplicateOf: financeDossiers.duplicateOf })
+          .select({
+            id: financeDossiers.id,
+            duplicateOf: financeDossiers.duplicateOf,
+            adminId: financeDossiers.adminId,
+          })
           .from(financeDossiers)
           .where(and(eq(financeDossiers.id, input.of), eq(financeDossiers.burrowId, ctx.burrow.id)));
         if (!of) throw notFound('Dossier');
+        // A copy of an invoice is in the business the invoice is in (or still waits to be placed).
+        if (row.adminId && of.adminId && row.adminId !== of.adminId)
+          throw financeError('not_ready', 'That invoice is in another business.');
         // A duplicate of a duplicate points to the original.
         const original = of.duplicateOf && of.duplicateOf !== row.id ? of.duplicateOf : of.id;
         await answer(['possible_duplicate'], { duplicate: true });
@@ -452,7 +460,7 @@ export const financeActOnDossier = financeCommand({
           if (input.relatedDossierId === row.id)
             throw financeError('not_ready', 'A dossier can’t be linked to itself.');
           const [other] = await tx
-            .select({ id: financeDossiers.id })
+            .select({ id: financeDossiers.id, kind: financeDossiers.kind, adminId: financeDossiers.adminId })
             .from(financeDossiers)
             .where(
               and(
@@ -461,6 +469,11 @@ export const financeActOnDossier = financeCommand({
               ),
             );
           if (!other) throw notFound('Dossier');
+          if (!linkFits(row, other))
+            throw financeError(
+              'not_ready',
+              'A credit note links to an invoice of its own kind (bought or sold) in its own business.',
+            );
           related = other.id;
         }
         const saved = await save({ ...bumped, relatedDossierId: related }, { promote: false }, null);
