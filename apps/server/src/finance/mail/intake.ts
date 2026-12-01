@@ -34,6 +34,7 @@ import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeArchive, type StagedDocument } from '../archive';
 import { dayStartMs, financeMailRecord, financeMailSetState, MAIL_DOCUMENTS_MAX } from '../commands/mail';
+import { loggedError } from '../log';
 import {
   type IntakeCursor,
   isDocumentAttachment,
@@ -102,8 +103,6 @@ function isFinanceOff(err: unknown): boolean {
   );
 }
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
 export class FinanceMailIntake {
   private readonly pollIntervalMs: number;
   private started = false;
@@ -147,7 +146,7 @@ export class FinanceMailIntake {
       if (r.status === 'fulfilled') handled += r.value;
       else
         this.services.log.warn(
-          { mailSourceId: rows[i]?.id, err: message(r.reason) },
+          { mailSourceId: rows[i]?.id, err: loggedError(r.reason) },
           'finance mail: a source failed',
         );
     }
@@ -296,7 +295,7 @@ export class FinanceMailIntake {
   ): Promise<number> {
     if (err !== undefined)
       this.services.log.warn(
-        { mailSourceId: run.row.id, problem, err: message(err) },
+        { mailSourceId: run.row.id, problem, err: loggedError(err) },
         'finance mail: a source could not be read',
       );
     if (run.row.error?.code === problem) return 0;
@@ -388,7 +387,7 @@ export class FinanceMailIntake {
     } catch (err) {
       await this.discard(staged);
       this.services.log.warn(
-        { mailSourceId: run.row.id, attempts: attempts + 1, err: message(err) },
+        { mailSourceId: run.row.id, attempts: attempts + 1, err: loggedError(err) },
         'finance mail: a message could not be read; it is tried again later',
       );
       return this.record(run, id, 'retry', attempts + 1);
@@ -438,7 +437,7 @@ export class FinanceMailIntake {
         }
         if (isRefused(err)) {
           this.services.log.warn(
-            { mailSourceId: run.row.id, err: message(err) },
+            { mailSourceId: run.row.id, err: loggedError(err) },
             'finance mail: an attachment could not be had',
           );
           continue;
