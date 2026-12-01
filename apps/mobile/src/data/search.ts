@@ -17,7 +17,7 @@ import {
 } from '@whombat/client';
 import type { ThingSummary } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
-import { PAGE_ROUTES } from '../settings/pages';
+import { pageRoute } from '../settings/pages';
 import { PLACES, type PlaceId, placeLine, placesThings, placeWords, type ServerFacts } from './places';
 import type { PhoneGlyph } from './thingLook';
 
@@ -277,7 +277,7 @@ export function searchSettings(input: {
     line: words[page].line,
     terms: words[page].terms,
     icon: page,
-    target: { kind: 'page', name: PAGE_ROUTES[page] },
+    target: { kind: 'page', name: pageRoute(page) },
   }));
   const under = (
     key: string,

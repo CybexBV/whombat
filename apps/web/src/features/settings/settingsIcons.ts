@@ -14,6 +14,7 @@ import {
   Monitor,
   Newspaper,
   Plug,
+  ReceiptEuro,
   RefreshCw,
   ShieldCheck,
   Smile,
@@ -42,5 +43,6 @@ export const SETTINGS_PAGE_ICONS: Record<SettingsPageId, LucideIcon> = {
   screens: Monitor,
   hardware: Mic,
   news: Newspaper,
+  finance: ReceiptEuro,
   help: LifeBuoy,
 };

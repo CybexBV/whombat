@@ -1,0 +1,476 @@
+/**
+ * Finance → Import (Whombat finance.md): pick the kind (an audit file, an opening balance, a bank statement, a payroll
+ * journal or the accountant's VAT figures) and the business, drop the file, read what it would do (the period, counts,
+ * totals and anything to know) before anything changes, then Import and follow its progress. Earlier imports and the
+ * pay runs a payroll journal brought in are listed below.
+ */
+import { blobChunkSource } from '@whombat/client';
+import {
+  previewBody,
+  useFinanceChange,
+  useFinanceDocument,
+  useFinanceImport,
+  useFinanceImports,
+  useFinancePayrollRuns,
+  useFinanceUpload,
+} from '@whombat/client/finance/react';
+import {
+  FINANCE_DOCUMENT_MAX_BYTES,
+  type FinanceAdministration,
+  type FinanceImport,
+  type ImportKind,
+  type ImportPreview,
+} from '@whombat/core';
+import { api, FINANCE_ERROR_CODES } from '@whombat/core/contracts';
+import { Copy, FileText, Upload } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { type FinanceFormat, useFinanceFormat } from './format';
+import { BusinessSelect, Dot, fin, Refusal, useRefusalWords } from './parts';
+import { type FinanceSearch, STAGING } from './search';
+
+const KINDS: readonly { kind: ImportKind; format: string }[] = [
+  { kind: 'xaf', format: 'XAF' },
+  { kind: 'opening_csv', format: 'CSV' },
+  { kind: 'camt053', format: 'CAMT.053 · XML' },
+  { kind: 'payroll_csv', format: 'CSV' },
+  { kind: 'reference_vat_csv', format: 'CSV' },
+];
+
+interface Chosen {
+  name: string;
+  size: number;
+  documentId: string;
+}
+
+export function ImportTab({
+  burrow,
+  admins,
+  search,
+  onSearch,
+}: {
+  burrow: string;
+  admins: FinanceAdministration[];
+  search: FinanceSearch;
+  onSearch: (next: FinanceSearch) => void;
+}) {
+  const fmt = useFinanceFormat();
+  const { t } = fmt;
+  const admin = admins.find((a) => a.id === search.admin && search.admin !== STAGING) ?? admins[0] ?? null;
+  const kind: ImportKind = search.kind ?? 'camt053';
+  const { upload } = useFinanceUpload(burrow);
+  const refusal = useRefusalWords();
+  const preview = useFinanceChange(burrow, api.finance.importsPreview);
+  const run = useFinanceChange(burrow, api.finance.importsRun);
+  const [chosen, setChosen] = useState<Chosen | null>(null);
+  const [sending, setSending] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [importId, setImportId] = useState<string | null>(null);
+  const current = useFinanceImport(burrow, importId);
+  const input = useRef<HTMLInputElement>(null);
+  if (!admin) return <div className={fin.body} />;
+
+  const reset = () => {
+    setChosen(null);
+    setImportId(null);
+    setUploadError(null);
+    preview.reset();
+    run.reset();
+  };
+
+  const choose = async (file: File | undefined) => {
+    if (!file) return;
+    reset();
+    if (file.size > FINANCE_DOCUMENT_MAX_BYTES) {
+      setUploadError(t('fin.err.too_large'));
+      return;
+    }
+    setSending(0);
+    try {
+      const done = await upload(blobChunkSource(file), {
+        purpose: 'import',
+        administrationId: admin.id,
+        onProgress: (p) => setSending(p.total ? Math.round((p.sent / p.total) * 100) : 0),
+      });
+      setSending(null);
+      if (!done.documentId) {
+        setUploadError(t('fin.err.upload_mismatch'));
+        return;
+      }
+      setChosen({ name: file.name, size: file.size, documentId: done.documentId });
+      preview.mutate(
+        { body: previewBody({ administrationId: admin.id, kind, documentId: done.documentId }) },
+        { onSuccess: (answer) => setImportId(answer.import.id) },
+      );
+    } catch (error) {
+      setSending(null);
+      setUploadError(refusal(error));
+    }
+  };
+
+  const imp = current.data?.import ?? preview.data?.import ?? null;
+
+  return (
+    <div className={fin.body} data-finance-import={kind}>
+      <section className={fin.card}>
+        <div className={fin.ch}>
+          <h3>{t('fin.imp.what')}</h3>
+          <div className={fin.chRight}>
+            <BusinessSelect
+              admins={admins}
+              value={admin.id}
+              label={t('fin.imp.for')}
+              onChange={(next) => {
+                reset();
+                onSearch({ ...search, admin: next });
+              }}
+            />
+          </div>
+        </div>
+        <div className={fin.kinds}>
+          {KINDS.map((k) => (
+            <button
+              key={k.kind}
+              type="button"
+              className={fin.kind}
+              aria-pressed={kind === k.kind}
+              data-kind={k.kind}
+              onClick={() => {
+                reset();
+                onSearch({ ...search, kind: k.kind });
+              }}
+            >
+              <b>{t(`fin.imp.kind.${k.kind}`)}</b>
+              <small>{t(`fin.imp.kind.${k.kind}.line`)}</small>
+              <span className={fin.fmt}>{k.format}</span>
+            </button>
+          ))}
+        </div>
+        <div className={fin.pad}>
+          <section
+            className={fin.drop}
+            aria-label={t('fin.imp.drop')}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void choose(e.dataTransfer.files[0]);
+            }}
+          >
+            <Icon icon={chosen ? FileText : Upload} size={20} />
+            <div>
+              <b>
+                {chosen
+                  ? chosen.name
+                  : sending !== null
+                    ? t('fin.imp.sending', { pct: sending })
+                    : t('fin.imp.drop')}
+              </b>
+              <small>
+                {chosen
+                  ? t('fin.imp.fileFor', { size: fmt.size(chosen.size), business: admin.legalName })
+                  : t('fin.imp.dropLine')}
+              </small>
+            </div>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              disabled={sending !== null}
+              onClick={() => input.current?.click()}
+            >
+              {chosen ? t('fin.imp.chooseAnother') : t('fin.imp.chooseFile')}
+            </button>
+            <input
+              ref={input}
+              type="file"
+              className={fin.hiddenInput}
+              tabIndex={-1}
+              aria-hidden="true"
+              accept={
+                kind === 'camt053' || kind === 'xaf' ? '.xml,.xaf,application/xml,text/xml' : '.csv,text/csv'
+              }
+              onChange={(e) => {
+                void choose(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </section>
+          {uploadError ? <p className={fin.formError}>{uploadError}</p> : null}
+        </div>
+      </section>
+      {preview.isPending ? <p className={fin.shadow}>{t('fin.imp.reading')}</p> : null}
+      <Refusal error={preview.error} />
+      {imp ? (
+        <PreviewCard
+          imp={imp}
+          fmt={fmt}
+          running={run.isPending}
+          onRun={() => run.mutate({ params: { importId: imp.id } })}
+          onCancel={reset}
+        />
+      ) : null}
+      <Refusal error={run.error} />
+      <Earlier burrow={burrow} admins={admins} fmt={fmt} />
+      <PayRuns burrow={burrow} admin={admin} fmt={fmt} />
+    </div>
+  );
+}
+
+function counts(preview: ImportPreview, kind: ImportKind, fmt: FinanceFormat) {
+  const { t } = fmt;
+  const c = preview.counts;
+  const tiles: { label: string; value: string; note?: string }[] = [];
+  if (c.statements) tiles.push({ label: t('fin.imp.count.statements'), value: String(c.statements) });
+  if (c.bankLines)
+    tiles.push({
+      label: t('fin.imp.count.bankLines'),
+      value: String(c.bankLines),
+      note: t('fin.imp.count.bankLinesNew', { n: c.bankLinesNew }),
+    });
+  if (c.entries) tiles.push({ label: t('fin.imp.count.entries'), value: String(c.entries) });
+  if (c.lines && kind !== 'camt053') tiles.push({ label: t('fin.imp.count.lines'), value: String(c.lines) });
+  if (c.accounts)
+    tiles.push({
+      label: t('fin.imp.count.accounts'),
+      value: String(c.accounts),
+      note: t('fin.imp.count.accountsNew', { n: c.accountsNew }),
+    });
+  if (c.openItems) tiles.push({ label: t('fin.imp.count.openItems'), value: String(c.openItems) });
+  if (c.payrollRuns) tiles.push({ label: t('fin.imp.count.payrollRuns'), value: String(c.payrollRuns) });
+  return tiles;
+}
+
+function PreviewCard({
+  imp,
+  fmt,
+  running,
+  onRun,
+  onCancel,
+}: {
+  imp: FinanceImport;
+  fmt: FinanceFormat;
+  running: boolean;
+  onRun: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = fmt;
+  const p = imp.preview;
+  const blocking = p?.problems.some((x) => x.blocking) ?? false;
+  const addsUp = p ? p.totals.debit === p.totals.credit : false;
+  const toImport = p ? p.counts.bankLinesNew || p.counts.lines || p.counts.entries : 0;
+  const errorCode = imp.error?.code ?? null;
+  const errorWords =
+    errorCode && (FINANCE_ERROR_CODES as readonly string[]).includes(errorCode)
+      ? t(`fin.err.${errorCode}` as never)
+      : t('fin.err.failed');
+  return (
+    <section className={fin.card} data-import-status={imp.status}>
+      <div className={fin.ch}>
+        <h3>{t('fin.imp.before')}</h3>
+        <div className={fin.chRight}>
+          <span>{imp.status === 'previewed' ? t('fin.imp.nothingYet') : null}</span>
+        </div>
+      </div>
+      {p ? (
+        <>
+          {p.from && p.to ? (
+            <div className={cx(fin.row, fin.first)}>
+              <div className={fin.tx}>
+                <b>{t(`fin.imp.kind.${imp.kind}`)}</b>
+                <small>{t('fin.imp.span', { from: fmt.day(p.from), to: fmt.day(p.to) })}</small>
+              </div>
+            </div>
+          ) : null}
+          <div className={fin.kpis}>
+            {counts(p, imp.kind, fmt)
+              .slice(0, 2)
+              .map((tile) => (
+                <div key={tile.label} className={fin.kpi}>
+                  <span className={fin.label}>{tile.label}</span>
+                  <b>{tile.value}</b>
+                  {tile.note ? <small>{tile.note}</small> : null}
+                </div>
+              ))}
+            <div className={fin.kpi}>
+              <span className={fin.label}>{t('fin.imp.total.debit')}</span>
+              <b>{fmt.money(p.totals.debit)}</b>
+            </div>
+            <div className={fin.kpi}>
+              <span className={fin.label}>{t('fin.imp.total.credit')}</span>
+              <b>{fmt.money(p.totals.credit)}</b>
+              {addsUp ? (
+                <small>
+                  <Dot tone="ok" /> {t('fin.imp.addsUp')}
+                </small>
+              ) : null}
+            </div>
+          </div>
+          {p.problems.length ? (
+            <div className={fin.row}>
+              <span className={cx(fin.ic, fin.icWarn)}>
+                <Icon icon={Copy} size={17} />
+              </span>
+              <div className={fin.tx}>
+                <b>{fmt.tp('fin.imp.problems', p.problems.length)}</b>
+                {p.problems.slice(0, 8).map((x, i) => (
+                  <small key={`${x.code}:${x.at ?? i}`} className={x.blocking ? fin.warnText : undefined}>
+                    {t(`fin.imp.problem.${x.code}`)}
+                    {x.at ? ` · ${x.at}` : ''}
+                    {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
+                  </small>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {imp.status === 'running' ? (
+        <>
+          <p className={cx(fin.txt, fin.pad)}>
+            {t('fin.imp.running', { done: imp.progress.done, total: imp.progress.total })}
+          </p>
+          <div
+            className={fin.progress}
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={imp.progress.total || 1}
+            aria-valuenow={imp.progress.done}
+          >
+            <span
+              style={{ width: `${imp.progress.total ? (imp.progress.done / imp.progress.total) * 100 : 0}%` }}
+            />
+          </div>
+        </>
+      ) : imp.status === 'done' ? (
+        <p className={cx(fin.toast, fin.pad)} role="status">
+          {t('fin.imp.done')}
+        </p>
+      ) : imp.status === 'failed' ? (
+        <p className={cx(fin.formError, fin.pad)} role="alert">
+          {t('fin.imp.failed', { why: errorWords })}
+        </p>
+      ) : (
+        <div className={fin.actionbar}>
+          <button
+            type="button"
+            className={cx(fin.btn, fin.primary)}
+            disabled={blocking || running}
+            data-run-import=""
+            onClick={onRun}
+          >
+            {toImport ? fmt.tp('fin.imp.runLines', toImport) : t('fin.imp.run')}
+          </button>
+          <button type="button" className={fin.btn} onClick={onCancel}>
+            {t('fin.cancel')}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Earlier({
+  burrow,
+  admins,
+  fmt,
+}: {
+  burrow: string;
+  admins: FinanceAdministration[];
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const imports = useFinanceImports({ params: { burrow }, query: { limit: 10 } });
+  const list = imports.data?.imports ?? [];
+  return (
+    <section className={fin.card} data-finance-imports="">
+      <div className={fin.ch}>
+        <h3>{t('fin.imp.earlier')}</h3>
+      </div>
+      {imports.data && list.length === 0 ? (
+        <p className={cx(fin.txt, fin.pad, fin.muted)}>{t('fin.imp.noneYet')}</p>
+      ) : null}
+      {list.map((imp, i) => (
+        <EarlierRow
+          key={imp.id}
+          burrow={burrow}
+          imp={imp}
+          first={i === 0}
+          business={admins.find((a) => a.id === imp.administrationId)?.name ?? ''}
+          fmt={fmt}
+        />
+      ))}
+    </section>
+  );
+}
+
+function EarlierRow({
+  burrow,
+  imp,
+  first,
+  business,
+  fmt,
+}: {
+  burrow: string;
+  imp: FinanceImport;
+  first: boolean;
+  business: string;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const doc = useFinanceDocument({ params: { burrow, documentId: imp.documentId } });
+  const when = fmt.dayShort(imp.finishedAt ?? imp.createdAt);
+  return (
+    <div className={cx(fin.row, first && fin.first)} data-import={imp.id}>
+      <span className={fin.ic}>
+        <Icon icon={FileText} size={17} />
+      </span>
+      <div className={fin.tx}>
+        <b>{doc.data?.document.name ?? t(`fin.imp.kind.${imp.kind}`)}</b>
+        <small>{t('fin.imp.earlierLine', { kind: t(`fin.imp.kind.${imp.kind}`), business })}</small>
+      </div>
+      <div className={fin.fg}>
+        <small className={imp.status === 'failed' ? fin.warnText : undefined}>
+          {t(`fin.imp.state.${imp.status}`, { date: when })}
+        </small>
+      </div>
+    </div>
+  );
+}
+
+function PayRuns({
+  burrow,
+  admin,
+  fmt,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const runs = useFinancePayrollRuns({
+    params: { burrow },
+    query: { administrationId: admin.id, limit: 50 },
+  });
+  const list = runs.data?.runs ?? [];
+  return (
+    <section className={fin.card} data-finance-payroll="">
+      <div className={fin.ch}>
+        <h3>{t('fin.pay.title')}</h3>
+      </div>
+      {runs.data && list.length === 0 ? (
+        <p className={cx(fin.txt, fin.pad, fin.muted)}>{t('fin.pay.none')}</p>
+      ) : null}
+      {list.map((r, i) => (
+        <div key={r.id} className={cx(fin.row, i === 0 && fin.first)} data-payroll-run={r.id}>
+          <div className={fin.tx}>
+            <b>{fmt.period(r.period)}</b>
+            <small>{t('fin.pay.line', { provider: r.provider, ref: r.runRef })}</small>
+          </div>
+          <div className={fin.fg}>
+            <small>{r.proposalId ? t('fin.pay.booked') : t('fin.pay.notBooked')}</small>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}

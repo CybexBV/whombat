@@ -37,7 +37,7 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
 import { PAGE_ICONS } from './pageIcons';
-import { PAGE_ROUTES, pageOfRoute, type SettingsListRow, settingsListSections } from './pages';
+import { pageOfRoute, pageRoute, type SettingsListRow, settingsListSections } from './pages';
 import { UpdateCard } from './UpdateCard';
 import { useSettingsList } from './useSettingsFacts';
 import { WhombatsSheet } from './WhombatsSheet';
@@ -96,7 +96,7 @@ export function SettingsScreen() {
     setRefreshing(false);
   };
   const open = (row: Pick<SettingsListRow, 'page'>) =>
-    (navigation.navigate as (name: string) => void)(PAGE_ROUTES[row.page]);
+    (navigation.navigate as (name: string) => void)(pageRoute(row.page));
   const field = textMetrics({ size: 16, family: 'sans', lineHeight: 1.3 });
 
   return (

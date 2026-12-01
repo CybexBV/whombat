@@ -5,6 +5,7 @@
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN } from './en';
 import { NL_ACTIONS } from './nl-actions';
+import { NL_FINANCE } from './nl-finance';
 import { NL_MEMBERS } from './nl-members';
 import { NL_SERVERS } from './nl-servers';
 import { NL_VAULT } from './nl-vault';
@@ -3174,4 +3175,5 @@ export const NL = {
   ...NL_MEMBERS,
   ...NL_VAULT,
   ...NL_ACTIONS,
+  ...NL_FINANCE,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

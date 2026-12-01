@@ -135,6 +135,7 @@ export { default as Plug } from 'lucide-react-native/icons/plug';
 export { default as Plus } from 'lucide-react-native/icons/plus';
 export { default as Power } from 'lucide-react-native/icons/power';
 export { default as Printer } from 'lucide-react-native/icons/printer';
+export { default as Receipt } from 'lucide-react-native/icons/receipt';
 export { default as RefreshCw } from 'lucide-react-native/icons/refresh-cw';
 export { default as RotateCcw } from 'lucide-react-native/icons/rotate-ccw';
 export { default as ScrollText } from 'lucide-react-native/icons/scroll-text';

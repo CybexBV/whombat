@@ -8,11 +8,11 @@ writes to a bank, an accounting package or the tax office. Each **administration
 entity. Its facts (legal name and form, registration and VAT ids, fiscal year, start date, base currency, who files)
 are stored on it. One box holds up to 50 administrations.
 
-Built so far: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake,
-dossiers with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements,
-payroll runs, the accountant's VAT return), the ledger and the database's guards, booking proposals and bank matching,
-the journal's trail, the reports with the VAT return and the comparison with the accountant, and the assistant's
-tools. The web screens are still to come.
+Built: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake, dossiers
+with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements, payroll runs,
+the accountant's VAT return), the ledger and the database's guards, booking proposals and bank matching, the
+journal's trail, the reports with the VAT return and the comparison with the accountant, the assistant's tools, and
+the web screens. The phone has no Finance screens: its links open the web app.
 
 ## Where it lives
 
@@ -45,6 +45,10 @@ tools. The web screens are still to come.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0061_finance`. That migration also adds the
   journal's triggers in hand-written SQL. `0062_finance_dossier_problem` adds a dossier's `problem`.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
+- The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
+  change, uploads, originals and the CSV export.
+- The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts` and
+  `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts` and `nl-finance.ts`.
 
 ## The switch and the owner
 
@@ -520,6 +524,36 @@ query, so every open screen reads again. A resync of the `me` topic refetches th
 Over the session, Finance ops arrive at minor 28. Every change is a secret op, never resent by itself. Reads that can
 be long go through an export stream.
 
+## The web app
+
+The owner of a box that speaks Finance (`financeAvailable`) has Settings → Finance, under This Whombat. It holds the
+switch, a note when the disk isn't encrypted, the businesses, their accounts and bank accounts, the mailboxes Finance
+reads and each business's months, closed and reopened with a reason. A business's form opens on the same page
+(`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts.
+
+Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
+that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
+
+- **Overview**: what waits in each business and in staging, each business's last closed month and who files, and
+  where documents come in from.
+- **Questions**: open questions by business and reason. The Inbox links here with `?admin=<id|staging>&reason=…`.
+- **Documents**: the list with a filter and search, and uploads by drag and drop. A document's page
+  (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
+  business choice and the booking proposal with its problems, approve and reject.
+- **Bank**: statements and lines, with what Finance proposes for each line.
+- **Journal**: entries, a reversal with its reason, and drafts that wait.
+- **Reports**: trial balance, ledger, open items, the VAT return and the comparison with the accountant's figures, with
+  Explain and a CSV of each.
+- **Import**: a file's preview, then its run and progress, earlier imports and payroll runs.
+
+Every read and change goes through `@whombat/client/finance`. A refusal is said by its `details.code`; a `stale` one
+shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
+opens the web app in the browser.
+
+In fixture mode Finance answers from a world of its own when asked (`VITE_FIXTURE_FINANCE=seeded|new`, or
+`whombat:fixture-finance` in the browser's storage): two made-up businesses with documents, a journal, bank lines,
+imports and a mailbox, its dates following today.
+
 ## Tests
 
 `imports.int.test.ts` runs every kind of import through the routes. It covers:
@@ -569,3 +603,7 @@ are served.
 - members, admins and Outlook refused.
 
 `connectors/gmail-folders.test.ts` and `connectors/imap/folder-reader.test.ts` check the label and folder reading.
+
+On the web, `features/finance/*.test.ts` cover the formatters, the screens' reducers and who sees Finance,
+`financeFixtures.test.ts` parses every fixture answer against its contract, and `finance.test.tsx` drives the place,
+the switch and the Inbox's link through the whole app.

@@ -1,0 +1,343 @@
+import type {
+  FinanceCounts,
+  FinanceDossierSummary,
+  FinancePeriod,
+  FinanceQuestion,
+  QuestionReason,
+  VatRubricRow,
+} from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import {
+  amountOf,
+  bookingTotals,
+  checkLines,
+  documentCounts,
+  dossierChip,
+  filterDocuments,
+  groupQuestions,
+  isToDo,
+  lastClosed,
+  nextToClose,
+  reasonsByDossier,
+  refusalKey,
+  sourceMark,
+  vatDueDate,
+  vatLines,
+  waitingRows,
+} from './model';
+
+const counts = (over: Partial<FinanceCounts> = {}): FinanceCounts => ({
+  openQuestions: 0,
+  dossiersToReview: 0,
+  bankLinesToBook: 0,
+  draftProposals: 0,
+  openDifferences: 0,
+  ...over,
+});
+
+const doc = (over: Partial<FinanceDossierSummary>): FinanceDossierSummary => ({
+  id: 'fds_a',
+  administrationId: 'fad_hold',
+  kind: 'purchase_invoice',
+  status: 'needs_review',
+  counterpartyName: 'Acme Supplies B.V.',
+  invoiceNumber: '2027-0412',
+  issueDate: '2027-04-09',
+  totalGross: 139150,
+  currency: 'EUR',
+  openQuestions: 0,
+  createdAt: '2027-04-09T09:00:00Z',
+  ...over,
+});
+
+const question = (
+  id: string,
+  admin: string | null,
+  reason: QuestionReason,
+  dossier = `fds_${id}`,
+): FinanceQuestion => ({
+  id: `fqs_${id}`,
+  dossierId: dossier,
+  administrationId: admin,
+  reason,
+  status: 'open',
+  dossierVersion: 1,
+  createdAt: '2027-04-09T09:00:00Z',
+  answeredAt: null,
+});
+
+const month = (period: string, status: FinancePeriod['status']): FinancePeriod => ({
+  administrationId: 'fad_hold',
+  period,
+  startsOn: `${period}-01`,
+  endsOn: `${period}-28`,
+  status,
+  closedAt: null,
+  reopenedAt: null,
+  reason: null,
+});
+
+describe('what waits in a business', () => {
+  it('lists only what waits, each opening its tab, questions in the warning colour', () => {
+    const rows = waitingRows(counts({ openQuestions: 2, bankLinesToBook: 5, openDifferences: 1 }));
+    expect(rows.map((r) => [r.tab, r.count])).toEqual([
+      ['questions', 2],
+      ['bank', 5],
+      ['reports', 1],
+    ]);
+    expect(rows.find((r) => r.tab === 'questions')?.warn).toBe(true);
+    expect(rows.find((r) => r.tab === 'bank')?.warn).toBe(false);
+  });
+
+  it('has no rows when nothing waits (the card says so)', () => {
+    expect(waitingRows(counts())).toEqual([]);
+  });
+});
+
+describe('a document’s status', () => {
+  it('says the open question first', () => {
+    expect(dossierChip({ status: 'needs_review', administrationId: null }, 'choose_administration')).toEqual({
+      tone: 'warn',
+      key: 'fin.st.business',
+    });
+    expect(
+      dossierChip({ status: 'needs_review', administrationId: 'fad_hold' }, 'amounts_mismatch').key,
+    ).toBe('fin.st.sums');
+  });
+
+  it('is green once booked, an outline when set aside, amber to check', () => {
+    expect(dossierChip({ status: 'booked', administrationId: 'fad_hold' }).tone).toBe('ok');
+    expect(dossierChip({ status: 'not_invoice', administrationId: null }).tone).toBe('off');
+    expect(dossierChip({ status: 'duplicate', administrationId: 'fad_hold' }).tone).toBe('off');
+    expect(dossierChip({ status: 'needs_review', administrationId: 'fad_hold' })).toEqual({
+      tone: 'warn',
+      key: 'fin.st.check',
+    });
+    expect(dossierChip({ status: 'needs_review', administrationId: null }).key).toBe('fin.st.business');
+    expect(dossierChip({ status: 'new', administrationId: null }).tone).toBe('plain');
+  });
+
+  it('counts what isn’t booked or set aside as to do', () => {
+    expect(isToDo({ status: 'needs_review' })).toBe(true);
+    expect(isToDo({ status: 'proposed' })).toBe(true);
+    expect(isToDo({ status: 'booked' })).toBe(false);
+    expect(isToDo({ status: 'not_invoice' })).toBe(false);
+  });
+});
+
+describe('the Documents filter and search', () => {
+  const rows = [
+    doc({ id: 'fds_1' }),
+    doc({
+      id: 'fds_2',
+      status: 'booked',
+      counterpartyName: 'Example Customer B.V.',
+      invoiceNumber: 'VH-2027-018',
+      totalGross: 302500,
+    }),
+    doc({
+      id: 'fds_3',
+      status: 'not_invoice',
+      counterpartyName: 'Voorbeeld Energie B.V.',
+      invoiceNumber: null,
+      totalGross: null,
+    }),
+  ];
+
+  it('keeps only what is to do under To do', () => {
+    expect(filterDocuments(rows, 'todo', undefined).map((d) => d.id)).toEqual(['fds_1']);
+    expect(filterDocuments(rows, 'all', '').length).toBe(3);
+  });
+
+  it('counts each chip from the whole list', () => {
+    expect(documentCounts(rows)).toEqual({ all: 3, todo: 1, booked: 1, not: 1 });
+  });
+
+  it('finds a supplier, a number or an amount typed either way', () => {
+    expect(filterDocuments(rows, 'all', 'example').map((d) => d.id)).toEqual(['fds_2']);
+    expect(filterDocuments(rows, 'all', '0412').map((d) => d.id)).toEqual(['fds_1']);
+    expect(filterDocuments(rows, 'all', '1.391,50').map((d) => d.id)).toEqual(['fds_1']);
+    expect(filterDocuments(rows, 'all', '3025').map((d) => d.id)).toEqual(['fds_2']);
+    expect(filterDocuments(rows, 'all', '99').map((d) => d.id)).toEqual([]);
+    expect(filterDocuments(rows, 'all', '€ 3,025.00').map((d) => d.id)).toEqual(['fds_2']);
+  });
+
+  it('reads amounts in both languages', () => {
+    expect(amountOf('1391,50')).toBe(139150);
+    expect(amountOf('1,391.50')).toBe(139150);
+    expect(amountOf('1.391')).toBe(139100);
+    expect(amountOf('12')).toBe(1200);
+    expect(amountOf('acme')).toBeNull();
+  });
+});
+
+describe('questions', () => {
+  const qs = [
+    question('a', 'fad_trade', 'unreadable'),
+    question('b', 'fad_hold', 'amounts_mismatch'),
+    question('c', null, 'choose_administration'),
+    question('d', 'fad_hold', 'check_fields'),
+    question('e', null, 'choose_administration'),
+  ];
+
+  it('groups those waiting for a business first, then the businesses in order, reasons in their order', () => {
+    const groups = groupQuestions(qs, ['fad_hold', 'fad_trade']);
+    expect(groups.map((g) => [g.administrationId, g.count])).toEqual([
+      [null, 2],
+      ['fad_hold', 2],
+      ['fad_trade', 1],
+    ]);
+    expect(groups[1]?.reasons.map((r) => r.reason)).toEqual(['amounts_mismatch', 'check_fields']);
+  });
+
+  it('narrows to one business and one reason, as the Inbox opens it', () => {
+    const groups = groupQuestions(qs, ['fad_hold', 'fad_trade'], {
+      administrationId: null,
+      reason: 'choose_administration',
+    });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.count).toBe(2);
+  });
+
+  it('takes each document’s first open reason', () => {
+    const map = reasonsByDossier([
+      question('x', 'fad_hold', 'possible_duplicate', 'fds_1'),
+      question('y', 'fad_hold', 'unknown_vat', 'fds_1'),
+      { ...question('z', 'fad_hold', 'unreadable', 'fds_2'), status: 'answered' },
+    ]);
+    expect(map.get('fds_1')).toBe('possible_duplicate');
+    expect(map.has('fds_2')).toBe(false);
+  });
+});
+
+describe('a dossier', () => {
+  it('marks where a field came from', () => {
+    const at = { documentId: null, page: null, path: null, text: null };
+    expect(sourceMark({ ...at, source: 'ubl' })).toBe('ubl');
+    expect(sourceMark({ ...at, source: 'pdf_text' })).toBe('pdf');
+    expect(sourceMark({ ...at, source: 'person' })).toBe('you');
+    expect(sourceMark({ ...at, source: 'assistant' })).toBe('assistant');
+    expect(sourceMark(undefined)).toBeNull();
+  });
+
+  it('reads its checks as lines with their amounts', () => {
+    const lines = checkLines(
+      {
+        fields: {
+          documentType: 'invoice',
+          invoiceNumber: '2027-0412',
+          issueDate: '2027-04-09',
+          dueDate: '2027-05-09',
+          currency: 'EUR',
+          supplier: {
+            name: 'Acme Supplies B.V.',
+            vatId: null,
+            registrationId: null,
+            address: null,
+            iban: null,
+            email: null,
+          },
+          buyer: {
+            name: 'Voorbeeld Holding B.V.',
+            vatId: null,
+            registrationId: null,
+            address: null,
+            iban: null,
+            email: null,
+          },
+          totalNet: 115000,
+          totalVat: 24150,
+          totalGross: 139150,
+          amountDue: 139150,
+          vat: [{ vatCode: 'nl_high', rate: '21', base: 115000, vat: 24150 }],
+          lines: [{ description: 'Paper', quantity: '1', net: 115000, rate: '21' }],
+          paymentReference: null,
+          creditedInvoiceNumber: null,
+        },
+        checks: [
+          { id: 'sums', ok: true, fields: [] },
+          { id: 'vat_per_rate', ok: true, fields: [] },
+          { id: 'dates', ok: true, fields: [] },
+          { id: 'iban', ok: false, fields: ['supplier.iban'] },
+        ],
+      },
+      (c) => `€${c / 100}`,
+    );
+    expect(lines.map((l) => [l.key, l.ok])).toEqual([
+      ['fin.ck.linesAdd', true],
+      ['fin.ck.totalMatches', true],
+      ['fin.ck.vatRate', true],
+      ['fin.ck.due', true],
+      ['fin.ck.ibanOff', false],
+    ]);
+    expect(lines[2]?.vars).toMatchObject({ rate: '21', vat: '€241.5' });
+    expect(lines[3]?.vars).toEqual({ n: 30 });
+  });
+
+  it('balances a booking only when both sides are equal and not empty', () => {
+    expect(
+      bookingTotals([
+        { debit: 139150, credit: 0 },
+        { debit: 0, credit: 139150 },
+      ]).balanced,
+    ).toBe(true);
+    expect(
+      bookingTotals([
+        { debit: 100, credit: 0 },
+        { debit: 0, credit: 99 },
+      ]).balanced,
+    ).toBe(false);
+    expect(bookingTotals([]).balanced).toBe(false);
+  });
+});
+
+describe('reports', () => {
+  it('lists every box of the return in order, totals even at zero, “to pay” strong', () => {
+    const rows: VatRubricRow[] = [
+      { rubric: '1a', base: 1260000, vat: 264600, baseWhole: 12600, vatWhole: 2646, lineCount: 3 },
+      { rubric: '5g', base: null, vat: 136100, baseWhole: null, vatWhole: 1361, lineCount: 0 },
+    ];
+    const lines = vatLines(rows);
+    expect(lines[0]).toMatchObject({ rubric: '1a', base: 12600, vat: 2646, zero: false });
+    expect(lines.find((l) => l.rubric === '1b')?.zero).toBe(true);
+    expect(lines.find((l) => l.rubric === '5a')?.zero).toBe(false);
+    expect(lines.find((l) => l.rubric === '5g')).toMatchObject({ strong: true, vat: 1361 });
+    expect(lines.map((l) => l.rubric).slice(-1)).toEqual(['5g']);
+  });
+
+  it('dues VAT at the end of the month after the period', () => {
+    expect(vatDueDate('2027-03-31')).toBe('2027-04-30');
+    expect(vatDueDate('2027-12-31')).toBe('2028-01-31');
+    expect(vatDueDate('2028-01-31')).toBe('2028-02-29');
+  });
+});
+
+describe('months', () => {
+  const months = [
+    month('2027-01', 'reopened'),
+    month('2027-02', 'closed'),
+    month('2027-03', 'open'),
+    month('2027-04', 'open'),
+  ];
+
+  it('offers the first open month that is over to close next', () => {
+    expect(nextToClose(months, '2027-04-14')?.period).toBe('2027-03');
+    expect(nextToClose(months, '2027-03-14')).toBeNull();
+  });
+
+  it('says the last closed month', () => {
+    expect(lastClosed(months)?.period).toBe('2027-02');
+    expect(lastClosed([month('2027-01', 'open')])).toBeNull();
+  });
+});
+
+describe('refusals', () => {
+  it('has words for each Finance code, then for the HTTP answer', () => {
+    expect(refusalKey({ code: 'stale', status: 409 })).toBe('fin.err.stale');
+    expect(refusalKey({ code: 'closed_period', status: 409 })).toBe('fin.err.closed_period');
+    expect(refusalKey({ code: 'not_found', status: 404 })).toBe('fin.err.not_found');
+    expect(refusalKey({ code: 'validation_failed', status: 400 })).toBe('fin.err.invalid');
+    expect(refusalKey({ code: 'internal', status: 500 })).toBe('fin.err.failed');
+    expect(refusalKey(null)).toBe('fin.err.failed');
+  });
+});

@@ -50,6 +50,7 @@ import { createEssentialsSettingsFixtures } from './essentialsSettingsFixtures';
 import { createExposureFixtures } from './exposureFixtures';
 import { createFeedbackChatFixtures } from './feedbackChatFixtures';
 import { createFilesWorld, type FilesWorld, handleFilesRequest, markMessageFiles } from './filesFixtures';
+import { createFinanceFixtures, type FinanceFixtureKind } from './financeFixtures';
 import { type FirstDayFixture, firstDayFixtureOf } from './firstDayFixtures';
 import { createGatewayFixtures, type GatewayFixtureKind } from './gatewayFixtures';
 import { createHostFixtures } from './hostFixtures';
@@ -354,6 +355,12 @@ export interface WebFixtureOptions {
    * stays out of every other screen.
    */
   teamReports?: TeamReportFixtureKind;
+  /**
+   * Finance (`financeFixtures.ts`, Whombat finance.md): `seeded` the mock's two businesses with Finance on, `new` Finance
+   * off with nothing yet, `off` not answered. Default: `VITE_FIXTURE_FINANCE`, else the visual suite's
+   * `whombat:fixture-finance`, else off.
+   */
+  finance?: FinanceFixtureKind;
   /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
@@ -1018,6 +1025,19 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       const req = input instanceof Request ? input : new Request(input, init);
       if (signedIn) {
         const own = await teamReports.handle(req.clone());
+        if (own) return own;
+      }
+      return inner(req);
+    };
+  }
+  {
+    // Finance (Whombat finance.md): the owner's books, off unless asked for.
+    const inner = out;
+    const finance = createFinanceFixtures(options.finance === undefined ? {} : { kind: options.finance });
+    out = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      if (signedIn) {
+        const own = await finance.handle(req.clone());
         if (own) return own;
       }
       return inner(req);

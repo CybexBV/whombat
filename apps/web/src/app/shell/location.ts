@@ -15,6 +15,8 @@ export type ShellLocation =
   /** `usage`: Usage's page (`?tab=advanced&part=spend`), named as itself when a thread opened from it. */
   | { kind: 'settings'; usage?: true }
   | { kind: 'automations' }
+  /** Finance (`/finance`, its tabs and a document's dossier below them; Whombat finance.md). */
+  | { kind: 'finance' }
   /** The Vault (`/vault`, AP-671). */
   | { kind: 'vault' }
   /** Files (`/files`, `/files/pr/12`, … AP-773, AP-774). */
@@ -60,6 +62,8 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
   // A thing's page and the pages under it (a guest of a server) keep its sidebar row selected (AP-1258).
   if (section === 'things' && id) return { kind: 'thing', id };
   if (section === 'files') return !id || (extra && !more) ? { kind: 'files' } : { kind: 'other' };
+  // A document's dossier (`/finance/documents/<id>`) keeps Finance's row selected.
+  if (section === 'finance') return { kind: 'finance' };
   if (extra) return { kind: 'other' };
   if (section === 'channels') return { kind: 'channel', id: id || null };
   switch (section) {

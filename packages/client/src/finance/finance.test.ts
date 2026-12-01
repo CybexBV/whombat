@@ -1,0 +1,104 @@
+import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../http/errors';
+import {
+  attemptKeys,
+  financeDossierHref,
+  financeQuestionsHref,
+  financeRefusal,
+  financeSettingsShown,
+  financeShown,
+  financeTabPath,
+  isFinanceTab,
+  newIdempotencyKey,
+} from './index';
+
+const speaks = { major: 5, minor: FINANCE_MINOR };
+const older = { major: 5, minor: FINANCE_MINOR - 1 };
+
+describe('when Finance shows', () => {
+  it('shows the place only to the owner, on a box that speaks it, once it is on', () => {
+    expect(financeShown({ protocol: speaks, owner: true, enabled: true })).toBe(true);
+    expect(financeShown({ protocol: speaks, owner: true, enabled: false })).toBe(false);
+    // Unknown yet: not shown, so a box without Finance never flashes it.
+    expect(financeShown({ protocol: speaks, owner: true, enabled: undefined })).toBe(false);
+    expect(financeShown({ protocol: speaks, owner: false, enabled: true })).toBe(false);
+    expect(financeShown({ protocol: older, owner: true, enabled: true })).toBe(false);
+    expect(financeShown({ protocol: null, owner: true, enabled: true })).toBe(false);
+  });
+
+  it('shows Settings → Finance to the owner, on or off, where the box speaks it', () => {
+    expect(financeSettingsShown({ protocol: speaks, owner: true })).toBe(true);
+    expect(financeSettingsShown({ protocol: speaks, owner: false })).toBe(false);
+    expect(financeSettingsShown({ protocol: older, owner: true })).toBe(false);
+  });
+});
+
+describe('Finance addresses', () => {
+  it('names the tabs, a question group and a dossier', () => {
+    expect(financeTabPath('overview')).toBe('/finance');
+    expect(financeTabPath('questions')).toBe('/finance/questions');
+    expect(isFinanceTab('journal')).toBe(true);
+    expect(isFinanceTab('payroll')).toBe(false);
+    expect(financeQuestionsHref('staging', 'choose_administration')).toBe(
+      '/finance/questions?admin=staging&reason=choose_administration',
+    );
+    expect(financeQuestionsHref(null)).toBe('/finance/questions');
+    expect(financeDossierHref('fds_1')).toBe('/finance/documents/fds_1');
+  });
+});
+
+describe('refusals', () => {
+  it('reads the code, the current object and the problems', () => {
+    const stale = new ApiError(
+      409,
+      'conflict',
+      'Changed.',
+      {},
+      'finance.dossiersRoute',
+      {},
+      {
+        code: 'stale',
+        current: { id: 'fds_1', version: 3 },
+      },
+    );
+    expect(financeRefusal(stale)).toEqual({
+      code: 'stale',
+      current: { id: 'fds_1', version: 3 },
+      status: 409,
+    });
+    const problems = new ApiError(
+      409,
+      'conflict',
+      'No.',
+      {},
+      'finance.proposalsApprove',
+      {},
+      {
+        code: 'proposal_problems',
+        problems: ['unbalanced', 3],
+      },
+    );
+    expect(financeRefusal(problems)?.problems).toEqual(['unbalanced']);
+    expect(financeRefusal(new ApiError(403, 'forbidden', 'No.', {}, 'finance.status'))?.code).toBe(
+      'forbidden',
+    );
+    expect(financeRefusal(new Error('offline'))).toBeNull();
+  });
+});
+
+describe('a key per attempt', () => {
+  it('makes keys the contract takes', () => {
+    expect(newIdempotencyKey()).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+  });
+
+  it('keeps the key while the same thing is tried again, a new one after', () => {
+    const keys = attemptKeys();
+    const first = keys.for('fpp_1:2');
+    expect(keys.for('fpp_1:2')).toBe(first);
+    expect(keys.for('fpp_1:3')).not.toBe(first);
+    const again = keys.for('fpp_1:3');
+    keys.done();
+    expect(keys.for('fpp_1:3')).not.toBe(again);
+  });
+});

@@ -1,0 +1,345 @@
+/**
+ * Finance's small shared pieces (Whombat finance.md; docs/design-handoff/finance): the status chip and dot, a field's
+ * source marker, the business picker, a link to a tab that keeps the business, an empty card and a refusal's words.
+ */
+import { Link } from '@tanstack/react-router';
+import { type FinanceTab, financeRefusal } from '@whombat/client/finance';
+import type { FinanceAdministration } from '@whombat/core';
+import { Building2, ChevronDown, ChevronRight, Info } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { Modal, ModalTitle } from '../../components/Modal';
+import { useWebI18n } from '../../i18n/provider';
+import styles from './Finance.module.css';
+import forms from './FinanceForms.module.css';
+import type { FinanceFormat } from './format';
+import { type ChipTone, refusalKey, type SourceMark } from './model';
+import type { FinanceSearch } from './search';
+
+/** Finance's classes: the screens' and the forms' (two files, each under the size a file may have). */
+export const fin: Readonly<Record<string, string>> = { ...styles, ...forms };
+
+export function Dot({ tone }: { tone: 'ok' | 'warn' | 'off' }) {
+  return (
+    <i
+      className={cx(
+        styles.st,
+        tone === 'ok' && styles.stOk,
+        tone === 'warn' && styles.stWarn,
+        tone === 'off' && styles.stOff,
+      )}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** A status chip: a dot and plain words (amber is for the person, green is done, an outline is set aside). */
+export function StatusChip({ tone, children }: { tone: ChipTone; children: ReactNode }) {
+  return (
+    <span className={cx(styles.chipSt, styles[tone])} data-tone={tone}>
+      {tone === 'plain' ? null : <Dot tone={tone} />}
+      {children}
+    </span>
+  );
+}
+
+/** Where a field's value came from: UBL, PDF, You, the assistant's name or Import, with its full words as a title. */
+export function SourceMarker({ mark, assistant }: { mark: SourceMark; assistant: string }) {
+  const { t } = useWebI18n();
+  const text =
+    mark === 'ubl'
+      ? t('fin.src.ubl')
+      : mark === 'pdf'
+        ? t('fin.src.pdf')
+        : mark === 'you'
+          ? t('fin.src.you')
+          : mark === 'import'
+            ? t('fin.src.import')
+            : assistant;
+  const title =
+    mark === 'ubl'
+      ? t('fin.srcTitle.ubl')
+      : mark === 'pdf'
+        ? t('fin.srcTitle.pdf')
+        : mark === 'you'
+          ? t('fin.srcTitle.you')
+          : mark === 'import'
+            ? t('fin.srcTitle.import')
+            : t('fin.srcTitle.assistant', { assistant });
+  return (
+    <span
+      className={cx(styles.src, mark === 'you' && styles.srcYou, mark === 'assistant' && styles.srcAssistant)}
+      title={title}
+      data-source={mark}
+    >
+      <span aria-hidden="true">{text}</span>
+      <span className={styles.hiddenInput}>{title}</span>
+    </span>
+  );
+}
+
+/** The chevron at a row's end. */
+export function Chevron() {
+  return (
+    <span className={styles.chev} aria-hidden="true">
+      <Icon icon={ChevronRight} size={16} />
+    </span>
+  );
+}
+
+/**
+ * A choice among the businesses, dressed as the mock's picker: every business (or none, `allLabel` left out), each one
+ * by name, and optionally the documents that wait for one.
+ */
+export function BusinessSelect({
+  admins,
+  value,
+  onChange,
+  allLabel,
+  staging = false,
+  label,
+  big = false,
+}: {
+  admins: readonly FinanceAdministration[];
+  value: string | undefined;
+  onChange: (next: string | undefined) => void;
+  allLabel?: string;
+  staging?: boolean;
+  label: string;
+  big?: boolean;
+}) {
+  const { t } = useWebI18n();
+  return (
+    <span className={cx(styles.selectWrap, big && styles.selectBig)}>
+      {/* The header's picker wears the building; the ones in a tab's own row don't, as in the mocks. */}
+      {big ? <Icon icon={Building2} size={16} /> : null}
+      <select
+        aria-label={label}
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || undefined)}
+        data-business-select=""
+      >
+        {allLabel ? <option value="">{allLabel}</option> : null}
+        {staging ? <option value="staging">{t('fin.notChosen')}</option> : null}
+        {admins.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.legalName}
+          </option>
+        ))}
+      </select>
+      <Icon icon={ChevronDown} size={16} />
+    </span>
+  );
+}
+
+/** A plain choice dressed as the picker (a month, a period, an account). */
+export function PlainSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  options: readonly { value: string; label: string }[];
+}) {
+  return (
+    <span className={styles.selectWrap}>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <Icon icon={ChevronDown} size={16} />
+    </span>
+  );
+}
+
+/** A link to one of Finance's tabs, keeping what the address says beside it. */
+export function TabLink({
+  tab,
+  search,
+  className,
+  children,
+  ...rest
+}: {
+  tab: FinanceTab;
+  search?: FinanceSearch;
+  className?: string;
+  children: ReactNode;
+  'aria-current'?: 'page' | undefined;
+  'data-finance-tab'?: string;
+}) {
+  const to = tab === 'overview' ? '/finance' : '/finance/$tab';
+  return (
+    <Link
+      to={to as never}
+      params={(tab === 'overview' ? {} : { tab }) as never}
+      search={(search ?? {}) as never}
+      // The router marks a link current by its path; the overview's would also match every tab below it.
+      activeOptions={{ exact: tab === 'overview', includeSearch: false }}
+      className={className}
+      {...rest}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** A link to a document's page. */
+export function DossierLink({
+  id,
+  className,
+  children,
+  ...rest
+}: {
+  id: string;
+  className?: string;
+  children: ReactNode;
+  'aria-label'?: string;
+}) {
+  return (
+    <Link
+      to={'/finance/documents/$dossierId' as never}
+      params={{ dossierId: id } as never}
+      className={className}
+      {...rest}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** A quiet card for nothing here, or a read that failed. */
+export function EmptyCard({ title, line, children }: { title: string; line?: string; children?: ReactNode }) {
+  return (
+    <section className={styles.card}>
+      <div className={styles.empty} role="status">
+        <b>{title}</b>
+        {line ? <p>{line}</p> : null}
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** A grey note with an info mark (the disk note, a hint). */
+export function Notice({ children, warn = false }: { children: ReactNode; warn?: boolean }) {
+  return (
+    <p className={cx(styles.notice, warn && styles.noticeWarn)}>
+      <Icon icon={Info} size={18} />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** The words for why a change was refused, each Finance code its own. */
+export function useRefusalWords() {
+  const { t } = useWebI18n();
+  return (error: unknown) => t(refusalKey(financeRefusal(error)));
+}
+
+/** A refused change's words, in the warning colour; nothing while there is no error. */
+export function Refusal({ error, problems }: { error: unknown; problems?: boolean }) {
+  const { t } = useWebI18n();
+  const words = useRefusalWords();
+  if (!error) return null;
+  const refusal = financeRefusal(error);
+  return (
+    <div role="alert" data-refusal={refusal?.code ?? 'failed'}>
+      <p className={styles.formError}>{words(error)}</p>
+      {problems && refusal?.problems?.length ? (
+        <ul className={styles.problems}>
+          {refusal.problems.map((p) => (
+            <li key={p}>{t(`fin.problem.${p}` as never)}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** Today as a calendar date, in this device's own day. */
+export function today(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** The businesses a mailbox or a list is for: “both businesses”, “every business”, or their short names. */
+export function businessesWords(
+  ids: readonly string[],
+  admins: readonly Pick<FinanceAdministration, 'id' | 'name'>[],
+  fmt: Pick<FinanceFormat, 't'>,
+) {
+  const { t } = fmt;
+  if (admins.length > 1 && admins.every((a) => ids.includes(a.id)))
+    return admins.length === 2 ? t('fin.bothBusinesses') : t('fin.everyBusiness');
+  return admins
+    .filter((a) => ids.includes(a.id))
+    .map((a) => a.name)
+    .join(', ');
+}
+
+/** A Finance dialog: its heading shown (and its name for assistive technology), closed by Esc or outside. */
+export function FinanceModal({
+  title,
+  onClose,
+  width,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  width?: 'md' | 'lg';
+  children: ReactNode;
+}) {
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} width={width}>
+      <ModalTitle className={forms.modalTitle}>{title}</ModalTitle>
+      {children}
+    </Modal>
+  );
+}
+
+/** A choice of one, drawn as cards (the business, the earlier document, who files): real radio buttons underneath. */
+export function ChoiceList({
+  label,
+  flush,
+  children,
+}: {
+  label: string;
+  flush?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <fieldset className={cx(styles.choose, flush && styles.chooseFlush)}>
+      <legend className={forms.srOnly}>{label}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+export function ChoiceOption({
+  name,
+  checked,
+  onChoose,
+  children,
+}: {
+  name: string;
+  checked: boolean;
+  onChoose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className={cx(styles.opt, checked && styles.optOn)}>
+      <input type="radio" className={forms.srOnly} name={name} checked={checked} onChange={onChoose} />
+      <span className={styles.rad} aria-hidden="true" />
+      <span>{children}</span>
+    </label>
+  );
+}

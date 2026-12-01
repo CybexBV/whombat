@@ -1,0 +1,591 @@
+/**
+ * Settings → Finance's dialogs (Whombat finance.md): a business's accounts (add or change one by its code, close one
+ * from a day, add a template's missing accounts), a bank account, a mailbox Finance reads (its label or folder, the
+ * businesses its invoices may be for, from when, older mail too, stop reading) and reopening a month with a reason.
+ * Each is one change through the box's pipeline; a refusal says why in its own words.
+ */
+import { useFinanceAccounts, useFinanceChange, useFinanceMailFolders } from '@whombat/client/finance/react';
+import { useConnectors } from '@whombat/client/react';
+import type {
+  AccountRole,
+  AccountType,
+  FinanceAccount,
+  FinanceAdministration,
+  FinanceBankAccount,
+  FinanceMailSource,
+  FinancePeriod,
+} from '@whombat/core';
+import { AccountRole as Roles, AccountType as Types } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { isValidIban, normalizeIban } from '@whombat/core/finance';
+import { type FormEvent, useState } from 'react';
+import { cx } from '../../components/cx';
+import { useFinanceFormat } from './format';
+import { FinanceModal, fin, Refusal, today } from './parts';
+
+const f = api.finance;
+
+function Actions({ pending, label, onCancel }: { pending: boolean; label?: string; onCancel: () => void }) {
+  const { t } = useFinanceFormat();
+  return (
+    <div className={fin.modalActions}>
+      <button type="button" className={fin.btn} onClick={onCancel}>
+        {t('fin.cancel')}
+      </button>
+      <button type="submit" className={cx(fin.btn, fin.primary)} disabled={pending}>
+        {pending ? t('fin.saving') : (label ?? t('fin.save'))}
+      </button>
+    </div>
+  );
+}
+
+/* Accounts -------------------------------------------------------------------------------------------------------- */
+
+interface AccountDraft {
+  code: string;
+  name: string;
+  type: AccountType;
+  role: AccountRole | '';
+  activeUntil: string;
+}
+
+const blankAccount: AccountDraft = { code: '', name: '', type: 'expense', role: '', activeUntil: '' };
+
+export function AccountsModal({
+  burrow,
+  admin,
+  onClose,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  onClose: () => void;
+}) {
+  const { t } = useFinanceFormat();
+  const list = useFinanceAccounts({ params: { burrow, administrationId: admin.id }, query: { limit: 200 } });
+  const upsert = useFinanceChange(burrow, f.accountsUpsert);
+  const template = useFinanceChange(burrow, f.accountsApplyTemplate);
+  const [draft, setDraft] = useState<AccountDraft>(blankAccount);
+  const [existing, setExisting] = useState<FinanceAccount | null>(null);
+  const version = list.data?.administrationVersion;
+  const pick = (a: FinanceAccount) => {
+    setExisting(a);
+    setDraft({
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      role: a.role ?? '',
+      activeUntil: a.activeUntil ?? '',
+    });
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!version || !draft.code.trim() || !draft.name.trim()) return;
+    upsert.mutate(
+      {
+        params: { administrationId: admin.id },
+        body: {
+          expectedVersion: version,
+          accounts: [
+            {
+              code: draft.code.trim(),
+              name: draft.name.trim(),
+              type: draft.type,
+              rgsCode: existing?.rgsCode ?? null,
+              defaultVatCode: existing?.defaultVatCode ?? null,
+              role: draft.role || null,
+              activeFrom: existing?.activeFrom ?? null,
+              activeUntil: draft.activeUntil || null,
+            },
+          ],
+        },
+      },
+      {
+        onSuccess: () => {
+          setDraft(blankAccount);
+          setExisting(null);
+        },
+      },
+    );
+  };
+  return (
+    <FinanceModal onClose={onClose} title={t('fin.acc.title', { business: admin.name })} width="lg">
+      <div className={fin.modalBody}>
+        <div className={fin.tableWrap}>
+          <table className={fin.tbl}>
+            <thead>
+              <tr>
+                <th>{t('fin.acc.code')}</th>
+                <th>{t('fin.acc.name')}</th>
+                <th>{t('fin.acc.type')}</th>
+                <th>{t('fin.acc.role')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(list.data?.accounts ?? []).map((a) => (
+                <tr
+                  key={a.code}
+                  className={cx(fin.click, existing?.code === a.code && fin.open)}
+                  tabIndex={0}
+                  onClick={() => pick(a)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') pick(a);
+                  }}
+                >
+                  <td className={fin.code}>{a.code}</td>
+                  <td className={a.activeUntil ? fin.struck : undefined}>{a.name}</td>
+                  <td>{t(`fin.acc.type.${a.type}`)}</td>
+                  <td>{a.role ? t(`fin.acc.role.${a.role}`) : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <form onSubmit={submit}>
+          <div className={cx(fin.form, fin.flush)}>
+            <div className={fin.fld}>
+              <label htmlFor="fin-acc-code">{t('fin.acc.code')}</label>
+              <input
+                id="fin-acc-code"
+                className={cx(fin.inp, fin.inpMono)}
+                value={draft.code}
+                maxLength={20}
+                readOnly={!!existing}
+                onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))}
+              />
+            </div>
+            <div className={fin.fld}>
+              <label htmlFor="fin-acc-name">{t('fin.acc.name')}</label>
+              <input
+                id="fin-acc-name"
+                className={fin.inp}
+                value={draft.name}
+                maxLength={200}
+                onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              />
+            </div>
+            <div className={fin.fld}>
+              <label htmlFor="fin-acc-type">{t('fin.acc.type')}</label>
+              <select
+                id="fin-acc-type"
+                className={fin.inp}
+                value={draft.type}
+                onChange={(e) => setDraft((d) => ({ ...d, type: e.target.value as AccountType }))}
+              >
+                {Types.options.map((x) => (
+                  <option key={x} value={x}>
+                    {t(`fin.acc.type.${x}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={fin.fld}>
+              <label htmlFor="fin-acc-role">{t('fin.acc.role')}</label>
+              <select
+                id="fin-acc-role"
+                className={fin.inp}
+                value={draft.role}
+                onChange={(e) => setDraft((d) => ({ ...d, role: e.target.value as AccountRole | '' }))}
+              >
+                <option value="">{t('fin.acc.noRole')}</option>
+                {Roles.options.map((x) => (
+                  <option key={x} value={x}>
+                    {t(`fin.acc.role.${x}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={fin.fld}>
+              <label htmlFor="fin-acc-until">{t('fin.acc.closedFrom')}</label>
+              <input
+                id="fin-acc-until"
+                className={fin.inp}
+                type="date"
+                value={draft.activeUntil}
+                onChange={(e) => setDraft((d) => ({ ...d, activeUntil: e.target.value }))}
+              />
+            </div>
+          </div>
+          <Refusal error={upsert.error ?? template.error} />
+          <div className={fin.modalActions}>
+            <button
+              type="button"
+              className={cx(fin.linkish, fin.push)}
+              disabled={!version || template.isPending}
+              onClick={() =>
+                version &&
+                template.mutate({
+                  params: { administrationId: admin.id },
+                  body: { expectedVersion: version, template: 'nl_small_business' },
+                })
+              }
+            >
+              {t('fin.acc.applyTemplate', { template: t('fin.set.template.nl_small_business') })}
+            </button>
+            <button
+              type="button"
+              className={fin.btn}
+              onClick={() => {
+                setDraft(blankAccount);
+                setExisting(null);
+              }}
+            >
+              {t('fin.acc.add')}
+            </button>
+            <button
+              type="submit"
+              className={cx(fin.btn, fin.primary)}
+              disabled={upsert.isPending || !version}
+            >
+              {upsert.isPending ? t('fin.saving') : t('fin.save')}
+            </button>
+          </div>
+        </form>
+        <div className={fin.modalActions}>
+          <button type="button" className={fin.btn} onClick={onClose}>
+            {t('fin.close')}
+          </button>
+        </div>
+      </div>
+    </FinanceModal>
+  );
+}
+
+/* Bank accounts --------------------------------------------------------------------------------------------------- */
+
+export function BankAccountModal({
+  burrow,
+  admins,
+  account,
+  onClose,
+}: {
+  burrow: string;
+  admins: FinanceAdministration[];
+  account: FinanceBankAccount | null;
+  onClose: () => void;
+}) {
+  const { t } = useFinanceFormat();
+  const [adminId, setAdminId] = useState(account?.administrationId ?? admins[0]?.id ?? '');
+  const [iban, setIban] = useState(account?.iban ?? '');
+  const [name, setName] = useState(account?.name ?? '');
+  const [code, setCode] = useState(account?.accountCode ?? '');
+  const [bad, setBad] = useState(false);
+  const accounts = useFinanceAccounts(
+    adminId ? { params: { burrow, administrationId: adminId }, query: { limit: 200 } } : null,
+  );
+  const upsert = useFinanceChange(burrow, f.bankAccountsUpsert);
+  const choices = (accounts.data?.accounts ?? []).filter((a) => a.type === 'asset');
+  const chosen = code || choices.find((a) => a.role === 'bank')?.code || '';
+  return (
+    <FinanceModal onClose={onClose} title={t('fin.bka.title')}>
+      <form
+        className={fin.modalBody}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const normal = normalizeIban(iban);
+          if (!normal || !isValidIban(normal)) {
+            setBad(true);
+            return;
+          }
+          setBad(false);
+          upsert.mutate(
+            {
+              params: { administrationId: adminId },
+              body: {
+                ...(account ? { id: account.id } : {}),
+                iban: normal,
+                name: name.trim() || t('fin.bka.namePlaceholder'),
+                currency: 'EUR',
+                accountCode: chosen,
+              },
+            },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        <div className={fin.fld}>
+          <label htmlFor="fin-bka-business">{t('fin.bka.business')}</label>
+          <select
+            id="fin-bka-business"
+            className={fin.inp}
+            value={adminId}
+            disabled={!!account}
+            onChange={(e) => {
+              setAdminId(e.target.value);
+              setCode('');
+            }}
+          >
+            {admins.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.legalName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={fin.fld}>
+          <label htmlFor="fin-bka-iban">{t('fin.bka.iban')}</label>
+          <input
+            id="fin-bka-iban"
+            className={cx(fin.inp, fin.inpMono)}
+            value={iban}
+            required
+            autoComplete="off"
+            onChange={(e) => setIban(e.target.value)}
+          />
+          {bad ? <p className={fin.formError}>{t('fin.bka.badIban')}</p> : null}
+        </div>
+        <div className={fin.fld}>
+          <label htmlFor="fin-bka-name">{t('fin.bka.name')}</label>
+          <input
+            id="fin-bka-name"
+            className={fin.inp}
+            value={name}
+            maxLength={80}
+            placeholder={t('fin.bka.namePlaceholder')}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className={fin.fld}>
+          <label htmlFor="fin-bka-account">{t('fin.bka.account')}</label>
+          <select
+            id="fin-bka-account"
+            className={fin.inp}
+            value={chosen}
+            onChange={(e) => setCode(e.target.value)}
+          >
+            {choices.map((a) => (
+              <option key={a.code} value={a.code}>
+                {a.code} {a.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Refusal error={upsert.error} />
+        <Actions pending={upsert.isPending} onCancel={onClose} />
+      </form>
+    </FinanceModal>
+  );
+}
+
+/* Mailboxes ------------------------------------------------------------------------------------------------------- */
+
+export function MailSourceModal({
+  burrow,
+  admins,
+  source,
+  onClose,
+}: {
+  burrow: string;
+  admins: FinanceAdministration[];
+  source: FinanceMailSource | null;
+  onClose: () => void;
+}) {
+  const { t } = useFinanceFormat();
+  const connectors = useConnectors({}, { retry: false, staleTime: 60_000 });
+  const mailboxes = (connectors.data?.connections ?? []).filter((c) => c.services.includes('mail'));
+  const [connectionId, setConnectionId] = useState(source?.connectionId ?? '');
+  const connection = connectionId || mailboxes[0]?.id || '';
+  const folders = useFinanceMailFolders(
+    connection ? { params: { burrow }, query: { connectionId: connection } } : null,
+  );
+  const [folderId, setFolderId] = useState(source?.folderId ?? '');
+  const folder = folderId || folders.data?.folders[0]?.id || '';
+  const [ids, setIds] = useState<string[]>(source?.administrationIds ?? admins.map((a) => a.id));
+  const [from, setFrom] = useState(source?.activeFrom ?? `${today().slice(0, 4)}-01-01`);
+  const [enabled, setEnabled] = useState(source?.enabled ?? true);
+  const [backfill, setBackfill] = useState('');
+  const upsert = useFinanceChange(burrow, f.mailSourcesUpsert);
+  const remove = useFinanceChange(burrow, f.mailSourcesRemove);
+  const older = useFinanceChange(burrow, f.mailSourcesBackfill);
+  const folderName = folders.data?.folders.find((x) => x.id === folder)?.name ?? source?.folderName ?? folder;
+  return (
+    <FinanceModal onClose={onClose} title={t('fin.mail.title')}>
+      <form
+        className={fin.modalBody}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!connection || !folder || ids.length === 0) return;
+          upsert.mutate(
+            {
+              body: {
+                ...(source ? { id: source.id } : {}),
+                connectionId: connection,
+                folderId: folder,
+                folderName,
+                administrationIds: ids,
+                activeFrom: from,
+                enabled,
+              },
+            },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        {mailboxes.length === 0 && connectors.data ? (
+          <p className={fin.txt}>{t('fin.mail.noConnection')}</p>
+        ) : null}
+        <div className={fin.fld}>
+          <label htmlFor="fin-mail-connection">{t('fin.mail.connection')}</label>
+          <select
+            id="fin-mail-connection"
+            className={fin.inp}
+            value={connection}
+            disabled={!!source}
+            onChange={(e) => {
+              setConnectionId(e.target.value);
+              setFolderId('');
+            }}
+          >
+            {mailboxes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.email}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={fin.fld}>
+          <label htmlFor="fin-mail-folder">{t('fin.mail.folder')}</label>
+          <select
+            id="fin-mail-folder"
+            className={fin.inp}
+            value={folder}
+            onChange={(e) => setFolderId(e.target.value)}
+          >
+            {folders.isLoading ? <option value="">{t('fin.mail.loadingFolders')}</option> : null}
+            {(folders.data?.folders ?? []).map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <fieldset className={cx(fin.fld, fin.plainSet)}>
+          <legend className={fin.fldLabel}>{t('fin.mail.businesses')}</legend>
+          {admins.map((a) => (
+            <label key={a.id} className={fin.checkLine}>
+              <input
+                type="checkbox"
+                checked={ids.includes(a.id)}
+                onChange={(e) =>
+                  setIds((list) => (e.target.checked ? [...list, a.id] : list.filter((x) => x !== a.id)))
+                }
+              />
+              {a.legalName}
+            </label>
+          ))}
+        </fieldset>
+        <div className={fin.fld}>
+          <label htmlFor="fin-mail-from">{t('fin.mail.from')}</label>
+          <input
+            id="fin-mail-from"
+            className={fin.inp}
+            type="date"
+            value={from}
+            required
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </div>
+        <label className={fin.checkLine}>
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          {t('fin.mail.enabled')}
+        </label>
+        {source ? (
+          <div className={fin.inline}>
+            <input
+              className={cx(fin.inp, fin.dateNarrow)}
+              type="date"
+              aria-label={t('fin.mail.backfillFrom')}
+              value={backfill}
+              max={from}
+              onChange={(e) => setBackfill(e.target.value)}
+            />
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              disabled={!backfill || older.isPending}
+              onClick={() => older.mutate({ params: { mailSourceId: source.id }, body: { from: backfill } })}
+            >
+              {t('fin.mail.backfill')}
+            </button>
+            <button
+              type="button"
+              className={cx(fin.linkish, fin.push)}
+              title={t('fin.mail.removeLine')}
+              disabled={remove.isPending}
+              onClick={() => remove.mutate({ params: { mailSourceId: source.id } }, { onSuccess: onClose })}
+            >
+              {t('fin.mail.remove')}
+            </button>
+          </div>
+        ) : null}
+        <Refusal error={upsert.error ?? remove.error ?? older.error} />
+        <Actions pending={upsert.isPending} onCancel={onClose} />
+      </form>
+    </FinanceModal>
+  );
+}
+
+/* Months ---------------------------------------------------------------------------------------------------------- */
+
+export function ReopenModal({
+  burrow,
+  admin,
+  periods,
+  onClose,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  periods: FinancePeriod[];
+  onClose: () => void;
+}) {
+  const fmt = useFinanceFormat();
+  const { t } = fmt;
+  const closed = periods.filter((p) => p.status === 'closed');
+  const [period, setPeriod] = useState(closed[closed.length - 1]?.period ?? '');
+  const [reason, setReason] = useState('');
+  const reopen = useFinanceChange(burrow, f.periodsReopen);
+  return (
+    <FinanceModal onClose={onClose} title={t('fin.set.reopenTitle')}>
+      <form
+        className={fin.modalBody}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!period || !reason.trim()) return;
+          reopen.mutate(
+            { params: { administrationId: admin.id, period }, body: { reason: reason.trim() } },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        <div className={fin.fld}>
+          <label htmlFor="fin-reopen-month">{t('fin.set.reopenWhich')}</label>
+          <select
+            id="fin-reopen-month"
+            className={fin.inp}
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+          >
+            {closed.map((p) => (
+              <option key={p.period} value={p.period}>
+                {fmt.month(p.period)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={fin.fld}>
+          <label htmlFor="fin-reopen-why">{t('fin.set.reopenReason')}</label>
+          <textarea
+            id="fin-reopen-why"
+            className={fin.inp}
+            value={reason}
+            required
+            maxLength={300}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <p className={fin.hint}>{t('fin.set.reopenNote')}</p>
+        </div>
+        <Refusal error={reopen.error} />
+        <Actions pending={reopen.isPending} label={t('fin.set.reopen')} onCancel={onClose} />
+      </form>
+    </FinanceModal>
+  );
+}
