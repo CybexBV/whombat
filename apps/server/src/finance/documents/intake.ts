@@ -269,21 +269,28 @@ const totalOf = (f: InvoiceFields): number | null => f.totalGross ?? f.amountDue
 /**
  * The dossier of the same invoice in the other format, if exactly one fits: one from the same mail (a mail with one
  * invoice as UBL and PDF), else one with the same supplier, kind, number and total. It must hold the other format and
- * not this one, and sit in the same administration (or in staging, or this copy's routing must ask).
+ * not this one, and sit in the same administration (or in staging, or this copy's routing must ask). Nothing the two
+ * say may differ: the party, the currency, the kind, the number and the total. Only the same number makes them the
+ * same invoice; without it (a PDF without text, an invoice without a number) they are paired only when the mail holds
+ * nothing else.
  */
 async function partnerOf(tx: Tx, burrowId: string, q: PartnerQuery): Promise<DossierRow | null> {
   const other = q.role === 'ubl' ? 'pdf' : 'ubl';
-  const fits = async (rows: DossierRow[], strict: boolean): Promise<DossierRow | null> => {
+  const differ = <T>(a: T | null, b: T | null) => a !== null && b !== null && a !== b;
+  const fits = async (rows: DossierRow[], alone: boolean): Promise<DossierRow | null> => {
     const ok: DossierRow[] = [];
     for (const row of rows) {
       if (q.adminId && row.adminId && row.adminId !== q.adminId) continue;
-      if (strict) {
-        if (row.invoiceNumberNorm && q.invoiceNumberNorm && row.invoiceNumberNorm !== q.invoiceNumberNorm)
-          continue;
-        const a = totalOf(row.fields);
-        const b = totalOf(q.fields);
-        if (a !== null && b !== null && a !== b) continue;
-      }
+      if (
+        differ(row.counterpartyId, q.counterpartyId) ||
+        differ(row.fields.currency, q.fields.currency) ||
+        (row.kind !== 'other' && q.kind !== 'other' && row.kind !== q.kind) ||
+        differ(row.invoiceNumberNorm, q.invoiceNumberNorm) ||
+        differ(totalOf(row.fields), totalOf(q.fields))
+      )
+        continue;
+      const sameNumber = row.invoiceNumberNorm !== null && row.invoiceNumberNorm === q.invoiceNumberNorm;
+      if (!sameNumber && !alone) continue;
       const roles = await tx
         .select({ role: financeDossierDocuments.role })
         .from(financeDossierDocuments)
@@ -301,6 +308,15 @@ async function partnerOf(tx: Tx, burrowId: string, q: PartnerQuery): Promise<Dos
       connectionId: typeof s.sourceRef.connectionId === 'string' ? s.sourceRef.connectionId : null,
     }))[0];
   if (message) {
+    const ofMail = and(
+      eq(financeDocumentSources.burrowId, burrowId),
+      eq(financeDocumentSources.source, 'mail'),
+      ne(financeDocumentSources.documentId, q.documentId),
+      sql`${financeDocumentSources.sourceRef}->>'messageId' = ${message.messageId}`,
+      ...(message.connectionId
+        ? [sql`${financeDocumentSources.sourceRef}->>'connectionId' = ${message.connectionId}`]
+        : []),
+    );
     const sameMail = await tx
       .selectDistinct({ dossierId: financeDossierDocuments.dossierId })
       .from(financeDocumentSources)
@@ -308,17 +324,12 @@ async function partnerOf(tx: Tx, burrowId: string, q: PartnerQuery): Promise<Dos
         financeDossierDocuments,
         eq(financeDossierDocuments.documentId, financeDocumentSources.documentId),
       )
-      .where(
-        and(
-          eq(financeDocumentSources.burrowId, burrowId),
-          eq(financeDocumentSources.source, 'mail'),
-          ne(financeDocumentSources.documentId, q.documentId),
-          sql`${financeDocumentSources.sourceRef}->>'messageId' = ${message.messageId}`,
-          ...(message.connectionId
-            ? [sql`${financeDocumentSources.sourceRef}->>'connectionId' = ${message.connectionId}`]
-            : []),
-        ),
-      );
+      .where(ofMail);
+    // The mail's other documents, read or still waiting: its documents are all stored before any is read.
+    const others = await tx
+      .selectDistinct({ documentId: financeDocumentSources.documentId })
+      .from(financeDocumentSources)
+      .where(ofMail);
     if (sameMail.length) {
       const rows = await tx
         .select()
@@ -333,7 +344,8 @@ async function partnerOf(tx: Tx, burrowId: string, q: PartnerQuery): Promise<Dos
             notInArray(financeDossiers.status, ['duplicate', 'not_invoice']),
           ),
         );
-      const found = await fits(rows, true);
+      // The mail's one other document: a pair even without a number to compare.
+      const found = await fits(rows, others.length === 1);
       if (found) return found;
     }
   }
@@ -354,6 +366,6 @@ async function partnerOf(tx: Tx, burrowId: string, q: PartnerQuery): Promise<Dos
   const total = totalOf(q.fields);
   return fits(
     rows.filter((r) => totalOf(r.fields) === total),
-    true,
+    false,
   );
 }

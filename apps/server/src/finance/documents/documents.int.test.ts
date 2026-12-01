@@ -587,6 +587,43 @@ describe('a business whose VAT id changed', () => {
   });
 });
 
+describe('a mail’s PDF and UBL file', () => {
+  const ubl = async (number: string) =>
+    Buffer.from(
+      Buffer.from(await readBytes('ubl-invoice.xml'))
+        .toString('utf8')
+        .replaceAll('INV-2026-0042', number),
+    );
+
+  it('are one invoice only when nothing they say differs: not in another currency', async () => {
+    const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0101', adminIds: [holding] };
+    const lines = [
+      ['Acme Supplies B.V.', 'Voorbeeldstraat 1', '1234 AB Utrecht', 'Factuur aan:', ...TO_HOLDING],
+      ['Factuurnummer: INV-2026-0101', 'Factuurdatum: 01-12-2026', 'Totaal te betalen USD 1,428.00'],
+    ];
+    const pdf = await dossierOf(await mailed('INV-2026-0101.pdf', minimalPdfPages(lines), ref));
+    expect(pdf.fields).toMatchObject({ currency: 'USD', invoiceNumber: 'INV-2026-0101', totalGross: 142800 });
+    const xml = await dossierOf(await mailed('INV-2026-0101.xml', await ubl('INV-2026-0101'), ref));
+    expect(xml.fields).toMatchObject({ currency: 'EUR', totalGross: 142800 });
+    expect(xml.id).not.toBe(pdf.id);
+  });
+
+  it('are paired without a number to compare only when the mail holds nothing else', async () => {
+    const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0102', adminIds: [holding] };
+    const scan = await dossierOf(await mailed('scan-0102.pdf', minimalPdfPages([[], [], []]), ref));
+    const another = await dossierOf(
+      await mailed('INV-2026-0199.pdf', invoicePdf({ number: 'INV-2026-0199', buyer: TO_HOLDING }), ref),
+    );
+    const xml = await dossierOf(await mailed('INV-2026-0102.xml', await ubl('INV-2026-0102'), ref));
+    expect([scan.id, another.id]).not.toContain(xml.id);
+    // A scan and the UBL file alone in their mail are the one invoice.
+    const alone = { connectionId: 'con_mailtest0001', messageId: 'msg-0103', adminIds: [holding] };
+    const lone = await dossierOf(await mailed('scan-0103.pdf', minimalPdfPages([[], [], [], []]), alone));
+    const paired = await dossierOf(await mailed('INV-2026-0103.xml', await ubl('INV-2026-0103'), alone));
+    expect(paired.id).toBe(lone.id);
+  });
+});
+
 describe('an invoice whose currency is corrected', () => {
   it('is refused when only the currency changes to one with other decimals, so no amount is read anew', async () => {
     const placed = await dossierOf(
