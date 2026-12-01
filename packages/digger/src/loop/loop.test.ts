@@ -132,6 +132,41 @@ describe('Digger agent loop', () => {
     ]);
   });
 
+  it('starts the next call’s size estimate after the reply the last call measured, not counting that reply twice', async () => {
+    const { sessionStore, writeStore } = await makeStores();
+    const readTool: LoopTool = {
+      name: 'read_file',
+      description: 'Read a file',
+      inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
+      readOnly: true,
+      run: () => ({ content: 'hello' }),
+    };
+    const anchors: { measured: number; length: number }[] = [];
+    await runDiggerLoop({
+      transport: new FakeModelTransport([
+        fakeToolCallReply([{ id: 'tc_1', name: 'read_file', input: { path: 'a.txt' } }], {
+          usage: { uncachedInputTokens: 900, outputTokens: 40 },
+        }),
+        fakeTextReply('Done.'),
+      ]),
+      sessionStore,
+      writeStore,
+      dispatchId: 'dsp_anchor',
+      model: 'claude-sonnet-5-5',
+      prompt: 'Read a.txt',
+      tools: [readTool],
+      beforeModelCall: (ctx) => {
+        if (ctx.lastCallUsage) {
+          anchors.push({ measured: ctx.lastCallUsage.measuredMessageCount, length: ctx.messages.length });
+        }
+        return undefined;
+      },
+      emit: () => {},
+    });
+    // Second call: the history is prompt, reply, tool result. The measured part covers the prompt and the reply.
+    expect(anchors).toEqual([{ measured: 2, length: 3 }]);
+  });
+
   it('sends the current tool list, system prompt, and effort on every request without resetting the session', async () => {
     const { sessionStore, writeStore } = await makeStores();
     const readTool: LoopTool = {

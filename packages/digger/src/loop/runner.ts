@@ -869,7 +869,13 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   const saveReply = async (message: ModelAssistantMessage): Promise<void> => {
     const asked = carryOnNote;
     carryOnNote = null;
+    const before = session.messages.length;
     await session.appendMany(asked ? [{ role: 'user', content: asked }, message] : [message], { dispatchId });
+    // The last call's measured tokens already hold the note it was sent with and the reply it wrote: the next size
+    // estimate starts after them instead of counting them again.
+    if (lastCallUsage && lastCallUsage.measuredMessageCount === before) {
+      lastCallUsage = { ...lastCallUsage, measuredMessageCount: session.messages.length };
+    }
   };
 
   const startNewAnswer = () => {
