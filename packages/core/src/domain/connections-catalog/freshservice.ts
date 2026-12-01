@@ -14,6 +14,9 @@ const asks = (methods: string[], path: string, reason: string): SensitiveRule =>
   reason,
 });
 
+/** A ticket's notes. */
+const NOTES = '^/api/v2/tickets/[^/]+/notes/?$';
+
 /**
  * Freshservice, the IT service desk (docs/decisions/freshworks.md): its API v2 under the account's own
  * `<name>.freshservice.com` (never a custom domain), signed in with an agent's API key sent as basic auth with the key as
@@ -85,10 +88,17 @@ export const entry = {
     ],
   },
   guide:
-    'Freshservice API v2. Tickets (incidents, service requests): GET /api/v2/tickets?updated_since=<ISO>&type=Incident&include=requester,stats&workspace_id=0 (only the last 30 days without updated_since; workspace_id=0 is every workspace, else the main one); GET /api/v2/tickets/<id>?include=conversations,requester,problem,changes. Filter: GET /api/v2/tickets/filter?query="priority:4 AND status:2" (quoted and URL-encoded; status, priority, impact, urgency, agent_id, group_id, tag, due_by, created_at, updated_at; 30 a page). Status 2 open, 3 pending, 4 resolved, 5 closed; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id>; POST /api/v2/tickets/<id>/reply {body} emails the requester; POST /api/v2/tickets/<id>/notes {body, private}. Also problems, changes, releases, assets (?filter="…", ?search="name:\'…\'"), asset_types, approvals (?parent=ticket|change&status=requested), service_catalog/items (/<id>/place_request), requesters, agents (/agents/me), groups, departments, locations, vendors, contracts, purchase_orders, solutions, announcements, onboarding_requests, oncall, ams/alerts, status/pages, pm/projects. Lists: page and per_page (at most 100). One per-minute budget for the whole account; a 429 says Retry-After. Replies, deletes, requests placed, announcements, status page posts, approvals, on-call and agent changes always ask a person.',
+    'Freshservice API v2. Tickets (incidents, service requests): GET /api/v2/tickets?updated_since=<ISO>&type=Incident&include=requester,stats&workspace_id=0 (only the last 30 days without updated_since; workspace_id=0 is every workspace, else the main one); GET /api/v2/tickets/<id>?include=conversations,requester,problem,changes. Filter: GET /api/v2/tickets/filter?query="priority:4 AND status:2" (quoted and URL-encoded; status, priority, impact, urgency, agent_id, group_id, tag, due_by, created_at, updated_at; 30 a page). Status 2 open, 3 pending, 4 resolved, 5 closed; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id>; POST /api/v2/tickets/<id>/reply {body} emails the requester; POST /api/v2/tickets/<id>/notes {body, private}. Also problems, changes, releases, assets (?filter="…", ?search="name:\'…\'"), asset_types, approvals (?parent=ticket|change&status=requested), service_catalog/items (/<id>/place_request), requesters, agents (/agents/me), groups, departments, locations, vendors, contracts, purchase_orders, solutions, announcements, onboarding_requests, oncall, ams/alerts, status/pages, pm/projects. Lists: page and per_page (at most 100). One per-minute budget for the whole account; a 429 says Retry-After. Replies, public notes, deletes, requests placed, announcements, status page posts, approvals, on-call and agent or group changes always ask a person.',
   sensitive: [
     DELETES_ASK,
     asks(['POST'], '^/api/v2/tickets/[^/]+/(reply|communications)/?$', 'Writes to the requester'),
+    // A note is private unless it says otherwise; a public one shows to the requester.
+    {
+      ...asks(['POST'], NOTES, 'Adds a note the requester can see'),
+      body: { path: 'private', equals: false },
+    },
+    { ...asks(['POST'], NOTES, 'Emails the note to people'), body: { path: 'notify_emails' } },
+    asks(['PUT'], '^/api/v2/conversations/[^/]+/?$', 'Changes a reply or a note someone may have seen'),
     asks(
       ['POST'],
       '^/api/v2/(service_catalog/items/[^/]+/place_request|tickets/[^/]+/requested_items)/?$',
@@ -98,13 +108,14 @@ export const entry = {
     asks(['POST', 'PUT', 'PATCH'], '^/api/v2/(.*/)?status/pages/', 'Posts on the status page'),
     asks(
       ['POST', 'PUT', 'PATCH'],
-      '^/api/v2/(onboarding_requests|offboarding_requests|journeys/requests)(/[^/]+)?/?$',
+      // Not `journeys/requests/view`: a list Freshservice takes as a POST.
+      '^/api/v2/(onboarding_requests|offboarding_requests|journeys/requests)(/(?!view/?$)[^/]+(/cancel)?)?/?$',
       'Starts or changes an employee’s on- or offboarding',
     ),
     asks(
       ['POST', 'PUT', 'PATCH'],
-      '^/api/v2/(agents(/.*)?|requesters/[^/]+/convert_to_agent|roles(/.*)?)/?$',
-      'Changes agents and what they may do',
+      '^/api/v2/(agents|groups|roles)(/.*)?$|^/api/v2/requesters/[^/]+/(convert_to_agent|merge)/?$',
+      'Changes agents, their groups or people’s accounts',
     ),
     asks(
       ['POST', 'PUT', 'PATCH'],
@@ -118,7 +129,11 @@ export const entry = {
     ),
     asks(['POST', 'PUT', 'PATCH'], '^/api/v2/purchase_orders(/.*)?$', 'Orders or changes a purchase order'),
     asks(['POST', 'PUT', 'PATCH'], '^/api/v2/oncall/', 'Changes who is on call'),
-    asks(['POST'], '^/api/v2/audit_log/export/?$', 'Exports the audit log'),
+    asks(
+      ['POST'],
+      '^/api/v2/(audit_log/export|post-incident-reports/templates/[^/]+/export)/?$',
+      'Exports the account’s data',
+    ),
   ],
   cutsOff: [asks(['POST', 'PUT', 'PATCH', 'DELETE'], '^/api/v2/oncall/', 'Changes who is on call')],
   docsUrl: 'https://api.freshservice.com/',

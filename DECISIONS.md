@@ -266,7 +266,7 @@ decision gets a row in the section it belongs to.
 | VLT-40…VLT-49 | One card in the thread asks for every kind of sign-in. (`vault-simplify.md`, `docs/app/decisions/vault-asks.md`) |
 | OPW-01…OPW-61, OPW-K01…OPW-K18, OPW-S01…OPW-S21 | A 1Password vault is kept in step with the Vault both ways; Whombat wins a clash. (`onepassword-sync.md`) |
 | VT-10…VT-13 | A Vault entry connects only to public hosts over https or to home networks the person listed. (`vault.md`) |
-| FW-01…FW-15 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
+| FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
 
 ## Automations and Feedback
 
