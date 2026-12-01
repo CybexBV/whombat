@@ -90,9 +90,17 @@ async function administration(
   return made.json().administration.id;
 }
 
-/** Uploads a file for an import, as the apps do: the archive keeps one document per content. */
-async function upload(name: string, bytes: Buffer): Promise<string> {
-  const reserved = await call('POST', '/document-uploads', { name, size: bytes.length, purpose: 'import' });
+/**
+ * Uploads a file for an import, as the apps do: the archive keeps one document per content. The Import tab uploads in
+ * the business it imports into, which a CSV (whose file names none) must have been uploaded for.
+ */
+async function upload(name: string, bytes: Buffer, administrationId?: string): Promise<string> {
+  const reserved = await call('POST', '/document-uploads', {
+    name,
+    size: bytes.length,
+    purpose: 'import',
+    ...(administrationId ? { administrationId } : {}),
+  });
   expect(reserved.statusCode, reserved.body).toBe(201);
   const [burrow] = await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
   const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
@@ -169,7 +177,7 @@ describe('an opening balance', () => {
   });
 
   it('posts a provisional balance once, however often the same file comes in', async () => {
-    const doc = await upload('beginbalans-voorlopig.csv', fixture('opening-balance-nl.csv'));
+    const doc = await upload('beginbalans-voorlopig.csv', fixture('opening-balance-nl.csv'), adminId);
     const first = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
     expect(first).toMatchObject({ status: 'previewed', preview: { counts: { entries: 1, lines: 4 } } });
     expect(first.preview.problems).toEqual([]);
@@ -190,7 +198,7 @@ describe('an opening balance', () => {
   });
 
   it('posts nothing for another file with the same figures', async () => {
-    const doc = await upload('opening.csv', fixture('opening-balance-en.csv'));
+    const doc = await upload('opening.csv', fixture('opening-balance-en.csv'), adminId);
     const same = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
     expect(same.preview.counts).toMatchObject({ entries: 0, lines: 0 });
     expect(await run(same.id)).toMatchObject({ status: 'done', summary: { entries: 0 } });
@@ -201,7 +209,7 @@ describe('an opening balance', () => {
     const definitive = Buffer.from(
       'Rekening;Omschrijving;Debet;Credit\n0100;Inventaris;5.000,00;\n1100;Bank;2.500,00;\n1300;Debiteuren;1.210,00;\n0500;Eigen vermogen;;8.710,00\n',
     );
-    const doc = await upload('beginbalans-definitief.csv', definitive);
+    const doc = await upload('beginbalans-definitief.csv', definitive, adminId);
     const next = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
     expect(next.preview.counts).toMatchObject({ entries: 1, lines: 2 });
     const done = await run(next.id);
@@ -221,7 +229,7 @@ describe('an opening balance', () => {
   });
 
   it('splits the receivables and payables into open items without changing their balances', async () => {
-    const doc = await upload('openstaande-posten.csv', fixture('open-items.csv'));
+    const doc = await upload('openstaande-posten.csv', fixture('open-items.csv'), adminId);
     const items = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
     expect(items.preview.counts).toMatchObject({ openItems: 3, entries: 1 });
     expect(await run(items.id)).toMatchObject({ status: 'done', summary: { entries: 1, openItems: 3 } });
@@ -256,7 +264,7 @@ describe('open items, page by page', () => {
       'Example Trading B.V.;X1;15-12-2026;;40,00;crediteur',
       'Example Trading B.V.;X2;16-12-2026;;10,00;debiteur',
     ].join('\n');
-    const doc = await upload('openstaande-posten-pages.csv', Buffer.from(csv));
+    const doc = await upload('openstaande-posten-pages.csv', Buffer.from(csv), adminId);
     const items = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
     expect(await run(items.id)).toMatchObject({ status: 'done', summary: { openItems: 3 } });
     const seen: string[] = [];
@@ -842,7 +850,7 @@ describe('bank statements', () => {
 describe('payroll runs', () => {
   it('stores each run once, with one draft booking', async () => {
     const adminId = await administration('Payroll', '2026-01-01');
-    const doc = await upload('loonjournaal.csv', fixture('payroll.csv'));
+    const doc = await upload('loonjournaal.csv', fixture('payroll.csv'), adminId);
     const first = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId: doc });
     expect(first.preview.counts.payrollRuns).toBe(2);
     expect(await run(first.id)).toMatchObject({
@@ -852,6 +860,7 @@ describe('payroll runs', () => {
     const copy = await upload(
       'loonjournaal-kopie.csv',
       Buffer.concat([fixture('payroll.csv'), Buffer.from('\n')]),
+      adminId,
     );
     const second = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId: copy });
     expect(await run(second.id)).toMatchObject({
@@ -883,7 +892,7 @@ describe('payroll runs', () => {
 describe('the accountant’s VAT return', () => {
   it('needs its period, and replaces an earlier import of the same period', async () => {
     const adminId = await administration('Return', '2026-01-01');
-    const doc = await upload('aangifte-q1.csv', fixture('reference-vat.csv'));
+    const doc = await upload('aangifte-q1.csv', fixture('reference-vat.csv'), adminId);
     const books = await preview({ administrationId: adminId, kind: 'reference_vat_csv', documentId: doc });
     expect(books.preview.problems).toContainEqual(expect.objectContaining({ code: 'wrong_format' }));
     const without = await preview({
@@ -909,6 +918,7 @@ describe('the accountant’s VAT return', () => {
     const fewer = await upload(
       'aangifte-q1-gecorrigeerd.csv',
       Buffer.from('Rubriek;Omzet;Btw\n1a;10.000;2.100\n'),
+      adminId,
     );
     const second = await preview({
       administrationId: adminId,
@@ -929,7 +939,7 @@ describe('the accountant’s VAT return', () => {
 
   it('runs for the period it was previewed for, and the same file can be another period’s', async () => {
     const adminId = await administration('Periods', '2026-01-01');
-    const doc = await upload('aangifte.csv', fixture('reference-vat.csv'));
+    const doc = await upload('aangifte.csv', fixture('reference-vat.csv'), adminId);
     const forPeriod = (period: string) =>
       preview({
         administrationId: adminId,
@@ -964,7 +974,7 @@ describe('the accountant’s VAT return', () => {
 describe('an import stopped mid-run', () => {
   it('goes on where it stopped when the server starts again', async () => {
     const adminId = await administration('Restart', '2027-01-01');
-    const doc = await upload('beginbalans.csv', fixture('opening-balance-nl.csv'));
+    const doc = await upload('beginbalans.csv', fixture('opening-balance-nl.csv'), adminId);
     const previewed = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
     const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
     // One account per chunk, and the runner stops after the first, as a restart would stop it.
@@ -1015,7 +1025,7 @@ describe('an import the switch stopped', () => {
   /** An opening balance cut in one-account chunks whose runner stopped after the first. */
   async function halfway(name: string): Promise<{ adminId: string; importId: string }> {
     const adminId = await administration(name, '2027-01-01');
-    const doc = await upload('beginbalans.csv', fixture('opening-balance-nl.csv'));
+    const doc = await upload('beginbalans.csv', fixture('opening-balance-nl.csv'), adminId);
     const previewed = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
     await t.services.pipeline.commit(
       financeRunImport,

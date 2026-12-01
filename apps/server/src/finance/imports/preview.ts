@@ -4,21 +4,29 @@
  */
 import type { ImportKind, ImportPreview, ImportProblem } from '@whombat/core';
 import { MoneyRangeError, periodRange, sumMinor } from '@whombat/core/finance';
-import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financePayrollRuns } from '../../db/schema/index';
 import { previewCamt } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
 import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import type { AdministrationRow } from '../views';
+import { payrollChanges } from './apply';
 import { chartOf } from './chart';
+import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
 import { payrollProposal } from './payroll';
 import { postedBalances, postedItems } from './posted';
-import { factsKey, knownCounterparties, readOpening, readXaf, xafCompanyProblems } from './read';
-import { CHUNK_ROWS, PAYROLL_PROVIDER } from './sizes';
+import {
+  businessIdentity,
+  factsKey,
+  knownCounterparties,
+  readOpening,
+  readXaf,
+  xafCompanyProblems,
+} from './read';
+import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
+import { CHUNK_ROWS } from './sizes';
 import { previewOf } from './work';
 
 /** Which kinds go where: an audit file either way, a VAT return only as the accountant's figures, the rest into the books. */
@@ -33,13 +41,19 @@ export interface PreviewRequest {
   admin: AdministrationRow;
   kind: ImportKind;
   target: 'books' | 'reference';
+  /** The archived document: a file that names no business must have been uploaded for this one. */
+  documentId: string;
   bytes: Uint8Array;
   period: string | null;
 }
 
 export async function previewImport(db: Db, request: PreviewRequest): Promise<ImportPreview> {
   try {
-    return await previewOfKind(db, request);
+    const preview = await previewOfKind(db, request);
+    const upload = await uploadProblems(db, request.kind, request.documentId, request.admin.id);
+    return upload.length > 0
+      ? { ...preview, problems: [...upload, ...preview.problems].slice(0, 200) }
+      : preview;
   } catch (error) {
     // Amounts whose sum passes what a cent count can hold exactly: the file is refused, not the request.
     if (error instanceof MoneyRangeError)
@@ -64,7 +78,7 @@ async function previewOfKind(db: Db, request: PreviewRequest): Promise<ImportPre
     case 'payroll_csv':
       return previewPayroll(db, admin, bytes);
     case 'reference_vat_csv':
-      return previewReferenceVat(bytes, request.period);
+      return previewReferenceVat(db, admin, bytes, request.period);
   }
 }
 
@@ -160,21 +174,8 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
   if (parsed.runs.length === 0 && !problems.some((p) => p.blocking))
     problems.push({ code: 'missing_field', at: 'payroll runs', blocking: true });
   const chart = await chartOf(db, admin.id);
-  const refs = parsed.runs.map((r) => r.runRef);
-  const known =
-    refs.length === 0
-      ? []
-      : await db
-          .select({ runRef: financePayrollRuns.runRef })
-          .from(financePayrollRuns)
-          .where(
-            and(
-              eq(financePayrollRuns.adminId, admin.id),
-              eq(financePayrollRuns.provider, PAYROLL_PROVIDER),
-              inArray(financePayrollRuns.runRef, refs),
-            ),
-          );
-  const there = new Set(known.map((k) => k.runRef));
+  // A run imported before is skipped; one whose period or lines changed since is said, not passed off as a repeat.
+  const { known, changed } = await payrollChanges(db as Tx, admin.id, parsed.runs);
   let lines = 0;
   for (const run of parsed.runs) {
     const at = `run ${run.runRef}`.slice(0, 80);
@@ -183,7 +184,9 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
       problems.push({ code: 'missing_field', at: 'payroll accounts', blocking: true });
       continue;
     }
-    if (there.has(run.runRef)) continue;
+    if (changed.has(run.runRef))
+      problems.push({ code: 'duplicate', at: `${at} changed`.slice(0, 80), blocking: false });
+    if (known.has(run.runRef)) continue;
     lines += proposal.lines.length;
     if (proposal.unplaced > 0) problems.push({ code: 'unknown_account', at, blocking: false });
     if (proposal.entryDate < admin.startDate) problems.push({ code: 'before_start', at, blocking: false });
@@ -204,10 +207,15 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
   });
 }
 
-function previewReferenceVat(bytes: Uint8Array, period: string | null): ImportPreview {
+async function previewReferenceVat(
+  db: Db,
+  admin: AdministrationRow,
+  bytes: Uint8Array,
+  period: string | null,
+): Promise<ImportPreview> {
   const parsed = parseReferenceVatCsv(bytes);
-  const problems: ImportProblem[] = [...parsed.problems];
-  if (!period) problems.push({ code: 'missing_field', at: 'period', blocking: true });
+  const problems: ImportProblem[] = [...referenceVatPeriodProblems(admin, period), ...parsed.problems];
+  if (period) problems.push(...referenceVatFileProblems(parsed, period, await businessIdentity(db, admin)));
   const range = period ? periodRange(period) : null;
   return previewOf({
     from: range?.from ?? null,

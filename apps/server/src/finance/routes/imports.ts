@@ -9,7 +9,13 @@ import { financeImports, financePayrollRuns } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import { financeRunImport, financeStoreImportPreview, importPeriod, sameImport } from '../commands/imports';
+import {
+  financeRunImport,
+  financeStoreImportPreview,
+  importPeriod,
+  outdated,
+  sameImport,
+} from '../commands/imports';
 import { documentBytes, documentOf } from '../imports/document';
 import { afterPage, encodePage } from '../imports/paging';
 import { previewImport } from '../imports/preview';
@@ -71,8 +77,10 @@ export const financeImportRoutes: RouteDef[] = [
           period,
         }),
       );
-    // The same file into the same place again: the import made of it before (the command checks again in its lock).
-    if (earlier && earlier.status !== 'previewed') return { import: toFinanceImport(earlier) };
+    // The same file into the same place again: the import made of it before (the command checks again in its lock),
+    // unless it failed and its business changed since, so its preview is read again.
+    if (earlier && earlier.status !== 'previewed' && !outdated(earlier, admin.version))
+      return { import: toFinanceImport(earlier) };
     // Read outside any transaction: parsing a large file must not hold the box's write lock.
     const bytes = await documentBytes(services, document);
     const preview = bytes
@@ -81,6 +89,7 @@ export const financeImportRoutes: RouteDef[] = [
           admin,
           kind: body.kind,
           target: body.target,
+          documentId: document.id,
           bytes,
           period,
         })
@@ -92,6 +101,8 @@ export const financeImportRoutes: RouteDef[] = [
       target: body.target,
       period,
       preview,
+      // The business as the preview read it: running needs it unchanged.
+      basis: admin.version,
     });
     return { import: toFinanceImport(row) };
   }),

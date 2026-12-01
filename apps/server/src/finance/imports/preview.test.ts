@@ -26,6 +26,7 @@ describe('an import’s preview', () => {
         admin,
         kind: kind as keyof typeof files,
         target: 'books',
+        documentId: 'fdc_test',
         bytes: Buffer.from(text),
         period: null,
       });

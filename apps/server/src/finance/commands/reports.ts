@@ -16,9 +16,10 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '../../db/client';
 import { financeAdministrations, financeDifferences, financeReferenceVat } from '../../db/schema/index';
-import { notFound } from '../../lib/errors';
+import { badRequest, notFound } from '../../lib/errors';
 import { askExplain } from '../assistant/cards';
-import { financeCommand, publishFinanceChanged, staleError } from '../module';
+import { referenceVatPeriodProblems } from '../imports/reference-vat';
+import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import {
   compareFigures,
   storedDifferences,
@@ -125,6 +126,15 @@ export const financeSetReferenceVat = financeCommand({
   schema: FinanceReferenceVatBody,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
+    // The same periods as an imported return: a Dutch return in euros, for one of the business's own VAT periods.
+    const wrong = referenceVatPeriodProblems(admin, input.period);
+    if (wrong.some((p) => p.code === 'other_currency'))
+      throw financeError(
+        'vat_not_eur',
+        'The VAT return is in euros; these books are kept in another currency.',
+      );
+    if (wrong.length > 0)
+      throw badRequest('That isn’t one of this business’s VAT periods since its books start.');
     await tx
       .delete(financeReferenceVat)
       .where(and(eq(financeReferenceVat.adminId, admin.id), eq(financeReferenceVat.periodKey, input.period)));

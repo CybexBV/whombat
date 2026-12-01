@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseReferenceVatCsv, rubricOf } from './reference-vat-csv';
+import { parseReferenceVatCsv, periodOf, rubricOf } from './reference-vat-csv';
 
 const fixture = readFileSync(new URL('./fixtures/reference-vat.csv', import.meta.url));
 const codes = (problems: { code: string; at: string | null }[]) => problems.map((p) => `${p.code} @ ${p.at}`);
@@ -54,5 +54,21 @@ describe('the VAT return as the accountant filed it', () => {
       '5g',
     ]);
     expect(['6a', '', 'totaal'].map(rubricOf)).toEqual([null, null, null]);
+  });
+
+  it('reads the period and VAT id a return names, however the period is written', () => {
+    expect(
+      ['2026-Q1', 'Q1 2026', '2026 K1', '1e kwartaal 2026', '2026', '2026-03', 'maart 2026'].map(periodOf),
+    ).toEqual(['2026-Q1', '2026-Q1', '2026-Q1', '2026-Q1', '2026', '2026-03', '2026-03']);
+    expect(['', 'later', '2026-Q5'].map(periodOf)).toEqual([null, null, null]);
+    const csv = parseReferenceVatCsv(
+      'Tijdvak;Btw-nummer;Rubriek;Omzet;Btw\nQ1 2026;NL000099998B57;1a;1.000;210\n',
+    );
+    expect(csv).toMatchObject({ period: '2026-Q1', vatIds: ['NL000099998B57'], problems: [] });
+    // A return is one period's: two in one file, or one it can't read, isn't kept as either.
+    const two = parseReferenceVatCsv(
+      'periode;rubriek;omzet;btw\n2026-Q1;1a;1;1\n2026-Q2;1b;1;1\nlater;5b;;1\n',
+    );
+    expect(codes(two.problems)).toEqual(['unreadable @ line 4 period', 'wrong_format @ period']);
   });
 });

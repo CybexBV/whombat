@@ -4,13 +4,15 @@
  * what is posted, a statement, line or payroll run that is there is skipped, and the accountant's figures are replaced.
  */
 import { type FinanceChangeArea, type JsonValue, newId } from '@whombat/core';
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdminChanges,
   financeAdministrations,
+  financeEntries,
+  financeImports,
   financePayrollRuns,
   financeReferenceBalances,
   financeReferenceVat,
@@ -25,7 +27,7 @@ import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { balanceLines, itemLines } from './opening';
-import { payrollProposal } from './payroll';
+import { payrollProposal, payrollRunHash } from './payroll';
 import { postedBalances, postedItems } from './posted';
 import { PAYROLL_PROVIDER } from './sizes';
 import type { ImportRow } from './views';
@@ -36,6 +38,10 @@ export interface ChunkDone {
   entryIds: string[];
   /** The parts of Finance the chunk changed, for the owner's apps. */
   areas: FinanceChangeArea[];
+  /** The business's version after the chunk, when the chunk itself moved it on (accounts it added). */
+  version?: number;
+  /** The fingerprints of the payroll runs the chunk stored, by reference. */
+  runHashes?: Record<string, string>;
 }
 
 export interface ChunkContext {
@@ -124,16 +130,44 @@ async function addAccounts(
     at: ctx.now,
     by: ctx.actor.id,
   });
-  return { counts: { accountsAdded: added.length }, entryIds: [], areas: ['accounts', 'administrations'] };
+  return {
+    counts: { accountsAdded: added.length },
+    entryIds: [],
+    areas: ['accounts', 'administrations'],
+    version,
+  };
 }
 
-/** A range of an opening balance: what differs from what imports posted that day, as one approved entry. */
+/**
+ * A range of an opening balance: what differs from what imports posted that day, as one approved entry. Refused when
+ * another import posted an opening for the day since this run started: its earlier ranges were made equal to this
+ * file and the rest would be made equal to the other's, a mix of two openings. Running it again starts it over.
+ */
 async function postOpening(
   tx: Tx,
   ctx: ApplyContext,
   work: Extract<ChunkWork, { type: 'opening' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
+  const next = importNext(c.imp.progress.next);
+  if (next.floor !== undefined) {
+    const [other] = await tx
+      .select({ id: financeEntries.id })
+      .from(financeEntries)
+      .where(
+        and(
+          eq(financeEntries.adminId, c.admin.id),
+          eq(financeEntries.kind, 'opening'),
+          eq(financeEntries.entryDate, work.date),
+          isNotNull(financeEntries.importId),
+          ne(financeEntries.importId, c.imp.id),
+          gt(financeEntries.number, next.floor),
+        ),
+      )
+      .limit(1);
+    if (other)
+      throw financeError('stale', 'Another opening balance was imported for that day while this one ran.');
+  }
   const chart = await chartOf(tx, c.admin.id);
   const lines = [];
   if (work.balances) {
@@ -163,14 +197,16 @@ async function postOpening(
     },
     ctx.now,
   );
-  // Approved by the person who ran the import, under a key of the import and chunk: a chunk met twice posts once.
+  // Approved by the person who ran the import, under a key of the import, its run and the chunk: a chunk met twice
+  // posts once, and a run started over posts its own differences.
   const posted = await approveAndPost(
     tx,
     ctx,
     {
       proposalId: draft.id,
       expectedVersion: draft.version,
-      idempotencyKey: `fim-${c.imp.id}-${c.chunk}`,
+      idempotencyKey:
+        next.attempt > 1 ? `fim-${c.imp.id}-r${next.attempt}-${c.chunk}` : `fim-${c.imp.id}-${c.chunk}`,
       decisionRef: c.imp.id,
       importId: c.imp.id,
     },
@@ -303,7 +339,10 @@ async function storeReferenceVat(
   return { counts: { referenceRows: work.rows.length }, entryIds: [], areas: ['reports'] };
 }
 
-/** Each run once (by administration, provider and run), with one draft proposal for the owner to approve. */
+/**
+ * Each run once (by administration, provider and run), with one draft proposal for the owner to approve. A run that is
+ * there already is skipped; the preview says when its period or lines changed since (`payrollChanges`).
+ */
 async function storePayrollRuns(
   tx: Tx,
   ctx: ApplyContext,
@@ -312,6 +351,7 @@ async function storePayrollRuns(
 ): Promise<ChunkDone> {
   const chart = await chartOf(tx, c.admin.id);
   const counts = { payrollRuns: 0, payrollRunsSkipped: 0, proposals: 0 };
+  const runHashes: Record<string, string> = {};
   for (const run of work.runs) {
     const [row] = await tx
       .insert(financePayrollRuns)
@@ -335,6 +375,7 @@ async function storePayrollRuns(
       continue;
     }
     counts.payrollRuns++;
+    runHashes[run.runRef] = payrollRunHash(run);
     const proposal = payrollProposal(run, chart.accounts, c.imp.documentId);
     if (!proposal)
       throw financeError('import_problems', 'This administration has no account for a payroll line.', {
@@ -360,5 +401,49 @@ async function storePayrollRuns(
       .where(eq(financePayrollRuns.id, row.id));
     counts.proposals++;
   }
-  return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [] };
+  return { counts, entryIds: [], areas: counts.proposals > 0 ? ['proposals'] : [], runHashes };
+}
+
+/**
+ * The runs of a payroll file whose reference this business imported before with another period or other lines: a
+ * corrected run, which is skipped as the same reference, so the preview says so rather than letting it pass as a
+ * repeat. Compared by the fingerprint the earlier import kept; for a run imported before fingerprints were kept, by
+ * its period alone. A read.
+ */
+export async function payrollChanges(
+  db: Pick<Tx, 'select'>,
+  adminId: string,
+  runs: readonly { runRef: string; period: string; lines: Parameters<typeof payrollRunHash>[0]['lines'] }[],
+): Promise<{ known: Set<string>; changed: Set<string> }> {
+  const known = new Set<string>();
+  const changed = new Set<string>();
+  if (runs.length === 0) return { known, changed };
+  const rows = await db
+    .select({
+      runRef: financePayrollRuns.runRef,
+      period: financePayrollRuns.periodKey,
+      next: sql<unknown>`${financeImports.progress} -> 'next'`,
+    })
+    .from(financePayrollRuns)
+    .leftJoin(financeImports, eq(financeImports.id, financePayrollRuns.importId))
+    .where(
+      and(
+        eq(financePayrollRuns.adminId, adminId),
+        eq(financePayrollRuns.provider, PAYROLL_PROVIDER),
+        inArray(
+          financePayrollRuns.runRef,
+          runs.map((r) => r.runRef),
+        ),
+      ),
+    );
+  const earlier = new Map(rows.map((r) => [r.runRef, r]));
+  for (const run of runs) {
+    const was = earlier.get(run.runRef);
+    if (!was) continue;
+    known.add(run.runRef);
+    const hash = importNext(was.next).runHashes?.[run.runRef];
+    if (was.period !== run.period || (hash !== undefined && hash !== payrollRunHash(run)))
+      changed.add(run.runRef);
+  }
+  return { known, changed };
 }

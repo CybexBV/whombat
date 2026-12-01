@@ -3,13 +3,16 @@
  * runs and the accountant's VAT return. The file is read outside any transaction; these commands only keep what was
  * read.
  *
- * - `finance_store_import_preview` keeps a preview. The same document, kind, administration, target and period (only the
- *   accountant's VAT return has one) again answers the import made of it before, unchanged once it ran (a preview not
- *   run yet is read again).
- * - `finance_run_import` starts it (`running`), or goes on with one that failed (the accountant's figures start over),
- *   and hands it to the runner after the commit (`../imports/runner.ts`).
- * - `finance_import_chunk` writes one chunk and says where the next starts; `finance_finish_import` and
- *   `finance_fail_import` end it. Each chunk emits one event with ids and counts only.
+ * - `finance_store_import_preview` keeps a preview, with the business's version it was read against. The same
+ *   document, kind, administration, target and period (only the accountant's VAT return has one) again answers the
+ *   import made of it before, unchanged once it ran (a preview not run yet is read again, and so is a failed one whose
+ *   business changed since).
+ * - `finance_run_import` starts it (`running`) while the business is still as previewed, or goes on with one that
+ *   failed: a bank statement or payroll file where it stopped, an opening balance and the accountant's figures from the
+ *   start (each makes what is there equal to the file, so the file decides whole). It hands it to the runner after the
+ *   commit (`../imports/runner.ts`).
+ * - `finance_import_chunk` writes one chunk, while the business is still as the import read it, and says where the next
+ *   starts; `finance_finish_import` and `finance_fail_import` end it. Each chunk emits one event with ids and counts.
  */
 import {
   FinanceAdministrationId,
@@ -27,7 +30,12 @@ import { z } from 'zod';
 import type { CommandDef } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import type { FinanceImportProgress } from '../../db/schema/finance';
-import { financeAdministrations, financeDocuments, financeImports } from '../../db/schema/index';
+import {
+  financeAdministrations,
+  financeDocuments,
+  financeEntries,
+  financeImports,
+} from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { applyChunk } from '../imports/apply';
 import { otherOpeningImports } from '../imports/posted';
@@ -69,6 +77,21 @@ function progressOf(
   };
 }
 
+/** The business changed since the import's preview was read: running it would post what nobody saw. */
+function changedSince(): never {
+  throw financeError('stale', 'This business changed since the import’s preview. Look at the preview again.');
+}
+
+/** A failed import whose business changed since its preview: dropping the file again reads a new preview. */
+export function outdated(row: ImportRow, version: number): boolean {
+  const basis = importNext(row.progress.next).basis;
+  return row.status === 'failed' && basis !== undefined && basis !== version;
+}
+
+/** An opening balance into the books: each run makes the day's opening equal to the file. */
+const isOpening = (row: Pick<ImportRow, 'kind' | 'target'>) =>
+  row.target === 'books' && (row.kind === 'xaf' || row.kind === 'opening_csv');
+
 /** The period an import is for: the accountant's VAT return names one; every other import has none. */
 export function importPeriod(kind: ImportKind, period: string | null | undefined): string | null {
   return kind === 'reference_vat_csv' ? (period ?? null) : null;
@@ -104,11 +127,13 @@ export const financeStoreImportPreview = financeCommand({
     target: z.enum(['books', 'reference']),
     period: PeriodKey.nullable(),
     preview: ImportPreview,
+    /** The business's version the preview was read against. */
+    basis: z.number().int().min(0).optional(),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const burrowId = ctx.burrow.id;
     const [admin] = await tx
-      .select({ id: financeAdministrations.id })
+      .select({ id: financeAdministrations.id, version: financeAdministrations.version })
       .from(financeAdministrations)
       .where(
         and(
@@ -137,12 +162,25 @@ export const financeStoreImportPreview = financeCommand({
       )
       .for('update');
     // The same file into the same place again: the import made of it before, so nothing is imported twice.
-    if (earlier && earlier.status !== 'previewed') return earlier;
-    const next: ImportNext = { ...importNext(null), options: { period } };
+    if (earlier && earlier.status !== 'previewed' && !outdated(earlier, admin.version)) return earlier;
+    // Its attempts go on counting, so a new run never posts under an earlier run's keys.
+    const next: ImportNext = {
+      ...importNext(null),
+      options: { period },
+      ...(input.basis === undefined ? {} : { basis: input.basis }),
+      attempt: earlier ? importNext(earlier.progress.next).attempt : 0,
+    };
     if (earlier) {
       const [row] = await tx
         .update(financeImports)
-        .set({ preview: input.preview, progress: progressOf(earlier, next), updatedAt: ctx.now })
+        .set({
+          status: 'previewed',
+          error: null,
+          finishedAt: null,
+          preview: input.preview,
+          progress: { done: 0, total: 0, next: next as unknown as JsonObject },
+          updatedAt: ctx.now,
+        })
         .where(eq(financeImports.id, earlier.id))
         .returning();
       publishFinanceChanged(ctx, ownerId, admin.id, ['imports']);
@@ -193,15 +231,27 @@ export const financeRunImport = financeCommand({
         problems: blocking as unknown as JsonObject[],
       });
     const before = importNext(row.progress.next);
-    // A failed import goes on where it stopped, with the chunks it was cut into. The accountant's figures start over
-    // instead: they are replaced whole, and another export of the same months may have come in meanwhile.
-    const goesOn = row.status === 'failed' && row.target !== 'reference';
+    const [admin] = await tx
+      .select({ version: financeAdministrations.version })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, row.adminId));
+    if (!admin) throw notFound('Administration');
+    if (before.basis !== undefined && before.basis !== admin.version) changedSince();
+    // A failed import goes on where it stopped, with the chunks it was cut into. The accountant's figures and an
+    // opening balance start over instead: each is made equal to the file whole, and another export or opening of the
+    // same days may have come in meanwhile, so going on would leave a mix of the two.
+    const goesOn = row.status === 'failed' && row.target !== 'reference' && !isOpening(row);
+    const [last] = await tx
+      .select({ number: sql<number | null>`max(${financeEntries.number})` })
+      .from(financeEntries)
+      .where(eq(financeEntries.adminId, row.adminId));
+    const run = { ranBy: ctx.actor.id, attempt: before.attempt + 1, floor: last?.number ?? 0 };
     const next: ImportNext = goesOn
-      ? { ...before, ranBy: ctx.actor.id }
+      ? { ...before, ...run }
       : {
           ...before,
+          ...run,
           chunk: 0,
-          ranBy: ctx.actor.id,
           chunkRows: input.chunkRows ?? 0,
           counts: NO_COUNTS,
           entryIds: [],
@@ -260,6 +310,10 @@ export const financeImportChunk = financeCommand({
       .from(financeAdministrations)
       .where(eq(financeAdministrations.id, row.adminId));
     if (!admin) throw notFound('Administration');
+    // The chunk was cut from the business as it was: a change to its settings or chart since then would post it on
+    // other terms than the preview showed.
+    const basis = importNext(row.progress.next).basis;
+    if (basis !== undefined && basis !== admin.version) changedSince();
     const [document] = await tx
       .select({ name: financeDocuments.originalName })
       .from(financeDocuments)
@@ -277,6 +331,9 @@ export const financeImportChunk = financeCommand({
       chunk: input.chunk + 1,
       counts: addCounts(before.counts, done.counts),
       entryIds: [...before.entryIds, ...done.entryIds].slice(0, ENTRY_IDS_MAX),
+      // The import's own chart chunk moves the business's version on; that change is the one it was previewed with.
+      ...(done.version !== undefined && before.basis !== undefined ? { basis: done.version } : {}),
+      ...(done.runHashes ? { runHashes: keptHashes(before.runHashes, done.runHashes) } : {}),
     };
     const [updated] = await tx
       .update(financeImports)
@@ -308,6 +365,21 @@ export const financeImportChunk = financeCommand({
     return { import: updated ?? row, skipped: false };
   },
 });
+
+/** The most payroll fingerprints an import keeps; past it a later file is compared by the run's period alone. */
+const RUN_HASHES_MAX = 5000;
+
+function keptHashes(
+  before: Record<string, string> | undefined,
+  added: Record<string, string>,
+): Record<string, string> {
+  const all = { ...(before ?? {}) };
+  for (const [ref, hash] of Object.entries(added)) {
+    if (Object.keys(all).length >= RUN_HASHES_MAX) break;
+    all[ref] = hash;
+  }
+  return all;
+}
 
 /** Only the counts that moved, so an event says what the chunk did and nothing else. */
 function countsPayload(counts: Partial<ImportCounts>): Record<string, number> {
