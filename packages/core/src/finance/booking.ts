@@ -1007,8 +1007,11 @@ export function reverseChargeMisfits(
     const ownBase =
       foreign || line.vatBase === null || Math.abs(line.vatBase) === Math.abs(signedAmount(line));
     if (rates.length === 0 || !ownBase) return [index];
-    // A base so small its VAT rounds to nothing has no pair to carry it.
-    if (!pair) return rates.some((rate) => percentOf(baseOf(line), rate) === 0) ? [] : [index];
+    // The amount the purchase books, which the return counts as its base: a pair kept in the books' currency is VAT
+    // on that, never on a base the lines name (a foreign purchase's named base isn't held to its euros).
+    const booked = Math.abs(signedAmount(line));
+    // A purchase so small its VAT rounds to nothing has no pair to carry it.
+    if (!pair) return rates.some((rate) => percentOf(booked, rate) === 0) ? [] : [index];
     const input = lines[pair.input] as ProposalLine;
     const due = lines[pair.due] as ProposalLine;
     const sign = Math.sign(signedAmount(line));
@@ -1021,7 +1024,7 @@ export function reverseChargeMisfits(
         ? input.sourceAmount === percentOf(line.sourceAmount as number, rate) &&
           due.sourceAmount === input.sourceAmount &&
           Math.sign(signedAmount(input)) === sign
-        : signedAmount(input) === sign * percentOf(baseOf(line), rate),
+        : signedAmount(input) === sign * percentOf(booked, rate),
     );
     return fits ? [] : [index];
   });
@@ -1092,9 +1095,10 @@ export function withReverseChargeVat(
   if (!input) missing.push('role:vat_receivable');
   if (!due) missing.push('role:vat_reverse_charge');
   if (!rate || !input || !due) return { ok: false, missing };
-  // A credit note's line is a credit, and so its VAT goes the other way round.
+  // A credit note's line is a credit, and so its VAT goes the other way round. The VAT is on what the line books, as
+  // `reverseChargeMisfits` checks it: a foreign line's named base may differ from its euros.
   const sign = signed > 0 ? 1 : -1;
-  const vat = percentOf(Math.abs(base), rate);
+  const vat = percentOf(Math.abs(signed), rate);
   const shared = {
     description: target.description,
     vatCode: target.vatCode,
