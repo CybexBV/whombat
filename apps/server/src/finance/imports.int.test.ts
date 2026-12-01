@@ -382,6 +382,33 @@ describe('an audit file that isn’t the business’s own', () => {
     expect(refusedFor(imp)).toEqual([{ code: 'other_currency', at: 'currency USD', blocking: true }]);
   });
 
+  it('refuses a file that names nothing to compare, and one without a currency for books in another', async () => {
+    const plain = xaf()
+      .toString('utf8')
+      .replace('<companyIdent>00099998</companyIdent>', '')
+      .replace('<companyName>Voorbeeld Holding B.V.</companyName>', '')
+      .replace('<taxRegIdent>NL000099998B57</taxRegIdent>', '');
+    const nameless = await preview({
+      administrationId: await administration('Any company', '2026-01-01', FIXTURE_COMPANY),
+      kind: 'xaf',
+      documentId: await upload('auditfile-nameless.xaf', Buffer.from(plain)),
+    });
+    expect(refusedFor(nameless)).toEqual([{ code: 'missing_field', at: 'company', blocking: true }]);
+    expect((await call('POST', `/imports/${nameless.id}/run`)).statusCode).toBe(409);
+
+    const noCurrency = xaf().toString('utf8').replace('<curCode>EUR</curCode>', '');
+    const yen = await preview({
+      administrationId: await administration('Yen company', '2026-01-01', {
+        ...FIXTURE_COMPANY,
+        baseCurrency: 'JPY',
+      }),
+      kind: 'xaf',
+      documentId: await upload('auditfile-no-currency.xaf', Buffer.from(noCurrency)),
+      target: 'reference',
+    });
+    expect(refusedFor(yen)).toEqual([{ code: 'other_currency', at: 'currency EUR', blocking: true }]);
+  });
+
   it('checks again when it runs, so a business changed since the preview gets nothing', async () => {
     const adminId = await administration('Changed company', '2026-01-01', FIXTURE_COMPANY);
     const imp = await preview({
