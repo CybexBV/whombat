@@ -642,7 +642,7 @@ export const EN = {
     'The link opens this app. If it opens a browser instead, sign in there or open it here again.',
   'copy.copy.signIn.scanTitle': 'Sign in with your computer',
   'copy.copy.signIn.scanSub':
-    'On your computer, open Whombat and choose Mobile app in the sidebar. Then scan the code it shows.',
+    'On your computer, open Whombat and go to Settings → Sign-in and security → Phone app. Then scan the code it shows.',
   'copy.copy.signIn.scan': 'Scan the QR code',
   'copy.copy.signIn.scanTip':
     'One scan signs you in and asks your Whombat to let this phone in. You confirm it on your computer.',
@@ -651,7 +651,7 @@ export const EN = {
   'copy.copy.signIn.emailTitle': 'Sign in with email',
   'copy.copy.phone.scanTitle': 'Point the camera at the code on your computer',
   'copy.copy.phone.scanWrong':
-    'That isn’t a Whombat sign-in code. On your computer, open Whombat and choose Mobile app.',
+    'That isn’t a Whombat sign-in code. On your computer, open Whombat and go to Settings → Sign-in and security → Phone app.',
   'copy.copy.phone.scanDenied':
     'Whombat can’t use the camera. Allow it in Settings, or sign in with email instead.',
   'copy.copy.phone.scanDeniedSignedIn':
@@ -682,7 +682,7 @@ export const EN = {
   'copy.copy.phone.withEmail': 'Sign in with email instead',
   'copy.copy.phone.pairScan': 'Scan the QR code from your computer',
   'copy.copy.phone.pairScanHint':
-    'On your computer, open Whombat and choose Mobile app. Scanning its code lets this phone in.',
+    'On your computer, open Whombat and go to Settings → Sign-in and security → Phone app. Scanning its code lets this phone in.',
   'copy.copy.phone.pairOr': 'OR SHOW A CODE',
   'copy.copy.phone.codeMismatchTitle': 'This code doesn’t match your Whombat',
   'copy.copy.phone.codeMismatch':
@@ -853,7 +853,7 @@ export const EN = {
   'community.phoneCommunityText.device.kicker': 'ADD THIS PHONE',
   'community.phoneCommunityText.device.title': 'Add this phone',
   'community.phoneCommunityText.device.tip':
-    'You’ll see this phone under Devices on your other device, where you can remove it.',
+    'You’ll see this phone in Settings → Sign-in and security on your other device, where you can remove it.',
   'community.phoneCommunityText.reaching': 'Reaching your Whombat…',
   'community.phoneCommunityText.unreachableTitle': 'Can’t reach this Whombat',
   'community.phoneCommunityText.unreachable':

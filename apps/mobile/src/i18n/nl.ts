@@ -650,7 +650,8 @@ export const NL = {
   'copy.copy.signIn.openHint':
     'De link opent deze app. Opent hij je browser, log daar dan in of open de link opnieuw in deze app.',
   'copy.copy.signIn.scanTitle': 'Inloggen met je computer',
-  'copy.copy.signIn.scanSub': 'Open Whombat op je computer. Kies Mobiele app in het zijmenu en scan de code.',
+  'copy.copy.signIn.scanSub':
+    'Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp. Scan dan de code.',
   'copy.copy.signIn.scan': 'Scan de QR-code',
   'copy.copy.signIn.scanTip':
     'Met één scan log je in en vraag je toegang voor deze telefoon. Bevestig op je computer.',
@@ -659,7 +660,7 @@ export const NL = {
   'copy.copy.signIn.emailTitle': 'Inloggen via e-mail',
   'copy.copy.phone.scanTitle': 'Richt de camera op de code op je computer',
   'copy.copy.phone.scanWrong':
-    'Dit is geen inlogcode van Whombat. Open Whombat op je computer en kies Mobiele app.',
+    'Dit is geen inlogcode van Whombat. Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp.',
   'copy.copy.phone.scanDenied':
     'Whombat heeft geen toegang tot je camera. Geef toegang in Instellingen of log in via e-mail.',
   'copy.copy.phone.scanDeniedSignedIn':
@@ -690,7 +691,7 @@ export const NL = {
   'copy.copy.phone.withEmail': 'Inloggen via e-mail',
   'copy.copy.phone.pairScan': 'Scan de QR-code op je computer',
   'copy.copy.phone.pairScanHint':
-    'Open Whombat op je computer en kies Mobiele app. Scan de code om deze telefoon toegang te geven.',
+    'Open Whombat op je computer en ga naar Instellingen → Inloggen en beveiliging → Telefoonapp. Scan de code om deze telefoon toegang te geven.',
   'copy.copy.phone.pairOr': 'OF TOON EEN CODE',
   'copy.copy.phone.codeMismatchTitle': 'Deze code hoort niet bij je Whombat',
   'copy.copy.phone.codeMismatch':
@@ -870,7 +871,7 @@ export const NL = {
   'community.phoneCommunityText.device.kicker': 'DEZE TELEFOON TOEVOEGEN',
   'community.phoneCommunityText.device.title': 'Deze telefoon toevoegen',
   'community.phoneCommunityText.device.tip':
-    'Je ziet deze telefoon bij Apparaten op je andere apparaat. Daar kun je hem ook verwijderen.',
+    'Je ziet deze telefoon bij Instellingen → Inloggen en beveiliging op je andere apparaat. Daar kun je hem ook verwijderen.',
   'community.phoneCommunityText.reaching': 'Verbinding maken met je Whombat…',
   'community.phoneCommunityText.unreachableTitle': 'Deze Whombat is niet bereikbaar',
   'community.phoneCommunityText.unreachable':

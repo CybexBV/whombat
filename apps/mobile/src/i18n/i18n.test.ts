@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { settingsDetailWords, settingsPageWords } from '@whombat/client';
 import { clientTranslator } from '@whombat/client/i18n';
 import { describe, expect, it } from 'vitest';
 import { placeLabel } from '../data/places';
@@ -96,5 +97,26 @@ describe('native permission resources', () => {
     expect(read('../../plugins/with-english-resources.cjs')).toContain(
       'resourceConfigurations += ["en", "nl"]',
     );
+  });
+});
+
+describe.each(['en', 'nl'])('where the phone sends you on your computer, in %s', (locale) => {
+  const page = settingsPageWords('Dusty', locale).security.title;
+  const phoneApp = settingsDetailWords('Dusty', locale).phone.title;
+  const t = (key: Parameters<ReturnType<typeof mobileTranslator>['t']>[0]) => mobileTranslator(locale).t(key);
+
+  it('the computer’s QR code is under Sign-in and security → Phone app', () => {
+    for (const key of [
+      'copy.copy.signIn.scanSub',
+      'copy.copy.phone.scanWrong',
+      'copy.copy.phone.pairScanHint',
+    ] as const) {
+      expect(t(key)).toContain(page);
+      expect(t(key)).toContain(phoneApp);
+    }
+  });
+
+  it('a phone let in with a link shows under Sign-in and security', () => {
+    expect(t('community.phoneCommunityText.device.tip')).toContain(page);
   });
 });
