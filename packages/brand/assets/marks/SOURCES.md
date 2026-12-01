@@ -42,6 +42,8 @@ implies no endorsement.
 | `findmy.svg` | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | own |
 | `forgejo.svg` | Forgejo | Simple Icons `forgejo` (<https://codeberg.org/forgejo/meta/raw/branch/readme/branding/logo/forgejo-monochrome.svg>) | CC-BY-SA-4.0 (Caesar Schinas) |
 | `freebsd.svg` | FreeBSD | Simple Icons `freebsd` (<https://www.freebsdfoundation.org/about/project/>) | CC0-1.0 |
+| `freshdesk.svg` | Freshdesk | Lucide `headset` (Freshworks publishes no openly licensed Freshdesk mark; Simple Icons has none) | ISC |
+| `freshservice.svg` | Freshservice | Lucide `life-buoy` (Freshworks publishes no openly licensed Freshservice mark; Simple Icons has none) | ISC |
 | `frigate.svg` | Frigate | Simple Icons `frigate` (<https://frigate.video>) | CC0-1.0 |
 | `fusebox.svg` | Fusebox | Fusebox's `assets/icon.svg` (John's own product) | Unlicense |
 | `gemini.svg` | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT (LobeHub) |

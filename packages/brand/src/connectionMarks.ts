@@ -82,6 +82,8 @@ export const CONNECTION_MARKS = [
   'airtable',
   'hubspot',
   'pipedrive',
+  'freshdesk',
+  'freshservice',
   'plausible',
   'imap',
   'feedback',
@@ -320,6 +322,22 @@ export const CONNECTION_MARK_DEFINITIONS: Record<ConnectionMarkName, BrandMarkDe
     'Report tracker',
     'M22 12h-6l-2 3h-4l-2-3H2',
     'M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z',
+  ),
+  // Lucide's `headset` (ISC): Freshworks publishes no openly licensed Freshdesk mark, and Simple Icons has none.
+  freshdesk: lucide(
+    'Freshdesk',
+    'M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z',
+    'M21 16v2a4 4 0 0 1-4 4h-5',
+  ),
+  // Lucide's `life-buoy` (ISC), for the same reason as Freshdesk's: an IT service desk's help.
+  freshservice: lucide(
+    'Freshservice',
+    'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0',
+    'm4.93 4.93 4.24 4.24',
+    'm14.83 9.17 4.24-4.24',
+    'm14.83 14.83 4.24 4.24',
+    'm9.17 14.83-4.24 4.24',
+    'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
   ),
   // Find My: a mark of Whombat's own in Lucide's stroke (never Apple's icon): a location pin over two people.
   findmy: lucide(

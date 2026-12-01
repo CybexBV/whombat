@@ -170,6 +170,8 @@ import { entry as esphomeEntry } from './connections-catalog/esphome.js';
 import { entry as feedbackEntry } from './connections-catalog/feedback.js';
 import { entry as findmyEntry } from './connections-catalog/findmy.js';
 import { entry as forgejoEntry } from './connections-catalog/forgejo.js';
+import { entry as freshdeskEntry } from './connections-catalog/freshdesk.js';
+import { entry as freshserviceEntry } from './connections-catalog/freshservice.js';
 import { entry as frigateEntry } from './connections-catalog/frigate.js';
 import { entry as fuseboxEntry } from './connections-catalog/fusebox.js';
 import { entry as githubEntry } from './connections-catalog/github.js';
@@ -280,6 +282,8 @@ const ENTRIES = [
   mollieEntry,
   hubspotEntry,
   pipedriveEntry,
+  freshdeskEntry,
+  freshserviceEntry,
   plausibleEntry,
   gitlabEntry,
   forgejoEntry,
@@ -365,6 +369,8 @@ export const CATALOG_IDS = [
   'mollie',
   'hubspot',
   'pipedrive',
+  'freshdesk',
+  'freshservice',
   'plausible',
   'gitlab',
   'forgejo',
@@ -853,8 +859,8 @@ export function connectionGuide(entry: CatalogEntry, fields: Readonly<Record<str
 
 /**
  * The headers and query a token adds to a request (CX-10), last, after the agent's: `bearer`, a header template over
- * `{secret}` and the fields, basic auth with the username field, or a query parameter. Null when a field it needs is
- * missing.
+ * `{secret}` and the fields, basic auth with the username field or with the key as the username, or a query parameter.
+ * Null when a field it needs is missing.
  */
 export function tokenCredential(
   entry: CatalogEntry,
@@ -877,6 +883,8 @@ export function tokenCredential(
         ? null
         : { headers: { Authorization: vaultBasicAuthorization(username, secret) }, query: {} };
     }
+    case 'basic_key':
+      return { headers: { Authorization: vaultBasicAuthorization(secret, auth.password) }, query: {} };
     case 'query':
       return { headers: {}, query: { [auth.name]: secret } };
     case 'session':
