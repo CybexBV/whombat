@@ -98,6 +98,29 @@ describe('what always asks in Freshdesk', () => {
     );
   });
 
+  it('asks before a ticket goes to another customer, however they are named', () => {
+    for (const body of [
+      { requester_id: 9 },
+      { email: 'someone@example.com' },
+      { phone: '555 0100' },
+      { twitter_id: 'someone' },
+      { facebook_id: 'someone' },
+      { unique_external_id: 'x-1' },
+      { company_id: 25 },
+    ])
+      expect(
+        asks('freshdesk', 'PUT', '/api/v2/tickets/12', { status: 2, ...body }),
+        JSON.stringify(body),
+      ).toBe(true);
+    const form = {
+      method: 'PUT',
+      path: '/api/v2/tickets/12',
+      headers: { 'content-type': 'multipart/form-data; boundary=x' },
+      body: 'x',
+    };
+    expect(sensitiveReason(entry('freshdesk'), REQUEST_TOOL_NAME, form)).not.toBeNull();
+  });
+
   it('lets ordinary work through', () => {
     expect(asks('freshdesk', 'PUT', '/api/v2/tickets/12', { status: 4 })).toBe(false);
     expect(asks('freshdesk', 'POST', '/api/v2/tickets', { subject: 'Hi' })).toBe(false);
@@ -161,10 +184,33 @@ describe('what always asks in Freshservice', () => {
     expect(asks('freshservice', 'POST', '/api/v2/requesters', { ...dept, first_name: 'Ron' })).toBe(true);
     const workspaces = { can_see_all_tickets_from_associated_workspace_ids: [2] };
     expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', workspaces)).toBe(true);
-    const plain = { job_title: 'Student', can_see_all_tickets_from_associated_departments: false };
-    expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', plain)).toBe(false);
-    const none = { can_see_all_tickets_from_associated_workspace_ids: [] };
-    expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', none)).toBe(false);
+    const plain = { first_name: 'Ron', can_see_all_tickets_from_associated_departments: false };
+    expect(asks('freshservice', 'POST', '/api/v2/requesters', plain)).toBe(false);
+    const none = { first_name: 'Ron', can_see_all_tickets_from_associated_workspace_ids: [] };
+    expect(asks('freshservice', 'POST', '/api/v2/requesters', none)).toBe(false);
+  });
+
+  it('asks before a ticket goes to someone else or another workspace', () => {
+    for (const body of [
+      { requester_id: 9 },
+      { email: 'someone@example.com' },
+      { phone: '555' },
+      { workspace_id: 3 },
+    ])
+      expect(asks('freshservice', 'PUT', '/api/v2/tickets/12', body), JSON.stringify(body)).toBe(true);
+    expect(asks('freshservice', 'PUT', '/api/v2/tickets/12/move_workspace', { workspace_id: 3 })).toBe(true);
+    const form = {
+      method: 'PUT',
+      path: '/api/v2/tickets/12',
+      headers: { 'content-type': 'multipart/form-data; boundary=x' },
+      body: 'x',
+    };
+    expect(sensitiveReason(entry('freshservice'), REQUEST_TOOL_NAME, form)).not.toBeNull();
+  });
+
+  it('asks before any change to a requester, which can clear what they may see', () => {
+    expect(asks('freshservice', 'PUT', '/api/v2/requesters/9', { job_title: 'Student' })).toBe(true);
+    expect(asks('freshservice', 'GET', '/api/v2/requesters/9')).toBe(false);
   });
 
   it('reads the journeys’ requests and the audit log without asking', () => {

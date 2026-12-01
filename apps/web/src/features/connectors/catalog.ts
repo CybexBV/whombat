@@ -177,6 +177,29 @@ export function pollerNote(
 }
 
 /**
+ * A help desk poller's line on a Freshdesk or Freshservice connection's page (docs/decisions/freshworks.md): “Checked
+ * for new tickets and answers 2 min ago.”, or what keeps its automations from starting in the server's words (an answer
+ * too slow to tell the time by, tickets it may have passed by, a busy or unreachable help desk). Null while no
+ * automation listens, and from an older runtime.
+ */
+export function helpdeskPollerNote(
+  poller: ConnectionView['poller'] | undefined,
+  now: Date,
+  timeZone: string,
+  locale?: string,
+): PollerNote | null {
+  if (!poller) return null;
+  const problem = poller.problem?.trim();
+  if (problem) return { tone: 'warn', text: /[.!?]$/.test(problem) ? problem : `${problem}.` };
+  return {
+    tone: 'ok',
+    text: poller.checkedAt
+      ? liveT('connectionPage.helpdeskChecked', { ago: formatAgo(poller.checkedAt, now, timeZone, locale) })
+      : liveT('connectionPage.helpdeskNotYet'),
+  };
+}
+
+/**
  * Which installation it is (0.75, TA-32, AP-1112): “Development · Acme Desk 0.1.174”, “Production · Acme Desk 0.1.180”
  * (`product`: the tracker's name; “version 0.1.174” without it), either part alone when the tracker said only one, null
  * before the first read and from an older runtime.

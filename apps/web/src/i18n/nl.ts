@@ -2784,6 +2784,8 @@ export const NL = {
   'connectionPage.pollerProblemLast': 'Kon {name} niet bereiken: {why}. Laatst bereikt {ago}.',
   'connectionPage.pollerChecked': 'Op nieuwe meldingen gecontroleerd {ago}.',
   'connectionPage.pollerNotYet': 'Heeft nog niet op nieuwe meldingen gecontroleerd.',
+  'connectionPage.helpdeskChecked': 'Op nieuwe tickets en antwoorden gecontroleerd {ago}.',
+  'connectionPage.helpdeskNotYet': 'Heeft nog niet op nieuwe tickets gecontroleerd.',
   'connectionPage.development': 'Ontwikkeling',
   'connectionPage.production': 'Productie',
   'connectionPage.version': 'versie {version}',

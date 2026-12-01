@@ -39,6 +39,7 @@ import {
 import { useMacChoices } from '@whombat/client/hosts/react';
 import { holdGoogleConnect } from '@whombat/client/managed';
 import { useConnectionTools, useConnectionWrite, useTheAgent } from '@whombat/client/react';
+import { isHelpdeskProduct } from '@whombat/core/automations';
 import { api, type StartNextcloudLoginResponse } from '@whombat/core/contracts';
 import {
   type CatalogCheckResult,
@@ -88,6 +89,7 @@ import {
   accessText,
   connectionState,
   connectProblem,
+  helpdeskPollerNote,
   installationLine,
   pollerNote,
   sessionSecret,
@@ -341,7 +343,12 @@ function ConnectionSection({
   const reason = connectionReason(entry, conn, tag);
   // How the poller that reads it for automations is doing (TA-03), naming the connection: the entry's name is the
   // same for every tracker. An older runtime sends no `poller`.
-  const poller = automations ? pollerNote(conn.poller, conn.label, new Date(), LOCAL_TZ, tag) : null;
+  // A help desk's poller, while an automation listens to it (FW-17).
+  const poller = automations
+    ? pollerNote(conn.poller, conn.label, new Date(), LOCAL_TZ, tag)
+    : isHelpdeskProduct(entry.id)
+      ? helpdeskPollerNote(conn.poller, new Date(), LOCAL_TZ, tag)
+      : null;
   // Which installation it is (0.75, TA-32): “Development · version 0.1.174”.
   const installation = automations ? installationLine(conn.poller) : null;
   // Who calls it, by name in the assistant shell (less-is-more.md AP-1802).

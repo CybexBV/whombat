@@ -973,11 +973,13 @@ export const SensitiveRule = z.object({
   /**
    * A value in the `request` call's JSON body (0.97, CT-475): at this dotted path, equal to `equals` (a string compared
    * without case, a number, a boolean, null), or any value at all without `equals`. Pi-hole's `{"blocking": false}`,
-   * a config change that touches `config.webserver.api`.
+   * a config change that touches `config.webserver.api`. `also`: more paths, any one of which holding it will do
+   * (a ticket's requester given by id, email or phone).
    */
   body: z
     .object({
       path: JsonPathText,
+      also: z.array(JsonPathText).max(10).optional(),
       equals: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
     })
     .optional(),

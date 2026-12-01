@@ -2736,6 +2736,8 @@ export const EN = {
   'connectionPage.pollerProblemLast': 'Couldn’t reach {name}: {why}. Last reached {ago}.',
   'connectionPage.pollerChecked': 'Checked for new reports {ago}.',
   'connectionPage.pollerNotYet': 'Hasn’t checked for new reports yet.',
+  'connectionPage.helpdeskChecked': 'Checked for new tickets and answers {ago}.',
+  'connectionPage.helpdeskNotYet': 'Hasn’t checked for new tickets yet.',
   'connectionPage.development': 'Development',
   'connectionPage.production': 'Production',
   'connectionPage.version': 'version {version}',

@@ -118,6 +118,22 @@ export async function freshRead(
   }
 }
 
+/** Whether a list's answer said a later page exists, as its `Link` header does (both help desks send one only then). */
+const NEXT_PAGE = Symbol('nextPage');
+
+/** `json` marked with whether its answer's `Link` header names a next page. */
+export function withNextPage(json: unknown, headers: IncomingHttpHeaders): unknown {
+  if (json && typeof json === 'object')
+    Object.defineProperty(json, NEXT_PAGE, {
+      value: /rel="?next"?/i.test([headers.link ?? ''].flat().join(',')),
+    });
+  return json;
+}
+
+/** Whether an answer's `Link` header named a next page; undefined when the answer didn't come with its headers. */
+export const nextPageOf = (answer: unknown): boolean | undefined =>
+  answer && typeof answer === 'object' ? (answer as { [NEXT_PAGE]?: boolean })[NEXT_PAGE] : undefined;
+
 /* The read's budget -------------------------------------------------------------------------------------------------- */
 
 /**
@@ -182,10 +198,10 @@ export function freshReader(
   budget: ReadBudget,
 ): FreshReader {
   const name = FRESH_NAMES[product];
-  const get = budgetedGet(
-    budget,
-    async (path, query = {}) => (await freshRead(services, row, name, path, query)).json,
-  );
+  const get = budgetedGet(budget, async (path, query = {}) => {
+    const { json, headers } = await freshRead(services, row, name, path, query);
+    return withNextPage(json, headers);
+  });
   return {
     get,
     rarely: (key, path, query = {}, keepMs = RARE_MS) =>
@@ -380,12 +396,12 @@ export function listBlock(position: number): ListBlock {
   return best;
 }
 
-/** Whether a list `listPages` read ended: its last read held fewer rows than it asked for. */
+/** Whether a list `listPages` read ended: its last read named no next page, or held fewer rows than it asked for. */
 function listEnded(pages: readonly unknown[]): boolean {
   let block = listBlock(0);
   for (const [i, answer] of pages.entries()) {
     const rows = rowsIn(answer).length;
-    if (i === pages.length - 1) return rows < block.perPage;
+    if (i === pages.length - 1) return nextPageOf(answer) === false || rows < block.perPage;
     block = listBlock(block.start + rows);
   }
   return true;
@@ -419,7 +435,12 @@ export async function listPages(
     if (read > 0 && !tickets.some((t) => proof.has(t.id))) break;
     out.push(answer);
     const rows = rowsIn(answer).length;
-    if (rows < block.perPage || tickets.some((t) => t.createdAt !== null && t.createdAt < since)) break;
+    if (
+      nextPageOf(answer) === false ||
+      rows < block.perPage ||
+      tickets.some((t) => t.createdAt !== null && t.createdAt < since)
+    )
+      break;
     position = block.start + rows;
     const last = tickets.at(-1)?.createdAt?.getTime();
     proof = new Set(

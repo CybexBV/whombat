@@ -19,7 +19,6 @@ const NOTES = '^/api/v2/tickets/[^/]+/notes/?$';
 
 /** A contact, made or changed. */
 const CONTACT = '^/api/v2/contacts(/[^/]+)?/?$';
-const SEES_ALL = 'Lets a customer see all their company’s tickets';
 
 /**
  * Where customer mail arrives and goes: the mailboxes, their settings (which can stop replies going out) and the
@@ -93,7 +92,7 @@ export const entry = {
   tools: [],
   request: { prefixes: ['/api/v2/'] },
   guide:
-    'Freshdesk API v2. Tickets: GET /api/v2/tickets?updated_since=<ISO>&order_by=updated_at&include=requester,stats (only the last 30 days without updated_since; filter=new_and_my_open|watching|spam|deleted); GET /api/v2/tickets/<id>?include=conversations,requester,company,stats. Search: GET /api/v2/search/tickets?query="status:2 AND priority:>3" (quoted and URL-encoded; status, priority, agent_id, group_id, tag, type, due_by, fr_due_by, created_at, updated_at, custom fields; 30 a page, pages 1–10). Status 2 open, 3 pending, 4 resolved, 5 closed, more in GET /api/v2/ticket_fields; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id> {status, priority, responder_id, group_id, tags}. POST /api/v2/tickets/<id>/reply {body} emails the customer; POST /api/v2/tickets/<id>/notes {body, private: true} is internal. Also contacts, companies, /search/contacts, agents (/agents/me), groups, canned_responses, solutions (categories, folders, articles), time_entries, surveys, sla_policies, business_hours, automations/<type>/rules, custom_objects. Lists: page and per_page (at most 100); a link header names the next page. One per-minute budget for the whole account (Growth 100); a 429 says Retry-After. Replies, forwards, outbound mail, public notes, merges, bulk changes, deletes, exports, mail settings and agent or group changes always ask a person.',
+    'Freshdesk API v2. Tickets: GET /api/v2/tickets?updated_since=<ISO>&order_by=updated_at&include=requester,stats (only the last 30 days without updated_since; filter=new_and_my_open|watching|spam|deleted); GET /api/v2/tickets/<id>?include=conversations,requester,company,stats. Search: GET /api/v2/search/tickets?query="status:2 AND priority:>3" (quoted and URL-encoded; status, priority, agent_id, group_id, tag, type, due_by, fr_due_by, created_at, updated_at, custom fields; 30 a page, pages 1–10). Status 2 open, 3 pending, 4 resolved, 5 closed, more in GET /api/v2/ticket_fields; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id> {status, priority, responder_id, group_id, tags}. POST /api/v2/tickets/<id>/reply {body} emails the customer; POST /api/v2/tickets/<id>/notes {body, private: true} is internal. Also contacts, companies, /search/contacts, agents (/agents/me), groups, canned_responses, solutions (categories, folders, articles), time_entries, surveys, sla_policies, business_hours, automations/<type>/rules, custom_objects. Lists: page and per_page (at most 100); a link header names the next page. One per-minute budget for the whole account (Growth 100); a 429 says Retry-After. Replies, forwards, outbound mail, public notes, giving a ticket to another requester or company, letting a contact see all their company’s tickets, merges, bulk changes, deletes, exports, mail settings and agent or group changes always ask a person.',
   sensitive: [
     DELETES_ASK,
     asks(
@@ -122,14 +121,29 @@ export const entry = {
     ),
     asks(['POST', 'PUT', 'PATCH'], '^/api/v2/tickets/[^/]+/accesses/?$', 'Changes who can see a ticket'),
     // A contact who sees all their company's tickets sees what other customers wrote.
-    { ...asks(['POST', 'PUT'], CONTACT, SEES_ALL), body: { path: 'view_all_tickets', equals: true } },
     {
-      ...asks(['POST', 'PUT'], CONTACT, SEES_ALL),
-      body: { path: 'other_companies.*.view_all_tickets', equals: true },
+      ...asks(['POST', 'PUT'], CONTACT, 'Lets a customer see all their company’s tickets'),
+      body: { path: 'view_all_tickets', also: ['other_companies.*.view_all_tickets'], equals: true },
     },
-    // A contact sent as a form (with a photo) can say so where Whombat doesn't look.
+    // A ticket given to another requester or company: they see all of it in the portal.
     {
-      ...asks(['POST', 'PUT'], CONTACT, 'Changes a customer in a way Whombat can’t check'),
+      ...asks(
+        ['PUT'],
+        '^/api/v2/tickets/[^/]+/?$',
+        'Gives a ticket to another customer, who then sees all of it',
+      ),
+      body: {
+        path: 'requester_id',
+        also: ['email', 'phone', 'twitter_id', 'facebook_id', 'unique_external_id', 'company_id'],
+      },
+    },
+    // A contact or a ticket sent as a form (with a photo or a file) can say either where Whombat doesn't look.
+    {
+      ...asks(
+        ['POST', 'PUT'],
+        '^/api/v2/(contacts(/[^/]+)?|tickets/[^/]+)/?$',
+        'Changes a customer or a ticket in a way Whombat can’t check',
+      ),
       arg: 'headers',
       argValue: 'multipart|x-www-form-urlencoded',
     },

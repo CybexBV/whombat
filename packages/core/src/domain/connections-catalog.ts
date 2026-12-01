@@ -1611,7 +1611,7 @@ function strings(value: unknown, out: string[] = [], depth = 0): string[] {
   return out;
 }
 
-/** Whether a request body (a JSON value, or its JSON text) holds a value at a path (CT-475): `equals`, or any. */
+/** Whether a request body (JSON, or its text) holds a value at a path or an `also` one (CT-475): `equals`, or any. */
 function bodyHolds(body: unknown, want: NonNullable<SensitiveRule['body']>): boolean {
   let value = body;
   if (typeof value === 'string') {
@@ -1621,7 +1621,7 @@ function bodyHolds(body: unknown, want: NonNullable<SensitiveRule['body']>): boo
       return false;
     }
   }
-  const found = jsonPathValues(value, want.path);
+  const found = [want.path, ...(want.also ?? [])].flatMap((path) => jsonPathValues(value, path));
   if (want.equals === undefined) return found.length > 0;
   return found.some((v) =>
     typeof v === 'string' && typeof want.equals === 'string'

@@ -23,6 +23,7 @@ import {
   listPages,
   markTaken,
   mergeTickets,
+  nextPageOf,
   OverBudget,
   quotedQuery,
   READ_CREDITS,
@@ -34,6 +35,7 @@ import {
   takenOf,
   takeTarget,
   ticketIn,
+  withNextPage,
 } from './freshworks';
 import {
   customStatuses,
@@ -768,6 +770,27 @@ describe('The recent list’s pages, one after another', () => {
     );
     expect(kept).toHaveLength(2);
     expect(recentOf(kept, since).ended).toBe(true);
+  });
+
+  it('takes a page that names no next one as the list’s end, even one that is full', async () => {
+    // Exactly 100 tickets made in one second: the first page holds them all, and its `Link` header names no next page.
+    const made = '2026-12-01T08:00:00Z';
+    const rows = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, status: 2, created_at: made }));
+    const asked: number[] = [];
+    const get = async (page: number, perPage: number) => {
+      asked.push(page);
+      const link =
+        page === 1 ? {} : { link: '<https://example.freshdesk.com/api/v2/tickets?page=3>; rel="next"' };
+      return withNextPage(rows.slice((page - 1) * perPage, page * perPage), link);
+    };
+    const since = new Date('2026-11-25T00:00:00Z');
+    const pages = await listPages(get, 2, since);
+    expect(asked).toEqual([1]);
+    expect(nextPageOf(pages[0])).toBe(false);
+    expect(recentOf(pages, since).ended).toBe(true);
+    expect(
+      nextPageOf(withNextPage([], { link: '<https://example.freshdesk.com/x?page=2>; rel="next"' })),
+    ).toBe(true);
   });
 
   it('doesn’t pass by a ticket when one before it goes between the two pages', async () => {

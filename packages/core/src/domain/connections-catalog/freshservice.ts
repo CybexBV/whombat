@@ -92,7 +92,7 @@ export const entry = {
     ],
   },
   guide:
-    'Freshservice API v2. Tickets (incidents, service requests): GET /api/v2/tickets?updated_since=<ISO>&type=Incident&include=requester,stats&workspace_id=0 (only the last 30 days without updated_since; workspace_id=0 is every workspace, else the main one); GET /api/v2/tickets/<id>?include=conversations,requester,problem,changes. Filter: GET /api/v2/tickets/filter?query="priority:4 AND status:2" (quoted and URL-encoded; status, priority, impact, urgency, agent_id, group_id, tag, due_by, created_at, updated_at; 30 a page). Status 2 open, 3 pending, 4 resolved, 5 closed; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id>; POST /api/v2/tickets/<id>/reply {body} emails the requester; POST /api/v2/tickets/<id>/notes {body, private}. Also problems, changes, releases, assets (?filter="…", ?search="name:\'…\'"), asset_types, approvals (?parent=ticket|change&status=requested), service_catalog/items (/<id>/place_request), requesters, agents (/agents/me), groups, departments, locations, vendors, contracts, purchase_orders, solutions, announcements, onboarding_requests, oncall, ams/alerts, status/pages, pm/projects. Lists: page and per_page (at most 100). One per-minute budget for the whole account; a 429 says Retry-After. Replies, public notes, deletes, requests placed, announcements, status page posts, approvals, on-call and agent or group changes always ask a person.',
+    'Freshservice API v2. Tickets (incidents, service requests): GET /api/v2/tickets?updated_since=<ISO>&type=Incident&include=requester,stats&workspace_id=0 (only the last 30 days without updated_since; workspace_id=0 is every workspace, else the main one); GET /api/v2/tickets/<id>?include=conversations,requester,problem,changes. Filter: GET /api/v2/tickets/filter?query="priority:4 AND status:2" (quoted and URL-encoded; status, priority, impact, urgency, agent_id, group_id, tag, due_by, created_at, updated_at; 30 a page). Status 2 open, 3 pending, 4 resolved, 5 closed; priority 1 low to 4 urgent. PUT /api/v2/tickets/<id>; POST /api/v2/tickets/<id>/reply {body} emails the requester; POST /api/v2/tickets/<id>/notes {body, private}. Also problems, changes, releases, assets (?filter="…", ?search="name:\'…\'"), asset_types, approvals (?parent=ticket|change&status=requested), service_catalog/items (/<id>/place_request), requesters (a PUT unsets can_see_all_tickets_from_associated_departments unless sent true), agents (/agents/me), groups, departments, locations, vendors, contracts, purchase_orders, solutions, announcements, onboarding_requests, oncall, ams/alerts, status/pages, pm/projects. Lists: page and per_page (at most 100). One per-minute budget for the whole account; a 429 says Retry-After. Replies, public notes, giving a ticket to someone else, requester or agent changes, deletes, requests placed, announcements, status page posts, approvals and on-call always ask a person.',
   sensitive: [
     DELETES_ASK,
     asks(['POST'], '^/api/v2/tickets/[^/]+/(reply|communications)/?$', 'Writes to the requester'),
@@ -102,12 +102,30 @@ export const entry = {
       body: { path: 'private', equals: false },
     },
     { ...asks(['POST'], NOTES, 'Emails the note to people'), body: { path: 'notify_emails' } },
-    // A note sent as a form can say it is public in a way Whombat doesn't read: it asks.
+    // A note or a ticket sent as a form can say it is public, or whose it is, in a way Whombat doesn't read: it asks.
     {
-      ...asks(['POST'], NOTES, 'Adds a note Whombat can’t check is private'),
+      ...asks(
+        ['POST', 'PUT'],
+        `${NOTES}|^/api/v2/tickets/[^/]+/?$`,
+        'Adds a note or changes a ticket in a way Whombat can’t check',
+      ),
       arg: 'headers',
       argValue: 'multipart|x-www-form-urlencoded',
     },
+    // A ticket given to another requester or workspace (another client, on an MSP account): they see all of it.
+    {
+      ...asks(
+        ['PUT'],
+        '^/api/v2/tickets/[^/]+/?$',
+        'Gives a ticket to someone else, who then sees all of it',
+      ),
+      body: { path: 'requester_id', also: ['email', 'phone', 'workspace_id'] },
+    },
+    asks(
+      ['PUT'],
+      '^/api/v2/tickets/[^/]+/move_workspace/?$',
+      'Moves a ticket to another workspace or client',
+    ),
     asks(
       ['PUT'],
       '^/api/v2/(conversations/[^/]+|(changes|problems|releases)/[^/]+/notes/[^/]+)/?$',
@@ -118,17 +136,22 @@ export const entry = {
       '^/api/v2/(service_catalog/items/[^/]+/place_request|tickets/[^/]+/requested_items)/?$',
       'Places a service request',
     ),
-    asks(['POST', 'PUT', 'PATCH'], '^/api/v2/announcements(/.*)?$', 'Posts an announcement'),
-    asks(['POST', 'PUT', 'PATCH'], '^/api/v2/(.*/)?status/pages/', 'Posts on the status page'),
+    asks(
+      ['POST', 'PUT', 'PATCH'],
+      '^/api/v2/announcements(/.*)?$|^/api/v2/(.*/)?status/pages/',
+      'Posts an announcement or on the status page',
+    ),
     asks(
       ['POST', 'PUT', 'PATCH'],
       // Not `journeys/requests/view`: a list Freshservice takes as a POST.
       '^/api/v2/(onboarding_requests|offboarding_requests|journeys/requests)(/(?!view/?$)[^/]+(/cancel)?)?/?$',
       'Starts or changes an employee’s on- or offboarding',
     ),
+    // Any change to a requester: Freshservice clears their access to their department's tickets unless it says true
+    // again.
     asks(
       ['POST', 'PUT', 'PATCH'],
-      '^/api/v2/(agents|groups|roles)(/.*)?$|^/api/v2/requesters/[^/]+/(convert_to_agent|merge)/?$',
+      '^/api/v2/(agents|groups|roles)(/.*)?$|^/api/v2/requesters/[^/]+(/(convert_to_agent|merge))?/?$',
       'Changes agents, their groups or people’s accounts',
     ),
     // A requester who sees their department's or a workspace's tickets sees what colleagues wrote.
@@ -142,13 +165,8 @@ export const entry = {
     },
     asks(
       ['POST', 'PUT', 'PATCH'],
-      '^/api/v2/(tickets|changes)/[^/]+/(approvals|approval-groups|approval-chain-rule)(/.*)?$',
-      'Asks for, reminds or cancels an approval',
-    ),
-    asks(
-      ['POST', 'PUT', 'PATCH'],
-      '^/api/v2/users/[^/]+/delegation/?$',
-      'Hands someone’s approvals to another',
+      '^/api/v2/(tickets|changes)/[^/]+/(approvals|approval-groups|approval-chain-rule)(/.*)?$|^/api/v2/users/[^/]+/delegation/?$',
+      'Asks for, reminds or cancels an approval, or hands someone’s approvals to another',
     ),
     // Contracts are approved, rejected or sent for approval by a PUT with `?operation=`.
     asks(
