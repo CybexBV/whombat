@@ -815,7 +815,7 @@ function ChooseVat({
 
 function RejectProposal({
   burrow,
-  proposal,
+  proposal: given,
   onClose,
 }: {
   burrow: string;
@@ -823,6 +823,8 @@ function RejectProposal({
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
+  // The draft as the form opened it: a newer one read meanwhile makes the rejection stale, never rejects it unseen.
+  const [proposal] = useState(given);
   const reject = useFinanceChange(burrow, f.proposalsReject);
   const [reason, setReason] = useState('');
   return (
@@ -934,7 +936,7 @@ function SameAs({
 /** The fields as the person corrects them; the box runs the checks again. */
 function EditFields({
   burrow,
-  dossier,
+  dossier: given,
   onClose,
 }: {
   burrow: string;
@@ -943,6 +945,8 @@ function EditFields({
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
+  // The dossier as the form opened it: a newer one read meanwhile makes the save stale, never takes on fields unseen.
+  const [dossier] = useState(given);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
   const fields = dossier.fields;
   const amount = (c: number | null) => (c === null ? '' : (c / 100).toFixed(2));

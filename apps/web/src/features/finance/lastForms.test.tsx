@@ -1,18 +1,60 @@
 /**
  * The last of Finance's web forms and lists against the fixture world (Whombat finance.md): open invoices count and add
- * up every page, not the first 200.
+ * up every page, not the first 200; the document page's field form and its rejection save against what they opened.
  */
-import { screen, waitFor } from '@testing-library/react';
-import type { OpenItem } from '@whombat/core';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { FinanceDossier, FinanceProposal, OpenItem } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const f = api.finance;
+const BURROW = 'burrow-hq';
 const HOLD = 'fad_fxholding';
 
 pinMockDate();
+
+// A document's page draws its PDF with pdf.js, which jsdom can't run; these tests read the forms beside it.
+vi.mock('../messaging/pdf', () => ({
+  openPdf: async () => {
+    throw new Error('No PDF drawing in tests.');
+  },
+}));
+
+/** A call to the fixture world, as another device would make it. */
+async function call<E extends Parameters<AppServices['client']['request']>[0]>(
+  services: AppServices,
+  ep: E,
+  input: { params?: Record<string, string>; query?: Record<string, unknown>; body?: unknown },
+) {
+  const result = await services.client.request(ep, {
+    ...input,
+    params: { burrow: BURROW, ...(input.params ?? {}) },
+  } as never);
+  if (result.status !== 'ok') throw new Error(`${ep.id}: ${result.status}`);
+  return result.data as Record<string, unknown>;
+}
+
+/** Holding's draft for Acme's invoice, with its dossier. */
+async function acmeDraft(services: AppServices): Promise<FinanceProposal> {
+  const out = await call(services, f.proposalsList, {
+    query: { administrationId: HOLD, status: 'draft', limit: 200 },
+  });
+  return (out.proposals as FinanceProposal[]).find(
+    (p) => p.dossierId && p.description.startsWith('Acme'),
+  ) as FinanceProposal;
+}
+
+/** The version of an object as the page last read it. */
+function cachedVersion(services: AppServices, endpointId: string, id: string): number | undefined {
+  const read = services.queryClient.getQueriesData<Record<string, { id: string; version: number }>>({
+    predicate: (q) => q.queryKey[1] === endpointId,
+  });
+  return read.flatMap(([, d]) => (d ? Object.values(d) : [])).find((o) => o?.id === id)?.version;
+}
 
 const item = (side: OpenItem['side'], n: number, open: number): OpenItem => ({
   itemRef: `fcp_example:${side}${String(n).padStart(4, '0')}`,
@@ -52,5 +94,58 @@ describe('open invoices', () => {
       expect(document.querySelector('[data-open-items="payable"]')?.textContent).toContain('1 · €50.00'),
     );
     expect(document.querySelector('[data-open-items-truncated]')).toBeNull();
+  });
+});
+
+describe('the document page’s forms', () => {
+  it('saves the fields against the document as the form opened it', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const dossierId = (await acmeDraft(services)).dossierId as string;
+    renderApp(`/finance/documents/${dossierId}`, services);
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog');
+
+    // Another device corrects the payment reference; this page reads it again while the form is open.
+    const before = (await call(services, f.dossiersGet, { params: { dossierId } })).dossier as FinanceDossier;
+    await call(services, f.dossiersUpdateFields, {
+      params: { dossierId },
+      body: {
+        expectedVersion: before.version,
+        fields: { ...before.fields, paymentReference: 'RF18 0000 0000 0001' },
+      },
+    });
+    void services.queryClient.invalidateQueries();
+    await waitFor(() =>
+      expect(cachedVersion(services, f.dossiersGet.id, dossierId)).toBe(before.version + 1),
+    );
+
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await within(form).findByText(/changed/i)).toBeTruthy();
+    const now = (await call(services, f.dossiersGet, { params: { dossierId } })).dossier as FinanceDossier;
+    expect(now.fields.paymentReference).toBe('RF18 0000 0000 0001');
+  });
+
+  it('rejects the draft the owner looked at, not a newer one', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const acme = await acmeDraft(services);
+    renderApp(`/finance/documents/${acme.dossierId}`, services);
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reject the booking' }));
+    const form = await screen.findByRole('dialog');
+
+    await call(services, f.proposalsUpdate, {
+      params: { proposalId: acme.id },
+      body: { expectedVersion: acme.version, description: 'Changed elsewhere' },
+    });
+    void services.queryClient.invalidateQueries();
+    await waitFor(() => expect(cachedVersion(services, f.proposalsGet.id, acme.id)).toBe(acme.version + 1));
+
+    await user.click(within(form).getByRole('button', { name: 'Reject the booking' }));
+    expect(await within(form).findByText(/changed/i)).toBeTruthy();
+    const now = (await call(services, f.proposalsGet, { params: { proposalId: acme.id } }))
+      .proposal as FinanceProposal;
+    expect(now.status).toBe('draft');
   });
 });
