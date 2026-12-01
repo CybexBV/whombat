@@ -224,6 +224,12 @@ export class CdpBrowserDriver implements BrowserDriver {
       // Chromium sends a request to them.
       if (options.checkRedirectUrl && url !== 'about:blank') {
         const check = options.checkRedirectUrl;
+        // Frames inside the page load documents too. Only the page's own frame says where the page went: a frame
+        // whose address isn't allowed stays empty, and the page still opens.
+        const mainFrameId = await client
+          .send<{ frameTree?: { frame?: { id?: unknown } } }>('Page.getFrameTree', {}, sessionId, options)
+          .then((tree) => (typeof tree.frameTree?.frame?.id === 'string' ? tree.frameTree.frame.id : null))
+          .catch(() => null);
         unsubFetch = client.on((event) => {
           if (event.sessionId !== sessionId || event.method !== 'Fetch.requestPaused') return;
           const requestId = typeof event.params.requestId === 'string' ? event.params.requestId : '';
@@ -233,12 +239,17 @@ export class CdpBrowserDriver implements BrowserDriver {
               : {};
           const reqUrl = typeof reqObj.url === 'string' ? reqObj.url : '';
           if (!requestId) return;
-          if (reqUrl && reqUrl !== url) redirectChain.push(reqUrl);
+          const frameId = typeof event.params.frameId === 'string' ? event.params.frameId : null;
+          // Unknown either way counts as the page itself, so a check is never skipped.
+          const isPage = !mainFrameId || !frameId || frameId === mainFrameId;
+          if (isPage && reqUrl && reqUrl !== url) redirectChain.push(reqUrl);
           void check(reqUrl)
             .then((refusal) => {
               if (refusal) {
-                blockedRedirectUrl = reqUrl;
-                blockedReason = refusal;
+                if (isPage) {
+                  blockedRedirectUrl = reqUrl;
+                  blockedReason = refusal;
+                }
                 return client.send(
                   'Fetch.failRequest',
                   { requestId, errorReason: 'BlockedByClient' },
@@ -248,8 +259,10 @@ export class CdpBrowserDriver implements BrowserDriver {
               return client.send('Fetch.continueRequest', { requestId }, sessionId);
             })
             .catch(() => {
-              blockedRedirectUrl = reqUrl;
-              blockedReason = 'Could not verify the redirect address.';
+              if (isPage) {
+                blockedRedirectUrl = reqUrl;
+                blockedReason = 'Could not verify the redirect address.';
+              }
               void client
                 .send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sessionId)
                 .catch(() => {});

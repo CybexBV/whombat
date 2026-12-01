@@ -79,6 +79,22 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
         );
         return;
       }
+      if (req.url === '/contact') {
+        // A page with an embedded map, as many contact pages have: the map's own address carries the site's key.
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+          <html><head><title>Contact the burrow</title></head>
+          <body>
+            <h1>Find us</h1>
+            <iframe title="Map" src="/maps/embed?key=AIzaSyA-made-up-key-for-a-test-0123456789"></iframe>
+          </body></html>`);
+        return;
+      }
+      if (req.url?.startsWith('/maps/embed')) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><body>Map</body></html>');
+        return;
+      }
       if (req.url === '/redirect-imds') {
         res.writeHead(302, { Location: 'http://169.254.169.254/latest/meta-data/' });
         res.end();
@@ -279,6 +295,17 @@ describe.skipIf(!CHROMIUM_BIN)('real headless Chromium via direct CDP', () => {
       };
       expect(back.success).toBe(true);
       expect(back.url).toBe(`${baseUrl}/page1`);
+
+      // A frame inside the page is not where the page went: the page opens, whatever its frames' addresses.
+      const contact = await toolByName(tools, 'browser_navigate').run(
+        { url: `${baseUrl}/contact` },
+        makeCtx(),
+      );
+      expect(contact.isError).toBeFalsy();
+      const contactPage = JSON.parse(contact.text) as { success: boolean; url: string; title: string };
+      expect(contactPage.success).toBe(true);
+      expect(contactPage.url).toBe(`${baseUrl}/contact`);
+      expect(contactPage.title).toBe('Contact the burrow');
 
       // Real HTTP 302 redirect to cloud metadata is intercepted and blocked.
       const redir = await toolByName(tools, 'browser_navigate').run(
