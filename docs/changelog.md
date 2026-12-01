@@ -12,6 +12,7 @@ them once they have been tried on Beta.
 - Chat’s thread list shows straight away when your assistant asks you something and when you’ve answered it.
 - In a channel, a thread stops waiting once anyone in it answers your assistant’s question.
 - A quiet thread in a channel is only put away by itself once everyone in the channel has read it.
+- An automation run that had to wait its turn no longer fails with “It ran out of time” before it even starts.
 - People you invite no longer get a notification on their phone for a message they’re reading in the app.
 - Chat no longer leaves out a thread now and then when you scroll back to older ones.
 - With quiet hours that start just after midnight, the weekly backup of your virtual machines runs on Saturday

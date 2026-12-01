@@ -28,13 +28,13 @@ import { observeStep } from './observe';
 import type { EngineOptions } from './options';
 import type { LeasedRun } from './step-ops';
 
-/** The runs to advance, oldest first. */
+/** The runs to advance, oldest first: by their number among runs made in the same moment (one event's issues). */
 export async function activeRunIds(db: Db): Promise<string[]> {
   const rows = await db
     .select({ id: automationRuns.id })
     .from(automationRuns)
     .where(inArray(automationRuns.status, ['queued', 'running', 'waiting']))
-    .orderBy(asc(automationRuns.createdAt));
+    .orderBy(asc(automationRuns.createdAt), asc(automationRuns.number));
   return rows.map((r) => r.id);
 }
 
