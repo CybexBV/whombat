@@ -114,7 +114,8 @@ months.
   change acts when it is saved, so a later day is refused). The base currency, the month the fiscal year starts in
   and the books' start date can't change once an entry exists (`in_use`, with the `field`). The start date also
   stays while an opening import (`xaf` or `opening_csv`) hasn't finished: one running, or one that failed after
-  posting entries and hasn't run to the end since (`import_unfinished`).
+  posting entries and hasn't run to the end since (`import_unfinished`). A base currency, like a
+  bank account's, must be one whose decimals core knows (`KnownCurrencyCode`).
 - **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
   it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
   roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
@@ -204,7 +205,10 @@ upload meant for an import.
 
 - A UBL invoice or credit note (XML) gives its fields, each with the element it came from. Its embedded files stay
   inside it. A credit note's amounts are positive: an `<Invoice>` with type code 381 that writes them with a minus sign
-  has every amount turned round.
+  has every amount turned round. Amounts are read only in the document's currency, to that currency's decimals: an
+  amount in another currency leaves all of them unread, and so do a currency whose decimals core doesn't know and an
+  amount with more decimals than its currency has (zeros past them are fine). The VAT is the tax total in the
+  document's currency, or the only one when it names none; one in the accounting currency is left alone.
 - A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` guesses the fields from it, each
   with its page and words. Its currency is a euro, dollar or pound mark, else the first currency code core knows, and
   its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
@@ -366,7 +370,12 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   facts (accounts with their roles, closed month, start date) are read in the transaction. Besides the journal's own
   rules it refuses a line Whombat marked as its guess (`placeholder`) while that line is still on the suspense account
   (`choose_account`), and, in a booking of a bank line, a line on a VAT account without a VAT code (`vat_review`: a
-  return paid or refunded is `none`, input VAT paid at customs has a code). A booking is a bank line's when its
+  return paid or refunded is `none`, input VAT paid at customs has a code). Once no guess sits on suspense, a VAT code
+  where the return can't count it is `vat_review` too (core's `vatLineMisfits`, which the return uses as well): a code
+  belongs on a VAT account, revenue, an expense, an asset of its own or the suspense account, and a sale's VAT due at a
+  Dutch rate needs turnover of that code in the entry (private use aside). A line with a foreign amount must have all
+  four of currency, amount, rate and source, a known currency that isn't the books', a rate above zero, and an amount
+  that is its foreign amount at that rate (core's `fxMisfits`); otherwise `unbalanced`. A booking is a bank line's when its
   proposal has a bank line or is of kind `bank`, or a line names a bank line (`isBankBooking`); every check that
   treats a payment differently asks this. It holds back as `vat_review` too what core's `reverseChargeMisfits` finds,
   for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account,
@@ -387,7 +396,10 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    posts only while what it settles of each open item is still open: an item that is settled, or has less left than
    the draft takes, refuses it. A payment is any booking of a bank line (`isBankBooking`), whatever kind it was saved
    as. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
-   doesn't know yet (paid before its invoice is booked) isn't checked; its sums are exact or refused (`too_large`). A
+   doesn't know yet (paid before its invoice is booked) isn't checked; its sums are exact or refused (`too_large`). The
+   proposal's bank line is a booking's one link to a statement: a line naming another one is `bank_line_mismatch`. The
+   bank line is read under lock, and the draft posts only while that line is its administration's and waits on this
+   very draft (`proposed`, pointing to it); otherwise `draft_outdated`. A
    bank line's draft posts only while its lines on the bank account's ledger account add up to the statement line's
    signed amount; in another currency their amounts in it do, and each has a rate above zero and an amount in the
    books' currency that is its source amount at that rate (`convertMinor`, as drafting rounds it); otherwise
@@ -420,7 +432,7 @@ Statements and lines are read through `finance.bankStatements` and `finance.bank
 says whether its opening plus its own lines gives its closing (`balanced`): the lines its file listed, kept when it was
 stored (`linesInFile`), so lines an earlier overlapping file brought still count; the sum of its stored lines is exact or
 refused (`too_large`). It also says how far it opens from where the account's statement before it closed (`gap`, with
-that statement's last day).
+that statement's last day), exact or refused (`too_large`).
 
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
@@ -485,11 +497,18 @@ the import's id. A definitive balance after a provisional one posts one differen
 imports it corrected (`corrects`). The same figures post nothing. Before the balances, the import adds the accounts an
 audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties.
 
-**Bank statements** (`bank/camt.ts`). A statement's IBAN must be one of the administration's bank accounts. A
-statement already there (by bank account and reference) is skipped with its lines, and a line already there (by its
-hash) is skipped, so an overlapping export adds only what is new. The preview checks that each statement balances and
-that it follows on from the previous statement's closing. After the commit, the `bankLinesStored` hook hands the new
-lines to the bank's matching.
+**Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
+administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
+another currency is `other_currency`; an unknown currency, extra decimals, a missing direction, a first day after the
+last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. A statement
+already there (by bank account and reference) is skipped with its lines only when its days, currency, balances and lines
+are the same; with other figures the preview and the run refuse it (`duplicate`, blocking). A statement without an id or
+sequence number is known by a hash of its account, days, balances and lines. A line already there (by its hash) is
+skipped, so an overlapping export adds only what is new. The preview checks that each statement balances and that it
+follows on from the previous statement's closing; its totals add up only statements of one currency. After the commit,
+the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new` and untouched since it was
+stored (a restart between the commit and the hook) is matched when the server starts and every hour
+(`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
 
 **Payroll runs** (`imports/payroll.ts`). A run is stored once per administration, provider (`csv`) and run reference
 (`finance_payroll_runs`). It gets one draft `payroll` proposal on the period's last day. Its lines are placed by what
@@ -538,8 +557,11 @@ was reversed, waits for the owner's *Propose a booking*. A booking
 line points to the dossier's evidence document: the original first, then the UBL file, the PDF, a copy, an attachment.
 
 **Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`). The open items are the
-lines on the receivables and payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`).
-What draft payments (drafts of a bank line, whatever their kind) already take of an item is counted off first. For each new line, in date order:
+lines on the receivables and payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`), read
+in one snapshot and in their books' currency. What draft payments (drafts of a bank line, whatever their kind) already
+take of an item is counted off first, exactly: drafts adding up past what a number holds leave the item settled. An
+amount counts towards a match only when the line and the item are in the same currency. For each new line, in date
+order:
 
 1. **Its own administration's item.** Core's `bestBankMatch` must be sure: a reference that names the item (an
    end-to-end id, the payment reference, the invoice number), or the counterparty's IBAN with exactly the open amount.
@@ -563,18 +585,23 @@ proposal made by hand is the owner's (`person`), or the assistant's in the owner
 changer's, so a later draft run leaves it alone. The assistant's lines carry no placeholder mark, so while the draft
 holds Whombat's guess, a line it leaves on the account that has the suspense role now keeps the mark; only the owner's
 save drops it. A bank line's draft, made or changed, has the bank line stamped on its lines on the statement's bank
-account (`bankLineId`). The list pages by `createdAt|id` and refuses a cursor it never gave.
+account (`bankLineId`); a line naming any other bank line loses it. A proposal of kind `opening` made by hand is
+refused: only an import posts an opening balance. The list pages by `createdAt|id` and refuses a cursor it never gave.
 After a posting:
 
-- the dossier and the bank line become `booked`;
-- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration.
+- the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
+- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration. A
+  booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
+  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase).
 
 Rejecting a draft keeps the owner's reason on it (`rejectReason`) and gives its dossier back as `ready` and its bank
 line as `new`. Reversing an entry does the same for
 the dossier and bank line it booked.
 
 **`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
-for a draft (`propose`). A draft asked for is matched as above; a line with no sure match goes to the suspense account,
+for a draft (`propose`). A line in another currency than the books' is drafted only at the rate the owner gives
+(`fxRate`, books' currency per unit of the line's); without one, `fx_rate` is what is missing. A draft asked for is
+matched as above; a line with no sure match goes to the suspense account,
 and so does what a payment takes beyond its item, each marked as Whombat's guess (`placeholder`): the draft waits until
 someone chooses where the money goes. A payroll line Whombat can't place is marked the same way. A booked line refuses
 all three.
@@ -609,9 +636,11 @@ the list. One entry comes with its trail:
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
   (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
 - **VAT return** (`vat.ts`), for books kept in euros only: in another base currency it, the comparison and their
-  exports are refused (`vat_not_eur`). Every line of the period counted by core's Dutch rules (`vat-nl.ts`), except opening
-  entries and lines on the VAT accounts marked `none` (a settlement with the tax office, a transfer between the VAT
-  accounts), which carry VAT an earlier return counted. Cents are added per
+  exports are refused (`vat_not_eur`). Every line of the period counted by core's Dutch rules (`vat-nl.ts`), except
+  opening entries an import posted (and their reversals) and lines on the VAT accounts marked `none` (a settlement with
+  the tax office, a transfer between the VAT accounts), which carry VAT an earlier return counted; an entry merely
+  labelled `opening` counts. A line whose VAT code doesn't fit where it stands (core's `vatLineMisfits`, as posting
+  checks it) is listed to review and counts nowhere. The return is read in one snapshot. Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
   rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
   line Whombat can't place is listed to review (the first 500) and counts nowhere. The return is `closed` when every
@@ -877,7 +906,8 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   works them out again for that account (gone on one that is no purchase, added once a new line gets its account),
   another reverse-charge code makes the rows again, any other code takes them out, and a row not yet readable takes no
   part. Amounts are shown and typed with the currency's own decimals (core's `currencyExponent`: none in yen, three in
-  dinars), in the form, the field form and a new entry alike, and read back in the notation they are shown in, the
+  dinars), in the form, the field form and a new entry alike, written from their exact digits (never divided as a
+  float, which loses a large amount's last cent), and read back in the notation they are shown in, the
   page's language (`amountNotation`: a decimal comma in Dutch), so an amount left as it was saves as it was. The field
   form also sets the invoice's currency; changing it keeps each amount's value in the new currency's decimals
   (`retypedAmount`, `fieldsInCurrency`), and one the new currency can't hold refuses the save.
@@ -890,7 +920,9 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   waits has *Change the booking*, *Reject the booking* and *Not something to book* under *Choose…*; a ready line has
   *Book* alone, and the same *Choose…* beside it once *Book* was refused. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
-  accounts) is shown but can't be changed or taken out.
+  accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
+  business's asks the exchange rate first and sends it (`fxRate`). Settings' bank account form shows and keeps the
+  account's currency (a new one starts in the business's own).
 - **Journal**: entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
   *Where it came from* opens an entry's trail: who approved it and when, its document, its bank lines, its import and
   its files to save. *New entry* takes a VAT code per line, so a VAT settlement marks its VAT-account lines `none`.

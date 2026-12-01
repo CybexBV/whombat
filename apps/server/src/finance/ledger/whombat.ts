@@ -47,7 +47,11 @@ async function nextNumber(tx: Tx, adminId: string): Promise<number> {
 
 async function administration(tx: Tx, burrowId: string, adminId: string) {
   const [row] = await tx
-    .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
+    .select({
+      id: financeAdministrations.id,
+      startDate: financeAdministrations.startDate,
+      baseCurrency: financeAdministrations.baseCurrency,
+    })
     .from(financeAdministrations)
     .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, burrowId)));
   if (!row) throw notFound('Administration');

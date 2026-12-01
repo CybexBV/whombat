@@ -24,7 +24,14 @@ import type {
   VatCode,
 } from '../domain/finance.js';
 import { normalizeIban, normalizeInvoiceNumber, normalizeName } from './fields.js';
-import { convertMinor, currencyExponent, percentOf, sumMinor } from './money.js';
+import {
+  convertMinor,
+  currencyExponent,
+  isFxRate,
+  knownCurrencyExponent,
+  percentOf,
+  sumMinor,
+} from './money.js';
 import { isInClosedMonths } from './periods.js';
 import {
   dutchRateCode,
@@ -32,6 +39,7 @@ import {
   isReverseCharge,
   partyCountry,
   vatIdCountry,
+  vatLineMisfits,
   vatTreatment,
 } from './vat-nl.js';
 
@@ -444,7 +452,8 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
 /**
  * Signed lines as proposal lines in the base currency. In another currency each line is converted by itself (half
  * away from zero) and keeps its own amount, the rate and its source; what the conversions leave goes to the rounding
- * account, or onto the largest line without an open item when there is none.
+ * account, or, when there is none, onto a line of its own beside the largest line without an open item (same account
+ * and VAT code, no foreign amount), so every line that names a foreign amount is that amount at its rate (`fxMisfits`).
  */
 function toBaseCurrency(
   lines: { code: string; amount: number; extra: Partial<ProposalLine> }[],
@@ -484,14 +493,50 @@ function toBaseCurrency(
           (best, l) => (!best || Math.abs(signedAmount(l)) > Math.abs(signedAmount(best)) ? l : best),
           null,
         );
-      if (largest) {
-        const amount = signedAmount(largest) - left;
-        largest.debit = amount > 0 ? amount : 0;
-        largest.credit = amount < 0 ? -amount : 0;
-      }
+      if (largest)
+        out.push(
+          proposalLine(largest.accountCode, -left, {
+            description: largest.description,
+            vatCode: largest.vatCode,
+            vatRate: largest.vatRate,
+            counterpartyId: largest.counterpartyId,
+            documentId: largest.documentId,
+          }),
+        );
     }
   }
   return out.filter((l) => l.debit !== 0 || l.credit !== 0);
+}
+
+/**
+ * The lines whose foreign amount doesn't fit: a line names its amount in another currency with all of the currency,
+ * the amount, the rate and where the rate came from, in a currency other than the books' whose decimals are known, at a
+ * rate above zero, and its amount in the books' currency is exactly that foreign amount at that rate (`convertMinor`,
+ * as drafting converts it). Anything else would post euros the documents don't say: a pair under reverse charge whose
+ * foreign amounts agree but whose euro amounts don't, a zero rate, a rate with no amount. A line naming no foreign
+ * amount at all fits.
+ */
+export function fxMisfits(lines: readonly ProposalLine[], baseCurrency: string): number[] {
+  const to = knownCurrencyExponent(baseCurrency);
+  return lines.flatMap((line, index) => {
+    const named = [line.sourceCurrency, line.sourceAmount, line.fxRate, line.fxSource].filter(
+      (v) => v !== null && v !== undefined,
+    ).length;
+    if (named === 0) return [];
+    const from = knownCurrencyExponent(line.sourceCurrency);
+    if (
+      named < 4 ||
+      from === null ||
+      to === null ||
+      line.sourceCurrency === baseCurrency ||
+      !isFxRate(line.fxRate as string) ||
+      (line.sourceAmount as number) < 0
+    )
+      return [index];
+    const signed = signedAmount(line);
+    const source = Math.sign(signed) * (line.sourceAmount as number);
+    return convertMinor(source, line.fxRate as string, { from, to }) === signed ? [] : [index];
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -518,8 +563,10 @@ export interface OpenItemFacts {
   counterpartyId: string | null;
   counterpartyName: string | null;
   invoiceNumber: string | null;
-  /** Positive while money is still owed in the item's direction (`openAmountOf`). */
+  /** Positive while money is still owed in the item's direction (`openAmountOf`), in `currency`. */
   open: number;
+  /** The currency `open` is in: the books' own, which a bank line in another currency isn't comparable with. */
+  currency: string;
   /** The payment reference the invoice asked for (a structured reference, a customer number). */
   paymentReference?: string | null;
   /** The counterparty's known IBANs. */
@@ -683,7 +730,11 @@ function mentions(text: string, reference: string | null | undefined, minLength:
   return haystack.split(' ').some((w) => w === compact);
 }
 
-/** How well a bank line fits an open item. A line that would move the item the wrong way fits not at all. */
+/**
+ * How well a bank line fits an open item. A line that would move the item the wrong way fits not at all. Amounts are
+ * compared only in one currency: a line in another currency than the item's has no rate to compare at here, so it
+ * fits only by a reference (1500 yen are never €15.00 because the integers agree).
+ */
 export function scoreBankMatch(line: BankLineFacts, item: OpenItemFacts): BankMatch {
   const settles = item.side === 'receivable' ? line.amount : -line.amount;
   const none: BankMatch = { itemRef: item.itemRef, score: 0, signals: [], strength: 'none' };
@@ -697,8 +748,9 @@ export function scoreBankMatch(line: BankLineFacts, item: OpenItemFacts): BankMa
   if (mentions(text, item.invoiceNumber, 4)) signals.push('invoice_number');
   const iban = normalizeIban(line.counterpartyIban);
   if (iban && (item.counterpartyIbans ?? []).some((i) => normalizeIban(i) === iban)) signals.push('iban');
-  if (Math.abs(settles) === Math.abs(item.open)) signals.push('amount_exact');
-  else if (Math.abs(settles) < Math.abs(item.open)) signals.push('amount_partial');
+  const comparable = line.currency.toUpperCase() === item.currency.toUpperCase();
+  if (comparable && Math.abs(settles) === Math.abs(item.open)) signals.push('amount_exact');
+  else if (comparable && Math.abs(settles) < Math.abs(item.open)) signals.push('amount_partial');
   const theirs = normalizeName(line.counterpartyName);
   const ours = normalizeName(item.counterpartyName);
   if (
@@ -1037,6 +1089,8 @@ export interface ProposalCheckInput {
   /** The proposal's kind and bank line: what makes it a bank line's booking, whatever its lines say. */
   kind?: ProposalKind | null;
   bankLineId?: string | null;
+  /** The books' currency: a line's foreign amount is checked against it (`fxMisfits`). */
+  baseCurrency?: string | null;
 }
 
 const PROBLEM_ORDER: readonly ProposalProblem[] = [
@@ -1094,7 +1148,13 @@ export function proposalProblems(input: ProposalCheckInput): ProposalProblem[] {
     if (line.placeholder && account?.role === 'suspense') found.add('choose_account');
   }
   if (debit !== credit) found.add('unbalanced');
+  // A line whose euros aren't its foreign amount at its rate doesn't balance with what its documents say.
+  if (input.baseCurrency && fxMisfits(lines, input.baseCurrency).length > 0) found.add('unbalanced');
   if (reverseChargeMisfits(lines, input.accounts).length > 0) found.add('vat_review');
+  // Where a VAT code may stand is judged once the accounts are a person's: Whombat's guess still on suspense says
+  // "choose an account" already.
+  if (!found.has('choose_account') && vatLineMisfits(lines, (l) => byCode.get(l.accountCode)).length > 0)
+    found.add('vat_review');
   if (input.startDate && entryDate < input.startDate) found.add('before_start');
   if (input.closedMonths && isInClosedMonths(entryDate, input.closedMonths)) found.add('closed_period');
   return PROBLEM_ORDER.filter((p) => found.has(p));

@@ -4,6 +4,7 @@ import {
   boxAmount,
   day,
   dayShort,
+  exactTotal,
   fileSize,
   ibanGroups,
   money,
@@ -32,6 +33,15 @@ describe('Finance formatters', () => {
     expect(money(1500, 'JPY', 'en-GB')).toBe('JPY\u00a01,500');
     expect(money(1234567, 'KWD', 'nl-NL')).toContain('1.234,567');
     expect(money(150000, 'CHF', 'en-GB')).toContain('1,500.00');
+  });
+
+  it('writes a large amount to its last cent, and adds up only while the sum is exact', () => {
+    // As a float 9007199254740991 cents would read …409.90.
+    expect(money(Number.MAX_SAFE_INTEGER, 'EUR', 'en-GB')).toBe('€90,071,992,547,409.91');
+    expect(money(-Number.MAX_SAFE_INTEGER, 'USD', 'en-GB')).toBe('−$90,071,992,547,409.91');
+    expect(wholeEuros(Number.MAX_SAFE_INTEGER, 'en-GB')).toBe('€9,007,199,254,740,991');
+    expect(exactTotal([Number.MAX_SAFE_INTEGER, -1])).toBe(Number.MAX_SAFE_INTEGER - 1);
+    expect(exactTotal([Number.MAX_SAFE_INTEGER, 1])).toBeNull();
   });
 
   it('writes the VAT return’s whole euros without decimals', () => {

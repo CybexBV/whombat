@@ -8,6 +8,7 @@ import {
   buildInvoiceProposal,
   buildMemorialLines,
   buildPaymentProposal,
+  fxMisfits,
   type InvoiceBookingInput,
   itemRefFor,
   type OpenItemFacts,
@@ -570,11 +571,15 @@ describe('another currency', () => {
         accounts: ACCOUNTS.filter((a) => a.role !== 'rounding'),
       }),
     );
+    // The cent goes on a line of its own beside the largest, so the foreign line stays $1.01 at 0.5.
     expect(brief(result.lines)).toEqual([
-      ['4500', 50, 0, 'nl_high'],
+      ['4500', 51, 0, 'nl_high'],
       ['1520', 11, 0, 'nl_high'],
       ['1600', 0, 61, null],
+      ['4500', 0, 1, 'nl_high'],
     ]);
+    expect(result.lines[3]).toMatchObject({ sourceCurrency: null, sourceAmount: null, fxRate: null });
+    expect(fxMisfits(result.lines, 'EUR')).toEqual([]);
     expect(result.notes).toContain('rounding_on_line');
   });
 });
@@ -592,6 +597,7 @@ describe('a payment', () => {
       'payable',
       invoiceLines.filter((l) => l.itemRef === ref),
     ),
+    currency: 'EUR',
     counterpartyIbans: ['NL91ABNA0417164300'],
   };
   const line = (amount: number, extra: Partial<BankLineFacts> = {}): BankLineFacts => ({
@@ -722,6 +728,7 @@ describe('matching bank lines to open items', () => {
     counterpartyName: 'Acme Supplies B.V.',
     invoiceNumber: 'INV-2027-001',
     open: 12100,
+    currency: 'EUR',
     paymentReference: '1234 5678 9012 3456',
     counterpartyIbans: ['NL91ABNA0417164300'],
   };
@@ -776,6 +783,17 @@ describe('matching bank lines to open items', () => {
     expect(
       scoreBankMatch(line({ description: 'ref 20270011' }), { ...item, invoiceNumber: '2027001' }).strength,
     ).toBe('none');
+  });
+
+  it('compares amounts only in one currency, and matches a foreign line by a reference alone', () => {
+    // 12100 yen and €121.00 are the same integer, not the same money.
+    const yen = { currency: 'JPY', counterpartyIban: 'NL91ABNA0417164300' };
+    expect(scoreBankMatch(line(yen), item)).toMatchObject({ strength: 'none', signals: ['iban'] });
+    expect(bestBankMatch(line(yen), [item]).match).toBeNull();
+    expect(scoreBankMatch(line({ ...yen, description: 'INV-2027-001' }), item)).toMatchObject({
+      strength: 'strong',
+      signals: ['invoice_number', 'iban'],
+    });
   });
 
   it('picks the item that stands out, and asks on a tie', () => {

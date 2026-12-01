@@ -20,7 +20,6 @@ import {
   AccountRole,
   AccountType,
   BankLineStatus,
-  CurrencyCode,
   DossierKind,
   DossierStatus,
   FINANCE_ADMINISTRATIONS_MAX,
@@ -62,6 +61,7 @@ import {
   Iban,
   ImportKind,
   InvoiceFields,
+  KnownCurrencyCode,
   LedgerRow,
   MailFolderChoice,
   MinorAmount,
@@ -280,7 +280,7 @@ export const FinanceBankAccountUpsertBody = z.strictObject({
   id: FinanceBankAccountId.optional(),
   iban: Iban,
   name: z.string().trim().min(1).max(80),
-  currency: CurrencyCode.default('EUR'),
+  currency: KnownCurrencyCode.default('EUR'),
   /** The ledger account its lines are booked on: an asset account with the `bank` role, or with no role. */
   accountCode: AccountCode,
   /**
@@ -586,8 +586,11 @@ export const FinanceBankActBody = z.discriminatedUnion('action', [
   /** Not something to book (a transfer between the owner's own accounts that is booked elsewhere). */
   z.strictObject({ action: z.literal('ignore') }),
   z.strictObject({ action: z.literal('restore') }),
-  /** Make a draft booking proposal from the line. */
-  z.strictObject({ action: z.literal('propose') }),
+  /**
+   * Make a draft booking proposal from the line. A line in another currency than the books' is booked only at a rate:
+   * `fxRate` (books' currency per unit of the line's), as the owner gives it.
+   */
+  z.strictObject({ action: z.literal('propose'), fxRate: FxRate.optional() }),
 ]);
 export type FinanceBankActBody = z.infer<typeof FinanceBankActBody>;
 export const FinanceBankActAnswer = z.object({

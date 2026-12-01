@@ -17,7 +17,7 @@ import type {
 } from '@whombat/core';
 import { AccountRole as Roles, AccountType as Types } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { isValidIban, normalizeIban } from '@whombat/core/finance';
+import { CURRENCY_EXPONENTS, isValidIban, normalizeIban } from '@whombat/core/finance';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useFinanceFormat } from './format';
@@ -272,6 +272,11 @@ export function BankAccountModal({
   const [iban, setIban] = useState(account?.iban ?? '');
   const [name, setName] = useState(account?.name ?? '');
   const [code, setCode] = useState(account?.accountCode ?? '');
+  // An account keeps the currency it has; a new one starts in its business's own.
+  const [currency, setCurrency] = useState<string | null>(account?.currency ?? null);
+  const base = admins.find((a) => a.id === adminId)?.baseCurrency ?? 'EUR';
+  const chosenCurrency = currency ?? base;
+  const currencies = [...new Set([chosenCurrency, base, ...Object.keys(CURRENCY_EXPONENTS).sort()])];
   const [bad, setBad] = useState(false);
   const accounts = useFinanceChart(burrow, adminId);
   const upsert = useFinanceChange(burrow, f.bankAccountsUpsert);
@@ -296,7 +301,7 @@ export function BankAccountModal({
                 ...(account ? { id: account.id } : {}),
                 iban: normal,
                 name: name.trim() || t('fin.bka.namePlaceholder'),
-                currency: 'EUR',
+                currency: chosenCurrency,
                 accountCode: chosen,
               },
             },
@@ -345,6 +350,21 @@ export function BankAccountModal({
             placeholder={t('fin.bka.namePlaceholder')}
             onChange={(e) => setName(e.target.value)}
           />
+        </div>
+        <div className={fin.fld}>
+          <label htmlFor="fin-bka-currency">{t('fin.bka.currency')}</label>
+          <select
+            id="fin-bka-currency"
+            className={fin.inp}
+            value={chosenCurrency}
+            onChange={(e) => setCurrency(e.target.value)}
+          >
+            {currencies.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
         </div>
         <div className={fin.fld}>
           <label htmlFor="fin-bka-account">{t('fin.bka.account')}</label>

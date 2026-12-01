@@ -188,7 +188,50 @@ describe('what isn’t a UBL invoice', () => {
         <cac:LegalMonetaryTotal><cbc:PayableAmount currencyID="EUR">1.234,56</cbc:PayableAmount>
         <cbc:TaxExclusiveAmount currencyID="EUR">10.005</cbc:TaxExclusiveAmount></cac:LegalMonetaryTotal>`),
     );
-    expect(doc.fields).toMatchObject({ issueDate: null, amountDue: null, currency: 'EUR', totalNet: 1001 });
+    expect(doc.fields).toMatchObject({ issueDate: null, amountDue: null, currency: 'EUR', totalNet: null });
+  });
+});
+
+describe('a UBL invoice’s money in its own currency', () => {
+  const totals = (currency: string, unit: string, extra = '') =>
+    minimal(`<cbc:ID>X-4</cbc:ID><cbc:DocumentCurrencyCode>${currency}</cbc:DocumentCurrencyCode>${extra}
+      <cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="${unit}">100.00</cbc:TaxExclusiveAmount>
+      <cbc:PayableAmount currencyID="${currency}">121.00</cbc:PayableAmount></cac:LegalMonetaryTotal>`);
+
+  it('reads none of its amounts when one says another currency', () => {
+    const doc = parseUbl(totals('EUR', 'USD'));
+    expect(doc.fields).toMatchObject({
+      currency: 'EUR',
+      totalNet: null,
+      amountDue: null,
+      vat: [],
+      lines: [],
+    });
+    expect(Object.keys(doc.evidence).filter((k) => k.startsWith('total') || k === 'amountDue')).toEqual([]);
+    expect(parseUbl(totals('EUR', 'EUR')).fields).toMatchObject({ totalNet: 10000, amountDue: 12100 });
+  });
+
+  it('reads no amount in a currency whose decimals it doesn’t know, and each to the currency’s own', () => {
+    expect(parseUbl(totals('XTS', 'XTS')).fields).toMatchObject({
+      currency: 'XTS',
+      totalNet: null,
+      amountDue: null,
+    });
+    // Yen have no decimals: 100.00 is ¥100.
+    expect(parseUbl(totals('JPY', 'JPY')).fields).toMatchObject({ totalNet: 100, amountDue: 121 });
+  });
+
+  it('takes the VAT from the tax total in its own currency only', () => {
+    const tax = (unit: string, amount: string) =>
+      `<cac:TaxTotal><cbc:TaxAmount currencyID="${unit}">${amount}</cbc:TaxAmount>
+        <cac:TaxSubtotal><cbc:TaxableAmount currencyID="${unit}">100.00</cbc:TaxableAmount>
+        <cbc:TaxAmount currencyID="${unit}">${amount}</cbc:TaxAmount>
+        <cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>21</cbc:Percent></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>`;
+    // An invoice in dollars that gives its VAT in euros only: no VAT read, rather than euros taken for dollars.
+    const euros = parseUbl(totals('USD', 'USD', tax('EUR', '19.00'))).fields;
+    expect(euros).toMatchObject({ totalVat: null, vat: [], totalNet: 10000 });
+    const both = parseUbl(totals('USD', 'USD', `${tax('EUR', '19.00')}${tax('USD', '21.00')}`)).fields;
+    expect(both).toMatchObject({ totalVat: 2100, vat: [{ base: 10000, vat: 2100 }] });
   });
 });
 

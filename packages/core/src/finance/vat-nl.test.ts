@@ -14,6 +14,7 @@ import {
   vatIdCountry,
   vatItemFromLedgerLine,
   vatItemsFromAmount,
+  vatLineMisfits,
   vatReturn,
 } from './vat-nl.js';
 
@@ -331,6 +332,117 @@ describe('the return', () => {
       { type: 'revenue', role: null },
     );
     expect(vatReturn(item ? [item] : []).toReview).toEqual([{ ref: 'r', reason: 'no_code' }]);
+  });
+});
+
+describe('where a VAT code may stand', () => {
+  const at = (
+    type: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense',
+    role: string | null = null,
+  ) => ({
+    type,
+    role: role as never,
+  });
+  const chart = {
+    '1000': at('asset', 'bank'),
+    '1300': at('asset', 'receivables'),
+    '1600': at('liability', 'payables'),
+    '1990': at('asset', 'suspense'),
+    '0100': at('asset'),
+    '0500': at('equity'),
+    '1500': at('liability', 'vat_payable'),
+    '1520': at('asset', 'vat_receivable'),
+    '4200': at('expense'),
+    '8000': at('revenue'),
+  } as const;
+  const misfits = (lines: [keyof typeof chart, number, number, VatCode | null][]) =>
+    vatLineMisfits(
+      lines.map(([code, debit, credit, vatCode]) => ({ code, debit, credit, vatCode })),
+      (l) => chart[l.code],
+    );
+
+  it('takes a sale, a purchase, VAT paid at customs and private use as they are', () => {
+    expect(
+      misfits([
+        ['1300', 12100, 0, null],
+        ['8000', 0, 10000, 'nl_high'],
+        ['1500', 0, 2100, 'nl_high'],
+      ]),
+    ).toEqual([]);
+    expect(
+      misfits([
+        ['4200', 10000, 0, 'nl_high'],
+        ['1520', 2100, 0, 'nl_high'],
+        ['1600', 0, 12100, null],
+      ]),
+    ).toEqual([]);
+    expect(
+      misfits([
+        ['0100', 50000, 0, 'nl_high'],
+        ['1600', 0, 50000, null],
+      ]),
+    ).toEqual([]);
+    expect(
+      misfits([
+        ['1520', 2100, 0, 'nl_high'],
+        ['1000', 0, 2100, null],
+      ]),
+    ).toEqual([]);
+    expect(
+      misfits([
+        ['0500', 2100, 0, null],
+        ['1500', 0, 2100, 'nl_private_use'],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('holds back a sale’s VAT without its turnover, and a code on the bank or a debt', () => {
+    // A sale parked on suspense: VAT due in 1a, its turnover nowhere.
+    expect(
+      misfits([
+        ['1300', 12100, 0, null],
+        ['1990', 0, 10000, 'nl_high'],
+        ['1500', 0, 2100, 'nl_high'],
+      ]),
+    ).toEqual([2]);
+    // A purchase the owner keeps on suspense on purpose is a purchase like any other.
+    expect(
+      misfits([
+        ['1990', 10000, 0, 'nl_high'],
+        ['1520', 2100, 0, 'nl_high'],
+        ['1600', 0, 12100, null],
+      ]),
+    ).toEqual([]);
+    // On an asset of its own the base is a purchase's, so the sale's VAT still has no turnover.
+    expect(
+      misfits([
+        ['1300', 12100, 0, null],
+        ['0100', 0, 10000, 'nl_high'],
+        ['1500', 0, 2100, 'nl_high'],
+      ]),
+    ).toEqual([2]);
+    // A code on the bank or a receivable would count a payment as a purchase's base in 4b.
+    expect(
+      misfits([
+        ['1000', 10000, 0, 'eu_services'],
+        ['1300', 0, 10000, null],
+      ]),
+    ).toEqual([0]);
+    expect(
+      misfits([
+        ['1600', 10000, 0, 'nl_zero'],
+        ['1000', 0, 10000, 'none'],
+      ]),
+    ).toEqual([0]);
+  });
+
+  it('lists a misfit for review in the return and counts it nowhere', () => {
+    const report = vatReturn([
+      { ref: 'l1', vatCode: 'nl_high', side: 'sale', part: 'base', amount: 0, review: 'unexpected_vat' },
+      { ref: 'l2', vatCode: 'nl_high', side: 'sale', part: 'vat_due', amount: 2100 },
+    ]);
+    expect(report.toReview).toEqual([{ ref: 'l1', reason: 'unexpected_vat' }]);
+    expect(report.rubrics.find((r) => r.rubric === '1a')).toMatchObject({ base: 0, vat: 2100, lineCount: 1 });
   });
 });
 

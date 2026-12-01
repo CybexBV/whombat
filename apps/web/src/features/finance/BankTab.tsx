@@ -28,6 +28,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
+import { fxRateOf } from './model';
 import { EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 
@@ -229,6 +230,11 @@ function BankRow({
   const choices = !ready || !!approve.error;
   const run = (action: 'ignore' | 'restore' | 'propose') =>
     act.mutate({ params: { bankLineId: line.id }, body: { action } });
+  // A line in another currency than the books' is booked at a rate only the owner gives.
+  const foreign = !!currency && line.currency !== currency;
+  const [asking, setAsking] = useState(false);
+  const [fxText, setFxText] = useState('');
+  const fxRate = fxRateOf(fxText);
   return (
     <tr data-bank-line={line.id} data-status={line.status}>
       <td className={fin.date}>{fmt.dayShort(line.bookingDate)}</td>
@@ -258,6 +264,39 @@ function BankRow({
             <b>{t('fin.bank.noMatch')}</b>
           </div>
         )}
+        {asking && !proposal ? (
+          <div className={fin.form} data-fx-rate="">
+            <p className={cx(fin.txt, fin.full)}>
+              {t('fin.bank.fxNeeded', { currency: line.currency, base: currency ?? '' })}
+            </p>
+            <div className={fin.fld}>
+              <label htmlFor={`fin-fx-${line.id}`}>
+                {t('fin.dos.fxRate', { currency: line.currency, base: currency ?? '' })}
+              </label>
+              <input
+                id={`fin-fx-${line.id}`}
+                className={cx(fin.inp, fin.inpMono)}
+                inputMode="decimal"
+                value={fxText}
+                onChange={(e) => setFxText(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              disabled={act.isPending || !fxRate}
+              onClick={() =>
+                fxRate &&
+                act.mutate(
+                  { params: { bankLineId: line.id }, body: { action: 'propose', fxRate } },
+                  { onSuccess: () => setAsking(false) },
+                )
+              }
+            >
+              {t('fin.bank.propose')}
+            </button>
+          </div>
+        ) : null}
         <Refusal error={act.error ?? approve.error ?? reject.error} />
       </td>
       <td>{business}</td>
@@ -330,7 +369,8 @@ function BankRow({
                         role="menuitem"
                         onClick={() => {
                           setMenu(false);
-                          run('propose');
+                          if (foreign) setAsking(true);
+                          else run('propose');
                         }}
                       >
                         {t('fin.bank.propose')}

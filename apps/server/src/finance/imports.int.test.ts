@@ -821,6 +821,36 @@ describe('bank statements', () => {
     });
   });
 
+  it('refuses a corrected statement under a reference imported before, and skips only the same one', async () => {
+    // The bank sends 3 December again under its id with one coffee less: other lines, another closing balance.
+    const corrected = camt
+      .toString('utf8')
+      .replace('<Amt Ccy="EUR">367.90</Amt>', '<Amt Ccy="EUR">370.70</Amt>')
+      .replace(/<Ntry>\s*<Amt Ccy="EUR">2\.80<\/Amt>[\s\S]*?<\/Ntry>/, '');
+    const doc = await upload('afschrift-gecorrigeerd.xml', Buffer.from(corrected));
+    const imp = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
+    expect(imp.preview.problems).toEqual([
+      { code: 'duplicate', at: 'statement STMT-20261203', blocking: true },
+    ]);
+    const refused = await call('POST', `/imports/${imp.id}/run`);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details.code).toBe('import_problems');
+  });
+
+  it('refuses a statement whose amounts aren’t all in the account’s currency', async () => {
+    const yen = camt.toString('utf8').replace('<Amt Ccy="EUR">3.50</Amt>', '<Amt Ccy="JPY">350</Amt>');
+    const doc = await upload('afschrift-yen.xml', Buffer.from(yen));
+    const imp = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
+    expect(imp.preview.problems).toContainEqual(
+      expect.objectContaining({
+        code: 'other_currency',
+        at: expect.stringMatching(/^statement STMT-20261202 line/),
+        blocking: true,
+      }),
+    );
+    expect((await call('POST', `/imports/${imp.id}/run`)).statusCode).toBe(409);
+  });
+
   it('refuses statements of an account the administration doesn’t have', async () => {
     const other = Buffer.from(
       camt

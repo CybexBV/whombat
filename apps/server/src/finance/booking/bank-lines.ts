@@ -11,14 +11,24 @@
  * - anything less sure waits for the owner as `new`.
  *
  * A line with a draft is `proposed`; approving the draft makes it `booked`. Running twice drafts nothing new: only a
- * `new` line is matched, and a question already open isn't asked again.
+ * `new` line is matched, and a question already open isn't asked again. Matching marks every line it looked at (its
+ * `updated_at` moves past `created_at`), so a line a restart or a failed hand-off left unmatched is found again
+ * (`matchStrandedBankLines`, at the server's start and every hour).
  *
  * The owner can also ask for a draft (`bank.act` `propose`): the same match, and the suspense account when nothing is
  * sure, for the owner to change before approving.
  */
 import { newId, type ProposalLine } from '@whombat/core';
-import { type BankLineFacts, type BookingMissing, buildPaymentProposal } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import {
+  addMinor,
+  type BankLineFacts,
+  type BookingMissing,
+  buildPaymentProposal,
+  type FxChoice,
+  isFxRate,
+  MoneyRangeError,
+} from '@whombat/core/finance';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -27,10 +37,12 @@ import {
   financeBankAccounts,
   financeBankLines,
   financeDossiers,
+  financeModule,
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
+import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
 import { closeQuestions } from '../documents/questions';
 import { onFinanceHook } from '../hooks';
@@ -79,15 +91,24 @@ async function pendingPayments(
     .from(financeProposals)
     .where(and(eq(financeProposals.adminId, adminId), eq(financeProposals.status, 'draft')));
   const pending = new Map<string, number>();
+  const settled = new Set<string>();
   for (const draft of drafts) {
     if (!isBankBooking(draft, draft.lines)) continue;
     for (const l of draft.lines) {
       const side = l.itemRef ? sides.get(l.itemRef) : undefined;
       if (!side || !l.itemRef) continue;
       const settles = side === 'receivable' ? l.credit - l.debit : l.debit - l.credit;
-      pending.set(l.itemRef, (pending.get(l.itemRef) ?? 0) + settles);
+      // Drafts past what a number holds to the cent can't say what is left open: the item is taken as settled, so
+      // matching proposes nothing more against it.
+      try {
+        pending.set(l.itemRef, addMinor(pending.get(l.itemRef) ?? 0, settles));
+      } catch (error) {
+        if (!(error instanceof MoneyRangeError)) throw error;
+        settled.add(l.itemRef);
+      }
     }
   }
+  for (const ref of settled) pending.set(ref, items.find((i) => i.itemRef === ref)?.open ?? 0);
   return pending;
 }
 
@@ -121,7 +142,7 @@ async function bookLine(
   line: BankLineRow,
   own: AdminMatching,
   others: readonly OpenItemRow[],
-  options: { madeBy: ProposalRow['madeBy']; fallback: boolean },
+  options: { madeBy: ProposalRow['madeBy']; fallback: boolean; fx?: FxChoice | null },
 ): Promise<Outcome> {
   const { chart } = own;
   const facts = bankLineFacts(line);
@@ -179,6 +200,7 @@ async function bookLine(
     item,
     accounts: chart.booking,
     baseCurrency: chart.administration.baseCurrency,
+    fx: options.fx ?? null,
   });
   if (!built.ok) return { kind: 'none', missing: built.missing };
   if (item) item.open -= built.applied;
@@ -343,6 +365,23 @@ export const financeMatchBankLines = financeCommand({
         asked.add(out.adminId);
       }
     }
+    // Every line looked at is matched, with or without an outcome: the catch-up leaves it alone from now on.
+    if (lines.length > 0)
+      await tx
+        .update(financeBankLines)
+        .set({
+          updatedAt: sql`greatest(${ctx.now.toISOString()}::timestamptz, ${financeBankLines.createdAt} + interval '1 millisecond')`,
+        })
+        .where(
+          and(
+            inArray(
+              financeBankLines.id,
+              lines.map((l) => l.id),
+            ),
+            eq(financeBankLines.status, 'new'),
+            eq(financeBankLines.updatedAt, financeBankLines.createdAt),
+          ),
+        );
     const skipped = input.bankLineIds.length - proposalIds.length;
     if (proposalIds.length > 0 || questionIds.length > 0) {
       await ctx.emit({
@@ -391,6 +430,39 @@ export async function matchStoredBankLines(
   return { drafts, questions };
 }
 
+/** The most unmatched lines one catch-up looks at, so a box with many can't hold up the server's start. */
+const STRANDED_MAX = 1000;
+
+/**
+ * Bank lines an import stored that matching never looked at, on boxes with Finance on (with `burrowId`, only that
+ * box's): a restart between a chunk's commit and its hand-off, a hand-off that failed, or one the switch refused. A line
+ * still untouched since it was stored is one of them; each goes to matching on the box's hand-off queue.
+ */
+export async function matchStrandedBankLines(services: Services, burrowId?: string): Promise<number> {
+  const l = financeBankLines;
+  const stranded = await services.db
+    .select({ id: l.id, burrowId: l.burrowId })
+    .from(l)
+    .innerJoin(financeModule, eq(financeModule.burrowId, l.burrowId))
+    .where(
+      and(
+        eq(financeModule.enabled, true),
+        ...(burrowId ? [eq(l.burrowId, burrowId)] : []),
+        eq(l.status, 'new'),
+        eq(l.updatedAt, l.createdAt),
+      ),
+    )
+    .orderBy(asc(l.createdAt), asc(l.id))
+    .limit(STRANDED_MAX);
+  const byBurrow = new Map<string, string[]>();
+  for (const line of stranded) byBurrow.set(line.burrowId, [...(byBurrow.get(line.burrowId) ?? []), line.id]);
+  for (const [box, bankLineIds] of byBurrow)
+    services.background.serial(`finance-hook:${box}`, 'finance stranded bank lines', () =>
+      matchStoredBankLines(services, { burrowId: box, bankLineIds }),
+    );
+  return stranded.length;
+}
+
 export function listenForBankLines(): () => void {
   return onFinanceHook('bankLinesStored', async (services, event) => {
     await matchStoredBankLines(services, event);
@@ -399,17 +471,21 @@ export function listenForBankLines(): () => void {
 
 /**
  * The owner's own request for a draft from a line (`bank.act` `propose`): a sure match or the bank's costs as the rule
- * would, else the suspense account. A line booked already can't get another.
+ * would, else the suspense account. A line booked already can't get another. A line in another currency than the
+ * books' is booked at the rate the owner gives (`fxRate`); without one, the rate is what is missing.
  */
 export async function proposeForBankLine(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   line: BankLineRow,
   madeBy: ProposalRow['madeBy'],
+  fxRate: string | null = null,
 ): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
+  if (fxRate !== null && !isFxRate(fxRate)) throw badRequest('The rate must be above zero.');
   const { byAdmin } = await matchingFacts(tx, ctx.burrow.id, [line.adminId]);
   const own = byAdmin.get(line.adminId) as AdminMatching;
-  const out = await bookLine(tx, ctx, line, own, [], { madeBy, fallback: true });
+  const fx = fxRate === null ? null : { rate: fxRate, source: 'manual' as const };
+  const out = await bookLine(tx, ctx, line, own, [], { madeBy, fallback: true, fx });
   if (out.kind !== 'draft') return { missing: out.kind === 'none' ? (out.missing ?? []) : [] };
   await tx
     .update(financeBankLines)

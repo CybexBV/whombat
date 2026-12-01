@@ -154,7 +154,7 @@ export const financeBankAct = financeCommand({
     let proposal: ProposalRow | null = null;
     if (action === 'propose') {
       if (line.status === 'ignored') throw conflict('Bring the line back before booking it.');
-      const out = await proposeForBankLine(tx, ctx, line, madeByOf(ctx));
+      const out = await proposeForBankLine(tx, ctx, line, madeByOf(ctx), input.act.fxRate ?? null);
       if ('missing' in out)
         throw financeError('proposal_problems', 'Whombat can’t make a booking from this line by itself.', {
           problems: [],

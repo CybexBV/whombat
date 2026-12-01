@@ -21,6 +21,7 @@ const item = (over: Partial<OpenItemFacts>): OpenItemFacts => ({
   counterpartyName: 'Acme Supplies B.V.',
   invoiceNumber: '2027-001',
   open: 12100,
+  currency: 'EUR',
   counterpartyIbans: ['NL02RABO0123456789'],
   ...over,
 });
@@ -106,6 +107,13 @@ describe('what to do with a line', () => {
     const both = [item({ side: 'payable' }), item({ side: 'receivable' })];
     const paidIn = decideBankLine(line({ amount: 12100, description: 'Factuur 2027-001' }), both);
     expect(paidIn).toMatchObject({ kind: 'item', item: { side: 'receivable' } });
+  });
+
+  it('never asks another business about a foreign line that only has the same integer and IBAN', () => {
+    // 12100 yen from the supplier's IBAN against a €121.00 invoice elsewhere: no reference, so nothing to ask.
+    const yen = line({ amount: -12100, currency: 'JPY', counterpartyIban: 'NL02RABO0123456789' });
+    expect(decideBankLine(yen, [item({})]).kind).toBe('none');
+    expect(decideBankLine(yen, [], [item({})]).kind).toBe('none');
   });
 
   it('leaves two equally good items to the owner', () => {

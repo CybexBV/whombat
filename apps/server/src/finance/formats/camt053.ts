@@ -4,6 +4,10 @@
  * the references a payment is matched on. Versions .001.02 up to .001.13 differ in where a few names sit; both places
  * are read.
  *
+ * Every amount is read in the statement's own currency with that currency's decimals: an amount in another currency,
+ * a currency whose decimals Whombat doesn't know, more decimals than the currency has, or a line booked outside the
+ * statement's days is a problem of the statement (`problems`), never rounded or added up with the rest.
+ *
  * Every line gets a hash from what it says (not from the statement it came in), so the same line in an overlapping
  * statement, in this file or a later one, is recognised as one already imported. Identical lines within one statement
  * (two coffees of the same price on one day) get a count in their hash, so they stay two.
@@ -12,11 +16,13 @@
 import { createHash } from 'node:crypto';
 import type { FinanceDate } from '@whombat/core';
 import {
-  currencyExponent,
   decimalToMinor,
   isCalendarDate,
   isValidIban,
+  knownCurrencyExponent,
+  MoneyRangeError,
   normalizeIban,
+  sumMinor,
 } from '@whombat/core/finance';
 import { attr, kid, kids, kidsAt, parseXml, pathOf, textAt, textOf, type XmlElement, XmlError } from './xml';
 
@@ -44,9 +50,23 @@ export interface CamtEntry {
   lineHash: string;
   /** Where the entry sits in the file. */
   path: string;
+  /** Its place among the statement's entries, from 1, as problems name it. */
+  position: number;
+}
+
+/** What keeps a statement from being imported as it is, and where (`statement S-1 line 3`). */
+export interface CamtProblem {
+  /**
+   * `other_currency`: an amount in another currency than the statement's, or a currency whose decimals aren't known;
+   * `unreadable`: an amount, sign or day that can't be read as the statement's (more decimals than its currency has,
+   * a line booked outside its days); `too_large`: a sum past what Whombat counts to the cent.
+   */
+  code: 'other_currency' | 'unreadable' | 'too_large';
+  at: string;
 }
 
 export interface CamtStatement {
+  /** The bank's id for the statement, else one made from what it says (so two different statements never share it). */
   statementRef: string;
   /** The bank's sequence number for the statement, when given. */
   sequence: string | null;
@@ -62,6 +82,8 @@ export interface CamtStatement {
   balanced: boolean | null;
   /** Entries that weren't booked yet (pending, information only), left out. */
   skipped: number;
+  /** What keeps it from being imported; its lines and balances with a problem are left out of the figures above. */
+  problems: CamtProblem[];
 }
 
 export interface CamtFile {
@@ -78,18 +100,30 @@ function dateIn(element: XmlElement | null): FinanceDate | null {
   return isCalendarDate(text) ? text : null;
 }
 
-/** An amount and its sign from `Amt` and `CdtDbtInd` beside it. */
-function signedAmount(holder: XmlElement | null, currency: string | null): number | null {
+type AmountRead = { ok: true; value: number } | { ok: false; code: CamtProblem['code'] };
+
+/**
+ * An amount and its sign from `Amt` and `CdtDbtInd` beside it, in the statement's currency: null when there is no
+ * amount at all. An amount in another currency, in a currency whose decimals aren't known, with more decimals than its
+ * currency has or without a sign is a problem, never a guess.
+ */
+function signedAmount(holder: XmlElement | null, currency: string | null): AmountRead | null {
   const amountElement = kid(holder, 'Amt');
+  if (!amountElement) return null;
+  const written = attr(amountElement, 'Ccy')?.trim().toUpperCase() ?? currency;
+  const exponent = knownCurrencyExponent(written);
+  if (!written || written !== currency || exponent === null) return { ok: false, code: 'other_currency' };
   const text = textOf(amountElement);
-  if (!text || !/^\d+(\.\d+)?$/.test(text)) return null;
-  const exponent = currencyExponent(attr(amountElement, 'Ccy') ?? currency);
-  const value = decimalToMinor(text, exponent, true);
-  if (value === null) return null;
+  if (!text || !/^\d+(\.\d+)?$/.test(text)) return { ok: false, code: 'unreadable' };
+  const value = decimalToMinor(text, exponent);
+  if (value === null) {
+    const decimals = (text.split('.')[1] ?? '').replace(/0+$/, '').length;
+    return { ok: false, code: decimals > exponent ? 'unreadable' : 'too_large' };
+  }
   const indicator = textAt(holder, 'CdtDbtInd');
-  if (indicator === 'DBIT') return -value;
-  if (indicator === 'CRDT') return value;
-  return null;
+  if (indicator === 'DBIT') return { ok: true, value: -value };
+  if (indicator === 'CRDT') return { ok: true, value };
+  return { ok: false, code: 'unreadable' };
 }
 
 /** Read a camt.053 file. Throws `CamtError` for a file that isn't one. */
@@ -124,26 +158,44 @@ function statement(element: XmlElement, index: number): CamtStatement {
   };
   const opening = balanceOf('OPBD', 'PRCD');
   const closing = balanceOf('CLBD');
-  const currency =
+  const written = (
     textAt(account, 'Ccy') ??
     attr(kid(opening ?? closing, 'Amt'), 'Ccy') ??
-    attr(kidsAt(element, 'Ntry', 'Amt')[0], 'Ccy');
-  const openingBalance = signedAmount(opening, currency);
-  const closingBalance = signedAmount(closing, currency);
+    attr(kidsAt(element, 'Ntry', 'Amt')[0], 'Ccy')
+  )
+    ?.trim()
+    .toUpperCase();
+  const currency = written && /^[A-Z]{3}$/.test(written) ? written : null;
+  const ownRef = clip(textAt(element, 'Id') ?? textAt(element, 'ElctrncSeqNb'), 80);
+  // Where a problem sits, by the bank's id, or the statement's place in the file until its own ref is known.
+  const label = `statement ${ownRef ?? index + 1}`;
+  const problems: CamtProblem[] = [];
+  const problem = (code: CamtProblem['code'], at: string) => problems.push({ code, at: at.slice(0, 80) });
+  if (currency && knownCurrencyExponent(currency) === null) problem('other_currency', label);
+  const balance = (holder: XmlElement | null, name: string): number | null => {
+    const read = signedAmount(holder, currency);
+    if (read && !read.ok) problem(read.code, `${label} ${name}`);
+    return read?.ok ? read.value : null;
+  };
+  const openingBalance = balance(opening, 'opening');
+  const closingBalance = balance(closing, 'closing');
 
   let skipped = 0;
   const entries: CamtEntry[] = [];
   const seen = new Map<string, number>();
-  for (const ntry of kids(element, 'Ntry')) {
+  for (const [n, ntry] of kids(element, 'Ntry').entries()) {
     // Older versions write the status as text, newer ones in a code element.
     const status = textAt(ntry, 'Sts', 'Cd') ?? textAt(ntry, 'Sts');
     if (status && status !== 'BOOK') {
       skipped++;
       continue;
     }
-    const entry = entryOf(ntry, iban, currency ?? 'EUR', seen);
-    if (entry) entries.push(entry);
-    else skipped++;
+    const read = signedAmount(ntry, currency);
+    if (!read?.ok) {
+      problem(read?.code ?? 'unreadable', `${label} line ${n + 1}`);
+      continue;
+    }
+    entries.push(entryOf(ntry, read.value, iban, currency as string, seen, n + 1));
   }
 
   const range = kid(element, 'FrToDt');
@@ -161,16 +213,26 @@ function statement(element: XmlElement, index: number): CamtStatement {
     dateIn(kid(closing, 'Dt')) ??
     bookingDates[bookingDates.length - 1] ??
     null;
-  const balanced =
-    openingBalance === null || closingBalance === null
-      ? null
-      : openingBalance + entries.reduce((a, e) => a + e.amount, 0) === closingBalance;
+  if (fromDate && toDate && fromDate > toDate) problem('unreadable', `${label} dates`);
+  // A line booked outside the statement's days isn't part of what its balances say.
+  for (const e of entries)
+    if (e.bookingDate && ((fromDate && e.bookingDate < fromDate) || (toDate && e.bookingDate > toDate)))
+      problem('unreadable', `${label} line ${e.position}`);
+  let balanced: boolean | null = null;
+  if (openingBalance !== null && closingBalance !== null && problems.length === 0) {
+    try {
+      balanced = sumMinor([openingBalance, ...entries.map((e) => e.amount)]) === closingBalance;
+    } catch (error) {
+      if (!(error instanceof MoneyRangeError)) throw error;
+      problem('too_large', label);
+    }
+  }
   return {
     statementRef:
-      clip(textAt(element, 'Id') ?? textAt(element, 'ElctrncSeqNb') ?? `statement-${index + 1}`, 80) ?? '',
+      ownRef ?? contentRef(iban, currency, fromDate, toDate, openingBalance, closingBalance, entries),
     sequence: clip(textAt(element, 'ElctrncSeqNb') ?? textAt(element, 'LglSeqNb'), 40),
     iban: iban && isValidIban(iban) ? iban : null,
-    currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
+    currency,
     fromDate,
     toDate,
     openingBalance,
@@ -178,7 +240,29 @@ function statement(element: XmlElement, index: number): CamtStatement {
     entries,
     balanced,
     skipped,
+    problems,
   };
+}
+
+/**
+ * The reference of a statement whose bank gave it none: made from what it says, so the same statement exported again
+ * gets the same one, and another statement never does (a fixed `statement-1` would make every later one look imported).
+ */
+function contentRef(
+  iban: string | null,
+  currency: string | null,
+  fromDate: FinanceDate | null,
+  toDate: FinanceDate | null,
+  opening: number | null,
+  closing: number | null,
+  entries: readonly CamtEntry[],
+): string {
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify([iban, currency, fromDate, toDate, opening, closing, entries.map((e) => e.lineHash)]),
+    )
+    .digest('hex');
+  return `auto-${digest.slice(0, 32)}`;
 }
 
 function dateOf(text: string | null): FinanceDate | null {
@@ -188,12 +272,12 @@ function dateOf(text: string | null): FinanceDate | null {
 
 function entryOf(
   ntry: XmlElement,
+  amount: number,
   iban: string | null,
   currency: string,
   seen: Map<string, number>,
-): CamtEntry | null {
-  const amount = signedAmount(ntry, currency);
-  if (amount === null) return null;
+  position: number,
+): CamtEntry {
   const details = kidsAt(ntry, 'NtryDtls', 'TxDtls');
   // A batch carries several transactions under one entry; only a single one names its counterparty.
   const single = details.length === 1 ? (details[0] ?? null) : null;
@@ -219,12 +303,11 @@ function entryOf(
   const e2e = textAt(single, 'Refs', 'EndToEndId');
   const endToEndId = e2e && e2e.toUpperCase() !== 'NOTPROVIDED' ? clip(e2e, 80) : null;
   const bankReference = clip(textAt(ntry, 'AcctSvcrRef') ?? textAt(single, 'Refs', 'AcctSvcrRef'), 80);
-  const entryCurrency = attr(kid(ntry, 'Amt'), 'Ccy') ?? currency;
   const bookingDate = dateIn(kid(ntry, 'BookgDt'));
   const valueDate = dateIn(kid(ntry, 'ValDt'));
   const key = JSON.stringify([
     iban,
-    entryCurrency,
+    currency,
     bookingDate,
     valueDate,
     amount,
@@ -237,7 +320,7 @@ function entryOf(
   seen.set(key, occurrence + 1);
   return {
     amount,
-    currency: entryCurrency,
+    currency,
     bookingDate,
     valueDate,
     counterpartyName,
@@ -247,5 +330,6 @@ function entryOf(
     bankReference,
     lineHash: createHash('sha256').update(`${key}#${occurrence}`).digest('hex'),
     path: pathOf(ntry),
+    position,
   };
 }

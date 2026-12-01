@@ -4,10 +4,24 @@
  * time zone (`9 Apr 2027`), months and VAT periods, an IBAN in groups of four and “10 min ago”. Pure, so it is tested
  * on its own; `useFinanceFormat` binds it to the page's language.
  */
-import { currencyExponent } from '@whombat/core/finance';
-import { formatLocaleCurrency, formatLocaleNumber } from '@whombat/core/i18n';
+import { currencyExponent, MoneyRangeError, minorToDecimal, sumMinor } from '@whombat/core/finance';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import { useMemo } from 'react';
 import { useWebI18n } from '../../i18n/provider';
+
+/**
+ * A whole number of minor units as a number in the page's language, from its exact decimal text: Intl reads a decimal
+ * string as written, while dividing a large amount as a float would lose its last minor unit.
+ */
+function exactNumber(minor: number, exponent: number, locale: string, digits: number): string {
+  const abs = Math.abs(minor);
+  const value = Number.isSafeInteger(abs) ? minorToDecimal(abs, exponent) : abs / 10 ** exponent;
+  // `format` takes a decimal string too; its type only says number.
+  return formatLocaleNumber(value as number, locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
 
 /**
  * An amount in minor units of `currency`, in the page's language, with the currency's own decimals (none in yen, three
@@ -15,18 +29,26 @@ import { useWebI18n } from '../../i18n/provider';
  */
 export function money(cents: number, currency: string | null | undefined, locale: string): string {
   const code = currency ?? 'EUR';
-  if (code === 'EUR' || code === 'USD') return formatLocaleCurrency(cents, code, locale);
   const exponent = currencyExponent(code);
-  const n = formatLocaleNumber(Math.abs(cents) / 10 ** exponent, locale, {
-    minimumFractionDigits: exponent,
-    maximumFractionDigits: exponent,
-  });
-  return `${cents < 0 ? '−' : ''}${code} ${n}`;
+  const n = exactNumber(cents, exponent, locale, exponent);
+  const sign = cents < 0 ? '−' : '';
+  if (code === 'EUR' || code === 'USD') return `${sign}${code === 'EUR' ? '€' : '$'}${n}`;
+  return `${sign}${code}\u00a0${n}`;
 }
 
 /** Whole euros, as on the VAT return (`€12,600`). */
 export function wholeEuros(units: number, locale: string): string {
-  return formatLocaleCurrency(units * 100, 'EUR', locale, { trimWhole: true });
+  return `${units < 0 ? '−' : ''}€${exactNumber(units, 0, locale, 0)}`;
+}
+
+/** Amounts added up exactly, or null when the sum is past what a number holds to the minor unit. */
+export function exactTotal(values: Iterable<number>): number | null {
+  try {
+    return sumMinor(values);
+  } catch (error) {
+    if (error instanceof MoneyRangeError) return null;
+    throw error;
+  }
 }
 
 /**

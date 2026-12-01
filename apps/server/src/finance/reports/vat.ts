@@ -4,20 +4,25 @@
  * reverse-charge accounts, turnover on revenue lines and the base of a purchase on expense and asset lines with a VAT
  * code. Cents are added up, then shown in whole euros the way the return takes them (what is owed rounded down, what
  * is claimed back rounded up). Each rubric says how much of it the books cover; a line Whombat can't place is listed
- * to review and counts nowhere, so the return isn't complete while any stay. Opening balances and settlements (lines
- * on the VAT accounts marked `none`) carry VAT an earlier return counted, so they stay out.
+ * to review and counts nowhere, so the return isn't complete while any stay. Opening balances an import brought
+ * forward and settlements (lines on the VAT accounts marked `none`) carry VAT an earlier return counted, so they stay
+ * out; what makes an entry an opening balance is the import that posted it, never the label alone.
  */
 import type { AccountRole, PeriodKey, VatReport } from '@whombat/core';
 import {
   MoneyRangeError,
   monthsOfPeriod,
   periodRange,
+  type VatAccountFacts,
+  type VatReturnItem,
   vatItemFromLedgerLine,
+  vatLineMisfits,
   vatReturn,
 } from '@whombat/core/finance';
-import { and, eq, gte, inArray, lte, ne } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
+import { inSnapshot } from '../ledger/snapshot';
 import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 
@@ -49,12 +54,24 @@ export function requireEuroBooks(administration: Pick<AdministrationRow, 'baseCu
     );
 }
 
+/**
+ * The return for a period, read in one snapshot: its figures and whether its months are closed come from the same
+ * moment, so a posting between the two reads can't make an open figure look final.
+ */
 export async function vatReport(
   db: Reader,
   administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
   period: PeriodKey,
 ): Promise<VatReport> {
   requireEuroBooks(administration);
+  return inSnapshot(db, (snapshot) => readVatReport(snapshot, administration, period));
+}
+
+async function readVatReport(
+  db: Reader,
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
+  period: PeriodKey,
+): Promise<VatReport> {
   const { from, to } = periodRange(period);
   const lines = await db
     .select({
@@ -74,17 +91,30 @@ export async function vatReport(
         eq(financeLines.adminId, administration.id),
         gte(financeEntries.entryDate, from),
         lte(financeEntries.entryDate, to),
-        // An opening balance carries what earlier returns already counted.
-        ne(financeEntries.kind, 'opening'),
+        // An opening balance an import posted, or its reversal, carries what earlier returns already counted; an entry
+        // merely called one is booked like any other.
+        sql`not (${financeEntries.kind} = 'opening' and (${financeEntries.importId} is not null or exists (
+          select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
+            and brought.import_id is not null)))`,
       ),
     );
   const entryOf = new Map(lines.map((l) => [l.lineId, l.entryId]));
-  const items = lines.flatMap((l) => {
-    const item = vatItemFromLedgerLine(
-      { ref: l.lineId, vatCode: l.vatCode, debit: l.debit, credit: l.credit },
-      { type: l.type, role: l.role as AccountRole | null },
-    );
-    return item ? [item] : [];
+  const byEntry = new Map<string, typeof lines>();
+  for (const l of lines) byEntry.set(l.entryId, [...(byEntry.get(l.entryId) ?? []), l]);
+  const accountOf = (l: (typeof lines)[number]): VatAccountFacts => ({
+    type: l.type,
+    role: l.role as AccountRole | null,
+  });
+  // A line whose code doesn't fit where it stands (as posting tells it) is listed for review and counted nowhere.
+  const items = [...byEntry.values()].flatMap((entry) => {
+    const misfits = new Set(vatLineMisfits(entry, accountOf));
+    return entry.flatMap((l, i): VatReturnItem<string>[] => {
+      const line = { ref: l.lineId, vatCode: l.vatCode, debit: l.debit, credit: l.credit };
+      if (misfits.has(i))
+        return [{ ...line, side: 'sale', part: 'base', amount: 0, review: 'unexpected_vat' }];
+      const item = vatItemFromLedgerLine(line, accountOf(l));
+      return item ? [item] : [];
+    });
   });
   const result = exactReturn(() => vatReturn(items));
   const months = monthsOfPeriod(period);

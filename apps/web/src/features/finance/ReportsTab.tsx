@@ -34,7 +34,7 @@ import { Fragment, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
-import { type FinanceFormat, useFinanceFormat } from './format';
+import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { daysLate, openDifferences, vatCoverage, vatDueDate, vatLines } from './model';
 import {
   BusinessSelect,
@@ -248,8 +248,11 @@ function Trial({
       />
     );
   const rows = (trial.data?.rows ?? []).filter((r) => r.closing !== 0 || r.debit || r.credit);
-  const debit = rows.reduce((n, r) => n + Math.max(r.closing, 0), 0);
-  const credit = rows.reduce((n, r) => n + Math.max(-r.closing, 0), 0);
+  // Added up exactly: a total past what a number holds shows as unknown rather than rounded, and says nothing about
+  // whether the books balance.
+  const debit = exactTotal(rows.map((r) => Math.max(r.closing, 0)));
+  const credit = exactTotal(rows.map((r) => Math.max(-r.closing, 0)));
+  const known = debit !== null && credit !== null;
   return (
     <>
       <section className={fin.card}>
@@ -298,13 +301,15 @@ function Trial({
               <tr>
                 <td />
                 <td>
-                  <span className={cx(fin.stateLine, fin.strong)}>
-                    <Dot tone={debit === credit ? 'ok' : 'warn'} />
-                    {t(debit === credit ? 'fin.balanced' : 'fin.unbalanced')}
-                  </span>
+                  {known && (
+                    <span className={cx(fin.stateLine, fin.strong)}>
+                      <Dot tone={debit === credit ? 'ok' : 'warn'} />
+                      {t(debit === credit ? 'fin.balanced' : 'fin.unbalanced')}
+                    </span>
+                  )}
                 </td>
-                <td className={fin.num}>{fmt.money(debit, admin.baseCurrency)}</td>
-                <td className={fin.num}>{fmt.money(credit, admin.baseCurrency)}</td>
+                <td className={fin.num}>{debit === null ? '—' : fmt.money(debit, admin.baseCurrency)}</td>
+                <td className={fin.num}>{credit === null ? '—' : fmt.money(credit, admin.baseCurrency)}</td>
               </tr>
             </tfoot>
           </table>
@@ -387,14 +392,14 @@ function OpenItems({
   const day = today();
   const group = (side: OpenItem['side'], title: string) => {
     const rows = list.filter((i) => i.side === side);
-    const total = rows.reduce((n, i) => n + i.open, 0);
+    const total = exactTotal(rows.map((i) => i.open));
     return (
       <section className={fin.card} data-open-items={side}>
         <div className={fin.ch}>
           <h3>{title}</h3>
           <div className={fin.chRight}>
             <span>
-              {rows.length} · {fmt.money(total, admin.baseCurrency)}
+              {rows.length} · {total === null ? '—' : fmt.money(total, admin.baseCurrency)}
             </span>
           </div>
         </div>
