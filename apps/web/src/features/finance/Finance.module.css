@@ -1494,3 +1494,22 @@
     overflow-x: auto;
   }
 }
+
+/* A quiet card's words: nothing here yet, or a read that failed. */
+.empty {
+  margin: 0;
+  padding: 18px;
+  font-size: 14px;
+  color: var(--mut);
+}
+
+.empty p {
+  margin: 4px 0 0;
+}
+
+/* A refused change, said under the form or button it came from. */
+.formError {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13.5px;
+}

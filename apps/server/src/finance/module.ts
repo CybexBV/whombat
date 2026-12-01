@@ -144,8 +144,10 @@ export async function ownersOwnTurn(db: Db | Tx, owner: PrincipalRow, turn: Turn
 /** Whether the assistant is served Finance in this turn: Finance is on and the turn is the owner's own. */
 export async function financeServedIn(db: Db | Tx, burrowId: string, turn: TurnRow): Promise<boolean> {
   if (!OWN_TURN_TRIGGERS.has(turn.trigger) || turn.capped) return false;
+  // The switch first: on a box with Finance off (most boxes) listing the tools costs one read more, not three.
+  if (!(await financeEnabled(db, burrowId))) return false;
   const owner = await thePerson(db, burrowId);
-  return !!owner && (await financeEnabled(db, burrowId)) && (await ownersOwnTurn(db, owner, turn));
+  return !!owner && (await ownersOwnTurn(db, owner, turn));
 }
 
 /** Whether the agent acts in the owner's own turn now (its dispatch scope). */

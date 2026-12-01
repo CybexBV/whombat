@@ -137,6 +137,8 @@ describe('burrow-less paths (AP-360…)', () => {
       'protected',
       // Reports to the Whombat Team (Whombat team-reports.md).
       'reports',
+      // Whombat Finance (Whombat finance.md).
+      'finance',
     ]);
   });
 

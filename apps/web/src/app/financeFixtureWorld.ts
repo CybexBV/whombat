@@ -2,6 +2,8 @@
  * Finance's fixture world (`financeFixtures.ts` answers with it): two made-up businesses, the mock's documents and
  * questions, bank lines to book, a journal, reports, imports and a mailbox, and what reads them (the status, the
  * months, the trial balance, the comparison). The dates follow today: what the mock shows in April is last month here.
+ *
+ * i18n-ignore-file: the fixture world's own made-up documents, like packages/fixtures.
  */
 import type {
   AccountRole,
