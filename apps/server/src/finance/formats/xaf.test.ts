@@ -277,7 +277,7 @@ describe('an audit file’s amounts, currency and references, exactly', () => {
     expect(file.opening?.items).toEqual([]);
   });
 
-  it('says which transaction has a line without a day, or a day outside the year', () => {
+  it('says which transaction has a line without a day, or a day after the year', () => {
     expect(xafDateProblems(parseXaf(fixture))).toEqual([]);
     const undated = parseXaf(
       changed('<trDt>2026-02-10</trDt>', '<trDt>2026-02-31</trDt>').replace(
@@ -292,5 +292,7 @@ describe('an audit file’s amounts, currency and references, exactly', () => {
     expect(xafDateProblems(outside).map((p) => [p.code, p.at])).toEqual([
       ['balance_mismatch', 'journal 10 transaction 2026011 date'],
     ]);
+    // A line before the year is in every month end's balance.
+    expect(xafDateProblems(parseXaf(fixture.replaceAll('2026-02-10', '2025-12-10')))).toEqual([]);
   });
 });

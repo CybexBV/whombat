@@ -483,22 +483,19 @@ function compareDeclared(
 }
 
 /**
- * Why the file's journals can't give month-end balances: a line without a valid day, or one dated outside the file's
- * year, would count in its totals and in no month (or the wrong one). One problem per transaction, blocking.
+ * Why the file's journals can't give month-end balances: a line without a valid day, or one dated after the file's
+ * year, would count in its totals and in no month. (A line before the year counts in every month end, as the balance
+ * it is part of.) One problem per transaction, blocking.
  */
 export function xafDateProblems(file: XafFile): ImportProblem[] {
-  const { startDate, endDate } = file.header;
+  const { endDate } = file.header;
   const problems: ImportProblem[] = [];
   for (const journal of file.journals)
     for (const transaction of journal.transactions) {
       const at = `journal ${journal.id} transaction ${transaction.nr} date`.slice(0, 80);
       if (transaction.lines.some((l) => l.date === null))
         problems.push({ code: 'missing_field', at, blocking: true });
-      else if (
-        startDate &&
-        endDate &&
-        transaction.lines.some((l) => (l.date as string) < startDate || (l.date as string) > endDate)
-      )
+      else if (endDate && transaction.lines.some((l) => (l.date as string) > endDate))
         problems.push({ code: 'balance_mismatch', at, blocking: true });
       if (problems.length >= PROBLEMS_MAX) return problems;
     }
