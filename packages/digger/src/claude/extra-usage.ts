@@ -318,18 +318,16 @@ async function claudeSaysSignedOut(
       let buf = '';
       const done = () => {
         clearTimeout(timer);
-        signal?.removeEventListener('abort', done);
+        signal?.removeEventListener('abort', onAbort);
         resolveOut(buf);
       };
-      const timer = setTimeout(() => {
+      const onAbort = () => {
         buf = '';
         done();
-      }, AUTH_STATUS_TIMEOUT_MS);
+      };
+      const timer = setTimeout(onAbort, AUTH_STATUS_TIMEOUT_MS);
       timer.unref?.();
-      signal?.addEventListener('abort', () => {
-        buf = '';
-        done();
-      });
+      signal?.addEventListener('abort', onAbort, { once: true });
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         buf += chunk;

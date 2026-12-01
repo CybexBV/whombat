@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -251,15 +252,20 @@ describe('Extra-usage cache, fail-closed guard, and Whombat failures.ts compatib
 
   it('says a box is signed out only when Claude Code itself says so as well', async () => {
     const dir = makeTemp('digger-usage-signed-out-');
+    // One turn's signal lives across many checks: a check leaves no listener of its own on it.
+    const turn = new AbortController();
     const probeWith = async (config: Record<string, unknown>, env: Record<string, string> = {}) => {
       const path = join(dir, `${Object.keys(config).join('-')}-${Object.keys(env).join('-')}.json`);
       writeFileSync(path, JSON.stringify(config));
-      return probeClaudeUsage({
+      const result = await probeClaudeUsage({
         command: [process.execPath, FAKE_CLAUDE, '--fake-config', path],
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, ...env },
         upstreamUrl: 'http://127.0.0.1:1',
         timeoutMs: 5000,
+        signal: turn.signal,
       });
+      expect(getEventListeners(turn.signal, 'abort')).toHaveLength(0);
+      return result;
     };
     const noLimits = { rate_limits_available: false, rate_limits: null };
     const signedOut = { loggedIn: false, authMethod: 'none' };
