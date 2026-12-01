@@ -226,7 +226,9 @@ The owner answers through three commands (`documents/commands.ts`), each against
 - `dossiersRoute` sets the administration (routing rule `person`).
 - `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
   *Ready* on a dossier that is already ready hands it to booking again: the page's *Propose a booking* after the
-  owner rejected its draft.
+  owner rejected its draft. An invoice in another currency than the books' gets no draft from booking alone, which has
+  no rate: *Ready* with the owner's `fxRate` (books' currency per unit of the invoice's) drafts it at once at that rate
+  (`fxSource: manual`), as the owner's own draft (`booking/dossiers.ts` `draftAtOwnersRate`).
 
 A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
 itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
@@ -327,9 +329,11 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
   rules it refuses a line Whombat marked as its guess (`placeholder`) while that line is still on the suspense account
   (`choose_account`), and, in a booking of a bank line, a line on a VAT account without a VAT code (`vat_review`: a
   return paid or refunded is `none`, input VAT paid at customs has a code). A booking is a bank line's when its
-  proposal has a bank line or is of kind `bank`; the lines' own links don't decide. It holds back as `vat_review` too
-  what core's `reverseChargeMisfits` finds: a purchase line under reverse charge without its input VAT and VAT due
-  pair, with a pair that isn't its Dutch rate of its base (21% or 9% when it names no rate above 0%; in the source
+  proposal has a bank line or is of kind `bank`, or a line names a bank line (`isBankBooking`); every check that
+  treats a payment differently asks this. It holds back as `vat_review` too what core's `reverseChargeMisfits` finds,
+  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account,
+  debit or credit: core's `isPurchaseBaseAccount`): a purchase line under reverse charge without its input VAT and VAT
+  due pair, with a pair that isn't its Dutch rate of its base (21% or 9% when it names no rate above 0%; in the source
   currency when the pair is kept in it), with a foreign rate, or with a base that is no longer its own amount; and VAT
   under a reverse-charge code that no purchase's pair holds. It then takes the administration's journal lock, numbers
   the entry (highest plus one), and writes the posting, the entry and its lines.
@@ -343,7 +347,8 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 2. It locks the proposal and checks `expectedVersion` and that the proposal is a draft.
 3. A draft for a dossier posts only while that dossier is `proposed` in the draft's administration. A payment's draft
    posts only while what it settles of each open item is still open: an item that is settled, or has less left than
-   the draft takes, refuses it. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
+   the draft takes, refuses it. A payment is any booking of a bank line (`isBankBooking`), whatever kind it was saved
+   as. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
    doesn't know yet (paid before its invoice is booked) isn't checked; its sums are exact or refused (`too_large`). A
    bank line's draft posts only while its lines on the bank account's ledger account add up to the statement line's
    signed amount (in another currency, their amounts in it); otherwise `bank_line_mismatch`. These checks are
@@ -373,8 +378,9 @@ accountant's figures to compare with (`target`). There are five kinds:
 Routes (`routes/imports.ts`): `finance.importsList`, `importsGet`, `importsPreview`, `importsRun` and `payrollRuns`.
 Statements and lines are read through `finance.bankStatements` and `finance.bankLines` (`routes/bank.ts`). A statement
 says whether its opening plus its own lines gives its closing (`balanced`): the lines its file listed, kept when it was
-stored (`linesInFile`), so lines an earlier overlapping file brought still count. It also says how far it opens from
-where the account's statement before it closed (`gap`, with that statement's last day).
+stored (`linesInFile`), so lines an earlier overlapping file brought still count; the sum of its stored lines is exact or
+refused (`too_large`). It also says how far it opens from where the account's statement before it closed (`gap`, with
+that statement's last day).
 
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
@@ -452,7 +458,8 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
   the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
   default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
-  VAT or at another named rate, or a code without VAT on one that names a rate above 0%;
+  VAT or at another named rate, a code without VAT on one that names a rate above 0%, or, on a purchase, a Dutch code
+  (`nl_*`) on an invoice that doesn't show a Dutch supplier (an address in the Netherlands or a Dutch VAT id);
 - under reverse charge the VAT the buyer charges themselves is at the invoice's rate only when that is a Dutch one (21%,
   9%); a foreign rate or none leaves the line `review`;
 - without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
@@ -469,7 +476,7 @@ line points to the dossier's evidence document: the original first, then the UBL
 
 **Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`). The open items are the
 lines on the receivables and payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`).
-What draft payments already take of an item is counted off first. For each new line, in date order:
+What draft payments (drafts of a bank line, whatever their kind) already take of an item is counted off first. For each new line, in date order:
 
 1. **Its own administration's item.** Core's `bestBankMatch` must be sure: a reference that names the item (an
    end-to-end id, the payment reference, the invoice number), or the counterparty's IBAN with exactly the open amount.
@@ -712,16 +719,21 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
   business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
-  rejection or a reversal). A line whose VAT is `review` has *Choose VAT*, which changes the
-  draft against its version (and the VAT line of the same base and rate with it). Reverse charge is the purchase's,
+  rejection or a reversal, or an invoice in another currency than the books'). For such an invoice *Propose a booking*
+  asks the exchange rate first and sends it with *Ready* (`fxRate`). A line whose VAT is `review` has *Choose VAT*,
+  which changes the draft against its version (and the VAT line of the same base and rate with it); a choice that would
+  change nothing says so and saves nothing. Reverse charge is the purchase's,
   chosen on its line or on the VAT line beside it: the code goes onto the purchase line alone, which gets the input
   VAT and VAT due beside it at its own rate when that is Dutch, else the 21% or 9% the owner picks (core's
   `withReverseChargeVat`), unless an input VAT and a VAT due line of the line's code and base are there already; the
   supplier's VAT line of that base stays or goes to `review`. *Change* opens the draft's form (`EditDraft.tsx`): its day,
   words and lines, each line's account, debit or credit and VAT, lines added and taken out. A line Whombat parked on
   suspense shows “Choose an account” until the owner picks one. A line's reverse-charge VAT rows follow it: a changed
-  amount drops the VAT base that was its own amount and works the rows out again from the new one, another
-  reverse-charge code makes the rows again, any other code takes them out, and a row not yet readable takes no part.
+  amount drops the VAT base that was its own amount and works the rows out again from the new one, a changed account
+  works them out again for that account (gone on one that is no purchase, added once a new line gets its account),
+  another reverse-charge code makes the rows again, any other code takes them out, and a row not yet readable takes no
+  part. Amounts are shown and typed with the currency's own decimals (core's `currencyExponent`: none in yen, three in
+  dinars), in the form, the field form and a new entry alike.
   The form and *Choose VAT* keep the draft as they opened it and save against that version, so a draft changed
   meanwhile is refused as stale; so do the page's field form (*Edit*) with the dossier and *Reject the booking* with
   the draft. The booking says whether its month
@@ -786,12 +798,13 @@ imports and a mailbox, its dates following today.
 - archive duplicates and downloads;
 - events without names or amounts.
 
-`booking/booking.int.test.ts` covers drafts from dossiers (once only, the suspense account, defaults learned), bank
-matching (a part payment, bank costs, `paid_by_other`, `bankAct`), each entry's trail, a closed month refusing an
-approval, a bank line's draft that no longer books its statement line, a refund on a VAT account (also with lines that
-carry no link), the assistant's edit keeping a placeholder (also after the suspense role moved), a reverse-charge pair
-left at an earlier amount, a payment against an item past the exact range, a reversal that can't be reversed, and open
-items by side and past the exact range. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
+`booking/booking.int.test.ts` covers drafts from dossiers (once only, the suspense account, defaults learned, an invoice
+in another currency at the owner's rate), bank matching (a part payment, bank costs, `paid_by_other`, `bankAct`, a
+waiting payment saved under another kind), each entry's trail, a closed month refusing an approval, a bank line's draft
+that no longer books its statement line or pays more than is open (whatever its kind), a refund on a VAT account (also
+with lines that carry no link), the assistant's edit keeping a placeholder (also after the suspense role moved), a
+reverse-charge pair left at an earlier amount, a payment against an item past the exact range, a reversal that can't
+be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
 
