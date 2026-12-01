@@ -111,8 +111,9 @@ describe('a reaction to a Finance answer', () => {
       .where(and(eq(events.type, 'message.posted'), eq(events.burrowId, t.burrowId)))
       .orderBy(desc(events.seq))
       .limit(1);
-    expect((posted?.payload as { messageId?: string }).messageId).toBe(answer.id);
-    expect(await eventFacts(db(), posted as NonNullable<typeof posted>)).toBeNull();
+    if (!posted) throw new Error('no posted event');
+    expect((posted.payload as { messageId?: string }).messageId).toBe(answer.id);
+    expect(await eventFacts(db(), posted)).toBeNull();
 
     // Any other message's reaction keeps its words, for the automations that listen for it.
     await t.commit(IDS.mara, reactToMessage, { messageId: turn.root, value: 'thanks', on: true });
