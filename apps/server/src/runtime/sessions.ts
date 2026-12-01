@@ -46,7 +46,7 @@ import {
 import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { dispatches, principals, runs } from '../db/schema/index';
+import { dispatches, hermesSessionDrops, principals, runs } from '../db/schema/index';
 import { type CacheJudgement, judgeCache, type StoredUsage } from '../domain/cache-result';
 import {
   homeOf,
@@ -56,6 +56,8 @@ import {
 } from '../hermes-home/housekeeping';
 import { turnReadsAsMember } from '../members/approval-view';
 import type { DispatchRow } from './context';
+import { hasOutsidersMessages } from './outsiders-view';
+import { outsidersTurn } from './person';
 import { turnProviderSql } from './turn-runtime';
 
 /** How Whombat stores a Hermes session id (the runner's `HERMES_SESSION_PREFIX`). */
@@ -155,6 +157,9 @@ export async function chooseSession(
   served: readonly string[] | null,
 ): Promise<string | null> {
   if (!usesSessions(d)) return null;
+  // Where outsiders' messages are, the person's turns start afresh every time (`buildDispatchContext`): naming the
+  // session the runner won't get would make the turn leave it, and its own turn still names it.
+  if (!outsidersTurn(d) && (await hasOutsidersMessages(tx, d.conversationId, d.threadRootId))) return null;
   const [last] = await tx
     .select({ session: dispatches.providerSessionId, servedTools: dispatches.servedTools })
     .from(dispatches)
@@ -165,6 +170,8 @@ export async function chooseSession(
         ne(dispatches.id, d.id),
         inArray(dispatches.state, ['done', 'cancelled']),
         isNotNull(dispatches.finishedAt),
+        // A turn that ran: one queued again and then ended before a claim keeps its session but not when it ran.
+        isNotNull(dispatches.claimedAt),
       ),
     )
     .orderBy(desc(dispatches.finishedAt))
@@ -227,15 +234,38 @@ export async function mayCarryOn(
  */
 export async function leaveSession(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
-  d: Pick<DispatchRow, 'agentId' | 'onBehalfOfAccountId'>,
+  d: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId'>,
   session: string,
 ): Promise<void> {
   const key = sessionDropKey(session);
   if (key) return await dropSessions(ctx, [{ home: homeOf(d.onBehalfOfAccountId), session: key }]);
+  // The moving turn keeps its own record: what was hidden at its claim stays hidden from it.
   await ctx.tx
     .update(dispatches)
     .set({ hiddenChannels: null })
-    .where(and(eq(dispatches.agentId, d.agentId), eq(dispatches.providerSessionId, session)));
+    .where(
+      and(
+        eq(dispatches.agentId, d.agentId),
+        eq(dispatches.providerSessionId, session),
+        ne(dispatches.id, d.id),
+      ),
+    );
+}
+
+/**
+ * Whether a failed attempt's retry starts afresh: a Hermes turn that resumed an earlier turn's session, which Hermes's
+ * store may have lost (Digger keeps its session). The session the attempt ran in, the one it named or the one its last
+ * report named, is then left (`leaveSession`).
+ */
+export async function retriesFresh(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  row: DispatchRow,
+  reported: string | null | undefined,
+): Promise<boolean> {
+  if (row.engine === 'digger' || !(await resumedEarlierSession(ctx.tx, row))) return false;
+  const ran = reported ?? row.providerSessionId;
+  if (ran) await leaveSession(ctx, row, ran);
+  return true;
 }
 
 /**
@@ -344,6 +374,8 @@ async function lastTurnOf(db: Queryable, row: DispatchRow) {
         eq(dispatches.agentId, row.agentId),
         ne(dispatches.id, row.id),
         isNotNull(dispatches.finishedAt),
+        // One queued again after an attempt and ended before its next claim doesn't say when that attempt ran.
+        isNotNull(dispatches.claimedAt),
       ),
     )
     .orderBy(desc(dispatches.finishedAt))
@@ -451,12 +483,16 @@ async function sessionsWhere(db: Queryable, where: ReturnType<typeof and>): Prom
 
 /**
  * The sessions of a conversation's turns that began after `since`: what may hold a message from then on (a thread's
- * own turns, and later threads whose opening window showed it, CH-03).
+ * own turns, and later threads whose opening window showed it, CH-03). A turn queued again after a failed attempt keeps
+ * its session but not when that attempt began, so its session counts too.
  */
 export function sessionsSince(db: Queryable, conversationId: string, since: Date) {
   return sessionsWhere(
     db,
-    and(eq(dispatches.conversationId, conversationId), gte(dispatches.claimedAt, since)),
+    and(
+      eq(dispatches.conversationId, conversationId),
+      or(gte(dispatches.claimedAt, since), isNull(dispatches.claimedAt)),
+    ),
   );
 }
 
@@ -558,6 +594,24 @@ export async function dropSessions(
   });
   await recordForgottenSessions(ctx.tx, enriched, ctx.now);
   kickHermesHousekeeping(ctx);
+}
+
+/**
+ * A turn that ended for good may be the last one a forgotten Digger session's delete waited for (`hermes-home/
+ * housekeeping.ts`): the delete goes now, not at the next round.
+ */
+export async function turnEnded(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  dispatchId: string,
+): Promise<void> {
+  const [waiting] = await ctx.tx
+    .select({ session: hermesSessionDrops.sessionId })
+    .from(hermesSessionDrops)
+    .where(
+      and(isNull(hermesSessionDrops.handedAt), arrayContains(hermesSessionDrops.dispatchIds, [dispatchId])),
+    )
+    .limit(1);
+  if (waiting) kickHermesHousekeeping(ctx);
 }
 
 /**

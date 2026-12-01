@@ -111,10 +111,10 @@ import {
   chooseSession,
   claimedSession,
   forgetAheadSession,
-  leaveSession,
   resumedCacheResult,
-  resumedEarlierSession,
+  retriesFresh,
   sessionReport,
+  turnEnded,
   usesSessions,
 } from './sessions';
 import { FollowUps } from './steering';
@@ -205,6 +205,7 @@ interface RunnerInfo {
 }
 
 const LIVE = ['claimed', 'running'] as const;
+type FinalizeGuard = { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean; unsent?: boolean };
 /** How far back the sweep looks for the card of a schedule that already ended, which its ended turn never posted. */
 const ORPHAN_CARDS_WITHIN_MS = 24 * 3_600_000;
 const CLAIM_LOCK = 0x57484e52; // "WHNR": serializes claims so the in-flight invariant cannot race.
@@ -485,7 +486,8 @@ export class RunnerRuntime {
             { err: String(err), dispatchId: row.id },
             'could not build dispatch context',
           );
-          await this.finalize(row.id, { outcome: 'failed', error: `context: ${String(err)}` });
+          const error = `context: ${String(err)}`;
+          await this.finalize(row.id, { outcome: 'failed', error }, { unsent: true });
           continue;
         }
       }
@@ -828,7 +830,7 @@ export class RunnerRuntime {
       // so only its owner publishes "running"; every beat still renews the lease
       // and records its activity under the existing runner/attempt fence.
       const [before] = await tx
-        .select({ state: dispatches.state })
+        .select({ state: dispatches.state, providerSessionId: dispatches.providerSessionId })
         .from(dispatches)
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
         .for('update');
@@ -841,7 +843,7 @@ export class RunnerRuntime {
           leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
           // A live turn keeps its Whombat tools however long it runs, within its wall time (EA-04).
           tokenExpiresAt: slidTokenExpiry(this.services, now),
-          ...(await sessionReport(ctx, row, body)),
+          ...(await sessionReport(ctx, { ...row, providerSessionId: before.providerSessionId }, body)),
           ...(reason ? { cancelReason: reason } : {}),
         })
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
@@ -933,14 +935,14 @@ export class RunnerRuntime {
    * Ends a turn. `failed` is retried once (after `retryBackoffMs`) before it is final, unless its usage limit lasts
    * past that (the retry would only meet it; the failure queues it for after the reset, RA-32); the runner stopping
    * on purpose (`runner_shutdown`) requeues without counting, and so does an outsiders' turn that found its Hermes
-   * profile busy (after the backoff). With a `lease`, only the runner holding it
-   * may end the turn; with `expiredBy`, only a lease that expired by then is ended (the sweep); with
-   * `queuedOnly`, only a dispatch nobody claimed.
+   * profile busy (after the backoff). With a `lease`, only the runner holding it may end the turn; with `expiredBy`,
+   * only a lease that expired by then is ended (the sweep); with `queuedOnly`, only a dispatch nobody claimed; with
+   * `unsent`, one the runner never got, whose retry keeps its session.
    */
   async finalize(
     id: string,
     body: CompleteBody,
-    guard: { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean } = {},
+    guard: FinalizeGuard = {},
   ): Promise<DispatchRow['state'] | 'lease_lost'> {
     const now = this.services.clock();
     this.followUps.forget(id);
@@ -948,13 +950,12 @@ export class RunnerRuntime {
       const outcome = await this.finalizeIn(tx, session, id, body, guard, now);
       // A mail run's turn may tell its session only now, after Whombat ended it: forgotten with the email.
       await forgetLateMailSession(session, id, body.providerSessionId);
+      const ctx = { tx, services: this.services, background: session.background.bind(session), now };
       // A Looks ahead check's session goes as soon as the check ended (looks-ahead.md).
-      await forgetAheadSession(
-        { tx, services: this.services, background: session.background.bind(session), now },
-        id,
-        body.providerSessionId,
-      );
+      await forgetAheadSession(ctx, id, body.providerSessionId);
       if (outcome && outcome !== 'lease_lost') {
+        // A forgotten Digger session's delete may have waited only for this turn to end.
+        if (outcome.state !== 'queued') await turnEnded(ctx, id);
         // What the turn was still doing is interrupted, never done (WS-15); a new state is a lifecycle frame.
         await interruptActivity(tx, session, [id], now);
         if (outcome.changed) await publishDispatches(tx, session, [id]);
@@ -994,7 +995,7 @@ export class RunnerRuntime {
     session: TxSession,
     id: string,
     body: CompleteBody,
-    guard: { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean },
+    guard: FinalizeGuard,
     now: Date,
   ): Promise<
     | {
@@ -1127,11 +1128,9 @@ export class RunnerRuntime {
         !row.waitsOn &&
         (uncounted || row.attempts < this.options.maxAttempts)
       ) {
-        // Hermes retries a failed resumed session fresh because Hermes's store may have lost it; Digger keeps its session.
-        const freshRetry = row.engine !== 'digger' && !uncounted && (await resumedEarlierSession(tx, row));
-        // The session the attempt ran in: the one it named, or the one its last report named.
-        const ran = base.providerSessionId ?? row.providerSessionId;
-        if (freshRetry && ran) await leaveSession(ctx, row, ran);
+        // A failed resumed Hermes session is retried afresh (`retriesFresh`), unless the runner never got the turn.
+        const freshRetry =
+          !uncounted && !guard.unsent && (await retriesFresh(ctx, row, base.providerSessionId));
         await tx
           .update(dispatches)
           .set({

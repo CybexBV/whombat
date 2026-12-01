@@ -196,7 +196,10 @@ export class HermesHousekeeping {
     }
   }
 
-  /** Forgotten sessions not handed over yet go to the runner, by home; one a turn runs in waits for its end. */
+  /**
+   * Forgotten sessions not handed over yet go to the runner, by home; one a turn runs in waits for its end, and a Digger
+   * session for the end of every turn that ran in it.
+   */
   async #handOver(exec: HermesHomeExecutor): Promise<void> {
     const db = this.services.db;
     const rows = await db
@@ -227,7 +230,24 @@ export class HermesHousekeeping {
               .where(and(inArray(dispatches.state, [...LIVE]), inArray(dispatches.providerSessionId, named)))
           ).map((r) => r.session),
         );
-        const ready = batch.filter((item) => !live.has(providerSessionIdOfDropKey(item.sessionId)));
+        // A Digger session's delete takes the write records of the turns that ran in it, which a turn's retry reads to
+        // know what it already did: it waits until every one of them ended for good.
+        const ran = batch.flatMap((item) => item.dispatchIds ?? []);
+        const unended = new Set(
+          ran.length
+            ? (
+                await db
+                  .select({ id: dispatches.id })
+                  .from(dispatches)
+                  .where(and(inArray(dispatches.id, ran), inArray(dispatches.state, ['queued', ...LIVE])))
+              ).map((r) => r.id)
+            : [],
+        );
+        const ready = batch.filter(
+          (item) =>
+            !live.has(providerSessionIdOfDropKey(item.sessionId)) &&
+            !(item.dispatchIds ?? []).some((id) => unended.has(id)),
+        );
         if (ready.length === 0) continue;
         const dispatchesMap: Record<string, string[]> = {};
         for (const item of ready) {

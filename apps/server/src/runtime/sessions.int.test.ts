@@ -171,6 +171,80 @@ describe('a Chat thread’s Hermes session', () => {
     await complete(third, { outcome: 'done', providerSessionId: 'hermes:local-fresh' });
   });
 
+  it('a turn the server couldn’t hand to the runner keeps its session for the retry', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Look at the printer later.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-printer' });
+    await say(IDS.mara, IDS.dmDusty, 'And the scanner.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:local-printer');
+    // Its context couldn't be made: the runner never had the turn, so the session is as its last turn left it.
+    const error = 'context: the agent’s grants could not be read';
+    await t.services.runtime.finalize(second.dispatch.id, { outcome: 'failed', error }, { unsent: true });
+    const [requeued] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, second.dispatch.id));
+    expect(requeued).toMatchObject({ state: 'queued', providerSessionId: 'hermes:local-printer' });
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-printer'));
+    expect(drops).toHaveLength(0);
+    await t.services.db
+      .update(dispatches)
+      .set({ notBefore: null })
+      .where(eq(dispatches.id, second.dispatch.id));
+    const retry = await claim();
+    expect(retry.dispatch).toMatchObject({
+      id: second.dispatch.id,
+      providerSessionId: 'hermes:local-printer',
+    });
+    expect(retry.session).toMatchObject({ resumed: true });
+    await complete(retry, { outcome: 'done', providerSessionId: 'hermes:local-printer' });
+  });
+
+  it('a thread with outsiders’ messages starts each turn afresh and keeps the sessions its turns ran in', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Answer the plumber’s mail with me.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-plumber' });
+    const quote = await say(IDS.mara, IDS.dmDusty, 'The plumber wrote back.', root);
+    await t.services.db.update(messages).set({ outsidersRun: true }).where(eq(messages.id, quote));
+    await say(IDS.mara, IDS.dmDusty, 'What did he say?', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBeNull();
+    await complete(second, { outcome: 'done', providerSessionId: 'hermes:local-plumber-2' });
+    // The first turn's session isn't the second's to leave: it stays, named by the turn that ran in it.
+    const [kept] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, first.dispatch.id));
+    expect(kept?.providerSessionId).toBe('hermes:local-plumber');
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-plumber'));
+    expect(drops).toHaveLength(0);
+  });
+
+  it('a retry that ended before its next claim doesn’t hide what came since the session last ran', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'Plan the trip.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:local-trip' });
+    await say(IDS.mara, IDS.dmDusty, 'Book the hotel.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:local-trip');
+    await complete(second, { outcome: 'failed', error: RUNNER_SHUTDOWN });
+    // Ended while it waited, as a claim ends one whose run, asker or channel went: its session stays named.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', finishedAt: new Date(), error: 'moot' })
+      .where(eq(dispatches.id, second.dispatch.id));
+    await say(IDS.mara, IDS.dmDusty, 'And the train.', root);
+    const third = await claim();
+    expect(third.dispatch.providerSessionId).toBe('hermes:local-trip');
+    expect(third.session).toMatchObject({ resumed: true });
+    expect(shown(third)).toEqual(expect.arrayContaining(['Book the hotel.', 'And the train.']));
+    await complete(third, { outcome: 'done', providerSessionId: 'hermes:local-trip' });
+  });
+
   it('a turn served a tool its session never had starts a fresh one', async () => {
     const root = await say(IDS.mara, IDS.dmDusty, 'Clean up my inbox later.');
     const first = await claim();
@@ -241,6 +315,25 @@ describe('a Chat thread’s Hermes session', () => {
     await complete(next, { outcome: 'done' });
   });
 
+  it('an edited message drops the session of a turn waiting to try again', async () => {
+    const root = await say(IDS.mara, IDS.dmDusty, 'The alarm code is 5678.');
+    const turn = await claim();
+    await beat(turn, 'hermes:local-alarm');
+    const file = hermesSession('local-alarm');
+    // The runner stopped: the turn waits to run again in the same session, without a claim time of its own.
+    await complete(turn, { outcome: 'failed', error: RUNNER_SHUTDOWN });
+    expect(
+      (await t.commit(IDS.mara, editMessage, { messageId: root, text: 'The alarm code is secret.' })).status,
+    ).toBe('ok');
+    await t.services.background.settle();
+    await home.idle();
+    await waitFor(() => !existsSync(file), 5_000, 'the session deleted');
+    const retry = await claim();
+    expect(retry.dispatch).toMatchObject({ id: turn.dispatch.id, providerSessionId: null });
+    expect(shown(retry)).toContain('The alarm code is secret.');
+    await complete(retry, { outcome: 'done' });
+  });
+
   it('Clear chats deletes the room’s top-level sessions and keeps the threads’', async () => {
     const [thread] = await t.services.db
       .select({ id: dispatches.id })
@@ -295,6 +388,27 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
     await home.idle();
     expect(existsSync(file)).toBe(false);
     expect((await forgotten('local-garden'))?.handedAt).toBeInstanceOf(Date);
+  });
+
+  it('a Digger session’s delete waits until every turn that ran in it ended for good', async () => {
+    await say(IDS.mara, IDS.dmDusty, 'Tidy the shared drive.');
+    const turn = await claim();
+    // The turn moved off the session and waits to run again: its retry still reads its record of what it wrote.
+    await complete(turn, { outcome: 'failed', error: RUNNER_SHUTDOWN });
+    await t.services.db.insert(hermesSessionDrops).values({
+      home: 'person',
+      sessionId: 'digger:local-drive',
+      dispatchIds: [turn.dispatch.id],
+      droppedAt: new Date(),
+    });
+    await hermesHousekeeping(t.services).run();
+    expect(await forgotten('digger:local-drive')).toMatchObject({ handedAt: null });
+    const retry = await claim();
+    expect(retry.dispatch.id).toBe(turn.dispatch.id);
+    await complete(retry, { outcome: 'done' });
+    await hermesHousekeeping(t.services).run();
+    await home.idle();
+    expect((await forgotten('digger:local-drive'))?.handedAt).toBeInstanceOf(Date);
   });
 
   it('a turn that reports a session after it was forgotten doesn’t name it again', async () => {
