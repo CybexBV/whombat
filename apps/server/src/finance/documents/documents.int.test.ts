@@ -334,7 +334,9 @@ describe('invoices', () => {
   });
 
   it('links a credit note to the invoice it corrects', async () => {
-    const note = await dossierOf(await upload('CN-2026-0007.xml', await readBytes('ubl-credit-note.xml')));
+    const note = await dossierOf(
+      await upload('credit-note-0007.xml', await readBytes('ubl-credit-note.xml')),
+    );
     expect(note).toMatchObject({
       kind: 'purchase_credit_note',
       administrationId: holding,
