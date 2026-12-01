@@ -50,6 +50,7 @@ export function resourceKey(ref: ResourceRef): string {
   if (ref.kind === 'attachment')
     return `att:${ref.burrow}:${ref.attachmentId}${ref.variant === 'preview' ? ':preview' : ''}`;
   if (ref.kind === 'backup-file') return `bkf:${ref.burrow}:${ref.backupFileId}`;
+  if (ref.kind === 'finance-document') return `fdc:${ref.burrow}:${ref.documentId}`;
   // A ref is up to 600 characters: its hash keeps the key short enough for a file name (the phone's cache).
   if (ref.kind === 'thing-image')
     return `img:${bytesToHex(sha256(new TextEncoder().encode(`${ref.burrow}\n${ref.thing}\n${ref.ref}`))).slice(0, 40)}`;

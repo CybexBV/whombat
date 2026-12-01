@@ -152,6 +152,10 @@ const k = {
   backupRestore: endpointKey(api.backups.getRestore, { params: { ...B, restoreId: 'bkr_aaaaaaaaaaaa' } }),
   deployments: endpointKey(api.deployments.list, { params: B }),
   deployBoard: endpointKey(api.deployments.environments, { params: B }),
+  financeStatus: endpointKey(api.finance.status, { params: B }),
+  financeAccounts: endpointKey(api.finance.accountsList, {
+    params: { ...B, administrationId: 'fad_aaaaaaaaaaaa' },
+  }),
 };
 
 const usageSnapshot: SubscriptionUsage = {
@@ -753,6 +757,22 @@ const cases: Case[] = [
       expect(qc.getQueryState(k.backupFile)?.isInvalidated).toBe(true);
       expect(qc.getQueryState(k.otherBackupFile)?.isInvalidated).toBe(false);
       expect(qc.getQueryState(k.backupRestore)?.isInvalidated).toBe(false);
+    },
+  },
+  {
+    type: 'finance.changed',
+    name: 'every Finance read refetches, and nothing else',
+    seed: (qc) => {
+      // Only whether they refetch matters here, not what a view holds.
+      qc.setQueryData(k.financeStatus, {} as never);
+      qc.setQueryData(k.financeAccounts, {} as never);
+      qc.setQueryData(k.backups, { files: [], uploads: [], restores: [] });
+    },
+    events: [[{ type: 'finance.changed', administrationId: 'fad_aaaaaaaaaaaa', areas: ['accounts'] }, 1]],
+    check: (qc) => {
+      expect(qc.getQueryState(k.financeStatus)?.isInvalidated).toBe(true);
+      expect(qc.getQueryState(k.financeAccounts)?.isInvalidated).toBe(true);
+      expect(qc.getQueryState(k.backups)?.isInvalidated).toBe(false);
     },
   },
   {

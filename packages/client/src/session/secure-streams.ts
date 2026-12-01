@@ -153,7 +153,18 @@ export function createStreams(core: StreamsCore) {
                   ref: ref.ref,
                 },
               }
-            : { kind: 'export' as const, op: ref.op, input: ref.input as never };
+            : ref.kind === 'finance-document'
+              ? {
+                  kind: 'download' as const,
+                  // An original in the finance archive (session minor 28; Whombat finance.md).
+                  resource: {
+                    type: 'finance-document' as const,
+                    burrow: ref.burrow,
+                    documentId: ref.documentId,
+                  },
+                  ...range,
+                }
+              : { kind: 'export' as const, op: ref.op, input: ref.input as never };
     let meta: ResourceMeta;
     try {
       meta = await new Promise<ResourceMeta>((resolve, reject) => {
@@ -212,7 +223,8 @@ export function createStreams(core: StreamsCore) {
     // A box at minor 7 or later takes a backup file without its whole sha256 (CT-1695): each chunk is checked as it
     // arrives and the box hashes the file once it is all there, so the file isn't read twice here.
     // Every box of session major 5 takes a backup file without its sha256 up front (it was minor 7 of major 4).
-    const unhashed = target.type === 'backup-file';
+    // A finance document goes the same way (session minor 28): the box works out its sha256 as it stores it.
+    const unhashed = target.type === 'backup-file' || target.type === 'finance-document';
     let whole: string | null = null;
     if (!unhashed) {
       // Pass 1: the whole-file hash, one chunk in memory at a time.
@@ -314,7 +326,9 @@ export function createStreams(core: StreamsCore) {
               ? { type: 'backup-file', burrow: target.burrow, stagedBackupId: target.stagedBackupId }
               : target.type === 'dictation'
                 ? { type: 'dictation', burrow: target.burrow }
-                : { type: 'attachment', burrow: target.burrow, attachmentId: target.attachmentId },
+                : target.type === 'finance-document'
+                  ? { type: 'finance-document', burrow: target.burrow, uploadId: target.uploadId }
+                  : { type: 'attachment', burrow: target.burrow, attachmentId: target.attachmentId },
           size: source.size,
           ...(whole ? { sha256: whole } : {}),
           chunkSize,
