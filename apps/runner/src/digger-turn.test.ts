@@ -194,7 +194,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
     // With its error, so a failure says why.
     expect({ outcome: diggerOutcome?.outcome, error: diggerOutcome?.error }).toEqual({ outcome: 'done' });
     expect(isDiggerSessionId(diggerOutcome?.providerSessionId)).toBe(true);
-    expect(mcp.posts[0]?.text).toMatch(/Digger/i);
+    expect(mcp.posts[0]?.text).toMatch(/Whombat Engine/i);
     expect(api.claims[0]).toMatchObject({ engines: ['hermes', 'digger'] });
     expect(tasks).toHaveLength(1);
 

@@ -357,7 +357,7 @@ export const setAiGateway = defineCommand({
 
 /** What the person and the assistant hear when Digger is switched on for a box that doesn't follow Beta. */
 export const DIGGER_BETA_ONLY_TEXT =
-  'Digger can only be switched on while this Whombat gets Beta updates (Settings → This Whombat → About → Updates).';
+  'Whombat Engine can only be switched on while this Whombat gets Beta updates (Settings → This Whombat → About → Updates).';
 
 /**
  * Digger is still being built: it may be switched on only on a box that follows Beta, whoever asks (the apps hide the
@@ -377,7 +377,7 @@ async function refuseDiggerOffBeta(ctx: ApplyContext): Promise<void> {
 export const setDiggerNewChats = defineCommand({
   name: 'set_digger_new_chats',
   schema: SetDiggerNewChatsBody,
-  requiredKey: () => manage('change whether new private chats start on Digger'),
+  requiredKey: () => manage('change whether new private chats start on Whombat Engine'),
   async apply(tx, ctx, input) {
     if (input.diggerNewChats === diggerNewChatsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
@@ -391,8 +391,8 @@ export const setDiggerNewChats = defineCommand({
       type: 'burrow.digger_new_chats_changed',
       kind: 'System',
       text: input.diggerNewChats
-        ? 'Started new private chats on Digger'
-        : 'Stopped starting new private chats on Digger',
+        ? 'Started new private chats on Whombat Engine'
+        : 'Stopped starting new private chats on Whombat Engine',
       where: burrowWhere(ctx.services, ctx.burrow.slug),
       payload: { diggerNewChats: input.diggerNewChats },
     });
@@ -413,7 +413,7 @@ export const setDiggerNewChats = defineCommand({
 export const setDiggerAllTurns = defineCommand({
   name: 'set_digger_all_turns',
   schema: SetDiggerAllTurnsBody,
-  requiredKey: () => manage('change whether every turn Digger can run starts on Digger'),
+  requiredKey: () => manage('change whether every turn Whombat Engine can run starts on it'),
   async apply(tx, ctx, input) {
     if (input.diggerAllTurns === diggerAllTurnsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
@@ -427,8 +427,8 @@ export const setDiggerAllTurns = defineCommand({
       type: 'burrow.digger_all_turns_changed',
       kind: 'System',
       text: input.diggerAllTurns
-        ? 'Started running every supported turn on Digger'
-        : 'Stopped running every supported turn on Digger',
+        ? 'Started running every supported turn on Whombat Engine'
+        : 'Stopped running every supported turn on Whombat Engine',
       where: burrowWhere(ctx.services, ctx.burrow.slug),
       payload: { diggerAllTurns: input.diggerAllTurns },
     });

@@ -70,7 +70,7 @@ export function resolveTurnProfile(
   const outside = start.outside === true;
   const rawProfile = start.profileDir?.trim() || options.defaultProfileDir?.trim() || env.HERMES_HOME?.trim();
   if (!rawProfile) {
-    throw new OutsiderProfileError('No profile directory is configured for this Digger turn.');
+    throw new OutsiderProfileError('No profile directory is configured for this Whombat Engine turn.');
   }
   const profileDir = resolve(rawProfile);
 

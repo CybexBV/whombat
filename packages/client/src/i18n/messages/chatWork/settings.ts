@@ -151,8 +151,8 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
       ownChoice: 'When it’s off: {choice}',
     },
     digger: {
-      label: 'Use Digger',
-      hint: 'Digger is Whombat’s own, quicker way to run {assistant}. It’s new, so it’s only on Beta. Chats you already have stay as they are.',
+      label: 'Use Whombat Engine',
+      hint: 'Whombat Engine is Whombat’s own, quicker way to run {assistant}. It’s new, so it’s only on Beta. Chats you already have stay as they are.',
     },
     imap: {
       name: 'Email (IMAP)',
@@ -550,8 +550,8 @@ export const SETTINGS_AREA_WORDS = treeCatalogs(
       ownChoice: 'Als het uit staat: {choice}',
     },
     digger: {
-      label: 'Digger gebruiken',
-      hint: 'Digger is Whombats eigen, snellere manier om {assistant} te laten werken. Het is nieuw, dus alleen op Beta. Chats die je al hebt blijven zoals ze zijn.',
+      label: 'Whombat Engine gebruiken',
+      hint: 'Whombat Engine is Whombats eigen, snellere manier om {assistant} te laten werken. Het is nieuw, dus alleen op Beta. Chats die je al hebt blijven zoals ze zijn.',
     },
     imap: {
       name: 'E-mail (IMAP)',

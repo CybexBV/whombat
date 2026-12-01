@@ -408,7 +408,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
         return {
           ready: false,
           problem: 'missing_files',
-          detail: 'Digger isn’t installed on this Whombat.',
+          detail: 'Whombat Engine isn’t installed on this Whombat.',
           nodeVersion: process.versions.node,
           claudeVersion: null,
         };
