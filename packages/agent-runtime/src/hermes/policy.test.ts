@@ -5,6 +5,7 @@ import { networkFor, toolKeyAccess } from '../persona/access';
 import { base } from '../testing/contexts';
 import {
   FINANCE_MEMORY_REFUSED,
+  FINANCE_SESSIONS_REFUSED,
   HERMES_POLICY_FILE,
   type HermesPolicy,
   HIDDEN_CHANNELS_SESSIONS_REFUSED,
@@ -12,7 +13,6 @@ import {
   hermesPolicyJson,
   keyOffText,
   MEMBER_SESSIONS_REFUSED,
-  SHARED_ANSWER_SESSIONS_REFUSED,
   WEB_EXTRACT_REFUSED,
 } from './policy';
 
@@ -354,7 +354,7 @@ describe('a turn the server keeps out of past sessions (Whombat finance.md)', ()
     const policy = hermesPolicy(shared());
     expect(decide(policy, 'session_search')).toMatchObject({
       action: 'block',
-      message: SHARED_ANSWER_SESSIONS_REFUSED,
+      message: FINANCE_SESSIONS_REFUSED,
     });
     expect(policy.review).not.toBe(false);
     for (const tool of ['memory', 'skills_list', 'mcp__whombat__read_conversation', 'terminal'])
@@ -369,7 +369,7 @@ describe('a turn the server keeps out of past sessions (Whombat finance.md)', ()
     });
   });
 
-  it('searches as before when the server says nothing or allows it (an older server, Finance off, the owner’s Chat)', () => {
+  it('searches as before when the server says nothing or allows it (an older server, a box that never had Finance)', () => {
     expect(decide(hermesPolicy(turn({})), 'session_search')).toMatchObject({ action: 'allow' });
     expect(decide(hermesPolicy(shared({ pastSessions: true })), 'session_search')).toMatchObject({
       action: 'allow',
@@ -415,16 +415,18 @@ describe('Finance’s results stay out of memory and skills (Whombat finance.md)
       expect(decide(hermesPolicy(turn({})), tool, skill)).toMatchObject({ action: 'allow' });
   });
 
-  it('counts the search of past sessions as private where they hold Finance’s answers, and only there', () => {
-    const tools = (ctx: DispatchContext) => hermesPolicy(ctx).privateTools?.tools ?? [];
-    const books = DispatchContext.parse({ ...turn({}), privateSessions: true });
-    expect(matches(tools(books), 'session_search')).toBe(true);
-    expect(matches(tools(books), 'mcp__whombat__finance_overview')).toBe(true);
-    expect(
-      matches(hermesPolicy(books, { replyOnly: true }).privateTools?.tools ?? [], 'session_search'),
-    ).toBe(true);
-    expect(matches(tools(turn({})), 'session_search')).toBe(false);
-    expect(decide(hermesPolicy(books), 'session_search')).toMatchObject({ action: 'allow' });
+  it('never counts the search of past sessions as private: where Finance was, no turn searches them at all', () => {
+    // The owner's own Chat on a box that had Finance, with and without a Finance answer in view: the server sends
+    // `pastSessions: false` in both, since what the search finds reaches it too late to mark the reply.
+    for (const over of [{ pastSessions: false }, { pastSessions: false, memoryWrites: false }]) {
+      const policy = hermesPolicy(DispatchContext.parse({ ...turn({}), ...over }));
+      expect(decide(policy, 'session_search')).toMatchObject({
+        action: 'block',
+        message: FINANCE_SESSIONS_REFUSED,
+      });
+      expect(matches(policy.privateTools?.tools ?? [], 'session_search')).toBe(false);
+      expect(matches(policy.privateTools?.tools ?? [], 'mcp__whombat__finance_overview')).toBe(true);
+    }
   });
 
   it('any other turn keeps memory and its review', () => {

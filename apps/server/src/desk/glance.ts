@@ -557,10 +557,25 @@ async function questionAsk(
 ): Promise<PlacedAsk | null> {
   const id = item.ref.id;
   const [row] = await services.db
-    .select({ text: messages.text, conversationId: messages.conversationId })
+    .select({ text: messages.text, conversationId: messages.conversationId, finance: messages.finance })
     .from(messages)
     .where(and(eq(messages.id, id)));
   if (!screenText(item.title, 120)) return null;
+  // A question with what Finance gave back in view: the Inbox's fixed line only, no words of its own, and answered on
+  // the phone, where its thread shows.
+  if (row?.finance)
+    return {
+      ask: {
+        number: numbers.of(id),
+        kind: 'question',
+        title: screenText(item.title, 120),
+        at: item.at,
+        onDesk: false,
+        phoneReason: 'money',
+      },
+      at: { conversationId: row.conversationId, messageId: id },
+      phoneOnly: true,
+    };
   const ask = deskQuestionAsk(numbers.of(id), item, row?.text ?? '');
   return ask && row ? { ask, at: { conversationId: row.conversationId, messageId: id } } : null;
 }

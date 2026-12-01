@@ -476,7 +476,7 @@ async function searchScope(
   const where: SQL[] = [
     eq(searchDocuments.burrowId, burrow.id),
     // Documents of messages indexed before they stopped being indexed: an assessor's output (FB-F3-03), what an
-    // outsiders' run posted.
+    // outsiders' run posted, a Finance answer.
     notExists(
       db
         .select({ id: messages.id })
@@ -484,7 +484,11 @@ async function searchScope(
         .where(
           and(
             eq(messages.id, searchDocuments.id),
-            or(inArray(messages.provenance, [...UNSEARCHABLE_PROVENANCE]), eq(messages.outsidersRun, true)),
+            or(
+              inArray(messages.provenance, [...UNSEARCHABLE_PROVENANCE]),
+              eq(messages.outsidersRun, true),
+              eq(messages.finance, true),
+            ),
           ),
         ),
     ),

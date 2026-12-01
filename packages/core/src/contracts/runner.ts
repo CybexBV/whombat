@@ -149,7 +149,7 @@ import {
   LocalModelDispatchContext,
   WebSearchDispatchContext,
 } from './runner-gateway.js';
-import { DispatchSession, MemoryWrites, PastSessions, PrivateSessions } from './runner-sessions.js';
+import { DispatchSession, MemoryWrites, PastSessions } from './runner-sessions.js';
 import { VaultDispatchContext } from './vault.js';
 
 export {
@@ -1014,10 +1014,9 @@ export const DispatchContext = z.object({
    * thread. Null: a turn without one (a search answer).
    */
   session: DispatchSession.nullable().default(null),
-  /** Past sessions, memory and skills in this turn (`PastSessions`, `MemoryWrites`, `PrivateSessions`); absent: as before. */
+  /** Past sessions, memory and skills in this turn (`PastSessions`, `MemoryWrites`); absent: as before. */
   pastSessions: PastSessions,
   memoryWrites: MemoryWrites,
-  privateSessions: PrivateSessions,
   /** A Whombat Feedback assessment (trigger `feedback`): the report and what the turn may do. */
   feedback: FeedbackDispatchContext.nullable().optional(),
   /** An approved development handoff (the trigger is its message): the report and its assessment as data. */

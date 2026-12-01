@@ -342,6 +342,12 @@ export type BackupHermesArchive = z.infer<typeof BackupHermesArchive>;
 export const BackupHermesHomeRecord = rec('hermes_home', {
   home: HermesHome,
   archive: BackupHermesArchive,
+  /**
+   * The Whombat had Finance when the home was saved (Whombat finance.md), so its sessions may hold what Finance gave
+   * back: a restore records that Finance was here, switched off, and the engines' search of past sessions stays closed.
+   * Written only when true; a release before it drops the member.
+   */
+  finance: z.literal(true).optional(),
 });
 export type BackupHermesHomeRecord = z.infer<typeof BackupHermesHomeRecord>;
 
@@ -861,6 +867,12 @@ export const BackupMessageRecord = rec('message', {
    * key, as every record drops a member it doesn't know.
    */
   outsidersRun: z.boolean().default(false),
+  /**
+   * A Finance answer (`messages.finance` on the server, Whombat finance.md): restored with its mark, so search, notices
+   * and other turns' reads keep leaving its words out, and Finance counts as having been here. Written only when true;
+   * a release before it drops the member.
+   */
+  finance: z.literal(true).optional(),
   /** Link previews as shown (`LinkPreview[]`). */
   previews: z.array(JsonObject).max(3).nullable().default(null),
   /** What a Chat thread is about (0.117, CT-904): its first message's subject chip. */

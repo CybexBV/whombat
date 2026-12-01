@@ -18,7 +18,7 @@ import { simulateExecutors } from '../test/approvals';
 import { useTestServer } from '../test/harness';
 import { mcpClient, type TestMcp } from '../test/mcp';
 import { agentTokenFor, type TestDispatchOptions } from '../test/tokens';
-import { withToolActivity } from './activity-mcp';
+import { FINANCE_UNRECORDED, withToolActivity } from './activity-mcp';
 
 const t = useTestServer({ seed: true, listen: true });
 const clients: TestMcp[] = [];
@@ -151,5 +151,43 @@ describe('a Whombat tool call is its dispatch’s activity row', () => {
     const out = await withToolActivity(t.services, { dispatchId }, 'post_message', {}, async () => answer);
     expect(out).toBe(answer);
     expect(await rowsOf(dispatchId)).toEqual([]);
+  });
+
+  it('a Finance call whose row can’t be written doesn’t run: the turn isn’t live, or the write fails', async () => {
+    const ran: string[] = [];
+    const finance = (dispatchId: string) =>
+      withToolActivity(t.services, { dispatchId }, 'finance_overview', {}, async () => {
+        ran.push(dispatchId);
+        return { content: [{ type: 'text', text: '{"status":"ok"}' }], structuredContent: {} };
+      });
+    const queued = (await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing)).dispatchId;
+    await t.services.db.update(dispatches).set({ state: 'queued' }).where(eq(dispatches.id, queued));
+    const out = await finance(queued);
+    expect(out.isError).toBe(true);
+    expect(out.structuredContent).toEqual({ error: { code: 'unavailable', message: FINANCE_UNRECORDED } });
+    expect(await rowsOf(queued)).toEqual([]);
+
+    // A turn that is gone, and a write that fails, refuse the same way.
+    expect((await finance('dsp_gone')).isError).toBe(true);
+    const live = (await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing)).dispatchId;
+    const pipeline = Object.create(t.services.pipeline, {
+      transactAccount: {
+        value: async () => {
+          throw new Error('the database is away');
+        },
+      },
+    });
+    const broken = { ...t.services, pipeline };
+    const failed = await withToolActivity(broken, { dispatchId: live }, 'finance_overview', {}, async () => {
+      ran.push(live);
+      return { content: [], structuredContent: {} };
+    });
+    expect(failed.isError).toBe(true);
+    expect(ran).toEqual([]);
+
+    // A live turn runs it, with its row.
+    expect((await finance(live)).isError).not.toBe(true);
+    expect(ran).toEqual([live]);
+    expect(await rowsOf(live)).toHaveLength(1);
   });
 });

@@ -43,6 +43,7 @@ import {
   catalogConnections,
   channelMembers,
   conversations,
+  financeModule,
   messages,
   principals,
   repos,
@@ -93,6 +94,8 @@ afterAll(() => rmSync(workspaces, { recursive: true, force: true }));
 const PASSWORD = 'correct horse battery';
 /** A word of what an approval in the channel would do: its card's words say it, and a restore must not keep them. */
 const SECRET = 'zebra-ledger';
+/** The words of a Finance answer in Mara's Chat (`messages.finance`). */
+const BOOKS = 'Acme Supplies B.V. is owed 4.321,00 for the heat pump.';
 // Servers need the hosts service (stream V's tests, BF-13).
 const ALL = BACKUP_CATEGORY_IDS.filter((id) => id !== 'servers') as BackupCategoryId[];
 let maraCookie = '';
@@ -304,6 +307,13 @@ beforeAll(async () => {
   if (pill.status !== 'ok') throw new Error('no card');
   const [pillRow] = await s.db.select().from(messages).where(eq(messages.id, pill.result.messageId));
   pillAt = pillRow?.createdAt as Date;
+  // Finance was here, switched off since, and the assistant's Finance answer in Mara's Chat.
+  await s.db
+    .insert(financeModule)
+    .values({ burrowId: TEST_BURROW_ID, enabled: false, changedAt: new Date() });
+  const answered = await t.commit(IDS.dusty, sendMessage, { conversationId: IDS.dmDusty, text: BOOKS });
+  if (answered.status !== 'ok') throw new Error('no Finance answer');
+  await s.db.update(messages).set({ finance: true }).where(eq(messages.id, answered.result.id));
   const second = await createBurrow(t.services, mara?.accountId as string, 'Restored Place', {
     besideOwn: true,
   });
@@ -366,6 +376,12 @@ describe('making a file', () => {
     expect(text).toContain('mara-own-token');
     // Every room is the person's (one-person.md OP-S75).
     expect(text).toContain('dusty-only');
+    // The Finance answer keeps its mark, the homes say Finance was here, and no other message carries the member.
+    const marked = lines.filter((l) => l.type === 'message' && 'finance' in l);
+    expect(marked).toEqual([expect.objectContaining({ text: BOOKS, finance: true })]);
+    const homes = lines.filter((l) => l.type === 'hermes_home');
+    expect(homes.length).toBeGreaterThan(0);
+    for (const home of homes) expect(home.finance).toBe(true);
     // Nothing readable outside the encryption.
     expect(fileBytes.includes(Buffer.from('sk_live_mara'))).toBe(false);
     expect(fileBytes.includes(Buffer.from('Burrow HQ'))).toBe(false);
@@ -540,6 +556,24 @@ describe('restoring it', () => {
     expect((await readFile(join(repo?.originPath as string, 'HEAD'), 'utf8')).trim()).toBe(
       'ref: refs/heads/main',
     );
+  });
+
+  it('brings a Finance answer back with its mark, unfound by search, and Finance as having been here, off', async () => {
+    const db = t.services.db;
+    await t.services.background.settle();
+    const [back] = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.burrowId, target.burrowId), eq(messages.text, BOOKS)));
+    expect(back?.finance).toBe(true);
+    expect(
+      await db
+        .select()
+        .from(searchDocuments)
+        .where(eq(searchDocuments.id, back?.id as string)),
+    ).toEqual([]);
+    const [module] = await db.select().from(financeModule).where(eq(financeModule.burrowId, target.burrowId));
+    expect(module?.enabled).toBe(false);
   });
 
   it('brings an approval card’s message back without what it would do; a card that comes back keeps its words', async () => {

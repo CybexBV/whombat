@@ -1,9 +1,9 @@
 /**
  * What Finance gave back stays in the owner's private Chat (`finance-view.ts`, docs/architecture/finance.md): what the
  * assistant posts once a Finance answer is in view is a Finance answer itself; a turn with one in view (a fresh session
- * in that thread, a reminder, a yes to a Finance card) writes nothing to memory; in the owner's Chat the engine's search
- * of past sessions counts as Finance's; search never finds a Finance answer, a read from another thread or a channel
- * gets one line, and its notification says only who answered in Finance.
+ * in that thread, a reminder, a yes to a Finance card) writes nothing to memory; no turn searches the engine's past
+ * sessions, the owner's Chat included; search never finds a Finance answer, a read by a turn without one in view gets
+ * one line, and its notification says only who answered in Finance.
  * Needs Postgres: turns, messages, activity rows, approvals, notifications and search entries are rows, and posting
  * goes through the commit pipeline.
  */
@@ -13,17 +13,25 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { createChannel } from '../channels/commands';
 import { sendMessage } from '../commands/messages';
+import { loadBurrowRow } from '../commit/pipeline';
 import {
   approvals,
+  conversations,
   dispatches,
+  doneTasks,
   financeModule,
   messages,
   notifications,
   searchDocuments,
 } from '../db/schema/index';
+import { buildFullGlance, QuestionNumbers } from '../desk/glance';
+import { indexMessage } from '../domain/search-index';
 import { financeSetEnabled } from '../finance/commands/settings';
+import { needsYou } from '../home/overview';
 import { tServer } from '../i18n/catalog';
 import { callTool } from '../mcp/server';
+import { loadAgentRow, loadPrincipalRow } from '../read/principals';
+import { workOverview } from '../read/work-overview';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor } from '../test/tokens';
@@ -96,6 +104,23 @@ async function readConversation(auth: AgentAuth, conversationId: string, threadR
   return (res.structuredContent as { messages: { id: string; text: string }[] }).messages;
 }
 
+/** A turn of Dusty's at the top of a flat room (a task chat), woken by the owner's words there. */
+async function flatTurn(conversationId: string): Promise<AgentAuth> {
+  const messageId = await said(conversationId, 'And the books?');
+  const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, conversationId, {
+    trigger: 'dm',
+    messageId,
+    threadRootId: null,
+  });
+  return { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+}
+
+async function readRoom(auth: AgentAuth, conversationId: string) {
+  const res = await callTool(t.services, auth, 'read_conversation', { conversationId, limit: 50 });
+  expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+  return (res.structuredContent as { messages: { id: string; text: string }[] }).messages;
+}
+
 beforeAll(async () => {
   await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
 });
@@ -154,25 +179,42 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     const granted = await turn();
     await db().update(dispatches).set({ approvalId: card.id }).where(eq(dispatches.id, granted.dispatchId));
     expect((await context(granted)).memoryWrites).toBe(false);
+
+    // The card in a thread of the Chat: read from another thread it is one line too, its own thread reads it whole.
+    const asked = await turn();
+    const [cardMessage] = await db()
+      .insert(messages)
+      .values({
+        id: newId('message'),
+        burrowId: TEST_BURROW_ID,
+        conversationId: CHAT,
+        authorId: IDS.dusty,
+        createdAt: new Date(),
+        text: `Post the booking of ${FIGURE}?`,
+        threadRootId: asked.root,
+        card: { kind: 'approval', approvalId: card.id },
+      })
+      .returning();
+    if (!cardMessage) throw new Error('no card message');
+    const elsewhere = await readConversation(await turn(), CHAT, asked.root);
+    expect(elsewhere.find((m) => m.id === cardMessage.id)?.text).toBe(FINANCE_ANSWER_LINE);
+    expect(JSON.stringify(elsewhere)).not.toContain(FIGURE);
+    const own = await readConversation(await turn({ root: asked.root }), CHAT, asked.root);
+    expect(own.find((m) => m.id === cardMessage.id)?.text).toContain(FIGURE);
   });
 
-  it('in the owner’s Chat a search of past sessions counts as Finance’s; elsewhere there is none', async () => {
+  it('once Finance was here no turn searches past sessions, the owner’s private Chat included', async () => {
     const made = await t.commit(IDS.mara, createChannel, { name: 'books-view' });
     if (made.status !== 'ok') throw new Error('no channel');
-    const mine = await context(await turn());
-    expect(mine.privateSessions).toBe(true);
-    expect(mine.pastSessions).toBeUndefined();
+    expect((await context(await turn())).pastSessions).toBe(false);
     const shared = await context(
       await turn({ conversationId: made.result.conversationId, trigger: 'mention' }),
     );
     expect(shared.pastSessions).toBe(false);
-    expect(shared.privateSessions).toBeUndefined();
     // A box that never had Finance: as before.
     await db().delete(financeModule).where(eq(financeModule.burrowId, TEST_BURROW_ID));
     try {
-      const plain = await context(await turn());
-      expect(plain.privateSessions).toBeUndefined();
-      expect(plain.pastSessions).toBeUndefined();
+      expect((await context(await turn())).pastSessions).toBeUndefined();
     } finally {
       await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
     }
@@ -186,6 +228,17 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     await t.services.background.settle();
 
     expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, secret.id))).toEqual([]);
+    // Nor an entry made before its mark: search leaves it out while it is there.
+    await db().update(messages).set({ finance: false }).where(eq(messages.id, secret.id));
+    await indexMessage(db(), secret.id);
+    await db().update(messages).set({ finance: true }).where(eq(messages.id, secret.id));
+    expect(await db().select().from(searchDocuments).where(eq(searchDocuments.id, secret.id))).toHaveLength(
+      1,
+    );
+    const found = await callTool(t.services, books, 'search', { query: 'Acme' });
+    expect(found.isError, JSON.stringify(found.structuredContent)).not.toBe(true);
+    expect(JSON.stringify(found.structuredContent)).not.toContain(secret.id);
+    await db().delete(searchDocuments).where(eq(searchDocuments.id, secret.id));
 
     // The Inbox row and push preview: who answered, in Finance; never the figure.
     const told = await db().select().from(notifications).where(eq(notifications.messageId, secret.id));
@@ -207,5 +260,96 @@ describe('what Finance gave back stays in the owner’s Chat', () => {
     const read = await readConversation(channelTurn, CHAT, books.root);
     expect(read.find((m) => m.id === secret.id)?.text).toBe(FINANCE_ANSWER_LINE);
     expect(JSON.stringify(read)).not.toContain(FIGURE);
+  });
+
+  it('a flat room’s older Finance answer reads as one line to a turn whose window has moved past it', async () => {
+    // A task chat: one of the owner's flat rooms with the assistant.
+    const room = newId('conversation');
+    await db().insert(conversations).values({
+      id: room,
+      burrowId: TEST_BURROW_ID,
+      kind: 'dm',
+      slug: 'dusty--mara--tsk_books',
+      title: 'Dusty',
+      topic: '',
+      dmAgentId: IDS.dusty,
+      dmPersonId: IDS.mara,
+      taskKey: 'tsk_books',
+      chatTitle: 'The books',
+      createdAt: new Date(),
+    });
+    const books = await flatTurn(room);
+    await readBooks(books);
+    const res = await callTool(t.services, books, 'post_message', {
+      conversationId: room,
+      text: `You owe ${FIGURE}.`,
+    });
+    expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+    const secret = (res.structuredContent as { messageId: string }).messageId;
+    const [row] = await db().select().from(messages).where(eq(messages.id, secret));
+    expect(row?.finance).toBe(true);
+    for (let i = 0; i <= FINANCE_VIEW_ROOM; i++) await said(room, `Note ${i}`);
+
+    // Its window no longer shows the answer: memory stays open, so a long read gets the line.
+    const later = await flatTurn(room);
+    expect((await context(later)).memoryWrites).toBeUndefined();
+    const read = await readRoom(later, room);
+    expect(read.find((m) => m.id === secret)?.text).toBe(FINANCE_ANSWER_LINE);
+    expect(JSON.stringify(read)).not.toContain(FIGURE);
+
+    // A turn there that has Finance in view (it ran a Finance tool) reads it in full.
+    const again = await flatTurn(room);
+    await readBooks(again);
+    expect((await readRoom(again, room)).find((m) => m.id === secret)?.text).toContain(FIGURE);
+  });
+
+  it('a Finance question shows in the Inbox, the work list and on the desk by its fixed line only; its done words stay', async () => {
+    const books = await turn();
+    await readBooks(books);
+    const res = await callTool(t.services, books, 'reply_in_thread', {
+      messageId: books.root,
+      text: `Shall I book ${FIGURE} for Acme Supplies B.V.?`,
+      asks: true,
+      suggestions: [`Book ${FIGURE}`, 'Not yet'],
+    });
+    expect(res.isError, JSON.stringify(res.structuredContent)).not.toBe(true);
+    const id = (res.structuredContent as { messageId: string }).messageId;
+    const [question] = await db().select().from(messages).where(eq(messages.id, id));
+    expect(question).toMatchObject({ asks: true, finance: true });
+    const burrow = await loadBurrowRow(db(), TEST_BURROW_ID);
+    const owner = await loadPrincipalRow(db(), IDS.mara);
+    const agent = await loadAgentRow(db(), TEST_BURROW_ID);
+    if (!burrow || !owner?.accountId || !agent) throw new Error('no owner');
+    const line = tServer(null, 'finance.answer.notice', { agent: 'Dusty' });
+
+    // Home's Inbox: who asked, in Finance; no quick replies, no chat title.
+    const item = (await needsYou(t.services, { burrow, principal: owner })).find((i) => i.ref?.id === id);
+    expect(item?.title).toBe(line);
+    expect(item?.replies).toBeUndefined();
+    expect(JSON.stringify(item)).not.toMatch(/4\.321|Acme/);
+
+    // The work list: the same line, opened where its words show.
+    const work = await workOverview(t.services, owner, TEST_BURROW_ID);
+    const listed = work.sections.flatMap((s) => s.items).find((i) => i.id === `question:${id}`);
+    expect(listed?.title).toBe(line);
+    expect(listed?.actions).toEqual(['open']);
+    expect(JSON.stringify(listed)).not.toMatch(/4\.321|Acme/);
+
+    // The desk: the line, no detail, answered on the phone.
+    const numbers = new QuestionNumbers();
+    const glance = await buildFullGlance(
+      t.services,
+      { burrow, person: owner, agent, accountId: owner.accountId, timeZone: burrow.timeZone },
+      numbers,
+    );
+    const ask = glance.asks.find((a) => a.number === numbers.of(id));
+    expect(ask).toMatchObject({ kind: 'question', title: line, onDesk: false, phoneReason: 'money' });
+    expect(ask?.detail).toBeUndefined();
+
+    // What the turn finished isn't listed: its words would reach the desk.
+    const done = await callTool(t.services, books, 'report_done', { summary: `Booked ${FIGURE}` });
+    expect(done.isError, JSON.stringify(done.structuredContent)).not.toBe(true);
+    expect(await db().select().from(doneTasks).where(eq(doneTasks.dispatchId, books.dispatchId))).toEqual([]);
+    expect(JSON.stringify(glance)).not.toMatch(/4\.321|Acme/);
   });
 });

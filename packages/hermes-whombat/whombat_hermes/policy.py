@@ -26,7 +26,7 @@ is allowed. A file that can't be read or parsed, an unknown action, a ``$NAME`` 
 blocks every tool (fail closed).
 
 ``privateTools`` (``{"tools": [patterns], "message": "…"}``, optional) names tools whose results stay out of memory
-(Whombat's Finance tools, and ``session_search`` where past sessions hold their answers): once a call to one is let
+(Whombat's Finance tools): once a call to one is let
 through, ``memory``, ``skill_manage`` and file writes under ``$HERMES_HOME/skills`` are blocked with its message, and
 the post-answer review does nothing (``review.py``), for the rest of this Hermes's turn, or in a person's pod for as
 long as it serves that session.

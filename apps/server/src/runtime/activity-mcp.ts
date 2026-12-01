@@ -26,6 +26,7 @@ import {
   type ActivityReport,
   type ActivityStatus,
   browserActivityObject,
+  FINANCE_TOOL_NAMES,
   isBrowserActivityTool,
   isVaultActivityTool,
   MCP_TOOL_NAMES,
@@ -240,9 +241,16 @@ async function write(
   });
 }
 
+const FINANCE_TOOLS: ReadonlySet<string> = new Set(FINANCE_TOOL_NAMES);
+
+/** What a Finance call answers the agent when its activity row couldn't be written first: it didn't run. */
+export const FINANCE_UNRECORDED =
+  'Finance didn’t run: this turn isn’t running now, or the call couldn’t be noted. Try again in a moment.';
+
 /**
  * Runs one MCP tool call of a dispatch's agent (`run`) with its activity row: running before, finished after. Returns
- * the call's answer unchanged.
+ * the call's answer unchanged. A Finance call runs only once its row is written: the row is how the turn and what it
+ * posts are known to hold what Finance gave back (`finance-view.ts`), so without it the call is refused.
  */
 export async function withToolActivity(
   services: Services,
@@ -263,6 +271,12 @@ export async function withToolActivity(
   const key = await write(services, auth.dispatchId, { key: null, seq: 1, call, outcome: null }).catch(
     failed,
   );
+  if (!key && FINANCE_TOOLS.has(name))
+    return {
+      isError: true,
+      content: [{ type: 'text', text: `unavailable: ${FINANCE_UNRECORDED}` }],
+      structuredContent: { error: { code: 'unavailable', message: FINANCE_UNRECORDED } },
+    };
   const result = await run();
   if (key)
     await write(services, auth.dispatchId, {

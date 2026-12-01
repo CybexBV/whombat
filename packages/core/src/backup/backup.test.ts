@@ -471,6 +471,26 @@ describe('backup records (CT-335)', () => {
     expect(root.MessageProvenance.options).toEqual(['feedback_assessment', 'feedback_handoff']);
   });
 
+  it('carries the Finance mark on a message and a Hermes home as members an older release drops', () => {
+    const message = RECORDS.messages.find((r) => (r as { type: string }).type === 'message') as object;
+    const plain = parseBackupRecord('messages', message);
+    if (!plain.ok || plain.record.type !== 'message') throw new Error('message');
+    expect(plain.record.finance).toBeUndefined();
+    const marked = parseBackupRecord('messages', { ...message, finance: true });
+    if (!marked.ok || marked.record.type !== 'message') throw new Error('message');
+    expect(marked.record.finance).toBe(true);
+    expect(parseBackupRecord('messages', { ...message, finance: 'yes' }).ok).toBe(false);
+    const home = parseBackupRecord('memories', { ...RECORDS.memories[0], finance: true });
+    if (!home.ok || home.record.type !== 'hermes_home') throw new Error('home');
+    expect(home.record.finance).toBe(true);
+    // A release before the mark reads both without the member.
+    const before = backup.BackupMessageRecord.omit({ finance: true }).safeParse({
+      ...message,
+      finance: true,
+    });
+    expect(before.success && before.data).not.toHaveProperty('finance');
+  });
+
   it('every counted type exists in its category', () => {
     for (const id of BACKUP_CATEGORY_IDS) {
       const types = new Set(

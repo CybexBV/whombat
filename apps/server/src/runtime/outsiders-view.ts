@@ -17,6 +17,7 @@ import {
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { automationRunSteps, dispatches, messages, principals } from '../db/schema/index';
+import { financeMessage } from './finance-mark';
 
 /** What an outsiders' turn reads of an approval card, by its state. */
 export const OUTSIDERS_CARD_LINE: Readonly<Record<ApprovalState, string>> = {
@@ -256,30 +257,33 @@ export async function forPersonTurn(db: Db, shown: readonly Message[], toolRead 
   });
 }
 
-/** What a conversation read shows of a Finance answer outside the turn's own thread (for the agent only). */
+/** What a conversation read shows of a Finance answer or card to a turn that may not read it (for the agent only). */
 export const FINANCE_ANSWER_LINE =
-  'An answer with what Finance showed the owner: only their private Chat shows it, in its own thread.';
+  'An answer or card with what Finance showed the owner: only their private Chat shows it, to a turn that has Finance in view.';
 
 /**
- * A conversation read: the assistant's Finance answers (`messages.finance`) and Finance cards read in full only in the
- * thread (or, without one, the room's top level) the turn itself is in, which its window shows anyway and which keeps
- * what it then writes in that Chat (`finance-view.ts`); anywhere else as one line, so a turn elsewhere, in a channel or
- * another of the owner's threads, never carries their figures out.
+ * A conversation read: the assistant's Finance answers (`messages.finance`) and Finance cards read in full only by a
+ * turn that has Finance in view (`inView`, `finance-view.ts`: it writes nothing to memory and marks what it posts), and
+ * only in its own thread (or, without one, the room's top level); anywhere else, and to any other turn, as one line. So
+ * a turn elsewhere, in a channel or another of the owner's threads, never carries the figures out, nor does one whose
+ * window has moved past an old answer of a flat room and that reads back with `before` or a long `limit`.
  */
 export async function financeAnswersAsLines(
   db: Db,
   shown: readonly Message[],
   turn: { conversationId: string; threadRootId: string | null },
+  inView: () => Promise<boolean>,
 ): Promise<Message[]> {
   if (!shown.length) return [...shown];
   const rows = await db
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.finance, true), inArray(messages.id, [...new Set(shown.map((m) => m.id))])));
+    .where(and(financeMessage, inArray(messages.id, [...new Set(shown.map((m) => m.id))])));
   if (!rows.length) return [...shown];
   const finance = new Set(rows.map((r) => r.id));
-  const inView = (m: Message) =>
+  const inPlace = (m: Message) =>
     m.conversationId === turn.conversationId &&
     (turn.threadRootId ? (m.threadRootId ?? m.id) === turn.threadRootId : m.threadRootId === null);
-  return shown.map((m) => (finance.has(m.id) && !inView(m) ? asLine(m, FINANCE_ANSWER_LINE) : m));
+  const open = shown.some((m) => finance.has(m.id) && inPlace(m)) && (await inView());
+  return shown.map((m) => (finance.has(m.id) && !(open && inPlace(m)) ? asLine(m, FINANCE_ANSWER_LINE) : m));
 }

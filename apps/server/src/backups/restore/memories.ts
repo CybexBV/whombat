@@ -7,6 +7,7 @@
 import type { BackupAgentNotesRecord, BackupHermesHomeRecord, BackupMemoriesLine } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { burrows } from '../../db/schema/index';
+import { financeWasHere } from '../../finance/module';
 import { hermesHomeRestored, kickHermesHousekeeping } from '../../hermes-home/housekeeping';
 import { agentNotesOf } from '../../memory/notes';
 import { restoreHermesArchive } from './hermes';
@@ -25,6 +26,9 @@ async function home(run: RestoreRun, r: BackupHermesHomeRecord): Promise<RecordO
   const mode = run.onDifferent === 'replace' ? 'replace' : 'fill';
   const put = await restoreHermesArchive(run, 'memories', { kind: 'profile', home: r.home }, r.archive, mode);
   if (!put) return 'skipped';
+  // Its sessions may hold what Finance gave back: Finance counts as having been here (switched off), so the engines'
+  // search of past sessions stays closed.
+  if (r.finance) await financeWasHere(run.tx, run.burrow.id, run.ctx.now);
   // The archive may hold sessions forgotten since it was made: they are deleted again (hermes-native.md HN-K03); and
   // ones no thread here names (a home from another Whombat) go once idle long enough (HN-K11).
   await hermesHomeRestored(run.tx, r.home);

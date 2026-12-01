@@ -14,6 +14,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { activities, approvals, dispatches, messages } from '../db/schema/index';
 import { financeExisted } from '../finance/module';
+import { financeMessage } from './finance-mark';
 import { FINANCE_ACTIVITY_TOOLS, financeCalledIn } from './sessions';
 
 type Queryable = Db | Tx;
@@ -29,16 +30,6 @@ export type FinanceViewTurn = Pick<
   typeof dispatches.$inferSelect,
   'id' | 'agentId' | 'burrowId' | 'conversationId' | 'threadRootId' | 'messageId' | 'approvalId'
 >;
-
-/** A message carrying a Finance card: the card's words name the owner's books. */
-const financeCard = sql`(${messages.card}->>'kind' = 'approval' and exists (
-  select 1 from ${approvals}
-   where ${approvals.id} = ${messages.card}->>'approvalId'
-     and ${approvals.action}->>'type' = 'custom'
-     and jsonb_typeof(${approvals.action}->'params'->'data'->'finance') = 'string'))`;
-
-/** A Finance answer or a Finance card. */
-const financeMessage = or(eq(messages.finance, true), financeCard);
 
 /**
  * Whether the turn has what Finance gave back in view (see the file comment). `session` is the engine session it
@@ -61,7 +52,10 @@ export async function financeInView(
   return financeMessagesInView(db, turn);
 }
 
-/** Whether a post the agent makes in this turn is a Finance answer: what the turn has in view as it posts. */
+/**
+ * Whether the turn has what Finance gave back in view now: a post it makes is a Finance answer, and a conversation read
+ * shows it Finance's answers in full in its own place.
+ */
 export async function postedWithFinance(db: Queryable, dispatchId: string): Promise<boolean> {
   const [turn] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
   return !!turn && (await financeInView(db, turn, turn.providerSessionId));
