@@ -2,6 +2,7 @@ CREATE TABLE "helpdesk_cursors" (
 	"connection_id" text PRIMARY KEY NOT NULL,
 	"burrow_id" text NOT NULL,
 	"baseline_at" timestamp with time zone,
+	"baseline_box_at" timestamp with time zone,
 	"since" timestamp with time zone NOT NULL,
 	"seen" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"done" jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -18,6 +19,8 @@ CREATE TABLE "helpdesk_cursors" (
 	"succeeded_at" timestamp with time zone,
 	"problem_code" text,
 	"problem" text,
+	"notice_code" text,
+	"notice" text,
 	"notice_until" timestamp with time zone,
 	"notice_count" integer,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL

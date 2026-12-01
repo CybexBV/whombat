@@ -56,18 +56,31 @@ export function threadOf(v: unknown): Thread | null {
 }
 
 /**
- * The help desk won't show one ticket in full now: the key's agent may not see that ticket or its conversations (a
- * 403: moved where it can't see, `forbidden`), or a later page of its conversations (a limit of its own). The ticket is
- * kept apart and tried again from `page`.
+ * Why a ticket is kept apart: the key's agent isn't let see the ticket or its conversations (a 403: moved where it
+ * can't see), or its group, which an automation may need; or the help desk showed a copy older than one already seen
+ * (its copies catching up). Without one: a later page of its conversations it won't show (a limit of its own).
+ */
+export type CutReason = 'forbidden' | 'group' | 'lagging';
+
+/**
+ * The help desk won't show one ticket in full, or as it is now: nothing is decided on it, and it is kept apart and
+ * tried again from `page`, so the list goes on.
  */
 export class CutShort extends Error {
   override name = 'CutShort';
   constructor(
     readonly page: number,
-    readonly forbidden = false,
+    readonly reason: CutReason | null = null,
   ) {
     super('The help desk didn’t show this ticket in full.');
   }
+}
+
+/** Where a ticket cut short goes on from: where its thread was read to, if it was; the thread is let go. */
+function cut(ticketId: string, state: { thread: Thread | null }, reason: CutReason): CutShort {
+  const page = state.thread?.ticketId === ticketId ? state.thread.page : 1;
+  if (state.thread?.ticketId === ticketId) state.thread = null;
+  return new CutShort(page, reason);
 }
 
 /**
@@ -77,21 +90,22 @@ export class CutShort extends Error {
 const forbidden = (err: unknown) => err instanceof DeskProblem && err.code === 'forbidden';
 
 /**
- * A ticket's own read, with its stats when asked. A 403 cuts the ticket short, to go on later from where its thread
- * was read to.
+ * A ticket's own read, with its stats when asked. A 403 cuts the ticket short, and so does a copy older than `floor`
+ * (the newest update of it already seen): what decides an automation (the priority, group, type and requester) comes
+ * from the newest copy, so nothing is decided on an older one.
  */
-export function ownRead(
+export async function ownRead(
   desk: Desk,
   ticketId: string,
   state: { thread: Thread | null },
+  floor: number,
   stats = false,
 ): Promise<DeskTicket> {
-  return desk.ticket(ticketId, stats).catch((err: unknown) => {
-    if (!forbidden(err)) throw err;
-    const page = state.thread?.ticketId === ticketId ? state.thread.page : 1;
-    if (state.thread?.ticketId === ticketId) state.thread = null;
-    throw new CutShort(page, true);
+  const ticket = await desk.ticket(ticketId, stats).catch((err: unknown) => {
+    throw forbidden(err) ? cut(ticketId, state, 'forbidden') : err;
   });
+  if (ticket.updatedAt.getTime() < floor) throw cut(ticketId, state, 'lagging');
+  return ticket;
 }
 
 /** A ticket made within what the list covers, and not before the baseline. */
@@ -128,7 +142,8 @@ export function listens(
 /**
  * A ticket's new items, into the collector: its creation, and its requester's answers. Whether everything about it
  * was read and every new item fit; `state.thread` keeps where reading a long thread stopped, to go on from there.
- * Throws `CutShort` when the help desk refuses the key's agent this ticket (a 403), or a later page of its thread.
+ * Throws `CutShort` when the help desk refuses the key's agent this ticket (a 403) or the group an automation needs,
+ * shows a copy of it older than the list's, or won't show a later page of its thread.
  */
 export async function ticketItems(
   ctx: TicketContext,
@@ -162,10 +177,8 @@ export async function ticketItems(
     (ticket.partial && filters)
   ) {
     if (!budget.allows(TICKET_CREDITS, borrow)) return false;
-    const full = await ownRead(desk, ticket.id, state);
-    // What decides an automation (the priority, group, type and requester) comes from the newest copy. One older than
-    // the list's (the help desk's copies catching up) may say another, so the ticket is looked at again next time.
-    if (full.updatedAt < ticket.updatedAt) return false;
+    // A copy older than the list's may say another priority, group, type or requester: the ticket is kept apart.
+    const full = await ownRead(desk, ticket.id, state, ticket.updatedAt.getTime());
     ticket =
       full.updatedAt > ticket.updatedAt
         ? { ...full, requesterName: full.requesterName ?? ticket.requesterName }
@@ -188,9 +201,10 @@ export async function ticketItems(
   if (ticket.groupId) {
     const known = await ctx.groups.of(id, desk, ticket, budget, needed && borrow).catch((err: unknown) => {
       // A group the key's agent isn't let see: a trigger that names a group can't be told whether it is this one, so
-      // the connection says so and the ticket waits; for the item's words alone it goes without the name.
-      if (!needed && err instanceof DeskProblem && err.code === 'forbidden') return null;
-      throw err;
+      // the ticket is kept apart (the others go on); for the item's words alone it goes without the name.
+      if (!forbidden(err)) throw err;
+      if (needed) throw cut(ticket.id, state, 'group');
+      return null;
     });
     if (known === undefined && needed) return false;
     groupName = known ?? null;
@@ -240,7 +254,7 @@ export async function ticketItems(
           page > 1 && err instanceof DeskProblem && (err.code === 'not_found' || err.code === 'rejected');
         if (later || forbidden(err)) {
           over = true;
-          throw new CutShort(page, forbidden(err));
+          throw new CutShort(page, forbidden(err) ? 'forbidden' : null);
         }
         throw err;
       });

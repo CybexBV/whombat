@@ -15217,6 +15217,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "baseline_box_at": {
+          "name": "baseline_box_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "since": {
           "name": "since",
           "type": "timestamp with time zone",
@@ -15314,6 +15320,18 @@
         },
         "problem": {
           "name": "problem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice_code": {
+          "name": "notice_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice": {
+          "name": "notice",
           "type": "text",
           "primaryKey": false,
           "notNull": false

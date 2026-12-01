@@ -22,6 +22,11 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
    */
   baselineAt: timestamp('baseline_at', { withTimezone: true }),
   /**
+   * The baseline by the box's own clock: until a cycle could sign (`succeeded_at`), a day without one is counted from
+   * here, never from the help desk's clock.
+   */
+  baselineBoxAt: timestamp('baseline_box_at', { withTimezone: true }),
+  /**
    * The tickets updated from here on (less a little overlap, as the help desk rounds to the second) are the list the
    * poller reads now: it stays put until every page of it is read and every ticket on them looked at.
    */
@@ -67,8 +72,9 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   /** A ticket whose conversations are being read across cycles, and the page of them to read next. */
   thread: jsonb('thread').$type<{ ticketId: string; page: number }>(),
   /**
-   * Tickets whose conversations the help desk wouldn't show to the end: tried again apart, backing off, so the list
-   * goes on meanwhile; given up after a few tries.
+   * Tickets the help desk wouldn't show in full or as they are now (a later page of their conversations, a 403 on the
+   * ticket or its group, a copy older than one already seen): tried again apart, backing off, so the list goes on
+   * meanwhile; given up after a few tries.
    */
   retries: jsonb('retries')
     .$type<
@@ -78,7 +84,7 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
         tries: number;
         nextAt: string;
         windowStart: string;
-        forbidden?: boolean;
+        reason?: 'forbidden' | 'group' | 'lagging';
       }[]
     >()
     .notNull()
@@ -87,14 +93,18 @@ export const helpdeskCursors = pgTable('helpdesk_cursors', {
   waitUntil: timestamp('wait_until', { withTimezone: true }),
   checkedAt: timestamp('checked_at', { withTimezone: true }),
   succeededAt: timestamp('succeeded_at', { withTimezone: true }),
+  /** What keeps the last cycle from going as it should now: a failed read, or a clock it can't tell. */
   problemCode: text('problem_code'),
   problem: text('problem'),
   /**
-   * Until when `problem` stays though later cycles go well: what a cycle couldn't do as it should (tickets it may have
-   * passed by, tickets the key's agent may not see) is said for a day, unless a newer problem replaces it.
+   * What a cycle couldn't do as it should, said for a day (`notice_until`) whatever the cycles after it do: tickets it
+   * may have passed by (`incomplete`), and tickets or groups the key's agent isn't let see (`access`, `group`). A newer
+   * one replaces it, except that one of tickets passed by isn't replaced by another kind while it lasts.
    */
+  noticeCode: text('notice_code'),
+  notice: text('notice'),
   noticeUntil: timestamp('notice_until', { withTimezone: true }),
-  /** How many tickets the notice is about, where it says a number: the tickets the key's agent was refused at once. */
+  /** How many tickets the notice is about, where it says a number (`access`, `group`). */
   noticeCount: integer('notice_count'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

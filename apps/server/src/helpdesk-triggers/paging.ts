@@ -73,7 +73,7 @@ export const orderOf = (product: HelpdeskProduct) => (t: DeskTicket) =>
 export const lookedAt = (t: DeskTicket) => t.updatedAt.toISOString();
 
 /** A remembered update's time; `~` before it marks a ticket to look at once more. */
-const seenTime = (v: string) => Date.parse(v.startsWith('~') ? v.slice(1) : v);
+export const seenTime = (v: string) => Date.parse(v.startsWith('~') ? v.slice(1) : v);
 
 /** Tickets by id with their update, as kept in a cursor, when they are. */
 export function ticketMap(v: unknown): Record<string, string> | null {

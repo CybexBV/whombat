@@ -20,10 +20,12 @@ export const BORROW_MAX = 15;
 
 /** API credits left to spend in one cycle. */
 export class Budget {
+  /** The most a borrower may owe now: lowered for a while so one part of the cycle borrows only a little. */
+  borrowMax = BORROW_MAX;
   constructor(public left: number) {}
-  /** Whether a read of `credits` fits; `borrow` lets it owe up to `BORROW_MAX` to the next minutes. */
+  /** Whether a read of `credits` fits; `borrow` lets it owe up to `borrowMax` to the next minutes. */
   allows(credits: number, borrow = false): boolean {
-    return this.left - credits >= (borrow ? -BORROW_MAX : 0);
+    return this.left - credits >= (borrow ? -Math.min(this.borrowMax, BORROW_MAX) : 0);
   }
   spend(credits: number): void {
     this.left -= credits;

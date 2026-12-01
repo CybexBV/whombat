@@ -5,9 +5,9 @@
  * every page is read and passes by nothing when a ticket is deleted meanwhile, the boundary second, group names past
  * the first page and of the whole account, forgetting when nothing listens, a 429 and the back-off (also across a
  * restart, also on the very first read), the cap per cycle (also on one busy ticket), the budget in API credits, items
- * timed by the box's clock (and none while it can't be told closely), a thread the help desk won't show to its end,
- * tickets sharing one time listed in another order, and Freshdesk's last page. The store is kept in memory,
- * deduplicating on the item's key as the database does.
+ * timed by the box's clock (and none while it can't be told closely), a thread, ticket or group the help desk won't
+ * show, copies older than one seen, tickets sharing one time listed in another order, Freshdesk's last page, and what
+ * the connection says for a day. The store is kept in memory, deduplicating on the item's key as the database does.
  */
 import type { HelpdeskProduct, HelpdeskTrigger } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -26,6 +26,7 @@ import type { HelpdeskNewItem } from './commands';
 import { nextBlock } from './paging';
 import { HelpdeskTriggers } from './service';
 import type { HelpdeskCursor, HelpdeskStore, Listened } from './store';
+import { helpdeskPollerView } from './views';
 
 const CON = 'con_desk01';
 const START = Date.parse('2026-12-01T09:00:00.000Z');
@@ -1049,7 +1050,7 @@ describe('the help desk poller', () => {
     s.desk.open(96, s.at(-5_000));
     await s.pass();
     expect(s.keys()).toEqual(['created:96']);
-    expect(s.cursor()?.problemCode).toBe('incomplete');
+    expect(s.cursor()).toMatchObject({ noticeCode: 'incomplete', problemCode: null });
     const pages = s.desk.calls('/api/v2/tickets').map((u) => Number(u.searchParams.get('page') ?? 1));
     expect(Math.max(...pages)).toBeLessThanOrEqual(300);
   });
@@ -1154,6 +1155,24 @@ describe('the help desk poller', () => {
     expect(s.keys()).toEqual(['created:97']);
   });
 
+  it('counts the day without a read that worked by the box’s clock, not the help desk’s', async () => {
+    const s = setup('freshdesk', [created], { deskBehindMs: 90_000 });
+    await s.pass();
+    expect(s.cursor()?.baselineAt?.toISOString()).toBe(new Date(START - 90_000).toISOString());
+    // From the start every read of the list fails, and a ticket comes in meanwhile.
+    let failing = true;
+    s.desk.refuse = (u) => (failing && u.searchParams.has('updated_since') ? 500 : undefined);
+    await s.passes(10);
+    s.desk.open(79, s.deskAt(-5_000));
+    await s.passes(50);
+    expect(s.cursor()).toMatchObject({ problemCode: 'unreachable', succeededAt: null });
+    // A minute short of a day after the baseline, by the box's clock, the list can be read again: the ticket fires.
+    failing = false;
+    s.advance(START + 24 * 60 * 60_000 - 2 * 60_000 - s.at(0).getTime());
+    await s.passes(1);
+    expect(s.keys()).toEqual(['created:79']);
+  });
+
   it('reads a ticket on its own when the read with embeds lists others of the same time in its place', async () => {
     const s = setup('freshdesk', [created]);
     await s.pass();
@@ -1223,7 +1242,7 @@ describe('the help desk poller', () => {
     expect(s.cursor()?.succeededAt?.getTime()).toBeGreaterThan(worked ?? 0);
   });
 
-  it('keeps saying for a day that tickets may have been passed by, unless a newer problem replaces it', async () => {
+  it('keeps saying for a day that tickets may have been passed by, also through a failed read', async () => {
     const s = setup('freshdesk', [created]);
     await s.pass();
     s.advance(60_000);
@@ -1236,26 +1255,52 @@ describe('the help desk poller', () => {
     };
     runEnd();
     await s.pass();
-    const said = s.cursor()?.problem;
-    expect(s.cursor()?.problemCode).toBe('incomplete');
+    const said = s.cursor()?.notice;
+    expect(s.cursor()?.noticeCode).toBe('incomplete');
     for (const ms of [60_000, 12 * 60 * 60_000]) {
       s.advance(ms);
       await s.pass();
-      expect(s.cursor()).toMatchObject({ problemCode: 'incomplete', problem: said });
+      expect(s.cursor()).toMatchObject({ noticeCode: 'incomplete', notice: said, problemCode: null });
     }
     s.advance(12 * 60 * 60_000);
     await s.pass();
-    expect(s.cursor()).toMatchObject({ problemCode: null, problem: null });
-    // Said again, then a failed read replaces it, and the next read that works says nothing.
+    expect(s.cursor()).toMatchObject({ noticeCode: null, notice: null, problemCode: null });
+    // Said again; a failed read meanwhile is the current problem, and the notice is still there after it.
     s.advance(60_000);
     runEnd();
     await s.pass();
-    expect(s.cursor()?.problemCode).toBe('incomplete');
+    expect(s.cursor()?.noticeCode).toBe('incomplete');
     s.desk.failures.push({ status: 500 });
     await s.passes(1);
-    expect(s.cursor()?.problemCode).toBe('unreachable');
+    expect(s.cursor()).toMatchObject({ problemCode: 'unreachable', noticeCode: 'incomplete' });
     await s.passes(2);
-    expect(s.cursor()).toMatchObject({ problemCode: null, problem: null });
+    expect(s.cursor()).toMatchObject({ problemCode: null, noticeCode: 'incomplete' });
+  });
+
+  it('keeps saying for a day that tickets may have been passed by, also through a clock it can’t tell', async () => {
+    const s = setup('freshdesk', [created]);
+    await s.pass();
+    s.advance(60_000);
+    // At the end of the 30,000 tickets Freshdesk shows of a run that all changed in one second.
+    const cursor = s.cursor();
+    if (!cursor) throw new Error('no cursor');
+    const run = new Date(Math.floor(s.at(-90_000).getTime() / 1000) * 1000);
+    Object.assign(cursor, { nextSince: s.at(-60_000), listSince: run, position: 30_000, anchors: {} });
+    await s.pass();
+    const shown = () => helpdeskPollerView(s.cursor() as HelpdeskCursor, 'active', s.at(0)).code;
+    expect(shown()).toBe('incomplete');
+    // After a restart every read is slow for a while, so the help desk's clock can't be told; then it can again.
+    s.restart();
+    let slow = true;
+    s.desk.beforeAnswer = (u) => {
+      if (slow && u.pathname === '/api/v2/tickets') s.advance(8_000);
+    };
+    await s.passes(3);
+    expect(shown()).toBe('clock');
+    slow = false;
+    await s.passes(2);
+    expect(s.cursor()?.problemCode).toBeNull();
+    expect(shown()).toBe('incomplete');
   });
 
   it('takes a refused key as the connection’s problem, also when it was refused one ticket’s answers', async () => {
@@ -1282,7 +1327,12 @@ describe('the help desk poller', () => {
     for (const id of [81, 82, 83]) s.desk.answer(id, s.at(-5_000), REQUESTER, `Question ${id}`);
     s.desk.refuse = (u) => (/^\/api\/v2\/tickets\/8[123]\/conversations$/.test(u.pathname) ? 403 : undefined);
     await s.pass();
-    expect(s.cursor()).toMatchObject({ problemCode: 'access', noticeCount: 3, waitUntil: null });
+    expect(s.cursor()).toMatchObject({
+      noticeCode: 'access',
+      noticeCount: 3,
+      problemCode: null,
+      waitUntil: null,
+    });
     expect(s.cursor()?.retries).toHaveLength(3);
   });
 
@@ -1347,8 +1397,80 @@ describe('the help desk poller', () => {
     await s.pass();
     expect(s.keys()).toEqual([]);
     behind = false;
-    await s.passes(2);
+    await s.passes(6);
     expect(s.keys()).toEqual(['created:62']);
+  });
+
+  it('decides a ticket kept apart on no older copy than the list just showed', async () => {
+    const s = setup('freshdesk', [{ ...replied, priorities: ['urgent'] }]);
+    s.desk.open(76, s.at(-60 * 60_000), { priority: 4 });
+    await s.pass();
+    s.advance(60_000);
+    // The customer answers on an urgent ticket whose answers the key's agent is refused for a while: kept apart.
+    s.desk.answer(76, s.at(-10_000), REQUESTER, 'Still broken.');
+    let refusing = true;
+    s.desk.refuse = (u) => (refusing && u.pathname === '/api/v2/tickets/76/conversations' ? 403 : undefined);
+    await s.pass();
+    expect(s.cursor()?.retries).toMatchObject([{ ticketId: '76' }]);
+    refusing = false;
+    // Before it is due again an agent takes it down to low; the list shows that, the ticket's own read still the
+    // urgent copy for a while.
+    s.advance(4 * 60_000);
+    const ticket = s.desk.tickets.get(76) as FakeTicket;
+    const older = { ...ticket };
+    ticket.priority = 1;
+    s.desk.touch(76, s.at(-5_000));
+    let behind = true;
+    lagging(s.desk, [older], (u) => behind && u.pathname === '/api/v2/tickets/76');
+    await s.passes(1);
+    expect(s.keys()).toEqual([]);
+    behind = false;
+    await s.passes(30);
+    expect(s.keys()).toEqual([]);
+    expect(s.cursor()?.retries).toEqual([]);
+  });
+
+  it('never decides on a copy older than one an earlier cycle looked at', async () => {
+    const s = setup('freshdesk', [{ ...created, priorities: ['urgent'] }]);
+    await s.pass();
+    s.advance(60_000);
+    // A new urgent ticket, taken down to low before the poller first sees it.
+    const ticket = s.desk.open(78, s.at(-30_000), { priority: 4 });
+    const older = { ...ticket };
+    ticket.priority = 1;
+    s.desk.touch(78, s.at(-10_000));
+    await s.pass();
+    expect(s.keys()).toEqual([]);
+    // The next minute the help desk's lists show the urgent copy again.
+    s.advance(60_000);
+    let behind = true;
+    lagging(s.desk, [older], (u) => behind && u.pathname === '/api/v2/tickets');
+    await s.pass();
+    behind = false;
+    await s.passes(3);
+    expect(s.keys()).toEqual([]);
+  });
+
+  it('keeps a ticket apart whose own read stays older than the list, so the list goes on', async () => {
+    const s = setup('freshdesk', [created]);
+    // Lists without the tickets' text, so a new ticket is read on its own.
+    s.desk.listsDescriptions = false;
+    await s.pass();
+    s.advance(60_000);
+    // A new ticket whose own read keeps showing a copy older than the list's, then another one.
+    const ticket = s.desk.open(74, s.at(-30_000));
+    const older = { ...ticket };
+    s.desk.touch(74, s.at(-20_000));
+    s.desk.open(75, s.at(-10_000));
+    lagging(s.desk, [older], (u) => u.pathname === '/api/v2/tickets/74');
+    await s.pass();
+    expect(s.keys()).toEqual(['created:75']);
+    expect(s.cursor()?.retries).toMatchObject([{ ticketId: '74', reason: 'lagging' }]);
+    // Tried again apart, backing off, then given up, and the connection says so for a day.
+    await s.passes(80);
+    expect(s.keys()).toEqual(['created:75']);
+    expect(s.cursor()).toMatchObject({ retries: [], problemCode: null, noticeCode: 'incomplete' });
+    expect(s.cursor()?.notice).toContain('74');
   });
 
   it('decides on the newest copy of a ticket’s group when the list of every workspace leaves it out', async () => {
@@ -1384,19 +1506,24 @@ describe('the help desk poller', () => {
     expect(s.keys()).toEqual(['created:64']);
   });
 
-  it('doesn’t decide on a group the key isn’t let see, unless no trigger names a group', async () => {
-    const s = setup('freshdesk', [{ ...created, groupName: 'Billing' }]);
+  it('keeps a ticket apart whose group the key isn’t let see, and goes on; without a trigger for a group, it goes on', async () => {
+    const s = setup('freshdesk', [{ ...created, groupName: 'Billing' }, created]);
     await s.pass();
     s.advance(60_000);
-    s.desk.open(65, s.at(-5_000), { groupId: 7 });
+    // A ticket in a group the key's agent isn't let see, then one in no group.
+    s.desk.open(65, s.at(-10_000), { groupId: 7 });
+    s.desk.open(66, s.at(-5_000));
     let forbidding = true;
     s.desk.refuse = (u) => (forbidding && u.pathname.startsWith('/api/v2/groups') ? 403 : undefined);
     await s.pass();
-    expect(s.cursor()).toMatchObject({ problemCode: 'forbidden' });
-    expect(s.keys()).toEqual([]);
+    expect(s.keys()).toEqual(['created:66']);
+    expect(s.cursor()).toMatchObject({ problemCode: null, noticeCode: 'group', noticeCount: 1 });
+    expect(s.cursor()?.retries).toMatchObject([{ ticketId: '65', reason: 'group' }]);
+    // Once the key may see it, the ticket kept apart fires.
     forbidding = false;
     await s.passes(10);
-    expect(s.keys()).toEqual(['created:65']);
+    expect(s.keys()).toEqual(['created:66', 'created:65']);
+    expect(s.cursor()?.retries).toEqual([]);
     // Where no trigger names a group, the item goes without the group's name.
     const t = setup('freshdesk', [created]);
     await t.pass();
@@ -1485,6 +1612,36 @@ describe('the help desk poller', () => {
     expect(s.memory.signed.map((i) => i.excerpt)).toContain('Page two.');
   });
 
+  it('lets a ticket kept apart borrow a little once it is long overdue, so steady new tickets don’t starve it', async () => {
+    const s = setup('freshdesk', [created, replied]);
+    s.desk.open(90, s.at(-60 * 60_000));
+    await s.pass();
+    s.advance(60_000);
+    // The customer answers on the second page of a thread the help desk refuses for a while: kept apart.
+    for (let i = 0; i < 100; i++) s.desk.answer(90, s.at(-50_000 + i * 100), AGENT, `Update ${i}`);
+    s.desk.answer(90, s.at(-5_000), REQUESTER, 'Page two.');
+    let refusing = true;
+    s.desk.refuse = (u) =>
+      refusing && u.pathname === '/api/v2/tickets/90/conversations' && u.searchParams.get('page') === '2'
+        ? 400
+        : undefined;
+    await s.pass();
+    expect(s.cursor()?.retries).toHaveLength(1);
+    refusing = false;
+    // The credits saved up are spent; from then on a new ticket each minute takes the minute's share.
+    s.advance(60_000);
+    s.desk.charge = (u) => (u.searchParams.has('updated_since') ? 34 : undefined);
+    await s.pass();
+    s.desk.charge = (u) =>
+      u.pathname === '/api/v2/tickets' && u.searchParams.has('include') ? 5 : undefined;
+    for (let i = 0; i < 60; i++) {
+      s.desk.open(4000 + i, s.at(30_000));
+      await s.passes(1);
+    }
+    expect(s.memory.signed.map((i) => i.excerpt)).toContain('Page two.');
+    expect(s.keys().filter((k) => k.startsWith('created:'))).toHaveLength(60);
+  });
+
   it('says tickets were passed by before that the key may not read some, also while either lasts', async () => {
     const s = setup('freshdesk', [replied]);
     for (let i = 0; i < 21; i++) s.desk.open(1400 + i, s.at(-60 * 60_000));
@@ -1495,10 +1652,10 @@ describe('the help desk poller', () => {
     s.desk.refuse = (u) => (/^\/api\/v2\/tickets\/14\d\d\/conversations$/.test(u.pathname) ? 403 : undefined);
     await s.pass();
     expect(s.cursor()?.retries).toHaveLength(20);
-    expect(s.cursor()).toMatchObject({ problemCode: 'incomplete' });
-    expect(s.cursor()?.problem).toContain('1400');
+    expect(s.cursor()).toMatchObject({ noticeCode: 'incomplete' });
+    expect(s.cursor()?.notice).toContain('1400');
     await s.passes(1);
-    expect(s.cursor()).toMatchObject({ problemCode: 'incomplete' });
+    expect(s.cursor()).toMatchObject({ noticeCode: 'incomplete' });
   });
 
   it('keeps no half characters from the help desk, also where a long subject is cut', async () => {

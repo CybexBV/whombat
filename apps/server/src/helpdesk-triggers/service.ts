@@ -33,7 +33,7 @@ import {
 } from './client';
 import { DeskClocks } from './clock';
 import { GroupNames } from './groups';
-import { type Embedded, type Notice, readList } from './read';
+import { type Embedded, type Notice, noticeRank, readList } from './read';
 import {
   dbHelpdeskStore,
   type HelpdeskCursor,
@@ -82,7 +82,7 @@ export interface HelpdeskPollResult {
   /** New tickets and answers signed now. */
   signed: number;
   problem?: DeskProblemCode;
-  notice?: Notice['code'];
+  notice?: Notice['code'] | 'clock';
 }
 
 /** A cursor as it is written back. */
@@ -103,6 +103,18 @@ const ANEW = {
   ties: null,
   thread: null,
   retries: [],
+} satisfies Partial<HelpdeskCursorWrite>;
+
+/** A cursor before its first read: no baseline, nothing to say. */
+const FIRST = {
+  ...ANEW,
+  baselineAt: null,
+  baselineBoxAt: null,
+  succeededAt: null,
+  noticeCode: null,
+  notice: null,
+  noticeUntil: null,
+  noticeCount: null,
 } satisfies Partial<HelpdeskCursorWrite>;
 
 export class HelpdeskTriggers {
@@ -328,25 +340,25 @@ export class HelpdeskTriggers {
     );
     try {
       let baselineAt = cursor?.baselineAt ?? null;
-      const lastGood = cursor?.succeededAt ?? baselineAt;
+      let baselineBoxAt = cursor?.baselineBoxAt ?? null;
+      // The day without a cycle that could sign is counted by the box's clock only.
+      const lastGood = cursor?.succeededAt ?? baselineBoxAt;
       // After a long break, the list is read from a cursor begun anew from a new baseline.
       let renewed: HelpdeskCursor | null = null;
       if (!cursor || !baselineAt || !lastGood || now.getTime() - lastGood.getTime() > HELPDESK_STALE_MS) {
         // After a long break nothing old fires: the baseline is now. Until a first read worked, it is still when the
         // listening began.
-        const at = await this.#baseline(id, desk, baselineAt ? null : listened.since);
-        if (!at) {
+        const fixed = await this.#baseline(id, desk, baselineAt ? null : listened.since);
+        if (!fixed) {
           // Without a narrow measure of the help desk's clock the baseline could be off by as much as the clocks
           // differ, and tickets made just after the listening began would never fire: none is kept yet, and the next
           // cycle tries again (still from when the listening began, or from then after a long break).
           await this.store.saveCursor(row, {
-            ...(cursor ? cursorWrite(cursor) : { ...ANEW, baselineAt: null, since: now, succeededAt: null }),
+            ...(cursor ? cursorWrite(cursor) : { ...FIRST, since: now }),
             waitUntil: null,
             checkedAt: now,
             problemCode: 'clock',
             problem: `${HELPDESK_PRODUCT_NAMES[desk.product]} answered too slowly to tell the time there: automations start once it answers quicker.`,
-            noticeUntil: null,
-            noticeCount: null,
           });
           this.#schedule(id, null);
           return { signed: 0, notice: 'clock' };
@@ -355,24 +367,23 @@ export class HelpdeskTriggers {
           // The first baseline is when the listening began, whenever it is fixed. Only a read of the list counts as
           // one that worked: a day without one counts from now instead.
           await this.store.saveCursor(row, {
-            ...ANEW,
-            baselineAt: at,
-            since: at,
+            ...FIRST,
+            baselineAt: fixed.at,
+            baselineBoxAt: fixed.boxAt,
+            since: fixed.at,
             waitUntil: null,
             checkedAt: now,
-            succeededAt: null,
             problemCode: null,
             problem: null,
-            noticeUntil: null,
-            noticeCount: null,
           });
           this.#schedule(id, null);
           return { baseline: true, signed: 0 };
         }
         // After a long break the list is read from the new baseline at once, and the baseline is kept only with a read
         // of the list that works with the clock known: the clock's small read alone doesn't end the break.
-        renewed = { ...cursor, ...ANEW, baselineAt: at, since: at };
-        baselineAt = at;
+        renewed = { ...cursor, ...ANEW, baselineAt: fixed.at, baselineBoxAt: fixed.boxAt, since: fixed.at };
+        baselineAt = fixed.at;
+        baselineBoxAt = fixed.boxAt;
       }
       const include = this.#include(id, listened);
       const found = await readList(
@@ -394,26 +405,30 @@ export class HelpdeskTriggers {
       );
       if (found.complete) this.#embedded.delete(id);
       const signed = await this.store.record(row, found.items);
-      const { problem, notice } = found;
+      const { problem, notice, clock } = found;
       if (problem) this.#noted(id, problem);
       // Logged when it is new, not again each minute while it lasts.
-      if (notice && notice.code !== 'clock' && notice.message !== cursor.problem)
+      if (notice && notice.message !== cursor.notice)
         this.services.log.warn({ connectionId: id }, `helpdesk triggers: ${notice.message}`);
       const next = this.#schedule(id, problem);
       // Only a cycle that could sign (a read of the list with the clock known) counts as one that worked: after a day
       // without one the baseline starts again, and a new baseline is kept only with one.
       const worked = found.usable;
       await this.store.saveCursor(row, {
-        ...(!renewed || worked ? { ...found.cursor, baselineAt } : cursorWrite(cursor)),
+        ...(!renewed || worked
+          ? { ...cursorWrite(cursor), ...found.cursor, baselineAt, baselineBoxAt }
+          : cursorWrite(cursor)),
         waitUntil: problem ? new Date(next) : null,
         checkedAt: now,
         succeededAt: worked ? now : cursor.succeededAt,
-        ...said(cursor, problem, notice, now),
+        problemCode: problem?.code ?? (clock ? 'clock' : null),
+        problem: problem?.message ?? clock,
+        ...lasting(cursor, notice, now),
       });
       return {
         signed,
         ...(problem ? { problem: problem.code } : {}),
-        ...(notice ? { notice: notice.code } : {}),
+        ...(notice ? { notice: notice.code } : clock ? { notice: 'clock' as const } : {}),
       };
     } catch (err) {
       if (!(err instanceof DeskProblem)) throw err;
@@ -421,13 +436,11 @@ export class HelpdeskTriggers {
       const next = this.#schedule(id, err);
       // Kept also when the very first read failed (no baseline yet), so a restart waits as long as a 429 asked.
       await this.store.saveCursor(row, {
-        ...(cursor ? cursorWrite(cursor) : { ...ANEW, baselineAt: null, since: now, succeededAt: null }),
+        ...(cursor ? cursorWrite(cursor) : { ...FIRST, since: now }),
         waitUntil: new Date(next),
         checkedAt: now,
         problemCode: err.code,
         problem: err.message,
-        noticeUntil: null,
-        noticeCount: null,
       });
       return { signed: 0, problem: err.code };
     } finally {
@@ -440,9 +453,14 @@ export class HelpdeskTriggers {
    * is taken on the low side (the help desk's `Date` is rounded down, the box's time read after its answer), so a
    * ticket made after the listening began never falls before it; one made a little before may pass it, and the
    * automations' own check (by the items' times, which are never late) keeps it from starting one. A start more than
-   * a day ago, or none, counts from now. Null until there is a narrow measure (this read's, or one kept).
+   * a day ago, or none, counts from now. Null until there is a narrow measure (this read's, or one kept). With it, the
+   * same moment by the box's clock.
    */
-  async #baseline(id: string, desk: Desk, listeningSince: Date | null): Promise<Date | null> {
+  async #baseline(
+    id: string,
+    desk: Desk,
+    listeningSince: Date | null,
+  ): Promise<{ at: Date; boxAt: Date } | null> {
     const sent = this.services.clock().getTime();
     const deskNow = await desk.now();
     const boxNow = this.services.clock().getTime();
@@ -452,7 +470,7 @@ export class HelpdeskTriggers {
     const since = listeningSince?.getTime();
     const from =
       since !== undefined && boxNow - since <= HELPDESK_STALE_MS ? Math.min(since, boxNow) : boxNow;
-    return new Date(Math.floor((from + offset) / 1000) * 1000);
+    return { at: new Date(Math.floor((from + offset) / 1000) * 1000), boxAt: new Date(from) };
   }
 
   /**
@@ -472,35 +490,30 @@ export class HelpdeskTriggers {
 }
 
 /**
- * What the cursor says after a cycle: its failure; else what it couldn't do as it should, for a day (the clock's only
- * while it lasts); else what an earlier cycle couldn't do, until its day is over. That tickets were passed by says
- * more than that the key may not read some, so while it lasts the latter doesn't replace it.
+ * The day-long notice a cycle leaves: its own, unless the one kept says more (tickets passed by) and hasn't run out;
+ * else the one kept, until its day is over. Failures and the clock don't touch it: they are the cursor's `problem`.
  */
-function said(
+function lasting(
   cursor: HelpdeskCursor,
-  problem: DeskProblem | null,
   notice: Notice | null,
   now: Date,
-): Pick<HelpdeskCursorWrite, 'problemCode' | 'problem' | 'noticeUntil' | 'noticeCount'> {
-  if (problem)
-    return { problemCode: problem.code, problem: problem.message, noticeUntil: null, noticeCount: null };
-  const lasting =
-    cursor.noticeUntil && cursor.noticeUntil > now
-      ? {
-          problemCode: cursor.problemCode,
-          problem: cursor.problem,
-          noticeUntil: cursor.noticeUntil,
-          noticeCount: cursor.noticeCount,
-        }
-      : null;
-  if (notice && !(notice.code === 'access' && lasting?.problemCode === 'incomplete'))
+): Pick<HelpdeskCursorWrite, 'noticeCode' | 'notice' | 'noticeUntil' | 'noticeCount'> {
+  const kept = cursor.noticeUntil && cursor.noticeUntil > now ? cursor : null;
+  if (notice && (!kept || noticeRank(notice.code) >= noticeRank(kept.noticeCode)))
     return {
-      problemCode: notice.code,
-      problem: notice.message,
-      noticeUntil: notice.code === 'clock' ? null : new Date(now.getTime() + HELPDESK_NOTICE_MS),
+      noticeCode: notice.code,
+      notice: notice.message,
+      noticeUntil: new Date(now.getTime() + HELPDESK_NOTICE_MS),
       noticeCount: notice.count ?? null,
     };
-  return lasting ?? { problemCode: null, problem: null, noticeUntil: null, noticeCount: null };
+  if (kept)
+    return {
+      noticeCode: kept.noticeCode,
+      notice: kept.notice,
+      noticeUntil: kept.noticeUntil,
+      noticeCount: kept.noticeCount,
+    };
+  return { noticeCode: null, notice: null, noticeUntil: null, noticeCount: null };
 }
 
 const pollers = new WeakMap<Services, HelpdeskTriggers>();
