@@ -225,6 +225,7 @@ export const NL_FINANCE = {
   'fin.f.date': 'Factuurdatum',
   'fin.f.due': 'Betalen vóór',
   'fin.f.what': 'Waarvoor',
+  'fin.f.currency': 'Valuta',
   'fin.f.net': 'Bedrag zonder btw',
   'fin.f.vatRate': 'Btw {rate} %',
   'fin.f.vat': 'Btw',

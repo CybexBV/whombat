@@ -136,8 +136,15 @@ async function seedDossier(
 /** One statement with one line, as an import stores it. */
 async function seedBankLine(
   admin: 'holding' | 'trading',
-  line: { amount: number; bookingDate: string; description: string; counterpartyName?: string },
+  line: {
+    amount: number;
+    bookingDate: string;
+    description: string;
+    counterpartyName?: string;
+    currency?: string;
+  },
 ): Promise<{ bankLineId: string; documentId: string }> {
+  const currency = line.currency ?? 'EUR';
   const adminId = admin === 'holding' ? holding : trading;
   const bankAccountId = admin === 'holding' ? holdingBank : tradingBank;
   const documentId = await seedDocument('afschrift.xml');
@@ -153,7 +160,7 @@ async function seedBankLine(
     toDate: line.bookingDate,
     openingBalance: 0,
     closingBalance: line.amount,
-    currency: 'EUR',
+    currency,
     createdAt: now(),
   });
   const bankLineId = newId('financeBankLine');
@@ -167,7 +174,7 @@ async function seedBankLine(
       adminId,
       bookingDate: line.bookingDate,
       amount: line.amount,
-      currency: 'EUR',
+      currency,
       counterpartyName: line.counterpartyName ?? null,
       counterpartyIban: null,
       description: line.description,
@@ -262,6 +269,8 @@ beforeAll(async () => {
         burrowId: TEST_BURROW_ID,
         name: 'Acme Supplies B.V.',
         nameNorm: 'acme supplies',
+        // Saved as Dutch: the evidence its invoices' Dutch VAT is booked on when they don't say themselves.
+        country: 'NL',
         defaultAccountCode: { [holding]: '4220' },
         createdAt: now(),
         updatedAt: now(),
@@ -1119,6 +1128,48 @@ describe('a bank line’s draft books the statement as it is', () => {
       await change(proposal.id, version, [line('1100', 3000, 0, onBank), line('1990', 0, 3000, onBank)])
     ).version;
     expect((await approve(proposal.id, version)).statusCode).toBe(200);
+  });
+
+  it('refuses a foreign bank line’s draft whose euro amount isn’t the bank’s at its rate', async () => {
+    // $100.00 came in; at 0.9 that is €90.00 on the bank account, nothing else.
+    const { bankLineId } = await seedBankLine('holding', {
+      amount: 10000,
+      bookingDate: '2027-03-03',
+      description: 'Dollar transfer',
+      currency: 'USD',
+    });
+    const usd = (fxRate: string) => ({
+      bankLineId,
+      sourceCurrency: 'USD',
+      sourceAmount: 10000,
+      fxRate,
+      fxSource: 'manual' as const,
+    });
+    const made = await call('POST', '/proposals', {
+      administrationId: holding,
+      kind: 'bank',
+      entryDate: '2027-03-03',
+      description: 'Dollar transfer',
+      bankLineId,
+      lines: [line('1100', 20000, 0, usd('0.9')), line('1990', 0, 20000, { bankLineId })],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const { id } = made.json().proposal as { id: string };
+    let { version } = made.json().proposal as { version: number };
+    // €200 for the $100: refused.
+    const twice = await approve(id, version);
+    expect(twice.json().error.details).toMatchObject({ code: 'bank_line_mismatch' });
+    // €90 without a rate above zero: refused too.
+    version = (
+      await change(id, version, [line('1100', 9000, 0, usd('0')), line('1990', 0, 9000, { bankLineId })])
+    ).version;
+    const noRate = await approve(id, version);
+    expect(noRate.json().error.details).toMatchObject({ code: 'bank_line_mismatch' });
+    version = (
+      await change(id, version, [line('1100', 9000, 0, usd('0.9')), line('1990', 0, 9000, { bankLineId })])
+    ).version;
+    const posted = await approve(id, version);
+    expect(posted.statusCode, posted.body).toBe(200);
   });
 
   it('asks for the VAT of money from the bank booked on a VAT account', async () => {

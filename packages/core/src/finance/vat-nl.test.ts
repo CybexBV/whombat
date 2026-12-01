@@ -3,6 +3,7 @@ import { VatCode, type VatRubric } from '../domain/finance.js';
 import { MoneyRangeError } from './money.js';
 import {
   isEuCountry,
+  partyCountry,
   rubricColumns,
   VAT_NL_MATRIX,
   VAT_NL_RUBRIC_COVERAGE,
@@ -10,6 +11,7 @@ import {
   type VatReturnItem,
   type VatSide,
   vatDueRubric,
+  vatIdCountry,
   vatItemFromLedgerLine,
   vatItemsFromAmount,
   vatReturn,
@@ -341,5 +343,14 @@ describe('helpers', () => {
     expect(rubricColumns('1e')).toEqual({ base: true, vat: false });
     expect(rubricColumns('4a')).toEqual({ base: true, vat: true });
     expect(rubricColumns('5b')).toEqual({ base: false, vat: true });
+  });
+
+  it('places a party by its VAT id before its address', () => {
+    expect(partyCountry({ vatId: 'BE0000099998', country: 'NL' })).toBe('BE');
+    expect(partyCountry({ vatId: 'EL000099998', country: null })).toBe('GR');
+    expect(partyCountry({ vatId: '000099991B11', country: 'BE' })).toBe('NL');
+    expect(partyCountry({ vatId: '12345', country: 'nl' })).toBe('NL');
+    expect(partyCountry({ vatId: null, country: null })).toBeNull();
+    expect(vatIdCountry('nl 0000.99991.B11')).toBe('NL');
   });
 });

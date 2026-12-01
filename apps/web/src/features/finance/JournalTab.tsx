@@ -27,7 +27,7 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { addMonths, currencyExponent, monthOf, parseAmount, periodRange } from '@whombat/core/finance';
+import { addMonths, currencyExponent, monthOf, periodRange } from '@whombat/core/finance';
 import { Plus, Undo2, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -35,7 +35,7 @@ import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { bookingTotals, rateFor, VAT_CHOICES } from './model';
+import { bookingTotals, rateFor, typedAmount, VAT_CHOICES } from './model';
 import {
   BusinessSelect,
   ChartCut,
@@ -568,9 +568,9 @@ function NewEntry({
     { key: 2, account: first, debit: '', credit: '', vat: '' },
   ]);
   const [bad, setBad] = useState(false);
-  // Typed with the books' own decimals (none in yen).
+  // Typed with the books' own decimals (none in yen), in the page's notation.
   const exponent = currencyExponent(admin.baseCurrency);
-  const cents = (s: string) => (s.trim() ? parseAmount(s, { exponent }) : 0);
+  const cents = (s: string) => (s.trim() ? typedAmount(s, fmt.locale, exponent) : 0);
   const parsed = lines.map((l) => ({ ...l, d: cents(l.debit), c: cents(l.credit) }));
   const valid = parsed.every((l) => l.d !== null && l.c !== null && l.account);
   const totals = bookingTotals(parsed.map((l) => ({ debit: l.d ?? 0, credit: l.c ?? 0 })));

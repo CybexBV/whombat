@@ -185,7 +185,9 @@ upload meant for an import.
   inside it. A credit note's amounts are positive: an `<Invoice>` with type code 381 that writes them with a minus sign
   has every amount turned round.
 - A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` guesses the fields from it, each
-  with its page and words.
+  with its page and words. Its currency is a euro, dollar or pound mark, else the first currency code core knows, and
+  its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
+  amount, never the end of a date), three in dinars.
 - A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
 - Whatever goes wrong becomes a fixed `problem` on the dossier: `pdf_broken`, `pdf_password`, `pdf_too_slow`,
   `xml_malformed`, `not_ubl`, `unsupported_type`, `no_text`, `too_large` or `missing_file`.
@@ -366,7 +368,9 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    as. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
    doesn't know yet (paid before its invoice is booked) isn't checked; its sums are exact or refused (`too_large`). A
    bank line's draft posts only while its lines on the bank account's ledger account add up to the statement line's
-   signed amount (in another currency, their amounts in it); otherwise `bank_line_mismatch`. These checks are
+   signed amount; in another currency their amounts in it do, and each has a rate above zero and an amount in the
+   books' currency that is its source amount at that rate (`convertMinor`, as drafting rounds it); otherwise
+   `bank_line_mismatch`. These checks are
    `checkDraftFits`, which the assistant's post card runs too.
 4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
 5. It marks the proposal posted with its entry.
@@ -493,8 +497,11 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 - the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
   the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
   default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
-  VAT or at another named rate, a code without VAT on one that names a rate above 0%, or, on a purchase, a Dutch code
-  (`nl_*`) on an invoice that doesn't show a Dutch supplier (an address in the Netherlands or a Dutch VAT id);
+  VAT or at another named rate, or a code without VAT on one that names a rate above 0%;
+- where the other party is from is read from a VAT id first (the invoice's, then the counterparty's as saved), then an
+  address's country (the same order; core's `partyCountry`). On a purchase a Dutch code, from the rate or learned,
+  needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its
+  buyer is read as from elsewhere. The UBL reader places the parties the same way for its tax categories;
 - under reverse charge the VAT the buyer charges themselves is at the invoice's rate only when that is a Dutch one (21%,
   9%); a foreign rate or none leaves the line `review`;
 - without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
@@ -788,7 +795,10 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   works them out again for that account (gone on one that is no purchase, added once a new line gets its account),
   another reverse-charge code makes the rows again, any other code takes them out, and a row not yet readable takes no
   part. Amounts are shown and typed with the currency's own decimals (core's `currencyExponent`: none in yen, three in
-  dinars), in the form, the field form and a new entry alike.
+  dinars), in the form, the field form and a new entry alike, and read back in the notation they are shown in, the
+  page's language (`amountNotation`: a decimal comma in Dutch), so an amount left as it was saves as it was. The field
+  form also sets the invoice's currency; changing it keeps each amount's value in the new currency's decimals
+  (`retypedAmount`, `fieldsInCurrency`), and one the new currency can't hold refuses the save.
   The form and *Choose VAT* keep the draft as they opened it and save against that version, so a draft changed
   meanwhile is refused as stale; so do the page's field form (*Edit*) with the dossier and *Reject the booking* with
   the draft. The booking says whether its month
@@ -863,8 +873,8 @@ in another currency at the owner's rate), bank matching (a part payment, bank co
 waiting payment saved under another kind), each entry's trail, a closed month refusing an approval, a bank line's draft
 that no longer books its statement line or pays more than is open (whatever its kind), a refund on a VAT account (also
 with lines that carry no link), the assistant's edit keeping a placeholder (also after the suspense role moved), a
-reverse-charge pair left at an earlier amount, a payment against an item past the exact range, a reversal that can't
-be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
+reverse-charge pair left at an earlier amount, a payment against an item past the exact range, a foreign bank line's
+draft whose amount isn't the bank's at its rate, a reversal that can't be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
 
@@ -919,4 +929,5 @@ On the web, `features/finance/*.test.ts` cover the formatters, the screens' redu
 `financeFixtures.test.ts` parses every fixture answer against its contract, and `finance.test.tsx` drives the place,
 the switch, the Inbox's link and the Import tab's choices through the whole app. `lastForms.test.tsx` checks that
 open invoices count every page, that the page's field form and its rejection save against what they opened, and that a
-chart longer than Whombat reads says so where an account is chosen.
+chart longer than Whombat reads says so where an account is chosen. `amounts.test.tsx` saves three-decimal amounts
+unchanged from the field form and a new entry in English and Dutch, and corrects an invoice's currency.

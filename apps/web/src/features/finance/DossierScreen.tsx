@@ -30,12 +30,11 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
+  CURRENCY_EXPONENTS,
   currencyExponent,
   fiscalYearOf,
   isReverseCharge,
-  minorToDecimal,
   monthOf,
-  parseAmount,
 } from '@whombat/core/finance';
 import { Building2, Check, ChevronLeft, Copy, Ellipsis } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
@@ -47,11 +46,15 @@ import {
   bookingTotals,
   checkLines,
   chooseVatLines,
+  decimalText,
   dossierChip,
   fieldRows,
+  fieldsInCurrency,
   fxRateOf,
   rateFor,
+  retypedAmount,
   sourceMark,
+  typedAmount,
   VAT_CHOICES,
 } from './model';
 import { Original, shownDocument } from './Original';
@@ -994,11 +997,12 @@ function EditFields({
   const [dossier] = useState(given);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
   const fields = dossier.fields;
-  // Amounts in the invoice's own currency, with its own decimals (none in yen).
-  const exponent = currencyExponent(fields.currency);
-  const amount = (c: number | null) => (c === null ? '' : minorToDecimal(c, exponent));
+  // Amounts in the invoice's own currency, with its own decimals (none in yen), in the page's notation.
+  const amount = (c: number | null) =>
+    c === null ? '' : decimalText(c, fmt.locale, currencyExponent(fields.currency));
   const [kind, setKind] = useState<DossierKind>(dossier.kind);
   const [form, setForm] = useState({
+    currency: fields.currency ?? '',
     supplier: fields.supplier.name ?? '',
     supplierVat: fields.supplier.vatId ?? '',
     buyer: fields.buyer.name ?? '',
@@ -1014,24 +1018,37 @@ function EditFields({
   const [bad, setBad] = useState(false);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm((s) => ({ ...s, [key]: e.target.value }));
-  const money = (text: string) => (text.trim() ? parseAmount(text, { exponent }) : null);
+  // Another currency keeps the amounts typed: a guess read in euros' two decimals becomes the same amount in yen.
+  const setCurrency = (currency: string) =>
+    setForm((s) => {
+      const from = currencyExponent(s.currency || null);
+      const to = currencyExponent(currency || null);
+      const retype = (text: string) => retypedAmount(text, fmt.locale, from, to);
+      return { ...s, currency, net: retype(s.net), vat: retype(s.vat), total: retype(s.total) };
+    });
+  // The currency as read first (none, or one Whombat's table doesn't know), then the ones it knows.
+  const currencies = [...new Set([fields.currency ?? '', 'EUR', ...Object.keys(CURRENCY_EXPONENTS).sort()])];
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const exponent = currencyExponent(form.currency || null);
+    const money = (text: string) => (text.trim() ? typedAmount(text, fmt.locale, exponent) : null);
     const net = money(form.net);
     const vat = money(form.vat);
     const total = money(form.total);
+    const inCurrency = fieldsInCurrency(fields, form.currency || null);
     if (
       (form.net.trim() && net === null) ||
       (form.vat.trim() && vat === null) ||
-      (form.total.trim() && total === null)
+      (form.total.trim() && total === null) ||
+      !inCurrency
     ) {
       setBad(true);
       return;
     }
     setBad(false);
     const next: InvoiceFields = {
-      ...fields,
+      ...inCurrency,
       invoiceNumber: form.number.trim() || null,
       issueDate: form.date || null,
       dueDate: form.due || null,
@@ -1100,6 +1117,21 @@ function EditFields({
           {input('number', t('fin.f.number'), { mono: true })}
           {input('date', t('fin.f.date'), { type: 'date' })}
           {input('due', t('fin.f.due'), { type: 'date' })}
+          <div className={fin.fld}>
+            <label htmlFor="fin-edit-currency">{t('fin.f.currency')}</label>
+            <select
+              id="fin-edit-currency"
+              className={cx(fin.inp, fin.inpMono)}
+              value={form.currency}
+              onChange={(e) => setCurrency(e.target.value)}
+            >
+              {currencies.map((code) => (
+                <option key={code} value={code}>
+                  {code || '—'}
+                </option>
+              ))}
+            </select>
+          </div>
           {input('net', t('fin.f.net'), { mono: true })}
           {input('vat', t('fin.f.vat'), { mono: true })}
           {input('total', t('fin.f.total'), { mono: true })}

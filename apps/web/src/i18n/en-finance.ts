@@ -223,6 +223,7 @@ export const EN_FINANCE = {
   'fin.f.date': 'Invoice date',
   'fin.f.due': 'Pay by',
   'fin.f.what': 'What for',
+  'fin.f.currency': 'Currency',
   'fin.f.net': 'Amount without VAT',
   'fin.f.vatRate': 'VAT {rate} %',
   'fin.f.vat': 'VAT',

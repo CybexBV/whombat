@@ -159,6 +159,29 @@ export function isEuCountry(country: string | null | undefined): boolean {
   return EU_COUNTRIES.has(c === 'EL' ? 'GR' : c);
 }
 
+/** The country a VAT id is from: its prefix (Greece's `EL` as `GR`), Dutch for a bare Dutch number; null otherwise. */
+export function vatIdCountry(vatId: string | null | undefined): string | null {
+  const id = vatId?.replace(/[\s.]/g, '').toUpperCase();
+  if (!id) return null;
+  if (/^\d{9}B\d{2}$/.test(id)) return 'NL';
+  const prefix = id.slice(0, 2);
+  if (!/^[A-Z]{2}$/.test(prefix)) return null;
+  return prefix === 'EL' ? 'GR' : prefix;
+}
+
+/**
+ * The country a party is from as far as what is known of it says: its VAT id first, since that says whose VAT it
+ * charges (a Belgian business can have a Dutch postal address), then the country of its address; null when neither
+ * says.
+ */
+export function partyCountry(party: { vatId?: string | null; country?: string | null }): string | null {
+  const byId = vatIdCountry(party.vatId);
+  if (byId) return byId;
+  const country = party.country?.toUpperCase() ?? null;
+  if (!country || !/^[A-Z]{2}$/.test(country)) return null;
+  return country === 'EL' ? 'GR' : country;
+}
+
 /** The Dutch rate a code stands for, where it stands for one. */
 export function dutchRateCode(rate: string | null | undefined): VatCode | null {
   if (rate === null || rate === undefined) return null;

@@ -8,7 +8,12 @@ import type {
   QuestionReason,
   VatRubricRow,
 } from '@whombat/core';
-import { reverseChargeMisfits, vatItemFromLedgerLine, vatReturn } from '@whombat/core/finance';
+import {
+  emptyInvoiceFields,
+  reverseChargeMisfits,
+  vatItemFromLedgerLine,
+  vatReturn,
+} from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   amountOf,
@@ -23,6 +28,7 @@ import {
   documentCounts,
   dossierChip,
   draftRows,
+  fieldsInCurrency,
   filterDocuments,
   fxRateOf,
   groupQuestions,
@@ -34,11 +40,13 @@ import {
   rateFor,
   reasonsByDossier,
   refusalKey,
+  retypedAmount,
   rowsToLines,
   rowsWithAccount,
   rowsWithAmount,
   rowsWithVat,
   sourceMark,
+  typedAmount,
   VAT_CHOICES,
   vatCoverage,
   vatDueDate,
@@ -614,6 +622,47 @@ describe('a draft the owner changes', () => {
     const typed = rows.map((r) => (r.key === 1 ? { ...r, debit: '2000' } : { ...r, credit: '2000' }));
     expect(rowsToLines(typed, 'x', 0)?.map((l) => l.debit + l.credit)).toEqual([2000, 2000]);
     expect(rowsToLines([{ ...(rows[0] as DraftRow), debit: '20.5' }], 'x', 0)).toBeNull();
+  });
+
+  it('reads three decimals back as the page shows them, in English and in Dutch', () => {
+    const dinars = [full('4500', 12500, 0), full('1600', 0, 12500)];
+    for (const [locale, shown] of [
+      ['en-GB', '12.500'],
+      ['nl-NL', '12,500'],
+    ] as const) {
+      const rows = draftRows(dinars, null, locale, 3);
+      expect(rows.map((r) => r.debit || r.credit)).toEqual([shown, shown]);
+      // Left as they were, the amounts save as they were: 12.500 dinars, never 12 500.
+      expect(rowsToLines(rows, 'x', 3, locale)?.map((l) => l.debit + l.credit)).toEqual([12500, 12500]);
+    }
+    // Each language's own way of writing thousands still reads as thousands.
+    expect(typedAmount('12,500', 'en-GB', 3)).toBe(12500000);
+    expect(typedAmount('12.500', 'nl-NL', 3)).toBe(12500000);
+    expect(typedAmount('1.234', 'nl-NL')).toBe(123400);
+    // More decimals than the currency has are refused, not read as thousands.
+    expect(typedAmount('1.234', 'en-GB')).toBeNull();
+  });
+
+  it('keeps typed amounts and the invoice’s other amounts when its currency changes', () => {
+    expect(retypedAmount('1500.00', 'en-GB', 2, 0)).toBe('1500');
+    expect(retypedAmount('12,5', 'nl-NL', 2, 3)).toBe('12,500');
+    // An amount the new currency can't hold stays as typed, for the owner to fix.
+    expect(retypedAmount('12.34', 'en-GB', 2, 0)).toBe('12.34');
+    const fields = {
+      ...emptyInvoiceFields(),
+      currency: 'EUR',
+      amountDue: 150000,
+      vat: [{ vatCode: null, rate: '0', base: 150000, vat: 0 }],
+      lines: [{ description: 'Paper', quantity: null, net: 150000, rate: '0' }],
+    };
+    expect(fieldsInCurrency(fields, 'JPY')).toMatchObject({
+      currency: 'JPY',
+      amountDue: 1500,
+      vat: [{ base: 1500, vat: 0 }],
+      lines: [{ net: 1500 }],
+    });
+    expect(fieldsInCurrency({ ...fields, amountDue: 150050 }, 'JPY')).toBeNull();
+    expect(fieldsInCurrency(fields, 'USD')).toMatchObject({ currency: 'USD', amountDue: 150000 });
   });
 
   it('says a VAT choice changes nothing when no purchase here waits for its VAT', () => {

@@ -76,11 +76,11 @@ export function EditDraft({
     setRows((rs) => rowsWithAccount(rs, key, account, accounts, locale, exponent));
   // The bank's own line counts and goes back as it came, even if it was typed in before the bank accounts were known.
   const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale, exponent) : r));
-  const totals = bookingTotals(rowsToLines(kept, description, exponent) ?? []);
+  const totals = bookingTotals(rowsToLines(kept, description, exponent, locale) ?? []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const lines = rowsToLines(kept, description.trim(), exponent);
+    const lines = rowsToLines(kept, description.trim(), exponent, locale);
     if (!lines) {
       setBad(true);
       return;

@@ -26,7 +26,14 @@ import type {
 import { normalizeIban, normalizeInvoiceNumber, normalizeName } from './fields.js';
 import { convertMinor, currencyExponent, percentOf, sumMinor } from './money.js';
 import { isInClosedMonths } from './periods.js';
-import { dutchRateCode, isPurchaseBaseAccount, isReverseCharge, vatTreatment } from './vat-nl.js';
+import {
+  dutchRateCode,
+  isPurchaseBaseAccount,
+  isReverseCharge,
+  partyCountry,
+  vatIdCountry,
+  vatTreatment,
+} from './vat-nl.js';
 
 /** What booking knows of an account in the administration's chart. */
 export interface BookingAccount {
@@ -44,6 +51,9 @@ export interface BookingCounterparty {
   /** The account its invoices book on (an expense for a supplier, revenue for a customer). */
   defaultAccountCode: string | null;
   defaultVatCode: VatCode | null;
+  /** Its VAT id and country as saved, evidence of where it is when an invoice doesn't say. */
+  vatId?: string | null;
+  country?: string | null;
 }
 
 export interface FxChoice {
@@ -204,8 +214,11 @@ function resolveCode(
 ): VatCode {
   const { fields, counterparty } = input;
   const other = side === 'purchase' ? fields.supplier : fields.buyer;
-  const otherCountry = other.address?.country ?? other.vatId?.slice(0, 2) ?? null;
-  const dutch = !otherCountry || otherCountry.toUpperCase() === 'NL';
+  const otherCountry = evidencedCountry(other, counterparty);
+  // A Dutch code on a purchase says the supplier charged Dutch VAT, or none under Dutch rules: only a supplier the
+  // invoice or the saved counterparty shows to be Dutch supports that. The same 21% from a Belgian supplier, or from one
+  // nothing places, is the owner's to decide. A sale is the business's own, Dutch unless the buyer is shown elsewhere.
+  const dutch = side === 'purchase' ? otherCountry === 'NL' : !otherCountry || otherCountry === 'NL';
   const byRate = dutch && fields.currency === 'EUR' ? dutchRateCode(group.rate) : null;
   const learned = counterparty?.defaultVatCode ?? null;
   const taught = learned !== null && group.vatCode === null && byRate === null;
@@ -225,16 +238,25 @@ function resolveCode(
       ? group.vat !== 0 && (group.rate === null || dutchRateCode(group.rate) === code)
       : !positiveRate(group.rate);
     if (!fits) return 'review';
-    // A Dutch code says the supplier charged Dutch VAT, or none under Dutch rules. Only an invoice that shows a Dutch
-    // supplier supports that: the same 21% from a Belgian supplier is Belgian VAT, never input VAT to reclaim.
-    if (side === 'purchase' && code.startsWith('nl_') && !shownDutch(fields.supplier)) return 'review';
+    if (side === 'purchase' && code.startsWith('nl_') && !dutch) return 'review';
   }
   return code;
 }
 
-/** Whether an invoice shows a party is Dutch: its address is in the Netherlands, or its VAT id is Dutch. */
-function shownDutch(party: InvoiceFields['supplier']): boolean {
-  return party.address?.country?.toUpperCase() === 'NL' || !!party.vatId?.toUpperCase().startsWith('NL');
+/**
+ * Where the other party is from: a VAT id first (the invoice's, then the one saved), then an address's country (the
+ * invoice's, then the one saved); null when nothing says.
+ */
+function evidencedCountry(
+  party: InvoiceFields['supplier'],
+  saved: BookingCounterparty | null,
+): string | null {
+  return (
+    vatIdCountry(party.vatId) ??
+    vatIdCountry(saved?.vatId) ??
+    partyCountry({ country: party.address?.country }) ??
+    partyCountry({ country: saved?.country })
+  );
 }
 
 /**
