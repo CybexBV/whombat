@@ -34,6 +34,7 @@ import {
   financeImports,
   financeLines,
   financeModule,
+  financeOpeningGaps,
   financePeriods,
   financeProposals,
 } from '../../db/schema/index';
@@ -74,12 +75,17 @@ const BOOKED_FIELDS = new Set(['baseCurrency', 'fiscalYearStartMonth', 'startDat
 const OPENING_KINDS = ['xaf', 'opening_csv'];
 
 /**
- * An import of the opening balance into the books that hasn't finished: one that runs, or one that failed after
- * posting part of its opening, unless an opening import that finished later made the opening whole (each posts what
- * differs from what imports posted that day). Until it finishes, the books hold half an opening.
+ * An import of the opening balance into the books that hasn't finished: one that runs, or a part of the opening (its
+ * balances or its open items) an import posted only partly (`finance_opening_gaps`). That record stays, whatever the
+ * import's status says later (a new preview of the file makes it `previewed` again, and its entries stay), until an
+ * import of that same part posts its last range: an import of the other part finishing leaves it. Until then the books
+ * hold half an opening.
  */
-export async function unfinishedOpeningImport(tx: Tx, adminId: string): Promise<string | null> {
-  const [row] = await tx
+export async function unfinishedOpeningImport(
+  tx: Tx,
+  adminId: string,
+): Promise<{ importId: string; part: string | null } | null> {
+  const [running] = await tx
     .select({ id: financeImports.id })
     .from(financeImports)
     .where(
@@ -87,24 +93,27 @@ export async function unfinishedOpeningImport(tx: Tx, adminId: string): Promise<
         eq(financeImports.adminId, adminId),
         eq(financeImports.target, 'books'),
         inArray(financeImports.kind, OPENING_KINDS),
-        sql`(${financeImports.status} = 'running' or (${financeImports.status} = 'failed'
-          and exists (select 1 from ${financeEntries} where ${financeEntries.importId} = ${financeImports.id})
-          and not exists (select 1 from ${financeImports} as later where later.admin_id = ${financeImports.adminId}
-            and later.target = 'books' and later.kind in ('xaf', 'opening_csv') and later.status = 'done'
-            and later.finished_at > ${financeImports.updatedAt})))`,
+        eq(financeImports.status, 'running'),
       ),
     )
     .limit(1);
-  return row?.id ?? null;
+  if (running) return { importId: running.id, part: null };
+  const [gap] = await tx
+    .select({ importId: financeOpeningGaps.importId, part: financeOpeningGaps.part })
+    .from(financeOpeningGaps)
+    .where(eq(financeOpeningGaps.adminId, adminId))
+    .orderBy(financeOpeningGaps.part)
+    .limit(1);
+  return gap ?? null;
 }
 
 async function refuseWhileOpeningUnfinished(tx: Tx, adminId: string): Promise<void> {
-  const importId = await unfinishedOpeningImport(tx, adminId);
-  if (importId)
+  const unfinished = await unfinishedOpeningImport(tx, adminId);
+  if (unfinished)
     throw financeError(
       'import_unfinished',
       'An import of the opening balance hasn’t finished. Run it again to the end first.',
-      { importId },
+      { importId: unfinished.importId, ...(unfinished.part ? { part: unfinished.part } : {}) },
     );
 }
 

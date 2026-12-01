@@ -13,6 +13,7 @@ import {
   financeAdministrations,
   financeEntries,
   financeImports,
+  financeOpeningGaps,
   financePayrollRuns,
   financeReferenceBalances,
   financeReferenceVat,
@@ -181,7 +182,10 @@ async function postOpening(
     lines.push(...itemLines(work.items.figures, posted, c.imp.documentId));
   }
   const openItems = work.items?.figures.length ?? 0;
-  if (lines.length === 0) return { counts: { openItems }, entryIds: [], areas: [] };
+  if (lines.length === 0) {
+    await keepOpeningParts(tx, ctx, work, c, false);
+    return { counts: { openItems }, entryIds: [], areas: [] };
+  }
   const draft = await storeDraftProposal(
     tx,
     {
@@ -210,11 +214,43 @@ async function postOpening(
     },
     c.ownerId,
   );
+  await keepOpeningParts(tx, ctx, work, c, true);
   return {
     counts: { entries: 1, openItems },
     entryIds: [posted.entryId],
     areas: ['entries', 'proposals', 'reports'],
   };
+}
+
+/**
+ * Which parts of the opening stand half posted after a chunk (`finance_opening_gaps`): a part whose range posted
+ * something while ranges of it are still to come is half this file's; the part's last range makes the whole part this
+ * file's, whichever import left it half before. A part a chunk changed nothing in stays as it was.
+ */
+async function keepOpeningParts(
+  tx: Tx,
+  ctx: ApplyContext,
+  work: Extract<ChunkWork, { type: 'opening' }>,
+  c: ChunkContext,
+  posted: boolean,
+): Promise<void> {
+  const parts = [
+    ['balances', work.balances],
+    ['items', work.items],
+  ] as const;
+  for (const [part, range] of parts) {
+    if (!range) continue;
+    const gap = and(eq(financeOpeningGaps.adminId, c.admin.id), eq(financeOpeningGaps.part, part));
+    if (range.hi === null) await tx.delete(financeOpeningGaps).where(gap);
+    else if (posted)
+      await tx
+        .insert(financeOpeningGaps)
+        .values({ burrowId: ctx.burrow.id, adminId: c.admin.id, part, importId: c.imp.id, since: ctx.now })
+        .onConflictDoUpdate({
+          target: [financeOpeningGaps.adminId, financeOpeningGaps.part],
+          set: { importId: c.imp.id, since: ctx.now },
+        });
+  }
 }
 
 async function storeReferenceBalances(
