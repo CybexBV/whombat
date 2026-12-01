@@ -817,8 +817,17 @@ export class MemoryStore {
           }
         }
 
-        // The file splits entries on a line holding only `§`: an entry with one inside would come back as several.
-        if (outcome.entries.some((e) => e.replace(/\r\n?/g, '\n').includes(ENTRY_DELIMITER))) {
+        // The file splits entries on a line holding only `§`: an entry with one inside, or ending on one (which joins
+        // with the next entry's separator), would come back split differently. Each entry must read back as written
+        // wherever it stands, between two others. Only what this change adds or edits is checked, so an older entry
+        // never blocks every later write.
+        const readsBack = (entry: string): boolean => {
+          const asRead = entry.replace(/\r\n?/g, '\n');
+          const parts = `x${ENTRY_DELIMITER}${asRead}${ENTRY_DELIMITER}x`.split(ENTRY_DELIMITER);
+          return parts.length === 3 && parts[1] === asRead;
+        };
+        const unchanged = new Set(before);
+        if (!outcome.entries.every((e) => unchanged.has(e) || readsBack(e))) {
           return {
             success: false,
             error:
