@@ -3,7 +3,8 @@
  * and credit; a reversal and the entry it undoes point at each other (“Reverses 141”, “Reversed by 144”), and a posted
  * entry is never changed: Reverse books a new entry that undoes it, and the reversal says why. “Where it came from” opens
  * an entry's trail: its draft and who made it, the approval, its document, bank line, files and import. Draft bookings
- * wait above, to approve (one key per attempt) or reject; New entry makes a draft of the person's own.
+ * wait above, to change, approve (one key per attempt) or reject; New entry makes a draft of the person's own. Amounts
+ * are in the business's own currency.
  */
 import {
   useApproveProposal,
@@ -25,6 +26,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
+import { EditDraft } from './EditDraft';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { bookingTotals } from './model';
 import {
@@ -122,6 +124,7 @@ export function JournalTab({
           burrow={burrow}
           drafts={draftList}
           accounts={accounts.data?.accounts ?? []}
+          currency={admin.baseCurrency}
           assistant={agent.words.name}
           fmt={fmt}
         />
@@ -150,8 +153,15 @@ export function JournalTab({
                     burrow={burrow}
                     assistant={agent.words.name}
                     entry={e}
-                    reverses={e.reversesEntryId ? numberOf.get(e.reversesEntryId) : undefined}
-                    reversedBy={e.reversedByEntryId ? numberOf.get(e.reversedByEntryId) : undefined}
+                    // The box names the other entry's number, which may be in a month this list leaves out.
+                    reverses={
+                      e.reversesNumber ?? (e.reversesEntryId ? numberOf.get(e.reversesEntryId) : undefined)
+                    }
+                    reversedBy={
+                      e.reversedByNumber ??
+                      (e.reversedByEntryId ? numberOf.get(e.reversedByEntryId) : undefined)
+                    }
+                    currency={admin.baseCurrency}
                     fmt={fmt}
                     onReverse={() => setReversing(e)}
                   />
@@ -182,6 +192,7 @@ function EntryRows({
   entry,
   reverses,
   reversedBy,
+  currency,
   fmt,
   onReverse,
 }: {
@@ -190,6 +201,7 @@ function EntryRows({
   entry: FinanceEntry;
   reverses: number | undefined;
   reversedBy: number | undefined;
+  currency: string;
   fmt: FinanceFormat;
   onReverse: () => void;
 }) {
@@ -243,8 +255,8 @@ function EntryRows({
             <span className={fin.lineCode}>{l.accountCode}</span>
             {l.accountName}
           </td>
-          <td className={fin.num}>{l.debit ? fmt.money(l.debit) : ''}</td>
-          <td className={fin.num}>{l.credit ? fmt.money(l.credit) : ''}</td>
+          <td className={fin.num}>{l.debit ? fmt.money(l.debit, currency) : ''}</td>
+          <td className={fin.num}>{l.credit ? fmt.money(l.credit, currency) : ''}</td>
         </tr>
       ))}
       {trail ? (
@@ -357,18 +369,21 @@ function Drafts({
   burrow,
   drafts,
   accounts,
+  currency,
   assistant,
   fmt,
 }: {
   burrow: string;
   drafts: FinanceProposal[];
   accounts: FinanceAccount[];
+  currency: string;
   assistant: string;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
   const approve = useApproveProposal(burrow);
   const reject = useFinanceChange(burrow, api.finance.proposalsReject);
+  const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const names = new Map(accounts.map((a) => [a.code, a.name]));
   return (
     <section className={cx(fin.card, fin.qcard)} data-finance-drafts="">
@@ -400,7 +415,7 @@ function Drafts({
               ) : null}
             </div>
             <div className={fin.fg}>
-              <b>{fmt.money(totals.debit)}</b>
+              <b>{fmt.money(totals.debit, currency)}</b>
               <small>
                 <Dot tone={totals.balanced ? 'ok' : 'warn'} />{' '}
                 {t(totals.balanced ? 'fin.balanced' : 'fin.unbalanced')}
@@ -413,6 +428,14 @@ function Drafts({
               onClick={() => approve.mutate({ id: p.id, version: p.version })}
             >
               {t('fin.bank.book')}
+            </button>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              data-change-draft=""
+              onClick={() => setEditing(p)}
+            >
+              {t('fin.change')}
             </button>
             <button
               type="button"
@@ -431,6 +454,15 @@ function Drafts({
       <div className={fin.pad}>
         <Refusal error={approve.error ?? reject.error} problems />
       </div>
+      {editing ? (
+        <EditDraft
+          burrow={burrow}
+          // The draft as the owner opened it: a change made elsewhere since is refused as stale, not overwritten.
+          proposal={editing}
+          currency={currency}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -683,8 +715,8 @@ function NewEntry({
           </button>
           <span className={cx(fin.stateLine, fin.push)}>
             <Dot tone={totals.balanced ? 'ok' : 'warn'} />
-            {t(totals.balanced ? 'fin.balanced' : 'fin.unbalanced')} · {fmt.money(totals.debit)} /{' '}
-            {fmt.money(totals.credit)}
+            {t(totals.balanced ? 'fin.balanced' : 'fin.unbalanced')} ·{' '}
+            {fmt.money(totals.debit, admin.baseCurrency)} / {fmt.money(totals.credit, admin.baseCurrency)}
           </span>
         </div>
         {bad ? <p className={fin.formError}>{t('fin.err.invalid')}</p> : null}

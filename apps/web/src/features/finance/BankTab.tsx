@@ -2,7 +2,8 @@
  * Finance → Bank (Whombat finance.md): each bank account with its last statement (opening, closing, balanced or not)
  * and how many lines wait, then the lines to book. A line with a proposed booking says what Whombat proposes and is
  * booked with Book (approved, one key per attempt); a line without one has Choose… to propose a booking or set it
- * aside; a line set aside can be brought back.
+ * aside, and a line whose booking waits has Choose… to change that booking or set the line aside; a line set aside can
+ * be brought back.
  */
 import {
   useApproveProposal,
@@ -24,6 +25,7 @@ import { Landmark } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
 import { type FinanceSearch, STAGING } from './search';
@@ -110,6 +112,7 @@ export function BankTab({
                     line={l}
                     proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
                     business={adminName(l.administrationId)}
+                    currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
                     fmt={fmt}
                   />
                 ))}
@@ -202,18 +205,22 @@ function BankRow({
   line,
   proposal,
   business,
+  currency,
   fmt,
 }: {
   burrow: string;
   line: FinanceBankLine;
   proposal: FinanceProposal | null;
   business: string;
+  /** The business's own currency, which a booking's amounts are in. */
+  currency: string | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
   const act = useFinanceChange(burrow, api.finance.bankAct);
   const approve = useApproveProposal(burrow);
   const [menu, setMenu] = useState(false);
+  const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const ignored = line.status === 'ignored';
   const ready = proposal && proposal.status === 'draft' && proposal.problems.length === 0;
   const run = (action: 'ignore' | 'restore' | 'propose') =>
@@ -283,7 +290,18 @@ function BankRow({
             </button>
             {menu ? (
               <span className={fin.menu} role="menu">
-                {proposal ? null : (
+                {proposal ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(false);
+                      setEditing(proposal);
+                    }}
+                  >
+                    {t('fin.editDraft')}
+                  </button>
+                ) : (
                   <button
                     type="button"
                     role="menuitem"
@@ -309,6 +327,14 @@ function BankRow({
             ) : null}
           </span>
         )}
+        {editing ? (
+          <EditDraft
+            burrow={burrow}
+            proposal={editing}
+            currency={currency}
+            onClose={() => setEditing(null)}
+          />
+        ) : null}
       </td>
     </tr>
   );
