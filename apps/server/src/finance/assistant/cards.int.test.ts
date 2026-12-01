@@ -2,8 +2,9 @@
  * The assistant's Finance cards show the whole change and hold only for it (docs/architecture/finance.md, Assistant):
  * a booking card names a line's amount in another currency and its rate; an accounts card lists every account, new
  * ones with their kind and changed ones from what they are to what they become; a bank account card shows its
- * currency and what a change changes; and a yes to a card that would now read differently (an account renamed after
- * it was asked) is refused, while a card that still says the same posts.
+ * currency and what a change changes; each changed field has a line of its own, whole however long its names; and a
+ * yes to a card whose facts changed since it was asked (an account renamed, a value it changes from) is refused, while
+ * a card whose facts are the same posts.
  * Needs Postgres: turns, approvals, drafts, accounts and the journal are rows, and every change goes through the
  * commit pipeline.
  */
@@ -215,6 +216,80 @@ describe('a settings card', () => {
     expect(changed).toContain('→ Loans');
   });
 
+  it('shows each changed field of an account on its own line however long its names, and holds the yes to all of them', async () => {
+    const long = (word: string) =>
+      `${word} ${'kantoorkosten en benodigdheden '.repeat(6)}`.trim().slice(0, 150);
+    const before = long('Oud');
+    const after = long('Nieuw');
+    const fields = async () => {
+      const [row] = await db()
+        .select()
+        .from(financeAccounts)
+        .where(and(eq(financeAccounts.adminId, holding), eq(financeAccounts.code, expense)));
+      if (!row) throw new Error('no account');
+      return row;
+    };
+    const now = await fields();
+    const named = await t.commit(IDS.mara, financeUpsertAccounts, {
+      administrationId: holding,
+      expectedVersion: await version(),
+      accounts: [
+        {
+          code: expense,
+          name: before,
+          type: 'expense',
+          rgsCode: now.rgsCode,
+          defaultVatCode: 'nl_high',
+          role: null,
+          activeFrom: now.activeFrom,
+          activeUntil: now.activeUntil,
+        },
+      ],
+    });
+    expect(named.status).toBe('ok');
+    const ask = async () =>
+      cardOf(
+        await call(await turn(), 'finance_settings', {
+          setting: {
+            change: 'upsert_accounts',
+            administrationId: holding,
+            expectedVersion: await version(),
+            accounts: [
+              {
+                code: expense,
+                name: after,
+                type: 'expense',
+                rgsCode: now.rgsCode,
+                defaultVatCode: 'nl_low',
+                role: null,
+                activeFrom: now.activeFrom,
+                activeUntil: now.activeUntil,
+              },
+            ],
+          },
+        }),
+      );
+    const card = await ask();
+    // Both changes show, each on a line of its own that an approval keeps whole.
+    expect(card.whatHappens.every((l) => l.length <= 280)).toBe(true);
+    expect(card.whatHappens.find((l) => l.includes('nl_high → nl_low'))).toBeTruthy();
+    expect(card.whatHappens.join(' ')).toContain(`${before} → ${after}`);
+
+    // What the account is now changes where the card's words never showed it in full: the yes doesn't hold.
+    await db()
+      .update(financeAccounts)
+      .set({ defaultVatCode: 'nl_zero' })
+      .where(and(eq(financeAccounts.adminId, holding), eq(financeAccounts.code, expense)));
+    const refused = await yes(card);
+    expect(refused?.state, JSON.stringify(refused)).toBe('failed');
+    expect((await fields()).name).toBe(before);
+
+    // Asked again as it is now, the yes changes both.
+    const again = await ask();
+    expect((await yes(again))?.state).toBe('succeeded');
+    expect(await fields()).toMatchObject({ name: after, defaultVatCode: 'nl_low' });
+  });
+
   it('shows a bank account’s currency, and what a change to one changes', async () => {
     const mine = await turn();
     const added = await cardOf(
@@ -247,6 +322,7 @@ describe('a settings card', () => {
         },
       }),
     );
+    expect(renamed.whatHappens).toHaveLength(1);
     expect(renamed.whatHappens[0]).toContain('Current');
     expect(renamed.whatHappens[0]).toContain('→ Main');
     expect(renamed.whatHappens[0]).not.toContain('IBAN');

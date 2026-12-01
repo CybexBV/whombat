@@ -14,8 +14,10 @@
  * What the assistant may run is each command's `assistant`: nothing by default, `direct` for what only changes drafts
  * and fields, or the card it asks the owner with (`FinanceAsk`), whatever keys the assistant holds.
  */
+import { createHash } from 'node:crypto';
 import {
   type AnyEndpoint,
+  canonicalJson,
   type DispatchTrigger,
   type FinanceChangeArea,
   type FinanceErrorCode,
@@ -367,6 +369,11 @@ export interface FinanceCard {
   explainer: string;
   /** The assistant's own message above the card: no amounts or names. */
   cardText: string;
+  /**
+   * Everything the card states, whole and in no language: the ids, versions, amounts, names and values its words are
+   * written from, before any of them is shortened to fit a line. The owner's yes holds only while these are the same.
+   */
+  facts: JsonValue;
 }
 
 /** What the card builder of a command gets. */
@@ -384,6 +391,40 @@ export type FinanceAsk<I> = (input: I, ask: FinanceAskContext) => Promise<Financ
 
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
+/** The longest line an approval keeps. */
+const LINE_MAX = 280;
+
+/**
+ * A card's line as lines an approval keeps, broken between words where it is longer: a line cut short would hide part
+ * of what the yes does, so nothing is ever cut.
+ */
+export function cardLines(line: string, max = LINE_MAX): string[] {
+  const out: string[] = [];
+  let rest = line.trim();
+  while (rest.length > max) {
+    const space = rest.lastIndexOf(' ', max);
+    let at = space > max / 2 ? space : max;
+    // Never between the two halves of one character.
+    const code = rest.charCodeAt(at);
+    if (code >= 0xdc00 && code <= 0xdfff) at -= 1;
+    out.push(rest.slice(0, at).trimEnd());
+    rest = rest.slice(at).trimStart();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/**
+ * What a card's yes is bound to: a digest of its act and its whole facts. The approval keeps it with the act
+ * (`data.facts`), which the signed log leaves out; it names no amount or name, and the facts behind it carry the ids of
+ * what the card is about.
+ */
+export function cardFactsDigest(card: Pick<FinanceCard, 'act' | 'facts'>): string {
+  return createHash('sha256')
+    .update(canonicalJson({ act: card.act, facts: card.facts }))
+    .digest('hex');
+}
+
 /** The owner's language: their account's preference. */
 async function ownerLocale(db: Db, owner: PrincipalRow): Promise<string | null> {
   if (!owner.accountId) return null;
@@ -394,7 +435,10 @@ async function ownerLocale(db: Db, owner: PrincipalRow): Promise<string | null> 
   return (row?.preferences as { locale?: string | null } | null)?.locale ?? null;
 }
 
-/** A card's words as the owner sees them, cut to what an approval keeps. */
+/**
+ * A card's words as the owner sees them. Its title, question and target name at most the business's short name, which
+ * always fits; a line longer than an approval keeps goes on over the next lines.
+ */
 function cardWords(card: FinanceCard): {
   title: string;
   question: string;
@@ -405,51 +449,38 @@ function cardWords(card: FinanceCard): {
     title: clip(card.title, 160),
     question: clip(card.question, 200),
     target: clip(card.target, 120),
-    whatHappens: card.whatHappens
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => clip(line, 280)),
+    whatHappens: card.whatHappens.flatMap((line) => cardLines(line)),
   };
 }
 
+/** The digest an approval of a Finance card was asked with, if it was asked with one. */
+function askedDigest(action: unknown): string | null {
+  const data = (action as { type?: string; params?: { data?: { facts?: unknown } } } | null)?.params?.data;
+  return typeof data?.facts === 'string' ? data.facts : null;
+}
+
 /**
- * The owner's yes holds only for what their card showed: at the yes the card is written again from the books as they
- * are now, and a card that would read differently (an account renamed, a rate or a bank account changed, a draft's
- * accounts remapped) is refused as `stale`, so the assistant asks again. The owner may have switched language since
- * the card was made, so the same words in either language stand.
+ * The owner's yes holds only for what their card showed: at the yes the card is made again from the books as they are
+ * now, and its whole facts must be what they were when it asked (`cardFactsDigest`), every field and name in full, not
+ * the words as shortened for a line. Anything else (an account renamed, a rate or a bank account changed, a draft's
+ * accounts remapped, a card asked before its facts were kept) is refused as `stale`, so the assistant asks again.
  */
 async function cardStillTrue<I>(ask: FinanceAsk<I>, input: I, rctx: RequirementContext): Promise<void> {
   const approvalId = rctx.approvalId as string;
   const [shown] = await rctx.db
-    .select({
-      title: approvals.title,
-      question: approvals.question,
-      target: approvals.target,
-      whatHappens: approvals.whatHappens,
-    })
+    .select({ action: approvals.action })
     .from(approvals)
     .where(eq(approvals.id, approvalId));
+  const asked = askedDigest(shown?.action);
   const owner = await thePerson(rctx.db, rctx.burrow.id);
-  if (shown && owner) {
-    const locales = new Set([await ownerLocale(rctx.db, owner), 'en', 'nl']);
-    for (const locale of locales) {
-      const card = await ask(input, {
-        db: rctx.db,
-        burrowId: rctx.burrow.id,
-        locale,
-        agent: rctx.actor.shortName,
-      });
-      if (!card) break;
-      const now = cardWords(card);
-      if (
-        now.title === shown.title &&
-        now.question === shown.question &&
-        now.target === shown.target &&
-        now.whatHappens.length === shown.whatHappens.length &&
-        now.whatHappens.every((line, i) => line === shown.whatHappens[i])
-      )
-        return;
-    }
+  if (asked && owner) {
+    const card = await ask(input, {
+      db: rctx.db,
+      burrowId: rctx.burrow.id,
+      locale: await ownerLocale(rctx.db, owner),
+      agent: rctx.actor.shortName,
+    });
+    if (card && cardFactsDigest(card) === asked) return;
   }
   throw financeError('stale', 'What this card showed has changed since. Ask again.', { approvalId });
 }
@@ -493,8 +524,16 @@ async function financeRequirement<I>(
     // Always asks: only the owner's press changes their books.
     grants,
     attempt,
-    // The card's words carry the amounts and names; the action keeps only which act it is, since the log signs it.
-    action: { type: 'custom', params: { name: attempt, keyId: FINANCE_KEY_ID, data: { finance: card.act } } },
+    // The card's words carry the amounts and names; the action keeps which act it is and the digest of its facts,
+    // and the signed log only the action's type.
+    action: {
+      type: 'custom',
+      params: {
+        name: attempt,
+        keyId: FINANCE_KEY_ID,
+        data: { finance: card.act, facts: cardFactsDigest(card) },
+      },
+    },
     where: 'Finance',
     approval: {
       ...cardWords(card),
