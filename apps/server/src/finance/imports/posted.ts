@@ -1,10 +1,12 @@
 /**
  * What opening imports posted for a day, which the next import of that day's opening balance is compared with
- * (`opening.ts`): the entries an import posted as an opening balance on that day, and the reversals of them (whatever
- * their own day). An opening booking the owner made by hand isn't an import's, so an import never takes it back.
- * Reads only; with a transaction inside a chunk, with the database for a preview.
+ * (`opening.ts`): what the books hold from them effective on that day, which is the entries an import posted as an
+ * opening balance on that day and the reversals of them dated that day. A reversal dated later is a movement of its own
+ * month, as any other entry of that month: counting it would make the opening that later month's, and a new file for
+ * the day would post its figures again underneath. An opening booking the owner made by hand isn't an import's, so an
+ * import never takes it back. Reads only; with a transaction inside a chunk, with the database for a preview.
  */
-import { and, eq, inArray, isNotNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
@@ -25,11 +27,18 @@ function openingEntries(db: Db, adminId: string, date: string) {
     );
 }
 
+/** A reversal of one of the day's opening entries that counts on the day: one dated on it (or, were it allowed, before). */
+function reversalOnTheDay(db: Db, adminId: string, date: string): SQL {
+  return and(
+    inArray(financeEntries.reversesEntryId, openingEntries(db, adminId, date)),
+    lte(financeEntries.entryDate, date),
+  ) as SQL;
+}
+
 function postedLines(db: Db, adminId: string, date: string): SQL {
-  const ids = openingEntries(db, adminId, date);
   return and(
     eq(financeLines.adminId, adminId),
-    or(inArray(financeLines.entryId, ids), inArray(financeEntries.reversesEntryId, ids)),
+    or(inArray(financeLines.entryId, openingEntries(db, adminId, date)), reversalOnTheDay(db, adminId, date)),
   ) as SQL;
 }
 
@@ -116,8 +125,9 @@ export async function postedItems(
 
 /**
  * The opening of a day as other imports and the owner left it, as one number: the highest entry number among the
- * opening entries other imports posted on that day and the reversals of any import's opening entries of it. The
- * journal only grows, so the number changes exactly when one of those comes in. An import compares a file with what
+ * opening entries other imports posted on that day and the reversals of any import's opening entries of it dated that
+ * day (the entries the comparison reads). The journal only grows, so the number changes exactly when one of those
+ * comes in; a reversal dated later changes nothing the comparison reads. An import compares a file with what
  * imports posted for the day; its preview keeps this number, and running it and each chunk need it unchanged, so a
  * file is never posted against figures other than the ones its preview showed. Its own entries (`importId`) don't
  * count: they are the ones it makes equal to the file.
@@ -128,7 +138,6 @@ export async function openingRevision(
   date: string,
   importId: string | null,
 ): Promise<number> {
-  const ids = openingEntries(db, adminId, date);
   const [row] = await db
     .select({ revision: sql<number>`coalesce(max(${financeEntries.number}), 0)::int` })
     .from(financeEntries)
@@ -142,14 +151,17 @@ export async function openingRevision(
             eq(financeEntries.entryDate, date),
             ...(importId ? [ne(financeEntries.importId, importId)] : []),
           ),
-          inArray(financeEntries.reversesEntryId, ids),
+          reversalOnTheDay(db, adminId, date),
         ),
       ),
     );
   return row?.revision ?? 0;
 }
 
-/** The imports whose opening entries for the day are there besides `importId`'s (what a difference corrects). */
+/**
+ * The imports whose opening entries for the day are there besides `importId`'s (what a difference corrects): those with
+ * an entry the day still holds, so not one reversed on the day itself. An entry reversed later is still part of the day.
+ */
 export async function otherOpeningImports(
   db: Db,
   adminId: string,
@@ -166,6 +178,10 @@ export async function otherOpeningImports(
         eq(financeEntries.entryDate, date),
         isNotNull(financeEntries.importId),
         ne(financeEntries.importId, importId),
+        sql`not exists (
+          select 1 from finance_entries reversal
+          where reversal.reverses_entry_id = ${financeEntries.id} and reversal.entry_date <= ${date}
+        )`,
       ),
     );
   return rows.flatMap((r) => (r.importId ? [r.importId] : [])).sort();

@@ -362,6 +362,95 @@ describe('an opening balance bound to the opening its preview read', () => {
   });
 });
 
+describe('an opening balance and a reversal of it dated later', () => {
+  const cash = (amount: string) =>
+    Buffer.from(`Rekening;Omschrijving;Debet;Credit\n1000;Kas;${amount};\n0500;Eigen vermogen;;${amount}\n`);
+  /** Account 1000's opening, movement and closing in each month, as the trial balance says them. */
+  async function cashByMonth(adminId: string, months: [string, string][]) {
+    const out: Record<string, [number, number, number, number]> = {};
+    for (const [from, to] of months) {
+      const res = await call(
+        'GET',
+        `/reports/trial-balance?administrationId=${adminId}&from=${from}&to=${to}`,
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      const row = res.json().rows.find((r: { code: string }) => r.code === '1000');
+      out[from.slice(0, 7)] = [row?.opening ?? 0, row?.debit ?? 0, row?.credit ?? 0, row?.closing ?? 0];
+    }
+    return out;
+  }
+  const quarter: [string, string][] = [
+    ['2026-01-01', '2026-01-31'],
+    ['2026-02-01', '2026-02-28'],
+    ['2026-03-01', '2026-03-31'],
+  ];
+
+  async function openedThenReversed(name: string, reversedOn: string) {
+    const adminId = await administration(name, '2026-01-01');
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload(`kas-100-${adminId}.csv`, cash('100,00'), adminId),
+    });
+    const done = await run(first.id);
+    expect(done.import).toMatchObject({ status: 'done', summary: { entries: 1 } });
+    const reversed = await call('POST', `/entries/${done.import.summary.entryIds[0]}/reverse`, {
+      entryDate: reversedOn,
+      reason: 'Opening booked on the wrong account',
+      idempotencyKey: `reverse-opening-${adminId}`,
+    });
+    expect(reversed.statusCode, reversed.body).toBe(200);
+    return { adminId, firstId: first.id as string };
+  }
+
+  it('posts only the difference on the opening day, and the reversal stays a movement of its own month', async () => {
+    const { adminId, firstId } = await openedThenReversed('Opening reversed in March', '2026-03-01');
+    expect(await cashByMonth(adminId, quarter)).toEqual({
+      '2026-01': [0, 10000, 0, 10000],
+      '2026-02': [10000, 0, 0, 10000],
+      '2026-03': [10000, 0, 10000, 0],
+    });
+    const second = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload('kas-120.csv', cash('120,00'), adminId),
+    });
+    expect(second.preview.counts.entries).toBe(1);
+    const done = await run(second.id);
+    // The file corrects the first import's opening, which the day still holds.
+    expect(done.import).toMatchObject({ status: 'done', summary: { entries: 1, corrects: [firstId] } });
+    const difference = (await call('GET', `/entries/${done.import.summary.entryIds[0]}`)).json().entry;
+    expect(difference.entryDate).toBe('2026-01-01');
+    expect(
+      difference.lines
+        .filter((l: { accountCode: string }) => l.accountCode === '1000')
+        .map((l: { debit: number; credit: number }) => l.debit - l.credit),
+    ).toEqual([2000]);
+    expect(await cashByMonth(adminId, quarter)).toEqual({
+      '2026-01': [0, 12000, 0, 12000],
+      '2026-02': [12000, 0, 0, 12000],
+      '2026-03': [12000, 0, 10000, 2000],
+    });
+  });
+
+  it('posts the whole file when the reversal is dated on the opening day itself', async () => {
+    const { adminId } = await openedThenReversed('Opening reversed on its day', '2026-01-01');
+    const second = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload('kas-120-dag.csv', cash('120,00'), adminId),
+    });
+    const done = await run(second.id);
+    // Nothing of the first import is left on the day, so the file corrects nothing.
+    expect(done.import).toMatchObject({ status: 'done', summary: { entries: 1, corrects: [] } });
+    expect(await cashByMonth(adminId, quarter)).toEqual({
+      '2026-01': [0, 22000, 10000, 12000],
+      '2026-02': [12000, 0, 0, 12000],
+      '2026-03': [12000, 0, 0, 12000],
+    });
+  });
+});
+
 describe('a month and half an opening', () => {
   const close = (adminId: string, month: string) =>
     call('POST', `/administrations/${adminId}/periods/${month}/close`);
