@@ -268,8 +268,7 @@ export const financeMailRecord = financeCommand({
     await requireFinanceMailSigner(tx, ctx.actor.id);
     const source = await sourceForUpdate(tx, ctx.burrow.id, input.sourceId);
     if (
-      !source ||
-      !source.enabled ||
+      !source?.enabled ||
       source.connectionId !== input.readFrom.connectionId ||
       source.folderId !== input.readFrom.folderId
     )
