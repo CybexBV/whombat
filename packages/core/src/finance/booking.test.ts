@@ -301,6 +301,52 @@ describe('a purchase invoice', () => {
     expect(codes({ totalNet: 10000, totalVat: 2000, totalGross: 12000, vat: [] })[0]).toBe('nl_high');
   });
 
+  it('reuses a learned Dutch code only for an invoice that shows a Dutch supplier', () => {
+    const learned = { ...SUPPLIER, defaultVatCode: 'nl_high' as const };
+    const belgian = { ...fields().supplier, vatId: 'BE0000099998', address: null };
+    // A Belgian 21%, as UBL reads it (category S from a supplier outside the Netherlands: no code).
+    const ubl = fields({
+      supplier: belgian,
+      totalNet: 10000,
+      totalVat: 2100,
+      totalGross: 12100,
+      vat: [{ vatCode: null, rate: '21', base: 10000, vat: 2100 }],
+    });
+    expect(brief(ok(book({ fields: ubl, counterparty: learned })).lines).map((l) => l[3])).toEqual([
+      'review',
+      'review',
+      null,
+    ]);
+    // Without VAT from abroad: a learned Dutch exemption doesn't say what it is either.
+    const exempt = { ...SUPPLIER, defaultVatCode: 'nl_exempt' as const };
+    const noVat = fields({
+      supplier: belgian,
+      totalNet: 10000,
+      totalVat: 0,
+      totalGross: 10000,
+      vat: [{ vatCode: null, rate: null, base: 10000, vat: 0 }],
+    });
+    expect(ok(book({ fields: noVat, counterparty: exempt })).lines[0]?.vatCode).toBe('review');
+    // The same invoices shown Dutch, by VAT id or by address, keep what was taught.
+    const dutch = { ...belgian, vatId: 'NL000099991B11' };
+    expect(
+      ok(
+        book({
+          fields: { ...ubl, supplier: dutch, vat: [{ vatCode: null, rate: null, base: 10000, vat: 2100 }] },
+          counterparty: learned,
+        }),
+      ).lines[0]?.vatCode,
+    ).toBe('nl_high');
+    const byAddress = {
+      ...belgian,
+      vatId: null,
+      address: { street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' },
+    };
+    expect(
+      ok(book({ fields: { ...noVat, supplier: byAddress }, counterparty: exempt })).lines[0]?.vatCode,
+    ).toBe('nl_exempt');
+  });
+
   it('takes no account or VAT code a counterparty taught on the other side', () => {
     // A supplier the business now sells to: its purchases taught an expense account and exempt VAT.
     const supplier = { ...SUPPLIER, defaultAccountCode: '4500', defaultVatCode: 'nl_exempt' as const };

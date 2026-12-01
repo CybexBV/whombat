@@ -225,8 +225,16 @@ function resolveCode(
       ? group.vat !== 0 && (group.rate === null || dutchRateCode(group.rate) === code)
       : !positiveRate(group.rate);
     if (!fits) return 'review';
+    // A Dutch code says the supplier charged Dutch VAT, or none under Dutch rules. Only an invoice that shows a Dutch
+    // supplier supports that: the same 21% from a Belgian supplier is Belgian VAT, never input VAT to reclaim.
+    if (side === 'purchase' && code.startsWith('nl_') && !shownDutch(fields.supplier)) return 'review';
   }
   return code;
+}
+
+/** Whether an invoice shows a party is Dutch: its address is in the Netherlands, or its VAT id is Dutch. */
+function shownDutch(party: InvoiceFields['supplier']): boolean {
+  return party.address?.country?.toUpperCase() === 'NL' || !!party.vatId?.toUpperCase().startsWith('NL');
 }
 
 /**
