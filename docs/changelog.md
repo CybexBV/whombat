@@ -20,6 +20,9 @@ them once they have been tried on Beta.
 - An invoice in your mail that isn’t for any of your businesses can be marked Private where Finance asks which
   business it’s for. Finance then leaves that supplier’s private invoices alone, so it won’t ask again. Put aside
   lists them, and “It’s for a business” brings one back.
+- Before you add a mailbox to Finance, Test run reads your 100 newest mails the way Finance would and shows what it
+  would take in and for which business, what it would ask about and what it would leave alone, without saving
+  anything. Ask your assistant to test your mailbox and it runs the same check.
 - Finance reads all the mail in your invoices label back to the day you chose, however much there is: it no longer
   stops after 500 messages and leaves the oldest out. While it reads, Finance shows how far back it got.
 - Android phones get notifications again: since 30 November none arrived, while iPhones still got theirs.
