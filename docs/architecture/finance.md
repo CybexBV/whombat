@@ -1405,13 +1405,22 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version first; a
   refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
   `?admin=<id|staging>&reason=…`: only that reason's questions show, with *Show everything*.
-- **Documents**: the list with a filter and search, and uploads by drag and drop. The list comes a page at a time with
+- **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
+  The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. A
   document's page
-  (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
-  business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
+  (`/finance/documents/<dossier>`) leads back to Documents, or to To do when it was opened from there
+  (`?from=todo`); then it says where it is in To do's documents (“3 of 12”, ‹ ›) and approving opens the next one, or
+  To do when none is left. Its title row reads title, status, *Not an invoice*, ⋯ and *Approve and book* last, which
+  Enter also presses while no field, button, link, row or dialog has the focus; the line under it names the kind and
+  the business. Beside the original it shows the business choice first while it is asked, then *What gets booked*:
+  who made the draft and when, whether its month is open, each line by its account's name and the open item last as
+  “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
+  document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid
+  on …”, from or into which IBAN, matched when approved or booked after it. Then the checks as chips (totals, VAT per
+  rate, dates, nothing missing; another only when it fails), the fields with where each was read, and the business. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
-  rejection or a reversal, or an invoice in another currency than the books'). *Same as another…* lists the business's
+  rejection or a reversal, or an invoice in another currency than the books'). *Same as another…*, under ⋯, lists the business's
   documents (every business's while it waits in staging), searched on the box and read a page at a time. For such an
   invoice *Propose a booking*
   asks the exchange rate first and sends it with *Ready* (`fxRate`). A line whose VAT is `review` has *Choose VAT*,
@@ -1446,17 +1455,28 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   *Book* alone, and the same *Choose…* beside it once *Book* was refused. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
   accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
-  business's asks the exchange rate first and sends it (`fxRate`). Settings' bank account form shows and keeps the
+  business's asks the exchange rate first and sends it (`fxRate`). A line's draft is named so it reads apart from the
+  invoice it pays (“Paid {party} · {number}”, “From {party}”; `draftTitle`); a line without one whose invoice waits in
+  To do says “Probably invoice {number}, which waits for you”, linked to it. Settings' bank account form shows and keeps the
   account's currency (a new one starts in the business's own).
-- **Reports → All bookings** (the journal, `JournalTab.tsx`): entries, a reversal with the owner's reason, and drafts
-  that wait, each with *Change* (the same form).
+- **Reports → All bookings** (`report=bookings`, `JournalTab` inside Reports, without a picker of its own):
+  entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
   Entries and drafts each come a page at a time with their own *Show more* and the box's count of all of them; the
   months to choose reach back to the business's first day. *Where it came from* opens an entry's trail: who approved
   it and when, its document, its bank lines, its import and its files to save. *New entry* takes a VAT code per line,
   so a VAT settlement marks its VAT-account lines `none`; it refuses a negative amount as the draft's form does, and a
-  line made before the chart came books the account its choice shows. Amounts are in the business's own currency.
-- **Reports**: the periods to choose are every VAT period and fiscal year from the business's first day to today.
-  Trial balance (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
+  draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
+- **Reports**: one business's (the header's, passed as `admin`), in six segments (`report=`): Profit and loss (the
+  default), VAT return, Open invoices, Balances, All bookings, With your accountant; at phone width a select. The periods
+  to choose are every VAT period and fiscal year from the business's first day to today; Profit and loss starts on the
+  fiscal year, the others on the last VAT period, and moving into or out of All bookings clears the period. Profit and
+  loss (`ProfitLoss.tsx`) shows revenue, then costs, each with its total, then the profit or loss, from the balances
+  (core's `profitAndLoss`), each account opening its ledger. The VAT return (`VatReturn.tsx`) answers first: what to
+  pay or get back and by when, the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
+  decide”, each with Open (All bookings at its month) and, on a box at session minor 32, “No VAT on it” on a cost or
+  asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
+  behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
   its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
   from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
@@ -1479,7 +1499,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   skipped; another business, account, period or search starts its own chain. *Show more* waits while any page of the
   chain is being read (`busy`) and never cancels that read (`more` asks for the next page with `cancelRefetch: false`),
   so it can't add a page from a cursor the new chain no longer holds.
-- **Import** (a page without a tab, from *Add* and the Bank cards; `?kind=` picks the kind): where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
+- **Import** (`/finance/import`, `?kind=` to start on a kind, “‹ Finance” back; the business the header picks, its
+  page started again when that changes): where an audit file goes (the opening balance or the
+  accountant's figures) and which VAT period the
   accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
   account's currency; other files' totals in the business's), then its run and progress, earlier imports with what
   each brought, and payroll runs. A failed import shows why (the file's problems when they were the cause) and *Import
@@ -1487,9 +1509,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 
 At phone width (720 px and less) the header is the title with *Add*, the tabs are a segmented row of four (Overview,
 To do, Bank, and More with Documents, Reports and Import) and the picker has its own row under them. To do's rows are
-cards with 44 px buttons two to a row. A document's page starts at its back link with *Approve and book* across the
-row and its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page
-is wider than the screen.
+cards with 44 px buttons two to a row. A document's page starts at its back link with *Approve and book* first in the
+row (without its ↵) and its other actions under ⋯, tables scroll inside their cards, Reports' segments are a select,
+and no page is wider than the screen.
 
 A box below session minor 32 (`FINANCE_TODO_MINOR`) has no `finance.todo` or `finance.overview`: To do shows its open
 questions by business and reason (`QuestionsTab.tsx`, a page at a time, each business's count the box's), and the

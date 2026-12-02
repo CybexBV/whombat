@@ -16,6 +16,7 @@ import type {
   FinanceProposal,
   InvoiceFields,
   OpenItem,
+  VatCode,
   VatRubricRow,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
@@ -26,6 +27,7 @@ import {
   fiscalYearOf,
   monthOf,
   periodRange,
+  profitAndLoss,
   searchedAmount,
   VAT_NL_RUBRIC_COVERAGE,
   vatPeriodOf,
@@ -118,6 +120,31 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const bump = (d: FinanceDossier) => {
     d.version += 1;
     d.updatedAt = new Date().toISOString();
+  };
+  // A VAT line answered from the return: its entry was reversed and copied with the code. The same key answers again.
+  const answered = new Set<string>();
+  const corrected = new Set<string>();
+  const vatAnswers = new Map<string, unknown>();
+  /**
+   * The bank line that pays a document, as the box finds it: one of its business for the invoice's total, naming its
+   * number or its supplier, with that line's draft or booking.
+   */
+  const paymentOf = (d: FinanceDossier) => {
+    const gross = d.fields.totalGross;
+    if (!d.administrationId || gross === null) return null;
+    const number = d.fields.invoiceNumber;
+    const party = (d.kind.startsWith('sales') ? d.fields.buyer.name : d.fields.supplier.name)?.toLowerCase();
+    const found = world.lines.filter(
+      (l) =>
+        l.administrationId === d.administrationId &&
+        Math.abs(l.amount) === gross &&
+        l.status !== 'ignored' &&
+        ((!!number && l.description.includes(number)) ||
+          (!!party && l.counterpartyName?.toLowerCase() === party)),
+    );
+    const [bankLine] = found;
+    if (!bankLine || found.length > 1) return null;
+    return { bankLine, proposal: proposalOf(bankLine.proposalId ?? undefined) ?? null };
   };
   const answerQuestions = (d: FinanceDossier) => {
     for (const q of d.questions) if (q.status === 'open') q.status = 'answered';
@@ -402,7 +429,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       case f.dossiersGet.id: {
         const d = dossierOf(params.dossierId);
-        return d ? json({ dossier: d }) : notFound();
+        return d ? json({ dossier: d, payment: paymentOf(d) }) : notFound();
       }
       case f.dossiersUpdateFields.id: {
         const d = dossierOf(params.dossierId);
@@ -656,6 +683,48 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         reversal.reason = b.reason.slice(0, 300);
         e.reversedByEntryId = reversal.id;
         return json({ entry: e, reversal });
+      }
+      case f.entriesSetVat.id: {
+        const e = world.entries.find((x) => x.id === params.entryId);
+        if (!e) return notFound();
+        const b = await body<{ lineId: string; vatCode: VatCode; idempotencyKey: string }>(req);
+        const again = vatAnswers.get(b.idempotencyKey);
+        if (again) return json(again);
+        if (!e.lines.some((l) => l.id === b.lineId) || e.reversedByEntryId) return stale({ entry: e });
+        const month = monthOf(e.entryDate);
+        const closed = world.closed[e.administrationId];
+        if (closed && month <= closed) return refuse(409, 'conflict', 'closed_period');
+        const plain = e.lines.map((l) => ({ ...l, id: undefined, lineNo: undefined }));
+        const reversal = addEntry(
+          world,
+          e.administrationId,
+          e.entryDate,
+          e.kind,
+          e.description,
+          plain.map((l) => ({ ...l, debit: l.credit, credit: l.debit })),
+        );
+        reversal.reversesEntryId = e.id;
+        reversal.reversesNumber = e.number;
+        reversal.reason = 'VAT code changed';
+        e.reversedByEntryId = reversal.id;
+        e.reversedByNumber = reversal.number;
+        const correction = addEntry(
+          world,
+          e.administrationId,
+          e.entryDate,
+          e.kind,
+          e.description,
+          e.lines.map((l) => ({
+            ...l,
+            vatCode: l.id === b.lineId ? b.vatCode : l.vatCode,
+            vatRate: l.id === b.lineId && b.vatCode === 'none' ? null : l.vatRate,
+          })),
+        );
+        corrected.add(correction.id);
+        answered.add(e.id);
+        const answer = { entry: e, reversal, correction };
+        vatAnswers.set(b.idempotencyKey, answer);
+        return json(answer);
       }
       case f.bankStatements.id: {
         const only = q('administrationId');
@@ -943,15 +1012,20 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           to: range.to,
           rubrics,
           // Two of the business's purchase lines, as the mock's review card has them.
+          // Lines answered from the page leave it: their entry is reversed and its corrected copy is fine.
           toReview: world.entries
-            .filter((e) => e.administrationId === q('administrationId') && !e.reversesEntryId)
+            .filter(
+              (e) =>
+                e.administrationId === q('administrationId') && !e.reversesEntryId && !corrected.has(e.id),
+            )
             .flatMap((e) => (e.lines[0] ? [{ entry: e, line: e.lines[0] }] : []))
             .slice(-2)
             .map(({ entry, line }, i) => ({
               lineId: line.id,
               entryId: entry.id,
               reason: i === 0 ? ('no_code' as const) : ('review_code' as const),
-            })),
+            }))
+            .filter((r) => !answered.has(r.entryId)),
           closed: closed !== undefined && closed !== null && monthOf(range.to) <= closed,
         });
       }
@@ -990,11 +1064,26 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           },
         });
       }
-      case f.exportsCsv.id:
-        return new Response('code,name,debit,credit\n', {
-          status: 200,
-          headers: { 'content-type': 'text/csv' },
-        });
+      case f.exportsCsv.id: {
+        const csv = (text: string) =>
+          new Response(text, { status: 200, headers: { 'content-type': 'text/csv' } });
+        if (q('report') !== 'profit_loss') return csv('code,name,debit,credit\n');
+        const pl = profitAndLoss(
+          trialBalance(world, q('administrationId') as string, q('from') as string, q('to') as string),
+        );
+        const cents = (n: number) => (n / 100).toFixed(2);
+        return csv(
+          [
+            'code,name,type,amount',
+            ...[...pl.revenue, ...pl.expenses].map(
+              (r) => `${r.code},"${r.name}",${r.type},${cents(r.amount)}`,
+            ),
+            `,Revenue,total,${cents(pl.totalRevenue)}`,
+            `,Expenses,total,${cents(pl.totalExpenses)}`,
+            `,Result,result,${cents(pl.result)}`,
+          ].join('\n') + '\n',
+        );
+      }
       case f.mailSourcesList.id:
         return json({ sources: world.mail });
       case f.mailSourcesFolders.id:

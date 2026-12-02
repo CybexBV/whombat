@@ -330,7 +330,7 @@ describe('the Journal', () => {
 
     await user.click(document.querySelector('[data-journal-more="drafts"]') as HTMLElement);
     await waitFor(() => expect(document.querySelectorAll('[data-draft]').length).toBe(250));
-    expect(screen.getByText('Oldest draft')).toBeTruthy();
+    expect(screen.getByText(/Oldest draft/)).toBeTruthy();
     // The entries kept their own page.
     expect(document.querySelectorAll('tr[data-entry]').length).toBe(200);
     await user.click(document.querySelector('[data-journal-more="entries"]') as HTMLElement);
@@ -351,7 +351,9 @@ describe('Same as another…', () => {
     });
     renderApp('/finance/documents/fds_fxcloud', services);
     await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    // Same as another… is under ⋯ beside Approve and book.
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getAllByRole('radio').length).toBeGreaterThan(0));
     expect(asked.at(-1)?.administrationId).toBeUndefined();
@@ -372,7 +374,9 @@ describe('Same as another…, searched with a long paste', () => {
     const asked = answer(services, f.dossiersList, () => ({ dossiers: [], nextCursor: null }));
     renderApp('/finance/documents/fds_fxcloud', services);
     await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    // Same as another… is under ⋯ beside Approve and book.
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('searchbox'));
     await user.paste('x'.repeat(150));
@@ -391,7 +395,9 @@ describe('Same as another…, searched with a long paste', () => {
     );
     renderApp('/finance/documents/fds_fxcloud', services);
     await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    // Same as another… is under ⋯ beside Approve and book.
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getByText(/couldn’t/i)).toBeTruthy());
   });

@@ -81,7 +81,8 @@ describe('the lines to book', () => {
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(document.querySelectorAll('[data-bank-line]').length).toBe(250));
     expect(screen.getByText('Oldest Supplier B.V.')).toBeTruthy();
-    expect(screen.getByText('January draft')).toBeTruthy();
+    // Its draft came with the second page: the row names it instead of “No match yet”.
+    expect(document.querySelector('[data-bank-line="fbn_queue0249"] [data-draft-title]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 

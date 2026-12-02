@@ -250,7 +250,7 @@ describe('the VAT return’s lines to review', () => {
     });
 
     renderApp(`/finance/reports?report=vat&admin=${HOLD}`, services);
-    expect(await screen.findByText('501 lines to review')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-vat-review="501"]')).not.toBeNull());
     await waitFor(() => expect(document.querySelectorAll('[data-review-line]')).toHaveLength(500));
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(document.querySelectorAll('[data-review-line]')).toHaveLength(501));
@@ -299,7 +299,7 @@ describe('the VAT return’s lines to review after a line is booked near the top
     await waitFor(() => expect(shown()).toHaveLength(502));
     expect(shown()).toContain('fln_review0499');
     expect(new Set(shown()).size).toBe(502);
-    expect(await screen.findByText('502 lines to review')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-vat-review="502"]')).not.toBeNull());
   });
 });
 

@@ -18,15 +18,20 @@ import {
   useFinanceChange,
   useFinancePages,
   useFinanceStatements,
+  useFinanceTodo,
 } from '@whombat/client/finance/react';
-import type {
-  FinanceAdministration,
-  FinanceBankAccount,
-  FinanceBankLine,
-  FinanceBankStatement,
-  FinanceProposal,
+import { useSessionProtocol } from '@whombat/client/react';
+import {
+  FINANCE_LIST_MAX,
+  type FinanceAdministration,
+  type FinanceBankAccount,
+  type FinanceBankLine,
+  type FinanceBankStatement,
+  type FinanceDossierSummary,
+  type FinanceProposal,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Landmark } from 'lucide-react';
 import { useState } from 'react';
 import type { z } from 'zod';
@@ -35,7 +40,8 @@ import { Icon } from '../../components/Icon';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { fxRateOf } from './model';
-import { EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
+import { draftTitle, titleWords } from './pageModel';
+import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 
 export function BankTab({
@@ -63,10 +69,22 @@ export function BankTab({
     { params: { burrow }, query: { ...scope, open: true, limit: PAGE } },
     (page) => page.nextCursor,
   );
+  // A line whose invoice waits for the owner is To do's to tell (`related`), on a box that keeps To do.
+  const todoOn = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
+  const todo = useFinanceTodo(
+    todoOn ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX } } : null,
+  );
+  const invoiceOf = new Map(
+    (todo.data?.items ?? []).flatMap((i) =>
+      i.kind === 'bank_line' && i.bankLine && i.related?.dossier
+        ? [[i.bankLine.id, i.related.dossier] as const]
+        : [],
+    ),
+  );
   const pages = lines.pages;
   const waiting = pages[0]?.waiting ?? [];
   const adminName = (id: string) => admins.find((a) => a.id === id)?.name ?? '';
-  const rowProps = { burrow, admins, adminName, fmt };
+  const rowProps = { burrow, admins, adminName, invoiceOf, fmt };
 
   if (accounts.data && accounts.data.bankAccounts.length === 0)
     return (
@@ -149,11 +167,20 @@ type RowProps = {
   burrow: string;
   admins: FinanceAdministration[];
   adminName: (id: string) => string;
+  /** The invoice each line probably pays, by line, when it waits for the owner. */
+  invoiceOf: ReadonlyMap<string, FinanceDossierSummary>;
   fmt: FinanceFormat;
 };
 
 /** The pages of lines to book shown, each line with its draft as its page brought it. */
-function BankRows({ burrow, admins, adminName, fmt, pages }: RowProps & { pages: readonly LinesPage[] }) {
+function BankRows({
+  burrow,
+  admins,
+  adminName,
+  invoiceOf,
+  fmt,
+  pages,
+}: RowProps & { pages: readonly LinesPage[] }) {
   const proposalById = new Map(pages.flatMap((page) => page.proposals ?? []).map((p) => [p.id, p]));
   return (
     <>
@@ -165,6 +192,7 @@ function BankRows({ burrow, admins, adminName, fmt, pages }: RowProps & { pages:
             burrow={burrow}
             line={l}
             proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
+            invoice={invoiceOf.get(l.id) ?? null}
             business={adminName(l.administrationId)}
             currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
             fmt={fmt}
@@ -268,6 +296,7 @@ function BankRow({
   burrow,
   line,
   proposal,
+  invoice,
   business,
   currency,
   fmt,
@@ -275,6 +304,8 @@ function BankRow({
   burrow: string;
   line: FinanceBankLine;
   proposal: FinanceProposal | null;
+  /** The invoice it probably pays, which waits for the owner first. */
+  invoice: FinanceDossierSummary | null;
   business: string;
   /** The business's own currency, which a booking's amounts are in. */
   currency: string | undefined;
@@ -314,12 +345,20 @@ function BankRow({
           </div>
         ) : proposal ? (
           <div className={fin.match}>
-            <b>{proposal.description}</b>
+            <b data-draft-title="">
+              {titleWords(draftTitle(proposal, { party: line.counterpartyName, amount: line.amount }), t)}
+            </b>
             {proposal.problems.length ? (
               <small className={fin.warnText}>{t('fin.bank.waits')}</small>
             ) : proposal.madeBy === 'rule' ? (
               <small>{t('fin.bank.byRule')}</small>
             ) : null}
+          </div>
+        ) : invoice ? (
+          <div className={fin.match} data-probably={invoice.id}>
+            <DossierLink id={invoice.id} className={fin.linkish}>
+              {t('fin.bank.probably', { number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '' })}
+            </DossierLink>
           </div>
         ) : (
           <div className={cx(fin.match, fin.matchNone)}>
