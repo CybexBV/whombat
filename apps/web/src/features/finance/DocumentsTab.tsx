@@ -1,11 +1,11 @@
 /**
  * Finance → Documents (Whombat finance.md): drop invoices and receipts (or choose them), then every document with its
  * supplier or customer, number, date, amount, status and business, filtered by All · To do · Booked · Not an invoice
- * (and Put aside: what Whombat set aside from the inbox or all received mail, on a box that keeps it), the business and
- * what was typed. The box filters before it cuts the list into pages, so an old document still to do,
- * or the one searched for, is reached with Show more however many newer ones there are, and the chips count every page.
- * A dropped file goes to the box as a `dossier` upload; Whombat reads it and finds the business itself (the business
- * shown is only a hint).
+ * (and Put aside: what Whombat set aside from the inbox or all received mail, on a box that keeps it) and what was
+ * typed, for the business the header picked. The box filters before it cuts the list into pages, so an old document
+ * still to do, or the one searched for, is reached with Show more however many newer ones there are, and the chips
+ * count every page. A dropped file goes to the box as a `dossier` upload; Whombat reads it and finds the business
+ * itself (the business shown is only a hint).
  */
 import { useNavigate } from '@tanstack/react-router';
 import { blobChunkSource } from '@whombat/client';
@@ -18,7 +18,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
 import { documentQuery, dossierChip } from './model';
-import { BusinessSelect, DossierLink, EmptyCard, fin, StatusChip, useRefusalWords } from './parts';
+import { DossierLink, EmptyCard, fin, StatusChip, useRefusalWords } from './parts';
 import { type DocumentFilter, type FinanceSearch, STAGING } from './search';
 import { useSettled } from './settled';
 
@@ -91,14 +91,6 @@ export function DocumentsTab({
             {counts ? <small className={fin.chipCount}>{counts[f] ?? 0}</small> : null}
           </button>
         ))}
-        <BusinessSelect
-          admins={admins}
-          value={admin}
-          allLabel={t('fin.allBusinesses')}
-          staging
-          label={t('fin.businessFilter')}
-          onChange={(next) => onSearch({ ...search, admin: next })}
-        />
         <label className={fin.searchbox}>
           <Icon icon={Search} size={16} />
           <input
