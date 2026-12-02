@@ -520,11 +520,20 @@ runs:
   former name;
 - a file with no identifier to compare and no company name is refused (`missing_field`, `company`);
 - an open item whose opening line can't be found is refused (`missing_field`), and as the accountant's figures a line
-  without a day, or one after the file's year, is refused (it would count in no month end).
+  without a day, or one after the file's year, is refused (it would count in no month end);
+- an opening balance dated after the file's first day is refused (`opening_date`, `opening <day> after <first day>`),
+  into the books and as the accountant's figures: it can't be the balance of the days before it. The parser says it
+  (`formats/xaf.ts`), so the run, which reads the file again before its first chunk, refuses it too. An opening dated
+  on the first day or before it is the balance the year starts with.
 
 A statement file for one of the
-administration's accounts also gives its figures (`bank`): the account, the first opening and last closing balance, the
-lines in and out, whether it opens where the statement stored before it closed, and whether each adds up. The command
+administration's accounts also gives its figures (`bank`): the account, the opening balance of the statement that starts
+first and the closing balance of the one that ends last, the lines in and out, whether it opens where the statement
+stored before it closed, and whether it adds up: each statement on its own, and the opening plus the money in less the
+money out is the closing (`accountFigures`; the card checks that sum again, also for an older preview). A bank file's
+totals say their currency (`totals.currency`): the statements' one currency, or null for several, which have no total.
+The card for several accounts shows the counts, the lines imported before, the repeats and the money in and out in
+that currency, and no total when there is none or for such a preview made before it was said. The command
 `finance_store_import_preview` keeps the answer as a `previewed` import, with the business's version it read (`basis`)
 and what else it read that running it needs unchanged (`depends` in its `progress`; `imports/depends.ts` compares them):
 each statement's bank account with its ledger account and currency, and for an opening that day's opening revision (the
@@ -619,8 +628,9 @@ are said before it is taken for a copy, for one stored before or for one the fil
 block the file as they would on their own; the same problem of two copies is said once. The preview says a line the
 file holds before as a repeat (`bankLinesRepeated`), apart from the lines imported before, and counts the money in and
 out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat once. The preview checks
-that each statement balances and that it follows on from the previous statement's closing; its totals add up only statements of one
-currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
+that each statement balances and that it follows on from the closing of the statement before it: the one, of the file's
+and of those stored, that ends last before its first day, so an extract inside a longer statement follows on from
+nothing. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
 and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
 every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
 
