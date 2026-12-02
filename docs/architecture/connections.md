@@ -162,6 +162,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   extra), kept 5 minutes because the account's per-minute budget is shared, a 429 shown as busy; Live lists tickets that
   need someone with Take it (the ticket to the key's own agent, after reading it again). Freshservice reads every workspace (`workspace_id=0`). A new ticket or
   a customer's answer can start an automation (automations.md, [freshworks.md](../decisions/freshworks.md)).
+- **Victron Energy** (`apps/server/src/victron/`, `things/kinds/home/victron*.ts`): two catalog entries over Modbus TCP
+  on the person's network, a GX device with every device behind it (`victron`) and an EV Charging Station on its own
+  (`victron_evcs`). Registers come from Victron's own list, pinned and generated (`registers.gen.ts`); a scan finds the
+  devices by unit id and is kept per connection, and a device that stops answering stays listed as missing. Typed
+  controls (modes, limits, ESS, relays, generator, EV charging) and raw writes are read back, ask first and undo while
+  the change is still there; external control is never set, and relay 1 goes through the generator when it starts one.
+  One Modbus session per GX at a time ([victron.md](../decisions/victron.md)).
 - **PlayStation 5** (`connections/adapters/ps5.ts`, `things/kinds/ps5.ts`): the catalog connection reads Payload Manager
   and optional ShadowMountPlus on the same console through the connection's destination policy. Adding it and checking
   it again use Payload Manager's `GET /list_payloads` without a credential or an MCP server. One Sony discovery search
@@ -184,7 +191,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   ([ps5-connection.md](../decisions/ps5-connection.md)).
 - **Found on your network** (`connections/discover.ts`, `found-servers.ts`, `found-scans.ts`): a scan of the home
   network's addresses on the catalog's ports, Modbus's and SSH's; a service is named by its entry's probes, a device by
-  Modbus, and a computer by its SSH greeting (a server to add). One row stands for one machine, and what is connected
+  Modbus (a Victron GX or EV Charging Station as its own connection), and a computer by its SSH greeting (a server to add). One row stands for one machine, and what is connected
   or added as a server already is left out. The burrow's own scans run at start and daily, and right after the claim;
   what they find is named in the assistant's welcome, or in one reply in its thread after it, with a button that connects or adds
   each ([first-day.md](../decisions/first-day.md)).
