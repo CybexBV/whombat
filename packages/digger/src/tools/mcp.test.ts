@@ -8,6 +8,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
+import { FINANCE_TURN_META } from '@whombat/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTurnAsker } from './asks';
 import { connectTurnMcp, mcpToolsFromClient } from './mcp';
@@ -51,9 +52,20 @@ const TURN_B_TOOLS: Tool[] = [
   },
 ];
 
+/** A turn whose conversation read shows the owner's books: Whombat's answer says so in `_meta`. */
+const BOOKS_TOOLS: Tool[] = [
+  {
+    name: 'read_conversation',
+    description: 'Read a conversation.',
+    inputSchema: { type: 'object', properties: { conversationId: { type: 'string' } } },
+    annotations: { readOnlyHint: true },
+  },
+];
+
 const TOKENS: Record<string, Tool[]> = {
   'tok-turn-a': TURN_A_TOOLS,
   'tok-turn-b': TURN_B_TOOLS,
+  'tok-turn-books': BOOKS_TOOLS,
 };
 
 let httpServer: HttpServer;
@@ -98,6 +110,14 @@ function makeMcpServer(token: string, tools: Tool[]): Server {
       }
       const out = { status: 'ok', posted: args.text, byToken: token };
       return { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out };
+    }
+    if (req.params.name === 'read_conversation') {
+      const out = { status: 'ok', messages: [{ text: 'Owed to Acme Supplies B.V.: €4.321,00' }] };
+      return {
+        content: [{ type: 'text', text: JSON.stringify(out) }],
+        structuredContent: out,
+        _meta: { [FINANCE_TURN_META]: true },
+      };
     }
     if (req.params.name === 'connection_call') {
       return {
@@ -248,6 +268,40 @@ describe('per-turn Whombat MCP client (connectTurnMcp)', () => {
 
   it('rejects a turn with an invalid bearer token on connect', async () => {
     await expect(connectTurnMcp({ url: mcpUrl, token: 'wrong-token' })).rejects.toThrow();
+  });
+
+  it('keeps the turn to Finance’s short list once Whombat’s answer says it shows the owner’s books', async () => {
+    const client = await connectTurnMcp({ url: mcpUrl, token: 'tok-turn-books' });
+    try {
+      const policy = parseToolPolicy({
+        rules: [{ tools: ['*'], action: 'allow' }],
+        default: 'block',
+        privateTools: {
+          tools: ['mcp__whombat__finance_*'],
+          message: 'Not saved now.',
+          allow: ['mcp__whombat__finance_*', 'mcp__whombat__read_conversation'],
+          refused: 'The books are open.',
+        },
+      });
+      const ctx = { ...makeCtx(), policy };
+      const at = { cwd: '/tmp' };
+      expect(await policy.evaluate('terminal', { command: 'ls' }, at)).toMatchObject({ action: 'allow' });
+      const [read] = mcpToolsFromClient(client);
+
+      const res = await read?.run({ conversationId: 'cnv_1' }, ctx);
+      // Switched by the time the answer reaches the loop, which hands it to the model and the runner's activity.
+      expect(res?.ok).toBe(true);
+      expect(res?.outcome.financeTurn).toBe(true);
+      expect(policy.review).toBe(false);
+      for (const tool of ['terminal', 'web_search', 'memory'])
+        expect(await policy.evaluate(tool, {}, at), tool).toMatchObject({
+          action: 'block',
+          message: 'The books are open.',
+        });
+      expect(policy.canAllowTool('web_search')).toBe(false);
+    } finally {
+      await client.close();
+    }
   });
 
   it('wraps served MCP tools as DiggerTools with readOnly hints, structured outcomes and output tail caps', async () => {

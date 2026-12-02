@@ -41,6 +41,7 @@ import {
 } from '@whombat/core';
 import { APPROVAL_ASK_WORDS, approvalAskWords } from '@whombat/core/approvals';
 import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import { financeCardHref, financeCardWaits, isFinanceData } from '../approvals/finance-card';
 import { windowStartOf } from '../care/window';
 import { chatListTitle, chatRowsOf } from '../chats/read';
 import { type ChatRoom, roomByKey } from '../chats/rooms';
@@ -213,9 +214,32 @@ async function approvalItems(
     };
     return {
       conversationId: r.conversation_id,
-      item: r.action_name === TEAM_REPORT_ACTION ? draftItem(item, r.action_data, locale) : item,
+      item:
+        r.action_name === TEAM_REPORT_ACTION
+          ? draftItem(item, r.action_data, locale)
+          : isFinanceData(r.action_data)
+            ? financeItem(item, r.number, locale)
+            : item,
     };
   });
+}
+
+/**
+ * A Finance card in the Inbox: only Open, to the approval with every line the yes would book. A yes or a yes tonight
+ * from the Inbox row would book what the owner never saw, and a booking waiting for the night could post a draft
+ * changed since. Its own words (the business, the supplier) stay on the card: the row says only that a step waits.
+ */
+function financeItem(item: NeedsYouItem, number: number, locale?: string): NeedsYouItem {
+  const href = financeCardHref(number);
+  return {
+    ...item,
+    title: financeCardWaits(locale),
+    body: '',
+    href,
+    actions: [
+      { id: 'open', label: tServer(locale, 'finance.card.open'), style: 'primary', kind: 'open', href },
+    ],
+  };
 }
 
 /**
@@ -299,6 +323,7 @@ async function questionItems(
         id: messages.id,
         text: messages.text,
         suggestions: messages.suggestions,
+        finance: messages.finance,
         createdAt: messages.createdAt,
         conversationId: messages.conversationId,
         threadRootId: messages.threadRootId,
@@ -359,15 +384,20 @@ async function questionItems(
   const locale = ctx.locale;
   const newest = [...inThreads, ...inTasks];
   return newest.map((r) => {
-    const title =
-      questionTitle(r.text, 200) ??
-      tServer(locale, 'home.question.asked', { assistant: assistantCalled(name, true, locale) });
+    // A question with what Finance gave back in view says only who asked, in Finance: its words and quick replies can
+    // carry the owner's books, and the Inbox is read beyond their Chat (the desk, a lock screen).
+    const title = r.finance
+      ? tServer(locale, 'finance.answer.notice', { agent: assistantCalled(name, true, locale) })
+      : (questionTitle(r.text, 200) ??
+        tServer(locale, 'home.question.asked', { assistant: assistantCalled(name, true, locale) }));
     const room = rooms.get(r.conversationId);
     const root = r.threadRootId ?? r.id;
-    const answers = r.suggestions
-      .map((a) => a.trim())
-      .filter(Boolean)
-      .slice(0, SUGGESTIONS_MAX);
+    const answers = r.finance
+      ? []
+      : r.suggestions
+          .map((a) => a.trim())
+          .filter(Boolean)
+          .slice(0, SUGGESTIONS_MAX);
     // In a threaded room the answer goes into the question's thread; a task chat has none of its own, so it goes into
     // the chat (into the question's thread only when it was asked in one).
     const where = room ? { threadRootId: root } : r.threadRootId ? { threadRootId: r.threadRootId } : {};
@@ -384,7 +414,7 @@ async function questionItems(
         body:
           room === 'feedback'
             ? tServer(locale, 'home.question.inFeedback')
-            : r.chatTitle && !room
+            : r.chatTitle && !room && !r.finance
               ? clip(tServer(locale, 'home.question.inChat', { chat: r.chatTitle }), 600)
               : tServer(locale, 'home.question.inYourChat', {
                   assistant: assistantCalled(name, false, locale),

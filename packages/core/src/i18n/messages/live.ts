@@ -50,6 +50,10 @@ export const LIVE_MESSAGES = splitPairs({
   ],
   'liveActivity.runTitle': ['{agent} · Run #{number}', '{agent} · Uitvoering #{number}'],
   'liveActivity.approvalTitle': ['Approval #{number}', 'Goedkeuring #{number}'],
+  'liveActivity.financeWaits': [
+    'A Finance step waits for your OK',
+    'Een stap in Financiën wacht op je goedkeuring',
+  ],
   'liveActivity.of': ['{met} of {total}', '{met} van {total}'],
 
   /* The Work view (`domain/work.ts`). */

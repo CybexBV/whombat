@@ -1,0 +1,219 @@
+/**
+ * Booking commands (docs/architecture/finance.md): making, changing and rejecting draft proposals; approving one posts
+ * it through the ledger port (`ledger/approve.ts`) and books its dossier and bank line; a posted entry is undone only
+ * by a reversal, which opens them again; and what the owner does with a bank line (`bank.act`). Whombat's own drafts
+ * from ready dossiers and new bank lines are `finance_draft_dossiers` and `finance_match_bank_lines`
+ * (`booking/dossiers.ts`, `booking/bank-lines.ts`).
+ */
+import {
+  FinanceBankActBody,
+  FinanceBankLineId,
+  FinanceDate,
+  FinanceEntryId,
+  FinanceProposalCreateBody,
+  FinanceProposalId,
+  FinanceProposalUpdateBody,
+  IdempotencyKey,
+} from '@whombat/core';
+import { and, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
+import { financeBankLines, financeEntries, financeProposals } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
+import { conflict, notFound } from '../../lib/errors';
+import { askBankLine, askPost, askReject, askReverse } from '../assistant/cards';
+import {
+  type BankLineRow,
+  financeMatchBankLines,
+  proposeForBankLine,
+  settleBankLineQuestions,
+} from '../booking/bank-lines';
+import { financeDraftDossiers } from '../booking/dossiers';
+import {
+  afterPosting,
+  afterReversal,
+  createProposal,
+  rejectProposal,
+  updateProposal,
+} from '../booking/proposals';
+import { approveAndPost, reverseEntry } from '../ledger/approve';
+import { financeCommand, financeError, publishFinanceChanged } from '../module';
+import type { ProposalRow } from '../views';
+
+/** Who made a draft by hand: the owner, or the assistant acting in the owner's turn. */
+const madeByOf = (ctx: ApplyContext): 'person' | 'assistant' =>
+  ctx.actor.kind === 'person' ? 'person' : 'assistant';
+
+export const financeCreateProposal = financeCommand({
+  name: 'finance_create_proposal',
+  schema: FinanceProposalCreateBody,
+  // A draft books nothing: the assistant makes one without a card, marked as its own.
+  assistant: 'direct',
+  async apply(tx, ctx, input, { ownerId }) {
+    return createProposal(tx, ctx, input, madeByOf(ctx), ownerId);
+  },
+});
+
+export const financeUpdateProposal = financeCommand({
+  name: 'finance_update_proposal',
+  schema: FinanceProposalUpdateBody.extend({ proposalId: FinanceProposalId }),
+  assistant: 'direct',
+  async apply(tx, ctx, input, { ownerId }) {
+    return updateProposal(tx, ctx, input, madeByOf(ctx), ownerId);
+  },
+});
+
+export const financeRejectProposal = financeCommand({
+  name: 'finance_reject_proposal',
+  schema: z.object({
+    proposalId: FinanceProposalId,
+    expectedVersion: z.number().int().min(1),
+    // Kept on the proposal to read; events carry no text.
+    reason: z.string().trim().max(300).optional(),
+  }),
+  assistant: askReject,
+  async apply(tx, ctx, input, { ownerId }) {
+    return rejectProposal(tx, ctx, input, ownerId);
+  },
+});
+
+export const financeApproveProposal = financeCommand({
+  name: 'finance_approve_proposal',
+  schema: z.object({
+    proposalId: FinanceProposalId,
+    expectedVersion: z.number().int().min(1),
+    idempotencyKey: IdempotencyKey,
+    decisionRef: z.string().max(80).nullable().optional(),
+  }),
+  assistant: askPost,
+  async apply(tx, ctx, input, { ownerId }) {
+    // Posted on the owner's card: the entry's trail names that yes.
+    const decisionRef = input.decisionRef ?? ctx.approvalId ?? null;
+    const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
+    if (!out.replay) {
+      await afterPosting(tx, ctx, out.proposal);
+      if (out.proposal.bankLineId)
+        await settledQuestions(ctx, ownerId, () =>
+          settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
+        );
+    }
+    return out;
+  },
+});
+
+export const financeReverseEntry = financeCommand({
+  name: 'finance_reverse_entry',
+  schema: z.object({
+    entryId: FinanceEntryId,
+    entryDate: FinanceDate,
+    reason: z.string().trim().min(1).max(300),
+    idempotencyKey: IdempotencyKey,
+  }),
+  assistant: askReverse,
+  async apply(tx, ctx, input, { ownerId }) {
+    const [entry] = await tx
+      .select({ adminId: financeEntries.adminId })
+      .from(financeEntries)
+      .where(and(eq(financeEntries.id, input.entryId), eq(financeEntries.burrowId, ctx.burrow.id)));
+    if (!entry) throw notFound('Entry');
+    const out = await reverseEntry(tx, ctx, { ...input, administrationId: entry.adminId }, ownerId);
+    if (!out.replay) {
+      const freed = await afterReversal(tx, ctx, out.reversedEntryId);
+      if (freed.length > 0) publishFinanceChanged(ctx, ownerId, entry.adminId, freed);
+      if (freed.includes('questions')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    }
+    return out;
+  },
+});
+
+/** Settles questions and tells the owner's apps and Inbox about the administrations whose questions closed. */
+async function settledQuestions(
+  ctx: ApplyContext,
+  ownerId: string,
+  settle: () => Promise<string[]>,
+): Promise<void> {
+  const admins = await settle();
+  for (const admin of admins) publishFinanceChanged(ctx, ownerId, admin, ['questions']);
+  if (admins.length > 0) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+}
+
+/** What the owner does with a bank line: set it aside, bring it back, or ask for a draft. */
+export const financeBankAct = financeCommand({
+  name: 'finance_bank_act',
+  schema: z.object({ bankLineId: FinanceBankLineId, act: FinanceBankActBody }),
+  // Asking for a draft needs no card; setting a line aside or bringing it back does.
+  assistant: askBankLine,
+  async apply(tx, ctx, input, { ownerId }): Promise<{ line: BankLineRow; proposal: ProposalRow | null }> {
+    const [line] = await tx
+      .select()
+      .from(financeBankLines)
+      .where(and(eq(financeBankLines.id, input.bankLineId), eq(financeBankLines.burrowId, ctx.burrow.id)))
+      .for('update');
+    if (!line) throw notFound('Bank line');
+    if (line.status === 'booked') throw conflict('That bank line is booked already.');
+    const action = input.act.action;
+    let proposal: ProposalRow | null = null;
+    if (action === 'propose') {
+      if (line.status === 'ignored') throw conflict('Bring the line back before booking it.');
+      const out = await proposeForBankLine(tx, ctx, line, madeByOf(ctx), input.act.fxRate ?? null);
+      if ('missing' in out)
+        throw financeError('proposal_problems', 'Whombat can’t make a booking from this line by itself.', {
+          problems: [],
+          missing: out.missing,
+        });
+      proposal = out.proposal;
+    } else if (action === 'ignore') {
+      if (line.status !== 'ignored') {
+        // A line set aside keeps no draft: it isn't going to be booked.
+        await tx
+          .update(financeProposals)
+          .set({ status: 'rejected', version: sql`${financeProposals.version} + 1`, updatedAt: ctx.now })
+          .where(and(eq(financeProposals.bankLineId, line.id), eq(financeProposals.status, 'draft')));
+        await tx
+          .update(financeBankLines)
+          .set({ status: 'ignored', proposalId: null, updatedAt: ctx.now })
+          .where(eq(financeBankLines.id, line.id));
+        await settledQuestions(ctx, ownerId, () => settleBankLineQuestions(tx, ctx, line.id, 'ignored'));
+      }
+    } else if (line.status === 'ignored') {
+      await tx
+        .update(financeBankLines)
+        .set({ status: 'new', updatedAt: ctx.now })
+        .where(eq(financeBankLines.id, line.id));
+    }
+    const [now] = await tx.select().from(financeBankLines).where(eq(financeBankLines.id, line.id));
+    if (!now) throw notFound('Bank line');
+    if (now.status !== line.status || proposal) {
+      await ctx.emit({
+        type: proposal ? 'finance.proposal_saved' : 'finance.bank_line_changed',
+        kind: 'System',
+        text: null,
+        where: null,
+        payload: proposal
+          ? {
+              administrationId: line.adminId,
+              proposalId: proposal.id,
+              version: proposal.version,
+              kind: proposal.kind,
+              madeBy: proposal.madeBy,
+              lineCount: proposal.lines.length,
+              bankLineId: line.id,
+            }
+          : { administrationId: line.adminId, bankLineId: line.id, action },
+      });
+      publishFinanceChanged(ctx, ownerId, line.adminId, ['bank', 'proposals']);
+    }
+    return { line: now, proposal };
+  },
+});
+
+export const FINANCE_BOOKING_COMMANDS = [
+  financeCreateProposal,
+  financeUpdateProposal,
+  financeRejectProposal,
+  financeApproveProposal,
+  financeReverseEntry,
+  financeBankAct,
+  financeDraftDossiers,
+  financeMatchBankLines,
+];

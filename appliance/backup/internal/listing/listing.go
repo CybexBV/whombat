@@ -62,10 +62,22 @@ type Entry struct {
 	ManifestSHA256 string             `json:"-"`
 }
 
-// Incomplete is what a backup lacks: attachments that weren't on the box, the servers.
+// Incomplete is what a backup lacks: files that weren't on the box (attachments, and Finance's documents among them,
+// `finance` saying how many, so an app that doesn't know Finance still shows the gap), the servers.
 type Incomplete struct {
 	Attachments int  `json:"attachments,omitempty"`
+	Finance     int  `json:"finance,omitempty"`
 	Servers     bool `json:"servers,omitempty"`
+}
+
+// incompleteOf is what a checkpoint's signed manifest says it lacks (nil when it is whole).
+func incompleteOf(m *manifest.Manifest) *Incomplete {
+	g := m.Incomplete
+	if !g.Any() {
+		return nil
+	}
+	return &Incomplete{Attachments: g.MissingAttachments + g.MissingFinanceDocuments, Finance: g.MissingFinanceDocuments,
+		Servers: g.Servers != ""}
 }
 
 // Local is what is left in the box's own repository while the destination is elsewhere (BKO-08).
@@ -614,9 +626,7 @@ func List(ctx context.Context, c *state.Config, repo restic.Repo, keys Keys) (*R
 		if ck, ok := checks[m.ID]; ok {
 			e.Check = &ck
 		}
-		if g := m.Incomplete; g != nil && (g.MissingAttachments > 0 || g.Servers != "") {
-			e.Incomplete = &Incomplete{Attachments: g.MissingAttachments, Servers: g.Servers != ""}
-		}
+		e.Incomplete = incompleteOf(m)
 		e.Covered = coveredOf(m)
 		res.Checkpoints = append(res.Checkpoints, e)
 	}

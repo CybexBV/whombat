@@ -15,6 +15,10 @@
  * an outsiders' turn (OP-17, `runtime/person.ts`). In a channel it also records who asked (`askedById`) and whether
  * that person may only ask (`capped`, members-channels.md): a capped and an uncapped request never share a turn, nor
  * two people's, and what a capped turn queues (a follow-up, a run's turn) stays capped.
+ *
+ * Each dispatch also records whether it came from the desk screen (`fromDesk`, `desk/origin.ts`), decided when it is
+ * made: a request from the desk and one from anywhere else never share a turn, and one whose origin can't be told
+ * shares none (and is stored as the desk's, with no Finance).
  * */
 import {
   conversationLabel,
@@ -23,12 +27,13 @@ import {
   newId,
   QUIET_TRIGGERS,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import { loadBurrowRow } from '../commit/pipeline';
 import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type DispatchSearch, dispatches, principals, runs } from '../db/schema/index';
+import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { publishDispatch } from '../runtime/activity';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
@@ -71,6 +76,19 @@ export interface EnqueueArgs {
   askedById?: string | null;
   /** Every change the turn makes waits for the owner's yes (`dispatches.capped`); a capped scope's work stays capped. */
   capped?: boolean;
+  /** The request message's client id, when the caller has its row (it was just posted): not read again. */
+  request?: { clientId: string | null };
+  /**
+   * A turn this one carries on (one it tries again, or the turn that posted the card its request answers): a turn from
+   * the desk makes it one too (`dispatches.from_desk`). The run and the turn the agent acts in count by themselves; the
+   * request only by its own words (a question asked at the desk), never by the turn that wrote it.
+   */
+  carriesOnDispatchId?: string | null;
+  /**
+   * A card the turn carries on after (a no to it): a card a turn from the desk asked for, or one answered at the desk,
+   * makes it a turn from the desk too.
+   */
+  carriesOnApprovalId?: string | null;
 }
 
 /**
@@ -185,6 +203,7 @@ async function originOfRun(tx: Tx, runId: string) {
       planStepId: dispatches.planStepId,
       capped: dispatches.capped,
       askedById: dispatches.askedById,
+      dispatchId: dispatches.id,
     })
     .from(runs)
     .innerJoin(dispatches, eq(dispatches.id, runs.dispatchId))
@@ -229,6 +248,14 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
   // Run control carries on the turn that started the run: its plan step (budgets, projection) goes with it.
   const runOrigin = args.runId ? await originOfRun(tx, args.runId) : null;
   const asked = askedOf(args, runOrigin);
+  // Whether the request came from the desk screen, decided now and kept on the dispatch (desk/origin.ts).
+  const origin = await newTurnFromDesk(tx, {
+    messageId: args.messageId,
+    ...(args.request ? { request: args.request } : {}),
+    dispatchIds: [runOrigin?.dispatchId, args.carriesOnDispatchId],
+    approvalId: args.carriesOnApprovalId ?? null,
+  });
+  const fromDesk = storedOrigin(origin);
   for (const req of args.requests) {
     if (seen.has(req.agentId)) continue;
     seen.add(req.agentId);
@@ -256,6 +283,9 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
               // one person's request never rides in a turn somebody else asked for.
               eq(dispatches.capped, asked.capped),
               asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
+              // A request from the desk never joins a turn from the phone, nor the other way round: the desk's turn
+              // never gets Finance, the phone's does. One whose origin can't be told joins none.
+              origin === null ? sql`false` : eq(dispatches.fromDesk, origin),
               // A turn carries at most one plan step (WS-04): another step gets its own turn.
               step && step.agentId === req.agentId
                 ? or(isNull(dispatches.planStepId), eq(dispatches.planStepId, step.stepId))
@@ -312,6 +342,7 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
         onBehalfOfAccountId: person,
         askedById: asked.askedById,
         capped: asked.capped,
+        fromDesk,
         ...(linked ? { planId: linked.planId, planStepId: linked.stepId } : {}),
         ...(args.scheduleId && req.trigger === 'schedule' ? { scheduleId: args.scheduleId } : {}),
         createdAt: args.at,

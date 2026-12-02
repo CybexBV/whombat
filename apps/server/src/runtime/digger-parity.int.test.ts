@@ -302,6 +302,8 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
       conversationId: chanId,
       threadRootId: newChanRoot,
       state: 'queued',
+      // Made as the server makes every turn now: where it came from is known (not the desk).
+      fromDesk: false,
       onBehalfOfAccountId: ownerAccountId,
       capped: true,
       createdAt: t.services.clock(),
@@ -373,6 +375,8 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
         mode: 'reply',
         conversationId: IDS.dmDusty,
         state: 'queued',
+        // Made as the server makes every turn now: where it came from is known (not the desk).
+        fromDesk: false,
         onBehalfOfAccountId: ownerAccountId,
         createdAt: t.services.clock(),
         ...values,
@@ -430,6 +434,8 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
           mode: 'reply',
           conversationId: IDS.dmDusty,
           state: 'queued',
+          // Made as the server makes every turn now: where it came from is known (not the desk).
+          fromDesk: false,
           onBehalfOfAccountId: ownerAccountId,
           createdAt: t.services.clock(),
           ...values,
@@ -485,6 +491,8 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
         mode: 'reply',
         conversationId: IDS.dmDusty,
         state: 'queued',
+        // Made as the server makes every turn now: where it came from is known (not the desk).
+        fromDesk: false,
         onBehalfOfAccountId: null,
         createdAt: new Date(t.services.clock().getTime() - 2000),
       },
@@ -496,6 +504,8 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
         mode: 'reply',
         conversationId: IDS.dmDusty,
         state: 'queued',
+        // Made as the server makes every turn now: where it came from is known (not the desk).
+        fromDesk: false,
         onBehalfOfAccountId: null,
         createdAt: new Date(t.services.clock().getTime() - 1000),
       },

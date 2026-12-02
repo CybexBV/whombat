@@ -1,0 +1,110 @@
+/**
+ * Finance's document routes (docs/architecture/finance.md): reserving an upload (its bytes come over the session,
+ * `finance/uploads.ts`), an archived document with its sources, and the text Whombat read from it; dossiers (staging
+ * included) with what the owner does with them, and Finance's questions.
+ */
+import { api } from '@whombat/core';
+import { asc, desc, eq } from 'drizzle-orm';
+import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
+import { commitAs } from '../../routes/burrows';
+import type { RouteDef } from '../../routes/define';
+import { toFinanceDocument } from '../archive';
+import { financeReserveUpload } from '../commands/documents';
+import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
+import { toFinanceDossier } from '../documents/views';
+import { financeRoute } from '../module';
+import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
+
+const F = api.finance;
+
+/** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
+export const DOCUMENT_TEXT_MAX_CHARS = 400_000;
+
+export const financeDocumentRoutes: RouteDef[] = [
+  financeRoute(F.documentsUpload, async (ctx) => {
+    const row = await commitAs(ctx, financeReserveUpload, ctx.body);
+    const [resume] = await ctx.services.db
+      .select({ received: sessionUploads.receivedBytes })
+      .from(sessionUploads)
+      .where(eq(sessionUploads.attachmentId, row.id));
+    return {
+      upload: {
+        id: row.id,
+        name: row.name,
+        size: row.size,
+        received: resume?.received ?? 0,
+        status: row.status,
+        documentId: row.documentId,
+        expiresAt: row.expiresAt.toISOString(),
+      },
+    };
+  }),
+
+  financeRoute(F.documentsGet, async ({ access, services, params }) => {
+    const row = await documentOf(services.db, access.burrow.id, params.documentId);
+    const [sources, dossiers] = await Promise.all([
+      services.db
+        .select()
+        .from(financeDocumentSources)
+        .where(eq(financeDocumentSources.documentId, row.id))
+        .orderBy(desc(financeDocumentSources.seenAt), desc(financeDocumentSources.id))
+        .limit(50),
+      services.db
+        .select({ id: financeDossierDocuments.dossierId })
+        .from(financeDossierDocuments)
+        .where(eq(financeDossierDocuments.documentId, row.id))
+        .orderBy(asc(financeDossierDocuments.createdAt))
+        .limit(50),
+    ]);
+    return {
+      document: toFinanceDocument(row),
+      sources: sources.map((s) => {
+        const name = (s.sourceRef as { name?: unknown }).name;
+        return {
+          source: s.source,
+          name: typeof name === 'string' ? name.slice(0, 255) : null,
+          seenAt: s.seenAt.toISOString(),
+        };
+      }),
+      dossierIds: dossiers.map((d) => d.id),
+    };
+  }),
+
+  financeRoute(F.documentsContent, async ({ access, services, params, query }) =>
+    documentContent(services.db, access.burrow.id, params.documentId, query, DOCUMENT_TEXT_MAX_CHARS),
+  ),
+
+  financeRoute(F.dossiersList, async ({ access, services, query }) => {
+    const list = await listDossiers(services.db, access.burrow.id, query);
+    // The first page says what each filter holds over every page, so the chips never count only what was read.
+    return query.cursor
+      ? list
+      : { ...list, counts: await dossierCounts(services.db, access.burrow.id, query) };
+  }),
+
+  financeRoute(F.dossiersGet, async ({ access, services, params }) => ({
+    dossier: await toFinanceDossier(
+      services.db,
+      await dossierOf(services.db, access.burrow.id, params.dossierId),
+    ),
+  })),
+
+  financeRoute(F.dossiersUpdateFields, async (ctx) => ({
+    dossier: await commitAs(ctx, financeUpdateDossierFields, {
+      dossierId: ctx.params.dossierId,
+      ...ctx.body,
+    }),
+  })),
+
+  financeRoute(F.dossiersRoute, async (ctx) => ({
+    dossier: await commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+  })),
+
+  financeRoute(F.dossiersAct, async (ctx) => ({
+    dossier: await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
+  })),
+
+  financeRoute(F.questionsList, async ({ access, services, query }) =>
+    listQuestions(services.db, access.burrow.id, query),
+  ),
+];

@@ -139,6 +139,24 @@ describe('the sidebar (sidebar.md AP-2600…AP-2609)', () => {
       'files',
       'vault',
     ]);
+    // Finance, once its owner turned it on, comes right after Automations.
+    const withFinance = buildAssistantSidebarModel(
+      { burrow: { name: 'Lumio', slug: 'lumio' } as never, me },
+      { location: { kind: 'finance' }, things: [], chats: [], needsYou: 0, rooms, finance: true },
+    );
+    expect(withFinance.nav.map((r) => r.id)).toEqual([
+      'chat',
+      'needsYou',
+      'connections',
+      'automations',
+      'finance',
+      'files',
+      'vault',
+    ]);
+    expect(withFinance.nav.find((r) => r.id === 'finance')).toMatchObject({
+      href: '/finance',
+      selected: true,
+    });
     // Reading Chat, Feedback's 2 unread still show on Chat; elsewhere the two rooms' together; none: no badge.
     const chat = (model: ReturnType<typeof build>) => model.nav.find((r) => r.id === 'chat');
     expect(chat(build('warn'))).toMatchObject({ unread: 2, selected: true });

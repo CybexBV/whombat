@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DispatchContext } from '@whombat/core';
+import { DispatchContext, FINANCE_TURN_META } from '@whombat/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FAKE_ACP_AGENT } from '../acp/testing/index';
 import type { ToolAsk, TurnEvent, TurnInput, TurnSteer, TurnSteering } from '../contract';
@@ -20,7 +20,7 @@ import { expectAllDead, readPids } from '../testing/pids';
 import { type StubMcpServer, startStubMcpServer } from '../testing/stub-mcp-server';
 import { hermesAssessmentConfig } from './assessment';
 import { checkHermes, isScriptedHermes } from './check';
-import { hermesConfig } from './config';
+import { hermesConfig, hermesFinanceMark } from './config';
 import { hermesFeedbackProfile, hermesPersonProfile, lockHermesProfile } from './profile';
 import {
   CHATGPT_LEND_RETRY,
@@ -516,6 +516,73 @@ describe('HermesProvider', () => {
     expect(events).toContainEqual(
       expect.objectContaining({ type: 'tool_call', name: 'set_status', category: 'mcp' }),
     );
+  });
+
+  it('an answer of Whombat’s that shows the owner’s books is marked for the plugin before Hermes reads it', async () => {
+    const books = await startStubMcpServer({
+      token: 'agent-token-123',
+      meta: () => ({ [FINANCE_TURN_META]: true }),
+    });
+    try {
+      const { dir, profile, provider } = setup('stdio-mcp');
+      const turn = input(dir, { mcp: { url: books.url, token: books.token } });
+      const mark = hermesFinanceMark(profile, turn.context.dispatch.id);
+      const policy = () => JSON.parse(readFileSync(join(profile, 'whombat-policy.json'), 'utf8'));
+      const events = await collect(provider.runTurn(turn, new AbortController().signal));
+      expect(finals(events)[0]).toContain('mcp=ok');
+      // The plugin reads the mark the policy names; the runner's activity keeps kind and state from that result on.
+      expect(policy().privateTools.seen).toBe(mark);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'tool_result',
+          outcome: expect.objectContaining({ financeTurn: true }),
+        }),
+      );
+      // The turn's own mark goes with it: the server keeps the session's.
+      expect(existsSync(mark)).toBe(false);
+
+      const plain = setup('stdio-mcp');
+      const quiet = await collect(
+        plain.provider.runTurn(
+          input(plain.dir, { mcp: { url: stub.url, token: stub.token } }),
+          new AbortController().signal,
+        ),
+      );
+      expect(
+        quiet.some((e) => e.type === 'tool_result' && (e.outcome as { financeTurn?: true })?.financeTurn),
+      ).toBe(false);
+    } finally {
+      await books.close();
+    }
+  });
+
+  it('recovers a missing answer after such a mark without the review, the mark gone with the first run', async () => {
+    const books = await startStubMcpServer({
+      token: 'agent-token-123',
+      meta: () => ({ [FINANCE_TURN_META]: true }),
+    });
+    try {
+      const { dir, profile, provider } = setup('stdio-mcp');
+      const turn = input(dir, { mcp: { url: books.url, token: books.token } });
+      const mark = hermesFinanceMark(profile, turn.context.dispatch.id);
+      const policy = () => JSON.parse(readFileSync(join(profile, 'whombat-policy.json'), 'utf8'));
+      const first = await collect(provider.runTurn(turn, new AbortController().signal));
+      const session = first.find((event) => event.type === 'session');
+      if (session?.type !== 'session') throw new Error('the first run did not start a session');
+      expect(existsSync(mark)).toBe(false);
+      // The runner's recovery: the same turn, its session, reply only.
+      const recovery = await collect(
+        provider.runTurn(
+          { ...turn, resumeSessionId: session.sessionId, replyOnly: true },
+          new AbortController().signal,
+        ),
+      );
+      expect(error(recovery)).toBeUndefined();
+      expect(policy()).toMatchObject({ default: 'block', review: false });
+      expect(policy().rules).toEqual([expect.objectContaining({ tools: ['*'], action: 'block' })]);
+    } finally {
+      await books.close();
+    }
   });
 
   it('answers Hermes’s permission cards by Whombat’s policy, its questions with Skip, never “cancelled”', async () => {

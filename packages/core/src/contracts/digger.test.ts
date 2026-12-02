@@ -57,6 +57,13 @@ function sampleTurnStart(): Extract<DiggerClientMessage, { type: 'turn.start' }>
       ],
       default: 'block',
       review: false,
+      // Finance's short list rides along: Digger closes its own tools with it once the books come into view.
+      privateTools: {
+        tools: ['mcp__whombat__finance_*'],
+        message: 'Not saved now.',
+        allow: ['mcp__whombat__finance_*', 'read_file'],
+        refused: 'The books are open.',
+      },
     },
     persona: {
       soul: 'You are Dusty.',
@@ -146,6 +153,8 @@ describe('digger wire protocol', () => {
       apiKeyStart,
       localStart,
       { ...sampleTurnStart(), route: { kind: 'none', stage: 'parity', provider: 'claude' } },
+      // A turn with the owner's books open from its start says so, so Digger counts them in view before its first call.
+      { ...sampleTurnStart(), financeTurn: true },
       { type: 'turn.steer', dispatchId: 'dsp_01', id: 'msg_2', prompt: 'Also check the shed.' },
       { type: 'turn.cancel', dispatchId: 'dsp_01', reason: 'cancelled' },
       {
@@ -186,6 +195,14 @@ describe('digger wire protocol', () => {
         ok: true,
         id: 'tc_1',
         outcome: { exitCode: 0, output: 'hello', structured: { status: 'ok' } },
+      },
+      // A Whombat answer that showed the owner's books: the runner's activity keeps to kind and state from here.
+      {
+        type: 'tool_result',
+        name: 'read_conversation',
+        ok: true,
+        id: 'tc_r',
+        outcome: { financeTurn: true },
       },
       {
         type: 'permission',

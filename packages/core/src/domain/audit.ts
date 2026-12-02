@@ -275,6 +275,32 @@ export const EVENT_TYPES = {
   // `skill.reset`, switching `skill.switched`, an edit `skill.changed`, a removal `skill.removed`.
   'skill.installed': 'Keys',
   'skill.updated': 'Keys',
+  // Whombat Finance (Whombat finance.md): the owner's books. Payloads carry ids, counts and versions only, never an
+  // amount, a name, an IBAN, an invoice number or words from a document; the text says what happened in plain words.
+  'finance.enabled': 'System',
+  'finance.administration_saved': 'System',
+  'finance.account_saved': 'System',
+  'finance.bank_account_saved': 'System',
+  'finance.period_closed': 'System',
+  'finance.period_reopened': 'System',
+  'finance.document_stored': 'System',
+  'finance.dossier_changed': 'System',
+  'finance.dossier_routed': 'System',
+  'finance.question_answered': 'System',
+  'finance.proposal_saved': 'System',
+  'finance.proposal_posted': 'System',
+  'finance.proposal_rejected': 'System',
+  'finance.entry_reversed': 'System',
+  'finance.import_started': 'System',
+  'finance.import_chunk': 'System',
+  'finance.import_finished': 'System',
+  'finance.difference_explained': 'System',
+  'finance.mail_source_saved': 'System',
+  'finance.mail_stored': 'System',
+  'finance.reference_set': 'System',
+  // Drafts Whombat made by itself from ready dossiers or new bank lines, one per run: counts and ids only.
+  'finance.drafts_made': 'System',
+  'finance.bank_line_changed': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

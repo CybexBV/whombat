@@ -36,6 +36,7 @@ import { approvalChanged } from '../agent-commands/waiters';
 import { createApproval } from '../approvals/create';
 import { NO_ACTION_HASH, publishApproval, syncPlanSteps } from '../approvals/engine';
 import { refuseUnavailable } from '../approvals/executors';
+import { financeAct, financeCardDeclined, isFinanceAction } from '../approvals/finance-card';
 import { approvalRun, approvalThread } from '../approvals/wake';
 import { isAutomationPrincipal } from '../automations/principal';
 import { isChannel } from '../chats/rooms';
@@ -43,6 +44,7 @@ import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { deleteDeclinedDraft } from '../connectors/executors';
 import { approvals, dispatches, events, principals, runs } from '../db/schema/index';
+import { actingAtDesk } from '../desk/origin';
 import { linkOfConversation } from '../domain/links';
 import { postMessage } from '../domain/messages';
 import { ownerOnlyError } from '../domain/people-on-whombat';
@@ -52,6 +54,7 @@ import { askedFrom, wakeQuietly } from '../domain/wake';
 import { actorManagesServers, setServerAsksIn } from '../hosts/asks';
 import { serverAsksOf } from '../hosts/asks-store';
 import { ONLY_YOU_CHANGE_SERVERS_TEXT } from '../hosts/person';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { approvalForMember } from '../members/approval-view';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
@@ -70,13 +73,15 @@ import { linkWorkToStep } from './plans';
 export function approvalSubject(approval: Approval, requesterName: string): string {
   if (approval.action.type === 'deploy')
     return `${requesterName}’s ${approval.action.params.environment} deploy of ${approval.action.params.ref}`;
+  // A Finance card's title names the business: the log says only which act it was.
+  if (isFinanceAction(approval.action)) return `${requesterName}’s request to ${financeAct(approval.action)}`;
   if (approval.action.type === 'custom') return `${requesterName}’s request: ${approval.title}`;
   return `${requesterName}’s request to ${describeActionForLog(approval.action)}`;
 }
 
 /** “Deploy …” for Blocked texts; a personal action's title names recipients or files, so its number instead. */
 function titleForLog(row: { title: string; action: ApprovalAction } | undefined, number: number): string {
-  if (!row || isPersonalAction(row.action)) return `request #${number}`;
+  if (!row || isPersonalAction(row.action) || isFinanceAction(row.action)) return `request #${number}`;
   return `“${row.title}”`;
 }
 
@@ -108,6 +113,9 @@ async function store(ctx: ApplyContext, approval: Approval): Promise<void> {
       state: approval.state,
       decidedById: approval.decidedById,
       decidedAt: approval.decidedAt ? new Date(approval.decidedAt) : null,
+      // Where the answer was given goes with it: what it wakes, now or when the action runs later, maybe in another
+      // process, is a turn from the desk when the answer came from there (desk/origin.ts).
+      decidedAtDesk: approval.state === 'pending' ? null : actingAtDesk(),
       conditions: approval.conditions,
       execution: approval.execution,
       updatedAt: ctx.now,
@@ -186,6 +194,8 @@ export const decideApproval = defineCommand({
       // nobody, and the person may send it from the form meanwhile.
       if (approval.action.type === 'custom' && approval.action.params.name === TEAM_REPORT_DRAFT_ACTION)
         throw executeAtProblem('This report goes now or not at all.');
+      // A Finance card books exactly what the owner saw, now: a draft can change before the night.
+      if (isFinanceAction(approval.action)) throw executeAtProblem('A Finance step runs now or not at all.');
       executeAt = new Date(input.executeAt);
       if (executeAt.getTime() <= ctx.now.getTime())
         throw executeAtProblem('Pick a time that is still to come.');
@@ -230,7 +240,8 @@ export const decideApproval = defineCommand({
       payload: {
         approvalId: approval.id,
         decision: input.decision,
-        note: input.note ?? null,
+        // The owner's note on a Finance card can name what the card did: the log never keeps it.
+        note: isFinanceAction(approval.action) ? null : (input.note ?? null),
         ...(scope ? { scope } : {}),
         ...(executeAt ? { executeAt: executeAt.toISOString() } : {}),
         // What the row was before “Always allow”: an undo puts it back (RA-DS33).
@@ -244,6 +255,7 @@ export const decideApproval = defineCommand({
     const commandWaits =
       command && input.decision === 'decline' ? await askingTurnGoesOn(tx, approval.id) : false;
     if (input.decision === 'decline' && conversation && !commandWaits) {
+      const finance = isFinanceAction(approval.action);
       // Tell the requester and the agents involved: a thread reply under the card that wakes them.
       const told = await loadPrincipalsByIds(tx, [approval.requesterId, ...approval.involvedIds]);
       const byId = new Map(told.map((p) => [p.id, p]));
@@ -257,17 +269,18 @@ export const decideApproval = defineCommand({
       const others = othersIds.map((id) => byId.get(id)).filter((p) => !!p);
       const at = (p: { name: string }) => `@${p.name.split(/\s+/)[0]}`;
       // A key request's title already quotes the key (“Give Dusty “Browse the web””): say it plainly. In a channel the
-      // card is named as members see it (a command or the owner's own mail, calendar or files only by its kind).
+      // card is named as members see it (a command or the owner's own mail, calendar or files only by its kind). A
+      // Finance card's title names the books: its no says only that it was a Finance step.
       const subject = isChannel(conversation) ? approvalForMember(approval).title : approval.title;
-      const declined =
-        approval.action.type === 'grant_key'
-          ? `I didn’t give you “${KEY_CATALOG[approval.action.params.keyId].label}”.`
-          : `I declined “${subject}”.`;
-      const text = [
-        `${requesterRow ? `${at(requesterRow)}, ` : ''}${declined}`,
-        input.note?.trim() ?? '',
-        others.length ? `Heads up, ${joinWithAnd(others.map(at))}.` : '',
-      ]
+      const declined = finance
+        ? financeCardDeclined(await burrowLocale(ctx.services), requesterRow ? at(requesterRow) : null)
+        : `${requesterRow ? `${at(requesterRow)}, ` : ''}${
+            approval.action.type === 'grant_key'
+              ? `I didn’t give you “${KEY_CATALOG[approval.action.params.keyId].label}”.`
+              : `I declined “${subject}”.`
+          }`;
+      const note = input.note?.trim() ?? '';
+      const text = [declined, note, others.length ? `Heads up, ${joinWithAnd(others.map(at))}.` : '']
         .filter(Boolean)
         .join(' ');
       const [request] = await tx.select().from(approvals).where(eq(approvals.id, approval.id));
@@ -283,6 +296,11 @@ export const decideApproval = defineCommand({
         ),
         dispatchTrigger: 'approval_declined',
         wakeAs: origin,
+        // The turn the no wakes carries on the card: a card a desk turn asked for wakes a desk turn, wherever the no.
+        carriesOnApprovalId: approval.id,
+        // The owner's note under a Finance card may name the books: a reply with one is a Finance message, read in full
+        // only where Finance may be read (their Chat, a Finance turn) and as the fixed line everywhere else.
+        ...(finance && note ? { finance: true } : {}),
         ...(runId ? { dispatch: false } : {}),
       });
       if (runId) {
@@ -299,6 +317,7 @@ export const decideApproval = defineCommand({
             messageId: posted.id,
             runId,
             asked: origin,
+            carriesOnApprovalId: approval.id,
           });
       }
     }

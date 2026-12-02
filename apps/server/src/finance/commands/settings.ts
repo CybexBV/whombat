@@ -1,0 +1,1061 @@
+/**
+ * Finance's settings as commands (docs/architecture/finance.md): the switch, administrations, their chart of accounts,
+ * bank accounts and closed months. A change to an administration or its chart goes up one version and is refused
+ * against an older one (`stale`, with the administration as it is now); what changed is kept in
+ * `finance_admin_changes` with the day it counts from (today for VAT settings and the chart, unless the person says
+ * an earlier day: never a later one). Events carry ids, counts and versions only.
+ */
+import {
+  FINANCE_ADMINISTRATIONS_MAX,
+  FinanceAccountInput,
+  FinanceAdministrationCreateBody,
+  FinanceAdministrationId,
+  FinanceAdministrationInput,
+  FinanceBankAccountUpsertBody,
+  FinanceChartTemplateId,
+  FinanceDate,
+  type JsonObject,
+  type JsonValue,
+  MonthKey,
+  newId,
+} from '@whombat/core';
+import { chartTemplate, MULTI_ROLES, templateAccountsToAdd } from '@whombat/core/finance';
+import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import {
+  financeAccounts,
+  financeAdminChanges,
+  financeAdministrations,
+  financeBankAccounts,
+  financeBankStatements,
+  financeEntries,
+  financeImports,
+  financeLines,
+  financeModule,
+  financeOpeningGaps,
+  financePeriods,
+  financeProposals,
+} from '../../db/schema/index';
+import { badRequest, conflict, notFound } from '../../lib/errors';
+import {
+  askAccounts,
+  askAddAdministration,
+  askBankAccount,
+  askCloseMonth,
+  askReopenMonth,
+  askUpdateAdministration,
+} from '../assistant/cards';
+import { draftStrandedDossiers } from '../booking/dossiers';
+import { normalizeIban } from '../counterparties';
+import { dayIn, monthRange } from '../dates';
+import { resumeImportsWhenOn } from '../imports/runner';
+import {
+  financeCommand,
+  financeError,
+  publishFinanceChanged,
+  staleError,
+  stopFinanceDownloads,
+} from '../module';
+import { fiscalYearStart } from '../reports/balances';
+import {
+  type AccountRow,
+  type AdministrationRow,
+  toFinanceAdministration,
+  toFinanceBankAccount,
+} from '../views';
+
+/** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
+const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber']);
+
+/** The fields of an administration that stay as they are once something is booked. */
+const BOOKED_FIELDS = new Set(['baseCurrency', 'fiscalYearStartMonth', 'startDate']);
+
+const OPENING_KINDS = ['xaf', 'opening_csv'];
+
+/**
+ * An import of the opening balance into the books that hasn't finished: one that runs, or a part of the opening (its
+ * balances or its open items) an import posted only partly (`finance_opening_gaps`). That record stays, whatever the
+ * import's status says later (a new preview of the file makes it `previewed` again, and its entries stay), until an
+ * import of that same part posts its last range: an import of the other part finishing leaves it. Until then the books
+ * hold half an opening.
+ */
+export async function unfinishedOpeningImport(
+  tx: Tx,
+  adminId: string,
+): Promise<{ importId: string; part: string | null } | null> {
+  const [running] = await tx
+    .select({ id: financeImports.id })
+    .from(financeImports)
+    .where(
+      and(
+        eq(financeImports.adminId, adminId),
+        eq(financeImports.target, 'books'),
+        inArray(financeImports.kind, OPENING_KINDS),
+        eq(financeImports.status, 'running'),
+      ),
+    )
+    .limit(1);
+  if (running) return { importId: running.id, part: null };
+  const [gap] = await tx
+    .select({ importId: financeOpeningGaps.importId, part: financeOpeningGaps.part })
+    .from(financeOpeningGaps)
+    .where(eq(financeOpeningGaps.adminId, adminId))
+    .orderBy(financeOpeningGaps.part)
+    .limit(1);
+  return gap ?? null;
+}
+
+async function refuseWhileOpeningUnfinished(tx: Tx, adminId: string): Promise<void> {
+  const unfinished = await unfinishedOpeningImport(tx, adminId);
+  if (unfinished)
+    throw financeError(
+      'import_unfinished',
+      'An import of the opening balance hasn’t finished. Run it again to the end first.',
+      { importId: unfinished.importId, ...(unfinished.part ? { part: unfinished.part } : {}) },
+    );
+}
+
+const today = (ctx: Pick<ApplyContext, 'now' | 'burrow'>) => dayIn(ctx.now, ctx.burrow.timeZone);
+
+/**
+ * The day a change counts from, never after today: a change acts as soon as it is saved (routing, VAT and reports read
+ * the settings as they are now), so a later day would be a promise nothing keeps. The owner saves it on that day.
+ */
+function countsFrom(ctx: Pick<ApplyContext, 'now' | 'burrow'>, day: string | undefined): string {
+  const now = today(ctx);
+  if (day && day > now)
+    throw badRequest('A change counts from today or an earlier day. Save it on the day it starts.');
+  return day ?? now;
+}
+
+/** An administration of this burrow, locked for the change. */
+export async function lockAdministration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
+  const [row] = await tx
+    .select()
+    .from(financeAdministrations)
+    .where(and(eq(financeAdministrations.id, id), eq(financeAdministrations.burrowId, burrowId)))
+    .for('update');
+  if (!row) throw notFound('Administration');
+  return row;
+}
+
+function checkVersion(row: AdministrationRow, expected: number): void {
+  if (row.version !== expected) throw staleError(toFinanceAdministration(row) as unknown as JsonObject);
+}
+
+async function recordChange(
+  tx: Tx,
+  ctx: ApplyContext,
+  admin: { id: string },
+  version: number,
+  changed: Record<string, { from: JsonValue; to: JsonValue }>,
+  effectiveFrom: string | null,
+): Promise<void> {
+  await tx.insert(financeAdminChanges).values({
+    id: newId('financeAdminChange'),
+    burrowId: ctx.burrow.id,
+    adminId: admin.id,
+    version,
+    effectiveFrom,
+    changed: changed as JsonObject,
+    at: ctx.now,
+    by: ctx.actor.id,
+  });
+}
+
+async function bumpVersion(
+  tx: Tx,
+  ctx: ApplyContext,
+  row: AdministrationRow,
+  also: { chartTemplate?: string } = {},
+): Promise<AdministrationRow> {
+  const [updated] = await tx
+    .update(financeAdministrations)
+    .set({ ...also, version: row.version + 1, updatedAt: ctx.now })
+    .where(eq(financeAdministrations.id, row.id))
+    .returning();
+  if (!updated) throw notFound('Administration');
+  return updated;
+}
+
+/** Inserts accounts into an administration's chart. */
+async function insertAccounts(
+  tx: Tx,
+  ctx: ApplyContext,
+  adminId: string,
+  accounts: readonly z.output<typeof FinanceAccountInput>[],
+): Promise<AccountRow[]> {
+  if (accounts.length === 0) return [];
+  return tx
+    .insert(financeAccounts)
+    .values(
+      accounts.map((a) => ({
+        id: newId('financeAccount'),
+        burrowId: ctx.burrow.id,
+        adminId,
+        code: a.code,
+        name: a.name,
+        type: a.type,
+        rgsCode: a.rgsCode,
+        defaultVatCode: a.defaultVatCode,
+        role: a.role,
+        activeFrom: a.activeFrom,
+        activeUntil: a.activeUntil,
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      })),
+    )
+    .returning();
+}
+
+const templateInputs = (
+  id: z.output<typeof FinanceChartTemplateId>,
+  existing: Pick<AccountRow, 'code' | 'role'>[],
+) =>
+  templateAccountsToAdd(
+    existing.map((a) => ({ code: a.code, role: a.role as never })),
+    chartTemplate(id),
+  ).map((a) => ({
+    code: a.code,
+    name: a.name,
+    type: a.type,
+    rgsCode: null,
+    defaultVatCode: a.defaultVatCode,
+    role: a.role,
+    activeFrom: null,
+    activeUntil: null,
+  }));
+
+/* The switch ---------------------------------------------------------------------------------------------------- */
+
+export const financeSetEnabled = financeCommand({
+  name: 'finance_set_enabled',
+  schema: z.object({ enabled: z.boolean() }),
+  whileOff: true,
+  async apply(tx, ctx, input, { ownerId }) {
+    await tx
+      .insert(financeModule)
+      .values({
+        burrowId: ctx.burrow.id,
+        enabled: input.enabled,
+        changedAt: ctx.now,
+        changedBy: ctx.actor.id,
+      })
+      .onConflictDoUpdate({
+        target: financeModule.burrowId,
+        set: { enabled: input.enabled, changedAt: ctx.now, changedBy: ctx.actor.id },
+      });
+    await ctx.emit({
+      type: 'finance.enabled',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { enabled: input.enabled },
+    });
+    publishFinanceChanged(ctx, ownerId, null, ['module']);
+    if (!input.enabled) {
+      // A document still downloading stops: from the switch-off on, nothing of Finance leaves the box.
+      const services = ctx.services;
+      const burrowId = ctx.burrow.id;
+      ctx.after(async () => stopFinanceDownloads(services, burrowId));
+    }
+    if (input.enabled) {
+      resumeImportsWhenOn(ctx, ctx.burrow.id);
+      // A dossier that became ready while the switch refused its draft gets it now.
+      const services = ctx.services;
+      const burrowId = ctx.burrow.id;
+      ctx.background('finance stranded dossiers', async () => {
+        await draftStrandedDossiers(services, burrowId);
+      });
+    }
+    return { enabled: input.enabled };
+  },
+});
+
+/* Administrations ----------------------------------------------------------------------------------------------- */
+
+async function nameTaken(tx: Tx, burrowId: string, name: string, except: string | null): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: financeAdministrations.id })
+    .from(financeAdministrations)
+    .where(
+      and(
+        eq(financeAdministrations.burrowId, burrowId),
+        eq(financeAdministrations.name, name),
+        ...(except ? [ne(financeAdministrations.id, except)] : []),
+      ),
+    );
+  return Boolean(row);
+}
+
+export const financeCreateAdministration = financeCommand({
+  name: 'finance_create_administration',
+  schema: FinanceAdministrationCreateBody,
+  assistant: askAddAdministration,
+  async apply(tx, ctx, input, { ownerId }) {
+    const burrowId = ctx.burrow.id;
+    const [have] = await tx
+      .select({ n: count() })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.burrowId, burrowId));
+    if ((have?.n ?? 0) >= FINANCE_ADMINISTRATIONS_MAX)
+      throw conflict(`Finance keeps at most ${FINANCE_ADMINISTRATIONS_MAX} administrations.`);
+    if (await nameTaken(tx, burrowId, input.name, null))
+      throw financeError('name_taken', 'Another administration has that name.');
+    const { chart, ...facts } = input;
+    const [row] = await tx
+      .insert(financeAdministrations)
+      .values({
+        id: newId('financeAdministration'),
+        burrowId,
+        ...facts,
+        ledgerOfRecord: { kind: 'whombat' },
+        chartTemplate: chart === 'empty' ? null : chart,
+        status: 'active',
+        version: 1,
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      })
+      .returning();
+    if (!row) throw new Error('administration not stored');
+    const accounts =
+      chart === 'empty' ? [] : await insertAccounts(tx, ctx, row.id, templateInputs(chart, []));
+    await ctx.emit({
+      type: 'finance.administration_saved',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: row.id, version: row.version, created: true, accounts: accounts.length },
+    });
+    publishFinanceChanged(ctx, ownerId, row.id, ['administrations', 'accounts']);
+    return row;
+  },
+});
+
+export const financeUpdateAdministration = financeCommand({
+  name: 'finance_update_administration',
+  schema: z.object({
+    administrationId: FinanceAdministrationId,
+    expectedVersion: z.number().int().min(1),
+    changes: FinanceAdministrationInput.partial(),
+    effectiveFrom: FinanceDate.optional(),
+  }),
+  assistant: askUpdateAdministration,
+  async apply(tx, ctx, input, { ownerId }) {
+    const row = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
+    checkVersion(row, input.expectedVersion);
+    const current = toFinanceAdministration(row) as unknown as Record<string, JsonValue>;
+    const changed: Record<string, { from: JsonValue; to: JsonValue }> = {};
+    for (const [field, to] of Object.entries(input.changes)) {
+      if (to === undefined) continue;
+      const from = current[field] ?? null;
+      if (JSON.stringify(from) !== JSON.stringify(to)) changed[field] = { from, to: to as JsonValue };
+    }
+    if (Object.keys(changed).length === 0) return row;
+    if (changed.name && (await nameTaken(tx, ctx.burrow.id, input.changes.name as string, row.id)))
+      throw financeError('name_taken', 'Another administration has that name.');
+    // The books' currency, their years and their first day are what every entry was booked in: an opening balance is
+    // posted on the first day, and a new first day would let a second one be posted beside it.
+    if (changed.baseCurrency || changed.fiscalYearStartMonth || changed.startDate) {
+      const [booked] = await tx
+        .select({ id: financeEntries.id })
+        .from(financeEntries)
+        .where(eq(financeEntries.adminId, row.id))
+        .limit(1);
+      if (booked)
+        throw financeError(
+          'in_use',
+          changed.baseCurrency
+            ? 'The base currency can’t change once something is booked.'
+            : changed.fiscalYearStartMonth
+              ? 'The month the fiscal year starts in can’t change once something is booked.'
+              : 'The first day of the books can’t change once something is booked.',
+          { field: Object.keys(changed).find((f) => BOOKED_FIELDS.has(f)) ?? null },
+        );
+      // An opening import that runs posts on the first day it was planned with.
+      if (changed.startDate) await refuseWhileOpeningUnfinished(tx, row.id);
+    }
+    const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
+    const from = dated ? countsFrom(ctx, input.effectiveFrom) : null;
+    const [updated] = await tx
+      .update(financeAdministrations)
+      .set({ ...input.changes, version: row.version + 1, updatedAt: ctx.now })
+      .where(eq(financeAdministrations.id, row.id))
+      .returning();
+    if (!updated) throw notFound('Administration');
+    await recordChange(tx, ctx, row, updated.version, changed, from);
+    await ctx.emit({
+      type: 'finance.administration_saved',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: row.id, version: updated.version, fields: Object.keys(changed).length },
+    });
+    publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
+    return updated;
+  },
+});
+
+/* The chart of accounts ----------------------------------------------------------------------------------------- */
+
+/** Roles open items read an account's lines by, through their open-item reference. */
+const ITEM_ROLES: ReadonlySet<string> = new Set(['receivables', 'payables']);
+/** Roles the VAT return reads every line of an account by. */
+const VAT_RETURN_ROLES: ReadonlySet<string> = new Set([
+  'vat_payable',
+  'vat_receivable',
+  'vat_reverse_charge',
+]);
+
+type AccountEdit = { before: AccountRow; type: string; role: string | null };
+
+/**
+ * A ledger account a bank account is booked on stays what a bank account may be booked on: an asset with the bank
+ * role or none. Its statements' lines are booked there, and posting and the VAT return count every such account as
+ * the bank, whether or not anything is booked on it yet.
+ */
+async function refuseUnbankingMappedAccounts(
+  tx: Tx,
+  adminId: string,
+  edits: readonly AccountEdit[],
+): Promise<void> {
+  const leaving = edits.filter((e) => e.type !== 'asset' || (e.role !== null && e.role !== 'bank'));
+  if (leaving.length === 0) return;
+  const [mapped] = await tx
+    .select({ accountId: financeBankAccounts.accountId, bankAccountId: financeBankAccounts.id })
+    .from(financeBankAccounts)
+    .where(
+      and(
+        eq(financeBankAccounts.adminId, adminId),
+        inArray(
+          financeBankAccounts.accountId,
+          leaving.map((e) => e.before.id),
+        ),
+      ),
+    )
+    .orderBy(financeBankAccounts.accountId)
+    .limit(1);
+  if (!mapped) return;
+  const edit = leaving.find((e) => e.before.id === mapped.accountId) as AccountEdit;
+  throw financeError(
+    'in_use',
+    'A bank account is booked on this account, so it stays an asset with the bank role or no role. Book the bank account on another account first.',
+    {
+      accountCode: edit.before.code,
+      field: edit.type !== 'asset' ? 'type' : 'role',
+      bankAccountId: mapped.bankAccountId,
+    },
+  );
+}
+
+/**
+ * The VAT return reads none of the bank's lines (money in the bank is never a sale or a purchase), and every account
+ * a bank account books on is the bank. So whether an account is the bank (a bank account booked on it, or the chart's
+ * bank role) changes only while it holds no posted line the return would read: one with a VAT code or a VAT base, or
+ * any line of revenue. Otherwise returns already counted, closed months too, would lose those purchases or sales, or
+ * gain them. Posting keeps a VAT code off the bank, so an account stops being the bank freely, unless the chart gave
+ * revenue the bank role. `bank` is what the change would make the accounts.
+ */
+async function refuseBankingVatAccounts(
+  tx: Tx,
+  adminId: string,
+  accounts: readonly Pick<AccountRow, 'id' | 'code'>[],
+  field: 'role' | 'accountCode',
+  bank = true,
+): Promise<void> {
+  if (accounts.length === 0) return;
+  const [read] = await tx
+    .select({ accountId: financeLines.accountId })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(
+          financeLines.accountId,
+          accounts.map((a) => a.id),
+        ),
+        or(
+          and(isNotNull(financeLines.vatCode), ne(financeLines.vatCode, 'none')),
+          isNotNull(financeLines.vatBase),
+          eq(financeAccounts.type, 'revenue'),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!read) return;
+  throw financeError(
+    'in_use',
+    bank
+      ? 'Something with VAT is booked on this account, so it can’t become the bank: the VAT return counts those bookings. Choose another account for the bank.'
+      : 'This account is the bank, and the VAT return would start counting what is booked on it. Keep its role, or make a new account.',
+    {
+      accountCode: accounts.find((a) => a.id === read.accountId)?.code ?? null,
+      field,
+      vatBooked: true,
+      bank,
+    },
+  );
+}
+
+/** The ids of these ledger accounts a bank account is booked on now. */
+async function mappedAccountIds(
+  tx: Tx,
+  adminId: string,
+  accountIds: readonly string[],
+): Promise<Set<string>> {
+  if (accountIds.length === 0) return new Set();
+  const rows = await tx
+    .select({ accountId: financeBankAccounts.accountId })
+    .from(financeBankAccounts)
+    .where(
+      and(eq(financeBankAccounts.adminId, adminId), inArray(financeBankAccounts.accountId, [...accountIds])),
+    );
+  return new Set(rows.map((r) => r.accountId));
+}
+
+function inUse(account: Pick<AccountRow, 'code'>, field: 'type' | 'role'): never {
+  throw financeError(
+    'in_use',
+    field === 'type'
+      ? 'This account has bookings, so its type stays as it is: reports read every booking by it. Make a new account for what comes next.'
+      : 'This account has bookings that reports read by this role, so the role stays where it is. Make a new account for what comes next.',
+    { accountCode: account.code, field },
+  );
+}
+
+/**
+ * Reports read an account's type and role as they are now, never as they were when a line was posted: the trial
+ * balance (revenue and expense start each year at zero; earlier years' result goes to the retained earnings account),
+ * the VAT return (by type and the VAT roles) and open items (the receivables and payables roles). So a change that
+ * would make them say something else about days already booked is refused, whether or not a month is closed: an
+ * account with lines keeps its type; the receivables and payables roles neither leave nor come to an account with
+ * open-item lines, nor a VAT role to one with any line; and retained earnings stays on its account once a fiscal year
+ * that has ended had a result. A role nothing reads back (suspense, the payroll accounts) may move; the bank role comes
+ * to an account only while the return reads none of its lines (`refuseBankingVatAccounts`).
+ */
+async function refuseRewritingReports(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'now' | 'burrow'>,
+  admin: AdministrationRow,
+  edits: readonly AccountEdit[],
+): Promise<void> {
+  if (edits.length === 0) return;
+  const used = new Map(
+    (
+      await tx
+        .select({
+          accountId: financeLines.accountId,
+          lines: count(),
+          items: count(financeLines.itemRef),
+        })
+        .from(financeLines)
+        .where(
+          and(
+            eq(financeLines.adminId, admin.id),
+            inArray(
+              financeLines.accountId,
+              edits.map((e) => e.before.id),
+            ),
+          ),
+        )
+        .groupBy(financeLines.accountId)
+    ).map((u) => [u.accountId, u]),
+  );
+  for (const { before, type, role } of edits) {
+    const u = used.get(before.id);
+    if (type !== before.type && u) inUse(before, 'type');
+    if (role === before.role) continue;
+    for (const r of [before.role, role]) {
+      if (r && ITEM_ROLES.has(r) && (u?.items ?? 0) > 0) inUse(before, 'role');
+      if (r && VAT_RETURN_ROLES.has(r) && u) inUse(before, 'role');
+    }
+    if (before.role === 'retained_earnings' && (await earlierYearResult(tx, ctx, admin)))
+      inUse(before, 'role');
+  }
+}
+
+/** Whether a fiscal year that has ended has revenue or expense lines: its result is on the retained earnings account. */
+async function earlierYearResult(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'now' | 'burrow'>,
+  admin: AdministrationRow,
+): Promise<boolean> {
+  const yearStart = fiscalYearStart(today(ctx), admin.fiscalYearStartMonth);
+  const [line] = await tx
+    .select({ id: financeLines.id })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        eq(financeLines.adminId, admin.id),
+        inArray(financeAccounts.type, ['revenue', 'expense']),
+        lt(financeEntries.entryDate, yearStart),
+      ),
+    )
+    .limit(1);
+  return !!line;
+}
+
+/**
+ * Refuses a change of role to an account whose bookings a closed month shows: lines in it, or before it, which its
+ * trial balance carries as opening balances. The owner reopens those months first, or makes a new account.
+ */
+async function refuseReclassifyingClosedMonths(
+  tx: Tx,
+  adminId: string,
+  accounts: readonly Pick<AccountRow, 'id' | 'code'>[],
+): Promise<void> {
+  if (accounts.length === 0) return;
+  const [last] = await tx
+    .select({ day: sql<string | null>`max(${financePeriods.endsOn})::text` })
+    .from(financePeriods)
+    .where(and(eq(financePeriods.adminId, adminId), eq(financePeriods.status, 'closed')));
+  if (!last?.day) return;
+  const [hit] = await tx
+    .select({ accountId: financeLines.accountId, day: financeEntries.entryDate })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(
+          financeLines.accountId,
+          accounts.map((a) => a.id),
+        ),
+        lte(financeEntries.entryDate, last.day),
+      ),
+    )
+    .orderBy(financeEntries.entryDate)
+    .limit(1);
+  if (!hit) return;
+  // The first closed month that shows the line: its own, or a later one that carries it.
+  const [month] = await tx
+    .select({ startsOn: financePeriods.startsOn })
+    .from(financePeriods)
+    .where(
+      and(
+        eq(financePeriods.adminId, adminId),
+        eq(financePeriods.status, 'closed'),
+        gte(financePeriods.endsOn, hit.day),
+      ),
+    )
+    .orderBy(financePeriods.startsOn)
+    .limit(1);
+  throw financeError(
+    'account_in_closed_month',
+    'This account has bookings a closed month shows, so its role stays as it is. Reopen that month, or make a new account.',
+    {
+      accountCode: accounts.find((a) => a.id === hit.accountId)?.code ?? null,
+      month: (month?.startsOn ?? hit.day).slice(0, 7),
+    },
+  );
+}
+
+const ACCOUNT_FIELDS = [
+  'name',
+  'type',
+  'rgsCode',
+  'defaultVatCode',
+  'role',
+  'activeFrom',
+  'activeUntil',
+] as const;
+
+export const financeUpsertAccounts = financeCommand({
+  name: 'finance_upsert_accounts',
+  schema: z.object({
+    administrationId: FinanceAdministrationId,
+    expectedVersion: z.number().int().min(1),
+    accounts: z.array(FinanceAccountInput).min(1).max(200),
+    effectiveFrom: FinanceDate.optional(),
+  }),
+  assistant: askAccounts,
+  async apply(tx, ctx, input, { ownerId }) {
+    const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
+    checkVersion(admin, input.expectedVersion);
+    const from = countsFrom(ctx, input.effectiveFrom);
+    const codes = input.accounts.map((a) => a.code);
+    if (new Set(codes).size !== codes.length) throw badRequest('Each account code may appear once.');
+    for (const a of input.accounts)
+      if (a.activeFrom && a.activeUntil && a.activeUntil < a.activeFrom)
+        throw badRequest(`Account ${a.code} closes before it opens.`);
+    const existing = await tx.select().from(financeAccounts).where(eq(financeAccounts.adminId, admin.id));
+    const byCode = new Map(existing.map((a) => [a.code, a]));
+    // One account per role (a bank account may be several): the chart as it will be, checked before writing.
+    const roleOf = new Map(existing.map((a) => [a.code, a.role]));
+    for (const a of input.accounts) roleOf.set(a.code, a.role);
+    const seen = new Map<string, string>();
+    for (const [code, role] of roleOf) {
+      if (!role || MULTI_ROLES.has(role as never)) continue;
+      const other = seen.get(role);
+      if (other)
+        throw financeError('role_taken', 'Another account plays that role already.', {
+          role,
+          accountCode: other,
+        });
+      seen.set(role, code);
+    }
+    const changed: Record<string, { from: JsonValue; to: JsonValue }> = {};
+    const added: z.output<typeof FinanceAccountInput>[] = [];
+    const saved: AccountRow[] = [];
+    const edits = input.accounts.flatMap((a) => {
+      const before = byCode.get(a.code);
+      if (!before) {
+        added.push(a);
+        return [];
+      }
+      const diff = ACCOUNT_FIELDS.filter((f) => (before[f] ?? null) !== (a[f] ?? null));
+      return diff.length === 0 ? [] : [{ a, before, diff }];
+    });
+    const reclassified = edits.filter((e) => e.diff.includes('type') || e.diff.includes('role'));
+    await refuseUnbankingMappedAccounts(
+      tx,
+      admin.id,
+      reclassified.map((e) => ({ before: e.before, type: e.a.type, role: e.a.role ?? null })),
+    );
+    await refuseRewritingReports(
+      tx,
+      ctx,
+      admin,
+      reclassified.map((e) => ({ before: e.before, type: e.a.type, role: e.a.role ?? null })),
+    );
+    // An account given the bank role becomes the bank, and one losing it stops being the bank, unless a bank account is
+    // booked on it either way.
+    const bankMoves = reclassified.filter((e) => (e.a.role === 'bank') !== (e.before.role === 'bank'));
+    const mapped = await mappedAccountIds(
+      tx,
+      admin.id,
+      bankMoves.map((e) => e.before.id),
+    );
+    const moving = bankMoves.filter((e) => !mapped.has(e.before.id));
+    await refuseBankingVatAccounts(
+      tx,
+      admin.id,
+      moving.filter((e) => e.a.role === 'bank').map((e) => e.before),
+      'role',
+    );
+    await refuseBankingVatAccounts(
+      tx,
+      admin.id,
+      moving.filter((e) => e.a.role !== 'bank').map((e) => e.before),
+      'role',
+      false,
+    );
+    await refuseReclassifyingClosedMonths(
+      tx,
+      admin.id,
+      reclassified.map((e) => e.before),
+    );
+    // Roles are unique per administration, so two accounts swapping one in a single save let go of theirs first.
+    const roleMoves = edits.filter((e) => e.diff.includes('role') && e.before.role !== null);
+    if (roleMoves.length > 0)
+      await tx
+        .update(financeAccounts)
+        .set({ role: null })
+        .where(
+          inArray(
+            financeAccounts.id,
+            roleMoves.map((e) => e.before.id),
+          ),
+        );
+    for (const a of added) changed[`accounts.${a.code}`] = { from: null, to: a as unknown as JsonValue };
+    for (const { a, before, diff } of edits) {
+      const set = Object.fromEntries(diff.map((f) => [f, a[f]]));
+      const [row] = await tx
+        .update(financeAccounts)
+        .set({ ...set, updatedAt: ctx.now })
+        .where(eq(financeAccounts.id, before.id))
+        .returning();
+      if (row) saved.push(row);
+      changed[`accounts.${a.code}`] = {
+        from: Object.fromEntries(diff.map((f) => [f, before[f] ?? null])) as JsonValue,
+        to: set as JsonValue,
+      };
+    }
+    saved.push(...(await insertAccounts(tx, ctx, admin.id, added)));
+    if (saved.length === 0) return { administration: admin, accounts: [] as AccountRow[] };
+    const updated = await bumpVersion(tx, ctx, admin);
+    await recordChange(tx, ctx, admin, updated.version, changed, from);
+    await ctx.emit({
+      type: 'finance.account_saved',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: {
+        administrationId: admin.id,
+        version: updated.version,
+        added: added.length,
+        changed: saved.length - added.length,
+      },
+    });
+    publishFinanceChanged(ctx, ownerId, admin.id, ['accounts', 'administrations']);
+    return { administration: updated, accounts: saved.sort((x, y) => x.code.localeCompare(y.code)) };
+  },
+});
+
+export const financeApplyTemplate = financeCommand({
+  name: 'finance_apply_chart_template',
+  schema: z.object({
+    administrationId: FinanceAdministrationId,
+    expectedVersion: z.number().int().min(1),
+    template: FinanceChartTemplateId,
+    effectiveFrom: FinanceDate.optional(),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
+    checkVersion(admin, input.expectedVersion);
+    const from = countsFrom(ctx, input.effectiveFrom);
+    const existing = await tx
+      .select({ code: financeAccounts.code, role: financeAccounts.role })
+      .from(financeAccounts)
+      .where(eq(financeAccounts.adminId, admin.id));
+    const accounts = await insertAccounts(tx, ctx, admin.id, templateInputs(input.template, existing));
+    if (accounts.length === 0) return { administration: admin, accounts };
+    // A chart that started empty is now this template's; one that started from a template keeps that name.
+    const updated = await bumpVersion(
+      tx,
+      ctx,
+      admin,
+      admin.chartTemplate ? {} : { chartTemplate: input.template },
+    );
+    await recordChange(
+      tx,
+      ctx,
+      admin,
+      updated.version,
+      Object.fromEntries(
+        accounts.map((a) => [`accounts.${a.code}`, { from: null, to: { name: a.name, type: a.type } }]),
+      ),
+      from,
+    );
+    await ctx.emit({
+      type: 'finance.account_saved',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: admin.id, version: updated.version, added: accounts.length, changed: 0 },
+    });
+    publishFinanceChanged(ctx, ownerId, admin.id, ['accounts', 'administrations']);
+    return { administration: updated, accounts };
+  },
+});
+
+/* Bank accounts ------------------------------------------------------------------------------------------------- */
+
+/** A bank account as Finance shows it, with the code of the ledger account it is booked on. */
+async function bankAccountNow(tx: Tx, adminId: string, id: string) {
+  const [found] = await tx
+    .select({ row: financeBankAccounts, accountCode: financeAccounts.code })
+    .from(financeBankAccounts)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+    .where(and(eq(financeBankAccounts.id, id), eq(financeBankAccounts.adminId, adminId)));
+  if (!found) throw notFound('Bank account');
+  return toFinanceBankAccount(found.row, found.accountCode);
+}
+
+/**
+ * A change to a bank account: refused as `stale` when it isn't the one the device showed any more, and as `in_use`
+ * when it would change what its statements are, once it has some. Their lines were read in its currency from its IBAN
+ * and are booked, and their drafts drafted, on its ledger account; a new IBAN, currency or ledger account would put
+ * other facts behind them. Its name may change; for the rest the owner adds a new bank account.
+ */
+async function refuseBankAccountChange(
+  tx: Tx,
+  adminId: string,
+  id: string,
+  change: Pick<FinanceBankAccountUpsertBody, 'iban' | 'name' | 'currency' | 'accountCode' | 'expected'>,
+): Promise<void> {
+  const now = await bankAccountNow(tx, adminId, id);
+  const seen = change.expected;
+  if (
+    seen &&
+    (normalizeIban(seen.iban) !== now.iban ||
+      seen.name !== now.name ||
+      seen.currency !== now.currency ||
+      seen.accountCode !== now.accountCode)
+  )
+    throw staleError(now as unknown as JsonObject);
+  const field = (['iban', 'currency', 'accountCode'] as const).find((f) => change[f] !== now[f]);
+  if (!field) return;
+  const [statement] = await tx
+    .select({ id: financeBankStatements.id })
+    .from(financeBankStatements)
+    .where(eq(financeBankStatements.bankAccountId, id))
+    .limit(1);
+  if (statement)
+    throw financeError(
+      'in_use',
+      'This bank account has statements, so its IBAN, currency and ledger account stay as they are. Add a new bank account for what comes next.',
+      { field },
+    );
+}
+
+export const financeUpsertBankAccount = financeCommand({
+  name: 'finance_upsert_bank_account',
+  schema: FinanceBankAccountUpsertBody.extend({ administrationId: FinanceAdministrationId }),
+  assistant: askBankAccount,
+  async apply(tx, ctx, input, { ownerId }) {
+    const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
+    const iban = normalizeIban(input.iban);
+    const [account] = await tx
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, admin.id), eq(financeAccounts.code, input.accountCode)));
+    if (!account) throw badRequest('That administration has no account with that code.');
+    // Its lines are booked on that account: money in the bank, never an account that plays another part.
+    if (account.type !== 'asset' || (account.role !== null && account.role !== 'bank'))
+      throw badRequest('A bank account is booked on an asset account with the bank role, or with no role.');
+    const [holder] = await tx
+      .select({ id: financeBankAccounts.id })
+      .from(financeBankAccounts)
+      .where(and(eq(financeBankAccounts.burrowId, ctx.burrow.id), eq(financeBankAccounts.iban, iban)));
+    if (holder && holder.id !== input.id)
+      throw financeError('iban_taken', 'That IBAN belongs to another bank account in Finance.');
+    if (input.id) await refuseBankAccountChange(tx, admin.id, input.id, { ...input, iban });
+    // Booked on an account that isn't the bank yet (no bank role, no bank account on it, this one as it was included),
+    // it makes it the bank.
+    if (account.role !== 'bank' && (await mappedAccountIds(tx, admin.id, [account.id])).size === 0)
+      await refuseBankingVatAccounts(tx, admin.id, [account], 'accountCode');
+    let row: typeof financeBankAccounts.$inferSelect | undefined;
+    if (input.id) {
+      [row] = await tx
+        .update(financeBankAccounts)
+        .set({ iban, name: input.name, currency: input.currency, accountId: account.id, updatedAt: ctx.now })
+        .where(and(eq(financeBankAccounts.id, input.id), eq(financeBankAccounts.adminId, admin.id)))
+        .returning();
+      if (!row) throw notFound('Bank account');
+    } else {
+      [row] = await tx
+        .insert(financeBankAccounts)
+        .values({
+          id: newId('financeBankAccount'),
+          burrowId: ctx.burrow.id,
+          adminId: admin.id,
+          iban,
+          name: input.name,
+          currency: input.currency,
+          accountId: account.id,
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+        })
+        .returning();
+    }
+    if (!row) throw new Error('bank account not stored');
+    await ctx.emit({
+      type: 'finance.bank_account_saved',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: admin.id, bankAccountId: row.id },
+    });
+    publishFinanceChanged(ctx, ownerId, admin.id, ['bank_accounts']);
+    return { bankAccount: row, accountCode: account.code };
+  },
+});
+
+/* Closed months ------------------------------------------------------------------------------------------------- */
+
+const PeriodInput = z.object({ administrationId: FinanceAdministrationId, period: MonthKey });
+
+export const financeClosePeriod = financeCommand({
+  name: 'finance_close_period',
+  schema: PeriodInput,
+  assistant: askCloseMonth,
+  async apply(tx, ctx, input, { ownerId }) {
+    const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
+    const month = monthRange(input.period);
+    const [before] = await tx
+      .select()
+      .from(financePeriods)
+      .where(and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn)));
+    if (before?.status === 'closed') return { month, row: before };
+    // A closed month keeps what it shows. While an opening balance is half imported, every month would keep half of it
+    // (the opening month its lines, the later ones what they carry), and the rest could no longer be posted.
+    await refuseWhileOpeningUnfinished(tx, admin.id);
+    const values = { status: 'closed' as const, closedAt: ctx.now, closedBy: ctx.actor.id };
+    const [row] = before
+      ? await tx
+          .update(financePeriods)
+          .set(values)
+          .where(and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn)))
+          .returning()
+      : await tx
+          .insert(financePeriods)
+          .values({ burrowId: ctx.burrow.id, adminId: admin.id, ...month, ...values })
+          .returning();
+    if (!row) throw new Error('period not stored');
+    await ctx.emit({
+      type: 'finance.period_closed',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: admin.id, period: input.period },
+    });
+    publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'reports']);
+    return { month, row };
+  },
+});
+
+export const financeReopenPeriod = financeCommand({
+  name: 'finance_reopen_period',
+  schema: PeriodInput.extend({ reason: z.string().trim().min(1).max(300) }),
+  assistant: askReopenMonth,
+  async apply(tx, ctx, input, { ownerId }) {
+    const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
+    const month = monthRange(input.period);
+    const where = and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn));
+    const [before] = await tx.select().from(financePeriods).where(where);
+    if (before?.status !== 'closed') throw conflict('That month isn’t closed.');
+    const [row] = await tx
+      .update(financePeriods)
+      .set({ status: 'reopened', reopenedAt: ctx.now, reopenedBy: ctx.actor.id, reason: input.reason })
+      .where(where)
+      .returning();
+    if (!row) throw new Error('period not stored');
+    // Approved but not posted bookings dated in the month are looked at again: they go back to draft.
+    const back = await tx
+      .update(financeProposals)
+      .set({
+        status: 'draft',
+        version: sql`${financeProposals.version} + 1`,
+        approvedSnapshot: null,
+        approvedAt: null,
+        approvedBy: null,
+        decisionRef: null,
+        updatedAt: ctx.now,
+      })
+      .where(
+        and(
+          eq(financeProposals.adminId, admin.id),
+          eq(financeProposals.status, 'approved'),
+          gte(financeProposals.entryDate, month.startsOn),
+          lte(financeProposals.entryDate, month.endsOn),
+        ),
+      )
+      .returning({ id: financeProposals.id });
+    await ctx.emit({
+      type: 'finance.period_reopened',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: admin.id, period: input.period, proposalsToDraft: back.length },
+    });
+    publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'proposals', 'reports']);
+    return { month, row, proposalsToDraft: back.length };
+  },
+});
+
+export const FINANCE_SETTINGS_COMMANDS = [
+  financeSetEnabled,
+  financeCreateAdministration,
+  financeUpdateAdministration,
+  financeUpsertAccounts,
+  financeApplyTemplate,
+  financeUpsertBankAccount,
+  financeClosePeriod,
+  financeReopenPeriod,
+];

@@ -1,0 +1,95 @@
+/**
+ * Finance's booking routes (docs/architecture/finance.md): proposals (list, read with what keeps each from being
+ * approved, make, change, approve, reject) and the journal (list, read with its trail, reverse). Owner only
+ * (`financeRoute`); every change goes through a command (`../commands/booking`).
+ */
+import { api } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { financeProposals } from '../../db/schema/index';
+import { notFound } from '../../lib/errors';
+import { commitAs } from '../../routes/burrows';
+import type { RouteDef } from '../../routes/define';
+import { countEntries, entryWithTrail, listEntries } from '../booking/entries';
+import { listProposals, proposalView } from '../booking/proposals';
+import {
+  financeApproveProposal,
+  financeCreateProposal,
+  financeRejectProposal,
+  financeReverseEntry,
+  financeUpdateProposal,
+} from '../commands/booking';
+import { financeRoute } from '../module';
+import { countProposals } from '../reads';
+import { loadEntries, toFinanceProposal } from '../views';
+
+const F = api.finance;
+
+export const financeBookingRoutes: RouteDef[] = [
+  financeRoute(F.proposalsList, async ({ access, services, query }) => {
+    const list = await listProposals(services.db, access.burrow.id, query);
+    // The first page says how many there are in all, so a screen never counts only what it has read.
+    return query.cursor
+      ? list
+      : { ...list, total: await countProposals(services.db, access.burrow.id, query) };
+  }),
+
+  financeRoute(F.proposalsGet, async ({ access, services, params }) => {
+    const [row] = await services.db
+      .select()
+      .from(financeProposals)
+      .where(
+        and(eq(financeProposals.id, params.proposalId), eq(financeProposals.burrowId, access.burrow.id)),
+      );
+    if (!row) throw notFound('Proposal');
+    return { proposal: await proposalView(services.db, row) };
+  }),
+
+  financeRoute(F.proposalsCreate, async (ctx) => {
+    const row = await commitAs(ctx, financeCreateProposal, ctx.body);
+    return { proposal: await proposalView(ctx.services.db, row) };
+  }),
+
+  financeRoute(F.proposalsUpdate, async (ctx) => {
+    const row = await commitAs(ctx, financeUpdateProposal, {
+      ...ctx.body,
+      proposalId: ctx.params.proposalId,
+    });
+    return { proposal: await proposalView(ctx.services.db, row) };
+  }),
+
+  financeRoute(F.proposalsApprove, async (ctx) => {
+    const out = await commitAs(ctx, financeApproveProposal, {
+      proposalId: ctx.params.proposalId,
+      expectedVersion: ctx.body.expectedVersion,
+      idempotencyKey: ctx.body.idempotencyKey,
+    });
+    const [entry] = await loadEntries(ctx.services.db, [out.entryId]);
+    if (!entry) throw notFound('Entry');
+    // A posted proposal has nothing left in its way.
+    return { proposal: toFinanceProposal(out.proposal, []), entry };
+  }),
+
+  financeRoute(F.proposalsReject, async (ctx) => {
+    const row = await commitAs(ctx, financeRejectProposal, {
+      ...ctx.body,
+      proposalId: ctx.params.proposalId,
+    });
+    return { proposal: await proposalView(ctx.services.db, row) };
+  }),
+
+  financeRoute(F.entriesList, async ({ access, services, query }) => {
+    const list = await listEntries(services.db, access.burrow.id, query);
+    return query.cursor ? list : { ...list, total: await countEntries(services.db, access.burrow.id, query) };
+  }),
+
+  financeRoute(F.entriesGet, async ({ access, services, params }) =>
+    entryWithTrail(services.db, access.burrow.id, params.entryId),
+  ),
+
+  financeRoute(F.entriesReverse, async (ctx) => {
+    const out = await commitAs(ctx, financeReverseEntry, { entryId: ctx.params.entryId, ...ctx.body });
+    const [entry, reversal] = await loadEntries(ctx.services.db, [out.reversedEntryId, out.entryId]);
+    if (!entry || !reversal) throw notFound('Entry');
+    return { entry, reversal };
+  }),
+];

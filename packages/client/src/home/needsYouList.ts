@@ -36,7 +36,7 @@ import { formatClock } from '@whombat/core/text';
 import { type AgentWords, agentWords } from '../agentName';
 import { type ClientMessageKey, clientTranslator } from '../i18n/catalog';
 import { type LookResearchView, lookResearchView, lookThreadHref } from './lookResearch';
-import { type NeedsYouGlyph, needsYouGlyph } from './needsYou';
+import { isFinanceItem, type NeedsYouGlyph, needsYouGlyph } from './needsYou';
 import { needsYouWhen, tomorrowMorning, untilText } from './time';
 
 /* Words ------------------------------------------------------------------------------------------------------------ */
@@ -530,7 +530,9 @@ function rowOf(
       ? item.ahead.source === 'calendar'
         ? aheadWords(locale).inboxCalendar
         : aheadWords(locale).inboxMail
-      : null;
+      : isFinanceItem(item)
+        ? clientTranslator(locale).t('inbox.where.finance')
+        : null;
   const when = needsYouWhen(item.at, now, timeZone, locale);
   const state =
     group === 'later' && item.snoozedUntil

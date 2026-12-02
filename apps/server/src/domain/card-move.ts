@@ -14,6 +14,7 @@ import { attachments, messages, reactions, searchDocuments } from '../db/schema/
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { loadPrincipalRow, toActor } from '../read/principals';
+import { markFinanceFiles } from '../runtime/finance-mark';
 import { dropMessageNotifications } from './message-edits';
 import { postMessage } from './messages';
 
@@ -106,6 +107,8 @@ export async function placeCard(
   if (!row || row.deletedAt) return null;
   if (!move || !(await buried(ctx, row))) {
     const [updated] = await tx.update(messages).set({ card }).where(eq(messages.id, row.id)).returning();
+    // A Finance card put on a message makes its files Finance files for good.
+    await markFinanceFiles(tx, [row.id]);
     if (updated) await publishRow(ctx, updated);
     return row.id;
   }
@@ -127,6 +130,8 @@ export async function placeCard(
     attachmentIds: row.attachmentIds,
     suggestions: row.suggestions,
     asks: row.asks,
+    // A card that moves off a Finance answer stays one: the watcher or a later turn moves it, not the turn that made it.
+    ...(row.finance ? { finance: true } : {}),
     dispatch: false,
     notify: false,
     notifyDmPerson: false,
@@ -139,11 +144,15 @@ export async function placeCard(
       .update(messages)
       .set({ dispatchId: row.dispatchId, ranOn: row.ranOn })
       .where(eq(messages.id, posted.id));
-  if (row.attachmentIds.length)
+  if (row.attachmentIds.length) {
+    // The files keep the Finance mark they had on the message they leave.
+    await markFinanceFiles(tx, [row.id]);
     await tx
       .update(attachments)
       .set({ messageId: posted.id })
       .where(inArray(attachments.id, row.attachmentIds));
+    await markFinanceFiles(tx, [posted.id]);
+  }
   // Where the person talked after it, the card as it was stays here, folded and read-only.
   const keep = row.card && (await talkedAfter(ctx, row)) ? row.card : null;
   if (row.text.trim() || keep) {

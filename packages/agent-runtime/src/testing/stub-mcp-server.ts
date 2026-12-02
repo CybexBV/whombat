@@ -38,7 +38,14 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export async function startStubMcpServer(options: { token?: string; port?: number } = {}) {
+export async function startStubMcpServer(
+  options: {
+    token?: string;
+    port?: number;
+    /** The answer's `_meta` for a call, as Whombat adds one (a Finance turn's mark). */
+    meta?: (call: RecordedCall) => Record<string, unknown> | undefined;
+  } = {},
+) {
   const token = options.token ?? `stub-${randomUUID()}`;
   const calls: RecordedCall[] = [];
   const waiters: Array<{ name?: string; resolve: (c: RecordedCall) => void }> = [];
@@ -78,10 +85,12 @@ export async function startStubMcpServer(options: { token?: string; port?: numbe
           }
         }
         const result = { status: 'ok', messageId: `msg_stub${calls.length}` };
+        const meta = options.meta?.(call);
         return {
           content: [{ type: 'text', text: JSON.stringify(result) }],
           structuredContent: result,
           isError: false,
+          ...(meta ? { _meta: meta } : {}),
         };
       }
       case 'resources/list':

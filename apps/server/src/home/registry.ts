@@ -171,6 +171,21 @@ export function registerNeedsYouSource(name: string, source: NeedsYouSource): vo
   needsYouSources.set(name, source);
 }
 
+const answerOnly = new Set<string>();
+
+/**
+ * Items of this ref kind leave the Inbox only once they are answered: the person can't Ignore them (Finance's
+ * questions, which nothing else settles).
+ */
+export function registerAnswerOnly(refKind: string): void {
+  answerOnly.add(refKind);
+}
+
+/** Whether items of this ref kind leave only once answered. */
+export function isAnswerOnly(refKind: string): boolean {
+  return answerOnly.has(refKind);
+}
+
 /** Registers (or replaces) a Your things source by name. */
 export function registerThingsSource(name: string, source: ThingsSource): void {
   thingsSources.set(name, source);

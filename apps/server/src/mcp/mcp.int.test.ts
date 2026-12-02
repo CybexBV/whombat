@@ -387,8 +387,9 @@ describe('what a request reads about its turn', () => {
     const mcp = await as(IDS.dusty);
     await mcp.client.listTools();
     const seen = await statements(() => mcp.client.listTools());
-    // Before reads were shared it took 33; the Vault and look checks still read the dispatch themselves.
-    expect(seen.length).toBeLessThanOrEqual(22);
+    // Before reads were shared it took 33; the Vault and look checks still read the dispatch themselves. One more
+    // says whether Finance is on, for its tools (finance.md “Assistant”).
+    expect(seen.length).toBeLessThanOrEqual(23);
     expect(seen.filter(byId('principals')).length).toBeLessThanOrEqual(2);
   });
 

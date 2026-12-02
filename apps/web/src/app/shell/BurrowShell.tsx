@@ -1,5 +1,6 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { chatRoomsOf, needsYouBadge, needsYouStatusLevel, needsYouWorst } from '@whombat/client';
+import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useHostsStatus } from '@whombat/client/hosts/status';
 import { WHATS_NEW_PATH } from '@whombat/client/managed';
 import {
@@ -114,6 +115,8 @@ function OwnerShell({ burrow }: { burrow: string }) {
   // Servers in the menu and its Add a server (servers-connections-places.md): whether the hosts service runs here.
   const { data: hostsStatus } = useHostsStatus({ params: { burrow } }, { retry: false });
   const hosts = useMemo(() => (hostsStatus ? { present: hostsStatus.present } : undefined), [hostsStatus]);
+  // Finance (Whombat finance.md): the owner's place, once it is on; nobody else's sidebar asks.
+  const finance = useFinanceStatus(burrow).shown;
   // The rooms under Chat (members-channels.md): Private first, then each channel; none on an older Whombat.
   const { data: channelList } = useChannels(burrow);
   const assistant = useTheAgent(burrow).words.name;
@@ -154,10 +157,11 @@ function OwnerShell({ burrow }: { burrow: string }) {
               needsYouBroken: broken,
               hosts,
               rooms,
+              finance,
             },
           )
         : null,
-    [burrowInfo, me, principals, location, things, needs, worst, broken, chats?.chats, hosts, rooms],
+    [burrowInfo, me, principals, location, things, needs, worst, broken, chats?.chats, hosts, rooms, finance],
   );
   // Chat keeps its row; its rooms hang under it.
   const sidebarModel = useMemo(() => (model ? { ...model, channels } : null), [model, channels]);

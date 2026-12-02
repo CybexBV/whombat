@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { BackupMessagesLine } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { channelMemberIds } from '../../channels/access';
 import {
   attachments,
@@ -25,6 +25,26 @@ import { Spool } from '../spool';
 import type { CategoryOut, CollectOut, CollectScope } from './scope';
 
 const rec = (v: BackupMessagesLine) => v as BackupMessagesLine & { type: string } & Record<string, unknown>;
+
+const { finance: financeColumn, ...messageColumns } = getTableColumns(messages);
+const { finance: _fileMark, ...fileColumns } = getTableColumns(attachments);
+/** An attachment's columns but its Finance mark, which a backup made before files kept one doesn't have. */
+export const attachmentColumns = fileColumns;
+
+/**
+ * Whether the messages (or the files) carry the Finance mark. A backup opened for reading keeps the schema it was made
+ * with, so one from before Finance has no such column on either, and one from before files kept a mark of their own
+ * has none on its files: what has no column is read as unmarked.
+ */
+export async function hasFinanceMark(
+  db: CollectScope['db'],
+  table: 'messages' | 'attachments' = 'messages',
+): Promise<boolean> {
+  const [row] = await db.execute<{ here: boolean }>(
+    sql`select exists (select 1 from pg_attribute where attrelid = to_regclass(${table}) and attname = 'finance' and not attisdropped) as here`,
+  );
+  return row?.here === true;
+}
 
 /** Messages read per query. */
 const PAGE = 500;
@@ -57,6 +77,8 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
 
   // Messages whose files stay out because Files isn't in the file (BF-19, BF-S12: said in the restore preview).
   let withoutFiles = 0;
+  const marked = await hasFinanceMark(db);
+  const messageFields = { ...messageColumns, finance: marked ? financeColumn : sql<boolean>`false` };
   for (const c of convs) {
     const chatSubject = subjectOf(c.chatSubjectKind, c.chatSubjectId, c.chatSubjectName);
     const memberIds = picked.get(c.id) ?? [];
@@ -92,7 +114,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
     let after = -1;
     for (;;) {
       const page = await db
-        .select()
+        .select(messageFields)
         .from(messages)
         .where(and(eq(messages.conversationId, c.id), gt(messages.ord, after)))
         .orderBy(asc(messages.ord))
@@ -102,7 +124,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
       const msgIds = page.map((m) => m.id);
       const reacts = await db.select().from(reactions).where(inArray(reactions.messageId, msgIds));
       const files = await db
-        .select()
+        .select(attachmentColumns)
         .from(attachments)
         .where(and(inArray(attachments.messageId, msgIds), eq(attachments.state, 'ready')));
       for (const m of page) {
@@ -169,6 +191,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
             deleted: !!m.deletedAt,
             provenance: m.provenance ?? null,
             outsidersRun: m.outsidersRun,
+            ...(m.finance ? { finance: true as const } : {}),
             previews: m.previews ? (m.previews.slice(0, 3) as unknown as Record<string, never>[]) : null,
             subject,
           }),

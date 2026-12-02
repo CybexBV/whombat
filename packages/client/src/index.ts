@@ -29,6 +29,7 @@ export * from './delegationAi';
 export * from './digger';
 export * from './featureRequest';
 export * from './files';
+export * from './financeCard';
 export * from './gateway';
 export * from './guides';
 export * from './handoff';

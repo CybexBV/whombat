@@ -221,12 +221,20 @@ type Facts struct {
 	SchemaTag         string
 	DrizzleMigrations int
 	Referenced        []string // blob keys of ready attachments, sorted
+	// Finance are the paths of Finance's archived originals (`finance_documents.path`, relative to
+	// WHOMBAT_HOME/finance), sorted and distinct; empty on a database from before Finance.
+	Finance []string
 }
 
 // ReferencedDigest hashes the sorted referenced keys (one per line).
-func (f Facts) ReferencedDigest() string {
+func (f Facts) ReferencedDigest() string { return digest(f.Referenced) }
+
+// FinanceDigest hashes the sorted Finance document paths (one per line), as ReferencedDigest does the blobs.
+func (f Facts) FinanceDigest() string { return digest(f.Finance) }
+
+func digest(keys []string) string {
 	h := sha256.New()
-	for _, k := range f.Referenced {
+	for _, k := range keys {
 		h.Write([]byte(k + "\n"))
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -292,26 +300,42 @@ func ReadFacts(ctx context.Context, dsn, snapshotID string) (*Facts, error) {
 	_ = tx.QueryRow(ctx, `select count(*) from information_schema.columns
 		where table_schema = 'public' and table_name = 'attachments' and column_name in ('sha256','blob_key','state')`).Scan(&cols)
 	if cols == 3 {
-		rows, err := tx.Query(ctx, `select distinct blob_key from attachments
-			where state = 'ready' and sha256 is not null and blob_key is not null order by 1`)
-		if err != nil {
+		if f.Referenced, err = strings1(ctx, tx, `select distinct blob_key from attachments
+			where state = 'ready' and sha256 is not null and blob_key is not null order by 1`); err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var k string
-			if err := rows.Scan(&k); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			f.Referenced = append(f.Referenced, k)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
+	}
+	// Finance's archive: every original a document row names must be in the backup. A database from before Finance
+	// has no such table, and then there is nothing to check.
+	cols = 0
+	_ = tx.QueryRow(ctx, `select count(*) from information_schema.columns
+		where table_schema = 'public' and table_name = 'finance_documents' and column_name = 'path'`).Scan(&cols)
+	if cols == 1 {
+		if f.Finance, err = strings1(ctx, tx, `select distinct path from finance_documents order by 1`); err != nil {
 			return nil, err
 		}
 	}
 	sort.Strings(f.Referenced)
+	sort.Strings(f.Finance)
 	return f, nil
+}
+
+// strings1 reads a query's single text column.
+func strings1(ctx context.Context, tx pgx.Tx, q string) ([]string, error) {
+	rows, err := tx.Query(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
 }
 
 // Admin is a connection to a maintenance database (e.g. "postgres") for creating and dropping databases.

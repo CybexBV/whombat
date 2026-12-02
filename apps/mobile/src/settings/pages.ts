@@ -16,6 +16,12 @@ import { updateStateWords } from '@whombat/client/managed';
 import type { AiProviderCardView } from './ai';
 import { type ApplianceLine, aiLine, type SettingsTone, settingsText } from './list';
 
+/**
+ * The pages a phone has a screen for: every shared page but Finance, which is the web's (the phone has only Finance's
+ * Inbox item, which opens the web app; Whombat finance.md).
+ */
+export type PhonePageId = Exclude<SettingsPageId, 'finance'>;
+
 /** The screen each page is on the phone. */
 export const PAGE_ROUTES = {
   profile: 'SettingsProfile',
@@ -37,7 +43,12 @@ export const PAGE_ROUTES = {
   hardware: 'SettingsHardware',
   news: 'SettingsNews',
   help: 'SettingsHelp',
-} as const satisfies Record<SettingsPageId, string>;
+} as const satisfies Record<PhonePageId, string>;
+
+/** The screen a page is on; Settings' list for a page the phone has none of. */
+export function pageRoute(page: SettingsPageId): string {
+  return page === 'finance' ? 'Settings' : PAGE_ROUTES[page];
+}
 
 /**
  * The other screens that belong to a page: its older names and the pages it opens (a detail, a list behind a row), so
@@ -75,7 +86,7 @@ const BELONGS: Readonly<Record<string, SettingsPageId>> = {
 
 /** The page a screen shows or belongs to, or null when it isn't one of Settings'. */
 export function pageOfRoute(name: string, params?: object): SettingsPageId | null {
-  for (const id of Object.keys(PAGE_ROUTES) as SettingsPageId[]) if (PAGE_ROUTES[id] === name) return id;
+  for (const id of Object.keys(PAGE_ROUTES) as PhonePageId[]) if (PAGE_ROUTES[id] === name) return id;
   if (name === 'SettingsAdvancedPart') {
     const part = (params as { part?: unknown } | undefined)?.part;
     return part === 'running' ? 'status' : part === 'keys' ? 'may' : 'ai';
@@ -99,7 +110,7 @@ export interface PhonePagesHere {
  * where they apply), and Notifications only on a Whombat — the demo world has no account to keep them.
  */
 export function phonePagesHere(here: PhonePagesHere): SettingsPageId[] {
-  return settingsPagesHere(here).filter((id) => id !== 'notifications' || here.managed);
+  return settingsPagesHere(here).filter((id) => id !== 'finance' && (id !== 'notifications' || here.managed));
 }
 
 /** The Whombat's own status as the list reads it: the shared Overview's two lists and the update waiting for a yes. */

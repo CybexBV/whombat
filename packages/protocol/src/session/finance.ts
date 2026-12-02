@@ -1,0 +1,81 @@
+/**
+ * Whombat Finance over the session (session minor 30; Whombat finance.md): the owner's books. Every op is an `api` op of
+ * `@whombat/core` `api.finance`; here is only what the session needs to know about them besides their contract.
+ *
+ * - Every change is a secret op: what it sends and what it answers (names, VAT ids, IBANs, amounts, words from an
+ *   invoice) stays out of receipts and logs, as a person's own books should. A change is therefore never resent by
+ *   itself after a lost answer; the person looks at Finance and decides (an approval carries its own key, so pressing
+ *   again posts once).
+ * - Reads that can answer more than one CONTROL message go through an export stream from the start.
+ * - Members and admins never have a Finance op: their session lists don't name one (`members.ts`), and the box refuses
+ *   anyone but its owner whatever reaches it.
+ */
+import type { FinanceOpName } from '@whombat/core/contracts';
+
+/** The Finance ops that change something. */
+export const FINANCE_CHANGE_OPS = [
+  'finance.setEnabled',
+  'finance.administrationsCreate',
+  'finance.administrationsUpdate',
+  'finance.accountsUpsert',
+  'finance.accountsApplyTemplate',
+  'finance.bankAccountsUpsert',
+  'finance.periodsClose',
+  'finance.periodsReopen',
+  'finance.documentsUpload',
+  'finance.dossiersUpdateFields',
+  'finance.dossiersRoute',
+  'finance.dossiersAct',
+  'finance.proposalsCreate',
+  'finance.proposalsUpdate',
+  'finance.proposalsApprove',
+  'finance.proposalsReject',
+  'finance.entriesReverse',
+  'finance.bankAct',
+  'finance.importsPreview',
+  'finance.importsRun',
+  'finance.differencesExplain',
+  'finance.referenceSetVat',
+  'finance.mailSourcesUpsert',
+  'finance.mailSourcesRemove',
+  'finance.mailSourcesBackfill',
+] as const satisfies readonly FinanceOpName[];
+
+/** Finance's secret ops: every change (see the header). */
+export const FINANCE_SECRET_OPS: readonly FinanceOpName[] = FINANCE_CHANGE_OPS;
+
+/**
+ * Finance's reads whose answer can pass `SESSION_MAX_RESULT_BYTES` (a page of up to `FINANCE_LIST_MAX` rows, an entry
+ * of up to 500 lines, a document's text): read through an export stream from the start.
+ */
+export const FINANCE_EXPORT_READ_OPS = [
+  'finance.administrationsList',
+  'finance.administrationsGet',
+  'finance.accountsList',
+  'finance.bankAccountsList',
+  'finance.documentsContent',
+  'finance.dossiersList',
+  'finance.dossiersGet',
+  'finance.questionsList',
+  'finance.proposalsList',
+  'finance.proposalsGet',
+  'finance.entriesList',
+  'finance.entriesGet',
+  'finance.bankStatements',
+  'finance.bankLines',
+  'finance.importsList',
+  'finance.importsGet',
+  'finance.payrollRuns',
+  'finance.reportsTrialBalance',
+  'finance.reportsLedger',
+  'finance.reportsOpenItems',
+  'finance.reportsVat',
+  'finance.reportsComparison',
+  'finance.mailSourcesList',
+  'finance.mailSourcesFolders',
+] as const satisfies readonly FinanceOpName[];
+
+/** Whether an op is one of Finance's. */
+export function financeOp(op: string): boolean {
+  return op.startsWith('finance.');
+}

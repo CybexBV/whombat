@@ -12,6 +12,7 @@ import { migrationAuthority, prepareSchema, type SchemaStartup, StartupRefused }
 import { startDeviceReader } from './devices/index';
 import { reconcilePlans } from './domain/plan-follow';
 import { catchUpMessageEntries } from './domain/search-index';
+import { startFinance } from './finance/start';
 import { recoverMergeIntents } from './github/merge-intents';
 import { helpdeskTriggersFor } from './helpdesk-triggers/service';
 import { hermesHousekeeping } from './hermes-home/housekeeping';
@@ -176,6 +177,10 @@ if (!readOnly) {
   services.tracker.start();
   // Connected mailboxes watched by live mail-triggered automations.
   services.mailTriggers.start();
+  // Whombat Finance's background parts (docs/architecture/finance.md): documents read into dossiers, its Inbox items,
+  // leftover uploads cleaned, its own mail intake while Finance is on, the drafts made for dossiers that became ready
+  // and for new bank lines, and imports that were running go on where they stopped.
+  startFinance(services);
   // Find My read in the background where a connection asks or an automation listens (findmy-connection.md).
   findMyBackgroundFor(services).start();
   // A linked 1Password vault kept in step with the Vault: a pass now, every 10 minutes and after a change.

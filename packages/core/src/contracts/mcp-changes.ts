@@ -75,8 +75,9 @@ export const REPORT_CHANGE_REFUSAL_CODES = [
 export const ReportChangeRefusalCode = z.enum(REPORT_CHANGE_REFUSAL_CODES);
 export type ReportChangeRefusalCode = z.infer<typeof ReportChangeRefusalCode>;
 
+/** `ok` without `changeId`: nothing was recorded (a turn with what Finance gave back in view lists nothing). */
 export const ReportChangeOutput = z.discriminatedUnion('status', [
-  ...commitOutcome({ changeId: ChangeId }).options,
+  ...commitOutcome({ changeId: ChangeId.optional() }).options,
   z.object({ status: z.literal('refused'), code: ReportChangeRefusalCode, reason: z.string() }),
 ]);
 export type ReportChangeOutput = z.infer<typeof ReportChangeOutput>;

@@ -79,6 +79,11 @@ export const BURROW_ROUTES = [
   '/reports',
   '/reports/new',
   '/reports/$reportId',
+  // Whombat Finance (Whombat finance.md): the place's overview, its tabs (`/finance/questions`, …) and a dossier's page,
+  // which the Finance Inbox item and the screens open.
+  '/finance',
+  '/finance/$tab',
+  '/finance/documents/$dossierId',
   // What's new: the plain-language changelog, from This Whombat → About and the notice after an update. Under Settings,
   // so it takes no name a burrow may already have.
   '/settings/whats-new',

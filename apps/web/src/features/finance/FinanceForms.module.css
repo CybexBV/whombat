@@ -1,0 +1,349 @@
+/*
+ * Settings → Finance and Finance's dialogs (docs/design-handoff/finance/index.html, “Settings → Finance” and its
+ * business): groups of cards under a 19/700 heading, the months as small chips, and two-column forms with 42px inputs,
+ * a 13.5/600 label and a 12.5 hint. Tokens only.
+ */
+
+/* Settings → Finance. */
+.settings {
+  display: grid;
+  /* One column as wide as the page: a long row wraps rather than widening the page past a phone's screen. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.settingsNote {
+  margin-top: 12px;
+}
+
+.sgroup {
+  margin-top: 26px;
+}
+
+.sgroup > h2 {
+  margin: 0 0 10px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sgroup > p {
+  margin: -4px 0 10px;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 20px 16px;
+}
+
+.mo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.mo2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.moClosed {
+  color: var(--ok-text);
+}
+
+.moReopened {
+  color: var(--warn-text);
+}
+
+.moOpen {
+  box-sizing: border-box;
+  border: 1px solid var(--line2);
+  background: none;
+}
+
+.chLine {
+  border-top: 1px solid var(--line);
+}
+
+/* Forms. */
+.form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 4px 20px 20px;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+.fld label,
+.fldLabel {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.inp {
+  box-sizing: border-box;
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 15px var(--font-sans);
+}
+
+.inp:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+select.inp {
+  appearance: none;
+  padding-right: 36px;
+  /* The mocks' chevron in the token colour: two short strokes meeting in a V. */
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.75px),
+      var(--mut) calc(50% - 0.75px),
+      var(--mut) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 0.75px),
+      var(--mut) calc(50% - 0.75px),
+      var(--mut) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    );
+  background-position:
+    calc(100% - 20px) 50%,
+    calc(100% - 15px) 50%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+textarea.inp {
+  height: auto;
+  min-height: 84px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.inpMono {
+  font: 400 14px var(--font-mono);
+}
+
+.inpNum {
+  font: 400 14px var(--font-mono);
+  text-align: right;
+}
+
+.hint {
+  margin-top: 5px;
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.formError {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13.5px;
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.flush {
+  padding: 0;
+}
+
+.modalTitle {
+  margin: 0 0 14px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.modalBody {
+  display: grid;
+  gap: 14px;
+}
+
+.modalActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.lines td,
+.lines th {
+  padding: 4px 6px 4px 0;
+  text-align: left;
+}
+
+.lines th {
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 22px 20px;
+}
+
+.empty b {
+  font-size: 15px;
+}
+
+.empty p {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.toast {
+  margin: 0;
+  color: var(--ok-text);
+  font-size: 13.5px;
+}
+
+.cardGap {
+  margin-top: 16px;
+}
+
+.linkGap {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.plainSet {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checkLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dateNarrow {
+  max-width: 200px;
+}
+
+.former {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+}
+
+@media (max-width: 720px) {
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dateNarrow {
+    max-width: none;
+  }
+}
+
+/* Choose VAT: the codes in two columns, so the dialog fits a laptop's screen; one column on a phone. */
+.vatGrid > fieldset {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .vatGrid > fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A quiet card's words: nothing here yet, or a read that failed. */
+.empty {
+  margin: 0;
+  padding: 18px;
+  font-size: 14px;
+  color: var(--mut);
+}
+
+.empty p {
+  margin: 4px 0 0;
+}
+
+/* A whole row that opens something (a mailbox): a real button that looks like the row around it. */
+.rowButton {
+  width: 100%;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
+/* Book with Choose… beside it, on a bank line whose booking was refused. */
+.lineActs {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

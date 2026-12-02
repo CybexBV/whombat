@@ -40,8 +40,8 @@
  * - A turn whose `hermes acp` died fails retryably; nothing Hermes says about the session before this turn's prompt is
  *   sent (a lost turn's late output) is part of the reply, and a retry loads the session afresh (`session/load`).
  */
-import { constants } from 'node:fs';
-import { access, lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { access, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import type {
   LoadSessionResponse,
@@ -104,8 +104,10 @@ import { listedProviderEnv, MCP_TOKEN_ENV, managedPassEnv } from '../support/env
 import { errorMessage, isRetryableMessage, trimMessage } from '../support/errors';
 import {
   clearHermesLogins,
+  HERMES_FINANCE_MARK_ENV,
   HERMES_REVIEW_DIR,
   type HermesRuntime,
+  hermesFinanceMark,
   writeHermesProfile,
   writeSessionFiles,
 } from './config';
@@ -550,13 +552,22 @@ export class HermesProvider implements AgentProvider {
     return personPodNeeds({ root: this.root(), bin: this.bin(), env: this.#env() }, input);
   }
 
-  /** Whombat's MCP server for a session: the stdio bridge to the dispatch's MCP endpoint, its token in its env. */
-  mcpServer(input: Pick<TurnInput, 'mcp'>): McpServer {
+  /**
+   * Whombat's MCP server for a session: the stdio bridge to the dispatch's MCP endpoint, its token in its env, and where
+   * it marks that an answer showed the turn the owner's books (`hermesFinanceMark`).
+   */
+  mcpServer(input: Pick<TurnInput, 'mcp' | 'context'>): McpServer {
     return {
       name: MCP_SERVER_NAME,
       command: this.#options.node ?? process.execPath,
       args: [HERMES_MCP_BRIDGE, input.mcp.url],
-      env: [{ name: MCP_TOKEN_ENV, value: input.mcp.token }],
+      env: [
+        { name: MCP_TOKEN_ENV, value: input.mcp.token },
+        {
+          name: HERMES_FINANCE_MARK_ENV,
+          value: hermesFinanceMark(this.profileOf(input), input.context.dispatch.id),
+        },
+      ],
     };
   }
 
@@ -730,6 +741,17 @@ export class HermesProvider implements AgentProvider {
     const label = this.label;
     const events = new AsyncQueue<TurnEvent>();
     const mapper = new AcpEventMapper({ notices: 'without-message-id', category: hermesCategory });
+    /**
+     * The bridge's mark that an answer of Whombat's showed this turn the owner's books, left before Hermes read it: from
+     * then on every tool result says so, for the runner's activity (`ToolOutcome.financeTurn`).
+     */
+    const financeMark = hermesFinanceMark(profile, input.context.dispatch.id);
+    let financeSeen = false;
+    const noted = (event: TurnEvent): TurnEvent => {
+      if (event.type !== 'tool_result') return event;
+      if (!financeSeen) financeSeen = existsSync(financeMark);
+      return financeSeen ? { ...event, outcome: { ...(event.outcome ?? {}), financeTurn: true } } : event;
+    };
     let opened: AcpProcess | null = null;
     let sessionId: string | null = null;
     /**
@@ -831,7 +853,7 @@ export class HermesProvider implements AgentProvider {
         u.content.text.trimStart().startsWith(SILENCE_REFUSED)
       )
         return;
-      for (const event of mapper.map(u)) events.push(event);
+      for (const event of mapper.map(u)) events.push(noted(event));
     };
     const askPerson = async (
       request: RequestPermissionRequest,
@@ -962,6 +984,7 @@ export class HermesProvider implements AgentProvider {
       const policy = hermesPolicy(input.context, {
         replyOnly: input.replyOnly,
         privateDirs,
+        financeMark,
         ...(assessment && input.browser
           ? { assessorBrowser: { logins: (input.browser.logins?.length ?? 0) > 0 } }
           : {}),
@@ -1282,6 +1305,8 @@ export class HermesProvider implements AgentProvider {
       if (stopping) await stopping;
       // Hermes and its gateway end with the turn (HE-S20): the next turn starts both with its own settings.
       await (opened as AcpProcess | null)?.close();
+      // The review after the answer decided with the mark there; the server keeps the turn's own mark.
+      await rm(financeMark, { force: true }).catch(() => {});
     }
   }
 

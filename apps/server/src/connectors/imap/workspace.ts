@@ -33,11 +33,17 @@ import { attachmentDigest, checkAttachmentTotal } from '../binary';
 import { replyReferences, replySubject } from '../mime';
 import {
   ConnectionUnavailableError,
+  type FolderChanges,
+  type FolderFeedCursor,
+  type FolderMailReader,
+  type FolderPage,
   type GoogleWorkspace,
   type InboxUnread,
   type MailChangesOptions,
   type MailChangesResult,
   type MailDraftView,
+  type MailFolder,
+  MailFolderGoneError,
   type MailHeader,
   type MailOrganizeInput,
   type MailProviderCursor,
@@ -88,6 +94,7 @@ import {
   type MailboxInfo,
   type MailTimeouts,
   type MessageMeta,
+  type OpenedFolder,
 } from './session';
 
 export const IMAP_ONLY_MAIL_TEXT = 'Email (IMAP) only does mail.';
@@ -210,7 +217,7 @@ function withDeadline<T>(
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-export class ImapWorkspace implements GoogleWorkspace {
+export class ImapWorkspace implements GoogleWorkspace, FolderMailReader {
   constructor(private readonly deps: ImapWorkspaceDeps) {}
 
   /* One connection per call ----------------------------------------------------------------------- */
@@ -363,6 +370,162 @@ export class ImapWorkspace implements GoogleWorkspace {
     const ref = parseMessageId(id);
     if (!ref) throw gone();
     return ref;
+  }
+
+  /* One folder, for Finance's own mail intake ---------------------------------------------------- */
+
+  /** A folder Finance may read, opened to read; `MailFolderGoneError` when it isn't there any more. */
+  private async openFolder(
+    s: ImapSession,
+    folders: readonly MailboxInfo[],
+    path: string,
+  ): Promise<OpenedFolder> {
+    if (!folders.some((f) => f.path === path && !f.noSelect)) throw new MailFolderGoneError(path);
+    return s.open(path, { write: false });
+  }
+
+  private async highUid(s: ImapSession, opened: OpenedFolder): Promise<number> {
+    if (opened.uidNext !== null) return Math.max(0, opened.uidNext - 1);
+    return (await s.search({ all: true })).reduce((max, u) => Math.max(max, u), 0);
+  }
+
+  /**
+   * Headers of a folder's messages. The listing's attachment ids (BODYSTRUCTURE parts) aren't the ones
+   * `mailAttachment` takes, so a message with attachments says `null` and the reader asks `folderMessage`.
+   */
+  private folderHeaders(
+    opened: OpenedFolder,
+    folders: readonly MailboxInfo[],
+    uids: readonly number[],
+    metas: readonly MessageMeta[],
+    since: Date,
+  ): MailHeader[] {
+    return this.imapHeadersOf(opened, folders, uids, metas, since).map((h) => ({
+      ...h,
+      attachments: h.attachments && h.attachments.length > 0 ? null : [],
+    }));
+  }
+
+  /** Every folder that holds mail, except the inbox and the special ones (Sent, Drafts, Trash, Spam, All Mail). */
+  async mailFolders(token: string): Promise<MailFolder[]> {
+    return this.withImap(token, async (s) => {
+      const folders = await s.list();
+      return folders
+        .filter((f) => {
+          if (f.noSelect || f.path.toUpperCase() === 'INBOX') return false;
+          const role = roleOf(folders, f.path);
+          return role === null || role === 'archive';
+        })
+        .map((f) => ({ id: f.path, name: f.path }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    });
+  }
+
+  async folderFeedStart(token: string, folderId: string): Promise<FolderFeedCursor> {
+    return this.withImap(token, async (s) => {
+      const opened = await this.openFolder(s, await s.list(), folderId);
+      return {
+        kind: 'imap',
+        mailbox: opened.path,
+        uidValidity: opened.uidValidity,
+        lastUid: await this.highUid(s, opened),
+      };
+    });
+  }
+
+  /** Newest first; a page token is `<UIDVALIDITY>:<the UID the next page stays below>`. */
+  async folderPage(
+    token: string,
+    folderId: string,
+    input: { since: Date; pageToken: string | null; limit: number },
+  ): Promise<FolderPage> {
+    return this.withImap(token, async (s) => {
+      const folders = await s.list();
+      const opened = await this.openFolder(s, folders, folderId);
+      const [validity, below] = (input.pageToken ?? '').split(':');
+      const under =
+        validity === opened.uidValidity && Number(below) > 0 ? Number(below) : Number.POSITIVE_INFINITY;
+      // SEARCH SINCE counts whole days on the server's clock: a day further back, then exactly by `internalDate`.
+      const dayBefore = new Date(input.since.getTime() - 24 * 3_600_000);
+      const uids = (await s.search({ since: dayBefore })).filter((u) => u < under).sort((a, b) => b - a);
+      const batch = uids.slice(0, Math.max(1, input.limit));
+      const metas = batch.length ? await s.meta(batch, { bodyStructure: true }) : [];
+      const last = batch[batch.length - 1];
+      return {
+        headers: this.folderHeaders(opened, folders, batch, metas, input.since),
+        nextPageToken: uids.length > batch.length && last ? `${opened.uidValidity}:${last}` : null,
+      };
+    });
+  }
+
+  /** New UIDs since the cursor; a renumbered folder (new UIDVALIDITY) starts over from now with `reset`. */
+  async folderChanges(
+    token: string,
+    folderId: string,
+    cursor: FolderFeedCursor,
+    input: { since: Date },
+  ): Promise<FolderChanges> {
+    return this.withImap(token, async (s) => {
+      const folders = await s.list();
+      const opened = await this.openFolder(s, folders, folderId);
+      if (
+        cursor.kind !== 'imap' ||
+        cursor.mailbox !== opened.path ||
+        cursor.uidValidity !== opened.uidValidity
+      ) {
+        const lastUid = await this.highUid(s, opened);
+        return {
+          cursor: { kind: 'imap', mailbox: opened.path, uidValidity: opened.uidValidity, lastUid },
+          headers: [],
+          reset: true,
+        };
+      }
+      const found = (await s.search({ uid: `${cursor.lastUid + 1}:*` }))
+        .filter((u) => u > cursor.lastUid)
+        .sort((a, b) => a - b);
+      const batch = found.slice(0, 50);
+      const metas = batch.length ? await s.meta(batch, { bodyStructure: true }) : [];
+      return {
+        cursor: { ...cursor, lastUid: batch[batch.length - 1] ?? cursor.lastUid },
+        headers: this.folderHeaders(opened, folders, batch, metas, input.since),
+        ...(found.length > batch.length ? { more: true } : {}),
+      };
+    });
+  }
+
+  async folderMessage(token: string, folderId: string, messageId: string): Promise<MailHeader | null> {
+    const ref = parseMessageId(messageId);
+    if (!ref) return null;
+    return this.withImap(token, async (s) => {
+      const folders = await s.list();
+      const path = resolveMailbox(
+        ref.mailbox,
+        folders.map((f) => f.path),
+      );
+      if (path !== folderId || !folders.some((f) => f.path === path && !f.noSelect)) return null;
+      const opened = await s.open(path, { write: false });
+      if (opened.uidValidity !== ref.uidValidity) return null;
+      const read = await this.readOne(s, folders, path, opened.uidValidity, ref.uid);
+      if (!read) return null;
+      const m = read.message;
+      return {
+        id: m.id,
+        threadId: m.threadId,
+        messageId: normalizeRfcMessageId(read.parsed.messageId),
+        from: m.from,
+        to: m.to,
+        subject: m.subject,
+        snippet: m.snippet,
+        date: m.date,
+        hasAttachments: m.attachments.length > 0,
+        attachments: m.attachments.map((a) => ({
+          ...(a.id ? { id: a.id } : {}),
+          name: a.name,
+          mimeType: a.mimeType,
+          size: a.size,
+        })),
+      };
+    });
   }
 
   /* Mail ---------------------------------------------------------------------------------------- */

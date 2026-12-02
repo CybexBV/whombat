@@ -6,7 +6,9 @@
  *   person — the session lives in that person's Hermes profile — that ended (done or stopped), unless this turn is
  *   served a tool that turn wasn't (`dispatches.served_tools`): Hermes keeps the tools a session began with, so only a
  *   fresh session sees a new one; and, for a turn a member asked for, only a session all of whose turns they asked for
- *   while they saw no more than now (`mayCarryOn`, which a retry's and a run's session pass too);
+ *   while they saw no more than now (`mayCarryOn`, which a retry's and a run's session pass too); and a session that
+ *   held what Finance gave back, or where a turn was served Finance's tools, only by a turn served them
+ *   (`financeSession`), so the owner's books stay there;
  * - what a resumed session is sent: only the messages since its last turn (`sessionSince`);
  * - which sessions to forget with an edited or deleted message, a deleted thread or Clear chats (`dropSessions`);
  * - a resumed turn's prompt cache result (PE-12), from the session's last turn's usage.
@@ -23,6 +25,7 @@ import {
   DIGGER_SESSION_PREFIX,
   type DispatchSession,
   type DispatchTrigger,
+  FINANCE_TOOL_NAMES,
   type HermesHome,
   isDiggerSessionId,
   quietTurn,
@@ -31,6 +34,7 @@ import {
 import {
   and,
   arrayContains,
+  arrayOverlaps,
   desc,
   eq,
   gte,
@@ -46,8 +50,16 @@ import {
 import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { dispatches, hermesSessionDrops, principals, runs } from '../db/schema/index';
+import {
+  activities,
+  dispatches,
+  financeModule,
+  hermesSessionDrops,
+  principals,
+  runs,
+} from '../db/schema/index';
 import { type CacheJudgement, judgeCache, type StoredUsage } from '../domain/cache-result';
+import { financeServedIn } from '../finance/module';
 import {
   homeOf,
   kickHermesHousekeeping,
@@ -56,6 +68,7 @@ import {
 } from '../hermes-home/housekeeping';
 import { turnReadsAsMember } from '../members/approval-view';
 import type { Services } from '../services';
+import { mcpActivityCall } from './activity-mcp';
 import type { DispatchRow } from './context';
 import { hasOutsidersMessages } from './outsiders-view';
 import { outsidersTurn } from './person';
@@ -176,6 +189,8 @@ export async function chooseSession(
     .limit(1);
   if (!last?.session) return null;
   if (!sessionMatchesEngine(last.session, d.engine)) return null;
+  // Finance's results stay in the owner's Finance turns: a session that held them goes on only in another.
+  if (!servesFinance(served) && (await financeSession(tx, d, last.session))) return null;
   // What its claim recorded and what is hidden now: a channel taken from them since the claim (while its tools were
   // listed) keeps a session that read it from them too.
   const hidden = await channelsHiddenInTurn(tx, d);
@@ -331,9 +346,87 @@ async function carriedSession(
     (d.runId && !(await startsAfresh(tx, d))
       ? await previousSessionForRun(tx, d.runId, d.id, claim.capped, claim.engine)
       : null);
-  return carried && (await mayCarryOn(tx, { ...d, capped: claim.capped }, carried, claim.hidden))
-    ? carried
-    : null;
+  if (!carried || !(await mayCarryOn(tx, { ...d, capped: claim.capped }, carried, claim.hidden))) return null;
+  // A retry or a run carries on a Finance session only while the turn itself is served Finance.
+  if ((await financeSession(tx, d, carried)) && !(await financeServedIn(tx, d.burrowId, d))) return null;
+  return carried;
+}
+
+const FINANCE_TOOLS: ReadonlySet<string> = new Set(FINANCE_TOOL_NAMES);
+
+/** Whether a turn's tools (as its MCP server lists them) hold Finance's; unknown counts as not. */
+function servesFinance(served: readonly string[] | null): boolean {
+  return !!served?.some((name) => FINANCE_TOOLS.has(name));
+}
+
+/** Finance's tools as their activity rows name them (`whombat.finance_…`): every call the server ran has one. */
+export const FINANCE_ACTIVITY_TOOLS = FINANCE_TOOL_NAMES.map((name) => mcpActivityCall(name, null).tool);
+
+/**
+ * Whether this session holds what Finance gave back: a turn that ran in it (an earlier attempt of this one too) had it
+ * in view (`dispatches.finance`, set as the turn starts with it in view or comes to have it), or called a Finance tool
+ * (its activity row). The mark stays with the session for good, whatever the window shows later, so every turn that
+ * continues it is a Finance turn: nothing goes to memory or skills, which go into every later prompt, members' turns
+ * included, and only Finance's short list of tools runs. Only what the session saw counts, not a tool list: the owner's
+ * Chat keeps its memory until Finance is actually used there. A box that never had Finance is asked nothing more.
+ */
+export async function financeHeldIn(
+  tx: Queryable,
+  d: Pick<DispatchRow, 'agentId' | 'burrowId'>,
+  session: string,
+): Promise<boolean> {
+  if (!(await financeHere(tx, d.burrowId))) return false;
+  return heldIn(tx, d, session);
+}
+
+async function heldIn(tx: Queryable, d: Pick<DispatchRow, 'agentId'>, session: string): Promise<boolean> {
+  const onSession = and(eq(dispatches.agentId, d.agentId), eq(dispatches.providerSessionId, session));
+  const [marked] = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(and(onSession, eq(dispatches.finance, true)))
+    .limit(1);
+  if (marked) return true;
+  const turns = tx.select({ id: dispatches.id }).from(dispatches).where(onSession);
+  const [row] = await tx
+    .select({ id: activities.id })
+    .from(activities)
+    .where(and(inArray(activities.dispatchId, turns), inArray(activities.tool, FINANCE_ACTIVITY_TOOLS)))
+    .limit(1);
+  return !!row;
+}
+
+async function financeHere(tx: Queryable, burrowId: string): Promise<boolean> {
+  const [had] = await tx
+    .select({ burrowId: financeModule.burrowId })
+    .from(financeModule)
+    .where(eq(financeModule.burrowId, burrowId));
+  return !!had;
+}
+
+/**
+ * Whether this session held what Finance gave back (`financeHeldIn`), or a turn served Finance's tools ran in it
+ * (`served_tools`; its transcript may hold what they gave back): only another turn served Finance carries it on. A box
+ * that never had Finance has none, and is asked nothing more.
+ */
+async function financeSession(
+  tx: Queryable,
+  d: Pick<DispatchRow, 'agentId' | 'burrowId'>,
+  session: string,
+): Promise<boolean> {
+  if (!(await financeHere(tx, d.burrowId))) return false;
+  const [row] = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.agentId, d.agentId),
+        eq(dispatches.providerSessionId, session),
+        arrayOverlaps(dispatches.servedTools, [...FINANCE_TOOL_NAMES]),
+      ),
+    )
+    .limit(1);
+  return !!row || (await heldIn(tx, d, session));
 }
 
 /**

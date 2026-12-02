@@ -208,6 +208,8 @@ export const stallRun = defineCommand({
         // Who asked for the run's last turn (the run's own start is carried on by itself), so their standing is read
         // again when this one is claimed.
         ...(await askedFrom(tx, { dispatchId: turn.id })),
+        // A run's last turn from the desk makes this one from the desk too.
+        carriesOnDispatchId: turn.id,
       });
       return { action: 'woken' };
     }

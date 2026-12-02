@@ -33,6 +33,7 @@ import { type ConversationRow, personUnreadCounts } from '../read/conversations'
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { loadAgentRow } from '../read/principals';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
+import { postedWithFinance } from '../runtime/finance-view';
 import type { Services } from '../services';
 import { type DispatchRequest, enqueueInSession } from './dispatch';
 import { linkOfMessage } from './links';
@@ -97,6 +98,11 @@ export interface PostMessageArgs {
    * turn (queued for nobody).
    */
   outsidersRun?: boolean;
+  /**
+   * The message carries on one that held a Finance answer (a card moving to the end of its thread): it keeps the mark,
+   * whoever posts it, so its words and files stay in the owner's Chat as the original's did.
+   */
+  finance?: boolean;
   /** The message hands a plan step to its agent owner (work-supervision WS-04): its dispatch is linked to the step. */
   planStep?: { planId: string; stepId: string; agentId: string };
   /** The message is the result of a job handed to T3 Code (`Message.jobResult`): its text is T3 Code's report. */
@@ -106,6 +112,11 @@ export interface PostMessageArgs {
    * the member who asked. Joined with what the author's own standing gives.
    */
   wakeAs?: Asked;
+  /**
+   * The card the turns this message queues carry on after (a no to it): a card a turn from the desk asked for, or one
+   * answered at the desk, makes them turns from the desk (`desk/origin.ts`), whoever wrote this and wherever.
+   */
+  carriesOnApprovalId?: string | null;
 }
 
 export interface PostedMessage {
@@ -207,6 +218,9 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     scope.onBehalfOfAccountId === null;
   const outsidersRun = outsidersAgentPost || (args.outsidersRun ?? false);
   const mayOffer = actor.kind === 'agent' && !outsidersRun && !args.provenance;
+  // The assistant's words in a turn that had Finance's answers in view stay in the owner's Chat (finance-view.ts).
+  const turnId = actor.kind === 'agent' && scope?.agentId === actor.id ? scope.dispatchId : null;
+  const finance = args.finance === true || (turnId ? await postedWithFinance(tx, turnId) : false);
   const stored = {
     asks: mayOffer && (args.asks ?? false),
     suggestions: mayOffer ? [...new Set(args.suggestions ?? [])] : [],
@@ -230,6 +244,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     clientId: args.clientId ?? null,
     provenance: args.provenance ?? null,
     outsidersRun,
+    ...(finance ? { finance } : {}),
     jobResult: args.jobResult ?? null,
     // A thread's subject is on its first message only (CHT-05).
     ...(args.subject && !rootId
@@ -316,6 +331,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   const opensThread = authorKind === 'person' && !rootId && threadedRoom(conv);
   const behalf =
     args.onBehalfOfAccountId !== undefined ? { onBehalfOfAccountId: args.onBehalfOfAccountId } : {};
+  const carriesOn = args.carriesOnApprovalId ? { carriesOnApprovalId: args.carriesOnApprovalId } : {};
 
   ctx.after(async () => {
     await indexMessage(services.db, id);
@@ -395,8 +411,11 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
           ],
           at: createdAt,
           runId: run.id,
+          // Where the request came from (a desk question by its client id), without reading it again.
+          request: { clientId: args.clientId ?? null },
           ...behalf,
           ...asked,
+          ...carriesOn,
         });
         posted.dispatches.push(...woken.map((q) => ({ dispatchId: q.dispatchId, agentId: q.agentId })));
       }
@@ -412,8 +431,10 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       threadRootId: rootId ?? (opensThread ? id : null),
       requests: requests.filter((r) => !onRuns.has(r.agentId)),
       at: createdAt,
+      request: { clientId: args.clientId ?? null },
       ...behalf,
       ...asked,
+      ...carriesOn,
       ...(args.planStep ? { planStep: args.planStep } : {}),
     });
     posted.dispatches.push(...queued.map((q) => ({ dispatchId: q.dispatchId, agentId: q.agentId })));

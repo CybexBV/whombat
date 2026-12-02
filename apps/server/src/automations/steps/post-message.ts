@@ -5,6 +5,7 @@ import { attachments, automationRuns, messages } from '../../db/schema/index';
 import { postMessage } from '../../domain/messages';
 import { linkAttachments } from '../../files/commands';
 import { type AttachmentRow, lockBlob } from '../../files/service';
+import { notFinanceFile } from '../../files/space';
 import { holdsIncident } from '../../incidents/holds';
 import { loadConversationRow } from '../../read/conversations';
 import { outsidersRun } from '../runs';
@@ -91,8 +92,9 @@ async function copyDetachedAttachments(
   if (!ids.length) return [];
   const tx = ctx.tx;
   const sources = await tx
-    .select()
+    .select({ attachment: attachments })
     .from(attachments)
+    .leftJoin(messages, eq(messages.id, attachments.messageId))
     .where(
       and(
         inArray(attachments.id, [...new Set(ids)]),
@@ -100,8 +102,11 @@ async function copyDetachedAttachments(
         isNull(attachments.messageId),
         isNull(attachments.conversationId),
         eq(attachments.state, 'ready'),
+        // A Finance file stays the owner's where it is, whatever names it.
+        notFinanceFile,
       ),
-    );
+    )
+    .then((found) => found.map((r) => r.attachment));
   sources.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
   const rows: AttachmentRow[] = [];
   for (const src of sources) {
@@ -219,6 +224,9 @@ export async function copyAttachments(
         inArray(attachments.id, [...new Set(ids)]),
         eq(attachments.burrowId, run.burrowId),
         eq(attachments.state, 'ready'),
+        // A Finance file (its own mark or its message's) is never copied: a copy is a new row without the mark, in a
+        // room others may read.
+        notFinanceFile,
       ),
     );
   sources.sort((a, b) => ids.indexOf(a.attachment.id) - ids.indexOf(b.attachment.id));

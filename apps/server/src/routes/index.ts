@@ -20,6 +20,7 @@ import { deploymentRoutes } from '../deployments/routes';
 import { deviceSkillRoutes } from '../devices/routes';
 import { feedbackRoutes } from '../feedback/routes';
 import { filesRoutes } from '../files/space-routes';
+import { financeRoutes } from '../finance/routes/index';
 import { localRepoRoutes } from '../github/local-repos';
 import { githubRoutes } from '../github/routes';
 import { guideRoutes } from '../guides/routes';
@@ -129,6 +130,8 @@ export const ROUTES: RouteDef[] = [
   ...deviceSkillRoutes,
   // A connection's or device's own page, its actions and what it runs on (docs/decisions/connection-pages.md).
   ...thingRoutes,
+  // The owner's books (docs/decisions/finance.md).
+  ...financeRoutes,
 ];
 
 /**

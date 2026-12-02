@@ -34,6 +34,7 @@ import {
   type WorkingTask,
 } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
+import { financeCardOutside, isFinanceAction } from '../approvals/finance-card';
 import type { BurrowRow } from '../commit/types';
 import { callArgsAad } from '../connections/call';
 import { messages } from '../db/schema/index';
@@ -49,6 +50,7 @@ import { tServer } from '../i18n/catalog';
 import { type LookLine, lookLines } from '../looks/lines';
 import { loadPrincipalsByIds, type PrincipalRow, shortName } from '../read/principals';
 import { type ApprovalRow, approvalByNumber, approvalForViewer } from '../read/work';
+import { financeMarked } from '../runtime/finance-mark';
 import type { Services } from '../services';
 import { thingLines, thingNotice } from '../things/quiet/connection';
 import type { GlanceNotice } from '../things/quiet/glance';
@@ -452,6 +454,8 @@ export interface AskPlace {
 interface PlacedAsk {
   ask: DeskAsk;
   at: Omit<AskPlace, 'threadRootId'>;
+  /** Said yes to only on the approval itself, never here, not even with the PIN (a Finance card). */
+  phoneOnly?: boolean;
 }
 
 /** The web card's view of a pending approval for the paired person (`approvalView`), with who asked. */
@@ -495,6 +499,22 @@ async function approvalAsk(
   const row = await approvalByNumber(services.db, place.burrow.id, number);
   if (row?.state !== 'pending') return null;
   const { approval, requester, view } = await approvalViewFor(services, place, row, now);
+  // A Finance card names a business, amounts and suppliers, and its yes books every line: the screen says only that a
+  // Finance step waits, and it is answered where every line shows (a no stays possible here).
+  if (isFinanceAction(approval.action))
+    return {
+      ask: {
+        number,
+        kind: 'approval',
+        title: screenText(financeCardOutside(approval, place.locale ?? null).title, 120),
+        at: item.at,
+        onDesk: false,
+        phoneReason: 'money',
+        deny: true,
+      },
+      at: { conversationId: row.conversationId, messageId: row.messageId },
+      phoneOnly: true,
+    };
   return {
     ask: deskApprovalAsk({
       number,
@@ -538,10 +558,26 @@ async function questionAsk(
 ): Promise<PlacedAsk | null> {
   const id = item.ref.id;
   const [row] = await services.db
-    .select({ text: messages.text, conversationId: messages.conversationId })
+    // Its words with its Finance mark (an answer's or a card's) in one read.
+    .select({ text: messages.text, conversationId: messages.conversationId, finance: financeMarked })
     .from(messages)
     .where(and(eq(messages.id, id)));
   if (!screenText(item.title, 120)) return null;
+  // A question with what Finance gave back in view: the Inbox's fixed line only, no words of its own, and answered on
+  // the phone, where its thread shows.
+  if (row?.finance)
+    return {
+      ask: {
+        number: numbers.of(id),
+        kind: 'question',
+        title: screenText(item.title, 120),
+        at: item.at,
+        onDesk: false,
+        phoneReason: 'money',
+      },
+      at: { conversationId: row.conversationId, messageId: id },
+      phoneOnly: true,
+    };
   const ask = deskQuestionAsk(numbers.of(id), item, row?.text ?? '');
   return ask && row ? { ask, at: { conversationId: row.conversationId, messageId: id } } : null;
 }
@@ -564,6 +600,8 @@ export interface FullGlance {
   asks: DeskAsk[];
   /** Where each of `asks` was made, by its number (never sent; `inTalk`, DK-S62). */
   places: Record<number, AskPlace>;
+  /** The asks never said yes to here, not even with the PIN, by number (never sent): Finance cards. */
+  phoneOnly?: number[];
   /** How many asks wait for the person (approvals they may decide, questions not answered yet). */
   askCount: number;
   /** The assistant's own line (“updating your server agents”), when it works on something. */
@@ -932,6 +970,7 @@ export async function buildFullGlance(
     if (ask) placed.push(ask);
   }
   const asks = placed.map((p) => p.ask);
+  const phoneOnly = placed.filter((p) => p.phoneOnly).map((p) => p.ask.number);
   const places = await askPlaces(services, placed);
   const { recent, done, doneToday } = deskDone(finished, startOfLocalDay(now, place.timeZone).getTime());
   const tiles = [
@@ -946,6 +985,7 @@ export async function buildFullGlance(
   return {
     asks,
     places,
+    ...(phoneOnly.length ? { phoneOnly } : {}),
     askCount: Math.max(
       asks.length,
       items.filter((i) => i.kind === 'approval' || i.kind === 'question').length,
@@ -1055,7 +1095,11 @@ export function trimGlance(
     ? []
     : full.asks.slice(0, MAX_ASKS).map((ask) => {
         const { choices, ...rest } = ask;
-        const withPin = ask.kind === 'approval' && !ask.onDesk && lock.hasPin === true;
+        const withPin =
+          ask.kind === 'approval' &&
+          !ask.onDesk &&
+          lock.hasPin === true &&
+          !full.phoneOnly?.includes(ask.number);
         const a: DeskAsk = {
           ...rest,
           ...(withPin ? { approveWithPin: true } : {}),

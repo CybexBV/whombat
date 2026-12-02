@@ -9,6 +9,7 @@
  * - **AI and model**: the AI sign-in, the model and effort, Usage, and under More options the AI on this Whombat.
  * - **What {Name} may do**: every permission, the keys, the local network.
  * - **Skills and prompts**, **Connections**, **Shared links** (a box's) and **News and weather**.
+ * - **Finance**: the owner's switch, businesses, accounts, bank accounts, mailboxes and months (Whombat finance.md).
  * - This Whombat's pages (`WhombatPages`).
  * Detail pages (`&part=`) are opened from a row with a chevron and have “Back to” their page.
  */
@@ -41,6 +42,7 @@ import { ProfileTab as AgentProfileTab } from '../agent/settings/ProfileTab';
 import { ServicesTab } from '../agent/settings/ServicesTab';
 import { YourAi } from '../ai/YourAi';
 import { type ScreenPart, validateScreenPart } from '../desk/screenTab';
+import { FinanceSettingsPage } from '../finance/FinanceSettingsPage';
 import { MemorySection } from '../memory/MemorySection';
 import { NotesTab } from '../memory/NotesTab';
 import { PhoneAppPanel } from '../mobile';
@@ -199,6 +201,8 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
       return <HardwarePage burrow={burrow} />;
     case 'news':
       return <NewsWeatherTab burrow={burrow} />;
+    case 'finance':
+      return <FinanceSettingsPage burrow={burrow} />;
     case 'help':
       return <HelpPage burrow={burrow} />;
   }

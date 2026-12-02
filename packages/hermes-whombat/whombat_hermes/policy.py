@@ -24,6 +24,16 @@ Whombat key it stands for) is asked here, through Hermes's approval gate, with a
 words the runner left for that id (``take_answer``). No match: ``default`` (``allow`` unless set). No file: every tool
 is allowed. A file that can't be read or parsed, an unknown action, a ``$NAME`` that isn't set, or any failure here
 blocks every tool (fail closed).
+
+``privateTools`` (``{"tools": [patterns], "message": "…", "allow": [patterns], "refused": "…"}``, optional) names
+tools whose results stay out of memory (Whombat's Finance tools): once a call to one is let
+through, ``memory``, ``skill_manage`` and file writes under ``$HERMES_HOME/skills`` are blocked with its message, and
+the post-answer review does nothing (``review.py``), for the rest of this Hermes's turn, or in a person's pod for as
+long as it serves that session. With ``allow`` (Finance's short list: the owner's books are open), every tool none of
+its patterns matches is blocked with ``refused`` from then on too; the rules still decide the tools it names. ``seen``
+(a path; ``$HERMES_HOME`` expanded) is a file whose presence counts as such a call: Whombat's MCP bridge leaves it,
+before Hermes reads the answer, when a Whombat answer says the turn has the owner's books in view (a conversation read
+that showed a Finance answer), so the next call already keeps to the list.
 """
 
 from __future__ import annotations
@@ -94,6 +104,22 @@ class Policy:
     #: Hermes's post-answer memory and skill review runs after the turn (``review: false``: a Looks ahead check, which
     #: read strangers' text, has none; Whombat looks-ahead.md).
     review: bool = True
+    #: Tools whose results stay out of memory and skills (``privateTools``), and what a write after one reads.
+    private_tools: tuple[str, ...] = ()
+    private_message: str = ""
+    #: After one of them, the only tools that may still run (``privateTools.allow``; empty: no such list), and what the
+    #: others read.
+    private_allow: tuple[str, ...] = ()
+    private_refused: str = ""
+    #: A file whose presence counts as a private tool's call (``privateTools.seen``; empty: none).
+    private_seen: str = ""
+
+    def private(self, tool_name: str) -> bool:
+        return any(fnmatch.fnmatchcase(tool_name, p) for p in self.private_tools)
+
+    def private_refuses(self, tool_name: str) -> bool:
+        """Whether, after a private tool ran, this tool is off the short list."""
+        return bool(self.private_allow) and not any(fnmatch.fnmatchcase(tool_name, p) for p in self.private_allow)
 
     def decide(self, tool_name: str, args: Any = None, task_id: str = "") -> tuple[str, str, str, str]:
         """``(action, message, rule key, Whombat key)`` for one call."""
@@ -257,7 +283,115 @@ def parse_policy(data: Any) -> Policy:
     review = data.get("review", True)
     if not isinstance(review, bool):
         raise PolicyError("the policy's review must be true or false")
-    return Policy(tuple(rules), default, review)
+    private = data.get("privateTools")
+    if private is None:
+        return Policy(tuple(rules), default, review)
+    tools = private.get("tools") if isinstance(private, dict) else None
+    message = private.get("message") if isinstance(private, dict) else None
+    if not isinstance(tools, list) or not tools or not all(isinstance(p, str) and p for p in tools):
+        raise PolicyError("the policy's private tools need tool name patterns")
+    if not isinstance(message, str) or not message:
+        raise PolicyError("the policy's private tools need a message")
+    allow = private.get("allow", [])
+    if not isinstance(allow, list) or not all(isinstance(p, str) and p for p in allow):
+        raise PolicyError("the policy's private tools' allow needs tool name patterns")
+    refused = private.get("refused", "")
+    if not isinstance(refused, str) or (allow and not refused):
+        raise PolicyError("the policy's private tools' allow needs a refusal")
+    seen = private.get("seen", "")
+    if not isinstance(seen, str):
+        raise PolicyError("the policy's private tools' seen must be a path")
+    return Policy(tuple(rules), default, review, tuple(tools), message, tuple(allow), refused,
+                  _expand(seen) if seen else "")
+
+
+#: The tools that write to the profile's memory and skills.
+MEMORY_WRITE_TOOLS = frozenset({"memory", "skill_manage"})
+#: Hermes's file tools that write a file: under the profile's skills they change a skill as ``skill_manage`` does.
+SKILL_FILE_WRITE_TOOLS = frozenset({"write_file", "patch"})
+
+
+def writes_memory(tool_name: str, args: Any = None, task_id: str = "") -> bool:
+    """Whether a call writes to memory or skills: ``memory``, ``skill_manage``, or a file write under
+    ``$HERMES_HOME/skills`` (any path of the call; one that can't be told counts)."""
+    if tool_name in MEMORY_WRITE_TOOLS:
+        return True
+    if tool_name not in SKILL_FILE_WRITE_TOOLS:
+        return False
+    try:
+        skills = os.path.realpath(str(hermes_home() / "skills"))
+        return any(_inside(path, skills) for path in call_paths(tool_name, args, task_id))
+    except Exception:
+        return True
+
+
+class PrivateRuns:
+    """Where a private tool ran: this Hermes (one turn), or in a person's pod each session, the most recent kept."""
+
+    def __init__(self, keep: int = 1024) -> None:
+        self._keep = keep
+        self._lock = threading.Lock()
+        self._ran: dict[str, None] = {}
+
+    def mark(self, where: str) -> None:
+        with self._lock:
+            self._ran.pop(where, None)
+            self._ran[where] = None
+            while len(self._ran) > self._keep:
+                self._ran.pop(next(iter(self._ran)))
+
+    def ran(self, where: str) -> bool:
+        with self._lock:
+            return where in self._ran
+
+
+_private_runs = PrivateRuns()
+
+
+def private_scope(session: object = None) -> str:
+    """What a private tool's call counts for: the session in a person's pod (it serves several turns), else this Hermes,
+    which serves one turn (a sub-agent's call counts for it too)."""
+    return (turn_session(session) or "") if in_pod() else ""
+
+
+def private_in_view(policy: Policy, scope: str) -> bool:
+    """Whether private results are in view where ``scope`` belongs: a private tool ran there, or Whombat's bridge left
+    the policy's ``seen`` mark. The mark counts as a run from then on, so it holds whatever becomes of the file."""
+    if _private_runs.ran(scope):
+        return True
+    if policy.private_seen and os.path.lexists(policy.private_seen):
+        _private_runs.mark(scope)
+        return True
+    return False
+
+
+def private_ran(session: object = None, policy: Optional[Policy] = None) -> bool:
+    """Whether a private tool ran where ``session`` belongs, or (given its policy) Whombat's answer showed the books
+    there (``review.py`` asks before a review)."""
+    scope = private_scope(session)
+    return private_in_view(policy, scope) if policy is not None else _private_runs.ran(scope)
+
+
+def called_tools(messages: Any) -> list[str]:
+    """The tool names a conversation's messages called (Hermes keeps them in the OpenAI shape: an assistant message's
+    ``tool_calls`` with ``function.name``, a tool result's ``name``)."""
+    names: list[str] = []
+    for message in messages if isinstance(messages, (list, tuple)) else ():
+        if not isinstance(message, dict):
+            continue
+        for call in message.get("tool_calls") or ():
+            function = call.get("function") if isinstance(call, dict) else getattr(call, "function", None)
+            if isinstance(function, dict):
+                name = function.get("name")
+            elif function is not None:
+                name = getattr(function, "name", None)
+            else:
+                name = call.get("name") if isinstance(call, dict) else None
+            if isinstance(name, str):
+                names.append(name)
+        if message.get("role") == "tool" and isinstance(message.get("name"), str):
+            names.append(message["name"])
+    return names
 
 
 class PolicyFile:
@@ -359,7 +493,17 @@ def pre_tool_call(tool_name: str = "", args: Any = None, policy_file: Optional[P
         if policy is None:
             return None
         name = str(tool_name or "")
+        scope = private_scope(ids.get("session_id"))
+        if policy.private_tools and private_in_view(policy, scope):
+            # The owner's books are open: only the short list runs, and nothing is written to memory or skills.
+            if policy.private_refuses(name):
+                return {"action": "block", "message": policy.private_refused}
+            if writes_memory(name, args, str(ids.get("task_id") or "")):
+                return {"action": "block", "message": policy.private_message}
         action, message, rule_key, key = policy.decide(name, args, str(ids.get("task_id") or ""))
+        # Counted before it runs, whether it then works or not: what it may give back is never written down.
+        if action != "block" and policy.private(name):
+            _private_runs.mark(scope)
         if action == "allow":
             return None
         if action == "approve":

@@ -195,7 +195,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   archiving. Tokens and passwords stay sealed per connection and refresh on the server (`WHOMBAT_GOOGLE=real|fake|off`);
   the connector tools are pipeline commands, and sending, invites and sharing always ask; trashing mail and files goes to
   the provider's trash and asks unless the person allowed it. When Google mail and Email (IMAP) share the same address,
-  mail calls prefer Google and Settings offers to remove the duplicate IMAP connection. `mail_attachment_open` reads a
+  mail calls prefer Google and Settings offers to remove the duplicate IMAP connection. Gmail and IMAP can also be read
+  one label or folder at a time (`FolderMailReader`: `gmail-folders.ts`, `imap/workspace.ts`), for Finance's own mail
+  intake: the person's own labels or folders, a page of one since a day, and its change feed (Gmail's history with
+  `messageAdded` and `labelAdded` scoped to the label; new IMAP UIDs). Outlook can't yet. `mail_attachment_open` reads a
   mailed file from its bytes for the model: a PDF's text,
   read by PDF.js in a `worker_threads` worker of its own per file (`pdf-worker`, its own bundle, with a heap and a time
   limit), a text or HTML file's words, a PNG or JPEG as image content beside the answer. Each account (and GitHub) is a thing on Home and in the sidebar's Connections by its

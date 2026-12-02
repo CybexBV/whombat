@@ -59,7 +59,7 @@ export interface CatalogInput {
    * What this Whombat has: Shared links on a box, Looks ahead where it answers it, Running where the host runs
    * services, Screens unless it is known to have none.
    */
-  here: { managed: boolean; looksAhead?: boolean; services?: boolean; screens?: boolean };
+  here: { managed: boolean; looksAhead?: boolean; services?: boolean; screens?: boolean; finance?: boolean };
   /** The Whombat answers where it is and the news it reads (`placeNewsShown`): News and weather is found too. */
   news?: boolean;
 }
@@ -106,7 +106,12 @@ export function searchCatalog({ things, agent, here, news = false }: CatalogInpu
   const settings = settingsListWords(locale).title;
   const pageWords = settingsPageWords(agent, locale);
   const detailWords = settingsDetailWords(agent, locale);
-  const pages = settingsPagesHere({ managed: here.managed, news, screens: here.screens !== false });
+  const pages = settingsPagesHere({
+    managed: here.managed,
+    news,
+    screens: here.screens !== false,
+    finance: here.finance === true,
+  });
   for (const page of pages) {
     const w = pageWords[page];
     entries.push({

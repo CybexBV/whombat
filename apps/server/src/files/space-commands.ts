@@ -23,6 +23,7 @@ import { thePerson } from '../domain/the-person';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
+import { markFinanceFiles } from '../runtime/finance-mark';
 import type { AttachmentRow } from './service';
 import {
   canonicalFolder,
@@ -112,7 +113,8 @@ async function publishFileMessage(ctx: ApplyContext, messageId: string, eventId:
  * “Save to Files” (FS-14…FS-16): a person in the conversation puts a file of one of its live messages into its Files —
  * an agent's file, or one that was removed from Files. One already in Files is answered as it is. The file keeps its
  * message and the name it was sent with; whoever saved it may tidy it (`filed_by`); deleting the message leaves it in
- * Files as a saved file (FS-D01).
+ * Files as a saved file (FS-D01). A file of a Finance answer or card takes the Finance mark of its own as it is saved,
+ * so it stays the owner's alone once its message is gone.
  */
 async function saveMessageFile(tx: Tx, ctx: ApplyContext, row: AttachmentRow, folder: string) {
   const conversationId = row.conversationId as string;
@@ -125,6 +127,7 @@ async function saveMessageFile(tx: Tx, ctx: ApplyContext, row: AttachmentRow, fo
   const conversation = await loadConversationRow(tx, conversationId);
   if (!conversation) throw notFound('File');
   if (ctx.actor.kind !== 'person') throw forbidden('Agents don’t save files into Files; people do.');
+  await markFinanceFiles(tx, [row.messageId as string]);
   const done = { attachmentId: row.id, conversationId };
   if (messageFileInFiles(row, await uploaderKindOf(tx, row.uploadedById))) return done;
   const spelled = canonicalFolder(folder, await filesFolders(tx, conversationId, row.id));

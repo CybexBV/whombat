@@ -1,0 +1,127 @@
+/**
+ * Writing a dossier after a change, the one way every documents command does it: plan it (`planDossier`), write the
+ * row in one statement, bring its questions in line, sign one event with ids, statuses and counts, tell the owner's
+ * apps (Finance, and the Inbox when a question came or went), and hand a dossier that is ready to booking.
+ */
+import { type DossierStatus, newId } from '@whombat/core';
+import { eq } from 'drizzle-orm';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import { financeDossiers } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
+import { emitFinanceHook } from '../hooks';
+import { publishFinanceChanged } from '../module';
+import { type PlanOptions, planDossier, relatedThatFits, unlinkElsewhere } from './plan';
+import { type QuestionChanges, type Settled, syncQuestions } from './questions';
+import type { DossierRow } from './views';
+
+export interface SaveOptions {
+  ownerId: string;
+  plan: PlanOptions;
+  /** How questions that are no longer needed close. */
+  settled: Settled;
+  /** Insert rather than update. */
+  create?: boolean;
+  /** The administration it was in before this change, so its screens read again too. */
+  from?: string | null;
+}
+
+export interface Saved {
+  row: DossierRow;
+  questions: QuestionChanges;
+}
+
+/** A new dossier's row before it is planned: nothing known yet. */
+export function newDossierRow(
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  values: Pick<DossierRow, 'kind' | 'fields'> & Partial<DossierRow>,
+): DossierRow {
+  return {
+    id: newId('financeDossier'),
+    burrowId: ctx.burrow.id,
+    adminId: null,
+    status: 'new' satisfies DossierStatus,
+    version: 1,
+    evidence: {},
+    checks: [],
+    counterpartyId: null,
+    invoiceNumberNorm: null,
+    routing: null,
+    relatedDossierId: null,
+    duplicateOf: null,
+    extractorVersion: null,
+    problem: null,
+    createdAt: ctx.now,
+    updatedAt: ctx.now,
+    ...values,
+  };
+}
+
+export async function saveDossier(
+  tx: Tx,
+  ctx: ApplyContext,
+  wanted: DossierRow,
+  options: SaveOptions,
+): Promise<Saved> {
+  // A dossier that moves to another business keeps its link to the invoice it corrects only while that invoice is in
+  // the same one; credit notes in another business stop pointing to it.
+  const moved = !options.create && options.from !== undefined && wanted.adminId !== options.from;
+  const next = moved ? { ...wanted, relatedDossierId: await relatedThatFits(tx, wanted) } : wanted;
+  const plan = await planDossier(tx, next, options.plan);
+  const values: DossierRow = {
+    ...next,
+    checks: plan.checks,
+    status: plan.status,
+    duplicateOf: plan.duplicateOf,
+    updatedAt: ctx.now,
+  };
+  const [row] = options.create
+    ? await tx.insert(financeDossiers).values(values).returning()
+    : await tx
+        .update(financeDossiers)
+        .set({
+          adminId: values.adminId,
+          kind: values.kind,
+          status: values.status,
+          version: values.version,
+          fields: values.fields,
+          evidence: values.evidence,
+          checks: values.checks,
+          counterpartyId: values.counterpartyId,
+          invoiceNumberNorm: values.invoiceNumberNorm,
+          routing: values.routing,
+          relatedDossierId: values.relatedDossierId,
+          duplicateOf: values.duplicateOf,
+          extractorVersion: values.extractorVersion,
+          problem: values.problem,
+          updatedAt: values.updatedAt,
+        })
+        .where(eq(financeDossiers.id, next.id))
+        .returning();
+  if (!row) throw new Error('finance dossier not saved');
+  if (moved) await unlinkElsewhere(tx, ctx, row);
+  const questions = await syncQuestions(tx, ctx, row, plan.wanted, options.settled);
+  await ctx.emit({
+    type: 'finance.dossier_changed',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: {
+      dossierId: row.id,
+      administrationId: row.adminId,
+      version: row.version,
+      status: row.status,
+      created: options.create === true,
+      questionsAsked: questions.asked,
+      questionsClosed: questions.closed.length,
+    },
+  });
+  publishFinanceChanged(ctx, options.ownerId, row.adminId, ['dossiers', 'questions', 'documents']);
+  if (options.from !== undefined && options.from !== row.adminId)
+    publishFinanceChanged(ctx, options.ownerId, options.from, ['dossiers', 'questions']);
+  if (questions.asked > 0 || questions.closed.length > 0)
+    publishHomeChanged(ctx, [options.ownerId], ['needsYou']);
+  if (row.status === 'ready')
+    emitFinanceHook(ctx, 'dossiersReady', { burrowId: ctx.burrow.id, dossierIds: [row.id] });
+  return { row, questions };
+}

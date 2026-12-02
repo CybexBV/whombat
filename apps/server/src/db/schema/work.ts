@@ -15,6 +15,7 @@ import type {
 } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   date,
   doublePrecision,
   index,
@@ -188,6 +189,11 @@ export const approvals = pgTable(
     state: text('state').$type<ApprovalState>().notNull().default('pending'),
     decidedById: text('decided_by_id'),
     decidedAt: ts('decided_at'),
+    /**
+     * Whether the yes or no was given at the desk screen: the turn it wakes, whenever and wherever the action runs, is a
+     * desk turn then (no Finance). Null when it wasn't decided yet, or was decided before this was kept.
+     */
+    decidedAtDesk: boolean('decided_at_desk'),
     execution: jsonb('execution').$type<ApprovalExecution>().notNull(),
     executedAt: ts('executed_at'),
     conversationId: text('conversation_id').notNull(),

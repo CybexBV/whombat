@@ -2,6 +2,7 @@ import {
   ASKING_CARD,
   type AutomationAsker,
   automationAskerWords,
+  isFinanceCard,
   nextAt,
   teamReportDraftOf,
   teamReportDraftPath,
@@ -91,7 +92,9 @@ export function AskSheet({
   // The assistant's draft report (team-reports.md) goes now or not at all, and Edit opens the form with it.
   const draftId = teamReportDraftOf(approval);
   const navigate = useNavigateHref();
-  const tonight = draftId ? null : nextAt(Date.now(), timeZone, quiet.start);
+  // A Finance step, too, runs now or not at all.
+  const nowOnly = draftId !== null || isFinanceCard(approval);
+  const tonight = nowOnly ? null : nextAt(Date.now(), timeZone, quiet.start);
   const pending = approval.state === 'pending';
   const card = approvalCardFacts(approval, view, { timeZone, tonight });
   const facts = asker && pending ? { ...card, status: automationAskerWords(currentLocale()).asking } : card;
@@ -100,7 +103,7 @@ export function AskSheet({
   const check = useAskToCheck(burrow, view.title);
   const choices =
     view.canApprove && view.canDecline && !refreshFailed
-      ? approvalAnswerChoices(draftId === null, currentLocale())
+      ? approvalAnswerChoices(!nowOnly, currentLocale())
       : [];
   return (
     <div className={styles.sheet} data-screen="approval" data-phase={view.phase}>

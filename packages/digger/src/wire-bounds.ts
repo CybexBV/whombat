@@ -220,6 +220,8 @@ function essentials(event: DiggerTurnEvent): DiggerTurnEvent | null {
         type: 'tool_result',
         name: fitName(event.name),
         ok: event.ok,
+        // Whatever else goes, the mark that the books are in view stays: the runner keeps the turn's activity bare by it.
+        ...(event.outcome?.financeTurn === true ? { outcome: { financeTurn: true as const } } : {}),
       };
     case 'error':
       return {

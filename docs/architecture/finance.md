@@ -1,0 +1,1566 @@
+# Finance
+
+Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Decisions and their reasons:
+[finance.md](../decisions/finance.md).
+
+Finance keeps the books of the owner's businesses on their own Whombat. It runs beside the official books and never
+writes to a bank, an accounting package or the tax office. Each **administration** holds the books of one legal
+entity. Its facts (legal name and form, registration and VAT ids, fiscal year, start date, base currency, who files)
+are stored on it. One box holds up to 50 administrations.
+
+Built: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake, dossiers
+with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements, payroll runs,
+the accountant's VAT return), the ledger and the database's guards, booking proposals and bank matching, the
+journal's trail, the reports with the VAT return and the comparison with the accountant, the assistant's tools, and
+the web screens. The phone has no Finance screens: its links open the web app.
+
+## Where it lives
+
+- Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits) and `packages/core/src/contracts/finance.ts`
+  (`api.finance`, one endpoint per operation, and `FINANCE_ERROR_CODES`). Pure helpers are in
+  `packages/core/src/finance/`, including the chart template `chart-template.ts`. The assistant's tools are in
+  `packages/core/src/contracts/mcp-finance.ts`.
+- The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
+  stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
+- The server: `apps/server/src/finance/`. It holds:
+  - `module.ts`: the switch, the owner checks, the owner's own turn, the owner's card, `financeRoute`,
+    `financeCommand` and `financeError`;
+  - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
+    accounts, months, the ledger, open items);
+  - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
+  - `archive.ts` and `uploads.ts`;
+  - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
+  - `routing/`: the administrations' facts as routing reads them, and a document's kind;
+  - `inbox.ts`: Finance's Inbox items;
+  - `start.ts`: what starts with the server (`startFinance`), and `principal.ts`, Finance's own signer for the work it
+    does by itself (reading documents, routing, drafts);
+  - `ledger/`;
+  - `imports/` (reading, cutting and running an import) and `bank/` (bank statements and their lines);
+  - `counterparties.ts` and `status.ts`;
+  - `hooks.ts`: the hand-offs between Finance's parts;
+  - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads;
+  - `reports/`: balances, the VAT return, the comparison and the CSV files;
+  - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
+  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
+- The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
+  journal's triggers in hand-written SQL. `0063_finance_dossier_problem` adds a dossier's `problem`.
+  `0064_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
+  own lines (`lines_in_file`, `lines_total`) and the administration's chart template, all nullable.
+  `0065_finance_entry_line_count` adds an entry's `line_count` and holds the deferred balance check to it.
+  `0068_finance_import_identity` adds a statement's and a payroll run's `fingerprint` and the parts of an opening an
+  import posted only partly (`finance_opening_gaps`), filled from what earlier imports kept.
+- The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
+- The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
+  change, uploads, originals and the CSV export.
+- The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts` and
+  `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts` and `nl-finance.ts`.
+
+## The switch and the owner
+
+`finance_module` holds one row per burrow, saying whether Finance is on. Every Finance route is written with
+`financeRoute`. It first checks the caller with `financeOwner`: the caller must be the box's owner, a person who is
+neither a member nor an admin. It then refuses everything except `finance.status` and `finance.setEnabled` while the
+module is off (`finance_off`).
+
+Every Finance command is written with `financeCommand`. It checks the actor again with `financeActor`. The owner may
+act. Of Whombat's system signers only Finance's two may act, each for its own background commands (`SIGNER_COMMANDS`):
+Finance's signer stores what was read from a document and drafts bookings from ready dossiers and new bank lines; the
+mail signer keeps a folder's place and records what it found. Any other system signer, or these for any other command,
+is refused as `owner_only`. An agent may act only when the command's `assistant` option lets it: `direct` in the
+owner's own turn, acting for the owner with no one else asking, or a card the owner said yes to (see
+[The assistant](#the-assistant)). A command without that option refuses every agent; the switch and
+the chart template are such commands. The command also re-checks the switch inside the transaction.
+
+Members' and admins' sessions don't list any Finance op, so an op from them resolves to `unknown_op` before it
+reaches a route. The finance-document upload and download streams run the same owner and switch checks.
+
+The switch also cuts off what is underway. A read (`GET`) checks the switch again after its handler and answers
+`finance_off` when Finance was switched off while it read; a change that committed while Finance was on keeps its
+answer. A document download registers with `whenFinanceOff` before it reads the switch a last time and starts
+sending, and switching Finance off stops every one still sending on the box (`stopFinanceDownloads`, after the
+switch's commit), which reset with `forbidden`. The assistant's read tools check the switch again after they read in
+the same way.
+
+A refusal is an `ApiError` with its reason in `details.code`, from `FINANCE_ERROR_CODES`:
+
+| Status | Codes |
+|---|---|
+| 409 | `stale`, `finance_off`, `proposal_problems`, `draft_outdated`, `bank_line_mismatch`, `closed_period`, `name_taken`, `iban_taken`, `role_taken`, `in_use`, `has_draft`, `account_in_closed_month`, `no_retained_earnings`, `vat_not_eur`, `import_unfinished` |
+| 403 | `owner_only` |
+| 413 | `too_large` |
+| 400 | `upload_mismatch` |
+| 501 | `not_built` |
+
+A stale `expectedVersion` gets the object as it is now in `details.current`.
+
+`finance.status` reads outside any transaction. It answers:
+
+- whether Finance is on;
+- whether the disk under the archive is encrypted: `true`, `false` or `null` for can't tell. `disk.ts` follows the
+  mount's block device through `/sys` to a dm-crypt mapping, and the answer is cached for an hour. The settings page
+  shows a note when the answer isn't `true`;
+- each administration with the work waiting in it: open questions, dossiers to review (new, waiting for review, or
+  unreadable), new bank lines, drafts, open differences, and the last closed month;
+- the documents waiting in staging.
+
+## Settings
+
+`commands/settings.ts` creates and changes administrations, their chart of accounts, their bank accounts and their
+months.
+
+- **Administrations.** Creating one fills its chart from the template (`nl_small_business`, Dutch accounts with a
+  `role` for those Finance books to by itself: bank, receivables, payables, VAT, suspense, rounding, the wage
+  accounts and the rest). The administration keeps the template's name (`chartTemplate`); a chart that started empty
+  takes the name of the template applied to it later.
+  Every change is kept in `finance_admin_changes` with what changed, from what to what. VAT period, VAT id and VAT
+  tax number changes carry the day they count from, which is today when none is given and never a later day (a
+  change acts when it is saved, so a later day is refused). The base currency, the month the fiscal year starts in
+  and the books' start date can't change once an entry exists (`in_use`, with the `field`). The start date also
+  stays while an opening import (`xaf` or `opening_csv`) hasn't finished: one running, or a part of the opening (its
+  balances or its open items) an import posted only partly (`import_unfinished`, with the `part`; see Imports). A base
+  currency, like a bank account's, must be one whose decimals core knows (`KnownCurrencyCode`).
+- **Chart.** A chart change upserts accounts by code. It also carries the day it counts from (today or earlier), and
+  it raises the administration's version. A role other than `bank` belongs to one account per administration; accounts that change
+  roles in one save let go of their old ones first, so two can swap. Applying the template again adds only the
+  accounts the chart lacks. A role another account already plays stays with that account. Reports read an account's
+  type and role as they are now, so a save that would change what they already show is refused (`in_use`, with the
+  `accountCode` and `field`): the type of an account with lines; the receivables or payables role of an account with
+  open-item lines, or that role given to one; a VAT return role of an account with lines, or that role given to one;
+  the retained-profit role while it holds an earlier fiscal year's result. Any other role change is refused while a
+  closed month carries the account's balance: a line on or before the last closed day finds the first closed month
+  from it (`account_in_closed_month`, with the `month`). An account a bank account is booked on stays an asset with
+  the `bank` role or none, whether or not anything is booked on it (`in_use`, with the `field` and the
+  `bankAccountId`). The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
+  account is booked on, or leaves one, only while it holds no posted line the return would read: one with a VAT code
+  other than `none` or a VAT base, or any line of revenue (`in_use`, `field` `role`, `vatBooked`, and `bank` saying
+  what the change would make it).
+- **Bank accounts.** One administration per IBAN on the box, each booked on one of that administration's asset
+  accounts, with the `bank` role or none. A bank account added on, or moved to, an account that isn't the bank yet (no
+  `bank` role, no bank account on it) makes it the bank, so it is refused while that account holds a line the return
+  reads, as above (`in_use`, `field` `accountCode`, `vatBooked`): the return would lose purchases it already counted,
+  closed months too. Posting keeps VAT codes off the bank, so an account a bank account leaves counts nothing new. Once
+  a statement is in, its IBAN, currency and ledger account stay (`in_use`); its name may change. A change may carry the bank account as the device showed it (`expected`); one that
+  differs from now is refused as `stale` with the bank account as it is now.
+- **Months.** Months open by default. Closing one writes a `finance_periods` row; closing it again changes nothing.
+  No month closes while an opening import is unfinished (`import_unfinished`), since that would make half an opening
+  count as final. Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go
+  back to draft.
+
+## The archive and documents
+
+Originals live under `$WHOMBAT_HOME/finance/` in the attachments' content-addressed layout (`sha256/ab/cd/<sha256>`),
+with its own `.staging` folder. Partial session uploads sit in `.partial`. Nothing ever deletes an original. An hourly
+round removes only what abandoned uploads left: `.partial` files of uploads that are stored, expired or unknown (with
+their resume rows), and staged files older than six hours (`documents/leftovers.ts`).
+
+Box backups carry the folder in the `home` source (the coverage class `finance`), without `.staging` and `.partial`.
+Each checkpoint reads every `finance_documents.path` in the database snapshot and records their count and digest in
+its signed manifest. A document the database names but the box no longer has is a gap the manifest, the backup status
+and the backup list name; the rest still goes up. A restore check (`finance`) hashes every original against its name,
+compares the restored database's set with the manifest's and checks each one is there. The apps count missing
+documents among the files that weren't on the box (`incomplete.attachments`, with `incomplete.finance` beside it), so
+an app that doesn't know Finance still shows the gap. Code: `appliance/backup` (`pgtool.ReadFacts`, `checkpoint`,
+`restore.verifyFinance`, `coverage`).
+
+A backup file (Settings → Backups, `apps/server/src/backups/`) holds no Finance data, but its messages may hold the
+assistant's Finance answers and its Hermes homes sessions with what Finance gave back. A Finance answer's record carries
+`finance: true`, and so does a Finance file's record in the Files list (one on a Finance answer or card, or one that was:
+`attachments.finance`); each `hermes_home` record carries it when the box ever had Finance, in the file's snapshot or in
+the running Whombat once the runner has packed the homes (`financeSince` in `collect/source.ts`), since the homes are
+packed after the snapshot (both optional members in `@whombat/core`'s backup records). A file holding either is written as schema 9 (`CollectOut.schemaVersion`,
+`backupSchemaVersionFor`), which a release before Finance refuses as `newer_format` rather than drop the mark; a file
+without it stays 8 or lower. A restore puts the mark back on the message, so it stays unsearchable and reads as the
+fixed line elsewhere, and either record writes a switched-off `finance_module` row when there is none
+(`financeWasHere` in `module.ts`), so the rules for a box that had Finance hold there too. The runner puts a home in
+place outside the restore batch's transaction, so for a marked home that row is committed first, in a batch of its own
+(the `guard` phase, `guardMemories` in `restore/memories.ts`). A Finance file comes back with its mark, on its message
+or saved straight into Files (`restore/files.ts`, `restore/messages.ts`). Bringing something back from
+an opened backup (`backups/look/`) runs the same collectors against the backup's own database, which keeps the schema
+it was made with: the collectors read a mark only where that database has its column (`hasFinanceMark`), so every
+message of a backup from before Finance is unmarked, and the files of one from before files kept a mark of their own
+are marked by their messages alone. Going back to a release without Finance isn't blocked (its migrations
+are `expand` only): that release treats Finance answers like any message.
+
+`FinanceArchive.stage` streams bytes into staging outside any transaction. It enforces the 50 MB limit
+(`FINANCE_DOCUMENT_MAX_BYTES`) and works out the media type from the bytes and the name: PDF and pictures by their
+bytes; XML, XAF, CSV and plain text by name.
+
+`storeDocument(tx, ctx, staged, source)` then runs inside a command. It takes the archive's advisory lock on the
+file's sha256 and moves the file into place. It finds or creates the `finance_documents` row (one per sha256 per box)
+and adds a `finance_document_sources` row for this arrival: an upload, a mail or an import, with its name. It emits
+`finance.document_stored` with the document id, whether it was a duplicate, and the kind of source. After the commit,
+every handler registered with `onFinanceDocumentStored` hears about the document. Reading it into a dossier hooks in
+there (next section).
+
+An upload goes in two steps:
+
+1. `finance.documentsUpload` reserves it: a `finance_uploads` row (`fup_…`) with its name, size, optional sha256 and
+   optional administration, valid for 24 hours.
+2. The bytes arrive as a session upload stream to `{type: 'finance-document', uploadId}`. That stream is resumable,
+   like attachments, with a `session_uploads` row keyed by the upload id. At the end, `uploads.ts` stages the file
+   and checks its size and sha256 against the reservation, then commits `finance_store_upload`, which refuses a
+   reservation that ran out while the bytes were staged (`upload_mismatch`). The stream's
+   `stream_done` carries the stored document and whether it was a duplicate. A file that doesn't match starts over
+   from the first byte.
+
+`finance.documentsGet` answers a document with its sources and dossiers. `finance.documentsContent` answers its text
+per page once extraction has read it; until then the status is `pending`. A download stream of
+`{type: 'finance-document', documentId}` sends the original, resumable by range. It is served as its own type when
+that is PDF, XML, CSV, plain text or a common picture, and as plain bytes otherwise.
+
+## Dossiers, routing and questions
+
+A **dossier** is one invoice, credit note or receipt, with the documents it came as. `startFinance` (called with the
+server's other services) registers the listener that reads each stored document into a dossier, and an hourly round
+that reads what a restart left unread. A document already in a dossier is skipped, and so is one that came only as an
+upload meant for an import.
+
+**Reading** happens outside any transaction (`documents/read.ts`):
+
+- A UBL invoice or credit note (XML) gives its fields, each with the element it came from. Its embedded files stay
+  inside it. A credit note's amounts are positive: an `<Invoice>` with type code 381 that writes them with a minus sign
+  has every amount turned round. Amounts are read only in the document's currency, to that currency's decimals: an
+  amount in another currency leaves all of them unread, and so do a currency whose decimals core doesn't know and an
+  amount with more decimals than its currency has (zeros past them are fine). The VAT is the tax total in the
+  document's currency, or the only one when it names none; one in the accounting currency is left alone. A date is
+  read whole (`ublDay`): a day with at most a time zone, or a date-time on that day; one with anything else after it,
+  or that isn't a calendar day, is left unread.
+- A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` guesses the fields from it, each
+  with its page and words. Its currency is a euro, dollar or pound mark, else the first currency code core knows, and
+  its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
+  amount, never the end of a date), three in dinars.
+- A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
+- Whatever goes wrong becomes a fixed `problem` on the dossier: `pdf_broken`, `pdf_password`, `pdf_too_slow`,
+  `xml_malformed`, `not_ubl`, `unsupported_type`, `no_text`, `too_large` or `missing_file`.
+- A value that doesn't fit the contract is left empty.
+
+Then one short command, `finance_store_extraction` (`documents/intake.ts`), runs as Finance's system principal. It keeps
+the pages' text and works out the dossier:
+
+1. Its **kind**: a sale only when the seller block names one of the owner's businesses and the buyer block doesn't
+   (`routing/facts.ts`).
+2. Its **administration**, by core's `routeDossier` over the businesses the document's sources allow. A mail source
+   lists them in `source_ref.adminIds`; an upload allows all, and its `administrationId` only puts that business first
+   among the choices. Routing reads only our side of the document: the buyer on a purchase, the seller on a sale. An
+   invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
+   `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
+   day the business had the VAT id its first saved change started from).
+3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
+4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
+   supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
+   differ: the party, the currency, the kind, the number and the total. Only the same number makes them one invoice;
+   without it (a scan, an invoice without a number) they pair only when the mail holds no other document. The UBL file's fields win
+   unless a person set them. When booking already drafted from the PDF's text and that draft is the only proposal,
+   the draft is superseded and booking drafts again from the UBL file.
+5. A **credit note's invoice**: the live invoice of the same supplier with the number it names, linked through
+   `related_dossier_id` when exactly one fits. A credit note that came first is linked when its invoice arrives. A
+   dossier that moves to another business keeps its link only while the invoice is in the same one, else takes the
+   invoice its number names there; credit notes in another business stop pointing to an invoice that moved
+   (`documents/save.ts`).
+
+Each save goes through `documents/save.ts`, which plans the dossier first (`documents/plan.ts`):
+
+- A dossier with a problem is `error` (`needs_review` for a scan) and asks `unreadable`.
+- The oldest live dossier with the same administration, supplier, kind and number is the original. A later one becomes
+  `duplicate`, points to it with `duplicate_of`, and asks `possible_duplicate`. The status is planned before the row
+  is written, so the unique index that keeps one live invoice per number never refuses.
+- Otherwise it asks `choose_administration` while it has no administration (it waits in **staging**) or its routing
+  asks while it is in one (below), and
+  `amounts_mismatch` or `check_fields` when core's checks fail, unless the owner accepted these exact fields. It also
+  asks `check_fields` while it has no supplier or customer (a sale whose buyer has no name).
+- A credit note in a business whose link can't settle its invoice safely asks `credit_link` (see *Credit notes* under
+  Drafts from dossiers).
+- With nothing to ask, an administration and a supplier or customer, it becomes `ready`, and `dossiersReady` tells
+  booking. After *Reopen* it waits for the owner's *Ready*.
+
+**Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
+document questions as the dossier changes. The owner's own action answers them. Booking's own questions
+(`unknown_vat`, `paid_by_other`) keep the dossier waiting until booking settles them.
+
+The owner answers through three commands (`documents/commands.ts`), each against the dossier's `expectedVersion`:
+
+- `dossiersUpdateFields` stores the fields as the owner's (evidence `person`) and runs the checks again. A changed
+  buyer, kind or invoice day routes the dossier again, unless a person chose its administration. Fields the assistant sets
+  (evidence `assistant`) never move the dossier into, out of or to another administration: routing then keeps the
+  dossier where it is and its routing question stays open for the owner's card. When they point a dossier that is in
+  a business away from it, the dossier stays there and its routing asks (`decision: 'ask'`, reason `conflict`, with
+  the business it is in and those the fields point to as candidates), which opens `choose_administration`. The
+  dossier's page then shows that question instead of the business. Amounts are in the currency's decimals, so a save
+  that changes the currency to one with other decimals and keeps any amount as the same number is refused
+  (`keptInOldDecimals`): whoever corrects the currency gives every amount with it, its old value in the new decimals
+  or a new one (the field form and the assistant's tool convert those they don't give again). A new amount that happens
+  to be the old number is saved in two steps, the currency first. Fields are compared
+  leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
+  documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
+- `dossiersRoute` sets the administration (routing rule `person`).
+- `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
+  A duplicate is of a dossier in the same business (or in staging); a link goes from a credit note to an invoice of
+  its side (bought or sold) in its business. Who the invoice is from may differ: the owner's link stays theirs, and the
+  credit note then asks `credit_link`. A credit note that waited only for that question carries on once the new link
+  fits. *Ready* on a credit note asking `credit_link` answers it for that invoice: booked there although too little is
+  open.
+  *Ready* on a dossier that is already ready hands it to booking again: the page's *Propose a booking* after the
+  owner rejected its draft. An invoice in another currency than the books' gets no draft from booking alone, which has
+  no rate: *Ready* with the owner's `fxRate` (books' currency per unit of the invoice's) drafts it at once at that rate
+  (`fxSource: manual`), as the owner's own draft (`booking/dossiers.ts` `draftAtOwnersRate`). The assistant's card for
+  it refuses a rate that isn't above zero, names the rate in what the yes does, and the draft its yes makes is the
+  assistant's (`madeBy`).
+
+A change to a dossier with a live draft booking deals with the draft in the same transaction: a draft Whombat made by
+itself (`rule`) is superseded, and booking drafts again once the dossier is ready; a draft the owner or the assistant
+made refuses the change with `has_draft` until they reject it. *Not an invoice* and *duplicate* are refused with
+`has_draft` while the dossier is `proposed`.
+
+`dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
+not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
+the total in the dossier's own currency decimals, core's `searchedAmount`) before it cuts the page, and its first page
+counts each Documents filter over all of them (`counts`). Each dossier says what its newest open question is about
+(`openReason`). `questionsList` lists questions by administration or staging, reason and status, a page at a time, each
+page with the bank lines and the dossiers its questions name (`bankLines`, `dossiers`); its first page counts them per
+business (`counts`). `proposalsList` and `entriesList` give their total on the first page (`total`).
+
+## The Inbox
+
+`inbox.ts` is a needs-you source for the owner only, while Finance is on. It gives one item per administration (or
+staging) and reason with open questions, staging first. Each item:
+
+- is an `alert` with fixed words: how many and why, and the business's short name;
+- never shows an amount, a supplier or a number;
+- has one action, *Open*, to `/finance/questions?admin=<administration id or staging>&reason=<reason>`.
+
+The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). The item
+goes when its questions are answered. The server refuses *Ignore* on the `finance` ref kind
+(`registerAnswerOnly`). An app below `FINANCE_MINOR` gets the item without *Open*, with words saying to update the app
+or use a browser (adapted in `managed/dispatcher.ts`). Finance sends no push of its own.
+
+## Mail intake
+
+Finance reads invoices from mail by itself, separately from mail automations. The owner picks a **mail source**: one
+of their own mail connections, one label (Gmail) or folder (IMAP) in it, the administrations its invoices may be for,
+and the day it starts from (`finance_mail_sources`). Outlook can't be read this way yet: its folders answer
+`not_built`. Finance only lists and reads that folder's mail. It never sends, marks, moves or labels anything.
+
+- **Routes** (`routes/mail.ts`): the sources with their counts (stored, waiting, gone) and last problem; the labels or
+  folders of one of the owner's connections (the person's own, not the inbox or the special folders); add or change a
+  source; remove one; and a backfill to a day. A folder new to a source is checked with the provider first, and its
+  name is the provider's own. The same connection and folder again changes the source already there. A source moved
+  to another folder starts over there and forgets the old folder's message records. Saving a source with `forgetGone`
+  drops its `gone` and `skipped` records once the owner dealt with them. Only the owner's own connections count; their sign-in
+  stays sealed with them.
+- **The reader** (`mail/intake.ts`) runs every 5 minutes, and right after the owner adds a source or asks for a
+  backfill. It reads each enabled source of a box with Finance on, signed by Whombat's Finance mail signer
+  (`finance-mail`). Only that signer may move a source's place or record a message.
+- **Its place in a folder** (`mail/cursor.ts`) has two parts. The **feed** is the folder's change feed: Gmail's history
+  scoped to the label, with both `messageAdded` and `labelAdded`, so mail given the label later is seen; or new IMAP
+  UIDs. It starts before anything is read. A **look** reads the folder's mail since a day, newest first, 50 a page: the
+  first read from the start day, a backfill, or a new look when the provider forgot the feed (Gmail's history expired,
+  IMAP renumbered the folder), again from the start day. A look takes at most 500 new messages and reads at most 40
+  pages. One run of a source reads at most 4 pages or feed reads and 20 retries, then the next source has its turn.
+- **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone`,
+  `no_documents`, or `skipped` when it had PDF or XML attachments but none could be taken (too large, refused by the
+  provider, empty, without an id, or gone from a message that is still in the folder). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
+  logged with counts) are downloaded and staged outside any transaction. They are stored with the record in one
+  commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
+  folder, message, Message-ID and attachment, and carries the source's administrations (`adminIds`) for routing. The
+  record names the connection and folder the message was read from (`readFrom`) and the source as the run saw it
+  (`basedOn`, its `updated_at`, which the run follows as it moves the source on); when the owner changed the source by
+  then (another folder, even moved away and back, other businesses, another start day, switched off), nothing is
+  written and the run stops.
+- **The place moves only after every message before it has its record.** A box that stops between storing a message
+  and moving on reads the same messages again, and their records say they are done. A message that comes again under
+  another id (a renumbered folder) is matched by its Message-ID to the documents this folder already gave, each by its
+  bytes' hash, so nothing is stored twice and a changed attachment under the same Message-ID is stored.
+- **A failed read** is queued as `retry`, tried again after 5 minutes, doubling to at most a day. After three failures
+  the source shows `read_failed`. A message that was deleted or left the folder becomes `gone`. `gone` and `skipped`
+  messages are the gaps the owner sees in the source's counts (`counts.gone`: messages Finance couldn't read) until
+  they mark them dealt with. A broken connection shows `needs_reconnect`, a deleted label
+  `folder_gone`, a provider failure `unavailable`.
+- **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
+- **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
+  changed the source meanwhile (a backfill, another folder), the write is refused and the reader starts again from the
+  source as it is now.
+- Removing a source drops its message records. The documents and their source rows stay, so reading the folder again
+  later stores nothing twice.
+
+Looks ahead leaves out mail in a Finance source's label or folder when it sweeps the inbox, before any triage list,
+matter or check is made (`mail/exclusion.ts`).
+
+## The ledger
+
+The journal has three parts:
+
+- `finance_postings`: one row per call to the ledger, unique per box by idempotency key, with its receipt.
+- `finance_entries`: headers, numbered without gaps per administration.
+- `finance_lines`: amounts in integer cents, debit or credit, with VAT code, rate and base; source currency, amount,
+  rate and rate source; counterparty, open-item reference and evidence.
+
+Migrations `0062_finance` and `0065_finance_entry_line_count` make the database refuse:
+
+- any UPDATE, DELETE or TRUNCATE of entries and lines;
+- at commit, an entry with fewer than two lines, with debits unequal to credits, with a line or account of another
+  administration, or with another number of lines than it was posted with (`line_count` on the entry), so no later
+  transaction adds lines to it (a deferred constraint trigger);
+- a line with a negative side, or with both sides above zero (a CHECK);
+- an entry or line dated in a closed month.
+
+The ledger of record sits behind `ledger/port.ts`, which has two operations: `post` and `reverse`.
+`ledger/whombat.ts` implements it for the administration's own journal (`ledgerOfRecord: {kind: 'whombat'}`).
+
+- **`post`** first answers the earlier result if the idempotency key was used before, and refuses a key used for
+  another proposal. It checks the lines with `proposalProblems` (`ledger/problems.ts`). That check is pure, and its
+  facts (accounts with their roles, closed month, start date) are read in the transaction. Every account a bank account
+  of the business books on is the bank in these checks, whatever role the chart gives it (`ledger/bank-accounts.ts`);
+  the drafts' problems (`withProblems`) read it the same way. Besides the journal's own
+  rules it refuses a line Whombat marked as its guess (`placeholder`) while that line is still on the suspense account
+  (`choose_account`), and, in a booking of a bank line, a line on a VAT account without a VAT code (`vat_review`: a
+  return paid or refunded is `none`, input VAT paid at customs has a code). Once no guess sits on suspense, a VAT code
+  where the return can't count it is `vat_review` too (core's `vatLineMisfits`, which the return uses as well): a code
+  belongs on a VAT account, revenue, an expense, an asset of its own or the suspense account, never on the bank
+  whatever its type, and a sale's VAT due at a
+  Dutch rate needs turnover of that code in the entry (private use aside). A sale at 21% or 9% is `vat_review` too when
+  the VAT due the return counts isn't that rate of its turnover (core's `dutchVatMisfits`): per code, within half a cent
+  per line rounded on its own and at least a cent, a cent more per line converted from another currency. The lines are
+  the most of its turnover lines, its VAT lines and, for a draft of a dossier, the invoice's lines at that rate
+  (`ledger/invoice-lines.ts`, which the drafts' problems and `post` read through the proposal's dossier); a credit note
+  fits the same way. A purchase's input VAT is what its supplier charged, so posting doesn't hold it to its base. A line with a foreign amount must have all
+  four of currency, amount, rate and source, a known currency that isn't the books', a rate above zero, and an amount
+  that is its foreign amount at that rate (core's `fxMisfits`); otherwise `unbalanced`. A booking is a bank line's when its
+  proposal has a bank line or is of kind `bank`, or a line names a bank line (`isBankBooking`); every check that
+  treats a payment differently asks this. It holds back as `vat_review` too what core's `reverseChargeMisfits` finds,
+  for every line the VAT return counts as a purchase's base (an expense or asset account that isn't a VAT account or
+  the bank, debit or credit: core's `isPurchaseBaseAccount`): a purchase line under reverse charge without its input VAT
+  and VAT due pair, with a pair that isn't its Dutch rate of its base (21% or 9% when it names no rate above 0%; in the
+  source currency when the pair is kept in it), with a foreign rate, or with a base that is no longer its own amount;
+  and VAT under a reverse-charge code that no purchase's pair holds. A foreign purchase's pair that names a foreign
+  amount is in the purchase's currency at the purchase's own rate, each line's amount in the books' currency being its
+  foreign amount at that rate; a pair at another rate is `vat_review`, since the return counts the books' amounts. A
+  pair kept in the books' currency alone is its rate of what the purchase books there, never of a base its lines name
+  (a foreign purchase's named base isn't held to its euros); so is whether a purchase is small enough to need no pair.
+  It then takes the administration's journal lock, numbers
+  the entry (highest plus one), and writes the posting, the entry and its lines.
+- **`reverse`** writes a new entry with each line's sides swapped; its VAT base and source amount stay as the original
+  has them. Its description is the original's, the owner's reason is kept beside it (`reason`), and `reverses_entry_id` links it to
+  the original; that column is unique. A reversal itself can't be reversed (`conflict`): the original is booked again.
+
+`ledger/approve.ts` approves a proposal and posts it in one command (`finance.proposalsApprove`):
+
+1. It answers the earlier result for a known key.
+2. It locks the proposal and checks `expectedVersion` and that the proposal is a draft.
+3. A draft for a dossier posts only while that dossier is `proposed` in the draft's administration, and refuses with
+   `not_ready` while a question about the dossier is open (a booked dossier takes no answer). A payment's draft
+   posts only while what it settles of each open item is still open: an item that is settled, or has less left than
+   the draft takes, refuses it. A payment is any booking of a bank line (`isBankBooking`), whatever kind it was saved
+   as. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
+   doesn't know yet (paid before its invoice is booked) isn't checked; its sums are exact or refused (`too_large`). The
+   proposal's bank line is a booking's one link to a statement: a line naming another one is `bank_line_mismatch`. The
+   bank line is read under lock, and the draft posts only while that line is its administration's and waits on this
+   very draft (`proposed`, pointing to it); otherwise `draft_outdated`. A
+   bank line's draft posts only while its lines on the bank account's ledger account add up to the statement line's
+   signed amount; in another currency their amounts in it do, and each has a rate above zero and an amount in the
+   books' currency that is its source amount at that rate (`convertMinor`, as drafting rounds it); otherwise
+   `bank_line_mismatch`. So is a draft whose bank account's ledger account is no longer an asset with the bank role
+   or none (a chart edit since the statement came in); drafting makes no draft on such an account either
+   (`role:bank` missing). A draft whose line links no longer stay in its business (as saving checks them) is
+   `draft_outdated`; an import's draft isn't checked again. A draft of a credit note linked to an invoice posts only
+   while the link still fits (as drafting checks it) and every line of the draft on a payables or receivables account
+   names that invoice's item, whoever made the draft; otherwise `draft_outdated`. These checks are `checkDraftFits`,
+   which the assistant's post card runs too.
+4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
+5. It marks the proposal posted with its entry.
+
+`finance.entriesReverse` reverses a posted entry the same way, once per entry and once per key. Both emit their
+event and tell the owner's apps.
+
+`counterparties.ts` finds or makes a supplier or customer. It looks by VAT id, then registration id, then IBAN, then
+name as compared (`normalizeCounterpartyName`). It adds what a new sighting knows that the row didn't. A row whose own
+VAT id or registration id differs from the sighting's is another business: the sighting adds nothing to it and is
+kept as a business of its own, without an IBAN another business already has.
+
+## Imports
+
+An import reads an uploaded document (purpose `import`) into one administration, either into the books or as the
+accountant's figures to compare with (`target`). There are five kinds:
+
+| Kind | Into the books | As the accountant's figures |
+|---|---|---|
+| `opening_csv` | the opening balance, or the invoices open on that day | — |
+| `xaf` (audit file) | the opening balance with its open items, and the accounts the chart lacks | each month-end's balances (`finance_reference_balances`) |
+| `camt053` | bank statements and their lines | — |
+| `payroll_csv` | payroll runs, each with a draft booking | — |
+| `reference_vat_csv` | — | the VAT return of a period (`finance_reference_vat`) |
+
+Routes (`routes/imports.ts`): `finance.importsList`, `importsGet`, `importsPreview`, `importsRun` and `payrollRuns`.
+Statements and lines are read through `finance.bankStatements` and `finance.bankLines` (`routes/bank.ts`). A statement
+says whether its opening plus its own lines gives its closing (`balanced`): the lines its file listed, kept when it was
+stored (`linesInFile`), so lines an earlier overlapping file brought still count; the sum of its stored lines is exact or
+refused (`too_large`). It also says how far it opens from where the account's statement before it closed (`gap`, with
+that statement's last day), exact or refused (`too_large`): the statement before it is, of the account's statements
+that end before it starts (on an earlier day, or on its first day when both give times and that one ends by them at or
+before its start: `endsBefore`), the one that ends last by the bank's times, else their balances (`bank/order.ts`,
+`lastBefore`, as the import's preview weighs it), never the one stored last; when that can't be told it says so
+(`beforeUnknown`) and gives no gap. The Bank card says a gap after a statement of the same day as missing earlier that
+day.
+Statements come newest last day first; of an account's statements ending the same day, the one ending last comes
+first, by the same order, weighed against every one of them ending that day; when that can't be told each says so
+(`orderUnknown`). With `latest` the answer is each account's latest statement alone, chosen that way among all of its
+statements before any paging, accounts in the bank accounts list's order: what the Bank card shows. Lines come newest
+booking day first; `open` takes only those not booked yet before the page is cut, and then the answer also counts the
+lines waiting per bank account over every page (`waiting`) and brings the page's drafts (`proposals`).
+
+**Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
+the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
+running. Its problems come in the order they matter, at most 200 (`shownProblems` in `imports/work.ts`): the blocking
+ones first, then those running it relies on having shown (a changed payroll run), then routine warnings. A problem
+about a payroll run also carries the line the run starts on (`line`), which the card shows after its words. A
+problem's place (`at`) is at most 80 characters with its own words whole: a code, reference or number from the file is
+shortened inside it with `…`, the longest first (`placeAt` in `formats/place.ts`), so `account <code> open items` or
+`statement <ref> line <n>` keeps what it says after the name. The Import
+tab lists the first 8 and every one with *Show more*. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
+bank account, a statement that doesn't balance and a VAT return without its period. A CSV file goes only into the
+business it was uploaded for as an import (`other_administration`, `upload`). An opening or payroll CSV may name its
+company in columns of its own (a name, a KVK number or a VAT id: `COMPANY_COLUMNS` in `formats/csv-common.ts`); one
+that does is checked against the business like an audit file (`csvCompanyProblems` in `imports/company.ts`, the VAT id
+against those the business had on the opening day or in the payroll's months), on the preview and again when it runs.
+An opening CSV may also say its day (`as of`, `peildatum` and the like, or `date` in a balance file): one day in every
+row, and the books' start date (`opening_date` otherwise). Its amounts are in
+the books' currency (euros for the VAT return), read in the notation the file shows (`formats/csv-common.ts`): a file
+whose separators could be either is `unreadable` (`amount notation`), and another currency in a column, a header or a
+cell is `other_currency`. A file whose amounts add up past
+what an exact cent count holds is `unreadable`, and an XML file of more than 2,000,000 elements `too_large`
+(`formats/xml.ts`). Account codes are read whole, as the file writes them, never cut short: where an import can't keep
+one, it says so (below). An audit file must be the business's own (`imports/company.ts`), on the preview and again when it
+runs:
+
+- its currency is the business's (`other_currency` otherwise), and one Whombat doesn't know is refused. A file without
+  a currency element is read as euros, so books kept in another currency refuse it (`currency EUR`); one that gives the
+  element empty (`<curCode/>`) or names a currency it can't read is `unreadable` (`header currency`), for the books and
+  the accountant's figures alike, and has no currency to compare. Its amounts are read exactly in the currency's decimals:
+  one with more is `unreadable`, and a declared total or line count that can't be read is a mismatch;
+- a value the file gives but that can't be read is refused (`unreadable`, blocking), never taken for one it left out:
+  a day (the header's, the opening's, a transaction's, a line's), a debit or credit side, an account's kind (balance
+  sheet or profit and loss) or an open item's (sales or purchase). Only a value that isn't there takes its default:
+  the opening on the file's first day, a line on its transaction's day, the side from the amount's sign, the kind
+  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets); a day
+  given as an empty element is there and unreadable. A day is read whole (`xafDay`): an `xsd:date`, with a time zone
+  of at most ±14:00 or a time of day at most, and anything else after it (`2026-01-01broken`) makes it unreadable. The
+  header's two days must run forwards (`unreadable`, `header dates`);
+- each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
+  id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
+  file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`
+  (`000099998B57`) is compared as `NL…`. A VAT id another business has too decides nothing without a KVK number: the
+  name does then;
+- an identifier the file leaves out, or writes in a shape that isn't one (a fiscal number where the VAT id goes), isn't
+  compared;
+- only when no identifier could be compared does the name decide: the legal name, the short name, a trade name or a
+  former name;
+- a file with no identifier to compare and no company name is refused (`missing_field`, `company`);
+- an open item whose opening line can't be found is refused (`missing_field`), and as the accountant's figures a line
+  without a day, or one after the file's year, is refused (it would count in no month end);
+- an opening balance dated after the file's first day is refused (`opening_date`, `opening <day> after <first day>`),
+  into the books and as the accountant's figures: it can't be the balance of the days before it. The parser says it
+  (`formats/xaf.ts`), so the run, which reads the file again before its first chunk, refuses it too. An opening dated
+  on the first day or before it is the balance the year starts with.
+
+A statement file for one of the
+administration's accounts also gives its figures (`bank`): the account, the opening balance of the statement that starts
+first and the closing balance of the one that ends last, the lines in and out, whether it opens where the statement
+stored before it closed, and whether it adds up: each statement on its own, and the opening plus the money in less the
+money out is the closing (`accountFigures`; the card checks that sum again, also for an older preview), and no
+statement but the one that opens the file opens in a gap (gaps that cancel out don't add up either). A bank file's
+totals say their currency (`totals.currency`): the statements' one currency, or null for several, which have no total.
+The card for several accounts shows the counts, the lines imported before, the repeats and the money in and out in
+that currency, and no total when there is none or for such a preview made before it was said. The command
+`finance_store_import_preview` keeps the answer as a `previewed` import, with the business's version it read (`basis`)
+and what else it read that running it needs unchanged (`depends` in its `progress`; `imports/depends.ts` compares them):
+each statement's bank account with its ledger account and currency, and for an opening that day's opening revision (the
+newest entry number among other imports' opening entries of the day and their reversals dated that day, `openingRevision` in
+`imports/posted.ts`, read before the posted figures). The same document, kind, administration, target and period (only
+the accountant's VAT return has one, kept in the import's `progress`) again answers with the import made of it before,
+unless that one was only previewed, or failed and its business or what it read changed since, or failed as `stale`
+(a chunk found a change under the lock); then it is read again. So
+a return previewed for one period runs for that period, and the same file previewed for another period is another
+import.
+
+
+**Run.** `importsRun` runs only an import whose business, bank accounts and opening are as its preview read them
+(`stale` otherwise: the Import tab reads the preview again), and so does each chunk; one that failed as `stale` is
+refused the same way until it is previewed again. A chunk that changes the chart (an
+audit file's accounts) moves the basis on with it. It marks the import `running`, notes who ran it and hands it to the
+runner (`imports/runner.ts`), which works after the commit, one import of a box at a time. The runner reads the file
+once and cuts it into chunks of a few hundred rows (`imports/plan.ts`, `imports/sizes.ts`). Each chunk is one command,
+`finance_import_chunk`, committed as the person who ran the import (`imports/apply.ts`). The import's `progress` says
+which chunk is next. The same file is always cut into the same chunks, so `startFinance` (`start.ts`, called where the
+server starts) picks up every import still `running` after a restart at its next chunk. Turning Finance on does the same
+for that box's imports, which the switch stops between two chunks, and *Run* on a `running` import hands it to the
+runner again. A chunk that comes late is skipped. When every chunk is in, `finance_finish_import` marks the import
+`done` with its summary. A refusal marks it `failed` with its code, and running it again goes on where it stopped; the
+accountant's figures and an opening balance start over instead, since each is made equal to the file whole.
+
+Each chunk of the accountant's month-end balances after the first checks that the year its first chunk cleared is still
+its own (every row it wrote is there, and no other import's rows came into those months); otherwise another export of
+that year came in while it was stopped, and it is refused as `stale` rather than mix the two. Every chunk emits one `finance.import_chunk` event with ids and counts, and
+publishes `finance.changed`. A failed import gives the apps its code and, when the file was the cause, its problems
+(`error.problems`), and the Import tab offers *Import again* on it.
+
+**Opening balances** (`imports/opening.ts`, `imports/posted.ts`). The opening day is the administration's start date.
+An import makes what opening imports posted on that day equal to the file, so it posts only the difference. What they
+posted is what the books hold from them effective on that day: their opening entries of the day and the reversals of
+them dated that day. A reversal dated later is a movement of its own month, so a new file for the day leaves it there:
+
+- **Balances** are compared per account, leaving out the opening-balance account. That account takes the rest, so each
+  entry balances.
+- **Open items** are compared per account and item reference (`<counterpartyId>:<invoice number>`). Each item line has
+  a line without a reference on the same account that takes it back, so items split a balance without changing it.
+  They go only to the account with the receivables or payables role: open items, payments and reminders read only
+  those. An item an audit file keeps on another account is a blocking problem (`missing_field`, `account <code> role`)
+  until the owner gives that account the role. An item whose side the file says (an audit file's sales or purchase
+  item, or a customer's or supplier's) must sit on that side's account (`missing_field`, `<item> <side> account`).
+- What opening imports posted is read as exact sums, or refused (`too_large`).
+- The keys are cut into ranges (`imports/ranges.ts`), sorted as Postgres sorts under the "C" collation. A chunk covers
+  its whole range, so an account or item the new file no longer names is taken back too.
+
+Each chunk that differs becomes one `opening` proposal made by `import`. It is approved and posted through the ledger
+port in the same command, as the person who ran the import, under the key `fim-<import>-<chunk>` (with `-r<run>`
+after the first run, so a run that starts over never meets an earlier run's keys). Each run notes the journal's last
+entry when it starts: a chunk that finds another import's opening entry after it refuses as `stale`, so a run resumed
+after another opening of that day came in never mixes the two. Its entry carries
+the import's id. A definitive balance after a provisional one posts one difference entry, and its summary names the
+imports it corrected (`corrects`: those whose entries for the day came before its own last entry and the day still
+holds, so a run that posted nothing names nothing new). The same figures post nothing. The summary
+counts and lists the entries the journal holds under the import's id, so one that started over says what its earlier
+run posted too. Before the balances, the import adds the accounts an
+audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties. It adds only
+codes Whombat's chart takes (`ACCOUNT_CODE` in `imports/opening.ts`: up to 20 letters, digits, `.`, `_` or `-`): a
+balance or open item on any other code is `unknown_account` (blocking), and an account of the file's chart it can't add
+is `unknown_account` (not blocking), both read by `readOpening` (`imports/read.ts`) for the preview and the run alike.
+
+Each chunk also keeps which part of the opening stands half posted (`finance_opening_gaps`, one row per administration
+and part). The plan names in each opening chunk the parts whose last range comes after it (`due`), a part not started yet
+included: an audit file's balances go first and its open items after, so its balance chunks name the open items too. A
+chunk that posts records every part it names with its import, and the chunk with a part's last range clears that part,
+whichever import left it. So an import that stops between the balances and the open items leaves the open items
+recorded. The row stays whatever happens to the import (a new preview makes it `previewed` again while its entries
+stay), so no month closes and the start date stays until that part is whole (Settings).
+
+**Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
+administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
+another currency is `other_currency`; an unknown currency, extra decimals, a missing direction, a first day after the
+last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. So is a day or
+time it gives that doesn't read whole (the statement's, a balance's, a line's booking or value day: `2026-01-01broken`
+is no 1 January), one whose element is there but empty, a zone more than 14 hours from UTC (`+14:59`), and a line's
+status element that isn't booked, pending, information or future, a status in the bank's own words (`Prtry`) included:
+never made up from the rest, nor a line left out unseen. A line without a status element is booked. The statement's
+start and end times (`FrDtTm`, `ToDtTm`, else the date-time of the balance that gives that end's day, unless both
+balances are stamped with one moment) are kept beside its days (`from_at`, `to_at`; a time without a zone is read as
+UTC). A statement is known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
+One already there (by bank account and reference) with the same fingerprint, and no time both give that differs, is the
+same statement: the lines it lacks go in and the rest are skipped, so a statement that stopped after its first chunk
+goes on after a restart. Another fingerprint or other times under that reference is another statement, refused on the
+preview, within a file and again when its chunk is stored, under the lock (`duplicate`, blocking). One stored before fingerprints were kept is compared on its days, currency, balances and
+its lines counted and added up; from the same file it goes on and takes its fingerprint. Each chunk reads the
+statement's bank account again: one that is gone is `unknown_account`, one in another currency `other_currency`. A
+statement without an id or sequence number is known by a hash of its account, days, balances and lines, and its times
+when it gives them (one with days only keeps the reference it had). A line another
+statement brought already is skipped, so an overlapping export adds only what is new, and the preview counts a line that
+would be new once per bank account, however many of the file's statements hold it (`bank/repeats.ts`). A line with the
+bank's own reference (`AcctSvcrRef`; `NONREF` and `NOTPROVIDED` are none) is the movement of that reference, day and
+amount, whatever text an export adds or leaves out (`movementKey`); the same reference with another day or amount,
+stored or earlier in the file, is `duplicate` (blocking, `statement <ref> line <n>`), on the preview and under the lock.
+One without it (a payer's end-to-end id is not enough: a payer may use one twice) says only its days, amount,
+counterparty and words, so two movements can say the same: it is the stored line only when its statement can't have
+left that one out, by the two statements' days, times and balances. On a day one of them holds whole, or where both
+start or both end, they overlap, and it is a repeat (an extract inside a longer statement). On a day where one ends and
+the other starts, the bank's times tell first: one's end before the other's start says they share no line on its own,
+and hours that hold the other's hold its every line. Otherwise the money between the one's closing and the other's opening is what
+moved in the hours both hold, if they overlap. It is weighed against every line the other statement holds that day,
+also those another statement brought before it: a statement whose lines are all stored under it is read from its rows,
+another from its own file in the archive, read again while its fingerprint is still the one stored (one whose file
+can't be read so is told only by its times). When all the lines both hold make that money and no smaller set does, it
+is a repeat (overlapping exports); when no set of them can, it is a movement of its own (two €10 coffees, morning and
+afternoon, or morning and evening). When a smaller set makes it too (a debit and its refund left out), only some make
+it, or all do but the two also run on (straight or through the statements between), the line is `unclear_repeat`
+(blocking, `statement <ref> line <n>`). A statement's identical lines are taken in their count's order: as many as the
+statements that are the same brought are repeats, each stored movement once however many statements hold it; past
+those, as many as one of them holds, or another that can't be told brought, can't be told. A movement of its own whose
+hash another statement's line has is stored under a hash of its own statement's (`ownLineHash`), which a re-import of
+that statement finds as its own. The preview decides every line and the chunks carry its answers (`repeat` on a line)
+with what it weighed them against (`evidence` on the statement head, `evidenceOf`: the other statements over the
+statement's days, their figures, times and how many lines are stored under each, apart from the statements of the file
+itself). Under the lock each chunk takes those answers only while that is still so; a statement that came in since, or
+more lines of one, refuses the chunk (`unclear_repeat`), and the next run reads the file and the stored statements
+anew. A line it calls a repeat must find that movement stored, and a line with a bank reference it calls new must not
+find it stored as often as its count.
+An export may say a movement in other words than another export of it (a longer remittance text, a payer's reference
+it leaves out). So a line no line of an overlapping statement says word for word, where that statement holds a line of
+the same day and amount none of this one's lines says word for word, is `unclear_repeat` too when the two statements
+can overlap there with such lines taken as one (`otherWords`, `sharedInOtherWords`; two different bank references are
+never one): in one file, across files and, through the evidence each chunk carries, under the lock. A preview with
+such a line says nothing adds up.
+Two statements whose days and times say one holds the other's part of a day (one has the whole day, the bank's times
+put one inside the other, or both start or both end on it, so one of the two holds the other's) hold the same
+movements there, word for word, and two that start or end at the same moment by the bank's times have the same balance
+there (`disagreements`, `partHolds`). A statement that doesn't, such as a corrected export of the same hours with other
+lines, is `unclear_repeat` (blocking): at each of its lines the other should hold and doesn't, else at the statement.
+A stored statement whose file can't be read again is weighed by the lines stored under it, so only a line it has that
+the other lacks tells. The preview reads the stored lines over the statement's whole days for it; under the lock the
+evidence each chunk carries keeps it, and the next run weighs it anew.
+A statement the file holds twice (the same
+account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
+statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
+statements under one account and reference in one file are `duplicate` (blocking) on the preview. The times its copies
+give are gathered, each end from whichever copy gives it: a copy is weighed against all of them, so one with days only
+never lets two copies with other times pass, and the first copy, which is stored, carries them all, to be compared with
+a statement stored under the reference and to fill each end that one was stored without (the start and the end on
+their own). Each statement's own
+problems (a line its reader couldn't read, which it leaves out of the lines, a line without a day, a missing balance)
+are said before it is taken for a copy, for one stored before or for one the file's earlier run stored part of, and
+block the file as they would on their own; the same problem of two copies is said once. The preview says a line the
+file holds before as a repeat (`bankLinesRepeated`, by the same rule against the file's earlier statements), apart from
+the lines imported before (`bankLinesImportedBefore`: those it calls another statement's, and those stored under the
+statement already; a line it can't tell is in no count, and the card says only this count, or for a preview made
+before it none when such a line is there), and counts the money in and out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat
+once. Its opening and closing are those of the statement that starts first and the one that ends last, statements of
+one day ordered by the bank's times, else by their balances (one opens where the other closed; `bank/order.ts`); when
+that still leaves statements with other figures it says so (`bank.unordered`: no opening or closing, nothing adds up).
+The preview checks that each statement balances and that it follows on from the closing of the statement before it:
+the one, of the file's and of those stored, that ends last before it starts (on an earlier day, or on its first day by
+the bank's times, both given), of one day by the bank's times, else their balances (`order.ts`, `lastBefore`, which the
+Bank route uses too), never by which came in first, so an extract inside a longer statement follows on from nothing.
+It is weighed once all the file's statements are gathered, each with every time its copies give and those stored under
+its reference, against all of them wherever the file has them (`continuity`), and the gaps are said in the order of
+their days and times; `followsOn` is that of the statement that opens the file. When that one can't be told, the preview and
+its card say so (`bank.beforeUnknown`) and say no gap. A file's chunks are cut in the order its preview read the
+statements (`depends.statementOrder`: by days, then the bank's times); a preview kept before that order runs by days
+only, so a run an earlier release started resumes at the chunk it stopped at. A chunk holds at most as many statement
+heads (500) and lines (2,000) as its command takes: it is cut before a head only when it holds 500 already, so every
+chunk an earlier release cut that its command could take is cut the same. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
+and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
+every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
+
+
+**Payroll runs** (`imports/payroll.ts`). A run is stored once per administration, provider (`csv`) and run reference
+(`finance_payroll_runs`). It gets one draft `payroll` proposal on the period's last day. Its lines are placed by what
+they are, not by the provider's account codes: on the account with that part's role (`payroll_payable`,
+`wage_tax_payable`, `pension_payable`, `wages`, `employer_charges`, `pension_costs`), else on the template's code for it
+(1760, 1770, 4000, 4010, 4020) while that account still has the template's name, so a chart with other codes books
+payroll by its roles. Charges and pension costs fall back to the wider wage accounts. They are added up per account. A
+line whose words say nothing, on either side, can't be placed: it goes to the suspense account, apart per account of the
+provider's and named by it. A file's runs are told apart by the reference as stored (its first 80 characters). A
+problem names a run whole (`run <ref>`) when it fits, else by the reference's start (`run <start>…`), and carries the
+line the run starts on in its own `line`, which no other run of the file shares (`imports/payroll-said.ts`): a run whose
+reference only reads like another's cut one is still told apart. A run under a
+reference already stored is skipped; when its period or lines differ (compared by the fingerprint the stored run keeps,
+or for a run stored before it was kept, the one its import kept in its `progress`), the preview says so (`duplicate`,
+`run <ref> changed`, not blocking, before the routine warnings) and keeps, by full reference, exactly the runs whose own
+warning its list shows (`depends.payrollSaid`); changed runs that don't all fit in the list beside its blocking problems
+make the file `too_large` (`payroll runs changed`). Each chunk compares its runs again under the lock: a repeat is
+skipped, and a changed run whose exact reference the preview kept is left as it was and counted apart
+(`payrollRunsChanged`, “changed pay runs left as they were”); any other changed run (its original came in after the
+preview) refuses the chunk as `stale`, naming the run (`duplicate`, blocking), and a new preview of the file says it. A
+preview kept before `payrollSaid` kept `depends.payrollChanged` and said runs in words cut at 80 characters: a run
+counts as said there only when its list shows the run's words and they name no other run it kept (`saidRuns`), and one
+whose words stand for two of its runs counts as changed since (`dependsChanged`), so *Run* asks for a new preview. A run the same import stored before it stopped and was
+previewed again counts as made, with its draft, not as a repeat; so do a bank file's statement stored under its own
+document by an earlier run of the same import, and its lines already under that same statement (a line another statement
+of the file repeats stays a repeat).
+
+
+**The accountant's figures.** An audit file as reference replaces the month-end balances of the days it covers (the
+header's start and end day; a file without both is refused). It gives a balance only at the month ends on or before its
+last day (`xafMonthEnds`): a month it ends inside keeps the month end it had, which the preview says (`missing_field`,
+`month end <day>`, not blocking), and a file that covers no month end is refused (`month end`). Its first chunk clears
+its own days, which hold every row it writes, and a chunk with a row outside them is refused, so each month end is one
+export's. It keeps every account the file has a balance on, under its exact
+code, also one Whombat's chart can't take (`70/01`): the comparison matches a balance only by that code, so it stands
+beside nothing in the books rather than going missing. A code of more than 40 characters, or with something
+unprintable, is `unreadable` (`account <code>`, blocking), so nothing is replaced. The preview and the run read the
+file through one function (`readXafReference` in `imports/read.ts`, `imports/reference-balances.ts`), so the rows the
+preview counts are the rows stored. Until it is done, the comparison of a period in that year waits (see Reports). A VAT return needs its period in the preview and
+replaces the earlier import of that period, in one chunk. The period must be one of the business's own VAT periods (a
+month, quarter or year as it files) that ends on or after its books' first day, and the books must be in euros
+(`imports/reference-vat.ts`); figures typed in by hand are held to the same. A file that names its period or the VAT id
+it was filed under must name that period and one of the business's VAT ids in it.
+
+## Booking
+
+Finance's parts hand work to each other through `hooks.ts`. After a commit, `dossiersReady` names dossiers that became
+`ready`, and `bankLinesStored` names new bank lines. The listeners run as background work, one burrow at a time.
+`startFinance` registers them when the server starts. They commit in chunks as Finance's own signer, `Finance`
+(`principal.ts`).
+
+**Drafts from dossiers** (`booking/dossiers.ts`). A ready dossier with an administration gets a draft from core's
+`buildInvoiceProposal`:
+
+- the account is the counterparty's default in that administration, when it fits the side: a revenue account for a
+  sale, an expense or asset account for a purchase. One that doesn't (a supplier the business now sells to) is no
+  default, and neither is the VAT code learned with it;
+- the VAT code is the one the invoice reads, else the code of the Dutch rate it names (or its totals work out to), else
+  the counterparty's default there, else that account's own; a stated rate that differs from the counterparty's
+  default is `review`, and so is a default that doesn't fit the invoice: a code that charges VAT on an invoice without
+  VAT or at another named rate, or a code without VAT on one that names a rate above 0%;
+- where the other party is from is read from a VAT id first (the invoice's, then the counterparty's as saved), then an
+  address's country (the same order; core's `partyCountry`). On a purchase a Dutch code, from the rate or learned,
+  needs a supplier read as Dutch: from elsewhere or from nowhere, the line is `review`. A sale stays Dutch unless its
+  buyer is read as from elsewhere. The UBL reader places the parties the same way for its tax categories;
+- under reverse charge the VAT the buyer charges themselves is at the invoice's rate only when that is a Dutch one (21%,
+  9%); a foreign rate or none leaves the line `review`;
+- without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
+  Whombat's guess (`placeholder`), so the draft can't be approved until the owner chooses an account and the VAT. A
+  difference between the totals too big for rounding goes to suspense marked the same way;
+- a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself;
+- **credit notes**: a credit note linked to an invoice books its payables or receivables line on that invoice's item
+  (`booking/facts.ts` `creditItem`, core's `creditedItemRef`): the item the invoice's posting opened, or while it isn't
+  booked, the one its number will open. The owner's link wins over the number the credit note names, which stays on it
+  as what the document said; one without a link books on that number. The link must fit: an invoice of the same
+  supplier or customer, kind (bought or sold), business and currency, not set aside (`duplicate`, `not_invoice`,
+  `error`), with one item, and when booked, with at least the credit note open (in the books' currency; in another,
+  anything open) unless the owner's *Ready* answered `credit_link` for that very invoice. Otherwise the documents
+  planner asks `credit_link` and no draft is made. Booking checks again as it drafts: a link that stopped fitting
+  since the credit note was ready plans it again (`saveDossier`), so it asks rather than sit ready without a draft.
+
+The draft is stored with `storeDraftProposal`, made by `rule`, and the dossier becomes `proposed`. A dossier that isn't
+`ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A ready
+dossier with an administration and no draft that a restart (or the switch) left behind gets its draft when the server
+starts and when Finance is turned on (`draftStrandedDossiers`). One whose last draft the owner rejected, or whose entry
+was reversed, waits for the owner's *Propose a booking*. A booking
+line points to the dossier's evidence document: the original first, then the UBL file, the PDF, a copy, an attachment.
+
+**Drafts from bank lines** (`booking/bank-lines.ts`, the pure part in `booking/match.ts`). The open items are the
+lines on the receivables and payables accounts, summed per `item_ref` where the sum isn't zero (`booking/facts.ts`), read
+in one snapshot and in their books' currency. What draft payments (drafts of a bank line, whatever their kind) already
+take of an item is counted off first, exactly: drafts adding up past what a number holds leave the item settled. An
+amount counts towards a match only when the line and the item are in the same currency. For each new line, in date
+order:
+
+1. **Its own administration's item.** Core's `bestBankMatch` must be sure: a reference that names the item (an
+   end-to-end id, the payment reference, the invoice number), or the counterparty's IBAN with exactly the open amount.
+   The draft books what the line pays against the receivable or payable with the item's `item_ref`; a part payment
+   leaves the rest open. Matching hands on the very item that scored, with its administration and side, since two
+   businesses can each have an item with the same reference.
+2. **Another administration's item,** on a sure match only. The invoice stays where it was booked and the line stays
+   `new` at its own administration. The owner gets the question `paid_by_other` at the invoice's administration,
+   naming the bank line (`bankLineId`): on the invoice's dossier when it has one, once while it is open, else one open
+   question per bank line. Booking or setting the line aside answers it. This comes before a fee's words: a line with
+   both could be either, so the owner decides.
+3. **The bank's own costs.** Money out, no counterparty IBAN, and a fee's words. The draft books it on the account
+   with role `bank_costs` (4900 in the template, VAT exempt), in the base currency only. Bank lines don't keep the
+   bank's transaction code, so the words are all there is to go on.
+4. **Anything else** stays `new` for the owner.
+
+A drafted line becomes `proposed` with its proposal. A line that has a live draft already keeps it.
+
+**Proposals** (`booking/proposals.ts`, `commands/booking.ts`). The owner lists, reads, makes, changes and rejects
+proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and the start date. A
+proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A draft for a dossier is made
+only while the dossier is `ready` or `proposed` with no question open, by the route and the assistant's tool alike
+(`not_ready` otherwise): a dossier the owner still has to check waits for their answers. A change needs
+`expectedVersion` and keeps the draft a draft; it may carry the whole set of lines. A changed draft becomes the
+changer's, so a later draft run leaves it alone. The assistant's lines carry no placeholder mark, so while the draft
+holds Whombat's guess, a line it leaves on the account that has the suspense role now keeps the mark; only the owner's
+save drops it. A new draft of the assistant's for a dossier or bank line with a live draft keeps that draft's guess the
+same way. A bank line's draft, made or changed, has the bank line stamped on its lines on the statement's bank
+account (`bankLineId`); a line naming any other bank line loses it. A line's other links must stay in the draft's
+business (`ledger/links.ts`), or the save is `bad_request`:
+
+- its counterparty is one of this box's;
+- its open item (`itemRef`) names a counterparty of this box, the line's own when it has one, and is this business's,
+  in no business's books yet, or the draft's own invoice (its counterparty and number);
+- its document is one of the draft's dossier's. The owner's own entry without a dossier may also cite a statement or
+  an import file of the business.
+
+A proposal of kind `opening` made by hand is refused: only an import posts an opening balance. The list pages by `createdAt|id` and refuses a cursor it never gave.
+After a posting:
+
+- the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
+- the main line's account and VAT code of an invoice become the counterparty's defaults in that administration. A
+  booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
+  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase).
+
+Rejecting a draft keeps the owner's reason on it (`rejectReason`) and gives its bank line back as `new` and its dossier
+back to where the planner puts it (`planDossier`, the dossier as it stood with its draft): `ready` when everything about
+it is settled, else `needs_review`, with its questions brought in line as any change of a dossier brings them. No draft
+follows by itself. Reversing an entry does the same for the dossier and bank line it booked.
+
+**`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
+for a draft (`propose`). A line in another currency than the books' is drafted only at the rate the owner gives
+(`fxRate`, books' currency per unit of the line's); without one, `fx_rate` is what is missing. A draft asked for is
+matched as above, a line that has a draft already without what that draft takes of the items (the new one replaces
+it); a line with no sure match goes to the suspense account,
+and so does what a payment takes beyond its item, each marked as Whombat's guess (`placeholder`): the draft waits until
+someone chooses where the money goes. A payroll line Whombat can't place is marked the same way. A booked line refuses
+all three.
+
+**The journal** (`booking/entries.ts`). Entries list newest number first, filtered by date and by account. Each names
+the number of the entry it reverses and of its reversal (`reversesNumber`, `reversedByNumber`), which may fall outside
+the list. One entry comes with its trail:
+
+- the proposal as approved;
+- its dossier;
+- the documents: the lines' own, the dossier's, and the statement each bank line came in;
+- its bank lines;
+- who approved it, when, at which version and through which card.
+
+## Reports
+
+`reports/` reads the journal of one administration. Balances are signed, debit positive.
+
+- **Trial balance** (`balances.ts`): each account's opening, debits, credits and closing for a span within one fiscal
+  year; a span across a year's start is refused (`bad_request`). Revenue and expense accounts start each fiscal year
+  at zero; earlier years' result is added to the retained earnings account's opening, and while no account has that
+  role and there is such a result the trial balance is refused (`no_retained_earnings`). Sums come from Postgres as
+  numerics and become numbers only while they hold every cent; past that a report is refused (`too_large`). Its sums
+  and the accounts they are shown under are read in one snapshot (`inSnapshot`: a repeatable-read, read-only
+  transaction on the pool, or the caller's own transaction), so a chart change while it reads shows in all of it or
+  in none.
+- **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
+  (cursor `date|number|line`). A revenue or expense account's balance starts again at zero on each fiscal year's first
+  day, as in the trial balance, so a ledger or its file across a year's start never carries last year's result. Each
+  row names its document, dossier and bank line. A page's account, opening, the sum before its cursor, its lines and
+  their dossiers are read in one snapshot.
+- **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
+  dossier's fields), original amount (reversals come off it; for an item an opening import brought, what the opening
+  imports posted on it and what reversals of those entries undid, so a later file's correction, or reversing it,
+  changes it and is never read as paid) and dossier, each from that
+  side's own first booking. Sums
+  are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
+  (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
+- **VAT return** (`vat.ts`), for books kept in euros only: in another base currency it, the comparison and their
+  exports are refused (`vat_not_eur`). Every line of the period counted by core's Dutch rules (`vat-nl.ts`), except
+  opening entries an import posted (and their reversals) and lines on the VAT accounts marked `none` (a settlement with
+  the tax office, a transfer between the VAT accounts), which carry VAT an earlier return counted; an entry merely
+  labelled `opening` counts. A line whose VAT code doesn't fit where it stands (core's `vatLineMisfits`, as posting
+  checks it) is listed to review and counts nowhere. An entry at 21% or 9% whose VAT isn't that rate of what it is on
+  (core's `dutchVatMisfits`: a sale as posting checks it, and a purchase's input VAT against its base, input VAT without
+  a code counted with it) counts as booked and is listed as `vat_mismatch`, its first base line; only entries that
+  don't fit by their own lines have their invoice's lines read (`entryInvoiceLines`). A reversal and the entry it undoes
+  cancel each other out, and neither is listed, only when the return holds both (`reversalPairs`); a return that holds
+  one of them judges it on its own, a reversal measured by the invoice of the entry it undoes, whose lines it copies.
+  Lines are read in the journal's order, so the list follows it. An account a bank account books on is the bank, whatever role the
+  chart gives it: its lines count nowhere, and one with a VAT code is listed to review. Settings change which accounts
+  are the bank only while the return reads none of their lines, so a mapping never changes a return already counted.
+  A base is always the line's booked amount, never the VAT base the line names. The return is read in one
+  snapshot. Cents are added per
+  rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
+  rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
+  line Whombat can't place is listed to review and counts nowhere: 500 at a time in the journal's order, with how many
+  there are in all (`toReviewCount`) and a cursor to the rest (`toReviewNext`, `date|number|line`); the figures are the
+  same on every page. The return is `closed` when every month of the period is.
+- **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
+  (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
+  accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
+  rubric; the base beside a VAT column is keyed `<rubric>.base`. A column the accountant's figures leave out (a return
+  of the VAT only, a blank cell) isn't compared. Per account, the balance at the period's last day against the
+  accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. A row's difference is
+  exact or refused (`too_large`). An explained row carries the owner's explanation and when it was given; a row whose
+  figure the accountant's leave out is `no_reference`, not compared. Beside the rows, how many lines the books' return
+  still waits on (`vatToReview`): while any stay, its figures can still change. And for each side, the import that
+  stored all of the period's figures there, with its file and when (`sources`): none for figures typed in, or stored by
+  more than one import, so a preview or another period's import is never named.
+  An audit file of the accountant's balances replaces the months it covers in chunks, the first clearing them. While
+  one that covers the period's last day runs, or stopped or failed with rows of its own written, and no other import's
+  rows are on that day (they would have come after its first chunk cleared the month), the comparison waits: `waiting`
+  names the import and whether it runs or failed, there are no rows, and its CSV is one line saying so. It ends when
+  the import runs to the end, or another export that covers the month replaces it there. Whether it waits and the
+  figures are read in one snapshot: a repeatable-read transaction on the pool, or the command's own under the burrow's
+  lock.
+
+**Differences** are kept in `finance_differences` until the owner explains them. Reading the comparison records them
+first when something changed (`finance_track_differences`):
+
+- a new difference is added as open;
+- an explained one whose amounts changed opens again, its explanation kept to read;
+- an open one that went away is removed.
+
+While the comparison waits, the differences stay as they are and explaining one is refused as `stale`.
+`finance.differencesExplain` carries the amounts the owner saw; when the figures moved since, it is refused as `stale`
+with the difference as it is now. `finance.referenceSetVat` replaces the accountant's return for a period as typed.
+
+**CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
+Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
+file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
+page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
+review with more than 250,000 lines is refused (`too_large`) rather than cut off.
+
+The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
+version a change is sent with is the one those accounts were read at.
+
+## The assistant
+
+The assistant gets Finance tools (`packages/core/src/contracts/mcp-finance.ts`, handlers in
+`apps/server/src/finance/assistant/tools.ts`) only in the owner's own turns while Finance is on. A turn is the owner's
+own (`ownersOwnTurn` in `module.ts`) when:
+
+- the owner started it: they wrote (`dm`), mentioned the assistant in a message of their own (`mention`), asked for
+  more (`expand`) or answered its card (`approval_granted`, `approval_declined`); a `retry` counts when the turn it
+  tries again (followed back through `retry_of_id`) did;
+- it is a chat reply, not a run or a search answer;
+- it acts for the owner, nobody else asked it, and it isn't capped;
+- its conversation is the owner's private Chat with this assistant: their DM or one of their task chats (`dm`, with the
+  owner as its person and this assistant as its agent), which nobody else reads.
+
+Branch rooms and channels, turns a member asked for, outsiders' turns, turns Whombat or the assistant woke by itself (a
+schedule, a background job's notice, a finished task), Looks ahead, triage, search answers, update notes, automation
+steps, councils and T3 Code reports never get them. `served.ts` leaves them out of the tool list (the `finance` selection,
+loaded with `financeServedIn`), every handler checks the turn again, and every command checks it a third time.
+
+| Kind | Tools | What happens |
+|---|---|---|
+| Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
+| Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
+| Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
+
+`finance_set_fields` never changes a field the owner set themselves, and each value names one of the dossier's own
+documents and the words there, which must be on its page. A new currency converts the amounts it doesn't give again to
+the same value in its decimals (refused when one can't be held or is the owner's). A comparison the assistant reads keeps the differences up to date as the route does.
+
+**The owner's card.** An act command names a card builder in its `assistant` option (`assistant/cards.ts`). Its
+`requiredKey` refuses outside the owner's turn or while Finance is off, then returns the key `billing.write` forced to
+Ask, whatever the assistant holds, so the card never offers “Always allow”. The approvals engine makes the card in the
+turn's conversation. Its words are in the owner's language (EN or NL): a generic title with at most the business's
+short name, a question that names nothing at all (one of the fixed `finance.card.*.question` sentences, which take no
+values: “Put this document in this business?”, “Close this month?”), and in “What happens” the exact payload: every line's account, side and amount in the business's own
+currency (with its amount in another currency and the rate, when it has one), the date, the draft's version that the
+yes posts, the business, the dossier's party and number. A settings card shows the whole change: every account in the
+save, a new one with its kind and whatever else it is given, a changed one field by field from what it is to what it
+becomes (a field the save leaves out is emptied, so that shows too); a bank account with its currency, and a change to
+one field by field.
+
+Those words stay on the card (`approvals/finance-card.ts`, a card whose action carries `data.finance`). The action the
+log signs keeps only its type, and every event text names only the act: “Asked to post a booking in Finance”, “Approved
+Dusty’s request to post a booking in Finance”. A note the owner adds to a no is never signed, and a failure's reason
+stays on the card. The reply a no posts under the card (`commands/approvals.ts`) says only “@Dusty, I declined the
+Finance step.” in the owner's language (`financeCardDeclined`); with the owner's note after it, the reply is marked as a
+Finance message, so a link and the desk show it as the fixed line and search leaves it out. The Inbox row, the push that previews it and the lock screen's live activity say only “A Finance
+step waits for your OK”. The live activity's words come from core's `approvalLiveActivity`, which the server's pushes and
+the phone's own realtime updates and reloads share: for a Finance card it shows those words (`liveActivity.financeWaits`)
+whatever the card's question says, and an app installed before that shows the question itself, which names nothing.
+Search never indexes the card, and a member's copy of it names only the kind of change.
+
+So a Finance card is said yes to only on the approval itself, where its words are. Home's Inbox (`home/overview.ts`)
+offers only *Open approval*, a link to `/chat?approval=<number>`, and the web's Inbox opens the approval from it. The
+work list (`read/work-overview.ts`) offers decline and open, with no yes. The Desk Display (`desk/glance.ts`) shows it
+with `financeCardOutside`'s words as waiting on the phone (`phoneReason: 'money'`), with a no and no yes, also when the
+display holds the PIN, and `desk/service.ts` refuses a yes from it. *Approve later* is refused for it
+(`commands/approvals.ts`): a Finance step runs now or not at all.
+
+`finance_post` makes no card for a draft that still has problems (`proposalView`'s `problems`). It answers
+`proposal_problems` with the list, as posting would, so the assistant fixes the draft first. Nor for a draft that no
+longer fits what it books: it runs approval's own `checkDraftFits` first and answers `draft_outdated` or
+`bank_line_mismatch`.
+
+On the owner's yes the engine runs the command again as the assistant. `financeActor` lets that run through only when
+the owner decided the card, it was asked for them, and the turn that asked was neither capped nor a member's. The
+command checks the version it was asked with, so a draft changed since then is refused as `stale`. Every card carries
+its whole facts (`FinanceCard.facts`: the ids, versions, amounts, names and values its words are written from, in full
+and in no language), and the approval keeps a digest of the act and those facts in its action (`data.facts`), which
+the signed log leaves out. At the yes its `requiredKey` makes the card again from the books as they are, inside the
+transaction, and compares the digests (`cardStillTrue`): facts that changed (an account renamed, a value a change
+starts from, a line's account remapped, a bank account changed), or a card asked before its facts were kept, are
+refused as `stale`, and the assistant asks again. A card's lines show every change: each changed field of an account or
+a bank account has a line of its own; a name that only says which account or party a line is about is shortened inside
+it (60 characters), so the line's amount or change stays on it; and a line longer than an approval keeps (280
+characters) goes on over the next, never cut (`cardLines`). A posting records
+the card as its `decisionRef`, and the journal's trail shows it. `finance_post` derives its key from the proposal and
+its version, `finance_reverse` from the entry, so two cards for the same draft or entry book it once.
+
+**Sessions.** What Finance gave back lands in the engine's session. A turn that has it in view is marked for good
+(`dispatches.finance`, migration 0067; below), and a session holds it (`financeHeldIn` in `runtime/sessions.ts`) when a
+turn that ran in it was marked or called a Finance tool. Every later turn on such a session is a Finance turn, however far
+the window has moved since. Such a session, and one a turn served Finance ran in (its `served_tools` hold a Finance
+tool), is carried on only by another turn served Finance: a chat reply's next turn, a retry and a run's next turn alike
+(`financeSession`). Any other turn there starts a fresh session with the thread's recent messages, so turning Finance
+off, or a turn that isn't the owner's own, never brings it back.
+
+The engines' own search of past sessions (`session_search`) reads every session of the owner's profile, Finance's
+included. It runs inside the engine, and the server hears of it only as a late activity beat, while the agent's posts go
+straight to the server, so a reply built from what it found could not be marked in time. So once Finance was ever on (a
+`finance_module` row, whether it is on or off now), no turn keeps it, the owner's private Chat included: the server
+sends `pastSessions: false` in every turn's dispatch context (`pastSessionsOf` in `module.ts`, called from
+`runtime/context.ts`). The turn's tool policy (`hermes/policy.ts`) then blocks `session_search` with a plain reason that
+points to Whombat's own `search` and `read_conversation`, which still give the owner's recall and keep Finance's answers
+private (below). Digger, whose tool list follows that policy, neither offers the tool nor names it in its prompt. A turn
+a member asked for has its own block there already. On a box that never had Finance the field is absent and nothing
+changes.
+
+**Memory.** The engines' memory and skills go into every later prompt, channels and members' turns included, so a
+turn in which a Finance tool ran, or that has a Finance answer in view, writes nothing there. The turn's tool policy names Finance's tools as `privateTools`
+(`FINANCE_PRIVATE_TOOLS` in `hermes/policy.ts`), and each engine decides per call. Once one is let through, `memory`, `skill_manage` and `write_file` or `patch` under the profile's skills are
+refused with a plain reason, and the turn gets no post-answer review. In Hermes the plugin keeps that mark per session
+(`whombat_hermes/policy.py`), and its review wrapper (`review.py`) also skips a review whose conversation called a
+private tool. Digger's compiled policy keeps it for the turn (`withPrivateTools` in `digger/src/tools/policy.ts`). A
+turn that calls no Finance tool and has no Finance answer in view keeps memory, also in the owner's Chat with Finance
+served.
+
+**Finance answers.** A turn has what Finance gave back in view (`financeInView` in `runtime/finance-view.ts`) when it
+may read it at all and holds it. One check decides the first (`financeReader` in `module.ts`): a turn for the owner, in
+their private Chat with this assistant, not from the desk (by what its dispatch stored, below; a retry by its first try
+too), not a search answer and not asked by a member. Its prompt, `read_conversation`, the files on messages and whether
+its posts are marked all ask it, so any other turn reads a Finance answer as the fixed line and gets none of its files.
+It holds it when it is marked already, when a Finance tool ran in it, when the session it continues holds it (`financeHeldIn`), when it
+carries on after a yes to a Finance card, or when its request, its whole thread, or without a thread the room's latest
+30 messages as of the turn's start, and every message since, hold a Finance answer or a Finance card (so what its window
+showed stays in view until the turn ends). Such a turn is marked (`markFinanceTurn` in `runtime/finance-mark.ts`) as its
+context is built, with the activity row of its first Finance call, or when `read_conversation`, `read_attachment` or the
+runner's file fetch shows it an answer or a file on one in full (`financeTurnNow`). It gets `memoryWrites: false` and
+`financeTurn: true` in its dispatch context, and its policy closes memory, skill files and the review from the start. A
+turn marked already gets them too, also one that may not read the books in full (a desk question that called a Finance
+tool by name): the mark closes, it never opens a read. The prompt itself shows Finance answers as
+`read_conversation` does (below): a turn in a thread of a flat room reads the room's top-level answers as one line.
+A running turn's follow-ups (`runtime/steering.ts`) bring a Finance answer or card, the owner's note under a Finance
+card or a message with a Finance file only into a turn marked as a Finance turn, its words and files read by the same
+check as its prompt; for any other turn the offer stops before such a message (`ownTurnMessages` with the turn's mark),
+and it runs as its own turn, a Finance turn from its start. The mark is what the turn's engine was told, so a turn that
+runs with every tool never takes one in.
+What the assistant posts in such a turn, or in any turn marked already, is a Finance answer: `postMessage` stores
+`messages.finance` (migration 0066), asking the same question as it posts (`postedWithFinance`), so a reply before the first Finance call isn't one and every reply after is. A
+card that moves to the end of its thread off a Finance answer (`domain/card-move.ts`) keeps the mark, whoever moves it. The
+view is told by the place, not the session id, so a fresh session in that thread (a reminder, a task report, Finance
+switched off, a yes to a card) and an engine's shortened session under a new id are covered alike. A box that never had
+Finance is asked one read. A Finance tool's call is known by its activity row, written before the call runs
+(`withToolActivity` in `runtime/activity-mcp.ts`), so a Finance card it posts is marked too. When that row can't be
+written (the turn isn't claimed or running any more, or the write fails), the Finance call doesn't run and the agent
+reads `unavailable`.
+
+Search never indexes a Finance answer (`unsearchable` in `domain/search-index.ts`). `read_conversation` shows a
+Finance answer or card (`financeMessage` in `runtime/finance-mark.ts`) in full only to a turn that has Finance in view
+as it reads, and only in that turn's own thread (or, without one, at the room's top level). Any other turn reads one
+fixed line (`financeAnswersAsLines` in `runtime/outsiders-view.ts`): one in another thread of the owner's Chat or in a
+channel, and one in a flat room (a task chat) whose window of 30 has moved past an old answer and reads back with
+`before` or a long `limit`. A turn that does have Finance in view writes nothing to memory and marks what it posts. Its Inbox row and push say only “{agent} answered in Finance” in the owner's language
+(`finance.answer.notice`, `domain/message-notify.ts`). A Finance answer that asks (`asks`) is the same line wherever a
+question shows: Home's Inbox (`questionItems` in `home/overview.ts`) without its quick replies or its chat's title, the
+work list (`read/work-overview.ts`) with only *Open*, and the Desk Display (`questionAsk` in `desk/glance.ts`) with no
+detail, answered on the phone (`onDesk: false`, `phoneReason: 'money'`). A turn with Finance in view lists nothing in
+Done today: its `report_done` answers ok and records nothing, so its words never reach the desk. Its `report_change`
+answers ok without a `changeId` and records nothing for Home's Done recently or the signed log, and `set_chat_title`
+keeps the chat's title (`mcp/tools.ts`).
+
+**Finance turns.** A turn with what Finance gave back in view runs only Finance's short list (`FINANCE_TURN_TOOL_NAMES`
+in `packages/core/src/contracts/runner-finance.ts`): the 17 Finance tools, `post_message`, `reply_in_thread` and
+`post_card` in its own conversation (the owner's private Chat), `read_conversation`, `search`, and `report_done`,
+`report_change` and `set_chat_title`, which record nothing there. The server checks it in `callTool` (`mcp/server.ts`,
+`mcp/finance-turn.ts`), where every call of Whombat's tools runs, from the turn's mark alone: the prompt, a Finance call,
+a `read_conversation` that shows an answer in full and a read of a file on one each mark the turn before the agent sees
+anything, so the check reads nothing more. Every answer of Whombat's tools in a marked turn says so in its `_meta`
+(`FINANCE_TURN_META`, `whombat/financeTurn`), the answer of the call that marked it included. Any other tool is refused as `forbidden` before its arguments are read, and a post to another
+conversation is refused too. The agent reads that the owner's books are open
+and that anything else needs a new chat. A turn that starts without Finance in view becomes one at its first Finance
+call. The engines keep their own tools to the same list (`hermes/policy.ts`): from the start when the dispatch context
+says `financeTurn`, only Whombat's short list and the local reads (`read_file`, `search_files`, Claude Code's `Read`,
+`Glob`, `Grep`, `LS`, the skills' list and pages, `clarify`) run; otherwise the policy's `privateTools.allow` and
+`refused` switch them to it at the first Finance call, per call in Hermes's plugin (`whombat_hermes/policy.py`) and in
+Digger (`withPrivateTools`, which also drops the rest from the model's tool list; helpers share its policy; `turn.start`
+carries `allow` and `refused` in `DiggerToolPolicy`). Commands,
+file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused. A turn that becomes
+one through a read switches the same way before its model reads that answer, from the `_meta` mark: Digger's MCP tool
+(`digger/src/tools/mcp.ts`) marks the shared policy (`markPrivate`) and flags the result (`outcome.financeTurn`);
+Hermes's MCP bridge (`hermes/mcp-bridge.mjs`) first leaves a file in the profile (`whombat-finance/<dispatch>`,
+`hermesFinanceMark` in `hermes/config.ts`), which the policy names as `privateTools.seen` and the plugin reads before each
+call and before the review. An answer the bridge can't mark is held back. The Hermes provider flags every tool result
+once the file is there and removes it when the turn ends; the plugin keeps the switch for the session. Digger's
+`turn.start` says `financeTurn` when the dispatch context does, and Digger marks the turn's policy before its first call
+(`buildTurnTools` in `digger/src/turn-tools.ts`). It flags every tool result it hands on once its policy has Finance in
+view (`privateInView`), at the one place the loop's events leave for the runner (`toWireEvent` in
+`digger/src/turn-runner.ts`): a tool's own answer and the loop's refusal of a call it never ran (an unknown tool, bad
+arguments, a repeat) alike, and a helper's or a code run's call that showed the books, whose own events stay inside
+that call, reaches the runner on the parent's result. A result cut down to fit the wire keeps the flag
+(`digger/src/wire-bounds.ts`). A missing answer's recovery (`replyOnly`) runs no tools and
+has no post-answer review in either engine, and when the runner's activity saw the books in the first run, the runner
+starts it with `financeTurn: true` and `memoryWrites: false` (`carriedContext` in `runner/src/turn/attempts.ts`): the
+bridge's file ended with that run.
+
+What such a turn leaves behind keeps no words. Its activity rows from the server keep the tool, the state, their ids and
+an error code (`failureCodeOf` in `runtime/activity-mcp.ts`), never an object or a reason; the runner's rows of its
+engine's tools keep kind and state only (`ActivityRecorder` with `finance`, from the first Finance call it sees, or from
+the first result flagged `financeTurn`), and the server keeps a marked turn's runner rows to that too, whatever a runner
+sends (`recordActivity` in `runtime/activity.ts`; a Whombat row keeps its error code). Its
+failure keeps no detail and posts only Whombat's own sentence (`runtime/failure.ts`), its stored error and the log keep
+the failure's kind (`keptError`), any error of one of its tool calls is logged by kind (`toolFailureLog`), and an MCP
+request that fails on a box where Finance ever was is logged by kind too.
+
+The desk never runs Finance: a turn from the desk is not the owner's own turn (`ownersOwnTurn` in `module.ts`), so it is
+served no Finance tools and carries on no Finance session. Where a turn came from is stored on its dispatch when it is
+made (`dispatches.from_desk`, `newTurnFromDesk` in `desk/origin.ts`): from the desk when its request is a question asked
+at the desk screen (its client id `desk:…`, which `postMessage` hands to the queue), when the person decided a card
+there (`atTheDesk` around that commit in `desk/service.ts`), when the card it carries on after was decided there, or
+when it carries on a turn from the desk: the turn the agent acts in, the turn it tries again or requeues after a usage
+limit (`runtime/failure.ts`), the turn that started its run, the turn that asked for the card it carries on after (a yes
+or a no: `carriesOnApprovalId` on the decline's reply and its wake), or the turn that posted the card its request is (a
+Vault or connect card the person answered, which `guides/` names as `carriesOnDispatchId`) (`domain/dispatch.ts`,
+`domain/wake.ts`, `commands/run-recovery.ts`). A request that is only a message a turn wrote carries on nothing of that
+turn by itself: More detail asked for on the phone under an answer the desk got is a phone turn (`requestMore`). Where a card was
+decided is kept on it (`approvals.decided_at_desk`, set with every decision and cleared by Undo), and the approval
+engine carries out an answer from the desk, or a desk turn's card, inside `atTheDesk` (`approvals/engine.ts`), so what
+the action wakes is the desk's whenever and in whichever process it runs. The check reads that, never the question, so
+deleting the question while the turn runs changes nothing; a dispatch made before it was stored (null) is told by its
+question while that is there and gets no Finance once it is gone (`turnFromDesk`), and a new turn whose origin can't be
+told is stored as from the desk (`storedOrigin`), never as that null. A request from the desk and one from anywhere else
+never share a turn: the queue, a wake a queued turn would take over and a running turn's live follow-ups
+(`runtime/steering.ts`, which also carries only the person's messages from the turn's own side) match on it, and one
+whose origin can't be told joins none. A Finance answer or card that still reaches a desk
+conversation (a phone turn in the desk thread) is shown, said and listed there as the fixed line in the owner's
+language, with nothing of its own. A turn answering a desk question (a follow-up included)
+reads it as the line in its prompt and its `read_conversation`, and gets none of its files (`financeReader`), and the screen shows no step of a turn with Finance
+in view (`desk/finance-line.ts`, used by the desk's live answer, its follow and its conversation read in
+`desk/talk.ts`). A shared link shows such a message as the same line, without its pictures, pages or card, keeps its
+files out under any other message that lists them, and takes neither its title nor its warnings from it; the thread's
+first message is checked for the mark also when the link starts at a later reply, since it names the link
+(`shares/snapshot.ts`, for the Share sheet, the copy at control and `share_link` alike). When a
+turn says its last message's words again after Finance came into view and that message isn't a Finance answer, the
+words are posted as a new Finance answer rather than adding their buttons to it (`joinRepeatedPost` in
+`domain/turn-post.ts`). A Finance file is one on a Finance answer or card, or one that was: it carries the mark of its
+own (`attachments.finance`), set wherever its link changes (`markFinanceFiles` in `runtime/finance-mark.ts`: linked to
+a message, saved into Files from one, moved with a card, or kept in Files when its message, thread or room is deleted
+or its page set replaced) and never cleared, and every check reads it beside its message's (`financeFile`). Only the
+owner reads a Finance file, and a turn only with Finance in view on a message in its own place (`files/access.ts`); one
+whose message is gone has no such place, so no turn reads it, and it isn't sent again on another message. A turn that
+reads one in the middle of its run (`read_attachment`, the runner's fetch) is marked as for its words; it is in no
+agent's Files (`notFinanceFile` in `files/space.ts`). A reaction to one is signed without its words (the `react` command), and neither the message nor a
+reaction to it starts an automation (`eventFacts`).
+
+Whatever copies a message's words somewhere else copies a Finance answer or card as the fixed line, “{agent} answered in
+Finance” in the owner's language (`financeAnswerLine` in `runtime/finance-line.ts`), and never copies a Finance file.
+An automation's agent step that runs in the owner's Chat, in a thread with a Finance answer, has it in view like any
+turn there, and what it says is a Finance answer. Its result is collected as the line, before anything reads it
+(`dispatchResult` in `automations/steps/dispatch-agent.ts`): its `text`, `reply` and verdict, and so every later step's
+template and condition, the step's error and the run's page. It hands on none of that answer's files. The copies an
+automation makes of a step's files or of what started its run (`copyAttachments` and the mail run's handed files in
+`automations/steps/post-message.ts`) leave out a Finance file at the source (`notFinanceFile`), whichever ids name it.
+A run's question that is a Finance answer becomes its attention line as the same line (`awaitAnswer` in
+`commands/run-answers.ts`), so the run card, its page and Work say only that. Inbox rows, pushes and their email
+digest read the line already (`domain/message-notify.ts`); a shared link and the desk have their own (above).
+
+A message's words and its Finance mark are read together, so a delete between two reads can't leave words without
+their mark (a deleted message's row is gone, and with it its mark). Whatever reads a message's words to use them
+elsewhere reads the mark, the answer's and the card's alike, as a column of the same query (`financeMarked` in
+`runtime/finance-mark.ts`): the automation collector (`dispatchResult`), what starts an automation (`eventFacts`), a
+run's question (`awaitAnswer`), a shared link's thread, its files and its first message (`loadShareThread`), and the
+desk's conversation read and its questions (`desk/talk.ts`, `questionAsk`). Where the words came from elsewhere, the
+mark is read after them and a message that is gone counts as marked (`financeOrGone`): the assistant's conversation
+read, whose words come from the shared message loaders (`financeAnswersAsLines`), and a reaction's signed event. A
+desk answer heard on the bus has its row read again: a Finance one is said as the line, and one deleted meanwhile is
+dropped, so the talk ends without an answer (`deskAnswer`). A mark is written with its message and never taken off,
+so a message found unmarked after its words were read was unmarked when they were.
+
+**Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
+adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
+Finance on or off, the chart template, addresses, trade and former names, account roles, mail folders and imports stay
+the owner's own, in Settings → Finance. The session's settings map keeps every Finance op at `NONE` for the assistant;
+its settings skill points to `finance_settings` instead.
+
+The tools' descriptions say amounts are in cents and are shown with `formatEuro`, and that Finance figures never go
+into memory notes. Finance adds no events of its own for the assistant: its commands write the same events as the
+owner's, and the approval events carry no amounts or names.
+
+## Events and the apps
+
+Finance's audit events are `finance.*`. They carry ids, counts and versions only. Its log lines name an error by its
+kind and code (`loggedError` in `log.ts`), never by its message, which can quote a document, an amount or a name. A
+Finance tool's unexpected failure in the MCP server logs only its kind too (`mcp/failure-log.ts`).
+
+The dossier events are `finance.dossier_changed` (its version and status, and how many questions were asked and
+closed), `finance.dossier_routed` and `finance.question_answered`.
+
+Every change publishes `finance.changed` on the owner's `me:` topic. It names the administration and which areas
+changed, for example `administrations`, `accounts`, `documents`, `dossiers` or `questions`. A change to the questions
+also refreshes the owner's Inbox. The client's handler invalidates every Finance
+query, so every open screen reads again. A resync of the `me` topic refetches the Finance reads too.
+
+Over the session, Finance ops arrive at minor 30. Every change is a secret op, never resent by itself. Reads that can
+be long go through an export stream.
+
+## The web app
+
+The owner of a box that speaks Finance (`financeAvailable`) has Settings → Finance, under This Whombat. It holds the
+switch, a note when the disk isn't encrypted, the businesses, their accounts and bank accounts, the mailboxes Finance
+reads (with the messages that left a folder before they could be read, until the owner marks them dealt with) and
+each business's months, closed and reopened with a reason, a fiscal year at a time. A business's accounts row names
+its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
+at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
+refused as stale rather than overwritten. A business's form opens on the same page
+(`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts. It shows the business's first
+address; one cleared is left out when saved and the others stay (`savedDraft`).
+
+Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
+that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
+
+- **Overview**: what waits in each business and in staging, each business's last closed month and who files, and
+  where documents come in from, with any messages a mailbox lost before they were read.
+- **Questions**: open questions by business and reason, filtered by the server, a page at a time with *Show more*,
+  each document named from its own page; a business's count is the box's. The Inbox links here with
+  `?admin=<id|staging>&reason=…`. A payment another business made shows its bank line, linked to Bank.
+- **Documents**: the list with a filter and search, and uploads by drag and drop. The list comes a page at a time with
+  *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. A
+  document's page
+  (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
+  business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
+  (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
+  rejection or a reversal, or an invoice in another currency than the books'). *Same as another…* lists the business's
+  documents (every business's while it waits in staging), searched on the box and read a page at a time. For such an
+  invoice *Propose a booking*
+  asks the exchange rate first and sends it with *Ready* (`fxRate`). A line whose VAT is `review` has *Choose VAT*,
+  which changes the draft against its version (and the VAT line of the same base and rate with it); a choice that would
+  change nothing says so and saves nothing. Reverse charge is the purchase's,
+  chosen on its line or on the VAT line beside it: the code goes onto the purchase line alone, which gets the input
+  VAT and VAT due beside it at its own rate when that is Dutch, else the 21% or 9% the owner picks, of what the line
+  books (core's `withReverseChargeVat`), unless an input VAT and a VAT due line of the line's code and base are there already; the
+  supplier's VAT line of that base stays or goes to `review`. *Change* opens the draft's form (`EditDraft.tsx`): its day,
+  words and lines, each line's account, debit or credit and VAT, lines added and taken out. A line Whombat parked on
+  suspense shows “Choose an account” until the owner picks one. A line's reverse-charge VAT rows follow it: a changed
+  amount drops the VAT base that was its own amount and works the rows out again from the new one, a changed account
+  works them out again for that account (gone on one that is no purchase, added once a new line gets its account),
+  another reverse-charge code makes the rows again, any other code takes them out, and a row not yet readable takes no
+  part. Amounts are shown and typed with the currency's own decimals (core's `currencyExponent`: none in yen, three in
+  dinars), in the form, the field form and a new entry alike, written from their exact digits (never divided as a
+  float, which loses a large amount's last cent), and read back in the notation they are shown in, the
+  page's language (`amountNotation`: a decimal comma in Dutch), so an amount left as it was saves as it was. The field
+  form also sets the invoice's currency; changing it keeps each amount's value in the new currency's decimals
+  (`retypedAmount`, `fieldsInCurrency`), and one the new currency can't hold refuses the save.
+  The form and *Choose VAT* keep the draft as they opened it and save against that version, so a draft changed
+  meanwhile is refused as stale; so do the page's field form (*Edit*) with the dossier and *Reject the booking* with
+  the draft. The booking says whether its month
+  is open or closed by the business's fiscal year.
+- **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
+  lines add up and nothing is missing before it; a gap says how much is missing, from which day. Each card shows the
+  latest statement the box chose for its account (`latest`); when which statement of the last day ends last can't be
+  told, the card says so instead of a balance, and when the statement before it can't be told, it says a missing
+  statement isn't checked. The lines are those not booked yet, a page at a time with *Show more*; the counts (on each
+  card and above the lines) are the box's, over every page, and each line's draft comes with its page. A line whose draft
+  waits has *Change the booking*, *Reject the booking* and *Not something to book* under *Choose…*; a ready line has
+  *Book* alone, and the same *Choose…* beside it once *Book* was refused. In the form, a bank draft's line on the bank
+  account (the one on a bank account that names the statement line, else the first on one of the business's bank
+  accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
+  business's asks the exchange rate first and sends it (`fxRate`). Settings' bank account form shows and keeps the
+  account's currency (a new one starts in the business's own).
+- **Journal**: entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
+  Entries and drafts each come a page at a time with their own *Show more* and the box's count of all of them; the
+  months to choose reach back to the business's first day. *Where it came from* opens an entry's trail: who approved
+  it and when, its document, its bank lines, its import and its files to save. *New entry* takes a VAT code per line,
+  so a VAT settlement marks its VAT-account lines `none`; it refuses a negative amount as the draft's form does, and a
+  line made before the chart came books the account its choice shows. Amounts are in the business's own currency.
+- **Reports**: the periods to choose are every VAT period and fiscal year from the business's first day to today.
+  Trial balance (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
+  from* (`EntryTrail`), open items with
+  their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
+  of them; past 50 pages of 200 it says so; one part paid says so beside its due date), the VAT return with all its
+  lines to review counted and *Show more* for
+  those past the first 500, and a note on the rubrics Whombat counts only in part or not,
+  and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
+  figures differ by cents), with Explain, the explanation given, and a CSV of each. Its header counts the differences
+  left to explain and those explained, names the file or two files the period's figures came from when every side
+  compared has one (`comparisonSources`), names the accountant's figures that weren't supplied and each figure they
+  leave out on a side they did supply (`1a · Turnover`), and shows the VAT return's lines to review beside a VAT
+  match; it says everything matches, in green, only when both sides were supplied, every row was compared, nothing
+  differs and nothing waits for review (`comparisonState`). While the accountant's figures are
+  half imported, the comparison says they are still coming in, or that their import stopped halfway.
+  The screens shown a page at a time (Documents, Questions, the Journal's entries and drafts, the same-as picker, the
+  Bank's lines to book, an account's ledger, the VAT return's lines to review) keep their pages as one chain from the
+  first (`useFinancePages`): when the books change it is read again from its first page, each page from the cursor
+  the page before it gives now, and shown at once, so a line booked or backdated near the top is never shown twice or
+  skipped; another business, account, period or search starts its own chain. *Show more* waits while any page of the
+  chain is being read (`busy`) and never cancels that read (`more` asks for the next page with `cancelRefetch: false`),
+  so it can't add a page from a cursor the new chain no longer holds.
+- **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
+  accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
+  account's currency; other files' totals in the business's), then its run and progress, earlier imports with what
+  each brought, and payroll runs. A failed import shows why (the file's problems when they were the cause) and *Import
+  again*.
+
+At phone width (720 px and less) a document's page starts at its back link with *Approve and book* across the row and
+its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page is
+wider than the screen.
+
+Every read and change goes through `@whombat/client/finance`. A screen that offers accounts reads the whole chart
+(`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200); past that, the forms where an account is
+chosen (a draft's, a new entry's, the chart editor and the bank-account form) say only the first ones can be chosen
+(`ChartCut`). A refusal is said by its `details.code`; a
+`stale` one shows the object as it is now. The phone has no Finance screens: a `/finance…` link, such as a Finance Inbox item,
+opens the web app in the browser.
+
+In fixture mode Finance answers from a world of its own when asked (`VITE_FIXTURE_FINANCE=seeded|new`, or
+`whombat:fixture-finance` in the browser's storage): two made-up businesses with documents, a journal, bank lines,
+imports and a mailbox, its dates following today.
+
+## Tests
+
+`imports.int.test.ts` runs every kind of import through the routes. It covers:
+
+- the same file twice, another file with the same figures, and a definitive balance after a provisional one;
+- open items, read a page of one at a time with the same item on both sides, and an audit file's month-end balances
+  tied to the books to the cent after a month is closed;
+- two exports of one year as the accountant's figures: one that failed starts over when run again, one stopped
+  meanwhile is refused when it goes on, and the comparison waits while one is half done, but not for months a later
+  export replaced, and reads in one snapshot when a chunk commits between its two reads;
+- an audit file of another business or currency refused on the preview and when it runs, one that names nothing to
+  compare, one without a currency for books in yen, and open items on an account without the receivables role;
+- the same statements twice, balanced statements with their preview figures, a gap, and an unknown IBAN;
+- a payroll run stored once with one draft, and a VAT return replaced;
+- an import stopped mid-run that goes on after a restart, when Finance is turned on again, and when Run is pressed
+  again;
+- members and admins refused, and events without figures, names or IBANs.
+
+`imports-binding.int.test.ts` checks what binds an import to its preview: a CSV uploaded for another business, a
+business changed before Run and between two chunks, two opening balances of one day (one failed, one stopped mid-run),
+the VAT return's periods, currency and the period and VAT id a file names, and a payroll run sent again changed.
+`bank/repeats.int.test.ts` checks two statements of one day that run on (both coffees stored, in two files and in one
+cut per line, and each file again adds nothing), a third one of the day imported before the second (with times and
+days only), an extract inside a longer statement and an export that overlaps on its first day (repeats), three exports
+of a day from the same start each adding only what is new (with times and days only), balances that can't tell
+(`unclear_repeat`, refused), a smaller set of shared lines that makes the money too (refused), a chunk cut before the
+statement it runs on from came in, and one cut before a statement in between came in (both refused under the lock), a
+file with the afternoon first (its opening and closing, and the Bank card's order), a day that can't be ordered, and
+the lines still to book behind 200 booked ones (paged, counted, with their drafts); `imports.int.test.ts` also checks an audit file
+whose opening date can't be read, refused for both targets in the preview and when it runs.
+`imports-identity.int.test.ts` checks a statement that stops after its first chunk and goes on, another statement under
+the same reference and totals refused under the lock, a bank account's ledger account or currency or another opening
+changed before Run (`stale`, then a new preview), half an opening through an open-items file or a new preview of the
+failed file, an audit file stopped between its balances and its open items, a bank account's ledger account kept a bank
+asset, CSVs that name another company or day, a payroll correction known by the run's own fingerprint, and one whose
+original came in after its preview (refused, then said by a new preview) next to a repeat that is skipped. It also
+checks a second opening file after a reversal dated later (only the difference on the opening day, each month's trial
+balance) and on the day itself, an opening that starts over and counts every entry it posted, a changed run said before
+200 routine warnings, changed runs past the list (`too_large`), one a preview kept but didn't show (`stale`), a
+stopped payroll import previewed again that counts the runs it made as its own, two long run references alike in their
+start (told apart in the preview, the look-alike refused under the lock), an earlier preview that said two of them in
+the same words (a new preview first), and a stopped opening that another file made whole, run again (it corrects
+nothing new).
+`counterparties.int.test.ts` checks that a sighting with another VAT id or registration id is another business.
+`lists.int.test.ts` checks the work lists past one page: the document still to do behind 250 booked ones, the search
+by name, number and amount (in yen and in euros), the counts on the first page only, 250 questions each named on its
+own page, and the drafts' and the journal's totals.
+
+`apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:
+
+- the switch;
+- owner only, for every handler;
+- stale versions and settings history;
+- the database's refusals, through raw SQL;
+- posting and reversing once per key;
+- archive duplicates and downloads;
+- events without names or amounts.
+
+`booking/booking.int.test.ts` covers drafts from dossiers (once only, the suspense account, defaults learned, an invoice
+in another currency at the owner's rate), bank matching (a part payment, bank costs, `paid_by_other`, `bankAct`, a
+waiting payment saved under another kind), each entry's trail, a closed month refusing an approval, a bank line's draft
+that no longer books its statement line or pays more than is open (whatever its kind), a refund on a VAT account (also
+with lines that carry no link), the assistant's edit keeping a placeholder (also after the suspense role moved), a
+reverse-charge pair left at an earlier amount, a payment against an item past the exact range, a foreign bank line's
+draft whose amount isn't the bank's at its rate, a reversal that can't be reversed, open items by side and past the exact range, and a statement whose lines add up past it. `ledger/bank-vat.int.test.ts` checks a foreign
+reverse-charge pair at another rate than its purchase's or kept in euros against a base its lines name, an account
+with a reverse-charge purchase in a closed quarter that no bank account, move or bank role can make the bank (the
+return as it was), a clean one that can, the bank role kept on revenue the return would start counting, an account a
+bank account books on as the bank at saving and posting, and a statement line on an account a chart edit made
+something else. `ledger/sales-vat.int.test.ts` holds back a sale at 21% or 9% without its VAT or with another rate's,
+posts a correct sale, a credit note, lines rounded one by one, the codes without VAT and a drafted invoice whose lines
+were each rounded, and checks that the return lists a sale written before the check and a purchase whose VAT doesn't
+fit, and stops listing the sale once it is reversed in the same quarter. An entry reversed in a later quarter stays
+listed in its own and its reversal is listed in the later one, while the year's return lists neither; an invoice whose
+lines were each rounded, reversed in the next quarter, is listed in neither. `booking/line-links.int.test.ts` checks a line's
+counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
+against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
+the CSV files, and the refusals for books kept in another currency.
+
+`documents/documents.int.test.ts` drives documents into dossiers: broken files and scans, a PDF and its UBL file as
+one dossier (not in another currency, and without a number only alone in their mail), the same number at two
+businesses and twice at one, a credit note's link (only within its business and side, and taken again when it moves),
+staging with its grouped Inbox item until the owner answers, stale changes, a currency changed without its amounts or
+with only some given anew, a
+business whose VAT id changed (changes saved out of their days' order, and a corrected invoice day routed again), the
+round after a restart, abandoned uploads and one whose reservation ran out while it was staged, and owner only.
+
+`settings-history.int.test.ts` covers what settings keep once booked: an account's kind, a role that open items, a
+VAT return or an earlier year's result read, a role whose balance a closed month carries, the start date (also while
+an opening import is unfinished), no month closed while an opening import is half done, a bank account booked only on
+a bank asset, a stale bank account change, and a bank account's IBAN, currency and ledger account once a statement is
+in. `reports/snapshots.int.test.ts` lands a write between two of a report's reads (`test/after-first.ts`) and checks
+that the trial balance, a ledger page (its account too), the chart with its version and a CSV file each read one
+moment, that a ledger
+file holds every line past one page, and that a file past its line limit is refused. `switch-off.int.test.ts` checks
+that a read switched off while it read answers `finance_off` and that a download still sending stops with `forbidden`.
+
+`sessions.int.test.ts` drives Finance over a real session: members and admins have no op and no stream, and the owner
+uploads twice and downloads. The pure parts have unit tests beside them, and `routes/routes.test.ts` checks that
+every endpoint has exactly one route.
+
+`assistant/tools.int.test.ts` drives the assistant's tools in the owner's turn: the overview and a document's text,
+fields with their source (refused without the words, with words the page doesn't have, or a page the document
+lacks), a currency corrected with its amounts, a memorial draft, and a posting asked on a card, checked for its words, and approved by the
+owner. It also checks the tools are missing and refused in a member's, a capped, a channel's, a branch room's, an
+automation's and a self-woken turn and while Finance is off, that a retry counts only when its first turn did, that the
+events carry no figures or names, that a card shows every line and its version and keeps its words out of the Inbox,
+search, a member's copy and a no's signed note, that a Finance session goes on only in a Finance turn, that a turn
+others read along with gets `pastSessions: false` once Finance was on (also after it is turned off), that a session a
+Finance tool was called in gets `memoryWrites: false`, that a card is said yes to only on the approval (the Inbox
+offers Open with the fixed line, *Approve later* is refused, the work list asks no yes and shows none of its words),
+that a read switched off while it read answers `finance_off`,
+that a draft with problems gets no card, that a card to mark a document in another currency ready names its rate (a
+rate of zero is refused before it) and its yes drafts as the assistant, and that
+Finance's signers run only their own commands. `assistant/cards.int.test.ts` checks that a booking card names a line's
+amount in another currency and its rate, that an accounts card lists every account with what changes, that a bank
+account card shows its currency and what a change changes, that each changed field of an account with long names has
+a line of its own, whole, and that a yes to a card whose facts changed since (an account renamed, a value a change
+starts from) is refused while one asked again goes through. `assistant/card-lines.test.ts` checks the lines a card's
+words go on over and the digest a yes is bound to. The web's `accountsModal.test.tsx` checks the chart dialog saves against the
+chart it showed. `mcp/served.test.ts` checks where the tools are served, and
+`mcp/failure-log.test.ts` what a failure logs. The policy's tests (`hermes/policy.test.ts`, `digger/digger.test.ts`)
+and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused, and that Digger neither
+offers nor names it; `turn-runner.test.ts` also checks that a turn that ran a Finance tool writes no memory and is not
+reviewed, and one that didn't is. The Hermes plugin's tests (`packages/hermes-whombat/tests/test_policy.py`,
+`test_review.py`) check the same per session, and with Digger's `tools/policy.test.ts` that skill files close too; the
+plugin's also that `session_search` never runs where the policy closes it. `runtime/finance-view.int.test.ts` checks what makes a Finance answer (a reply after a
+Finance call, a reminder in that thread), that a turn with one in view or after a yes to a Finance card gets
+`memoryWrites: false`, that every turn, the owner's Chat included, gets `pastSessions: false` once Finance was here, and that
+a Finance answer is never indexed, reads as one line from another thread or a channel, and is told by its fixed line,
+that an answer at the edge of a flat room's window stays in view when a newer message pushes it out, and that such a
+turn reports no change and keeps its chat's title. `mcp/finance-turn.int.test.ts` checks that from a turn's first Finance
+call every other tool of Whombat's is refused before it does anything and leaves rows without words, that such a turn
+posts only in its own Chat, that one becomes so when it reads an answer or a file on one that came into its thread after
+it started, and that answer and every later one say so in `_meta`, that the server keeps a runner's rows of such a turn
+without words, that a turn with an answer in its window is one from its start and its session stays one
+after the window moved on (carried on only by a turn served Finance), that its prompt reads a room's answer as one
+line, that a desk follow-up reads a phone's Finance answer in its thread as the line in its prompt and its reads, without
+its file, marked or not, and that its failure keeps no detail and posts no words; `mcp/finance-turn.test.ts` checks the
+list, the code a row keeps, the logs and the stored error. The engines' policy tests and the plugin's check the short
+list from the start, from the first Finance call and from the `_meta` mark (Digger's `tools/mcp.test.ts` and
+`turn-runner.test.ts`, which also checks that every result is flagged, the loop's own refusals and a turn's first local
+read included, and `wire-bounds.test.ts`, the bridge's
+`hermes/mcp-bridge.test.ts`, the provider's `hermes/hermes.test.ts`, the plugin's `privateTools.seen`), and the
+runner's `activity.test.ts` its bare rows, from a flagged result too. `backups/look/look.int.test.ts` brings a chat back from a backup
+whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9.
+`backups/finance-homes.int.test.ts` checks that a home packed after Finance came on carries the mark and that a restore
+has committed the switch's row before the runner puts the home back. `desk/desk.int.test.ts` checks that the Desk
+Display shows a Finance card without its words or a yes, and `desk/finance.int.test.ts` that a desk question is served
+no Finance while the same words typed in Chat are, and that a Finance answer in a desk conversation is shown and said
+as the line with no step of its turn; also that a desk follow-up deleted while its turn runs, and a retry of a desk
+turn after its question is deleted, still get none, that a phone turn in that thread keeps Finance, that desk and phone
+requests neither queue together nor join each other's running turn, and that an older turn without a stored origin
+gets none once its question is gone. `shares/shares.int.test.ts` checks a link's line, pictures and title (also for
+a link from a later reply under a Finance answer, and a Finance answer's file another reply lists),
+`domain/finance-posts.int.test.ts` the same words said again and a reaction's event and automations, and
+`files/finance-files.int.test.ts` who reads a Finance answer's file, Files and a backup's Files list, also once the
+answer or its thread is deleted, and that any other saved file stays as it was.
+`automations/finance-out.int.test.ts` checks that an automation's agent step answering in the owner's Chat hands a
+channel post the line and no file, that a file with the mark of its own is copied neither from a step nor from what
+started a run, and that a run's Finance question becomes the line on its card. The web's
+`needsYou.test.tsx` checks that its Inbox offers only *Open approval*.
+
+`mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
+
+- labels in, mail outside the label never read, a label put on later;
+- a stop between storing and moving on, a forgotten history, a renumbered message;
+- retries and gone messages in the counts until marked dealt with, attachments too large, refused, empty or gone,
+  backfill, Finance off;
+- a message with more than 50 documents, a source moved to another folder, a changed attachment under a reused
+  Message-ID, and a read that lands after the owner changed the source's start day or moved it away and back;
+- Looks ahead's exclusion;
+- members, admins and Outlook refused.
+
+`connectors/gmail-folders.test.ts` and `connectors/imap/folder-reader.test.ts` check the label and folder reading.
+
+On the web, `features/finance/*.test.ts` cover the formatters, the screens' reducers and who sees Finance,
+`financeFixtures.test.ts` parses every fixture answer against its contract, and `finance.test.tsx` drives the place,
+the switch, the Inbox's link and the Import tab's choices through the whole app. `lastForms.test.tsx` checks that
+open invoices count every page, that the page's field form and its rejection save against what they opened, and that a
+chart longer than Whombat reads says so where an account is chosen. `amounts.test.tsx` saves three-decimal amounts
+unchanged from the field form and a new entry in English and Dutch, and corrects an invoice's currency.

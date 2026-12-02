@@ -272,6 +272,9 @@ export function buildTurnTools(params: BuildTurnToolsParams): BuiltTurnTools {
     env: turnEnv,
     hermesHome: profileDir,
   });
+  // A turn with the owner's books open from its start counts them in view before its first call, not only from its
+  // first Finance call: a local read that comes first is already one of the books' turn.
+  if (start.financeTurn) registry.policy.markPrivate?.();
   registryRef.current = registry;
 
   return {

@@ -1,0 +1,283 @@
+import { describe, expect, it } from 'vitest';
+import type { DossierKind, InvoiceFields, InvoiceParty } from '../domain/finance.js';
+import { emptyInvoiceFields } from './fields.js';
+import {
+  addressMatches,
+  ourParty,
+  type RoutingAdministration,
+  routeDossier,
+  routedAdministration,
+} from './routing.js';
+
+const HOLDING: RoutingAdministration = {
+  id: 'fad_holding00001',
+  legalName: 'Voorbeeld Holding B.V.',
+  formerNames: [{ name: 'Oude Voorbeeld B.V.', until: '2026-12-31' }],
+  tradeNames: ['Voorbeeld Studio'],
+  vatId: 'NL000099998B57',
+  registrationId: '00099998',
+  addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+};
+
+const TRADING: RoutingAdministration = {
+  id: 'fad_trading00001',
+  legalName: 'Example Trading B.V.',
+  formerNames: [],
+  tradeNames: [],
+  vatId: 'NL000099995B12',
+  registrationId: '00099995',
+  addresses: [{ street: 'Handelsweg 5', postcode: '5678 CD', city: 'Amsterdam', country: 'NL' }],
+};
+
+const party = (overrides: Partial<InvoiceParty> = {}): InvoiceParty => ({
+  name: null,
+  vatId: null,
+  registrationId: null,
+  address: null,
+  iban: null,
+  email: null,
+  ...overrides,
+});
+
+const SUPPLIER = party({ name: 'Acme Supplies B.V.', vatId: 'NL000099991B11', registrationId: '00099991' });
+const HOLDING_ADDRESS = { street: 'Voorbeeldstraat 1', postcode: '1234AB', city: 'Utrecht', country: 'NL' };
+
+function route(
+  buyer: Partial<InvoiceParty>,
+  options: {
+    kind?: DossierKind;
+    supplier?: Partial<InvoiceParty>;
+    date?: string;
+    administrations?: RoutingAdministration[];
+  } = {},
+) {
+  const fields: InvoiceFields = {
+    ...emptyInvoiceFields(),
+    documentType: 'invoice',
+    issueDate: options.date ?? '2027-01-12',
+    supplier: party({ ...SUPPLIER, ...options.supplier }),
+    buyer: party(buyer),
+  };
+  return routeDossier({
+    kind: options.kind ?? 'purchase_invoice',
+    fields,
+    administrations: options.administrations ?? [HOLDING, TRADING],
+  });
+}
+
+describe('routing a purchase by its buyer', () => {
+  it('assigns by the buyer’s VAT id', () => {
+    const routing = route({ vatId: 'nl 0000 99998 b57' });
+    expect(routing).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_vat_id',
+      candidates: [HOLDING.id],
+      reason: null,
+    });
+    expect(routing.evidence).toEqual([{ field: 'buyer.vatId', value: 'nl 0000 99998 b57' }]);
+    expect(routedAdministration(routing)).toBe(HOLDING.id);
+  });
+
+  it('assigns by the buyer’s registration id', () => {
+    expect(route({ registrationId: 'KvK 0009 9995' })).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_registration_id',
+      candidates: [TRADING.id],
+    });
+  });
+
+  it('asks when the VAT id and the registration id point at different administrations', () => {
+    expect(route({ vatId: HOLDING.vatId, registrationId: TRADING.registrationId })).toMatchObject({
+      decision: 'ask',
+      reason: 'conflict',
+      candidates: [HOLDING.id, TRADING.id],
+    });
+  });
+
+  it('never counts the supplier’s VAT id for the buyer', () => {
+    const routing = route({}, { supplier: { vatId: HOLDING.vatId, registrationId: HOLDING.registrationId } });
+    expect(routing).toMatchObject({
+      decision: 'ask',
+      reason: 'no_evidence',
+      candidates: [HOLDING.id, TRADING.id],
+    });
+    expect(routedAdministration(routing)).toBeNull();
+  });
+
+  it('assigns by the full legal name and the address', () => {
+    const routing = route({ name: 'VOORBEELD HOLDING BV', address: HOLDING_ADDRESS });
+    expect(routing).toMatchObject({
+      decision: 'assigned',
+      rule: 'legal_name_and_address',
+      candidates: [HOLDING.id],
+    });
+    expect(routing.evidence.map((e) => e.field)).toEqual(['buyer.name', 'buyer.address']);
+  });
+
+  it('asks when there is only a name, a trade name, or an address', () => {
+    expect(route({ name: 'Voorbeeld Holding B.V.' })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+      candidates: [HOLDING.id],
+    });
+    expect(route({ name: 'Voorbeeld Studio', address: HOLDING_ADDRESS })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+      candidates: [HOLDING.id],
+    });
+    expect(route({ name: 'Someone Else', address: HOLDING_ADDRESS })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+    });
+  });
+
+  it('takes a former name until its end date', () => {
+    expect(
+      route({ name: 'Oude Voorbeeld BV', address: HOLDING_ADDRESS }, { date: '2026-11-03' }),
+    ).toMatchObject({
+      decision: 'assigned',
+      rule: 'former_name_and_address',
+      candidates: [HOLDING.id],
+    });
+    expect(
+      route({ name: 'Oude Voorbeeld BV', address: HOLDING_ADDRESS }, { date: '2027-02-01' }),
+    ).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+      candidates: [HOLDING.id],
+    });
+  });
+
+  it('asks when the buyer’s VAT id is none of ours', () => {
+    expect(route({ vatId: 'NL000099990B99' })).toMatchObject({
+      decision: 'ask',
+      reason: 'not_ours',
+      candidates: [HOLDING.id, TRADING.id],
+    });
+    expect(
+      route({ vatId: 'NL000099990B99', name: 'Voorbeeld Holding B.V.', address: HOLDING_ADDRESS }),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [HOLDING.id] });
+  });
+
+  it('asks when the identifier and the name and address disagree', () => {
+    expect(
+      route({
+        vatId: TRADING.vatId,
+        name: 'Voorbeeld Holding B.V.',
+        address: HOLDING_ADDRESS,
+      }),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [TRADING.id, HOLDING.id] });
+  });
+
+  it('asks with one administration too when nothing on the document names it', () => {
+    expect(route({}, { administrations: [HOLDING] })).toMatchObject({
+      decision: 'ask',
+      reason: 'no_evidence',
+      candidates: [HOLDING.id],
+    });
+    expect(route({ name: 'Voorbeeld Holding' }, { administrations: [HOLDING] })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+    });
+  });
+
+  it('narrows a VAT id shared by a fiscal unity down by the legal name', () => {
+    const unity = [HOLDING, { ...TRADING, vatId: HOLDING.vatId }];
+    expect(route({ vatId: HOLDING.vatId }, { administrations: unity })).toMatchObject({
+      decision: 'ask',
+      reason: 'several',
+      candidates: [HOLDING.id, TRADING.id],
+    });
+    expect(
+      route({ vatId: HOLDING.vatId, name: 'Example Trading B.V.' }, { administrations: unity }),
+    ).toMatchObject({ decision: 'assigned', rule: 'legal_name_and_address', candidates: [TRADING.id] });
+  });
+
+  it('asks about a document that is neither a purchase nor a sale, or with nothing to choose from', () => {
+    expect(route({ vatId: HOLDING.vatId }, { kind: 'other' })).toMatchObject({
+      decision: 'ask',
+      reason: 'no_evidence',
+    });
+    expect(route({ vatId: HOLDING.vatId }, { administrations: [] })).toMatchObject({
+      decision: 'ask',
+      candidates: [],
+    });
+  });
+});
+
+describe('routing a sale by its seller', () => {
+  it('assigns by the seller’s VAT id, whatever the buyer says', () => {
+    expect(
+      route(
+        { vatId: HOLDING.vatId },
+        {
+          kind: 'sales_invoice',
+          supplier: { name: 'Example Trading', vatId: TRADING.vatId, registrationId: null },
+        },
+      ),
+    ).toMatchObject({ decision: 'assigned', rule: 'seller_vat_id', candidates: [TRADING.id] });
+  });
+
+  it('assigns by the seller’s legal name and address', () => {
+    expect(
+      route(
+        {},
+        {
+          kind: 'sales_credit_note',
+          supplier: {
+            name: 'Example Trading B.V.',
+            vatId: null,
+            registrationId: null,
+            address: { street: 'Handelsweg 5', postcode: '5678CD', city: 'Amsterdam', country: 'NL' },
+          },
+        },
+      ),
+    ).toMatchObject({
+      decision: 'assigned',
+      rule: 'seller_legal_name_and_address',
+      candidates: [TRADING.id],
+    });
+  });
+
+  it('asks when the seller is none of ours', () => {
+    expect(route({ vatId: HOLDING.vatId }, { kind: 'sales_invoice' })).toMatchObject({
+      decision: 'ask',
+      reason: 'not_ours',
+    });
+  });
+});
+
+describe('addresses', () => {
+  const known = HOLDING.addresses;
+  it('matches by postcode and house number', () => {
+    expect(
+      addressMatches({ street: 'Voorbeeldstraat 1', postcode: '1234ab', city: null, country: null }, known),
+    ).toBe(true);
+    expect(addressMatches({ street: null, postcode: '1234 AB', city: null, country: 'NL' }, known)).toBe(
+      true,
+    );
+    expect(
+      addressMatches({ street: 'Voorbeeldstraat 7', postcode: '1234 AB', city: null, country: null }, known),
+    ).toBe(false);
+    expect(addressMatches({ street: null, postcode: '1234 AB', city: null, country: 'BE' }, known)).toBe(
+      false,
+    );
+  });
+
+  it('matches by street, number and city without a postcode', () => {
+    expect(
+      addressMatches({ street: 'voorbeeldstraat 1', postcode: null, city: 'UTRECHT', country: null }, known),
+    ).toBe(true);
+    expect(
+      addressMatches({ street: 'Voorbeeldstraat', postcode: null, city: 'Utrecht', country: null }, known),
+    ).toBe(false);
+    expect(addressMatches(null, known)).toBe(false);
+  });
+
+  it('knows which block names us', () => {
+    expect(ourParty('purchase_credit_note')).toBe('buyer');
+    expect(ourParty('receipt')).toBe('buyer');
+    expect(ourParty('sales_invoice')).toBe('supplier');
+    expect(ourParty('other')).toBeNull();
+  });
+});

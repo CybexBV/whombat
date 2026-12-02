@@ -156,6 +156,20 @@ export const DiggerToolPolicy = z.object({
   rules: z.array(DiggerPolicyRule).max(DIGGER_POLICY_RULES_MAX),
   default: DiggerPolicyAction,
   review: z.boolean().optional(),
+  /**
+   * Tools whose results stay out of memory (Whombat's Finance tools): once one runs in the turn, or Whombat's answer
+   * says the books came into view, `memory` and `skill_manage` are refused with `message` and the post-answer review
+   * doesn't run. With `allow` (Finance's short list), every tool none of its patterns matches is refused with `refused`
+   * from then on too. Absent: none.
+   */
+  privateTools: z
+    .object({
+      tools: z.array(z.string().min(1).max(DIGGER_TOOL_NAME_MAX)).min(1).max(DIGGER_POLICY_PATTERNS_MAX),
+      message: z.string().min(1).max(DIGGER_MESSAGE_MAX),
+      allow: z.array(z.string().min(1).max(DIGGER_TOOL_NAME_MAX)).max(DIGGER_POLICY_PATTERNS_MAX).optional(),
+      refused: z.string().min(1).max(DIGGER_MESSAGE_MAX).optional(),
+    })
+    .optional(),
 });
 export type DiggerToolPolicy = z.infer<typeof DiggerToolPolicy>;
 
@@ -259,6 +273,8 @@ export const DiggerToolOutcome = z.object({
   error: z.enum(['error', 'denied', 'cancelled']).optional(),
   output: z.string().max(DIGGER_TOOL_OUTPUT_MAX).optional(),
   structured: BoundedStructured.optional(),
+  /** Whombat's tool said the owner's books are in view from this answer on (`FINANCE_TURN_META`). */
+  financeTurn: z.literal(true).optional(),
 });
 export type DiggerToolOutcome = z.infer<typeof DiggerToolOutcome>;
 
@@ -358,6 +374,12 @@ export const DiggerTurnStart = z.object({
   resumeSessionId: z.string().min(1).max(DIGGER_ID_MAX).nullable().optional(),
   freshIfSessionGone: z.boolean().optional(),
   replyOnly: z.boolean().optional(),
+  /**
+   * The turn has the owner's books open from its start (`DispatchContext.financeTurn`): Digger's policy counts them as
+   * in view before its first call, so every tool result of the turn says so. Absent: they come into view during the
+   * turn, if at all.
+   */
+  financeTurn: z.literal(true).optional(),
   prompt: z.string().max(DIGGER_PROMPT_MAX),
   attachments: z.array(DiggerAttachment).max(DIGGER_ATTACHMENTS_MAX),
   model: z.string().min(1).max(200).nullable().optional(),

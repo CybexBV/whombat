@@ -9,6 +9,7 @@ import {
   settingsPagesHere,
   settingsPageWords,
 } from '@whombat/client';
+import { financeSettingsShown } from '@whombat/client/finance';
 import {
   placeNewsShown,
   useHostInfo,
@@ -117,6 +118,8 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   const news = placeNewsShown(protocol);
   const looksAhead = hasLooksAhead(protocol);
   const services = host.data ? !!host.data.services : undefined;
+  // Settings → Finance: the owner's, on or off, on a box that speaks Finance (it is where Finance is turned on).
+  const finance = financeSettingsShown({ protocol, owner: role.known && role.role === 'owner' });
   return useMemo(
     () => ({
       pages: settingsPagesHere({
@@ -126,12 +129,13 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
         people,
         member,
         admin,
+        finance,
       }),
       details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services, member }),
       screens: screens.screens,
       member,
     }),
-    [managed, news, screens.shown, screens.screens, looksAhead, services, people, member, admin],
+    [managed, news, screens.shown, screens.screens, looksAhead, services, people, member, admin, finance],
   );
 }
 

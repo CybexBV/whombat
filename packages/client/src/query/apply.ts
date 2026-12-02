@@ -87,6 +87,7 @@ import {
   removeFromChannelThreads,
   setChannelUnread,
 } from './channels';
+import { invalidateFinance } from './finance';
 import { markInboxReadAt } from './inboxRead';
 import { type AgentNowEntry, parseKey, QUERY_ROOT, queryKeys, type TypingEntry } from './keys';
 import {
@@ -862,6 +863,11 @@ const handlers: Handlers = {
   'channels.changed': (ctx) => {
     invalidateChannels(ctx.qc);
     void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('channels.people') });
+    return true;
+  },
+  // Something in the owner's books changed (topic `me`): see `finance.ts`.
+  'finance.changed': (ctx) => {
+    invalidateFinance(ctx.qc);
     return true;
   },
   // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.

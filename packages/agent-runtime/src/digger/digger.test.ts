@@ -7,6 +7,7 @@ import {
   DIGGER_SESSION_PREFIX,
   type DiggerTurnStart,
   type DispatchContext,
+  FINANCE_TURN_REFUSED,
   isDiggerSessionId,
 } from '@whombat/core';
 import { DIGGER_SKELETON_REPLY, DiggerServer, type TurnRunner } from '@whombat/digger';
@@ -239,6 +240,70 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     expect(seen[0]?.attachments).toHaveLength(1);
     // The prompt didn't carry the language lines, so Digger says the language itself.
     expect(seen[0]?.languageInPrompt).toBeUndefined();
+  });
+
+  it('carries Finance’s short list over the wire, so Digger closes its own tools once the books come into view', async () => {
+    const seen: DiggerTurnStart[] = [];
+    const server = await startServer({
+      async run(start, ctx) {
+        seen.push(start);
+        const { sessionId } = ctx.sessions.create();
+        ctx.emit({ type: 'session', sessionId });
+        ctx.emit({ type: 'final', text: DIGGER_SKELETON_REPLY });
+        return { stopReason: 'end_turn' };
+      },
+    });
+    const provider = new DiggerProvider({
+      kind: 'claude',
+      root: join(dir, 'hermes'),
+      connect: directConnect(server.socketPath),
+    });
+    await collect(provider.runTurn(makeInput(dir, { context: makeCtx() }), new AbortController().signal));
+    const start = seen[0];
+    if (!start) throw new Error('Digger got no turn');
+    expect(start.policy.privateTools).toMatchObject({ refused: FINANCE_TURN_REFUSED });
+    // Digger's own policy as it reads the start it was sent: open until the mark, then Finance's list only.
+    const policy = parseToolPolicy(start.policy, { hermesHome: hermesPersonProfile(join(dir, 'hermes')) });
+    const at = { cwd: dir };
+    expect(await policy.evaluate('terminal', { command: 'ls' }, at)).toMatchObject({ action: 'allow' });
+    policy.markPrivate?.();
+    for (const tool of [
+      'terminal',
+      'web_search',
+      'browser_navigate',
+      'delegate_task',
+      'mcp__whombat__get_status',
+    ])
+      expect(await policy.evaluate(tool, {}, at), tool).toMatchObject({
+        action: 'block',
+        message: FINANCE_TURN_REFUSED,
+      });
+    expect(await policy.evaluate('mcp__whombat__finance_overview', {}, at)).toMatchObject({
+      action: 'allow',
+    });
+  });
+
+  it('tells Digger over the wire when a turn has the books open from its start', async () => {
+    const seen: DiggerTurnStart[] = [];
+    const server = await startServer({
+      async run(start, ctx) {
+        seen.push(start);
+        const { sessionId } = ctx.sessions.create();
+        ctx.emit({ type: 'session', sessionId });
+        ctx.emit({ type: 'final', text: DIGGER_SKELETON_REPLY });
+        return { stopReason: 'end_turn' };
+      },
+    });
+    const provider = new DiggerProvider({
+      kind: 'claude',
+      root: join(dir, 'hermes'),
+      connect: directConnect(server.socketPath),
+    });
+    const books = makeCtx();
+    books.financeTurn = true;
+    await collect(provider.runTurn(makeInput(dir, { context: books }), new AbortController().signal));
+    await collect(provider.runTurn(makeInput(dir, { context: makeCtx() }), new AbortController().signal));
+    expect(seen.map((s) => s.financeTurn)).toEqual([true, undefined]);
   });
 
   it('tells Digger when the prompt already carries the reply-language lines', async () => {
@@ -745,6 +810,16 @@ describe('DiggerProvider against DiggerServer in-process', () => {
       }),
     ).toBe(false);
     expect(await searchable(null)).toBe(true);
+    // Any member's turn, one who sees every channel too, and on a box that had Finance every turn, the owner's own
+    // personal Chat included (the server sends `pastSessions: false` in each).
+    expect(await searchable({ id: 'prn_member', name: 'Noor', access: 'work', capped: false })).toBe(false);
+    const booksCtx = makeCtx();
+    booksCtx.diggerStage = 'parity';
+    booksCtx.pastSessions = false;
+    const books = await provider.buildTurnStart(makeInput(dir, { context: booksCtx }), 'digger-att-books');
+    expect(parseToolPolicy(books.policy, { hermesHome: ownerProfile }).canAllowTool('session_search')).toBe(
+      false,
+    );
   });
 
   it('runs an outsider turn via an ephemeral Digger in profiles/_feedback without touching owner memory or sessions, and cleans up lent ChatGPT logins', async () => {

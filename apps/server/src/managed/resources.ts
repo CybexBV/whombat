@@ -46,6 +46,9 @@ import { attachmentPreview } from '../files/previews';
 import { filesDir, toAttachment } from '../files/service';
 import { Sniffer } from '../files/sniff';
 import { makeThumbnail } from '../files/thumbnails';
+import { financeArchive } from '../finance/archive';
+import { financeEnabled, whenFinanceOff } from '../finance/module';
+import { financeDownloadable, financeUploadTarget } from '../finance/uploads';
 import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
 import { pageSetPreview } from '../pages/cover';
@@ -125,6 +128,7 @@ export async function openDownload(
   if (isMemberSession(principal) && resource.type !== 'attachment') throw notFound('File');
   if (resource.type === 'backup-file') return openBackupDownload(ctx, spec, resource);
   if (resource.type === 'thing-image') return openThingImage(ctx, spec, resource);
+  if (resource.type === 'finance-document') return openFinanceDocument(ctx, spec, resource);
   const { principal: person } = await access(services, principal, resource.burrow);
   const row = await readableAttachment(services.db, person.burrowId, person.id, resource.attachmentId);
   if (!row?.blobKey || !row.sha256) throw notFound('File');
@@ -191,6 +195,59 @@ async function openBackupDownload(
         await pump(ctx, readable as AsyncIterable<Uint8Array>);
       } finally {
         readable.destroy();
+      }
+    },
+  };
+}
+
+/**
+ * An original in Finance's archive (`DownloadResource {type: 'finance-document'}`, docs/architecture/finance.md): the
+ * owner's, while Finance is on, resumable by range. Switching Finance off stops it where it is (`forbidden`).
+ */
+async function openFinanceDocument(
+  ctx: StreamContext,
+  spec: Extract<StreamSpec, { kind: 'download' }>,
+  resource: { burrow: string; documentId: string },
+): Promise<OpenedStream> {
+  const caller = await access(ctx.services, ctx.principal, resource.burrow);
+  const file = await financeDownloadable(ctx.services, caller, resource.documentId);
+  const start = spec.range?.start ?? 0;
+  const end = Math.min(spec.range?.end ?? file.size, file.size);
+  if (start > end || (start === file.size && file.size > 0))
+    throw badRequest('That range is outside the file.');
+  return {
+    meta: {
+      kind: 'download',
+      size: file.size,
+      range: { start, end },
+      contentType: file.contentType,
+      name: file.name,
+      sha256: file.sha256,
+    },
+    run: async () => {
+      const burrowId = caller.burrow.id;
+      // Registered before the switch is read again, so a switch-off since the open either shows here or stops it.
+      let stopped = false;
+      const forget = whenFinanceOff(ctx.services, burrowId, () => {
+        stopped = true;
+        void ctx.stream.reset(STREAM_RESET.forbidden);
+      });
+      try {
+        if (!(await financeEnabled(ctx.services.db, burrowId)))
+          return ctx.stream.reset(STREAM_RESET.forbidden);
+        if (end === start) return pump(ctx, []);
+        const readable = await financeArchive(ctx.services).open(file.path, { start, end: end - 1 });
+        if (!readable) return ctx.stream.reset(STREAM_RESET.notFound);
+        try {
+          await pump(ctx, readable as AsyncIterable<Uint8Array>);
+        } finally {
+          readable.destroy();
+        }
+      } catch (err) {
+        // Stopped by the switch: the reset already told the app, so it isn't a failure.
+        if (!stopped) throw err;
+      } finally {
+        forget();
       }
     },
   };
@@ -408,7 +465,10 @@ export class SessionUploads {
     return join(filesDir(this.services.config), 'partial', attachmentId);
   }
 
-  /** The upload's target: an attachment reserved with `uploads.create`, or a backup file staged to restore. */
+  /**
+   * The upload's target: an attachment reserved with `uploads.create`, a backup file staged to restore, or a document
+   * reserved for Finance's archive.
+   */
   private async target(
     ctx: StreamContext,
     spec: Extract<StreamSpec, { kind: 'upload' }>,
@@ -427,6 +487,13 @@ export class SessionUploads {
     // sha256 may be left out (the box hashes the whole file once it is here, backup-options.md CT-1695).
     if (target.type === 'backup-file')
       return backupsFor(services).sessionTarget(burrow.id, person, target.stagedBackupId, {
+        size: spec.size,
+        ...(spec.sha256 ? { sha256: spec.sha256 } : {}),
+      });
+    // A document for Finance's archive (docs/architecture/finance.md): the owner's, while Finance is on; its sha256 may
+    // be left out too (the box hashes what arrives).
+    if (target.type === 'finance-document')
+      return financeUploadTarget(services, { burrow, principal: person }, target.uploadId, {
         size: spec.size,
         ...(spec.sha256 ? { sha256: spec.sha256 } : {}),
       });
@@ -599,8 +666,10 @@ export class SessionUploads {
           fh = null;
           await services.maintenance.writeBarrier();
           const output = await target.complete(spec.sha256);
-          // Unannounced, the whole file's sha256 is the one the box worked out (a backup file's output carries it).
-          const whole = spec.sha256 ?? (output as { sha256?: string } | null)?.sha256 ?? '';
+          // Unannounced, the whole file's sha256 is the one the box worked out (a backup file's output carries it, a
+          // finance document's in its document).
+          const said = output as { sha256?: string; document?: { sha256?: string } } | null;
+          const whole = spec.sha256 ?? said?.sha256 ?? said?.document?.sha256 ?? '';
           await ctx.send({
             t: 'stream_done',
             stream: stream.id,

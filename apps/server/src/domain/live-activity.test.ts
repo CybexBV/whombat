@@ -1,6 +1,7 @@
 import type { Approval, ChecksPassCondition, PushPayload, ReviewApprovedCondition, Run } from '@whombat/core';
 import { IDLE_EXECUTION } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
+import { financeCardWaits } from '../approvals/finance-card';
 import type { PushDevice } from '../push/types';
 import { LiveActivityBroadcaster, THROTTLE_MS } from './live-activity';
 
@@ -148,6 +149,39 @@ describe('LiveActivityBroadcaster', () => {
     expect(approvalPush?.approval?.label).toBe('1 van 2');
     expect(approvalPush?.liveActivity?.display.text).toContain('1 van 2');
     expect(asked).toEqual(['burrow_1', 'burrow_1']);
+  });
+
+  it('says only that a Finance step waits, in the words the Inbox and Home use, never the card’s', async () => {
+    const sent: { devices: PushDevice[]; payload: PushPayload }[] = [];
+    const broadcaster = new LiveActivityBroadcaster(null as never, fakePush(sent), () => new Date(0), {
+      ...fakeDeviceLookup([device]),
+      locale: async () => 'nl-NL',
+    });
+    const business = 'Voorbeeld Holding B.V.';
+    await broadcaster.onApprovalChanged(
+      baseApproval({
+        keyId: 'billing.write',
+        action: {
+          type: 'custom',
+          params: {
+            name: 'put a document in a business in Finance',
+            keyId: 'billing.write',
+            data: { finance: 'route' },
+          },
+        },
+        title: `Een document in ${business} zetten`,
+        question: `Dit document in ${business} zetten?`,
+        target: business,
+        whatHappens: [`Het gaat naar de boekhouding van ${business}.`],
+      }),
+      'burrow-hq',
+    );
+    const push = sent[0]?.payload;
+    const waits = financeCardWaits('nl-NL');
+    expect(push?.body).toBe(waits);
+    expect(push?.liveActivity?.display.title).toBe(waits);
+    expect(push?.liveActivity?.activity).toMatchObject({ kind: 'approval', question: waits });
+    expect(JSON.stringify(push)).not.toContain('Voorbeeld');
   });
 
   it('stays English when the owner has no language set', async () => {

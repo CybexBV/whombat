@@ -53,17 +53,23 @@ def _end(marker: Optional[Path]) -> None:
         logger.warning("whombat: the review marker couldn't be removed", exc_info=True)
 
 
-def _review_off(agent: Any = None) -> bool:
-    """Whether the turn's policy says it has no review (``review: false``: a Looks ahead check). The session is the
-    gateway's bound one, else the agent's own. A policy that can't be read: in a person's pod the review doesn't run;
-    in a turn's own Hermes it runs as it was, and its memory and skill calls still meet the same policy."""
+def _review_off(agent: Any = None, messages: Any = None) -> bool:
+    """Whether the turn's policy says it has no review (``review: false``: a Looks ahead check), or a private tool's
+    results are in what it would read (Finance's, the policy's ``privateTools``): one ran in this turn (in a person's
+    pod, this session), a Whombat answer showed them (the policy's ``seen`` mark), or the conversation it reviews called
+    one. The session is the gateway's bound one, else the
+    agent's own. A policy that can't be read: in a person's pod the review doesn't run; in a turn's own Hermes it runs as
+    it was, and its memory and skill calls still meet the same policy."""
     from .settings import in_pod
 
     try:
-        from .policy import policy_for
+        from .policy import called_tools, policy_for, private_ran
 
         session = getattr(agent, "session_id", None) if agent is not None else None
         policy = policy_for({"session_id": session} if isinstance(session, str) else {}).load()
+        if policy is not None and policy.private_tools:
+            if private_ran(session, policy) or any(policy.private(name) for name in called_tools(messages)):
+                return True
     except Exception:
         # In a person's pod a session whose policy can't be read gets no review (its tools would be blocked anyway).
         logger.warning("whombat: the review couldn't read the turn's policy", exc_info=True)
@@ -73,13 +79,15 @@ def _review_off(agent: Any = None) -> bool:
 
 def signalled(spawn: Callable[..., Any]) -> Callable[..., Any]:
     """``spawn_background_review_thread`` with the marker around the review it builds; a turn whose policy says
-    ``review: false`` gets a review that does nothing (no model call, nothing remembered)."""
+    ``review: false``, or one that holds a private tool's results, gets a review that does nothing (no model call,
+    nothing remembered)."""
     if getattr(spawn, _WRAPPED, False):
         return spawn
 
     def wrapped(*args: Any, **kwargs: Any):
         target, prompt = spawn(*args, **kwargs)
-        if _review_off(args[0] if args else kwargs.get("agent")):
+        messages = args[1] if len(args) > 1 else kwargs.get("messages_snapshot")
+        if _review_off(args[0] if args else kwargs.get("agent"), messages):
             return (lambda: None), prompt
         marker = _start()
 

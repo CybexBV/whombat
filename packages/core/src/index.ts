@@ -4,7 +4,7 @@
  *
  * Subpath exports: `@whombat/core/domain`, `/contracts`, `/keys`, `/skills`, `/approvals`, `/audit`, `/automations`,
  * `/feedback` (`/feedback/sanitize`, `/feedback/drop`, `/feedback/reporters`), `/text` (`/text/utf8`), `/vault`,
- * `/commands`, `/backup`, `/share`, `/ids`.
+ * `/commands`, `/backup`, `/share`, `/ids`, `/finance`.
  */
 export * from './approvals/index.js';
 export * from './audit/index.js';

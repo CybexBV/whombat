@@ -20,6 +20,8 @@ export interface ToolOutcome {
   output?: string;
   /** A Whombat MCP tool's structured result (for example: ok, pending_approval, blocked). */
   structured?: Record<string, unknown>;
+  /** Whombat's tool said the owner's books are in view from this answer on (`FINANCE_TURN_META`). */
+  financeTurn?: true;
 }
 
 /** Keys that can pause a tool call to ask a person first. */
@@ -119,6 +121,12 @@ export interface ToolPolicyInput {
   rules: readonly ToolPolicyRuleInput[];
   default?: ToolPolicyAction;
   review?: boolean;
+  /**
+   * Tools whose results stay out of memory (Whombat's Finance tools): once one is called in the turn, `memory` and
+   * `skill_manage` are refused with `message` and the post-answer review is off (`CompiledToolPolicy.review`); with
+   * `allow` (Finance's short list), every tool none of its patterns matches is refused with `refused` too.
+   */
+  privateTools?: { tools: readonly string[]; message: string; allow?: readonly string[]; refused?: string };
 }
 
 /** Result of evaluating the turn policy for a single tool call. */
@@ -142,6 +150,7 @@ export type PolicyDecision =
 /** Compiled, fail-closed policy evaluator for a single turn. */
 export interface CompiledToolPolicy {
   readonly valid: boolean;
+  /** Whether the post-answer review may run; turns false once a private tool ran (`ToolPolicyInput.privateTools`). */
   readonly review: boolean;
   readonly defaultAction: ToolPolicyAction;
   /** Evaluates a specific call asynchronously (resolving path symlinks for path-scoped rules). */
@@ -150,6 +159,16 @@ export interface CompiledToolPolicy {
   canAllowTool(toolName: string): boolean;
   /** Static check: whether any rule could require a keyed ask (`approve`) for `toolName`. */
   canAskTool?(toolName: string): boolean;
+  /**
+   * Whombat's tool said its answer holds private results (`FINANCE_TURN_META`): from now on as after a private tool ran
+   * (`ToolPolicyInput.privateTools`). Absent: the policy has no private tools.
+   */
+  markPrivate?(): void;
+  /**
+   * A private tool ran in this turn or Whombat's answer said its results hold private ones (`markPrivate`), a helper's
+   * call included: what each tool gives back from then on says so (`ToolOutcome.financeTurn`). Absent: no private tools.
+   */
+  readonly privateInView?: boolean;
 }
 
 /** Contextual paths needed to evaluate path-scoped policy rules. */

@@ -31,6 +31,7 @@ import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
 import { aggregateReactions, loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
+import { financeOrGone } from '../runtime/finance-mark';
 import { outsidersWrote } from '../runtime/outsiders-marks';
 import type { Services } from '../services';
 import { settleAgentStatus } from './agent-status';
@@ -220,7 +221,9 @@ export const requestMore = defineCommand({
     const burrowId = ctx.burrow.id;
     const actorId = ctx.actor.id;
     const at = ctx.now;
-    // The detail goes where the short reply is: its thread, or the conversation itself.
+    // The detail goes where the short reply is: its thread, or the conversation itself. Where it is asked for decides
+    // where the turn comes from, not the turn that wrote the reply: More detail on the phone under an answer the desk got
+    // is a phone turn (the request names the reply, and a reply's own turn is carried on only when a caller says so).
     await enqueueInSession(ctx, {
       burrowId,
       causedById: actorId,
@@ -320,12 +323,17 @@ export const reactToMessage = defineCommand({
           ),
         );
     }
+    // A reaction is up to 32 characters the person typed: on a Finance answer or card it can name what the books
+    // showed, so the signed event says which message only. A card's mark is read after the row, so one deleted
+    // meanwhile counts as Finance.
+    const finance =
+      row.finance || (row.card?.kind === 'approval' && (await financeOrGone(tx, [row.id])).has(row.id));
     const event = await ctx.emit({
       type: 'message.reacted',
       kind: 'Messages',
       text: null,
       where: null,
-      payload: { messageId: row.id, value: input.value, on: input.on },
+      payload: { messageId: row.id, ...(finance ? {} : { value: input.value }), on: input.on },
     });
     const [message] = await loadMessages(tx, [row], null);
     if (message)

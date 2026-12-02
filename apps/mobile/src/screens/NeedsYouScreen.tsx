@@ -55,6 +55,7 @@ import {
   MessageCircleQuestion,
   Plug,
   Power,
+  ReceiptEuro,
   Server,
   Star,
   TriangleAlert,
@@ -83,6 +84,7 @@ const GLYPHS: Record<NeedsYouGlyph, LucideIcon> = {
   server: Server,
   calendar: Calendar,
   mail: Mail,
+  finance: ReceiptEuro,
 };
 
 export function NeedsYouScreen() {

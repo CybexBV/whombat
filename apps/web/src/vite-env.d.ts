@@ -3,6 +3,8 @@
 interface ImportMetaEnv {
   /** `1` serves the mock world from `@whombat/fixtures` instead of the server (no socket). */
   readonly VITE_FIXTURES?: string;
+  /** Finance's fixture world (`financeFixtures.ts`): `seeded`, `new` or `off`. */
+  readonly VITE_FIXTURE_FINANCE?: string;
   /** `1`: fixture mode also serves the delegation world (the “October release notes” plan and its handoffs). */
   readonly VITE_FIXTURE_HANDOFFS?: string;
   /** `1`: fixture mode also serves the skills world (proposals, crew agents' libraries; `app/skillsFixtures.ts`). */

@@ -1,0 +1,618 @@
+/**
+ * Finance's own mail intake against the fake Gmail (docs/architecture/finance.md, "Mail intake"): the owner picks a
+ * label of their own mailbox; Finance stores the PDFs and XML files of mail in that label (with the source's
+ * administrations for routing), and reads nothing outside it; a label put on after delivery is seen; a stop between
+ * storing and moving on, and a history Gmail forgot, lose and double nothing; a failed read waits and a deleted message
+ * is a visible gap; a backfill reaches older mail; Looks ahead leaves the label's mail out; members and admins are
+ * refused. Needs Postgres: every step is a commit through the pipeline, and dedupe and counts are rows.
+ */
+import { googleScopesFor, microsoftScopesFor } from '@whombat/core';
+import { and, count, eq } from 'drizzle-orm';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { addTestMember } from '../../channels/testing';
+import { storeGoogleConnection } from '../../connectors/store';
+import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
+import {
+  events,
+  financeDocumentSources,
+  financeDocuments,
+  financeMailItems,
+  financeMailSources,
+  principals,
+} from '../../db/schema/index';
+import { ApiError } from '../../lib/errors';
+import { sweepMail } from '../../looks-ahead/mail';
+import { IDS } from '../../seed/test-world';
+import { useTestServer } from '../../test/harness';
+import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
+import { sessionFor } from '../../test/tokens';
+import { financeArchive } from '../archive';
+import { financeMailSetState } from '../commands/mail';
+import { financeMailIntakeFor } from './intake';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+const DAY = 24 * 3_600_000;
+let owner = '';
+let member = '';
+let admin = '';
+let fake: FakeGoogleWorkspace;
+let connectionId = '';
+let accountId = '';
+let label = '';
+let administrationId = '';
+let sourceId = '';
+const activeFrom = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+
+const call = (method: string, path: string, payload?: unknown, who = owner) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: who },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+const pdf = (text: string) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`).toString('base64');
+
+function deliver(
+  id: string,
+  options: { labels: string[]; attachments?: boolean; date?: Date; messageId?: string; pdfText?: string },
+): void {
+  fake.deliverMail(FAKE_ACCESS_TOKEN, {
+    id,
+    from: 'Acme Supplies B.V. <billing@example.com>',
+    to: ['you@example.com'],
+    subject: `Invoice ${id}`,
+    body: 'Attached.',
+    date: options.date ?? new Date(Date.now() - 3_600_000),
+    labelIds: options.labels,
+    messageId: options.messageId ?? `<${id}@example.com>`,
+    attachments:
+      options.attachments === false
+        ? []
+        : [
+            {
+              id: 'a1',
+              name: `${id}.pdf`,
+              mimeType: 'application/pdf',
+              size: 40,
+              contentBase64: pdf(options.pdfText ?? id),
+            },
+            { id: 'a2', name: 'logo.png', mimeType: 'image/png', size: 4, contentBase64: 'iVBORw==' },
+          ],
+  });
+}
+
+/** Reads the source until it has nothing more to do (each run reads a few pages at most). */
+async function readMail(): Promise<void> {
+  for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).syncSource(sourceId);
+  await t.services.background.settle();
+}
+
+async function mailSources(): Promise<(typeof financeDocumentSources.$inferSelect)[]> {
+  return t.services.db.select().from(financeDocumentSources).where(eq(financeDocumentSources.source, 'mail'));
+}
+
+async function item(messageId: string) {
+  const [row] = await t.services.db
+    .select()
+    .from(financeMailItems)
+    .where(and(eq(financeMailItems.sourceId, sourceId), eq(financeMailItems.messageId, messageId)));
+  return row;
+}
+
+const opened = () => fake.stateFor(FAKE_ACCESS_TOKEN).opened;
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  const memberId = await addTestMember(t, 'Noor', 'work', IDS.mara);
+  const adminId = await addTestMember(t, 'Ada', 'work', IDS.mara);
+  await t.services.db.update(principals).set({ memberRole: 'admin' }).where(eq(principals.id, adminId));
+  member = (await sessionFor(t.services, memberId)).cookie;
+  admin = (await sessionFor(t.services, adminId)).cookie;
+  const [mara] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+  accountId = mara?.accountId ?? '';
+  const conn = await storeGoogleConnection(t.services, {
+    accountId,
+    requested: ['mail'],
+    tokens: {
+      accessToken: FAKE_ACCESS_TOKEN,
+      refreshToken: FAKE_REFRESH_TOKEN,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      scopes: googleScopesFor(['mail']),
+    },
+    user: { sub: 'sub-mara', email: 'you@example.com', name: 'You' },
+  });
+  connectionId = conn.id;
+  fake = t.services.google.workspace as FakeGoogleWorkspace;
+  label = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Invoices');
+  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+  const made = await call('POST', '/administrations', {
+    name: 'Holding',
+    legalName: 'Voorbeeld Holding B.V.',
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: '12345678',
+    vatId: 'NL000099998B57',
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: '2027-01-01',
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+  });
+  expect(made.statusCode, made.body).toBe(201);
+  administrationId = made.json().administration.id;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('choosing a folder', () => {
+  it('lists the owner’s own labels, and refuses members, admins and unknown connections', async () => {
+    const res = await call('GET', `/mail-sources/folders?connectionId=${connectionId}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const folders = res.json().folders as { id: string; name: string }[];
+    expect(folders).toContainEqual({ id: label, name: 'Invoices' });
+    expect(folders.map((f) => f.id)).not.toContain('INBOX');
+    for (const who of [member, admin]) {
+      for (const [method, path, body] of [
+        ['GET', '/mail-sources'],
+        ['GET', `/mail-sources/folders?connectionId=${connectionId}`],
+        [
+          'PUT',
+          '/mail-sources',
+          {
+            connectionId,
+            folderId: label,
+            folderName: 'x',
+            administrationIds: [administrationId],
+            activeFrom,
+          },
+        ],
+      ] as const) {
+        const refused = await call(method, path, body, who);
+        expect(refused.statusCode, `${method} ${path}`).toBe(403);
+        expect(refused.json().error.details.code).toBe('owner_only');
+      }
+    }
+    expect((await call('GET', '/mail-sources/folders?connectionId=con_nobody')).statusCode).toBe(404);
+  });
+
+  it('says Outlook can’t be read this way yet', async () => {
+    const outlook = await storeGoogleConnection(t.services, {
+      accountId,
+      provider: 'microsoft',
+      requested: ['mail'],
+      tokens: {
+        accessToken: 'outlook-access',
+        refreshToken: 'outlook-refresh',
+        expiresAt: new Date(Date.now() + 3_600_000),
+        scopes: microsoftScopesFor(['mail']),
+      },
+      user: { sub: 'sub-mara-outlook', email: 'you@example.com', name: 'You' },
+    });
+    const res = await call('GET', `/mail-sources/folders?connectionId=${outlook.id}`);
+    expect(res.statusCode).toBe(501);
+    expect(res.json().error.details).toMatchObject({ code: 'not_built', provider: 'microsoft' });
+  });
+
+  it('adds a source with the label’s own name', async () => {
+    const res = await call('PUT', '/mail-sources', {
+      connectionId,
+      folderId: label,
+      folderName: 'Typed by the app',
+      administrationIds: [administrationId],
+      activeFrom,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const source = res.json().source;
+    expect(source).toMatchObject({
+      provider: 'google',
+      folderId: label,
+      folderName: 'Invoices',
+      enabled: true,
+    });
+    sourceId = source.id;
+    const missing = await call('PUT', '/mail-sources', {
+      connectionId,
+      folderId: 'Label_none',
+      folderName: 'Nope',
+      administrationIds: [administrationId],
+      activeFrom,
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+});
+
+describe('reading the label', () => {
+  it('stores the PDFs of mail in the label with its administrations, and reads nothing outside it', async () => {
+    deliver('m-in', { labels: ['INBOX', label] });
+    deliver('m-out', { labels: ['INBOX'] });
+    deliver('m-plain', { labels: [label], attachments: false });
+    await readMail();
+    const sources = await mailSources();
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.sourceRef).toMatchObject({
+      mailSourceId: sourceId,
+      connectionId,
+      folderId: label,
+      messageId: 'm-in',
+      attachmentId: 'a1',
+      adminIds: [administrationId],
+    });
+    const [doc] = await t.services.db
+      .select()
+      .from(financeDocuments)
+      .where(eq(financeDocuments.id, sources[0]?.documentId ?? ''));
+    expect(doc?.mediaType).toBe('application/pdf');
+    expect(await financeArchive(t.services).size(doc?.path ?? '')).toBeGreaterThan(0);
+    expect((await item('m-in'))?.status).toBe('stored');
+    expect((await item('m-plain'))?.status).toBe('no_documents');
+    expect(await item('m-out')).toBeUndefined();
+    expect(opened()).not.toContain('m-out');
+    const list = (await call('GET', '/mail-sources')).json().sources;
+    expect(list).toMatchObject([{ id: sourceId, counts: { stored: 1, waiting: 0 }, problem: null }]);
+    expect(list[0].lastSuccessAt).not.toBeNull();
+  });
+
+  it('picks up a label put on after the mail arrived', async () => {
+    deliver('m-later', { labels: ['INBOX'] });
+    await readMail();
+    expect(await item('m-later')).toBeUndefined();
+    expect(opened()).not.toContain('m-later');
+    fake.addLabel(FAKE_ACCESS_TOKEN, 'm-later', label);
+    await readMail();
+    expect((await item('m-later'))?.status).toBe('stored');
+  });
+
+  it('loses and doubles nothing when it stops between storing a message and moving on', async () => {
+    deliver('m-crash', { labels: [label] });
+    const before = (await mailSources()).length;
+    const commit = t.services.pipeline.commit.bind(t.services.pipeline);
+    let stopped = false;
+    vi.spyOn(t.services.pipeline, 'commit').mockImplementation(async (command, input, options) => {
+      if (command === financeMailSetState && !stopped && (input as { cursor?: unknown }).cursor) {
+        stopped = true;
+        throw new Error('the box stopped');
+      }
+      return commit(command as never, input, options);
+    });
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    expect(stopped).toBe(true);
+    expect((await item('m-crash'))?.status).toBe('stored');
+    vi.restoreAllMocks();
+    const seen = opened().filter((id) => id === 'm-crash').length;
+    await readMail();
+    // The place in the label didn't move: the message came again, and its record said it was done.
+    expect(opened().filter((id) => id === 'm-crash').length).toBeGreaterThan(seen);
+    const after = await mailSources();
+    expect(after).toHaveLength(before + 1);
+    expect(after.filter((s) => s.sourceRef.messageId === 'm-crash')).toHaveLength(1);
+    const list = (await call('GET', '/mail-sources')).json().sources;
+    expect(list[0].problem).toBeNull();
+  });
+
+  it('looks through the label again when Gmail forgot the history, and stores nothing twice', async () => {
+    const before = (await mailSources()).length;
+    deliver('m-reset', { labels: [label] });
+    // The history that told of it is lost with the feed: only a new look through the label finds it.
+    const state = fake.stateFor(FAKE_ACCESS_TOKEN);
+    state.labelLog = state.labelLog.filter((e) => e.messageId !== 'm-reset');
+    await readMail();
+    expect(await item('m-reset')).toBeUndefined();
+    state.expireNextCursor = true;
+    await readMail();
+    const after = await mailSources();
+    expect(after).toHaveLength(before + 1);
+    expect(after.filter((s) => s.sourceRef.messageId === 'm-reset')).toHaveLength(1);
+    const [row] = await t.services.db
+      .select()
+      .from(financeMailSources)
+      .where(eq(financeMailSources.id, sourceId));
+    expect(row?.cursor).toMatchObject({ scan: null });
+  });
+
+  it('matches a message the folder gave under another id to what it stored already', async () => {
+    const before = (await mailSources()).length;
+    deliver('m-renumbered', { labels: [label], messageId: '<m-in@example.com>', pdfText: 'm-in' });
+    await readMail();
+    expect((await item('m-renumbered'))?.status).toBe('stored');
+    expect(await mailSources()).toHaveLength(before);
+  });
+
+  it('stores the new file of a message sent again under its Message-ID with another attachment', async () => {
+    const [first] = (await mailSources()).filter((s) => s.sourceRef.messageId === 'm-in');
+    deliver('m-corrected', { labels: [label], messageId: '<m-in@example.com>', pdfText: 'm-in corrected' });
+    await readMail();
+    const corrected = await item('m-corrected');
+    expect(corrected?.status).toBe('stored');
+    expect(corrected?.documentIds).toHaveLength(1);
+    expect(corrected?.documentIds).not.toContain(first?.documentId);
+    expect((await mailSources()).filter((s) => s.sourceRef.messageId === 'm-corrected')).toHaveLength(1);
+  });
+
+  it('tries a failed read again later, and marks a message deleted meanwhile as gone', async () => {
+    deliver('m-flaky', { labels: [label] });
+    vi.spyOn(fake, 'mailAttachment').mockRejectedValueOnce(new Error('connection reset'));
+    await readMail();
+    const failed = await item('m-flaky');
+    expect(failed).toMatchObject({ status: 'retry', attempts: 1 });
+    expect((failed?.nextAttemptAt?.getTime() ?? 0) - Date.now()).toBeGreaterThan(4 * 60_000);
+    expect((await call('GET', '/mail-sources')).json().sources[0].counts.waiting).toBe(1);
+    fake.deleteMail(FAKE_ACCESS_TOKEN, 'm-flaky');
+    const later = new Date(Date.now() + 10 * 60_000);
+    vi.spyOn(t.services, 'clock').mockImplementation(() => later);
+    await readMail();
+    expect((await item('m-flaky'))?.status).toBe('gone');
+    // The gap stays in the counts the owner sees until they say they dealt with it.
+    const [gap] = (await call('GET', '/mail-sources')).json().sources;
+    expect(gap.counts).toMatchObject({ waiting: 0, gone: 1 });
+    const cleared = await call('PUT', '/mail-sources', {
+      id: sourceId,
+      connectionId,
+      folderId: label,
+      folderName: gap.folderName,
+      administrationIds: gap.administrationIds,
+      activeFrom: gap.activeFrom,
+      enabled: true,
+      forgetGone: true,
+    });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect(cleared.json().source.counts.gone).toBe(0);
+    expect(await item('m-flaky')).toBeUndefined();
+  });
+
+  it('stores at most 50 documents of one message and goes on with the folder', async () => {
+    const many = Array.from({ length: 52 }, (_, i) => ({
+      id: `p${i}`,
+      name: `part-${i}.pdf`,
+      mimeType: 'application/pdf',
+      size: 40,
+      contentBase64: pdf(`m-many part ${i}`),
+    }));
+    fake.deliverMail(FAKE_ACCESS_TOKEN, {
+      id: 'm-many',
+      from: 'Acme Supplies B.V. <billing@example.com>',
+      to: ['you@example.com'],
+      subject: 'Invoices',
+      body: 'Attached.',
+      date: new Date(Date.now() - 3_600_000),
+      labelIds: [label],
+      messageId: '<m-many@example.com>',
+      attachments: many,
+    });
+    deliver('m-after-many', { labels: [label] });
+    await readMail();
+    expect(await item('m-many')).toMatchObject({ status: 'stored' });
+    expect((await item('m-many'))?.documentIds).toHaveLength(50);
+    expect((await item('m-after-many'))?.status).toBe('stored');
+    expect((await call('GET', '/mail-sources')).json().sources[0].problem).toBeNull();
+  });
+
+  it('shows a message whose files couldn’t be taken as a gap, not as mail without invoices', async () => {
+    const one = (id: string, size: number) =>
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id,
+        from: 'Acme Supplies B.V. <billing@example.com>',
+        to: ['you@example.com'],
+        subject: `Invoice ${id}`,
+        body: 'Attached.',
+        date: new Date(Date.now() - 3_600_000),
+        labelIds: [label],
+        messageId: `<${id}@example.com>`,
+        attachments: [
+          { id: 'a1', name: `${id}.pdf`, mimeType: 'application/pdf', size, contentBase64: pdf(id) },
+        ],
+      });
+    one('m-huge', 11 * 1024 * 1024);
+    one('m-refused', 40);
+    const read = fake.mailAttachment.bind(fake);
+    vi.spyOn(fake, 'mailAttachment').mockImplementation(async (token, ref) => {
+      if (ref.messageId === 'm-refused') throw new ApiError('bad_request', 'Nothing to download.');
+      return read(token, ref);
+    });
+    const [before] = (await call('GET', '/mail-sources')).json().sources;
+    await readMail();
+    vi.restoreAllMocks();
+    expect(await item('m-huge')).toMatchObject({ status: 'skipped', documentIds: [] });
+    expect(await item('m-refused')).toMatchObject({ status: 'skipped', documentIds: [] });
+    const [after] = (await call('GET', '/mail-sources')).json().sources;
+    expect(after.counts.gone).toBe((before.counts.gone ?? 0) + 2);
+  });
+
+  it('counts an empty attachment, or one gone from a message that is still there, as a file it couldn’t take', async () => {
+    const one = (id: string, contentBase64: string) =>
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id,
+        from: 'Acme Supplies B.V. <billing@example.com>',
+        to: ['you@example.com'],
+        subject: `Invoice ${id}`,
+        body: 'Attached.',
+        date: new Date(Date.now() - 3_600_000),
+        labelIds: [label],
+        messageId: `<${id}@example.com>`,
+        attachments: [{ id: 'a1', name: `${id}.pdf`, mimeType: 'application/pdf', size: 40, contentBase64 }],
+      });
+    one('m-empty', '');
+    one('m-missing', pdf('m-missing'));
+    const read = fake.mailAttachment.bind(fake);
+    vi.spyOn(fake, 'mailAttachment').mockImplementation(async (token, ref) => {
+      if (ref.messageId === 'm-missing') throw new ApiError('not_found', 'No such attachment.');
+      return read(token, ref);
+    });
+    const [before] = (await call('GET', '/mail-sources')).json().sources;
+    await readMail();
+    vi.restoreAllMocks();
+    expect(await item('m-empty')).toMatchObject({ status: 'skipped', documentIds: [] });
+    expect(await item('m-missing')).toMatchObject({ status: 'skipped', documentIds: [] });
+    const [after] = (await call('GET', '/mail-sources')).json().sources;
+    expect(after.counts.gone).toBe((before.counts.gone ?? 0) + 2);
+  });
+
+  it('backfills older mail back to a day', async () => {
+    deliver('m-old', { labels: [label], date: new Date(Date.now() - 60 * DAY) });
+    await readMail();
+    expect(await item('m-old')).toBeUndefined();
+    const from = new Date(Date.now() - 90 * DAY).toISOString().slice(0, 10);
+    const res = await call('POST', `/mail-sources/${sourceId}/backfill`, { from });
+    expect(res.statusCode, res.body).toBe(200);
+    await readMail();
+    expect((await item('m-old'))?.status).toBe('stored');
+  });
+
+  it('signs events with ids and counts only', async () => {
+    const rows = await t.services.db.select().from(events).where(eq(events.type, 'finance.mail_stored'));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const e of rows)
+      expect(Object.keys(e.payload).sort()).toEqual(['attempts', 'documents', 'mailSourceId', 'status']);
+  });
+});
+
+describe('around the intake', () => {
+  it('Looks ahead leaves out mail in a Finance label', async () => {
+    deliver('m-ahead-invoice', { labels: ['INBOX', label] });
+    deliver('m-ahead-news', { labels: ['INBOX'] });
+    const sweep = await sweepMail(
+      t.services,
+      [{ connectionId, accountId, provider: 'google', email: 'you@example.com' }],
+      new Date(),
+      true,
+    );
+    const ids = sweep.mails.map((m) => m.message.id);
+    expect(ids).toContain('m-ahead-news');
+    expect(ids).not.toContain('m-ahead-invoice');
+  });
+
+  it('reads nothing while Finance is off', async () => {
+    expect((await call('PUT', '/enabled', { enabled: false })).statusCode).toBe(200);
+    deliver('m-off', { labels: [label] });
+    await readMail();
+    expect(await item('m-off')).toBeUndefined();
+    expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+    await readMail();
+    expect((await item('m-off'))?.status).toBe('stored');
+  });
+
+  it('forgets the old folder’s messages when a source moves to another folder', async () => {
+    const [before] = (await call('GET', '/mail-sources')).json().sources;
+    expect(before.counts.stored).toBeGreaterThan(0);
+    const other = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Bills');
+    const moved = await call('PUT', '/mail-sources', {
+      id: sourceId,
+      connectionId,
+      folderId: other,
+      folderName: 'Bills',
+      administrationIds: [administrationId],
+      activeFrom,
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(moved.json().source.counts).toMatchObject({ stored: 0, waiting: 0, gone: 0 });
+    const [items] = await t.services.db
+      .select({ n: count() })
+      .from(financeMailItems)
+      .where(eq(financeMailItems.sourceId, sourceId));
+    expect(items?.n).toBe(0);
+  });
+
+  it('records nothing a read brought in after the source moved or was switched off meanwhile', async () => {
+    const [now] = (await call('GET', '/mail-sources')).json().sources;
+    const save = (over: { folderId: string; folderName: string; enabled: boolean }) =>
+      call('PUT', '/mail-sources', {
+        id: sourceId,
+        connectionId,
+        administrationIds: [administrationId],
+        activeFrom,
+        ...over,
+      });
+    /** The owner's change lands while the intake is reading the message's attachment. */
+    const duringRead = (change: () => Promise<unknown>) => {
+      const read = fake.mailAttachment.bind(fake);
+      vi.spyOn(fake, 'mailAttachment').mockImplementationOnce(async (...args) => {
+        await change();
+        return read(...args);
+      });
+    };
+    const fromMessage = async (messageId: string) =>
+      (await mailSources()).filter((s) => s.sourceRef.messageId === messageId);
+
+    deliver('m-moving', { labels: [now.folderId] });
+    const receipts = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Receipts');
+    duringRead(() => save({ folderId: receipts, folderName: 'Receipts', enabled: true }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-moving')).toBeUndefined();
+    expect(await fromMessage('m-moving')).toEqual([]);
+
+    deliver('m-paused', { labels: [receipts] });
+    duringRead(() => save({ folderId: receipts, folderName: 'Receipts', enabled: false }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-paused')).toBeUndefined();
+    // Switched on again, the message is read as it should be.
+    expect((await save({ folderId: receipts, folderName: 'Receipts', enabled: true })).statusCode).toBe(200);
+    await readMail();
+    expect((await item('m-paused'))?.status).toBe('stored');
+    expect((await fromMessage('m-paused')).map((s) => s.sourceRef.folderId)).toEqual([receipts]);
+  });
+
+  it('records nothing a read brought in under settings the owner changed meanwhile, even moved away and back', async () => {
+    const [now] = (await call('GET', '/mail-sources')).json().sources;
+    const save = (over: Record<string, unknown>) =>
+      call('PUT', '/mail-sources', {
+        id: sourceId,
+        connectionId,
+        administrationIds: [administrationId],
+        activeFrom,
+        folderId: now.folderId,
+        folderName: now.folderName,
+        enabled: true,
+        ...over,
+      });
+    const duringRead = (change: () => Promise<unknown>) => {
+      const read = fake.mailAttachment.bind(fake);
+      vi.spyOn(fake, 'mailAttachment').mockImplementationOnce(async (...args) => {
+        await change();
+        return read(...args);
+      });
+    };
+    // Another start day, in the same folder.
+    deliver('m-restarted', { labels: [now.folderId] });
+    const earlier = new Date(Date.now() - 40 * DAY).toISOString().slice(0, 10);
+    duringRead(() => save({ activeFrom: earlier }));
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-restarted')).toBeUndefined();
+    // To another folder and back while the message is read: the same folder, but not the same reading.
+    deliver('m-back', { labels: [now.folderId] });
+    const elsewhere = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Elsewhere');
+    duringRead(async () => {
+      await save({ folderId: elsewhere, folderName: 'Elsewhere' });
+      await save({});
+    });
+    await financeMailIntakeFor(t.services).syncSource(sourceId);
+    vi.restoreAllMocks();
+    expect(await item('m-back')).toBeUndefined();
+    await readMail();
+    expect((await item('m-restarted'))?.status).toBe('stored');
+    expect((await item('m-back'))?.status).toBe('stored');
+  });
+
+  it('removes a source and keeps its documents', async () => {
+    const docs = await t.services.db.select({ n: count() }).from(financeDocuments);
+    const res = await call('DELETE', `/mail-sources/${sourceId}`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await call('GET', '/mail-sources')).json().sources).toEqual([]);
+    const [items] = await t.services.db
+      .select({ n: count() })
+      .from(financeMailItems)
+      .where(eq(financeMailItems.sourceId, sourceId));
+    expect(items?.n).toBe(0);
+    expect(await t.services.db.select({ n: count() }).from(financeDocuments)).toEqual(docs);
+  });
+});

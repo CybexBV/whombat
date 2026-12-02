@@ -22,6 +22,7 @@ import { channelAudience } from '../channels/access';
 import { channelLevelsOf } from '../channels/notify-levels';
 import { accounts, approvals, messages, principals } from '../db/schema/index';
 import { deskReaderOf } from '../desk/talk-mark';
+import { tServer } from '../i18n/catalog';
 import { isLookThread } from '../looks/threads';
 import { memberCardText, memberReader } from '../members/approval-view';
 import { loadConversationRow } from '../read/conversations';
@@ -109,7 +110,7 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
   const conversation = await loadConversationRow(db, message.conversationId);
   if (!conversation) return;
   const [author] = await db
-    .select({ kind: principals.kind })
+    .select({ kind: principals.kind, name: principals.name })
     .from(principals)
     .where(eq(principals.id, message.authorId));
   if (!author) return;
@@ -188,13 +189,23 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
   const said =
     ((message.card?.kind === 'council' || message.card?.kind === 'delegation') && message.card.note) ||
     message.text;
+  // The assistant's Finance answer is told in one fixed line, in the owner's language: its words carry their figures,
+  // and an Inbox row or a lock screen is read beyond their Chat (runtime/finance-view.ts).
+  const financeLine = message.finance
+    ? tServer((account?.preferences as { locale?: string | null } | null)?.locale, 'finance.answer.notice', {
+        agent: author.name,
+      })
+    : null;
   const text =
+    financeLine ??
     input.again?.text ??
     (plainMessageText(said) || said || (message.attachmentIds.length ? 'Shared a file.' : ''));
   // A push preview never shows code: fenced blocks read “(code)” there (NT-14).
-  const previewText = message.outsidersRun
-    ? 'There’s an update in your conversation.'
-    : (input.again?.text ?? (plainMessageText(withoutCodeBlocks(said)) || text));
+  const previewText =
+    financeLine ??
+    (message.outsidersRun
+      ? 'There’s an update in your conversation.'
+      : (input.again?.text ?? (plainMessageText(withoutCodeBlocks(said)) || text)));
   const group = threadPushGroup(conversation.id, rootId);
   // A member hears about an approval card in the words their card says, never the ones it was posted with (they name
   // what it would run), in their own language.
@@ -214,8 +225,8 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
           ? `#${conversation.title}`
           : conversationLabel(conversation),
     ...(conversation.kind === 'dm' && p.kind === 'agent_update' ? { direct: true } : {}),
-    text: memberWords.get(p.principalId) ?? text,
-    previewText: memberWords.get(p.principalId) ?? previewText,
+    text: financeLine ?? memberWords.get(p.principalId) ?? text,
+    previewText: financeLine ?? memberWords.get(p.principalId) ?? previewText,
     group,
     link,
     createdAt: input.again?.at ?? message.createdAt,

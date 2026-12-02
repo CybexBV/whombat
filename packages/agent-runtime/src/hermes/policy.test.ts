@@ -1,9 +1,11 @@
-import { DispatchContext } from '@whombat/core/contracts';
+import { DispatchContext, FINANCE_TURN_REFUSED } from '@whombat/core/contracts';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import { describe, expect, it } from 'vitest';
 import { networkFor, toolKeyAccess } from '../persona/access';
 import { base } from '../testing/contexts';
 import {
+  FINANCE_MEMORY_REFUSED,
+  FINANCE_SESSIONS_REFUSED,
   HERMES_POLICY_FILE,
   type HermesPolicy,
   HIDDEN_CHANNELS_SESSIONS_REFUSED,
@@ -283,9 +285,10 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
     expect(decide(browsing(false), 'browser_navigate')).toMatchObject({ action: 'allow' });
   });
 
-  it('recovers a missing answer without the review after it', () => {
+  it('recovers a missing answer without the review after it, in every turn', () => {
     expect(hermesPolicy(asked(true), { replyOnly: true }).review).toBe(false);
-    expect(hermesPolicy(asked(false), { replyOnly: true }).review).not.toBe(false);
+    expect(hermesPolicy(asked(false), { replyOnly: true }).review).toBe(false);
+    expect(hermesPolicy(asked(false)).review).not.toBe(false);
   });
 
   it('blocks the Vault’s servers in a pod too, before their own rules', () => {
@@ -341,6 +344,199 @@ describe('a turn a member asked for (Whombat members-channels.md)', () => {
     expect(decide(hermesPolicy(asked({ access: null, capped: true })), 'session_search')).toMatchObject({
       action: 'allow',
     });
+  });
+});
+
+describe('a turn the server keeps out of past sessions (Whombat finance.md)', () => {
+  const shared = (over: Record<string, unknown> = {}) =>
+    DispatchContext.parse({ ...turn({}), pastSessions: false, ...over });
+
+  it('doesn’t search past sessions, and says why; the rest of the owner’s tools stay', () => {
+    const policy = hermesPolicy(shared());
+    expect(decide(policy, 'session_search')).toMatchObject({
+      action: 'block',
+      message: FINANCE_SESSIONS_REFUSED,
+    });
+    expect(policy.review).not.toBe(false);
+    for (const tool of ['memory', 'skills_list', 'mcp__whombat__read_conversation', 'terminal'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'allow' });
+  });
+
+  it('a member’s turn keeps its own reason', () => {
+    const asked = shared({ askedBy: { id: 'prn_noor', name: 'Noor', access: 'work', capped: false } });
+    expect(decide(hermesPolicy(asked), 'session_search')).toMatchObject({
+      action: 'block',
+      message: MEMBER_SESSIONS_REFUSED,
+    });
+  });
+
+  it('searches as before when the server says nothing or allows it (an older server, a box that never had Finance)', () => {
+    expect(decide(hermesPolicy(turn({})), 'session_search')).toMatchObject({ action: 'allow' });
+    expect(decide(hermesPolicy(shared({ pastSessions: true })), 'session_search')).toMatchObject({
+      action: 'allow',
+    });
+  });
+});
+
+describe('Finance’s results stay out of memory and skills (Whombat finance.md)', () => {
+  const matches = (patterns: readonly string[], name: string) =>
+    patterns.some((p) =>
+      new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(name),
+    );
+
+  it('names every Finance tool as private, as Claude Code and Hermes name it, in every turn that may run tools', () => {
+    for (const policy of [hermesPolicy(turn({})), hermesPolicy(turn({}), { replyOnly: true })]) {
+      expect(policy.privateTools?.message).toBe(FINANCE_MEMORY_REFUSED);
+      const tools = policy.privateTools?.tools ?? [];
+      expect(matches(tools, 'mcp__whombat__finance_overview')).toBe(true);
+      expect(matches(tools, 'mcp__editor_whombat_abcdef01__finance_post')).toBe(true);
+      expect(matches(tools, 'mcp__whombat__read_conversation')).toBe(false);
+      expect(matches(tools, 'memory')).toBe(false);
+    }
+  });
+
+  it('names the mark Whombat’s bridge leaves when an answer showed the books, in every turn that may run tools', () => {
+    const mark = '/profiles/mara/whombat-finance/dsp_1';
+    const books = DispatchContext.parse({ ...turn({}), financeTurn: true, memoryWrites: false });
+    for (const policy of [
+      hermesPolicy(turn({}), { financeMark: mark }),
+      hermesPolicy(turn({}), { replyOnly: true, financeMark: mark }),
+      hermesPolicy(books, { financeMark: mark }),
+    ])
+      expect(policy.privateTools?.seen).toBe(mark);
+    expect(hermesPolicy(turn({})).privateTools?.seen).toBeUndefined();
+  });
+
+  it('a recovery after a conversation read showed the books has no review, though the bridge’s mark ended with the run', () => {
+    // The owner's ordinary turn: nothing from the server says Finance, and the mark the first run left is gone.
+    const recovery = hermesPolicy(turn({}), {
+      replyOnly: true,
+      financeMark: '/profiles/mara/whombat-finance/dsp_1',
+    });
+    expect(recovery.review).toBe(false);
+    expect(recovery.rules).toEqual([expect.objectContaining({ tools: ['*'], action: 'block' })]);
+  });
+
+  it('a turn whose session already holds Finance’s results writes nothing to memory or skills and has no review', () => {
+    const books = DispatchContext.parse({ ...turn({}), memoryWrites: false });
+    const policy = hermesPolicy(books);
+    expect(policy.review).toBe(false);
+    for (const tool of ['memory', 'skill_manage'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'block', message: FINANCE_MEMORY_REFUSED });
+    for (const tool of ['skills_list', 'skill_view', 'session_search', 'mcp__whombat__finance_overview'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'allow' });
+    expect(hermesPolicy(books, { replyOnly: true }).review).toBe(false);
+  });
+
+  it('writes no skill file either, while a turn without Finance in view still may', () => {
+    const skill = '$HERMES_HOME/skills/notes/SKILL.md';
+    const closed = hermesPolicy(DispatchContext.parse({ ...turn({}), memoryWrites: false }));
+    for (const tool of ['write_file', 'patch'])
+      expect(decide(closed, tool, skill)).toMatchObject({ action: 'block', message: FINANCE_MEMORY_REFUSED });
+    expect(decide(closed, 'read_file', skill)).toMatchObject({ action: 'allow' });
+    for (const tool of ['write_file', 'patch'])
+      expect(decide(hermesPolicy(turn({})), tool, skill)).toMatchObject({ action: 'allow' });
+  });
+
+  it('never counts the search of past sessions as private: where Finance was, no turn searches them at all', () => {
+    // The owner's own Chat on a box that had Finance, with and without a Finance answer in view: the server sends
+    // `pastSessions: false` in both, since what the search finds reaches it too late to mark the reply.
+    for (const over of [{ pastSessions: false }, { pastSessions: false, memoryWrites: false }]) {
+      const policy = hermesPolicy(DispatchContext.parse({ ...turn({}), ...over }));
+      expect(decide(policy, 'session_search')).toMatchObject({
+        action: 'block',
+        message: FINANCE_SESSIONS_REFUSED,
+      });
+      expect(matches(policy.privateTools?.tools ?? [], 'session_search')).toBe(false);
+      expect(matches(policy.privateTools?.tools ?? [], 'mcp__whombat__finance_overview')).toBe(true);
+    }
+  });
+
+  it('any other turn keeps memory and its review', () => {
+    const policy = hermesPolicy(turn({}));
+    expect(policy.review).not.toBe(false);
+    expect(decide(policy, 'memory')).toMatchObject({ action: 'allow' });
+  });
+});
+
+describe('a turn with the owner’s books open runs Finance’s short list (Whombat finance.md)', () => {
+  const matches = (patterns: readonly string[], name: string) =>
+    patterns.some((p) =>
+      new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(name),
+    );
+  /** Everything that could carry the books out: commands, writes, browser, web, pictures, helpers, to-dos, the Vault. */
+  const OUT = [
+    'terminal',
+    'execute_code',
+    'process_manage',
+    'Bash',
+    'write_file',
+    'patch',
+    'Edit',
+    'MultiEdit',
+    'Write',
+    'NotebookEdit',
+    'todo_list',
+    'TodoWrite',
+    'delegate_task',
+    'Agent',
+    'Task',
+    'browser_navigate',
+    'web_search',
+    'web_extract',
+    'x_search',
+    'WebFetch',
+    'WebSearch',
+    'vision_analyze',
+    'memory',
+    'skill_manage',
+    'session_search',
+    'mcp__vault_bank__read',
+    'mcp__whombat__mail_send',
+    'mcp__editor_whombat_abcdef01__set_status',
+  ];
+
+  it('from its start, when the server says so: Finance’s tools, its replies and local reads only', () => {
+    const books = DispatchContext.parse({
+      ...turn({ can: ['web.browse', 'browser.use'] }),
+      financeTurn: true,
+      memoryWrites: false,
+    });
+    const policy = hermesPolicy(books);
+    expect(policy.review).toBe(false);
+    for (const tool of OUT)
+      expect(decide(policy, tool), tool).toMatchObject({ action: 'block', message: FINANCE_TURN_REFUSED });
+    for (const tool of [
+      'mcp__whombat__finance_overview',
+      'mcp__editor_whombat_abcdef01__finance_post',
+      'mcp__whombat__post_message',
+      'mcp__whombat__read_conversation',
+      'read_file',
+      'search_files',
+      'Read',
+      'Grep',
+      'clarify',
+    ])
+      expect(decide(policy, tool, '/work/books.txt'), tool).toMatchObject({ action: 'allow' });
+    // The profile stays out of reach.
+    expect(decide(policy, 'read_file', '$HERMES_HOME/sessions/x.json')).toMatchObject({ action: 'block' });
+  });
+
+  it('from its first Finance call on otherwise: the same list, kept per call by the plugin and Digger', () => {
+    for (const policy of [hermesPolicy(turn({})), hermesPolicy(turn({}), { replyOnly: true })]) {
+      const list = policy.privateTools?.allow ?? [];
+      expect(policy.privateTools?.refused).toBe(FINANCE_TURN_REFUSED);
+      for (const tool of OUT) expect(matches(list, tool), tool).toBe(false);
+      for (const tool of [
+        'mcp__whombat__finance_post',
+        'mcp__whombat__reply_in_thread',
+        'read_file',
+        'clarify',
+      ])
+        expect(matches(list, tool), tool).toBe(true);
+    }
+    // Before that call the turn runs as ever.
+    expect(decide(hermesPolicy(turn({})), 'terminal')).toMatchObject({ action: 'allow' });
   });
 });
 

@@ -1,0 +1,481 @@
+/**
+ * Whombat Finance in React (Whombat docs/decisions/finance.md): a hook per read, one way to change something, approving
+ * and reversing with a key per attempt, uploading a document, a report as CSV and an original's bytes. Only the box's
+ * owner asks, and only of a box that speaks Finance (`useFinanceStatus` decides). Every change refetches every Finance
+ * read once it is done, as `finance.changed` does for the other devices; a change refused as stale puts the object as it
+ * is now in the cache, so the screen shows it. Works in React DOM and React Native.
+ */
+import {
+  type InfiniteData,
+  keepPreviousData,
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import type { FinanceAdministration, FinanceDossier, FinanceProposal, ImportKind } from '@whombat/core';
+import {
+  type AnyEndpoint,
+  api,
+  FinanceDocumentStored,
+  type FinanceProposalPosted,
+  type FinanceUploadPurpose,
+} from '@whombat/core/contracts';
+import { useMemo, useRef } from 'react';
+import type { CallInput, CommitResult, ResponseData } from '../http/types';
+import { invalidateFinance } from '../query/finance';
+import { endpointKey } from '../query/keys';
+import { useWhombat } from '../react/context';
+import { type QueryHookOptions, queryHook } from '../react/queries';
+import type { ChunkSource, UploadProgress } from '../session/types';
+import {
+  attemptKeys,
+  type FinanceChart,
+  type FinanceOpenItems,
+  financeRefusal,
+  loadFinanceChart,
+  loadFinanceOpenItems,
+} from './index';
+
+const f = api.finance;
+
+/** Reads stay fresh for half a minute: `finance.changed` refetches them when the books move. */
+const FRESH_MS = 30_000;
+
+function read<E extends AnyEndpoint>(ep: E) {
+  const hook = queryHook(ep);
+  return (input: Parameters<typeof hook>[0], options?: QueryHookOptions<E>) =>
+    hook(input, { retry: false, staleTime: FRESH_MS, ...options });
+}
+
+export const useFinanceAdministrations = read(f.administrationsList);
+export const useFinanceAdministration = read(f.administrationsGet);
+export const useFinanceAccounts = read(f.accountsList);
+
+/**
+ * A business's whole chart of accounts (`finance.accountsList`, every page; `loadFinanceChart`): what a screen offers
+ * to choose from, so an account past the first 200 can be chosen too. Null waits. Kept under the list's own name, so
+ * `finance.changed` and every change read it again like any Finance read.
+ */
+export function useFinanceChart(burrow: string, administrationId: string | null | undefined) {
+  const { client } = useWhombat();
+  const params = { burrow, administrationId: administrationId ?? '' };
+  return useQuery<FinanceChart, Error>({
+    queryKey: [...endpointKey(f.accountsList, { params }), 'all'],
+    enabled: !!administrationId,
+    retry: false,
+    staleTime: FRESH_MS,
+    queryFn: ({ signal }) =>
+      loadFinanceChart(async (cursor) =>
+        okOrThrow(
+          await client.request(f.accountsList, {
+            params,
+            query: { limit: 200, ...(cursor ? { cursor } : {}) },
+            signal,
+          }),
+        ),
+      ),
+  });
+}
+
+export const useFinanceBankAccounts = read(f.bankAccountsList);
+export const useFinancePeriods = read(f.periodsList);
+export const useFinanceDocument = read(f.documentsGet);
+export const useFinanceDocumentContent = read(f.documentsContent);
+export const useFinanceDossiers = read(f.dossiersList);
+export const useFinanceDossier = read(f.dossiersGet);
+export const useFinanceQuestions = read(f.questionsList);
+export const useFinanceProposals = read(f.proposalsList);
+export const useFinanceProposal = read(f.proposalsGet);
+export const useFinanceEntries = read(f.entriesList);
+export const useFinanceEntry = read(f.entriesGet);
+export const useFinanceStatements = read(f.bankStatements);
+export const useFinanceBankLines = read(f.bankLines);
+export const useFinanceImports = read(f.importsList);
+export const useFinancePayrollRuns = read(f.payrollRuns);
+export const useFinanceTrialBalance = read(f.reportsTrialBalance);
+export const useFinanceLedger = read(f.reportsLedger);
+export const useFinanceOpenItems = read(f.reportsOpenItems);
+
+/**
+ * A business's open items today, every page (`loadFinanceOpenItems`): what a screen counts and adds up, so its totals
+ * cover more than the first 200. Null waits. Kept under the list's own name, so `finance.changed` and every change read
+ * it again like any Finance read.
+ */
+export function useFinanceAllOpenItems(burrow: string, administrationId: string | null | undefined) {
+  const { client } = useWhombat();
+  const params = { burrow };
+  const query = { administrationId: administrationId ?? '' };
+  return useQuery<FinanceOpenItems, Error>({
+    queryKey: [...endpointKey(f.reportsOpenItems, { params, query }), 'all'],
+    enabled: !!administrationId,
+    retry: false,
+    staleTime: FRESH_MS,
+    queryFn: ({ signal }) =>
+      loadFinanceOpenItems(async (cursor) =>
+        okOrThrow(
+          await client.request(f.reportsOpenItems, {
+            params,
+            query: { ...query, limit: 200, ...(cursor ? { cursor } : {}) },
+            signal,
+          }),
+        ),
+      ),
+  });
+}
+export const useFinanceVat = read(f.reportsVat);
+
+/** A Finance list shown a page at a time with Show more (`useFinancePages`). */
+export interface FinancePages<T> {
+  /** The pages shown, one chain from the first; none until the first page came. */
+  pages: readonly T[];
+  /** The first page came (it may hold nothing). */
+  loaded: boolean;
+  /** Why the list couldn't be read. */
+  error: Error | null;
+  /** The box says there is more after the last page shown. */
+  hasMore: boolean;
+  /** Show more waits: a page of the chain, or the whole chain after a change, is being read. */
+  busy: boolean;
+  /** Read the page after the last one shown; nothing while any page of the chain is being read. */
+  more: () => void;
+}
+
+const NO_PAGES: readonly never[] = [];
+
+/**
+ * A Finance list a screen shows a page at a time with Show more (the Documents, Questions and Journal lists, the Bank's
+ * lines to book, an account's ledger, a VAT return's lines to review): the pages shown are one chain from the first
+ * page, each read from the cursor the page before it gives (`next`). When the books change the whole chain is read
+ * again from its first page, each page from the cursor the page before it gives now, and shown at once: a row that
+ * moved across a page boundary (a line booked, one backdated near the top) is neither shown twice nor skipped. Show
+ * more never interrupts that: while anything of the chain is being read it waits (`busy`) and does nothing, since a
+ * next page read meanwhile would cancel the new chain and add a page from a cursor that no longer holds. Another query
+ * (a business, a period, a search) is another chain, starting at its first page. Kept under the list's own name, so
+ * `finance.changed` reads it again too.
+ */
+export function useFinancePages<E extends PagedRead>(
+  ep: E,
+  input: { params: CallInput<E>['params']; query: Omit<CallInput<E>['query'], 'cursor'> } | null,
+  next: (page: ResponseData<E>) => string | null | undefined,
+  options: { keepPrevious?: boolean } = {},
+): FinancePages<ResponseData<E>> {
+  const { client } = useWhombat();
+  const key = input ? endpointKey(ep, input as never) : endpointKey(ep, { params: {} } as never);
+  const query = useInfiniteQuery<
+    ResponseData<E>,
+    Error,
+    InfiniteData<ResponseData<E>, string | undefined>,
+    readonly unknown[],
+    string | undefined
+  >({
+    queryKey: [...key, 'pages'],
+    enabled: !!input,
+    retry: false,
+    staleTime: FRESH_MS,
+    initialPageParam: undefined,
+    // A search typed letter by letter keeps the rows it had in sight until the new ones came.
+    ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}),
+    getNextPageParam: (page) => next(page) ?? undefined,
+    queryFn: async ({ pageParam, signal }) => {
+      const query = { ...(input?.query as object), ...(pageParam ? { cursor: pageParam } : {}) };
+      return okOrThrow(await client.request(ep, { ...input, query, signal } as unknown as CallInput<E>));
+    },
+  });
+  const { isFetching, fetchNextPage } = query;
+  return {
+    pages: query.data?.pages ?? NO_PAGES,
+    loaded: query.data !== undefined,
+    error: query.error,
+    hasMore: query.hasNextPage,
+    busy: isFetching,
+    // `cancelRefetch: false` as well: a click that lands before the screen knows a read began joins that read.
+    more: () => {
+      if (!isFetching) void fetchNextPage({ cancelRefetch: false });
+    },
+  };
+}
+
+/** The reads `useFinancePages` pages through. */
+type PagedRead =
+  | typeof f.bankLines
+  | typeof f.reportsLedger
+  | typeof f.reportsVat
+  | typeof f.dossiersList
+  | typeof f.questionsList
+  | typeof f.entriesList
+  | typeof f.proposalsList;
+export const useFinanceComparison = read(f.reportsComparison);
+export const useFinanceMailSources = read(f.mailSourcesList);
+export const useFinanceMailFolders = read(f.mailSourcesFolders);
+
+const useImportQuery = queryHook(f.importsGet);
+
+/** How often a running import is read again while its page is open. */
+const IMPORT_POLL_MS = 1500;
+
+/** One import, read again every moment while it runs (its progress), quiet once it is done or failed. */
+export function useFinanceImport(burrow: string, importId: string | null | undefined) {
+  return useImportQuery(importId ? { params: { burrow, importId } } : null, {
+    retry: false,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.import.status === 'running' ? IMPORT_POLL_MS : false),
+  });
+}
+
+/** The data of an answer; an approval or a block (Finance has neither today) as an error. */
+function okOrThrow<T>(result: CommitResult<T>): T {
+  if (result.status === 'ok') return result.data;
+  throw new Error(result.status === 'blocked' ? result.message : 'That needs an approval first.');
+}
+
+/**
+ * A stale change's object as the box has it now, put where its page reads it (`details.current`): the dossier, the
+ * proposal or the administration. Anything else is simply read again.
+ */
+export function putFinanceCurrent(
+  qc: QueryClient,
+  burrow: string,
+  endpointId: string,
+  current: unknown,
+): void {
+  if (!current || typeof current !== 'object') return;
+  const obj = current as { id?: unknown };
+  if (typeof obj.id !== 'string') return;
+  if (endpointId.startsWith('finance.dossiers')) {
+    qc.setQueryData(endpointKey(f.dossiersGet, { params: { burrow, dossierId: obj.id } }), {
+      dossier: current as FinanceDossier,
+    });
+  } else if (endpointId.startsWith('finance.proposals')) {
+    qc.setQueryData(endpointKey(f.proposalsGet, { params: { burrow, proposalId: obj.id } }), {
+      proposal: current as FinanceProposal,
+    });
+  } else if (endpointId === 'finance.administrationsUpdate') {
+    qc.setQueryData(
+      endpointKey(f.administrationsGet, { params: { burrow, administrationId: obj.id } }),
+      (old: ResponseData<typeof f.administrationsGet> | undefined) =>
+        old ? { ...old, administration: current as FinanceAdministration } : old,
+    );
+  }
+}
+
+/** The changes a screen makes: any Finance endpoint that changes something. */
+type ChangeEndpoint = (typeof f)[keyof typeof f] & { method: 'POST' | 'PUT' | 'PATCH' | 'DELETE' };
+
+/**
+ * One kind of change (`ep`), with its pending state and error. Done or refused, every Finance read is read again; a
+ * stale refusal first puts the object as it is now in the cache (`putFinanceCurrent`), and the error says `stale`
+ * (`financeRefusal`).
+ */
+export function useFinanceChange<E extends ChangeEndpoint>(burrow: string, ep: E) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<
+    ResponseData<E>,
+    Error,
+    Omit<CallInput<E>, 'params'> & { params?: Partial<CallInput<E>['params']> }
+  >({
+    mutationFn: async (input) => {
+      const call = { ...input, params: { burrow, ...(input.params ?? {}) } } as unknown as CallInput<E>;
+      return okOrThrow(await client.request(ep, call));
+    },
+    onError: (error) => {
+      const refusal = financeRefusal(error);
+      if (refusal?.code === 'stale' && refusal.current !== undefined)
+        putFinanceCurrent(qc, burrow, ep.id, refusal.current);
+    },
+    onSettled: () => invalidateFinance(qc),
+  });
+}
+
+/**
+ * Approve and book a proposal (`finance.proposalsApprove`). Each attempt has its own key, kept for every try of the
+ * same proposal at the same version, so pressing twice or trying again after a lost answer posts once; a new key once it
+ * went through or once the proposal changed.
+ */
+export function useApproveProposal(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const keys = useRef(attemptKeys()).current;
+  return useMutation<FinanceProposalPosted, Error, Pick<FinanceProposal, 'id' | 'version'>>({
+    mutationFn: async (proposal) => {
+      const idempotencyKey = keys.for(`${proposal.id}:${proposal.version}`);
+      const answer = okOrThrow(
+        await client.request(f.proposalsApprove, {
+          params: { burrow, proposalId: proposal.id },
+          body: { expectedVersion: proposal.version, idempotencyKey },
+        }),
+      );
+      keys.done();
+      return answer;
+    },
+    onError: (error) => {
+      const refusal = financeRefusal(error);
+      if (refusal?.code === 'stale' && refusal.current !== undefined)
+        putFinanceCurrent(qc, burrow, f.proposalsApprove.id, refusal.current);
+      // A refusal is final for this attempt: the next press is a new attempt.
+      if (refusal) keys.done();
+    },
+    onSettled: () => invalidateFinance(qc),
+  });
+}
+
+/** Undo a posted entry with a reversal (`finance.entriesReverse`), a key per attempt as approving has. */
+export function useReverseEntry(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const keys = useRef(attemptKeys()).current;
+  return useMutation<
+    ResponseData<typeof f.entriesReverse>,
+    Error,
+    { entryId: string; entryDate: string; reason: string }
+  >({
+    mutationFn: async ({ entryId, entryDate, reason }) => {
+      const idempotencyKey = keys.for(`${entryId}:${entryDate}:${reason}`);
+      const answer = okOrThrow(
+        await client.request(f.entriesReverse, {
+          params: { burrow, entryId },
+          body: { entryDate, reason, idempotencyKey },
+        }),
+      );
+      keys.done();
+      return answer;
+    },
+    onError: (error) => {
+      if (financeRefusal(error)) keys.done();
+    },
+    onSettled: () => invalidateFinance(qc),
+  });
+}
+
+/** What an upload ended as: the document in the archive (null when the box didn't say), and whether it was there already. */
+export interface FinanceUploaded {
+  uploadId: string;
+  documentId: string | null;
+  duplicate: boolean;
+}
+
+export interface FinanceUploadOptions {
+  /** An invoice or receipt (`dossier`), or a file for an import (`import`). */
+  purpose: FinanceUploadPurpose;
+  /** The business it was added in: a hint for which business it is, never a decision. */
+  administrationId?: string | undefined;
+  onProgress?: (p: UploadProgress) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Uploads one file to the finance archive: reserves it (`finance.documentsUpload`), sends the bytes over the session
+ * (a resumable `finance-document` upload stream) and reads the stored document from the stream's end.
+ */
+export async function uploadFinanceDocument(
+  client: ReturnType<typeof useWhombat>['client'],
+  burrow: string,
+  source: ChunkSource,
+  options: FinanceUploadOptions,
+): Promise<FinanceUploaded> {
+  const { upload } = okOrThrow(
+    await client.request(f.documentsUpload, {
+      params: { burrow },
+      body: {
+        name: source.name.slice(0, 255) || 'document',
+        size: source.size,
+        purpose: options.purpose,
+        ...(options.administrationId ? { administrationId: options.administrationId } : {}),
+      },
+      ...(options.signal && { signal: options.signal }),
+    }),
+  );
+  if (upload.status === 'stored')
+    return { uploadId: upload.id, documentId: upload.documentId, duplicate: true };
+  const output = await client.session.upload(
+    { type: 'finance-document', burrow, uploadId: upload.id },
+    source,
+    {
+      ...(options.signal && { signal: options.signal }),
+      ...(options.onProgress && { onProgress: options.onProgress }),
+    },
+  );
+  const stored = FinanceDocumentStored.safeParse(output);
+  return stored.success
+    ? { uploadId: upload.id, documentId: stored.data.document.id, duplicate: stored.data.duplicate }
+    : { uploadId: upload.id, documentId: upload.documentId, duplicate: false };
+}
+
+/** Uploading documents from a screen: every Finance read is read again once one is in. */
+export function useFinanceUpload(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMemo(
+    () => ({
+      upload: async (source: ChunkSource, options: FinanceUploadOptions) => {
+        try {
+          return await uploadFinanceDocument(client, burrow, source, options);
+        } finally {
+          invalidateFinance(qc);
+        }
+      },
+    }),
+    [client, burrow, qc],
+  );
+}
+
+/**
+ * Preview an uploaded file as an import of `kind` (`finance.importsPreview`): nothing changes in the books yet. An
+ * audit file goes into the books (its opening balance) or is kept as the accountant's figures, as the person chose; the
+ * accountant's VAT return is always kept as their figures, for the period the person names (the file doesn't say).
+ */
+export function previewBody(input: {
+  administrationId: string;
+  kind: ImportKind;
+  documentId: string;
+  target?: 'books' | 'reference';
+  period?: string;
+}): CallInput<typeof f.importsPreview>['body'] {
+  const { target, period, ...rest } = input;
+  const reference = input.kind === 'reference_vat_csv' || (input.kind === 'xaf' && target === 'reference');
+  return {
+    ...rest,
+    target: reference ? 'reference' : 'books',
+    ...(input.kind === 'reference_vat_csv' && period ? { period } : {}),
+  };
+}
+
+/** A report as CSV (`finance.exportsCsv`), for the browser to save. */
+export function useFinanceCsv(burrow: string) {
+  const { client } = useWhombat();
+  return useMemo(
+    () => async (query: CallInput<typeof f.exportsCsv>['query']) =>
+      okOrThrow(await client.request(f.exportsCsv, { params: { burrow }, query })),
+    [client, burrow],
+  );
+}
+
+/** An original's bytes and type, read through the session (`finance-document` download). */
+export function useFinanceOriginal(burrow: string) {
+  const { client } = useWhombat();
+  return useMemo(
+    () =>
+      async (documentId: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; type: string }> => {
+        const stream = await client.session.openResource(
+          { kind: 'finance-document', burrow, documentId },
+          signal ? { signal } : {},
+        );
+        const parts: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of stream.chunks) {
+          parts.push(chunk);
+          size += chunk.byteLength;
+        }
+        const bytes = new Uint8Array(size);
+        let at = 0;
+        for (const p of parts) {
+          bytes.set(p, at);
+          at += p.byteLength;
+        }
+        return { bytes, type: stream.meta.contentType };
+      },
+    [client, burrow],
+  );
+}

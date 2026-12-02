@@ -22,6 +22,7 @@ import { dispatchEndpoints } from './dispatches.js';
 import type { AnyEndpoint } from './endpoint.js';
 import { feedbackEndpoints } from './feedback.js';
 import { filesEndpoints } from './files.js';
+import { financeEndpoints } from './finance.js';
 import { findMyTimelineEndpoints } from './findmy-timeline.js';
 import { findMyWatchEndpoints } from './findmy-watch.js';
 import { githubEndpoints } from './github.js';
@@ -95,6 +96,7 @@ export * from './endpoint.js';
 export * from './errors.js';
 export * from './feedback.js';
 export * from './files.js';
+export * from './finance.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
 export * from './github.js';
@@ -118,6 +120,7 @@ export * from './mcp-council.js';
 export * from './mcp-delegate.js';
 export * from './mcp-deploy.js';
 export * from './mcp-feedback.js';
+export * from './mcp-finance.js';
 export * from './mcp-guides.js';
 export * from './mcp-news.js';
 export * from './mcp-one.js';
@@ -141,6 +144,7 @@ export * from './protected.js';
 export * from './providers.js';
 export * from './realtime.js';
 export * from './runner.js';
+export * from './runner-finance.js';
 export * from './schedules.js';
 export * from './search.js';
 export * from './services.js';
@@ -230,6 +234,7 @@ export interface Api {
   deviceSkills: typeof deviceSkillEndpoints;
   things: typeof thingEndpoints;
   hosts: typeof hostsEndpoints;
+  finance: typeof financeEndpoints;
 }
 
 /** Every REST endpoint, grouped by area. */
@@ -363,6 +368,8 @@ export const api: Api = {
   things: thingEndpoints,
   /** Servers through the hosts service (ONE-11…ONE-15). */
   hosts: hostsEndpoints,
+  /** Whombat Finance: the owner's books, owner only (Whombat finance.md, session minor 30). */
+  finance: financeEndpoints,
 };
 
 /** Runner-only endpoints (`/internal/runner`), with the kept sites' (Whombat kept-sites.md). */

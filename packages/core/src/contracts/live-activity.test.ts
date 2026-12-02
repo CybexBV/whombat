@@ -125,6 +125,41 @@ describe('approval live activity', () => {
     expect(approvalLiveActivityAudience(deployApproval())).toEqual([mara.id]);
     expect(approvalLiveActivityAudience(deployApproval({ conditions: [] }))).toEqual([]);
   });
+
+  it('says only that a Finance step waits, whatever a Finance card’s own words name', () => {
+    const business = 'Voorbeeld Holding B.V.';
+    const card = deployApproval({
+      action: {
+        type: 'custom',
+        params: {
+          name: 'put a document in a business in Finance',
+          keyId: 'billing.write',
+          data: { finance: 'route' },
+        },
+      },
+      title: `Put a document in ${business}`,
+      question: `Put this document in ${business}?`,
+      target: business,
+      whatHappens: [`It moves to ${business}’s books.`],
+    });
+    for (const [locale, words] of [
+      ['en-GB', 'A Finance step waits for your OK'],
+      ['nl-NL', 'Een stap in Financiën wacht op je goedkeuring'],
+    ] as const) {
+      const live = approvalLiveActivity(card, 'Dusty', locale);
+      expect(live.display.title).toBe(words);
+      expect(live.activity).toMatchObject({ kind: 'approval', question: words });
+      const push = liveActivityPush(live, 'start', 'burrow-hq', locale);
+      expect(push.body).toBe(words);
+      expect(JSON.stringify(push)).not.toContain('Voorbeeld');
+    }
+    // Any other custom card keeps its own question.
+    const other = deployApproval({
+      action: { type: 'custom', params: { name: 'Tidy the canvas', keyId: 'canvas.write', data: {} } },
+      question: 'Tidy the canvas?',
+    });
+    expect(approvalLiveActivity(other, 'Dusty').display.title).toBe('Tidy the canvas?');
+  });
 });
 
 describe('live activity push', () => {

@@ -9,9 +9,10 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import { needsYouSnoozes } from '../db/schema/index';
-import { badRequest, forbidden } from '../lib/errors';
+import { badRequest, conflict, forbidden } from '../lib/errors';
 import { settleAheadNotices } from '../looks-ahead/commands';
 import { publishHomeChanged } from './notify';
+import { isAnswerOnly } from './registry';
 
 /** The longest snooze: a month. */
 export const SNOOZE_MAX_MS = 31 * 24 * 3600_000;
@@ -97,6 +98,8 @@ export const ignoreNeedsYou = defineCommand({
   schema: z.object({ ref: HomeRef, ignored: z.boolean() }),
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Only people ignore what needs them.');
+    if (input.ignored && isAnswerOnly(input.ref.kind))
+      throw conflict('This stays until it’s answered. Open it to answer it.');
     if (input.ignored) {
       await tx
         .insert(needsYouSnoozes)

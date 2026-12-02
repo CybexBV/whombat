@@ -1,0 +1,72 @@
+import { api } from '@whombat/core/contracts';
+import { describe, expect, it } from 'vitest';
+import { assistantSetting } from './assistant-settings/index.js';
+import { FINANCE_CHANGE_OPS, FINANCE_EXPORT_READ_OPS, financeOp } from './finance.js';
+import { ADMIN_SESSION_OPS, MEMBER_SESSION_OPS } from './members.js';
+import { DownloadResource, UploadTarget } from './messages.js';
+import { OPERATION_SAFETY, type OperationSafety } from './operation-safety.js';
+import { API_OPERATIONS, createOperationAllowlist, EXPORT_READ_OPS, SECRET_API_OPS } from './operations.js';
+import { FINANCE_MINOR, SESSION_PROTOCOL } from './version.js';
+
+const finance = [...API_OPERATIONS.values()].filter((spec) => financeOp(spec.op));
+const safety = OPERATION_SAFETY as Record<string, OperationSafety>;
+
+describe('Whombat Finance over the session (minor 30)', () => {
+  it('is one op per Finance endpoint, at the current minor', () => {
+    expect(finance.map((s) => s.op).sort()).toEqual(
+      Object.keys(api.finance)
+        .map((action) => `finance.${action}`)
+        .sort(),
+    );
+    expect(FINANCE_MINOR).toBe(SESSION_PROTOCOL.minor);
+  });
+
+  it('keeps every change out of receipts and never resends one by itself', () => {
+    const changes = finance.filter((s) => s.mutating).map((s) => s.op);
+    expect(changes.sort()).toEqual([...FINANCE_CHANGE_OPS].sort());
+    for (const op of changes) {
+      expect(SECRET_API_OPS, op).toContain(op);
+      expect(safety[op]?.retry, op).toBe('never');
+    }
+    for (const op of ['finance.proposalsApprove', 'finance.entriesReverse', 'finance.periodsReopen'])
+      expect(safety[op]?.destructive, op).toBe(true);
+    for (const spec of finance.filter((s) => !s.mutating))
+      expect(safety[spec.op]?.retry, spec.op).toBe('safe');
+  });
+
+  it('reads large pages through an export stream, and never through the assistant’s settings', () => {
+    for (const op of FINANCE_EXPORT_READ_OPS) {
+      expect(EXPORT_READ_OPS, op).toContain(op);
+      expect(API_OPERATIONS.get(op)?.mutating, op).toBe(false);
+    }
+    for (const spec of finance) expect(assistantSetting(spec.op).access, spec.op).toBe('none');
+  });
+
+  it('is never a member’s or an admin’s: their sessions don’t have one', () => {
+    const allow = createOperationAllowlist();
+    for (const op of [...MEMBER_SESSION_OPS, ...ADMIN_SESSION_OPS]) expect(financeOp(op), op).toBe(false);
+    for (const spec of finance) {
+      expect(allow.resolve(spec.op, { enrolled: true, member: true }), spec.op).toEqual({
+        ok: false,
+        code: 'unknown_op',
+      });
+      expect(allow.resolve(spec.op, { enrolled: true, member: true, admin: true }), spec.op).toEqual({
+        ok: false,
+        code: 'unknown_op',
+      });
+      expect(allow.resolve(spec.op, { enrolled: true }).ok, spec.op).toBe(true);
+    }
+  });
+
+  it('carries a document’s bytes to and from the archive', () => {
+    expect(
+      UploadTarget.parse({ type: 'finance-document', burrow: 'burrow-hq', uploadId: 'fup_abc' }),
+    ).toMatchObject({ type: 'finance-document' });
+    expect(
+      DownloadResource.parse({ type: 'finance-document', burrow: 'burrow-hq', documentId: 'fdc_abc' }),
+    ).toMatchObject({ type: 'finance-document' });
+    expect(
+      UploadTarget.safeParse({ type: 'finance-document', burrow: 'burrow-hq', uploadId: 'att_abc' }).success,
+    ).toBe(false);
+  });
+});

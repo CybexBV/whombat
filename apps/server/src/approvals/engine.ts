@@ -48,6 +48,7 @@ import {
   prReviewers,
   runs,
 } from '../db/schema/index';
+import { atTheDesk, newTurnFromDesk } from '../desk/origin';
 import { clearDecidedApproval } from '../domain/notify';
 import { followPlanWork } from '../domain/plan-follow';
 import { indexApproval } from '../domain/search-index';
@@ -61,6 +62,7 @@ import { refreshApprovalActivity } from '../runtime/activity';
 import { type DispatchScope, runInDispatchScope } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { approvalActionHash } from './create';
+import { financeAct, isFinanceAction } from './finance-card';
 import { PUSH_ALLOWANCE_MS, pushLapsedText } from './push';
 import { nothingHappened } from './unavailable';
 
@@ -158,9 +160,12 @@ export function executedText(approval: Approval, names: ExecutedNames = {}): str
       return `Merged PR #${a.params.prNumber} into ${a.params.base}`;
     case 'message_external':
       return `Messaged ${a.params.to}`;
-    // A yes to a custom request is a person's agreement, never “done” (EA-02).
+    // A yes to a custom request is a person's agreement, never “done” (EA-02). A Finance card is named by its act only.
     case 'custom':
-      return `${names.approver ?? 'A person'} approved: ${approval.title}`.slice(0, 500);
+      return `${names.approver ?? 'A person'} approved: ${isFinanceAction(a) ? financeAct(a) : approval.title}`.slice(
+        0,
+        500,
+      );
     // Personal actions: the audit log holds no content (docs/decisions/connectors.md PA-09).
     case 'mail_send':
       return 'Sent an email';
@@ -739,6 +744,12 @@ export class ApprovalEngine {
         capped: asked.capped,
         askedById: asked.askedById,
       };
+      // An answer given at the desk, or a card a turn from the desk asked for, is carried out as from the desk, whenever
+      // and in whichever process it runs: every turn it wakes gets no Finance (desk/origin.ts). Read from the rows, so a
+      // restart in between changes nothing.
+      const desk = (await newTurnFromDesk(this.services.db, { approvalId: approval.id })) !== false;
+      const asWoken = <T>(fn: () => Promise<T>): Promise<T> =>
+        runInDispatchScope(scope, () => (desk ? atTheDesk(fn) : fn()));
       try {
         if (row?.command && !pipeline.has(row.command.name)) {
           // A command this Whombat no longer has (a pack tool's call, skill-store.md SST-12): an old approval still
@@ -747,7 +758,7 @@ export class ApprovalEngine {
         } else if (row?.command) {
           ranCommand = true;
           const command = row.command;
-          const res = await runInDispatchScope(scope, () =>
+          const res = await asWoken(() =>
             pipeline.commit(command.name, command.input, { ...base, approvalId: approval.id }),
           );
           outcome =
@@ -759,7 +770,7 @@ export class ApprovalEngine {
           // Nothing here carries it out (a refund, an outside message, a deploy without a workflow): it fails and
           // says nothing happened, never “done” (EA-03).
           outcome = executor
-            ? await runInDispatchScope(scope, () => executor(running, this.services))
+            ? await asWoken(() => executor(running, this.services))
             : { ok: false, error: nothingHappened(running.action) };
           if (!('deferred' in outcome) && outcome.ok && outcome.logged) ranCommand = true;
         }
@@ -772,6 +783,8 @@ export class ApprovalEngine {
         else if (isPersonalAction(running.action)) logError = null;
       }
       if ('deferred' in outcome) return;
+      // Why a Finance command refused can quote the books (an amount, a name): the card keeps it, the log doesn't.
+      if (logError === undefined && !outcome.ok && isFinanceAction(running.action)) logError = null;
       await pipeline.commit(
         CompleteExecution,
         {

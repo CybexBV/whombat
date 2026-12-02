@@ -14,6 +14,7 @@ import { badRequest, notFound } from '../lib/errors';
 import type { ToolHandler } from '../mcp/tools';
 import { loadPrincipalsByIds } from '../read/principals';
 import { WINDOW_SIZE } from '../runtime/context';
+import { financeTurnNow } from '../runtime/finance-view';
 import { dispatchReadableAttachment, dispatchSeesFiles } from './access';
 import { publishArtifact, tooLarge } from './commands';
 import { toAttachment } from './service';
@@ -55,11 +56,13 @@ async function readRange(stream: NodeJS.ReadableStream): Promise<Buffer> {
 }
 
 const readAttachment: ToolHandler<'read_attachment'> = async (ctx, input) => {
+  // A Finance answer's file makes the turn a Finance turn, as reading the answer does.
   const row = await dispatchReadableAttachment(
     ctx.services.db,
     ctx.dispatch,
     WINDOW_SIZE,
     input.attachmentId,
+    () => financeTurnNow(ctx.services, ctx.dispatch),
   );
   if (!row) throw notFound('Attachment');
   const attachment = {

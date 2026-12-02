@@ -54,6 +54,7 @@ import {
   mirroredMailItem,
 } from '../../mail-triggers/index';
 import { actorKind, loadPrincipalRow } from '../../read/principals';
+import { financeMarked } from '../../runtime/finance-mark';
 import { decisionNote } from '../../trackers/features';
 import { trackerHeadline, trackerItemKey, trackerItemScope } from '../../trackers/items';
 import { replyOf } from '../../trackers/replies';
@@ -137,14 +138,22 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
     if (actor.kind === 'person' && actor.memberAccess !== null) return null;
     const messageId = typeof payload.messageId === 'string' ? payload.messageId : null;
     if (!messageId) return null;
-    const [m] = await tx.select().from(messages).where(eq(messages.id, messageId));
-    if (!m || m.deletedAt) return null;
+    // Its words and its Finance mark in one read: a delete after it can't make a Finance answer's words start a run.
+    const [read] = await tx
+      .select({ m: messages, finance: financeMarked })
+      .from(messages)
+      .where(eq(messages.id, messageId));
+    const m = read?.m;
+    if (!read || !m || m.deletedAt) return null;
     if (event.type === 'message.reacted' && payload.on !== true) return null;
     const threadRootId = m.threadRootId ?? m.id;
     // A Feedback assessment or handoff, or a message an outsiders' run posted (an email's, a tracker customer's): it
     // carries what outsiders wrote onwards, so neither it nor a reaction to it ever starts another automation
     // (docs/decisions/feedback.md, docs/decisions/outsiders-turns.md).
     if (m.provenance || m.outsidersRun) return null;
+    // A Finance answer or card holds what the owner's books showed: neither it nor a reaction to it starts an
+    // automation, whose run would carry its words out of the owner's Chat.
+    if (read.finance) return null;
     // An agent in a feedback report's thread is assessing (or answering about) what a website visitor sent: its
     // messages carry that visitor's words onwards, so they start nothing either (feedback.md FB-21, FB-23).
     if (actorKind(actor.kind) === 'agent' && (await isReportThread(tx, threadRootId))) return null;

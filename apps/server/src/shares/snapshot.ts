@@ -3,7 +3,9 @@
  * its messages on, as readers see it — the person's and the assistant's words, their pictures when the person keeps
  * them, the charts and pages the assistant drew. Never cards (approvals, plans, runs), “More detail”, link previews,
  * other files, messages of outsiders or of automations, nor anything a turn did (commands and their output aren't in
- * messages at all).
+ * messages at all). What Finance gave back (the assistant's Finance answers and cards) stays in the owner's Chat: a
+ * link shows each as one line saying who answered in Finance, without its files (also where another message lists
+ * one), and takes neither its title nor its warnings from it, also when the link starts after it.
  */
 import type { SharePreview } from '@whombat/core';
 import {
@@ -21,9 +23,12 @@ import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { threadTitleOf } from '../backups/look/titles';
 import { chatRoomOf } from '../chats/rooms';
 import type { Db, Tx } from '../db/client';
-import { attachments, conversations, messages, principals } from '../db/schema/index';
+import { accounts, attachments, conversations, messages, principals } from '../db/schema/index';
 import type { FileStore } from '../files/store';
+import { assistantCalled } from '../home/assistant-name';
+import { tServer } from '../i18n/catalog';
 import { notFound } from '../lib/errors';
+import { financeFile, financeMarked } from '../runtime/finance-mark';
 import { shareWarnings } from './warnings';
 
 const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -65,16 +70,25 @@ export async function loadShareThread(
   personId: string,
   scope: { rootId: string; fromMessageId?: string | undefined },
 ): Promise<ShareThread> {
-  const [root] = await db.select().from(messages).where(eq(messages.id, scope.rootId));
+  // Every message's words come with its Finance mark in the same read, so a delete between two reads can't leave
+  // words without their mark. The root names the link even when the link starts later in the thread.
+  const [first] = await db
+    .select({ row: messages, finance: financeMarked })
+    .from(messages)
+    .where(eq(messages.id, scope.rootId));
+  const root = first?.row;
   if (!root || root.burrowId !== burrowId || root.threadRootId !== null || root.deletedAt)
     throw notFound('Thread');
   const [conv] = await db.select().from(conversations).where(eq(conversations.id, root.conversationId));
   if (!conv || chatRoomOf(conv) !== 'chat' || conv.dmPersonId !== personId) throw notFound('Thread');
-  const rows = await db
-    .select()
+  const read = await db
+    .select({ row: messages, finance: financeMarked })
     .from(messages)
     .where(or(eq(messages.id, root.id), eq(messages.threadRootId, root.id)))
     .orderBy(asc(messages.createdAt), asc(messages.ord));
+  const rows = read.map((r) => r.row);
+  const finance = new Set(read.filter((r) => r.finance).map((r) => r.row.id));
+  if (first.finance) finance.add(root.id);
   let from = 0;
   if (scope.fromMessageId) {
     from = rows.findIndex((r) => r.id === scope.fromMessageId);
@@ -91,12 +105,15 @@ export async function loadShareThread(
     ? await db.select().from(principals).where(eq(principals.id, conv.dmAgentId))
     : [];
   const ids = inScope.map((r) => r.id);
+  // A file's mark (its own or its message's) comes with it too.
   const files = ids.length
     ? await db
-        .select()
+        .select({ file: attachments, finance: financeFile })
         .from(attachments)
+        .leftJoin(messages, eq(messages.id, attachments.messageId))
         .where(and(inArray(attachments.messageId, ids), eq(attachments.state, 'ready')))
     : [];
+  const line = ids.some((id) => finance.has(id)) ? await financeLine(db, person, agent) : '';
   let leftOut = 0;
   const shown: ShareThread['shown'] = [];
   for (const row of inScope) {
@@ -113,7 +130,16 @@ export async function loadShareThread(
       if (!row.deletedAt) leftOut++;
       continue;
     }
-    const mine = files.filter((f) => f.messageId === row.id || row.attachmentIds?.includes(f.id));
+    const listed = files.filter((f) => f.file.messageId === row.id || row.attachmentIds?.includes(f.file.id));
+    if (finance.has(row.id)) {
+      leftOut += listed.length + (row.card ? 1 : 0) + (row.more ? 1 : 0);
+      shown.push({ row: { ...row, text: line, card: null, more: null }, from, pictures: [], pages: [] });
+      continue;
+    }
+    // A Finance file stays out under any other message that lists it too (counted under its own).
+    const mine = listed
+      .filter((f) => !f.finance && !(f.file.messageId && finance.has(f.file.messageId)))
+      .map((f) => f.file);
     const pictures = mine.filter((f) => PICTURE_TYPES.has(f.contentType) && f.size <= PICTURE_MAX_BYTES);
     const pages = from === 'assistant' ? mine.filter((f) => f.contentType.startsWith('text/html')) : [];
     leftOut += mine.length - pictures.length - pages.length;
@@ -126,13 +152,16 @@ export async function loadShareThread(
     leftOut += shown.length - SHARE_MAX_MESSAGES;
     shown.splice(SHARE_MAX_MESSAGES);
   }
+  // The title is the root's words, or the first shown message's where the root's aren't the person's to pass on (an
+  // outsiders' run, Whombat's own words, a Finance answer), wherever in the thread the link starts.
+  const named =
+    root.outsidersRun || root.provenance || finance.has(root.id)
+      ? threadTitleOf(shown.find((m) => !finance.has(m.row.id))?.row.text ?? '', null)
+      : threadTitleOf(root.text, root.subjectName ?? null);
   return {
     conversationId: conv.id,
     rootId: root.id,
-    title:
-      root.outsidersRun || root.provenance
-        ? threadTitleOf(shown[0]?.row.text ?? '', null).slice(0, 200)
-        : threadTitleOf(root.text, root.subjectName ?? null).slice(0, 200),
+    title: named.slice(0, 200),
     person: { name: person ? firstName(person) : 'Someone' },
     assistant: {
       name: agent ? (agent.shortName ?? agent.name) : 'Whombat',
@@ -141,6 +170,23 @@ export async function loadShareThread(
     shown,
     leftOut,
   };
+}
+
+/** “{assistant} answered in Finance”, in the owner's language. */
+async function financeLine(
+  db: Db | Tx,
+  person: { accountId: string | null } | undefined,
+  agent: { name: string; shortName: string | null } | undefined,
+): Promise<string> {
+  const [account] = person?.accountId
+    ? await db
+        .select({ preferences: accounts.preferences })
+        .from(accounts)
+        .where(eq(accounts.id, person.accountId))
+    : [];
+  const locale = (account?.preferences as { locale?: string | null } | null)?.locale ?? null;
+  const name = agent ? (agent.shortName ?? agent.name) : null;
+  return tServer(locale, 'finance.answer.notice', { agent: assistantCalled(name, true, locale) });
 }
 
 async function readAll(store: FileStore, key: string | null): Promise<Buffer | null> {

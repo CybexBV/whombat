@@ -34,6 +34,7 @@ import {
   workHealth,
 } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { financeCardOutside, isFinanceAction } from '../approvals/finance-card';
 import { roomByKey } from '../chats/rooms';
 import {
   activities,
@@ -48,6 +49,8 @@ import {
   runs,
 } from '../db/schema/index';
 import { chatPart } from '../domain/links';
+import { tServer } from '../i18n/catalog';
+import { configuredAccountLocale } from '../i18n/locale';
 import { iso, isoOrNull } from '../lib/time';
 import { type ActivityRow, toActivities } from '../runtime/activity';
 import { retryable } from '../runtime/failure';
@@ -239,7 +242,9 @@ export async function workOverview(
             conversationId: messages.conversationId,
             threadRootId: messages.threadRootId,
             authorId: messages.authorId,
+            authorName: principals.name,
             text: messages.text,
+            finance: messages.finance,
             mentions: messages.mentions,
             createdAt: messages.createdAt,
           })
@@ -380,8 +385,15 @@ export async function workOverview(
     const pendingApprovals = new Map<string, Approval>();
     /** Approvals the viewer has as a Needs-you item: a plan step they gate isn't a second item (one decision). */
     const approvalItems = new Set<string>();
+    // A Finance card's own words (the business, the supplier) stay on the card: the list says only that a step waits.
+    // A question with what Finance gave back in view, likewise, says only who asked in Finance.
+    const financeLocale =
+      viewer.accountId &&
+      (approvalRows.some((r) => isFinanceAction(r.action)) || questionRows.some((q) => q.finance))
+        ? await configuredAccountLocale(services, viewer.accountId)
+        : null;
     for (const row of approvalRows) {
-      const a = toApproval(row);
+      const a = financeCardOutside(toApproval(row), financeLocale);
       pendingApprovals.set(a.id, a);
       if (canDecide(a, decider) !== null) continue;
       const place = inLink(a.conversationId);
@@ -398,7 +410,8 @@ export async function workOverview(
         detail: approvalInboxText(a, { names: (id) => approvalNames.get(id) }),
         since: a.createdAt,
         link: { type: 'approval', number: a.number, ...(place ? { in: place } : {}) },
-        actions: ['approve', 'decline', 'open'],
+        // A Finance card is said yes to on the approval itself, where every line shows.
+        actions: isFinanceAction(a.action) ? ['decline', 'open'] : ['approve', 'decline', 'open'],
         refs: {
           conversationId: a.conversationId,
           messageId: a.messageId,
@@ -477,7 +490,9 @@ export async function workOverview(
       add('needs_you', {
         id: `question:${q.id}`,
         kind: 'question',
-        title: q.text.split('\n')[0]?.trim() || 'A question',
+        title: q.finance
+          ? tServer(financeLocale, 'finance.answer.notice', { agent: q.authorName })
+          : q.text.split('\n')[0]?.trim() || 'A question',
         where: where(q.conversationId),
         agentId: q.authorId,
         // Addressed to the viewer when it mentions them; otherwise anyone in the room may answer.
@@ -486,7 +501,8 @@ export async function workOverview(
         detail: null,
         since: iso(q.createdAt),
         link: messageLink(q.conversationId, q.id, q.threadRootId),
-        actions: ['reply', 'open'],
+        // Answered where its words show.
+        actions: q.finance ? ['open'] : ['reply', 'open'],
         refs: { conversationId: q.conversationId, messageId: q.id },
       });
     }

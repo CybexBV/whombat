@@ -61,6 +61,7 @@ import { internetExposureTool } from '../exposure/agent';
 import { assessorReplyTool, similarReportsTool, submitAssessmentTool } from '../feedback/tools';
 import { outsidersFileIds } from '../files/access';
 import { ATTACHMENT_TOOL_HANDLERS } from '../files/tools';
+import { FINANCE_TOOL_HANDLERS } from '../finance/assistant/tools';
 import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
 import { reportChange } from '../home/reports';
@@ -96,7 +97,8 @@ import { canvasDetail, readableCanvas } from '../read/work-views';
 import { checkoutBlocker, startRunRefusalText } from '../runtime/checkout-access';
 import { completionEvidence } from '../runtime/completion-evidence';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
-import { forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
+import { financeTurnNow, postedWithFinance } from '../runtime/finance-view';
+import { financeAnswersAsLines, forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import { scheduleTool } from '../schedules/tool';
 import type { Services } from '../services';
@@ -486,6 +488,11 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         reportRootId: ctx.dispatch.trigger === 'feedback' ? ctx.dispatch.threadRootId : null,
       });
     else messages = await forPersonTurn(ctx.services.db, messages, true);
+    // What Finance gave back reads in full only to a turn that has it in view, in its own thread of the owner's Chat;
+    // reading it so makes the turn a Finance turn for good (its session carries the mark).
+    messages = await financeAnswersAsLines(ctx.services.db, messages, ctx.dispatch, () =>
+      financeTurnNow(ctx.services, ctx.dispatch),
+    );
     return {
       status: 'ok',
       conversation: {
@@ -778,6 +785,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // Tasks the agent hands to T3 Code from a checklist card (delegate.md).
   ...DELEGATE_TOOL_HANDLERS,
   ...SETTINGS_TOOL_HANDLERS,
+  // Whombat Finance (docs/architecture/finance.md “Assistant”): the owner's own turns while Finance is on.
+  ...FINANCE_TOOL_HANDLERS,
   tailnet_devices: (ctx, input) => tailnetDevicesTool(ctx, input),
   // The weather where this Whombat is and the person's news sites' headlines (weather-news.md): read-only.
   weather_forecast: (ctx, input) => weatherForecastTool(ctx, input),
@@ -795,9 +804,17 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       messageId: r.messageId,
     })),
   // One Whombat (contracts 0.80): task chat titles and widgets (stream SW), device skills (stream SD).
-  // The chat the turn is in (one-whombat-assistant.md ONE-DW15): once per task chat, never the default chat.
-  set_chat_title: async (ctx, input) =>
-    run(ctx, setChatTitle, { conversationId: ctx.dispatch.conversationId, title: input.title }, () => ({})),
+  // The chat the turn is in (one-whombat-assistant.md ONE-DW15): once per task chat, never the default chat. A turn
+  // with what Finance gave back in view keeps the title: chat lists, the work list and backups show it.
+  set_chat_title: async (ctx, input) => {
+    if (await postedWithFinance(ctx.services.db, ctx.dispatch.id)) return { status: 'ok' as const };
+    return run(
+      ctx,
+      setChatTitle,
+      { conversationId: ctx.dispatch.conversationId, title: input.title },
+      () => ({}),
+    );
+  },
   // A widget on the person's Home, refreshed without the model (one-whombat-assistant.md ONE-DW22).
   pin_widget: async (ctx, input) =>
     run(ctx, pinWidget, { ...input, conversationId: ctx.dispatch.conversationId }, (r) => ({
@@ -805,9 +822,12 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     })),
   device_probe: (ctx, input) => deviceProbeTool(ctx, input),
   propose_device_skill: (ctx, input) => proposeDeviceSkillTool(ctx, input),
-  // A change the agent made outside connection_call, for Done recently with an Undo (home-redesign.md HR-03): no key.
-  report_change: (ctx, input) =>
-    reportChange(
+  // A change the agent made outside connection_call, for Done recently with an Undo (home-redesign.md HR-03): no key. A
+  // turn with what Finance gave back in view records nothing: its title would carry the owner's books to Home and the
+  // signed log.
+  report_change: async (ctx, input) => {
+    if (await postedWithFinance(ctx.services.db, ctx.dispatch.id)) return { status: 'ok' as const };
+    return reportChange(
       {
         services: ctx.services,
         burrowId: ctx.burrowId,
@@ -816,10 +836,15 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         personId: ctx.onBehalfOf.principalId ?? null,
       },
       input,
-    ),
-  // What the agent finished in this thread, for the desk's Done today (done-today.md DN-01): no key, one per thread.
-  report_done: async (ctx, input) =>
-    run(ctx, reportDoneCommand, await doneInputFor(ctx.services.db, ctx.dispatch, input.summary), () => ({})),
+    );
+  },
+  // What the agent finished in this thread, for the desk's Done today (done-today.md DN-01): no key, one per thread. A
+  // turn with what Finance gave back in view lists nothing: its words would carry the owner's books to the desk.
+  report_done: async (ctx, input) => {
+    const done = await doneInputFor(ctx.services.db, ctx.dispatch, input.summary);
+    if (await postedWithFinance(ctx.services.db, ctx.dispatch.id)) return { status: 'ok' as const };
+    return run(ctx, reportDoneCommand, done, () => ({}));
+  },
   // What Whombat watches, switched only on the person's word (on-purpose.md).
   watch_checks: (ctx, input) => watchChecksTool(ctx, input),
   // How everything is and what went wrong, read-only.

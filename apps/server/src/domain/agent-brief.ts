@@ -5,10 +5,11 @@
  * as a hidden signed event next to the message. Its turn reads the message as the line followed by the brief, wherever
  * that turn sees it, the way an automation's request reads.
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { events, messages } from '../db/schema/index';
+import { attachments, events, messages } from '../db/schema/index';
+import { financeMessage } from '../runtime/finance-mark';
 
 export const AGENT_BRIEF_EVENT = 'message.agent_brief';
 
@@ -96,22 +97,45 @@ export async function briefedMessages(
  * The messages only a turn of their own reads in full: those Whombat posted with a brief for this agent, and a Feedback
  * handoff, whose report and assessment come with the turn it starts. Joined to a turn for another message they would
  * reach the agent as their one plain line.
+ *
+ * `joining` is the running turn they would join, when they would join one. One without Finance in view (its mark,
+ * which is what its engine was told) never takes in a Finance message or a message with a Finance file: such a turn
+ * runs with every tool, so the owner's note under a Finance card waits for a turn of its own, which has Finance in
+ * view from its start. A queued turn needs no such cut: what it reads is decided when it is claimed.
  */
 export async function ownTurnMessages(
   db: Db | Tx,
   burrowId: string,
   agentId: string,
   rows: readonly { id: string; provenance: string | null }[],
+  joining?: { finance: boolean },
 ): Promise<Set<string>> {
-  const briefed = await briefedMessages(
-    db,
-    burrowId,
-    agentId,
-    rows.map((r) => r.id),
-  );
+  const ids = rows.map((r) => r.id);
+  const [briefed, finance] = await Promise.all([
+    briefedMessages(db, burrowId, agentId, ids),
+    joining && !joining.finance ? financeHeldBy(db, ids) : Promise.resolve(new Set<string>()),
+  ]);
   return new Set(
-    rows.flatMap((r) => (r.provenance === 'feedback_handoff' || briefed.has(r.id) ? [r.id] : [])),
+    rows.flatMap((r) =>
+      r.provenance === 'feedback_handoff' || briefed.has(r.id) || finance.has(r.id) ? [r.id] : [],
+    ),
   );
+}
+
+/** Which of these messages are a Finance answer or card, or carry a file with the Finance mark. */
+async function financeHeldBy(db: Db | Tx, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const withFinanceFile = exists(
+    db
+      .select({ one: sql`1` })
+      .from(attachments)
+      .where(and(eq(attachments.messageId, messages.id), eq(attachments.finance, true))),
+  );
+  const rows = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(inArray(messages.id, [...ids]), or(financeMessage, withFinanceFile)));
+  return new Set(rows.map((r) => r.id));
 }
 
 /** Whether `messageId` is one only a turn of its own reads in full (`ownTurnMessages`). */

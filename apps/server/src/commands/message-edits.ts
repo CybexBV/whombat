@@ -62,6 +62,7 @@ import { publishFilesChanged } from '../files/space-commands';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadMessages, type MessageRow } from '../read/messages';
+import { markFinanceFiles } from '../runtime/finance-mark';
 
 /**
  * A failed turn's retry card stays while it is in the conversation (EC-04, R1); in a thread it goes with the thread.
@@ -229,10 +230,12 @@ export const editMessage = defineCommand({
 /**
  * Removes messages' files (rows now, bytes after the commit when nothing else uses them). A file that was saved straight
  * into Files before it was sent, and is still in Files, stays there without its message (files-space.md FS-06, FS-D01).
- * Returns whether the conversation's Files changed.
+ * One of a Finance answer or card keeps the Finance mark as its own first, so it stays the owner's alone. Returns whether
+ * the conversation's Files changed.
  */
 async function dropFiles(ctx: ApplyContext, messageIds: readonly string[]): Promise<boolean> {
   if (messageIds.length === 0) return false;
+  await markFinanceFiles(ctx.tx, messageIds);
   const kept = await ctx.tx
     .update(attachments)
     .set({ messageId: null })

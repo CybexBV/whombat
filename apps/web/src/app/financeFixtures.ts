@@ -1,0 +1,1019 @@
+/**
+ * Finance in fixture mode (Whombat finance.md; docs/design-handoff/finance), over the real REST contract and kept in
+ * memory (`financeFixtureWorld.ts` holds the world). Off by default, so every other screen stays as drawn (Finance then
+ * doesn't answer and its place doesn't show). `seeded` is the mock's world, on; `new` is Finance switched off with
+ * nothing in it yet.
+ */
+import type {
+  DossierKind,
+  FinanceAccount,
+  FinanceAdministration,
+  FinanceBankAccount,
+  FinanceDocument,
+  FinanceDossier,
+  FinanceImport,
+  FinanceMailSource,
+  FinanceProposal,
+  InvoiceFields,
+  OpenItem,
+  VatRubricRow,
+} from '@whombat/core';
+import { api, matchPath } from '@whombat/core/contracts';
+import {
+  addDays,
+  addMonths,
+  currencyExponent,
+  fiscalYearOf,
+  monthOf,
+  periodRange,
+  searchedAmount,
+  VAT_NL_RUBRIC_COVERAGE,
+  vatPeriodOf,
+} from '@whombat/core/finance';
+import { burrow } from '@whombat/fixtures';
+import {
+  addDocument,
+  addDossier,
+  addEntry,
+  addProposal,
+  CHART,
+  comparisonRows,
+  dayOf,
+  type FinanceFixtureKind,
+  fixturePdf,
+  HOLD,
+  importSummary,
+  line,
+  openQuestions,
+  periodsOf,
+  problemsOf,
+  RUBRIC_ROWS,
+  seedWorld,
+  statusOf,
+  summary,
+  TRADE,
+  trialBalance,
+} from './financeFixtureWorld';
+
+export type { FinanceFixtureKind };
+
+/** The visual suite's and a person's switch: `localStorage['whombat:fixture-finance']`. */
+export const FINANCE_FIXTURE_KEY = 'whombat:fixture-finance';
+
+const KINDS: readonly FinanceFixtureKind[] = ['off', 'seeded', 'new'];
+
+/** `option`, else `VITE_FIXTURE_FINANCE`, else the switch in localStorage, else off. */
+export function financeFixtureKind(option: FinanceFixtureKind | undefined): FinanceFixtureKind {
+  if (option) return option;
+  const env = import.meta.env.VITE_FIXTURE_FINANCE;
+  if (KINDS.includes(env as FinanceFixtureKind)) return env as FinanceFixtureKind;
+  try {
+    const kept = typeof localStorage === 'undefined' ? null : localStorage.getItem(FINANCE_FIXTURE_KEY);
+    if (KINDS.includes(kept as FinanceFixtureKind)) return kept as FinanceFixtureKind;
+  } catch {
+    // Storage may be shut: off.
+  }
+  return 'off';
+}
+
+const API = `/api/v1`;
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const refuse = (status: number, code: string, financeCode: string, extra: Record<string, unknown> = {}) =>
+  json({ error: { code, message: financeCode, details: { code: financeCode, ...extra } } }, status);
+const notFound = () => json({ error: { code: 'not_found', message: 'Not here.' } }, 404);
+
+/** Where fixture mode serves an original's bytes (not a box route: the session reads it as `finance-document`). */
+export function fixtureOriginalPath(burrowSlug: string, documentId: string): string {
+  return `${API}/burrows/${burrowSlug}/finance/documents/${documentId}/original`;
+}
+
+/* Answering ------------------------------------------------------------------------------------------------------- */
+
+const f = api.finance;
+type Ep = (typeof f)[keyof typeof f];
+const ENDPOINTS = Object.values(f) as Ep[];
+
+export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?: number } = {}) {
+  const kind = financeFixtureKind(options.kind);
+  const world = seedWorld(options.now ?? Date.now(), kind);
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  async function body<T>(req: Request): Promise<T> {
+    const text = await req.text();
+    return (text ? JSON.parse(text) : {}) as T;
+  }
+
+  const adminOf = (id: string | undefined) => world.admins.find((a) => a.id === id);
+  const dossierOf = (id: string | undefined) => world.dossiers.find((d) => d.id === id);
+  const proposalOf = (id: string | undefined) => world.proposals.find((p) => p.id === id);
+  const stale = (current: unknown) => refuse(409, 'conflict', 'stale', { current });
+  const bump = (d: FinanceDossier) => {
+    d.version += 1;
+    d.updatedAt = new Date().toISOString();
+  };
+  const answerQuestions = (d: FinanceDossier) => {
+    for (const q of d.questions) if (q.status === 'open') q.status = 'answered';
+  };
+
+  function post(p: FinanceProposal) {
+    const entry = addEntry(world, p.administrationId, p.entryDate, p.kind, p.description, p.lines);
+    entry.proposalId = p.id;
+    p.status = 'posted';
+    p.version += 1;
+    p.entryId = entry.id;
+    p.approvedAt = new Date().toISOString();
+    const d = dossierOf(p.dossierId ?? undefined);
+    if (d) {
+      d.status = 'booked';
+      answerQuestions(d);
+      bump(d);
+    }
+    const l = world.lines.find((x) => x.id === p.bankLineId);
+    if (l) l.status = 'booked';
+    return entry;
+  }
+
+  async function answer(ep: Ep, params: Record<string, string>, query: URLSearchParams, req: Request) {
+    const q = (k: string) => query.get(k) ?? undefined;
+    switch (ep.id) {
+      case f.status.id:
+        return json(statusOf(world));
+      case f.setEnabled.id: {
+        world.enabled = (await body<{ enabled: boolean }>(req)).enabled;
+        return json(statusOf(world));
+      }
+    }
+    if (!world.enabled) return refuse(409, 'conflict', 'finance_off');
+    switch (ep.id) {
+      case f.administrationsList.id:
+        return json({ administrations: world.admins });
+      case f.administrationsGet.id: {
+        const a = adminOf(params.administrationId);
+        return a ? json({ administration: a, changes: [] }) : notFound();
+      }
+      case f.administrationsCreate.id: {
+        const { chart, ...input } = await body<FinanceAdministration & { chart: string }>(req);
+        if (world.admins.some((a) => a.name === input.name)) return refuse(409, 'conflict', 'name_taken');
+        const id = `fad_fxnew${world.next++}`;
+        const at = new Date().toISOString();
+        const a: FinanceAdministration = {
+          ...input,
+          id,
+          version: 1,
+          ledgerOfRecord: { kind: 'whombat' },
+          chartTemplate: chart === 'empty' ? null : chart,
+          createdAt: at,
+          updatedAt: at,
+        };
+        world.admins.push(a);
+        if (chart !== 'empty')
+          for (const [i, [code, name, type, role, vat]] of CHART.entries())
+            world.accounts.push({
+              id: `fac_fx${id.slice(6)}${i}`,
+              administrationId: id,
+              code,
+              name,
+              type,
+              rgsCode: null,
+              defaultVatCode: vat ?? null,
+              role: role ?? null,
+              activeFrom: null,
+              activeUntil: null,
+            });
+        return json({ administration: a }, 201);
+      }
+      case f.administrationsUpdate.id: {
+        const a = adminOf(params.administrationId);
+        if (!a) return notFound();
+        const b = await body<{ expectedVersion: number; changes: Partial<FinanceAdministration> }>(req);
+        if (b.expectedVersion !== a.version) return stale(a);
+        Object.assign(a, b.changes, { version: a.version + 1, updatedAt: new Date().toISOString() });
+        return json({ administration: a });
+      }
+      case f.accountsList.id: {
+        const a = adminOf(params.administrationId);
+        if (!a) return notFound();
+        // In code order, a page at a time after the cursor's code, as the box lists them.
+        const after = q('cursor');
+        const limit = Number(q('limit') ?? 200);
+        const rest = world.accounts
+          .filter((x) => x.administrationId === a.id && (!after || x.code > after))
+          .sort((x, y) => x.code.localeCompare(y.code));
+        const accounts = rest.slice(0, limit);
+        return json({
+          administrationVersion: a.version,
+          accounts,
+          nextCursor: rest.length > limit ? (accounts.at(-1)?.code ?? null) : null,
+        });
+      }
+      case f.accountsUpsert.id:
+      case f.accountsApplyTemplate.id: {
+        const a = adminOf(params.administrationId);
+        if (!a) return notFound();
+        const b = await body<{
+          expectedVersion: number;
+          accounts?: Omit<FinanceAccount, 'id' | 'administrationId'>[];
+        }>(req);
+        if (b.expectedVersion !== a.version) return stale(a);
+        // The answer names the accounts added or changed, as the box's does: never the whole chart.
+        const changed: FinanceAccount[] = [];
+        for (const input of b.accounts ?? []) {
+          const kept = world.accounts.find((x) => x.administrationId === a.id && x.code === input.code);
+          if (kept) changed.push(Object.assign(kept, input));
+          else {
+            const added = { ...input, id: `fac_fx${world.next++}`, administrationId: a.id };
+            world.accounts.push(added);
+            changed.push(added);
+          }
+        }
+        a.version += 1;
+        return json({ administrationVersion: a.version, accounts: changed });
+      }
+      case f.bankAccountsList.id: {
+        const only = q('administrationId');
+        return json({ bankAccounts: world.banks.filter((b) => !only || b.administrationId === only) });
+      }
+      case f.bankAccountsUpsert.id: {
+        const b = await body<Omit<FinanceBankAccount, 'administrationId' | 'id'> & { id?: string }>(req);
+        if (world.banks.some((x) => x.iban === b.iban && x.id !== b.id))
+          return refuse(409, 'conflict', 'iban_taken');
+        const kept = world.banks.find((x) => x.id === b.id);
+        if (kept) Object.assign(kept, b);
+        else
+          world.banks.push({
+            ...b,
+            id: `fbk_fx${world.next++}`,
+            administrationId: params.administrationId as string,
+          });
+        return json({ bankAccount: kept ?? world.banks[world.banks.length - 1] });
+      }
+      case f.periodsList.id: {
+        const a = adminOf(params.administrationId);
+        if (!a) return notFound();
+        const year = Number(q('year') ?? fiscalYearOf(today(), a.fiscalYearStartMonth));
+        return json({ administrationId: a.id, year, periods: periodsOf(world, a, year) });
+      }
+      case f.periodsClose.id:
+      case f.periodsReopen.id: {
+        const a = adminOf(params.administrationId);
+        const period = params.period as string;
+        if (!a) return notFound();
+        if (ep.id === f.periodsClose.id) {
+          if (world.reopened[a.id]?.period === period) world.reopened[a.id] = null;
+          else world.closed[a.id] = period;
+        } else {
+          const { reason } = await body<{ reason: string }>(req);
+          world.reopened[a.id] = { period, at: new Date().toISOString(), reason };
+        }
+        const p = periodsOf(world, a, fiscalYearOf(`${period}-01`, a.fiscalYearStartMonth)).find(
+          (x) => x.period === period,
+        );
+        return json({ period: p, proposalsToDraft: 0 });
+      }
+      case f.documentsUpload.id: {
+        const b = await body<{
+          name: string;
+          size: number;
+          purpose: 'dossier' | 'import';
+          administrationId?: string;
+        }>(req);
+        const documentId = addDocument(
+          world,
+          b.name,
+          b.name.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream',
+          'upload',
+          null,
+        );
+        if (b.purpose === 'dossier') {
+          addDossier(world, {
+            key: `up${world.next++}`,
+            sup: b.name.replace(/\.[a-z]+$/i, ''),
+            no: null,
+            date: today(),
+            gross: null,
+            rate: null,
+            admin: null,
+            status: 'new',
+          });
+          const d = world.dossiers[world.dossiers.length - 1] as FinanceDossier;
+          d.documents = [
+            {
+              document: world.documents.find((x) => x.id === documentId) as FinanceDocument,
+              role: 'original',
+            },
+          ];
+        }
+        const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+        return json({
+          upload: {
+            id: `fup_fx${world.next++}`,
+            name: b.name,
+            size: b.size,
+            received: 0,
+            status: 'uploading',
+            documentId,
+            expiresAt,
+          },
+        });
+      }
+      case f.documentsGet.id: {
+        const document = world.documents.find((x) => x.id === params.documentId);
+        if (!document) return notFound();
+        return json({
+          document,
+          sources: [{ source: document.source, name: document.name, seenAt: document.receivedAt }],
+          dossierIds: world.dossiers
+            .filter((d) => d.documents.some((x) => x.document.id === document.id))
+            .map((d) => d.id),
+        });
+      }
+      case f.documentsContent.id: {
+        const text = world.texts.get(params.documentId as string);
+        return json({
+          documentId: params.documentId,
+          status: text ? 'read' : 'none',
+          pageCount: text ? 1 : null,
+          pages: text ? [{ page: 1, text }] : [],
+          truncated: false,
+        });
+      }
+      case f.dossiersList.id: {
+        const only = q('administrationId');
+        const staging = q('staging') === 'true' || q('staging') === '1';
+        const st = q('status');
+        const todo = q('todo') === 'true' || q('todo') === '1';
+        const typed = (q('q') ?? '').trim().toLowerCase();
+        const limit = Number(q('limit') ?? 50);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        const scoped = world.dossiers.filter(
+          (d) => (!only || d.administrationId === only) && (!staging || d.administrationId === null),
+        );
+        const settled = (d: FinanceDossier) => ['booked', 'not_invoice', 'duplicate'].includes(d.status);
+        // As the box matches what was typed: the name shown, the number, or the total in the invoice's own decimals.
+        const matches = (d: FinanceDossier) => {
+          const s = summary(d);
+          const cents = searchedAmount(typed, currencyExponent(s.currency));
+          return (
+            (s.counterpartyName ?? '').toLowerCase().includes(typed) ||
+            (s.invoiceNumber ?? '').toLowerCase().includes(typed) ||
+            (cents !== null && s.totalGross !== null && Math.abs(s.totalGross) === cents)
+          );
+        };
+        const rows = scoped
+          .filter((d) => (!st || d.status === st) && (!todo || !settled(d)) && (!typed || matches(d)))
+          .sort((a, b) =>
+            (b.fields.issueDate ?? b.createdAt).localeCompare(a.fields.issueDate ?? a.createdAt),
+          );
+        return json({
+          dossiers: rows.slice(start, start + limit).map(summary),
+          nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
+          ...(start === 0
+            ? {
+                counts: {
+                  all: scoped.length,
+                  todo: scoped.filter((d) => !settled(d)).length,
+                  booked: scoped.filter((d) => d.status === 'booked').length,
+                  not: scoped.filter((d) => d.status === 'not_invoice').length,
+                },
+              }
+            : {}),
+        });
+      }
+      case f.dossiersGet.id: {
+        const d = dossierOf(params.dossierId);
+        return d ? json({ dossier: d }) : notFound();
+      }
+      case f.dossiersUpdateFields.id: {
+        const d = dossierOf(params.dossierId);
+        if (!d) return notFound();
+        const b = await body<{ expectedVersion: number; fields: InvoiceFields; kind?: DossierKind }>(req);
+        if (b.expectedVersion !== d.version) return stale(d);
+        d.fields = b.fields;
+        if (b.kind) d.kind = b.kind;
+        for (const c of d.checks) c.ok = true;
+        for (const q2 of d.questions)
+          if (q2.reason !== 'choose_administration' && q2.status === 'open') q2.status = 'answered';
+        bump(d);
+        return json({ dossier: d });
+      }
+      case f.dossiersRoute.id: {
+        const d = dossierOf(params.dossierId);
+        if (!d) return notFound();
+        const b = await body<{ expectedVersion: number; administrationId: string }>(req);
+        if (b.expectedVersion !== d.version) return stale(d);
+        d.administrationId = b.administrationId;
+        d.routing = {
+          decision: 'assigned',
+          rule: 'person',
+          evidence: [],
+          candidates: [b.administrationId],
+          reason: null,
+        };
+        for (const q2 of d.questions) {
+          if (q2.reason === 'choose_administration') q2.status = 'answered';
+          q2.administrationId = b.administrationId;
+        }
+        bump(d);
+        return json({ dossier: d });
+      }
+      case f.dossiersAct.id: {
+        const d = dossierOf(params.dossierId);
+        if (!d) return notFound();
+        const b = await body<{ action: string; expectedVersion: number; of?: string }>(req);
+        if (b.expectedVersion !== d.version) return stale(d);
+        if (b.action === 'not_invoice') d.status = 'not_invoice';
+        else if (b.action === 'duplicate') {
+          d.status = 'duplicate';
+          d.duplicateOf = b.of ?? null;
+        } else if (b.action === 'ready' || b.action === 'not_duplicate') d.status = 'ready';
+        else if (b.action === 'reopen') d.status = 'needs_review';
+        if (b.action !== 'reopen') answerQuestions(d);
+        bump(d);
+        return json({ dossier: d });
+      }
+      case f.questionsList.id: {
+        const only = q('administrationId');
+        const staging = q('staging') === 'true' || q('staging') === '1';
+        const reason = q('reason');
+        const questions = openQuestions(world).filter(
+          (x) =>
+            (!only || x.administrationId === only) &&
+            (!staging || x.administrationId === null) &&
+            (!reason || x.reason === reason),
+        );
+        const limit = Number(q('limit') ?? 50);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        const page = questions.slice(start, start + limit);
+        const named = new Set(page.map((x) => x.bankLineId).filter(Boolean));
+        const about = new Set(page.map((x) => x.dossierId).filter(Boolean));
+        const admins = [...new Set(questions.map((x) => x.administrationId))];
+        return json({
+          questions: page,
+          nextCursor: start + limit < questions.length ? `p${start + limit}` : null,
+          bankLines: world.lines.filter((l) => named.has(l.id)),
+          dossiers: world.dossiers.filter((d) => about.has(d.id)).map(summary),
+          ...(start === 0
+            ? {
+                counts: admins.map((id) => ({
+                  administrationId: id,
+                  count: questions.filter((x) => x.administrationId === id).length,
+                })),
+              }
+            : {}),
+        });
+      }
+      case f.proposalsList.id: {
+        const only = q('administrationId');
+        const st = q('status');
+        const proposals = world.proposals.filter(
+          (p) =>
+            (!only || p.administrationId === only) &&
+            (!st || p.status === st) &&
+            (!q('dossierId') || p.dossierId === q('dossierId')) &&
+            (!q('bankLineId') || p.bankLineId === q('bankLineId')),
+        );
+        // Newest first, as the box lists them.
+        proposals.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        const limit = Number(q('limit') ?? 50);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        return json({
+          proposals: proposals.slice(start, start + limit),
+          nextCursor: start + limit < proposals.length ? `p${start + limit}` : null,
+          ...(start === 0 ? { total: proposals.length } : {}),
+        });
+      }
+      case f.proposalsGet.id: {
+        const p = proposalOf(params.proposalId);
+        return p ? json({ proposal: p }) : notFound();
+      }
+      case f.proposalsCreate.id: {
+        const b = await body<Omit<FinanceProposal, 'id' | 'status' | 'version' | 'madeBy' | 'problems'>>(req);
+        const p = addProposal(world, b.administrationId, b.kind, b.entryDate, b.description, b.lines);
+        p.dossierId = b.dossierId ?? null;
+        p.bankLineId = b.bankLineId ?? null;
+        p.invoiceNumber = b.invoiceNumber ?? null;
+        return json({ proposal: p }, 201);
+      }
+      case f.proposalsUpdate.id: {
+        const p = proposalOf(params.proposalId);
+        if (!p) return notFound();
+        const { expectedVersion, ...changes } = await body<
+          Partial<FinanceProposal> & { expectedVersion: number }
+        >(req);
+        if (expectedVersion !== p.version) return stale(p);
+        Object.assign(p, changes, { version: p.version + 1, updatedAt: new Date().toISOString() });
+        p.problems = problemsOf(p.lines);
+        return json({ proposal: p });
+      }
+      case f.proposalsApprove.id: {
+        const p = proposalOf(params.proposalId);
+        if (!p) return notFound();
+        const b = await body<{ expectedVersion: number }>(req);
+        if (b.expectedVersion !== p.version) return stale(p);
+        if (p.problems.length) return refuse(409, 'conflict', 'proposal_problems', { problems: p.problems });
+        const closed = world.closed[p.administrationId];
+        if (
+          closed &&
+          monthOf(p.entryDate) <= closed &&
+          world.reopened[p.administrationId]?.period !== monthOf(p.entryDate)
+        )
+          return refuse(409, 'conflict', 'closed_period');
+        const entry = post(p);
+        return json({ proposal: p, entry });
+      }
+      case f.proposalsReject.id: {
+        const p = proposalOf(params.proposalId);
+        if (!p) return notFound();
+        const b = await body<{ expectedVersion: number; reason?: string }>(req);
+        if (b.expectedVersion !== p.version) return stale(p);
+        p.status = 'rejected';
+        p.version += 1;
+        p.rejectReason = b.reason?.trim() ? b.reason.trim().slice(0, 300) : null;
+        const d = dossierOf(p.dossierId ?? undefined);
+        // As the server does: the dossier lets go of the draft and is ready for another.
+        if (d?.proposalId === p.id) {
+          d.proposalId = null;
+          if (d.status === 'proposed') d.status = 'ready';
+          bump(d);
+        }
+        const l = world.lines.find((x) => x.id === p.bankLineId);
+        if (l) {
+          l.status = 'new';
+          l.proposalId = null;
+        }
+        return json({ proposal: p });
+      }
+      case f.entriesList.id: {
+        const only = q('administrationId');
+        const from = q('from');
+        const to = q('to');
+        const account = q('accountCode');
+        const entries = world.entries
+          .filter(
+            (e) =>
+              e.administrationId === only &&
+              (!from || e.entryDate >= from) &&
+              (!to || e.entryDate <= to) &&
+              (!account || e.lines.some((l) => l.accountCode === account)),
+          )
+          .sort((a, b) => b.number - a.number);
+        const limit = Number(q('limit') ?? 50);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        return json({
+          entries: entries.slice(start, start + limit),
+          nextCursor: start + limit < entries.length ? `p${start + limit}` : null,
+          ...(start === 0 ? { total: entries.length } : {}),
+        });
+      }
+      case f.entriesGet.id: {
+        const e = world.entries.find((x) => x.id === params.entryId);
+        if (!e) return notFound();
+        // Where it came from, as the box works it out: the draft, its document, its bank line and statement.
+        const p = world.proposals.find((x) => x.entryId === e.id) ?? null;
+        const d = dossierOf(p?.dossierId ?? undefined);
+        const bankLine = world.lines.find((l) => l.id === p?.bankLineId);
+        const statement = world.statements.find((x) => x.id === bankLine?.statementId);
+        return json({
+          entry: e,
+          trail: {
+            proposal: p,
+            dossierId: p?.dossierId ?? null,
+            documentIds: [
+              ...(d?.documents.map((x) => x.document.id) ?? []),
+              ...(statement ? [statement.documentId] : []),
+            ],
+            bankLineIds: bankLine ? [bankLine.id] : [],
+            approval:
+              p?.approvedAt && p.version > 1
+                ? { at: p.approvedAt, by: null, decisionRef: null, version: p.version - 1 }
+                : null,
+            importId: e.importId,
+          },
+        });
+      }
+      case f.entriesReverse.id: {
+        const e = world.entries.find((x) => x.id === params.entryId);
+        if (!e) return notFound();
+        const b = await body<{ entryDate: string; reason: string }>(req);
+        const reversal = addEntry(
+          world,
+          e.administrationId,
+          b.entryDate,
+          e.kind,
+          e.description,
+          e.lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit })),
+        );
+        reversal.reversesEntryId = e.id;
+        reversal.reason = b.reason.slice(0, 300);
+        e.reversedByEntryId = reversal.id;
+        return json({ entry: e, reversal });
+      }
+      case f.bankStatements.id: {
+        const only = q('administrationId');
+        return json({
+          statements: world.statements.filter((s) => !only || s.administrationId === only),
+          nextCursor: null,
+        });
+      }
+      case f.bankLines.id: {
+        const only = q('administrationId');
+        const st = q('status');
+        const open = q('open') === 'true';
+        const lines = world.lines.filter(
+          (l) =>
+            (!only || l.administrationId === only) &&
+            (!st || l.status === st) &&
+            (!open || l.status !== 'booked'),
+        );
+        if (!open) return json({ lines, nextCursor: null });
+        // The queue, as the box answers it: not booked yet, a page at a time, with true counts and the page's drafts.
+        const limit = Number(q('limit') ?? 200);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        const page = lines.slice(start, start + limit);
+        const waits = lines.filter((l) => l.status === 'new' || l.status === 'proposed');
+        return json({
+          lines: page,
+          nextCursor: start + limit < lines.length ? `p${start + limit}` : null,
+          waiting: [...new Set(waits.map((l) => l.bankAccountId))].map((id) => ({
+            bankAccountId: id,
+            count: waits.filter((l) => l.bankAccountId === id).length,
+          })),
+          proposals: world.proposals.filter(
+            (p) => p.status === 'draft' && page.some((l) => l.proposalId === p.id),
+          ),
+        });
+      }
+      case f.bankAct.id: {
+        const l = world.lines.find((x) => x.id === params.bankLineId);
+        if (!l) return notFound();
+        const b = await body<{ action: 'ignore' | 'restore' | 'propose' }>(req);
+        let proposal: FinanceProposal | null = null;
+        if (b.action === 'ignore') l.status = 'ignored';
+        else if (b.action === 'restore') l.status = 'new';
+        else {
+          proposal = addProposal(
+            world,
+            l.administrationId,
+            'bank',
+            l.bookingDate,
+            `${l.counterpartyName ?? ''} · ${l.description}`,
+            // Nothing matched: the money goes to suspense as Whombat's guess, for the owner to place.
+            [{ ...line('1990', -l.amount), placeholder: true }, line('1100', l.amount)],
+          );
+          proposal.bankLineId = l.id;
+          proposal.madeBy = 'assistant';
+          l.status = 'proposed';
+          l.proposalId = proposal.id;
+        }
+        return json({ line: l, proposal });
+      }
+      case f.importsList.id: {
+        const only = q('administrationId');
+        const imports = world.imports
+          .filter((i) => (!only || i.administrationId === only) && (!q('kind') || i.kind === q('kind')))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return json({ imports: imports.slice(0, Number(q('limit') ?? 50)), nextCursor: null });
+      }
+      case f.importsGet.id: {
+        const i = world.imports.find((x) => x.id === params.importId);
+        if (!i) return notFound();
+        // A running import moves on each time it is read, so its progress bar fills by itself.
+        if (i.status === 'running') {
+          i.progress = {
+            ...i.progress,
+            done: Math.min(i.progress.total, i.progress.done + Math.ceil(i.progress.total / 3)),
+          };
+          if (i.progress.done >= i.progress.total) {
+            i.status = 'done';
+            i.finishedAt = new Date().toISOString();
+            const c = i.preview?.counts;
+            i.summary = importSummary({
+              statements: c?.statements ?? 0,
+              bankLines: c?.bankLinesNew ?? 0,
+              bankLinesSkipped: (c?.bankLines ?? 0) - (c?.bankLinesNew ?? 0),
+            });
+          }
+        }
+        return json({ import: i });
+      }
+      case f.importsPreview.id: {
+        const b = await body<{
+          administrationId: string;
+          kind: FinanceImport['kind'];
+          documentId: string;
+          target: 'books' | 'reference';
+        }>(req);
+        const last = addMonths(monthOf(today()), -1);
+        // A bank statement for one of the business's accounts comes with its balances, as the server gives them.
+        const account =
+          b.kind === 'camt053'
+            ? world.banks.find((x) => x.administrationId === b.administrationId)
+            : undefined;
+        const i: FinanceImport = {
+          id: `fim_fx${world.next++}`,
+          administrationId: b.administrationId,
+          kind: b.kind,
+          target: b.target,
+          status: 'previewed',
+          documentId: b.documentId,
+          preview: {
+            from: dayOf(last, 11),
+            to: addDays(dayOf(last, 1), 26),
+            counts: {
+              accounts: 0,
+              accountsNew: 0,
+              entries: 0,
+              lines: 23,
+              openItems: 0,
+              statements: 1,
+              bankLines: 23,
+              bankLinesNew: 21,
+              payrollRuns: 0,
+            },
+            totals: account ? { debit: 121000, credit: 209480 } : { debit: 1245000, credit: 1302500 },
+            problems: account ? [] : [{ code: 'duplicate', at: 'lines 4, 9', blocking: false }],
+            bank: account
+              ? {
+                  iban: account.iban,
+                  opening: 693525,
+                  closing: 605045,
+                  linesIn: 2,
+                  linesOut: 21,
+                  followsOn: true,
+                  addsUp: true,
+                }
+              : null,
+          },
+          progress: { done: 0, total: 21 },
+          error: null,
+          summary: null,
+          createdAt: new Date().toISOString(),
+          finishedAt: null,
+        };
+        world.imports.push(i);
+        return json({ import: i }, 201);
+      }
+      case f.importsRun.id: {
+        const i = world.imports.find((x) => x.id === params.importId);
+        if (!i) return notFound();
+        i.status = 'running';
+        return json({ import: i });
+      }
+      case f.payrollRuns.id:
+        return json({
+          runs: [
+            {
+              id: 'fpr_fxrun1',
+              administrationId: TRADE,
+              provider: 'Example Payroll',
+              runRef: 'RUN-0042',
+              period: addMonths(monthOf(today()), -1),
+              importId: world.imports[0]?.id ?? 'fim_fx1',
+              proposalId: null,
+            },
+          ],
+          nextCursor: null,
+        });
+      case f.reportsTrialBalance.id:
+        return json(
+          trialBalance(world, q('administrationId') as string, q('from') as string, q('to') as string),
+        );
+      case f.reportsLedger.id: {
+        const admin = q('administrationId') as string;
+        const code = q('accountCode') as string;
+        const from = q('from') as string;
+        const to = q('to') as string;
+        const account = world.accounts.find((a) => a.administrationId === admin && a.code === code);
+        if (!account) return notFound();
+        let balance = trialBalance(world, admin, from, to).rows.find((r) => r.code === code)?.opening ?? 0;
+        const opening = balance;
+        const rows = world.entries
+          .filter((e) => e.administrationId === admin && e.entryDate >= from && e.entryDate <= to)
+          .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.number - b.number)
+          .flatMap((e) =>
+            e.lines
+              .filter((l) => l.accountCode === code)
+              .map((l) => {
+                balance += l.debit - l.credit;
+                return {
+                  entryId: e.id,
+                  entryNumber: e.number,
+                  entryDate: e.entryDate,
+                  lineId: l.id,
+                  description: e.description,
+                  debit: l.debit,
+                  credit: l.credit,
+                  balance,
+                  documentId: null,
+                  dossierId: null,
+                  bankLineId: null,
+                };
+              }),
+          );
+        return json({ account, opening, rows, nextCursor: null });
+      }
+      case f.reportsOpenItems.id: {
+        const admin = q('administrationId');
+        const last = addMonths(monthOf(today()), -1);
+        const item = (
+          side: OpenItem['side'],
+          name: string,
+          no: string,
+          date: string,
+          original: number,
+          open: number,
+        ): OpenItem => ({
+          itemRef: `${name}:${no}`,
+          side,
+          counterpartyId: null,
+          counterpartyName: name,
+          invoiceNumber: no,
+          entryDate: date,
+          original,
+          open,
+          dossierId: null,
+          dueDate: addDays(date, 30),
+        });
+        const items =
+          admin === HOLD
+            ? [
+                item(
+                  'receivable',
+                  'Example Customer B.V.',
+                  `VH-${last.slice(0, 4)}-021`,
+                  dayOf(last, 12),
+                  181500,
+                  181500,
+                ),
+                item(
+                  'payable',
+                  'Acme Supplies B.V.',
+                  `${last.slice(0, 4)}-0412`,
+                  dayOf(last, 9),
+                  139150,
+                  139150,
+                ),
+                item('payable', 'Voorbeeld Energie B.V.', '88123', dayOf(last, 3), 24810, 24810),
+                item(
+                  'payable',
+                  'Voorbeeld Telecom B.V.',
+                  '7781-03',
+                  dayOf(addMonths(last, -1), 6),
+                  5445,
+                  5445,
+                ),
+                item(
+                  'payable',
+                  'Example Print B.V.',
+                  `${last.slice(0, 4)}-22`,
+                  dayOf(addMonths(last, -1), 2),
+                  36300,
+                  26300,
+                ),
+              ]
+            : [];
+        return json({ items, nextCursor: null });
+      }
+      case f.reportsVat.id: {
+        const period = q('period') as string;
+        const range = periodRange(period);
+        const closed = world.closed[q('administrationId') as string];
+        const rubrics: VatRubricRow[] = RUBRIC_ROWS.map(([rubric, base, vat]) => ({
+          rubric,
+          base,
+          vat,
+          baseWhole: base === null ? null : Math.floor(base / 100),
+          vatWhole: vat === null ? null : rubric === '5b' ? Math.ceil(vat / 100) : Math.floor(vat / 100),
+          lineCount: base || vat ? 3 : 0,
+          coverage: VAT_NL_RUBRIC_COVERAGE[rubric],
+        }));
+        return json({
+          administrationId: q('administrationId'),
+          period,
+          from: range.from,
+          to: range.to,
+          rubrics,
+          // Two of the business's purchase lines, as the mock's review card has them.
+          toReview: world.entries
+            .filter((e) => e.administrationId === q('administrationId') && !e.reversesEntryId)
+            .flatMap((e) => (e.lines[0] ? [{ entry: e, line: e.lines[0] }] : []))
+            .slice(-2)
+            .map(({ entry, line }, i) => ({
+              lineId: line.id,
+              entryId: entry.id,
+              reason: i === 0 ? ('no_code' as const) : ('review_code' as const),
+            })),
+          closed: closed !== undefined && closed !== null && monthOf(range.to) <= closed,
+        });
+      }
+      case f.reportsComparison.id: {
+        const admin = q('administrationId') as string;
+        const period = q('period') as string;
+        const scope = q('scope');
+        const rows = comparisonRows(world, admin).filter((r) => !scope || r.scope === scope);
+        return json({
+          administrationId: admin,
+          period,
+          hasReference: { balances: admin === HOLD, vat: admin === HOLD },
+          rows,
+        });
+      }
+      case f.differencesExplain.id: {
+        const b = await body<{ ours: number; theirs: number; explanation: string }>(req);
+        const id = params.differenceId as string;
+        const [, short, key] = /^fdf_fx(.+)_(.+)$/.exec(id) ?? [];
+        const admin = world.admins.find((a) => a.id.slice(6) === short);
+        if (!admin || !key) return notFound();
+        const at = new Date().toISOString();
+        world.explained.set(`${admin.id}:${key}`, { explanation: b.explanation, at });
+        return json({
+          difference: {
+            id,
+            administrationId: admin.id,
+            period: vatPeriodOf(today(), 'quarter'),
+            scope: /^\d/.test(key) && key.length === 4 ? 'account' : 'vat_rubric',
+            key,
+            ours: b.ours,
+            theirs: b.theirs,
+            status: 'explained',
+            explanation: b.explanation,
+            explainedAt: at,
+          },
+        });
+      }
+      case f.exportsCsv.id:
+        return new Response('code,name,debit,credit\n', {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        });
+      case f.mailSourcesList.id:
+        return json({ sources: world.mail });
+      case f.mailSourcesFolders.id:
+        return json({
+          folders: [
+            { id: 'INBOX', name: 'Inbox' },
+            { id: 'Label_invoices', name: 'Invoices' },
+            { id: 'Label_receipts', name: 'Receipts' },
+          ],
+        });
+      case f.mailSourcesUpsert.id: {
+        const b = await body<
+          Omit<
+            FinanceMailSource,
+            'id' | 'provider' | 'lastAttemptAt' | 'lastSuccessAt' | 'problem' | 'counts'
+          > & { id?: string }
+        >(req);
+        const kept = world.mail.find((m) => m.id === b.id);
+        if (kept) Object.assign(kept, b);
+        else
+          world.mail.push({
+            ...b,
+            id: `fml_fx${world.next++}`,
+            provider: 'google',
+            lastAttemptAt: null,
+            lastSuccessAt: null,
+            problem: null,
+            counts: { stored: 0, waiting: 0 },
+          });
+        return json({ source: kept ?? world.mail[world.mail.length - 1] });
+      }
+      case f.mailSourcesRemove.id: {
+        world.mail = world.mail.filter((m) => m.id !== params.mailSourceId);
+        return new Response(null, { status: 204 });
+      }
+      case f.mailSourcesBackfill.id: {
+        const m = world.mail.find((x) => x.id === params.mailSourceId);
+        return m ? json({ source: m }) : notFound();
+      }
+      default:
+        return refuse(501, 'not_implemented', 'not_built');
+    }
+  }
+
+  return {
+    kind,
+    async handle(req: Request): Promise<Response | null> {
+      if (kind === 'off') return null;
+      const url = new URL(req.url, 'http://fixtures.local');
+      const path = url.pathname.replace(/^\/api\/v1/, '');
+      if (!path.startsWith(`/burrows/${burrow.slug}/finance`)) return null;
+      const original = /^\/burrows\/[^/]+\/finance\/documents\/([^/]+)\/original$/.exec(path);
+      if (original && req.method === 'GET') {
+        const text = world.texts.get(original[1] as string);
+        if (!text) return notFound();
+        return new Response(fixturePdf(text), {
+          status: 200,
+          headers: { 'content-type': 'application/pdf' },
+        });
+      }
+      for (const ep of ENDPOINTS) {
+        if (ep.method !== req.method) continue;
+        const params = matchPath(ep.path, path);
+        if (!params) continue;
+        return answer(ep, params as Record<string, string>, url.searchParams, req);
+      }
+      return null;
+    },
+  };
+}

@@ -230,6 +230,7 @@ import {
   RecoveryKitRegisterOutput,
   RecoveryKitRotateInput,
 } from './enrollment.js';
+import { FINANCE_EXPORT_READ_OPS, FINANCE_SECRET_OPS } from './finance.js';
 import { HostHardwareInput, HostHardwareOutput } from './hardware.js';
 import { HostMetricsInput, HostMetricsOutput } from './host.js';
 import {
@@ -503,6 +504,8 @@ export const SECRET_API_OPS: readonly string[] = [
   'teamReports.create',
   'teamReports.reply',
   'teamReports.act',
+  // Whombat Finance (Whombat finance.md): every change to the owner's books (`finance.ts`).
+  ...FINANCE_SECRET_OPS,
 ];
 
 /**
@@ -537,6 +540,8 @@ export const EXPORT_READ_OPS: readonly string[] = [
   'skills.librarySkillFile',
   'skills.hubSearch',
   'skills.hubPreview',
+  // Whombat Finance (Whombat finance.md): pages of the books, an entry's lines, a document's text (`finance.ts`).
+  ...FINANCE_EXPORT_READ_OPS,
 ];
 
 function apiSpec(op: string, endpoint: AnyEndpoint): OperationSpec {

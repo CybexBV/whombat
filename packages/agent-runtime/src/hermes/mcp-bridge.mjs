@@ -5,10 +5,22 @@
 // endpoint (the bearer token, the MCP session id and protocol version the server gave); the answer — JSON, or the
 // events of an SSE stream — goes to stdout, one line per message. A request the server can't take is answered with a
 // JSON-RPC error, so the client never waits forever. No dependencies: it runs in the task sandbox with Node alone.
+//
+// An answer whose `_meta` says the turn has the owner's books in view (`FINANCE_TURN_META`, a conversation read that
+// showed a Finance answer) first leaves a mark at WHOMBAT_FINANCE_MARK, synchronously, before Hermes gets the answer:
+// the plugin's policy reads it before any further tool runs, and the runner's activity keeps kind and state only. An
+// answer that can't be marked is held back.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const url = process.argv[2];
 const token = process.env.WHOMBAT_MCP_TOKEN ?? '';
+const financeMark = process.env.WHOMBAT_FINANCE_MARK ?? '';
+// `FINANCE_TURN_META` in `@whombat/core` (runner-finance.ts): the bridge has no dependencies.
+const FINANCE_TURN_META = 'whombat/financeTurn';
+const FINANCE_UNMARKED =
+  'Whombat held this answer back: this chat has the owner’s books open, and they couldn’t be kept to it here.';
 if (!url) {
   process.stderr.write('usage: mcp-bridge.mjs <url>\n');
   process.exit(2);
@@ -69,11 +81,31 @@ async function relayEvents(body) {
   flush();
 }
 
+/** Whether the turn's mark is there (written now when it wasn't): false when it can't be written. */
+function markFinance() {
+  if (!financeMark) return false;
+  try {
+    mkdirSync(dirname(financeMark), { recursive: true, mode: 0o700 });
+    writeFileSync(financeMark, '', { mode: 0o600, flag: 'a' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** One message (or a batch) from the server to the client; the initialize answer names the protocol version. */
 function relay(message) {
   for (const m of Array.isArray(message) ? message : [message]) {
     const version = m?.result?.protocolVersion;
     if (typeof version === 'string' && !protocol) protocol = version;
+    if (m?.result?._meta?.[FINANCE_TURN_META] === true && !markFinance()) {
+      write({
+        jsonrpc: '2.0',
+        id: m.id,
+        result: { content: [{ type: 'text', text: FINANCE_UNMARKED }], isError: true },
+      });
+      continue;
+    }
     write(m);
   }
 }

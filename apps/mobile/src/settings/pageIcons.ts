@@ -14,6 +14,7 @@ import {
   Monitor,
   Newspaper,
   Plug,
+  Receipt,
   RefreshCw,
   ShieldCheck,
   Smile,
@@ -42,5 +43,7 @@ export const PAGE_ICONS: Record<SettingsPageId, LucideIcon> = {
   screens: Monitor,
   hardware: Bluetooth,
   news: Newspaper,
+  // Never on the phone's list (Finance is the web's), kept so every shared page has an icon.
+  finance: Receipt,
   help: LifeBuoy,
 };

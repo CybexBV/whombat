@@ -3,6 +3,7 @@ import { newId } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { issueDispatchToken } from '../auth/agent-tokens';
 import { conversations, dispatches, principals } from '../db/schema/index';
+import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { thePersonAccountId } from '../domain/the-person';
 import type { Services } from '../services';
 import { TEST_ACCOUNT_BEARER, TEST_ACCOUNT_COOKIE } from './api';
@@ -38,6 +39,8 @@ export interface TestDispatchOptions {
   search?: typeof dispatches.$inferInsert.search;
   /** The run a `run` turn carries on. */
   runId?: string | null;
+  /** Whether the turn came from the desk screen; default: as the product decides it (`newTurnFromDesk`). */
+  fromDesk?: boolean | null;
 }
 
 /** The account of the person whose own room with the agent a conversation is (their Chat, Feedback room), else the person's. */
@@ -81,6 +84,12 @@ export async function agentTokenFor(
     threadRootId: options.threadRootId ?? null,
     search: options.search ?? null,
     runId: options.runId ?? null,
+    fromDesk:
+      options.fromDesk !== undefined
+        ? options.fromDesk
+        : storedOrigin(
+            await newTurnFromDesk(services.db, { messageId: options.messageId, runId: options.runId }),
+          ),
     createdAt: services.clock(),
   });
   return { dispatchId: id, ...(await tokenForDispatch(services, id)) };

@@ -185,6 +185,19 @@ export const dispatches = pgTable(
      */
     hiddenChannels: text('hidden_channels').array(),
     /**
+     * The turn had what Finance gave back in view (runtime/finance-view.ts): it ran on Finance's short list of tools, and
+     * the engine session it ran in holds the owner's books, so every later turn on that session is such a turn too. Set
+     * once and never cleared.
+     */
+    finance: boolean('finance').notNull().default(false),
+    /**
+     * Whether the turn came from the desk screen (desk/origin.ts): a question asked there, a yes given there, or work
+     * that carries on such a turn (its retry, a run it started, a card it asked). Set when the dispatch is made and
+     * kept through retries and resumes, so deleting the question later never changes it. Null: made by a release that
+     * didn't record it; such a turn is told by its question while that is there, and gets no Finance once it is gone.
+     */
+    fromDesk: boolean('from_desk'),
+    /**
      * When an edit, a delete or a restore's repair forgot what the assistant read in the conversation while this attempt
      * was at work (`forgetStaleContext`): a session it reports after that, which may hold the old words, is forgotten
      * too rather than kept. Cleared at each claim.

@@ -1,0 +1,849 @@
+/**
+ * Whombat Finance (docs/architecture/finance.md, docs/decisions/finance.md): the owner's books, one administration per
+ * legal entity, the original documents they rest on, the journal, the bank, imports and mail intake. Changed only
+ * through the commit pipeline.
+ *
+ * What only SQL says (migration `0062_finance`): the journal (`finance_entries`, `finance_lines`) refuses UPDATE,
+ * DELETE and TRUNCATE; a deferred constraint trigger refuses an entry whose lines don't balance or that has fewer than
+ * two lines; a trigger refuses an entry (or a line of one) dated in a closed month. The ledger checks the same first,
+ * so a person sees a reason instead of a database error; the database is there for any path that forgets.
+ *
+ * Amounts are integer minor units (cents for the euro) in `bigint`; dates of the books are `date`; rates are decimal
+ * strings. The journal's rows have no cascading keys: nothing removes a burrow's books by removing something else.
+ */
+import type {
+  DossierProblem,
+  FieldCheck,
+  FieldEvidence,
+  FinanceRouting,
+  ImportPreview,
+  ImportProblem,
+  InvoiceFields,
+  JsonObject,
+  LedgerOfRecord,
+  PostalAddress,
+  ProposalLine,
+  VatCode,
+} from '@whombat/core/domain';
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  bigserial,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+import { ts } from './common';
+import { principals } from './principals';
+import { burrows } from './tenancy';
+
+const burrowId = () =>
+  text('burrow_id')
+    .notNull()
+    .references(() => burrows.id, { onDelete: 'cascade' });
+
+/** For the journal: a burrow with books is never removed by a cascade. */
+const keptBurrowId = () =>
+  text('burrow_id')
+    .notNull()
+    .references(() => burrows.id);
+
+const day = (name: string) => date(name, { mode: 'string' });
+const amount = (name: string) => bigint(name, { mode: 'number' });
+
+// ---------------------------------------------------------------------------------------------------------------
+// The module and the administrations
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The switch: Finance is off until the owner turns it on. No row means off. */
+export const financeModule = pgTable('finance_module', {
+  burrowId: text('burrow_id')
+    .primaryKey()
+    .references(() => burrows.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(false),
+  changedAt: ts('changed_at').notNull(),
+  changedBy: text('changed_by').references(() => principals.id, { onDelete: 'set null' }),
+});
+
+/** The books of one legal entity, with the entity's facts. */
+export const financeAdministrations = pgTable(
+  'finance_administrations',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    /** A short label people use (“Holding”). */
+    name: text('name').notNull(),
+    legalName: text('legal_name').notNull(),
+    legalForm: text('legal_form'),
+    country: text('country').notNull(),
+    registrationId: text('registration_id'),
+    vatId: text('vat_id'),
+    vatTaxNumber: text('vat_tax_number'),
+    tradeNames: jsonb('trade_names').$type<string[]>().notNull().default([]),
+    addresses: jsonb('addresses').$type<PostalAddress[]>().notNull().default([]),
+    formerNames: jsonb('former_names').$type<{ name: string; until: string }[]>().notNull().default([]),
+    baseCurrency: text('base_currency').notNull().default('EUR'),
+    fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
+    startDate: day('start_date').notNull(),
+    vatPeriod: text('vat_period').$type<'month' | 'quarter' | 'year'>().notNull(),
+    ledgerOfRecord: jsonb('ledger_of_record').$type<LedgerOfRecord>().notNull().default({ kind: 'whombat' }),
+    officialFiler: text('official_filer').$type<'accountant' | 'whombat' | 'other'>().notNull(),
+    officialFilerNote: text('official_filer_note'),
+    /** The chart template its accounts started from; null when the chart started empty (or before this was kept). */
+    chartTemplate: text('chart_template'),
+    status: text('status').$type<'active'>().notNull().default('active'),
+    /** Goes up with every change to the administration or its chart of accounts. */
+    version: integer('version').notNull().default(1),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('finance_administrations_name_idx').on(t.burrowId, t.name),
+    check('finance_administrations_fiscal_month', sql`${t.fiscalYearStartMonth} between 1 and 12`),
+  ],
+);
+
+/** One change to settings that affect bookings (VAT period, VAT ids, the chart), with the day it counts from. */
+export const financeAdminChanges = pgTable(
+  'finance_admin_changes',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** The administration's version this change made. */
+    version: integer('version').notNull(),
+    effectiveFrom: day('effective_from'),
+    /** Field → `{ from, to }`. */
+    changed: jsonb('changed').$type<JsonObject>().notNull(),
+    at: ts('at').notNull(),
+    by: text('by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('finance_admin_changes_admin_idx').on(t.adminId, t.version)],
+);
+
+export const financeAccounts = pgTable(
+  'finance_accounts',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    type: text('type').$type<'asset' | 'liability' | 'equity' | 'revenue' | 'expense'>().notNull(),
+    rgsCode: text('rgs_code'),
+    defaultVatCode: text('default_vat_code').$type<VatCode>(),
+    role: text('role'),
+    activeFrom: day('active_from'),
+    activeUntil: day('active_until'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('finance_accounts_code_idx').on(t.adminId, t.code),
+    // One account per role, except that a business can have several bank accounts.
+    uniqueIndex('finance_accounts_role_idx')
+      .on(t.adminId, t.role)
+      .where(sql`${t.role} is not null and ${t.role} <> 'bank'`),
+  ],
+);
+
+export const financeBankAccounts = pgTable(
+  'finance_bank_accounts',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    iban: text('iban').notNull(),
+    name: text('name').notNull(),
+    currency: text('currency').notNull().default('EUR'),
+    /** The ledger account its lines are booked on. */
+    accountId: text('account_id')
+      .notNull()
+      .references(() => financeAccounts.id),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  // An IBAN belongs to one administration.
+  (t) => [uniqueIndex('finance_bank_accounts_iban_idx').on(t.burrowId, t.iban)],
+);
+
+/** Suppliers and customers, shared by the burrow's administrations (one supplier can bill several). */
+export const financeCounterparties = pgTable(
+  'finance_counterparties',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    name: text('name').notNull(),
+    /** The name as compared: lower case, legal-form words and punctuation left out (`normalizeCounterpartyName`). */
+    nameNorm: text('name_norm').notNull(),
+    vatId: text('vat_id'),
+    registrationId: text('registration_id'),
+    ibans: jsonb('ibans').$type<string[]>().notNull().default([]),
+    country: text('country'),
+    /** Administration id → the account code its bookings usually go to. */
+    defaultAccountCode: jsonb('default_account_code').$type<Record<string, string>>().notNull().default({}),
+    /** Administration id → the VAT code its bookings usually have. */
+    defaultVatCode: jsonb('default_vat_code').$type<Record<string, VatCode>>().notNull().default({}),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    index('finance_counterparties_vat_idx').on(t.burrowId, t.vatId).where(sql`${t.vatId} is not null`),
+    index('finance_counterparties_registration_idx')
+      .on(t.burrowId, t.registrationId)
+      .where(sql`${t.registrationId} is not null`),
+    index('finance_counterparties_name_idx').on(t.burrowId, t.nameNorm),
+    index('finance_counterparties_ibans_idx').using('gin', t.ibans.op('jsonb_path_ops')),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Documents and dossiers
+// ---------------------------------------------------------------------------------------------------------------
+
+/** An original file in the finance archive (`$WHOMBAT_HOME/finance/`). Whombat never deletes one. */
+export const financeDocuments = pgTable(
+  'finance_documents',
+  {
+    id: text('id').primaryKey(),
+    burrowId: keptBurrowId(),
+    sha256: text('sha256').notNull(),
+    size: bigint('size', { mode: 'number' }).notNull(),
+    mediaType: text('media_type').notNull(),
+    originalName: text('original_name').notNull(),
+    /** Its place under the archive's folder (`sha256/ab/cd/<sha>`), never a path a request chose. */
+    path: text('path').notNull(),
+    firstSource: text('first_source').$type<'upload' | 'mail' | 'import'>().notNull(),
+    receivedAt: ts('received_at').notNull(),
+    textExtracted: boolean('text_extracted').notNull().default(false),
+    pageCount: integer('page_count'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('finance_documents_sha_idx').on(t.burrowId, t.sha256),
+    index('finance_documents_received_idx').on(t.burrowId, t.receivedAt),
+  ],
+);
+
+/** Every place a document came from: the same bytes by mail and by upload are one document with two sources. */
+export const financeDocumentSources = pgTable(
+  'finance_document_sources',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    burrowId: keptBurrowId(),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => financeDocuments.id),
+    source: text('source').$type<'upload' | 'mail' | 'import'>().notNull(),
+    /** Where exactly: the upload, the connection and message, the import; ids and the file's name. */
+    sourceRef: jsonb('source_ref').$type<JsonObject>().notNull().default({}),
+    seenAt: ts('seen_at').notNull(),
+  },
+  (t) => [index('finance_document_sources_document_idx').on(t.documentId, t.seenAt)],
+);
+
+/** The text Whombat read from a document, page by page (what `finance.documentsContent` answers). */
+export const financeDocumentPages = pgTable(
+  'finance_document_pages',
+  {
+    burrowId: burrowId(),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => financeDocuments.id),
+    page: integer('page').notNull(),
+    text: text('text').notNull(),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'finance_document_pages_pk', columns: [t.documentId, t.page] })],
+);
+
+/** A document upload in flight: reserved by `finance.documentsUpload`, filled over the session, then archived. */
+export const financeUploads = pgTable(
+  'finance_uploads',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    size: bigint('size', { mode: 'number' }).notNull(),
+    /** The hash the app said, if it said one; the box hashes what arrives either way. */
+    sha256: text('sha256'),
+    /** The administration the person uploaded it in, as a hint for routing. */
+    adminId: text('admin_id').references(() => financeAdministrations.id),
+    purpose: text('purpose').$type<'dossier' | 'import'>().notNull(),
+    status: text('status').$type<'uploading' | 'stored'>().notNull().default('uploading'),
+    documentId: text('document_id').references(() => financeDocuments.id),
+    createdAt: ts('created_at').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    storedAt: ts('stored_at'),
+  },
+  (t) => [index('finance_uploads_burrow_idx').on(t.burrowId, t.createdAt)],
+);
+
+export const financeDossiers = pgTable(
+  'finance_dossiers',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    /** Null while it waits in staging for an administration. */
+    adminId: text('admin_id').references(() => financeAdministrations.id),
+    kind: text('kind').notNull(),
+    status: text('status').notNull(),
+    version: integer('version').notNull().default(1),
+    fields: jsonb('fields').$type<InvoiceFields>().notNull(),
+    evidence: jsonb('evidence').$type<Record<string, FieldEvidence>>().notNull().default({}),
+    checks: jsonb('checks').$type<FieldCheck[]>().notNull().default([]),
+    counterpartyId: text('counterparty_id').references(() => financeCounterparties.id),
+    /** The invoice number as compared for duplicates. */
+    invoiceNumberNorm: text('invoice_number_norm'),
+    routing: jsonb('routing').$type<FinanceRouting>(),
+    relatedDossierId: text('related_dossier_id'),
+    duplicateOf: text('duplicate_of'),
+    extractorVersion: text('extractor_version'),
+    /** Why its document couldn't be read (`DossierProblem`), while that holds. */
+    problem: text('problem').$type<DossierProblem>(),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    index('finance_dossiers_list_idx').on(t.burrowId, t.status, t.createdAt),
+    index('finance_dossiers_admin_idx').on(t.adminId, t.createdAt),
+    // One live dossier per invoice: a second copy becomes a duplicate.
+    uniqueIndex('finance_dossiers_invoice_idx')
+      .on(t.adminId, t.counterpartyId, t.kind, t.invoiceNumberNorm)
+      .where(sql`${t.status} not in ('duplicate', 'not_invoice')`),
+  ],
+);
+
+export const financeDossierDocuments = pgTable(
+  'finance_dossier_documents',
+  {
+    burrowId: burrowId(),
+    dossierId: text('dossier_id')
+      .notNull()
+      .references(() => financeDossiers.id),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => financeDocuments.id),
+    role: text('role').$type<'original' | 'ubl' | 'pdf' | 'copy' | 'attachment'>().notNull(),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_dossier_documents_pk', columns: [t.dossierId, t.documentId] }),
+    index('finance_dossier_documents_document_idx').on(t.documentId),
+  ],
+);
+
+export const financeQuestions = pgTable(
+  'finance_questions',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    dossierId: text('dossier_id').references(() => financeDossiers.id),
+    adminId: text('admin_id').references(() => financeAdministrations.id),
+    reason: text('reason').notNull(),
+    status: text('status').$type<'open' | 'answered' | 'withdrawn'>().notNull().default('open'),
+    /** The dossier's version the question was asked about. */
+    dossierVersion: integer('dossier_version'),
+    /** The bank line it is about (`paid_by_other`). */
+    bankLineId: text('bank_line_id'),
+    answer: jsonb('answer').$type<JsonObject>(),
+    createdAt: ts('created_at').notNull(),
+    answeredAt: ts('answered_at'),
+    answeredBy: text('answered_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    index('finance_questions_open_idx').on(t.burrowId, t.adminId).where(sql`${t.status} = 'open'`),
+    uniqueIndex('finance_questions_one_open_idx').on(t.dossierId, t.reason).where(sql`${t.status} = 'open'`),
+    // A question about a payment without a dossier is asked once per bank line.
+    uniqueIndex('finance_questions_one_open_line_idx')
+      .on(t.bankLineId, t.reason)
+      .where(sql`${t.status} = 'open' and ${t.dossierId} is null and ${t.bankLineId} is not null`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Booking proposals, postings and the journal
+// ---------------------------------------------------------------------------------------------------------------
+
+export const financeProposals = pgTable(
+  'finance_proposals',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    dossierId: text('dossier_id').references(() => financeDossiers.id),
+    bankLineId: text('bank_line_id'),
+    kind: text('kind').notNull(),
+    status: text('status').$type<'draft' | 'approved' | 'posted' | 'rejected' | 'superseded'>().notNull(),
+    version: integer('version').notNull().default(1),
+    entryDate: day('entry_date').notNull(),
+    description: text('description').notNull(),
+    counterpartyId: text('counterparty_id').references(() => financeCounterparties.id),
+    invoiceNumber: text('invoice_number'),
+    lines: jsonb('lines').$type<ProposalLine[]>().notNull(),
+    madeBy: text('made_by').$type<'person' | 'assistant' | 'rule' | 'import'>().notNull(),
+    /** The proposal exactly as approved: what was posted, whatever changes later. */
+    approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
+    approvedAt: ts('approved_at'),
+    approvedBy: text('approved_by').references(() => principals.id, { onDelete: 'set null' }),
+    /** The card or decision the approval came through, when it came through one. */
+    decisionRef: text('decision_ref'),
+    /** The owner's reason for rejecting it, when they gave one. */
+    rejectReason: text('reject_reason'),
+    /** The entry it became, once posted. */
+    entryId: text('entry_id'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    index('finance_proposals_list_idx').on(t.adminId, t.status, t.entryDate),
+    // One draft per dossier or bank line at a time.
+    uniqueIndex('finance_proposals_dossier_draft_idx')
+      .on(t.dossierId)
+      .where(sql`${t.status} = 'draft' and ${t.dossierId} is not null`),
+    uniqueIndex('finance_proposals_bank_line_draft_idx')
+      .on(t.bankLineId)
+      .where(sql`${t.status} = 'draft' and ${t.bankLineId} is not null`),
+  ],
+);
+
+/** One attempt to post a proposal to the ledger of record; its key makes a second press post nothing. */
+export const financePostings = pgTable(
+  'finance_postings',
+  {
+    id: text('id').primaryKey(),
+    burrowId: keptBurrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** The proposal it posted; null for a reversal, which posts an entry back. */
+    proposalId: text('proposal_id').references(() => financeProposals.id),
+    proposalVersion: integer('proposal_version'),
+    ledgerKind: text('ledger_kind').$type<'whombat'>().notNull(),
+    /** The ledger's own reference: the entry's id for Whombat's ledger. */
+    ledgerRef: text('ledger_ref'),
+    status: text('status').$type<'succeeded' | 'failed' | 'uncertain'>().notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    receipt: jsonb('receipt').$type<JsonObject>().notNull().default({}),
+    at: ts('at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('finance_postings_key_idx').on(t.burrowId, t.idempotencyKey),
+    index('finance_postings_proposal_idx').on(t.proposalId),
+  ],
+);
+
+/** The journal: append-only (migration `0062_finance`), numbered without gaps per administration. */
+export const financeEntries = pgTable(
+  'finance_entries',
+  {
+    id: text('id').primaryKey(),
+    burrowId: keptBurrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** Null for an entry an import brought. */
+    postingId: text('posting_id').references(() => financePostings.id),
+    number: integer('number').notNull(),
+    entryDate: day('entry_date').notNull(),
+    kind: text('kind').notNull(),
+    description: text('description').notNull(),
+    /** The entry this one reverses; the reversed entry finds its reversal through this column. */
+    reversesEntryId: text('reverses_entry_id'),
+    /** On a reversal: the owner's reason for it. */
+    reason: text('reason'),
+    importId: text('import_id'),
+    /**
+     * How many lines it was posted with. The database holds the entry to it at commit, so no later transaction can
+     * add lines to a posted entry, balanced or not.
+     */
+    lineCount: integer('line_count').notNull(),
+    at: ts('at').notNull(),
+    /** Who posted it (a principal id), kept as written: a journal row never changes. */
+    by: text('by'),
+  },
+  (t) => [
+    uniqueIndex('finance_entries_number_idx').on(t.adminId, t.number),
+    index('finance_entries_date_idx').on(t.adminId, t.entryDate, t.number),
+    // An entry is reversed at most once.
+    uniqueIndex('finance_entries_reverses_idx')
+      .on(t.reversesEntryId)
+      .where(sql`${t.reversesEntryId} is not null`),
+    index('finance_entries_import_idx').on(t.importId).where(sql`${t.importId} is not null`),
+  ],
+);
+
+/** The journal's lines: append-only; per entry the debits equal the credits (migration `0062_finance`). */
+export const financeLines = pgTable(
+  'finance_lines',
+  {
+    id: text('id').primaryKey(),
+    burrowId: keptBurrowId(),
+    entryId: text('entry_id')
+      .notNull()
+      .references(() => financeEntries.id),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    lineNo: integer('line_no').notNull(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => financeAccounts.id),
+    debit: amount('debit').notNull().default(0),
+    credit: amount('credit').notNull().default(0),
+    description: text('description').notNull(),
+    vatCode: text('vat_code').$type<VatCode>(),
+    vatRate: text('vat_rate'),
+    vatBase: amount('vat_base'),
+    sourceCurrency: text('source_currency'),
+    sourceAmount: amount('source_amount'),
+    fxRate: text('fx_rate'),
+    fxSource: text('fx_source'),
+    counterpartyId: text('counterparty_id'),
+    /** The open item it belongs to: `<counterparty id>:<invoice number>`. */
+    itemRef: text('item_ref'),
+    documentId: text('document_id'),
+    bankLineId: text('bank_line_id'),
+  },
+  (t) => [
+    uniqueIndex('finance_lines_entry_idx').on(t.entryId, t.lineNo),
+    index('finance_lines_account_idx').on(t.adminId, t.accountId),
+    index('finance_lines_item_idx').on(t.adminId, t.itemRef).where(sql`${t.itemRef} is not null`),
+    check(
+      'finance_lines_one_side',
+      sql`${t.debit} >= 0 and ${t.credit} >= 0 and (${t.debit} = 0 or ${t.credit} = 0)`,
+    ),
+  ],
+);
+
+/** A month that was closed (and maybe reopened). No row means open. */
+export const financePeriods = pgTable(
+  'finance_periods',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    startsOn: day('starts_on').notNull(),
+    endsOn: day('ends_on').notNull(),
+    status: text('status').$type<'closed' | 'reopened'>().notNull(),
+    closedAt: ts('closed_at').notNull(),
+    closedBy: text('closed_by').references(() => principals.id, { onDelete: 'set null' }),
+    reopenedAt: ts('reopened_at'),
+    reopenedBy: text('reopened_by').references(() => principals.id, { onDelete: 'set null' }),
+    reason: text('reason'),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_periods_pk', columns: [t.adminId, t.startsOn] }),
+    check('finance_periods_range', sql`${t.endsOn} >= ${t.startsOn}`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bank
+// ---------------------------------------------------------------------------------------------------------------
+
+export const financeBankStatements = pgTable(
+  'finance_bank_statements',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    bankAccountId: text('bank_account_id')
+      .notNull()
+      .references(() => financeBankAccounts.id),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => financeDocuments.id),
+    statementRef: text('statement_ref').notNull(),
+    fromDate: day('from_date').notNull(),
+    toDate: day('to_date').notNull(),
+    /**
+     * The statement's own start and end times, when its file gives them (`FrDtTm`, `ToDtTm`): they order statements of
+     * the same day. Null when the file gives days only, and for statements stored before they were kept.
+     */
+    fromAt: ts('from_at'),
+    toAt: ts('to_at'),
+    openingBalance: amount('opening_balance').notNull(),
+    closingBalance: amount('closing_balance').notNull(),
+    currency: text('currency').notNull(),
+    /**
+     * The statement's own lines as its file lists them, counted and added up, whether or not an earlier statement
+     * brought some of them already: whether it balances is said from these. Null for statements stored before.
+     */
+    linesInFile: integer('lines_in_file'),
+    linesTotal: amount('lines_total'),
+    /**
+     * What the statement says, whole: a hash of its days, currency, balances and every line as its file lists them.
+     * The same statement under its reference again is this one (its lines still missing go in); another under it is a
+     * corrected statement. Null for statements stored before it was kept: those are compared on their figures.
+     */
+    fingerprint: text('fingerprint'),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('finance_bank_statements_ref_idx').on(t.bankAccountId, t.statementRef)],
+);
+
+export const financeBankLines = pgTable(
+  'finance_bank_lines',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    statementId: text('statement_id')
+      .notNull()
+      .references(() => financeBankStatements.id),
+    bankAccountId: text('bank_account_id')
+      .notNull()
+      .references(() => financeBankAccounts.id),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    bookingDate: day('booking_date').notNull(),
+    valueDate: day('value_date'),
+    /** Signed: positive is money in. */
+    amount: amount('amount').notNull(),
+    currency: text('currency').notNull(),
+    counterpartyName: text('counterparty_name'),
+    counterpartyIban: text('counterparty_iban'),
+    description: text('description').notNull().default(''),
+    endToEndId: text('end_to_end_id'),
+    bankRef: text('bank_ref'),
+    /** What makes a line the same line in an overlapping statement. */
+    lineHash: text('line_hash').notNull(),
+    status: text('status').$type<'new' | 'proposed' | 'booked' | 'ignored'>().notNull().default('new'),
+    proposalId: text('proposal_id'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('finance_bank_lines_hash_idx').on(t.bankAccountId, t.lineHash),
+    index('finance_bank_lines_list_idx').on(t.adminId, t.status, t.bookingDate),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Imports and the accountant's figures
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface FinanceImportProgress {
+  done: number;
+  total: number;
+  /** Where the next chunk starts, in the import's own terms. */
+  next?: JsonObject | null;
+}
+
+export const financeImports = pgTable(
+  'finance_imports',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    kind: text('kind').notNull(),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => financeDocuments.id),
+    target: text('target').$type<'books' | 'reference'>().notNull(),
+    status: text('status').$type<'previewed' | 'running' | 'done' | 'failed'>().notNull(),
+    preview: jsonb('preview').$type<ImportPreview>(),
+    progress: jsonb('progress').$type<FinanceImportProgress>().notNull().default({ done: 0, total: 0 }),
+    summary: jsonb('summary').$type<JsonObject>(),
+    error: jsonb('error').$type<{ code: string; problems?: ImportProblem[] }>(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [index('finance_imports_admin_idx').on(t.adminId, t.createdAt)],
+);
+
+/** The accountant's books per month end (from an audit file or a CSV), to compare with. */
+export const financeReferenceBalances = pgTable(
+  'finance_reference_balances',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    importId: text('import_id').references(() => financeImports.id),
+    periodEnd: day('period_end').notNull(),
+    accountCode: text('account_code').notNull(),
+    accountName: text('account_name'),
+    rgsCode: text('rgs_code'),
+    balance: amount('balance').notNull(),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_reference_balances_pk', columns: [t.adminId, t.periodEnd, t.accountCode] }),
+  ],
+);
+
+/** The VAT return as the accountant filed it. */
+export const financeReferenceVat = pgTable(
+  'finance_reference_vat',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** `2027-Q1`, `2027-01` or `2027`. */
+    periodKey: text('period_key').notNull(),
+    rubric: text('rubric').notNull(),
+    base: amount('base'),
+    vat: amount('vat'),
+    source: text('source').$type<'manual' | 'import'>().notNull(),
+    importId: text('import_id').references(() => financeImports.id),
+    updatedAt: ts('updated_at').notNull(),
+    updatedBy: text('updated_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ name: 'finance_reference_vat_pk', columns: [t.adminId, t.periodKey, t.rubric] })],
+);
+
+/** A difference between Whombat's figures and the accountant's, kept until someone explains it. */
+export const financeDifferences = pgTable(
+  'finance_differences',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    periodKey: text('period_key').notNull(),
+    scope: text('scope').$type<'account' | 'vat_rubric'>().notNull(),
+    key: text('key').notNull(),
+    ours: amount('ours').notNull(),
+    theirs: amount('theirs').notNull(),
+    status: text('status').$type<'open' | 'explained'>().notNull().default('open'),
+    explanation: text('explanation'),
+    explainedAt: ts('explained_at'),
+    explainedBy: text('explained_by').references(() => principals.id, { onDelete: 'set null' }),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('finance_differences_key_idx').on(t.adminId, t.periodKey, t.scope, t.key)],
+);
+
+export const financePayrollRuns = pgTable(
+  'finance_payroll_runs',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    provider: text('provider').notNull(),
+    runRef: text('run_ref').notNull(),
+    periodKey: text('period_key').notNull(),
+    importId: text('import_id')
+      .notNull()
+      .references(() => financeImports.id),
+    proposalId: text('proposal_id').references(() => financeProposals.id),
+    /**
+     * The run as it was stored (`payrollRunHash`: its period and lines): a later file with the same reference but
+     * another fingerprint is a corrected run, which is said rather than passed off as a repeat. Null for runs stored
+     * before it was kept on the run itself.
+     */
+    fingerprint: text('fingerprint'),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('finance_payroll_runs_ref_idx').on(t.adminId, t.provider, t.runRef)],
+);
+
+/**
+ * A part of the opening balance (`balances` or `items`) that an import left unfinished: something of its opening went
+ * in while ranges of this part were still to come, a part it hadn't started yet included. While one is here no month
+ * closes and the books' first day stays. It goes when an import of that part posts its last range (the whole part is
+ * then that file's), whichever import that is; a new preview of the file that left it doesn't take it away.
+ */
+export const financeOpeningGaps = pgTable(
+  'finance_opening_gaps',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    part: text('part').$type<'balances' | 'items'>().notNull(),
+    /** The import that left it partly posted, most recently. */
+    importId: text('import_id')
+      .notNull()
+      .references(() => financeImports.id),
+    since: ts('since').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_opening_gaps_pk', columns: [t.adminId, t.part] }),
+    check('finance_opening_gaps_part', sql`${t.part} in ('balances', 'items')`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mail intake
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A mail folder Whombat reads invoices from, one per connection and folder. */
+export const financeMailSources = pgTable(
+  'finance_mail_sources',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    connectionId: text('connection_id').notNull(),
+    provider: text('provider').$type<'google' | 'microsoft' | 'imap'>().notNull(),
+    folderId: text('folder_id').notNull(),
+    folderName: text('folder_name').notNull(),
+    adminIds: jsonb('admin_ids').$type<string[]>().notNull(),
+    activeFrom: day('active_from').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    /** Where reading continues, in the provider's terms. */
+    cursor: jsonb('cursor').$type<JsonObject>(),
+    lastAttemptAt: ts('last_attempt_at'),
+    lastSuccessAt: ts('last_success_at'),
+    error: jsonb('error').$type<{ code: string }>(),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('finance_mail_sources_folder_idx').on(t.burrowId, t.connectionId, t.folderId)],
+);
+
+/** Each message a mail source saw. Never pruned by a timer: it is how a message is read once. */
+export const financeMailItems = pgTable(
+  'finance_mail_items',
+  {
+    burrowId: burrowId(),
+    sourceId: text('source_id')
+      .notNull()
+      .references(() => financeMailSources.id),
+    messageId: text('message_id').notNull(),
+    /** `skipped`: it had documents, but none could be taken (too large, refused by the provider). */
+    status: text('status').$type<'stored' | 'retry' | 'gone' | 'no_documents' | 'skipped'>().notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: ts('next_attempt_at'),
+    documentIds: jsonb('document_ids').$type<string[]>().notNull().default([]),
+    seenAt: ts('seen_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_mail_items_pk', columns: [t.sourceId, t.messageId] }),
+    index('finance_mail_items_retry_idx').on(t.nextAttemptAt).where(sql`${t.status} = 'retry'`),
+  ],
+);

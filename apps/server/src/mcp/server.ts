@@ -24,6 +24,7 @@ import {
   type ConnectorProvider,
   type ErrorCode,
   FEEDBACK_ONLY_TOOL_NAMES,
+  FINANCE_TURN_META,
   MCP_PATH,
   MCP_POSTING_TOOLS,
   MCP_SERVER_NAME,
@@ -46,6 +47,7 @@ import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
 import { dispatches, repos, runs } from '../db/schema/index';
+import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
 import { ApiError, zodFields } from '../lib/errors';
@@ -76,6 +78,8 @@ import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { NOT_AN_UPDATE_NOTE, UPDATE_NOTE_TOOL_REFUSED } from '../update-notes/commands';
 import { vaultToolList } from '../vault/context';
+import { toolFailureLog } from './failure-log';
+import { financeTurnPostRefusal, financeTurnToolRefusal } from './finance-turn';
 import { imageOf } from './image';
 import {
   loadSelection,
@@ -285,6 +289,12 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
       const agentRow = await agent();
       return !!agentRow && (await teamReportsOffered(services, agentRow.burrowId));
     }),
+    finance: once(async () => {
+      const [row, agentRow] = await Promise.all([dispatch(), agent()]);
+      return (
+        !!row && !!agentRow && row.agentId === agentId && (await financeServedIn(db, agentRow.burrowId, row))
+      );
+    }),
     unlandedFix: once(async () => {
       const row = await dispatch();
       if (
@@ -309,11 +319,24 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     // Nor a turn a member who may only ask started: the Vault is the owner's.
     return shape.outside || shape.ahead || shape.capped ? [] : tools;
   });
+  // Whether the turn is a Finance turn: only Finance's short list runs in it. An agent sees the owner's books through
+  // its prompt, a Finance call, `read_conversation` or a file on an answer, and each marks the turn first, so the mark
+  // on its row is enough.
+  const financeTurn = once(async () => {
+    const row = await dispatch();
+    return !!row && row.agentId === agentId && row.finance;
+  });
   return {
     dispatch,
     account,
     turn,
     tracker,
+    financeTurn,
+    /** Whether the turn is a Finance turn now, after the call: a read that showed the books marked its row too. */
+    async financeTurnAfter(): Promise<boolean> {
+      const row = await dispatch();
+      return !!row && row.agentId === agentId && row.finance;
+    },
     /** A Whombat Feedback assessment's tools (feedback.md FB-21), or null for any other turn. */
     assessment,
     /** The served list (`tools/list`). */
@@ -468,16 +491,32 @@ function withImageContent(result: CallToolResult, value: Record<string, unknown>
   return result;
 }
 
-/** Runs one tool call for an authenticated agent. Exported for tests. */
+/**
+ * Runs one tool call for an authenticated agent. Exported for tests. Every answer in a Finance turn carries
+ * `FINANCE_TURN_META`, the call that made it one included (a conversation read or a file that showed the books): the
+ * engines switch to Finance's short list when they see it, before the model reads the answer.
+ */
 export async function callTool(
   services: Services,
   auth: AgentAuth,
   name: string,
   args: unknown,
 ): Promise<CallToolResult> {
-  if (!isToolName(name)) return errorResult('not_found', `There is no tool called ${name}.`);
   // What this call reads about its turn, once (the served check and the tool share it).
   const facts = turnFacts(services, auth.agentId, auth.dispatchId);
+  const result = await runToolCall(services, auth, name, args, facts);
+  if (!auth.dispatchId || !(await facts.financeTurnAfter())) return result;
+  return { ...result, _meta: { ...(result._meta ?? {}), [FINANCE_TURN_META]: true } };
+}
+
+async function runToolCall(
+  services: Services,
+  auth: AgentAuth,
+  name: string,
+  args: unknown,
+  facts: ReturnType<typeof turnFacts>,
+): Promise<CallToolResult> {
+  if (!isToolName(name)) return errorResult('not_found', `There is no tool called ${name}.`);
   // A Whombat Feedback assessment calls only its four tools (feedback.md FB-21); nobody else calls the assessor's.
   const assessing = await facts.assessment();
   if (assessing && !assessing.includes(name)) return errorResult('forbidden', NOT_WHILE_ASSESSING);
@@ -504,6 +543,11 @@ export async function callTool(
       { retryAfter: limited.retryAfter, scope: limited.scope },
     );
   }
+  // A turn with the owner's books in view runs only Finance's short list, whatever else it is served: before anything
+  // reads its arguments, so nothing it was given goes anywhere.
+  const financeTurn = await facts.financeTurn();
+  const financeRefusal = financeTurn ? financeTurnToolRefusal(name) : null;
+  if (financeRefusal) return errorResult('forbidden', financeRefusal);
   // Only what the turn is served runs in it: a tool left out of its list (an outsiders' turn's above all) can't be
   // called by name instead. Decided by the rules the list is made with (`servesTool`).
   if (!(await facts.serves(name)))
@@ -520,6 +564,9 @@ export async function callTool(
   // A step's turn that handed its T3 Code wait to Whombat has ended its part: nothing more runs in it, so it can't act
   // twice with the turn that goes on (docs/decisions/outsiders-turns.md).
   if (dispatch.waitsOn) return errorResult('forbidden', HANDED_TURN_ENDED);
+  // And it posts only in its own conversation, the owner's private Chat.
+  const elsewhere = financeTurn ? await financeTurnPostRefusal(services, dispatch, name, parsed.data) : null;
+  if (elsewhere) return errorResult('forbidden', elsewhere);
   // A Looks ahead check reads the person's calendar and mail only where the keys say Allowed: nobody is there to ask
   // (looks-ahead.md).
   if (dispatch.trigger === 'ahead') {
@@ -543,10 +590,11 @@ export async function callTool(
     if (services.config.NODE_ENV !== 'production') {
       const check = def.output.safeParse(out);
       if (!check.success) {
-        services.log.error(
-          { tool: name, issues: check.error.issues.slice(0, 5) },
-          'MCP output does not match contract',
-        );
+        // A Finance turn's: where, not what (an issue may quote the value).
+        const issues = check.error.issues
+          .slice(0, 5)
+          .map((i) => (financeTurn ? { code: i.code, path: i.path } : i));
+        services.log.error({ tool: name, issues }, 'MCP output does not match contract');
         return errorResult('internal', `The ${name} result does not match the contract.`);
       }
     }
@@ -569,13 +617,9 @@ export async function callTool(
         ...(err.extra.details !== undefined ? { details: err.extra.details } : {}),
       });
     }
-    // A Vault call logs only the kind of error (VT-04): nothing it touched may reach the log.
-    services.log.error(
-      (VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name)
-        ? { err: err instanceof Error ? err.name : 'error', tool: name }
-        : { err, tool: name },
-      'MCP tool failed',
-    );
+    // A Vault or Finance call, and any call of a Finance turn, logs only the kind of error: nothing it touched may reach
+    // the log.
+    services.log.error(toolFailureLog(name, err, financeTurn), 'MCP tool failed');
     return errorResult('internal', 'Something went wrong on our side.');
   }
 }
@@ -663,7 +707,12 @@ async function handle(services: Services, req: FastifyRequest, reply: FastifyRep
     await server.connect(transport);
     await transport.handleRequest(req.raw, reply.raw, req.body);
   } catch (err) {
-    services.log.error({ err }, 'MCP request failed');
+    // Where Finance ever was, the kind of error only: a request's words may be a Finance turn's.
+    const kindOnly = await financeExisted(services.db, auth.burrowId).catch(() => true);
+    services.log.error(
+      { err: kindOnly ? (err instanceof Error ? err.name : 'error') : err },
+      'MCP request failed',
+    );
     if (!reply.raw.headersSent) {
       reply.raw.writeHead(500, { 'content-type': 'application/json' });
       reply.raw.end(

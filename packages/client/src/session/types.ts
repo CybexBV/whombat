@@ -238,7 +238,12 @@ export type ResourceRef =
    * A picture on a thing's page (contracts 0.121, CT-1000; app service-dashboards.md AP-4537): the page's
    * `ThingImage.ref` as it came, a `download` stream of `DownloadResource {type: 'thing-image'}`.
    */
-  | { kind: 'thing-image'; burrow: string; thing: string; ref: string };
+  | { kind: 'thing-image'; burrow: string; thing: string; ref: string }
+  /**
+   * An original in the finance archive (session minor 30; Whombat finance.md): a `download` stream of `DownloadResource
+   * {type: 'finance-document'}`, resumed by `range`. The box's owner only.
+   */
+  | { kind: 'finance-document'; burrow: string; documentId: string };
 
 export interface ResourceMeta {
   contentType: string;
@@ -302,6 +307,16 @@ export type UploadTarget =
        */
       type: 'dictation';
       burrow: string;
+    }
+  | {
+      /**
+       * A document for the finance archive, reserved with `finance.documentsUpload` (session minor 30; Whombat
+       * finance.md): resumable, sent without the whole file's sha256 (the box works it out); `stream_done.output` is
+       * `FinanceDocumentStored`.
+       */
+      type: 'finance-document';
+      burrow: string;
+      uploadId: string;
     };
 
 export interface UploadProgress {

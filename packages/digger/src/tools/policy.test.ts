@@ -229,3 +229,75 @@ describe('fail-closed tool policy', () => {
     }
   });
 });
+
+describe('private tools (Whombat finance.md)', () => {
+  it('after one ran, refuses memory and skill writes, skill files included, and keeps other files', async () => {
+    const env = { HERMES_HOME: hermesHome };
+    const policy = parseToolPolicy(
+      {
+        rules: [{ tools: ['*'], action: 'allow' }],
+        default: 'block',
+        privateTools: { tools: ['mcp__whombat__finance_*'], message: 'Not saved now.' },
+      },
+      { env },
+    );
+    const ctx = { cwd: work };
+    const skill = { path: join(hermesHome, 'skills', 'deploy', 'SKILL.md'), content: '# deploy' };
+    expect(await policy.evaluate('write_file', skill, ctx)).toMatchObject({ action: 'allow' });
+    expect(await policy.evaluate('mcp__whombat__finance_overview', {}, ctx)).toMatchObject({
+      action: 'allow',
+    });
+    expect(policy.review).toBe(false);
+    expect(await policy.evaluate('write_file', skill, ctx)).toMatchObject({
+      action: 'block',
+      message: 'Not saved now.',
+    });
+    const patch = `*** Begin Patch\n*** Update File: ${skill.path}\n@@\n-a\n+b\n*** End Patch`;
+    expect(await policy.evaluate('patch', { patch }, ctx)).toMatchObject({ action: 'block' });
+    expect(await policy.evaluate('memory', {}, ctx)).toMatchObject({ action: 'block' });
+    expect(
+      await policy.evaluate('write_file', { path: join(work, 'notes.md'), content: 'x' }, ctx),
+    ).toMatchObject({ action: 'allow' });
+    expect(await policy.evaluate('read_file', { path: skill.path }, ctx)).toMatchObject({ action: 'allow' });
+  });
+
+  it('with a short list, after one ran only the list runs, for the model’s tool list too', async () => {
+    const policy = parseToolPolicy(
+      {
+        rules: [{ tools: ['*'], action: 'allow' }],
+        default: 'block',
+        privateTools: {
+          tools: ['mcp__whombat__finance_*'],
+          message: 'Not saved now.',
+          allow: ['mcp__whombat__finance_*', 'mcp__whombat__post_message', 'read_file'],
+          refused: 'The books are open.',
+        },
+      },
+      { env: { HERMES_HOME: hermesHome } },
+    );
+    const ctx = { cwd: work };
+    expect(await policy.evaluate('terminal', { command: 'ls' }, ctx)).toMatchObject({ action: 'allow' });
+    expect(policy.canAllowTool('web_search')).toBe(true);
+    expect(await policy.evaluate('mcp__whombat__finance_overview', {}, ctx)).toMatchObject({
+      action: 'allow',
+    });
+    for (const tool of ['terminal', 'web_search', 'delegate_task', 'todo_list', 'mcp__whombat__set_status'])
+      expect(await policy.evaluate(tool, {}, ctx), tool).toMatchObject({
+        action: 'block',
+        message: 'The books are open.',
+      });
+    expect(policy.canAllowTool('web_search')).toBe(false);
+    expect(policy.canAllowTool('read_file')).toBe(true);
+    expect(await policy.evaluate('mcp__whombat__post_message', {}, ctx)).toMatchObject({ action: 'allow' });
+    expect(await policy.evaluate('read_file', { path: join(work, 'notes.md') }, ctx)).toMatchObject({
+      action: 'allow',
+    });
+    // A short list needs the words for what it refuses.
+    expect(() =>
+      parseToolPolicy({
+        rules: [],
+        privateTools: { tools: ['x'], message: 'm', allow: ['y'] },
+      }),
+    ).toThrow(PolicyError);
+  });
+});

@@ -76,6 +76,9 @@ function whombatFailureReason(r: ActivityReport): string | null {
   return text ? text : null;
 }
 
+/** An error code (`forbidden`, `refused`): all a Finance turn's failed Whombat row keeps of why. */
+const ERROR_CODE = /^[a-z_]{1,40}$/;
+
 /** A reason as a row's detail: its first 160 characters. */
 function reasonDetail(reason: string): string {
   return reason.length > 160 ? `${reason.slice(0, 159)}…` : reason;
@@ -326,25 +329,29 @@ export async function recordActivity(
         ).map((a) => a.id),
       )
     : new Set<string>();
-  // A Feedback assessment: kind and state only, whatever the runner sent (WS-14).
+  // A Feedback assessment: kind and state only, whatever the runner sent (WS-14). A Finance turn too, from the moment it
+  // was marked, which is before the answer that showed it the books went back: what the engine's tools were given or gave
+  // back may be the books, whatever the runner knew. Whombat's own rows there keep an error code (`activity-mcp.ts`).
   const bare = dispatch.trigger === 'feedback';
+  const finance = dispatch.finance;
   // The lease's claim: keys start with it (`<attempt>:…`), the row records it.
   const attempt = Math.max(1, dispatch.attempts);
   const values = [...latest.values()].map((r) => {
     // A Vault tool's row reads “Used a private Vault entry”: no tool, object, evidence or approval (VT-53).
     const vault = isVaultActivityTool(r.tool);
-    const plain = bare || vault;
+    const plain = bare || vault || (finance && r.kind !== 'whombat');
     // A browser row's object is a URL without credentials, query and fragment, whatever a runner sent (CT-128).
     const browser = isBrowserActivityTool(r.tool);
     const fields = {
       kind: r.kind,
       tool: vault ? VAULT_ACTIVITY_TOOL : r.tool,
       status: r.status,
-      object: plain
-        ? null
-        : browser && r.object
-          ? stripUrlForActivity(r.object).slice(0, 500) || null
-          : r.object,
+      object:
+        plain || finance
+          ? null
+          : browser && r.object
+            ? stripUrlForActivity(r.object).slice(0, 500) || null
+            : r.object,
       exitCode: plain ? null : r.exitCode,
       failure: r.failure,
       keyNeeded: plain ? null : r.keyNeeded,
@@ -354,7 +361,8 @@ export async function recordActivity(
     // A failed Whombat call says why: the reason is its detail and its only evidence; a Whombat row keeps no other
     // evidence, whatever a runner sent (its arguments and results may be another room's, RA-DS49).
     // Not the browser's, whatever kind a runner gave it: its rows keep their own rules (BT-03).
-    const reason = plain || browser ? null : whombatFailureReason(r);
+    const said = plain || browser ? null : whombatFailureReason(r);
+    const reason = finance && said && !ERROR_CODE.test(said) ? null : said;
     const evidence =
       plain || browser
         ? null

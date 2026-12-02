@@ -22,6 +22,7 @@ import {
   catalogEntry,
   connectAccessOf,
   connectReturnPathOf,
+  FinanceAdministrationId,
   normalizeFilesFolder,
   SearchFilter,
 } from '@whombat/core';
@@ -305,12 +306,19 @@ export interface SettingsSearch {
    */
   finish?: 'restore';
   restore?: 'again';
+  /** Finance: one business's form (`?tab=finance&admin=fad_…`, or `new`). */
+  admin?: string;
 }
 
 const OLD_WHOMBAT_SECTIONS: readonly string[] = ['backups', 'screen', 'about', 'devices', 'access'];
 
 /** A screen's id as Settings → Screens names it (the contract's `DESK_SCREEN_ID_RE`). */
 const SCREEN_ID = /^(box|out_[a-z0-9-]{1,40}|scr_[A-Za-z0-9_-]{8,40})$/;
+
+/** Finance's business form: a business's id or `new`. */
+function financeFormParam(raw: unknown): string | undefined {
+  return raw === 'new' || FinanceAdministrationId.safeParse(raw).success ? (raw as string) : undefined;
+}
 
 export function validateSettingsSearch(raw: Raw): SettingsSearch {
   const asked = raw.tab;
@@ -362,6 +370,7 @@ export function validateSettingsSearch(raw: Raw): SettingsSearch {
     screen: screens && typeof raw.screen === 'string' && SCREEN_ID.test(raw.screen) ? raw.screen : undefined,
     finish: backups && raw.finish === 'restore' ? 'restore' : undefined,
     restore: backups && raw.restore === 'again' ? 'again' : undefined,
+    admin: tab === 'finance' ? financeFormParam(raw.admin) : undefined,
   });
 }
 

@@ -46,6 +46,7 @@ import { reopenRun } from '../commands/run-recovery';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { type DispatchFailure, dispatches, messages, runs } from '../db/schema/index';
+import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { postMessage } from '../domain/messages';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
 import { type Asked, askedFrom } from '../domain/wake';
@@ -166,9 +167,12 @@ export const recordTurnFailure = defineCommand({
         )
       : null;
     const resetsAt = extraUsage ? null : (input.resetsAt ?? null);
+    // A Finance turn's failure says only Whombat's own sentence and keeps no detail: the runner's words may quote the
+    // owner's books, and the failure reaches the work list.
+    const finance = row.finance;
     // A workspace refusal or a Digger write-uncertainty refusal carries its safe plain-English sentence on the card too.
     const said =
-      input.code === 'workspace' || (input.code === 'refused' && row.engine === 'digger')
+      !finance && (input.code === 'workspace' || (input.code === 'refused' && row.engine === 'digger'))
         ? publicRefusal(input.refusal)
         : null;
     const reason =
@@ -206,8 +210,8 @@ export const recordTurnFailure = defineCommand({
           conversation,
           text:
             extraUsage?.text ??
-            publicRefusal(input.refusal) ??
-            (requeue ? carriesOnText(reason) : withCard ? reason : input.fallbackText),
+            (finance ? null : publicRefusal(input.refusal)) ??
+            (requeue ? carriesOnText(reason) : withCard || finance ? reason : input.fallbackText),
           ...(withCard ? { card } : {}),
           threadRootId: row.threadRootId,
           // Quiet: no mentions, no follow-up work.
@@ -223,7 +227,7 @@ export const recordTurnFailure = defineCommand({
       reason,
       resetsAt,
       messageId,
-      detail: turnFailureDetail([input.error, input.refusal].filter(Boolean).join(' — ')),
+      detail: finance ? null : turnFailureDetail([input.error, input.refusal].filter(Boolean).join(' — ')),
       retriedAt: null,
       retryDispatchId: null,
     };
@@ -309,6 +313,8 @@ async function requeueAfterLimit(
       notBefore,
       askedById: asked.askedById,
       capped: asked.capped,
+      // Where the turn it carries on came from (desk/origin.ts), never its question read again.
+      fromDesk: storedOrigin(await newTurnFromDesk(ctx.tx, { dispatchIds: [row.id] })),
       // Re-resolve the thread's choice or background model setting as a new turn would take it.
       runtime: await dispatchRuntimeFor(ctx.tx, {
         agent,
@@ -521,6 +527,8 @@ async function queueRetry(
       retryOfId: row.id,
       askedById: asked.askedById,
       capped: asked.capped,
+      // Where the turn it tries again came from (desk/origin.ts), never its question read again.
+      fromDesk: storedOrigin(await newTurnFromDesk(ctx.tx, { dispatchIds: [row.id] })),
       // Re-resolve the thread's choice or background model setting by the kind of turn it tries again.
       runtime: await dispatchRuntimeFor(ctx.tx, {
         agent,

@@ -24,7 +24,7 @@ import {
   buildPath,
 } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAutomation, publishAutomationDraft, saveAutomationDraft } from '../automations/commands';
 import { automationGrants } from '../automations/store';
@@ -36,6 +36,7 @@ import { createBurrow } from '../commands/burrows';
 import { sendMessage } from '../commands/messages';
 import { openConnectionSecret } from '../connections/crypto';
 import {
+  attachments,
   automations,
   backupFiles,
   backupRestores,
@@ -43,6 +44,7 @@ import {
   catalogConnections,
   channelMembers,
   conversations,
+  financeModule,
   messages,
   principals,
   repos,
@@ -93,6 +95,8 @@ afterAll(() => rmSync(workspaces, { recursive: true, force: true }));
 const PASSWORD = 'correct horse battery';
 /** A word of what an approval in the channel would do: its card's words say it, and a restore must not keep them. */
 const SECRET = 'zebra-ledger';
+/** The words of a Finance answer in Mara's Chat (`messages.finance`). */
+const BOOKS = 'Acme Supplies B.V. is owed 4.321,00 for the heat pump.';
 // Servers need the hosts service (stream V's tests, BF-13).
 const ALL = BACKUP_CATEGORY_IDS.filter((id) => id !== 'servers') as BackupCategoryId[];
 let maraCookie = '';
@@ -251,6 +255,19 @@ beforeAll(async () => {
     'text/plain',
   );
   expect((await t.commit(IDS.mara, saveFile, { attachmentId: note.id, folder: 'Notes' })).status).toBe('ok');
+  // A file Mara saved from a Finance answer that is gone since: in her Files with the Finance mark of its own.
+  const ledger = await upload(
+    t.api,
+    { cookie: maraCookie },
+    IDS.dmDusty,
+    'ledger.txt',
+    Buffer.from('the books, as a file\n'),
+    'text/plain',
+  );
+  expect((await t.commit(IDS.mara, saveFile, { attachmentId: ledger.id, folder: 'Notes' })).status).toBe(
+    'ok',
+  );
+  await s.db.update(attachments).set({ finance: true }).where(eq(attachments.id, ledger.id));
   const origin = await createLocalOrigin({
     workspaces,
     burrowId: TEST_BURROW_ID,
@@ -304,6 +321,13 @@ beforeAll(async () => {
   if (pill.status !== 'ok') throw new Error('no card');
   const [pillRow] = await s.db.select().from(messages).where(eq(messages.id, pill.result.messageId));
   pillAt = pillRow?.createdAt as Date;
+  // Finance was here, switched off since, and the assistant's Finance answer in Mara's Chat.
+  await s.db
+    .insert(financeModule)
+    .values({ burrowId: TEST_BURROW_ID, enabled: false, changedAt: new Date() });
+  const answered = await t.commit(IDS.dusty, sendMessage, { conversationId: IDS.dmDusty, text: BOOKS });
+  if (answered.status !== 'ok') throw new Error('no Finance answer');
+  await s.db.update(messages).set({ finance: true }).where(eq(messages.id, answered.result.id));
   const second = await createBurrow(t.services, mara?.accountId as string, 'Restored Place', {
     besideOwn: true,
   });
@@ -366,6 +390,20 @@ describe('making a file', () => {
     expect(text).toContain('mara-own-token');
     // Every room is the person's (one-person.md OP-S75).
     expect(text).toContain('dusty-only');
+    // The Finance answer keeps its mark, the homes say Finance was here, and no other message carries the member.
+    const marked = lines.filter((l) => l.type === 'message' && 'finance' in l);
+    expect(marked).toEqual([expect.objectContaining({ text: BOOKS, finance: true })]);
+    // So does the Finance file in Files, and no other file.
+    const files = lines.filter((l) => l.type === 'file');
+    expect(files.filter((l) => 'finance' in l)).toEqual([
+      expect.objectContaining({ name: 'ledger.txt', finance: true }),
+    ]);
+    expect(files.map((l) => l.name)).toContain('notes.txt');
+    const homes = lines.filter((l) => l.type === 'hermes_home');
+    expect(homes.length).toBeGreaterThan(0);
+    for (const home of homes) expect(home.finance).toBe(true);
+    // So the file is of the schema a release before Finance (which reads up to 8) refuses rather than drop the mark.
+    expect(manifest.schemaVersion).toBe(9);
     // Nothing readable outside the encryption.
     expect(fileBytes.includes(Buffer.from('sk_live_mara'))).toBe(false);
     expect(fileBytes.includes(Buffer.from('Burrow HQ'))).toBe(false);
@@ -539,6 +577,40 @@ describe('restoring it', () => {
     expect(repo?.originPath).toBeTruthy();
     expect((await readFile(join(repo?.originPath as string, 'HEAD'), 'utf8')).trim()).toBe(
       'ref: refs/heads/main',
+    );
+  });
+
+  it('brings a Finance answer back with its mark, unfound by search, and Finance as having been here, off', async () => {
+    const db = t.services.db;
+    await t.services.background.settle();
+    const [back] = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.burrowId, target.burrowId), eq(messages.text, BOOKS)));
+    expect(back?.finance).toBe(true);
+    expect(
+      await db
+        .select()
+        .from(searchDocuments)
+        .where(eq(searchDocuments.id, back?.id as string)),
+    ).toEqual([]);
+    const [module] = await db.select().from(financeModule).where(eq(financeModule.burrowId, target.burrowId));
+    expect(module?.enabled).toBe(false);
+    // The Finance file in Files comes back the owner's alone; any other file as it was.
+    const files = await db
+      .select({ name: attachments.name, finance: attachments.finance, messageId: attachments.messageId })
+      .from(attachments)
+      .where(
+        and(
+          eq(attachments.burrowId, target.burrowId),
+          inArray(attachments.name, ['ledger.txt', 'notes.txt']),
+        ),
+      );
+    expect(files).toEqual(
+      expect.arrayContaining([
+        { name: 'ledger.txt', finance: true, messageId: null },
+        { name: 'notes.txt', finance: false, messageId: null },
+      ]),
     );
   });
 

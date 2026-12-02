@@ -11,7 +11,9 @@ import * as vault from './vault/index.js';
 describe('core', () => {
   it('re-exports every subpath from the root', () => {
     const exported = new Map(Object.entries(root));
-    for (const mod of [approvals, audit, contracts, domain, keys, text, vault]) {
+    // Typed loosely: the union of every module's own type is too large for the checker to compare.
+    const modules: Record<string, unknown>[] = [approvals, audit, contracts, domain, keys, text, vault];
+    for (const mod of modules) {
       for (const [name, value] of Object.entries(mod)) expect(exported.get(name), name).toBe(value);
     }
   });

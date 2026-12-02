@@ -98,6 +98,7 @@ import {
   runnerEnginesOf,
 } from './engine-claim';
 import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
+import { keptError, logFailedTurn } from './kept-failure';
 import { holding, LIVE, lostLease, stillHeld } from './leases';
 import { noteModelFallback } from './model-fallback';
 import { outsidersWrote } from './outsiders-marks';
@@ -878,7 +879,8 @@ export class RunnerRuntime {
     this.showThinking(row, !reason && body.thinking && row.mode !== 'answer');
     // Folders a browser_preview of this turn waits for (BT-48).
     const previews = previewsFor(this.services).forRunner(id);
-    // The person's follow-ups: merged when the runner delivered them, offered while they wait (steering.md SX-07).
+    // The person's follow-ups: merged when the runner delivered them, offered while they wait (steering.md SX-07). The
+    // row as this beat left it: what Finance gave back is offered only to a turn marked as a Finance turn.
     const inject = reason ? [] : await this.followUps.beat(renewed[0] as DispatchRow, body.injected ?? []);
     return {
       cancel: reason !== null,
@@ -973,7 +975,7 @@ export class RunnerRuntime {
     if (state !== 'queued') await this.settleStatus(row);
     if (state === 'queued') {
       this.services.log.warn(
-        { dispatchId: id, error: body.error },
+        { dispatchId: id, error: keptError(row, body) },
         'dispatch failed; retrying after backoff',
       );
       setTimeout(() => this.wake(), this.options.retryBackoffMs + 10).unref?.();
@@ -1006,6 +1008,7 @@ export class RunnerRuntime {
       const [row] = await tx.select().from(dispatches).where(eq(dispatches.id, id)).for('update');
       if (!row) return null;
       const ctx = { tx, services: this.services, background: session.background.bind(session), now };
+      const error = keptError(row, body);
       const renewed =
         guard.expiredBy &&
         (!LIVE.includes(row.state as (typeof LIVE)[number]) ||
@@ -1090,7 +1093,7 @@ export class RunnerRuntime {
             state: 'cancelled',
             finishedAt: now,
             cancelReason: reason,
-            error: body.error ?? reason,
+            error: error ?? reason,
           })
           .where(eq(dispatches.id, id));
         return { row, state: 'cancelled' as const, final: true, changed: true, cache };
@@ -1131,7 +1134,7 @@ export class RunnerRuntime {
             // The attempt that failed is over: its token stops (the next claim issues a new one). Left alone, a queued
             // turn's token stays live and, without a claim to cap it, slides with every call of the old attempt.
             tokenExpiresAt: null,
-            error: body.error ?? 'failed',
+            error: error ?? 'failed',
             attempts: attemptsAfterRequeue(row, uncounted),
             notBefore: shutdown ? null : new Date(now.getTime() + this.options.retryBackoffMs),
           })
@@ -1140,7 +1143,7 @@ export class RunnerRuntime {
       }
       await tx
         .update(dispatches)
-        .set({ ...base, state: 'failed', finishedAt: now, error: body.error ?? 'failed' })
+        .set({ ...base, state: 'failed', finishedAt: now, error: error ?? 'failed' })
         .where(eq(dispatches.id, id));
       return { row, state: 'failed' as const, final: true, changed: true };
     }
@@ -1275,13 +1278,8 @@ export class RunnerRuntime {
     // A step's turn that handed its T3 Code wait to Whombat had already ended its part: what failed after it (mostly its
     // last line, which Whombat no longer takes from it) is no failure of the step, which goes on once its thread
     // finishes. A failure message would tell the person it stopped, and Try again would start the work twice.
-    if (row.waitsOn) {
-      this.services.log.info({ dispatchId: row.id, error }, 'a turn that handed its T3 Code wait over ended');
-      return;
-    }
-    if (refusal)
-      this.services.log.warn({ dispatchId: row.id, error, refusal }, 'dispatch refused by the runner');
-    else this.services.log.error({ dispatchId: row.id, error }, 'dispatch failed after retrying');
+    logFailedTurn(this.services.log, row, { error, refusal, failure });
+    if (row.waitsOn) return;
     const opts = { burrowId: row.burrowId, actorId: row.agentId };
     // A refused run turn (its checkout couldn't be made, resourceful-agents.md RA-DS54) leaves its run failed in its own
     // words: the run card and page say what is missing and where it's fixed, beside Try again (RC-10).
