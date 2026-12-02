@@ -170,6 +170,35 @@ describe('the Victron tools', () => {
     );
   });
 
+  it('binds an Undo only to the GX and device seen just before the write and still there after it', async () => {
+    const ctx = ctxFor();
+    const system = gx.devices.find((d) => d.service === 'system');
+    const charger = gx.devices.find((d) => d.service === 'evcharger');
+    await VICTRON_ADAPTER.victron_overview?.(ctx, {});
+    // The GX is known from the list but doesn't say which one it is now: no Undo bound to the old serial.
+    if (system) put(system, '/Serial', '');
+    const blind = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' });
+    expect(blind?.change).toMatchObject({ title: 'Turned the inverter/charger off', undo: null });
+    if (system) put(system, '/Serial', 'c0619ab1d2e3');
+    // Another GX or device answers by the time the change shows: no Undo for either.
+    const keep = gx.knobs.onWrite;
+    for (const [d, was, other] of [
+      [system, 'c0619ab1d2e3', 'c0619ab1ffff'],
+      [charger, 'HQ2101ABCDE', 'HQ2299ZZZZZ'],
+    ] as const) {
+      gx.knobs.onWrite = (dev, at) => {
+        keep?.(dev, at);
+        if (d) put(d, '/Serial', other);
+      };
+      const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
+      expect(off?.change).toEqual({ title: 'Stopped charging the car', undo: null });
+      gx.knobs.onWrite = keep;
+      if (d) put(d, '/Serial', was);
+      const on = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: true });
+      expect(on?.change?.undo).not.toBeNull();
+    }
+  });
+
   it('gives no Undo when the device can’t be told apart, and says an unshown change is unknown', async () => {
     const ctx = ctxFor();
     const charger = gx.devices.find((d) => d.service === 'evcharger');
@@ -276,6 +305,19 @@ describe('the charging station on its own', () => {
       reason: 'refused',
     });
     expect(words.get(5016)).toBe(10);
+  });
+
+  it('gives no Undo when another station answers by the time the change shows', async () => {
+    const { link, words } = station();
+    const swapped: ModbusLink = {
+      read: link.read,
+      write: async (unit, address, values) => {
+        await link.write(unit, address, values);
+        words.set(5001, 'X'.charCodeAt(0) + ('Q'.charCodeAt(0) << 8));
+      },
+    };
+    const out = await EVCS_ADAPTER.evcs_set?.(ctx(swapped), { setting: 'current', value: 10 });
+    expect(out?.change).toEqual({ title: 'Set the car’s charging current to 10 A', undo: null });
   });
 
   it('names a release without a build number', async () => {

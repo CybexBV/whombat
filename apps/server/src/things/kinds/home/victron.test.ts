@@ -389,7 +389,7 @@ describe('the Victron controls', () => {
   it('records a change with its Undo, and an unconfirmed one as uncertain', () => {
     const mode = CONTROLS[0] as Control;
     const done = setResult(
-      { control: mode, before: 'on', value: 'off', after: 'off', taken: true },
+      { control: mode, before: 'on', value: 'off', after: 'off', taken: true, exact: true },
       'mode@227/vebus',
       { gx: 'c0619ab1d2e3' },
     );
@@ -408,21 +408,31 @@ describe('the Victron controls', () => {
     });
     expect(planSet(CONTROLS, 'mode@227/vebus~c0619ab1d2e3', 'on').control).toBe(mode);
     // Without a GX it can name, or for a value the GX only says rounded, there is no Undo.
-    const change = { control: mode, before: 'on', value: 'off', after: 'off', taken: true } as const;
+    const change = {
+      control: mode,
+      before: 'on',
+      value: 'off',
+      after: 'off',
+      taken: true,
+      exact: true,
+    } as const;
     expect('undo' in setResult(change, 'mode@227/vebus', null)).toBe(false);
-    expect(
-      'undo' in setResult({ ...change, control: { ...mode, rounded: true } }, 't', { gx: 'c0619ab1d2e3' }),
-    ).toBe(false);
+    expect('undo' in setResult({ ...change, exact: false }, 't', { gx: 'c0619ab1d2e3' })).toBe(false);
     const unsure = setResult(
-      { control: mode, before: 'on', value: 'off', after: 'on', taken: false },
+      { control: mode, before: 'on', value: 'off', after: 'on', taken: false, exact: true },
       'mode@227/vebus',
       { gx: 'c0619ab1d2e3' },
     );
-    expect(unsure).toMatchObject({ uncertain: true });
+    // Done recently says what was asked, not a change the GX never showed.
+    expect(unsure).toMatchObject({ uncertain: true, title: 'Asked the GX to turn the inverter/charger off' });
     expect('undo' in unsure).toBe(false);
     const solar = { ...mode, service: 'solarcharger', device: 'Solar charger' };
     expect(
-      setResult({ control: solar, before: 'on', value: 'off', after: 'off', taken: true }, 't', null).title,
+      setResult(
+        { control: solar, before: 'on', value: 'off', after: 'off', taken: true, exact: true },
+        't',
+        null,
+      ).title,
     ).toBe('Turned the solar charger off');
   });
 

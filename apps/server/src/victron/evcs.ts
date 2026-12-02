@@ -224,7 +224,7 @@ function wordOf(setting: EvcsSetting, value: EvcsValue): number {
 
 export interface EvcsChange {
   setting: EvcsSetting;
-  /** The station's serial, as it said before the change. */
+  /** The station's serial, as it said before the change and again after it; empty when it didn't say the same. */
   serial: string;
   before: EvcsValue | null;
   value: EvcsValue;
@@ -272,5 +272,17 @@ export async function setEvcs(
         : setting === 'current'
           ? afterWord
           : afterWord === 1;
-  return { setting, serial: before.serial, before: now, value, after, taken: check.taken };
+  // Undo is bound to the station that took the change: still the same one after the read-back, or none.
+  const still = check.taken ? await stationSerial(link) : null;
+  const serial = still !== null && still === before.serial ? before.serial : '';
+  return { setting, serial, before: now, value, after, taken: check.taken };
+}
+
+/** The station's serial, read now; null when it didn't answer. */
+async function stationSerial(link: ModbusLink): Promise<string | null> {
+  try {
+    return textLe(await link.read(EVCS_UNIT, 5001, 6), 0, 6, 'latin1');
+  } catch {
+    return null;
+  }
 }

@@ -10,7 +10,7 @@
 import { ConnectionArgumentError } from '../connections/request';
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
-import { readRegisters, readValues, type VictronValue } from './read';
+import { readRegisters, readValues, type VictronValue, valueOfWords } from './read';
 import { answersAs, type GxDevices } from './scan';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
@@ -744,7 +744,12 @@ export interface ControlChange {
   after: ControlValue | null;
   /** The GX shows the change. */
   taken: boolean;
+  /** Both before and after are exact: a grid setpoint past what its exact register holds is only known rounded. */
+  exact: boolean;
 }
+
+/** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */
+export type BeforeWrite = (where: { unit: number; service: string }) => Promise<void>;
 
 function sameValue(a: unknown, b: unknown): boolean {
   return a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-6);
@@ -759,12 +764,18 @@ export async function setControl(
   list: GxDevices,
   target: ControlTarget,
   rawValue: unknown,
-  { expect, settleMs }: { expect?: unknown; settleMs?: number } = {},
+  { expect, settleMs, beforeWrite }: { expect?: unknown; settleMs?: number; beforeWrite?: BeforeWrite } = {},
 ): Promise<ControlChange> {
   const controls = await listControls(link, list);
   const c = findControl(controls, target);
   if (c.locked) throw new VictronError('refused', c.locked);
   const value = normalValue(c, rawValue);
+  // A value the GX only says rounded can't show it is still what a change left: it is never put back from.
+  if (expect !== undefined && c.rounded)
+    throw new VictronError(
+      'refused',
+      'The GX shows this setpoint only rounded now, so Whombat can’t tell it wasn’t changed since and left it.',
+    );
   if (expect !== undefined && !sameValue(c.value, normalValue(c, expect)))
     throw new VictronError(
       'refused',
@@ -789,6 +800,7 @@ export async function setControl(
   }
   const write = rawFor(c, listed, value);
   const place: Place = { ...listed, reg: write.reg };
+  await beforeWrite?.({ unit: c.unit, service: c.service });
   const read = (words: readonly number[]) => {
     const raw = rawOf(write.reg, words);
     return typeof raw === 'number' ? raw : null;
@@ -808,7 +820,9 @@ export async function setControl(
       ? (read(check.now) ?? 0) / write.reg.scale
       : valueFrom(place, read(check.now))
     : null;
-  return { control: c, before: c.value, value, after, taken: check.taken };
+  // Read back from the coarse register (100 W steps), the setpoint is only known rounded.
+  const exact = !c.rounded && !(c.control === 'grid_setpoint' && write.reg.scale !== 1);
+  return { control: c, before: c.value, value, after, taken: check.taken, exact };
 }
 
 /* Any other register ---------------------------------------------------------------------------- */
@@ -981,7 +995,7 @@ export async function writeRegister(
   link: ModbusLink,
   list: GxDevices,
   args: { unit: number; service: string; path: string; value: unknown; expect?: unknown },
-  { settleMs }: { settleMs?: number } = {},
+  { settleMs, beforeWrite }: { settleMs?: number; beforeWrite?: BeforeWrite } = {},
 ): Promise<RegisterChange> {
   const { unit, service, path } = args;
   const reg = registersFor(service, path).find((r) => r.writable);
@@ -1033,6 +1047,7 @@ export async function writeRegister(
         `It was changed since: it is ${before?.label ?? `${String(before?.value)}${before?.unit ? ` ${before.unit}` : ''}`} now, so Whombat left it.`,
       );
   }
+  await beforeWrite?.({ unit, service });
   const check = await writeAndCheck(
     link,
     unit,
@@ -1040,9 +1055,7 @@ export async function writeRegister(
     words,
     settleMs !== undefined ? { settleMs } : {},
   );
-  const after =
-    ((await readValues(link, unit, service, [path]).catch(() => ({}))) as Record<string, VictronValue>)[
-      path
-    ] ?? null;
+  // What the change left is the words that confirmed it, from the register written: no later read in between.
+  const after = check.now ? valueOfWords(reg, check.now) : null;
   return { unit, service, path, before, after, taken: check.taken };
 }

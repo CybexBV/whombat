@@ -316,10 +316,40 @@ export async function deviceIdentity(
 const OTHER_GX =
   'That change was made on another GX than the one at this address now, so Whombat left this one alone.';
 
+/** The GX answering now and the device at a unit behind it, as each says it now. */
+export interface Hardware {
+  gx: string | null;
+  device: DeviceIdentity;
+}
+
+/** Reads which GX answers now and which device is at `unit`. */
+export async function hardwareNow(link: ModbusLink, unit: number, service: string): Promise<Hardware> {
+  return { gx: await gxSerial(link), device: await deviceIdentity(link, unit, service) };
+}
+
 /**
- * Refuses a change asked for one GX and device (an Undo) when another answers now, or when it can't be told: the GX by
- * its serial, the device behind it by its own (`deviceIdentity`).
+ * Refuses a change asked for one GX and device (an Undo) when another answers in `now`, or when it can't be told: the
+ * GX by its serial, the device behind it by its own (`deviceIdentity`).
  */
+export function matchHardware(
+  asked: { gx?: string | undefined; device?: string | undefined },
+  now: Hardware,
+): void {
+  if (asked.gx !== undefined && now.gx !== asked.gx.toLowerCase())
+    throw new VictronError(
+      'refused',
+      now.gx ? OTHER_GX : 'This GX didn’t say which one it is just now, so Whombat left it alone.',
+    );
+  if (asked.device !== undefined && now.device.id !== asked.device)
+    throw new VictronError(
+      'refused',
+      now.device.id
+        ? 'That change was made on another device than the one there now, so Whombat left this one alone.'
+        : 'That device didn’t say which one it is just now, so Whombat left it alone.',
+    );
+}
+
+/** `matchHardware` against what the GX says now, before anything else of the change is read. */
 export async function sameHardware(
   link: ModbusLink,
   a: {
@@ -329,32 +359,45 @@ export async function sameHardware(
     service?: string | undefined;
   },
 ): Promise<void> {
-  if (a.gx !== undefined) {
-    const now = await gxSerial(link);
-    if (now !== a.gx.toLowerCase())
-      throw new VictronError(
-        'refused',
-        now ? OTHER_GX : 'This GX didn’t say which one it is just now, so Whombat left it alone.',
-      );
-  }
-  if (a.device !== undefined) {
-    if (a.unit === undefined || a.service === undefined)
-      throw new ConnectionArgumentError('device: pass unit and service with it.');
-    const now = await deviceIdentity(link, a.unit, a.service);
-    if (now.id !== a.device)
-      throw new VictronError(
-        'refused',
-        now.id
-          ? 'That change was made on another device than the one there now, so Whombat left this one alone.'
-          : 'That device didn’t say which one it is just now, so Whombat left it alone.',
-      );
-  }
+  if (a.gx === undefined && a.device === undefined) return;
+  if (a.device !== undefined && (a.unit === undefined || a.service === undefined))
+    throw new ConnectionArgumentError('device: pass unit and service with it.');
+  const gx = a.gx !== undefined ? await gxSerial(link) : null;
+  const device =
+    a.device !== undefined && a.unit !== undefined && a.service !== undefined
+      ? await deviceIdentity(link, a.unit, a.service)
+      : { id: null, required: false };
+  matchHardware(a, { gx, device });
 }
 
-/** Where an Undo may run: this GX, and this device when its kind can be told apart. Null when either can't be told. */
-export function undoPlace(serial: string | null, device: DeviceIdentity): Record<string, string> | null {
-  if (!serial || (device.required && !device.id)) return null;
-  return { gx: serial, ...(device.id ? { device: device.id } : {}) };
+/**
+ * Where an Undo may run: the GX and device read just before the write, when both could be told then and still say the
+ * same after the read-back. Null otherwise: an Undo bound to hardware Whombat didn't see is never offered.
+ */
+export function undoPlace(before: Hardware | null, after: Hardware): Record<string, string> | null {
+  if (!before?.gx || before.gx !== after.gx) return null;
+  if (before.device.required && !before.device.id) return null;
+  if (before.device.id !== after.device.id) return null;
+  return { gx: before.gx, ...(before.device.id ? { device: before.device.id } : {}) };
+}
+
+/**
+ * The hardware around one write: read just before it is sent (and checked against the GX and device an Undo names), then
+ * again after the read-back, so an Undo is offered only for the GX and device that took the change.
+ */
+export function seeHardware(
+  link: ModbusLink,
+  asked: { gx?: string | undefined; device?: string | undefined },
+) {
+  let before: Hardware | null = null;
+  return {
+    before: async (where: { unit: number; service: string }): Promise<void> => {
+      before = await hardwareNow(link, where.unit, where.service);
+      matchHardware(asked, before);
+    },
+    place: async (where: { unit: number; service: string }): Promise<Record<string, string> | null> =>
+      before ? undoPlace(before, await hardwareNow(link, where.unit, where.service)) : null,
+  };
 }
 
 /** The device at `unit` of `service` in a list, or null. */

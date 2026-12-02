@@ -33,15 +33,7 @@ import { type EvcsChange, readEvcs, setEvcs } from './evcs';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
 import { overviewForAgent, readOverview } from './overview';
 import { readValues } from './read';
-import {
-  deviceIdentity,
-  devicesOn,
-  type GxDevices,
-  noteMissing,
-  sameHardware,
-  undoPlace,
-  withScanTime,
-} from './scan';
+import { devicesOn, type GxDevices, noteMissing, sameHardware, seeHardware, withScanTime } from './scan';
 import { type ModbusLink, VictronError } from './session';
 import { controlPhrase, evcsPhrase, pastTense } from './words';
 
@@ -140,7 +132,7 @@ function controlChange(
     controlPhrase(ctl.control, c.value, ctl.which, ctl.service) ?? 'change a setting on the Victron system',
   );
   let back =
-    place !== null && c.before !== null && c.after !== null && !ctl.rounded && !sameNumber(c.before, c.after);
+    place !== null && c.before !== null && c.after !== null && c.exact && !sameNumber(c.before, c.after);
   if (back)
     try {
       normalValue(ctl, c.before);
@@ -319,6 +311,7 @@ export const VICTRON_ADAPTER: Adapter = {
     const a = parse(VictronSetArgs, args, 'victron_set');
     const { change, place } = await onGx(ctx, true, async (link, list) => {
       await sameHardware(link, a);
+      const seen = seeHardware(link, a);
       const change = await setControl(
         link,
         list,
@@ -329,11 +322,10 @@ export const VICTRON_ADAPTER: Adapter = {
           ...(a.which !== undefined ? { which: a.which } : {}),
         },
         a.value,
-        a.expect !== undefined ? { expect: a.expect } : {},
+        { ...(a.expect !== undefined ? { expect: a.expect } : {}), beforeWrite: seen.before },
       );
       if (!change.taken) throw unconfirmed('The GX');
-      const device = await deviceIdentity(link, change.control.unit, change.control.service);
-      return { change, place: undoPlace(list.serial, device) };
+      return { change, place: await seen.place(change.control) };
     });
     return {
       ...output(changeWords(change)),
@@ -345,16 +337,21 @@ export const VICTRON_ADAPTER: Adapter = {
     const a = parse(VictronWriteArgs, args, 'victron_write');
     const { change, place } = await onGx(ctx, true, async (link, list) => {
       await sameHardware(link, a);
-      const change = await writeRegister(link, list, {
-        unit: a.unit,
-        service: a.service,
-        path: a.path,
-        value: a.value,
-        ...(a.expect !== undefined ? { expect: a.expect } : {}),
-      });
+      const seen = seeHardware(link, a);
+      const change = await writeRegister(
+        link,
+        list,
+        {
+          unit: a.unit,
+          service: a.service,
+          path: a.path,
+          value: a.value,
+          ...(a.expect !== undefined ? { expect: a.expect } : {}),
+        },
+        { beforeWrite: seen.before },
+      );
       if (!change.taken) throw unconfirmed('The GX');
-      const device = await deviceIdentity(link, change.unit, change.service);
-      return { change, place: undoPlace(list.serial, device) };
+      return { change, place: await seen.place(change) };
     });
     return {
       ...output(registerWords(change)),

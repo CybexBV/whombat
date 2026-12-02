@@ -25,7 +25,7 @@ import {
   setControl,
 } from '../../../victron/controls';
 import type { DeviceReading } from '../../../victron/overview';
-import { deviceIdentity, devicesOn, sameHardware, undoPlace, withScanTime } from '../../../victron/scan';
+import { devicesOn, sameHardware, seeHardware, withScanTime } from '../../../victron/scan';
 import { VictronError, withModbus } from '../../../victron/session';
 import { controlPhrase, pastTense } from '../../../victron/words';
 import { cap, clip } from '../../words';
@@ -522,14 +522,15 @@ export function setResult(change: ControlChange, target: string, place: Record<s
         `Whombat asked the GX to ${phrase}, but it hasn’t shown the change yet. Look again in a moment.`,
         300,
       ),
-      title,
+      // Done recently keeps what was asked, not a change the GX never showed.
+      title: clip(`Asked the GX to ${phrase}`, 200),
       uncertain: true as const,
       ...(detail ? { detail } : {}),
     };
   // A value Whombat never sets (external control, Node-RED) can't be put back.
   const undoable =
     place?.gx !== undefined &&
-    !c.rounded &&
+    change.exact &&
     change.before !== null &&
     change.after !== null &&
     !same(change.before, change.after) &&
@@ -561,22 +562,23 @@ export const victronSet: KindAction = async ({ services, row }: KindActionCtx, {
           const c = plan.control;
           // An Undo names the GX and device it was made on: another one there now is left alone.
           const t = parseTarget(target);
-          if (t?.gx !== undefined || t?.device !== undefined)
-            await sameHardware(link, { gx: t.gx, device: t.device, unit: c.unit, service: c.service });
+          const asked = { gx: t?.gx, device: t?.device };
+          await sameHardware(link, { ...asked, unit: c.unit, service: c.service });
           if (expect === undefined && same(c.value, plan.value))
             return {
               message: `${controlLabel(c)} is already ${controlValueWords(c, plan.value).toLowerCase()}.`,
               title: clip(pastTense(changePhrase(c, plan.value)), 200),
               unchanged: true,
             };
+          const seen = seeHardware(link, asked);
           const change = await setControl(
             link,
             list,
             { control: c.control, unit: c.unit, service: c.service, ...(c.which ? { which: c.which } : {}) },
             plan.value,
-            expect !== undefined ? { expect } : {},
+            { ...(expect !== undefined ? { expect } : {}), beforeWrite: seen.before },
           );
-          const place = undoPlace(list.serial, await deviceIdentity(link, c.unit, c.service));
+          const place = change.taken ? await seen.place(c) : null;
           return setResult(change, controlTarget(c), place);
         },
       ),

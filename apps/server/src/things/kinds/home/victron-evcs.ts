@@ -291,7 +291,8 @@ export function evcsResult(change: EvcsChange) {
         `Whombat asked ${WHAT} to ${phrase}, but it hasn’t shown the change yet. Look again in a moment.`,
         300,
       ),
-      title,
+      // Done recently keeps what was asked, not a change the station never showed.
+      title: clip(`Asked ${WHAT} to ${phrase}`, 200),
       uncertain: true as const,
       ...(detail ? { detail } : {}),
     };

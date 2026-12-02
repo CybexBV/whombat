@@ -332,12 +332,21 @@ describe('controls', () => {
       const c = await controlOf('grid_setpoint');
       expect([c?.value, !!c?.rounded]).toEqual([shown, rounded]);
     }
-    await setControl(link, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 });
+    const coarse = await setControl(link, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 });
     expect((await controlOf('grid_setpoint'))?.value).toBe(40000);
-    await setControl(link, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 });
+    // Known only rounded, before or after: never put back from, and never an Undo.
+    expect(coarse.exact).toBe(false);
+    await expect(
+      setControl(link, list, { control: 'grid_setpoint' }, 1234, { expect: 40000, settleMs: 0 }),
+    ).rejects.toThrow('only rounded');
+    const back = await setControl(link, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 });
+    expect(back.exact).toBe(false);
     expect(gx.word(100, 'settings', addressOf('settings', path, true))).toBe(1234);
     const exact = await controlOf('grid_setpoint');
     expect([exact?.value, exact?.rounded]).toEqual([1234, undefined]);
+    expect((await setControl(link, list, { control: 'grid_setpoint' }, 1500, { settleMs: 0 })).exact).toBe(
+      true,
+    );
     await expect(setControl(link, list, { control: 'grid_setpoint' }, 32766)).rejects.toThrow(/steps of 100/);
   });
 
@@ -409,6 +418,34 @@ describe('other registers', () => {
       { settleMs: 0 },
     );
     expect(c).toMatchObject({ taken: true, after: { value: 1, label: 'Always' } });
+  });
+
+  it('says what the write left from the words that showed it, not a later read', async () => {
+    const path = '/Settings/CGwacs/AlwaysPeakShave';
+    const address = addressOf('settings', path);
+    let wrote = false;
+    // Someone changes it right after the read that confirmed the write.
+    const busy: ModbusLink = {
+      write: async (unit, at, words) => {
+        await link.write(unit, at, words);
+        wrote = true;
+      },
+      read: async (unit, at, count) => {
+        const words = await link.read(unit, at, count);
+        if (wrote && at === address) {
+          wrote = false;
+          put(deviceOf('settings'), path, 0);
+        }
+        return words;
+      },
+    };
+    const c = await writeRegister(
+      busy,
+      list,
+      { unit: 100, service: 'settings', path, value: 1 },
+      { settleMs: 0 },
+    );
+    expect(c).toMatchObject({ taken: true, before: { value: 0 }, after: { value: 1 } });
   });
 
   it('never writes external control, resets, schedules or text', async () => {
