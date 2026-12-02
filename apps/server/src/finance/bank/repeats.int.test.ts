@@ -931,6 +931,81 @@ describe('a statement file whose run an earlier release started', () => {
   });
 });
 
+const codes = (imp: { preview: { problems: { code: string; at: string | null; blocking: boolean }[] } }) =>
+  imp.preview.problems.filter((p) => p.blocking).map((p) => `${p.code} ${p.at}`);
+
+/** The times of a business's stored statements, as hours of the day in UTC (null where none is stored). */
+const timesOf = async (adminId: string) =>
+  (await t.services.sql`
+    select to_char(from_at at time zone 'UTC', 'HH24:MI:SS') as "from",
+           to_char(to_at at time zone 'UTC', 'HH24:MI:SS') as "to"
+    from finance_bank_statements where admin_id = ${adminId} order by statement_ref
+  `) as unknown as { from: string | null; to: string | null }[];
+
+describe('copies of one statement in a file', () => {
+  const pair =
+    plain('10.00', 'DBIT', '2026-01-05', 'Parkeren') + plain('10.00', 'CRDT', '2026-01-05', 'Parkeren terug');
+
+  it('refuses copies whose times differ, also beside a copy that gives only days', async () => {
+    const adminId = await administration('Copies with other times');
+    const iban = 'NL69ABNA0417164308';
+    await bankAccount(adminId, iban);
+    const at = (times: [string, string]) => statement(iban, 'COPY', times, ['100.00', '100.00'], pair);
+    // The copy with days only sorts first; the morning and the afternoon are each compared with all that is known.
+    const imp = await preview(adminId, 'copies.xml', together(at(AM), daysOnly(at(DAY5)), at(PM)));
+    expect(codes(imp)).toEqual(['duplicate statement COPY']);
+    expect((await run(imp.id)).status).toBe(409);
+    expect(await stored(adminId)).toEqual({ statements: 0, lines: 0 });
+
+    // A copy with days only and one with the hours are one statement, stored once with those hours.
+    const fine = await preview(adminId, 'fine.xml', together(at(AM), daysOnly(at(DAY5))));
+    expect(blocking(fine)).toEqual([]);
+    expect(fine.preview.counts).toMatchObject({ statements: 2, bankLinesNew: 2, bankLinesRepeated: 2 });
+    expect((await run(fine.id)).import.summary).toMatchObject({ statements: 1, bankLines: 2 });
+    const [row] = (await t.services.sql`
+      select from_at is not null and to_at is not null as timed from finance_bank_statements where admin_id = ${adminId}
+    `) as unknown as { timed: boolean }[];
+    expect(row?.timed).toBe(true);
+  });
+
+  it('weighs every time the file gives against the statement stored under the id, and fills each end it lacks', async () => {
+    const adminId = await administration('Copies against a stored one');
+    const iban = 'NL42ABNA0417164309';
+    await bankAccount(adminId, iban);
+    const at = (times: [string, string]) => statement(iban, 'HIDE', times, ['100.00', '100.00'], pair);
+    expect((await run((await preview(adminId, 'day.xml', daysOnly(at(DAY5)))).id)).import.status).toBe(
+      'done',
+    );
+    // The days-only copy first in the file and the morning's hours behind it: the stored statement gets those hours.
+    const morning = await preview(adminId, 'morning.xml', together(daysOnly(at(DAY5)), at(AM)));
+    expect(blocking(morning)).toEqual([]);
+    expect((await run(morning.id)).import.status).toBe('done');
+    expect(await timesOf(adminId)).toEqual([{ from: '00:00:00', to: '11:59:59' }]);
+    // The afternoon's copy under the same id is another statement now.
+    const afternoon = await preview(adminId, 'afternoon.xml', together(daysOnly(at(DAY5)), at(PM)));
+    expect(codes(afternoon)).toEqual(['duplicate statement HIDE']);
+
+    // Stored with its start only, a copy that gives its end fills that end.
+    const other = await administration('One end stored');
+    const otherIban = 'NL15ABNA0417164310';
+    await bankAccount(other, otherIban);
+    const startOnly = Buffer.from(
+      statement(otherIban, 'HALF', AM, ['100.00', '100.00'], pair)
+        .toString('utf8')
+        .replace(/<ToDtTm>[^<]*<\/ToDtTm>/, ''),
+    );
+    expect((await run((await preview(other, 'half.xml', startOnly)).id)).import.status).toBe('done');
+    const whole = await preview(
+      other,
+      'whole.xml',
+      statement(otherIban, 'HALF', AM, ['100.00', '100.00'], pair),
+    );
+    expect(blocking(whole)).toEqual([]);
+    expect((await run(whole.id)).import.status).toBe('done');
+    expect(await timesOf(other)).toEqual([{ from: '00:00:00', to: '11:59:59' }]);
+  });
+});
+
 describe('the statement before one of the same day', () => {
   const yesterday = (iban: string) =>
     statement(iban, 'DAY-4', ['2026-01-04T00:00:00', '2026-01-04T23:59:59'], ['100.00', '100.00'], '');

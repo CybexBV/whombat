@@ -28,7 +28,9 @@
  *   the statement's days. A chunk writes the preview's answers only while that is still so under the lock; a statement
  *   that came in since, or more lines of one, refuses the chunk, and the next run reads everything anew.
  * - Within one file it is the same: a statement the file holds twice is stored once and its copy counts as there
- *   already, and two different statements under one account and reference keep the import from running. The preview
+ *   already, and two different statements under one account and reference keep the import from running. The times its
+ *   copies give are gathered (one may give only days): two that differ make them different statements, and the first
+ *   copy carries every time they give, to compare with one stored before and to fill the ends that one lacks. The preview
  *   counts each line that would be new once per account, however many of the file's statements hold it; a line the
  *   file holds before is said as a repeat (apart from the lines imported before), and its money counts once.
  * - Every statement's own problems (a line its reader couldn't read and left out, a missing balance) are said before
@@ -367,19 +369,27 @@ async function storedStatement(
   return row ?? null;
 }
 
+type Times = { fromAt?: string | Date | null; toAt?: string | Date | null };
+
 /**
- * Whether two statements' times can be one statement's: each time both give is the same instant. One that gives none
- * (stored before times were kept, or a file that has only days) is no conflict.
+ * The times two statements give together, each end from whichever gives it, in milliseconds: null when they can't be
+ * one statement's, a time both give being another instant, or the start they give together coming after the end. One
+ * that gives none (stored before times were kept, or a file that has only days) is no conflict.
  */
-function timesAgree(
-  a: { fromAt?: string | Date | null; toAt?: string | Date | null },
-  b: { fromAt?: string | Date | null; toAt?: string | Date | null },
-): boolean {
+function joinTimes(a: Times, b: Times): { fromAt: number | null; toAt: number | null } | null {
   const ms = (at: string | Date | null | undefined) =>
     at == null ? null : typeof at === 'string' ? Date.parse(at) : at.getTime();
-  const agree = (x: number | null, y: number | null) => x === null || y === null || x === y;
-  return agree(ms(a.fromAt), ms(b.fromAt)) && agree(ms(a.toAt), ms(b.toAt));
+  const join = (x: number | null, y: number | null) =>
+    x === null ? y : y === null || x === y ? x : undefined;
+  const fromAt = join(ms(a.fromAt), ms(b.fromAt));
+  const toAt = join(ms(a.toAt), ms(b.toAt));
+  if (fromAt === undefined || toAt === undefined) return null;
+  if (fromAt !== null && toAt !== null && fromAt > toAt) return null;
+  return { fromAt, toAt };
 }
+
+/** Whether two statements' times can be one statement's (`joinTimes`). */
+const timesAgree = (a: Times, b: Times): boolean => joinTimes(a, b) !== null;
 
 /**
  * Whether a statement stored under a reference is this one. Times both give that differ make it another statement
@@ -432,7 +442,7 @@ export async function previewCamt(
   if (!read.file) return { preview: previewOf({ problems: read.problems }), bankAccounts: [], decided: [] };
   const whole = read.file;
   const problems: ImportProblem[] = [];
-  const statements = ordered(read.file, order);
+  const { copies, statements } = fileCopies(ordered(read.file, order));
   const ibans = [...new Set(statements.flatMap((s) => (s.iban ? [s.iban] : [])))];
   const accounts =
     ibans.length === 0
@@ -470,7 +480,6 @@ export async function previewCamt(
     said.add(key);
     problems.push(p);
   };
-  const copies = fileCopies(statements);
   for (const [index, s] of statements.entries()) {
     decided.push(undefined);
     lines += s.entries.length;
@@ -796,23 +805,37 @@ export function accountFigures(
 }
 
 /**
- * Per statement in `ordered` order, whether the file holds it before already under the same account and reference:
- * `repeat` for the same statement again (the same fingerprint, and no time both give that differs), `other` for
- * another one, null for the first.
+ * Per statement in `ordered` order, whether the file holds it before already under the same account and reference
+ * (`copies`): `repeat` for the same statement again (the same fingerprint, and times that agree with every time its
+ * copies before it give together), `other` for another one, null for the first. A copy with days only can't stand
+ * between two copies whose times differ: each is weighed against all the times known of that statement so far.
+ * `statements` are the file's, each copy of one with the times its copies give together (`joinTimes`), so the first
+ * copy, which is stored, carries them all; another statement under its reference keeps its own.
  */
-function fileCopies(statements: readonly CamtStatement[]): ('repeat' | 'other' | null)[] {
-  const first = new Map<string, CamtStatement>();
-  return statements.map((s) => {
-    const key = JSON.stringify([s.iban, s.statementRef]);
-    const earlier = first.get(key);
+function fileCopies(sorted: readonly CamtStatement[]): {
+  copies: ('repeat' | 'other' | null)[];
+  statements: CamtStatement[];
+} {
+  const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
+  const first = new Map<string, { fingerprint: string; fromAt: string | null; toAt: string | null }>();
+  const keyOf = (s: CamtStatement) => JSON.stringify([s.iban, s.statementRef]);
+  const copies = sorted.map((s) => {
+    const earlier = first.get(keyOf(s));
     if (!earlier) {
-      first.set(key, s);
+      first.set(keyOf(s), { fingerprint: statementFingerprint(s), fromAt: s.fromAt, toAt: s.toAt });
       return null;
     }
-    return statementFingerprint(earlier) === statementFingerprint(s) && timesAgree(earlier, s)
-      ? 'repeat'
-      : 'other';
+    const joined = earlier.fingerprint === statementFingerprint(s) ? joinTimes(earlier, s) : null;
+    if (!joined) return 'other';
+    earlier.fromAt = iso(joined.fromAt);
+    earlier.toAt = iso(joined.toAt);
+    return 'repeat';
   });
+  const statements = sorted.map((s, i) => {
+    const known = first.get(keyOf(s));
+    return copies[i] === 'other' || !known ? s : { ...s, fromAt: known.fromAt, toAt: known.toAt };
+  });
+  return { copies, statements };
 }
 
 /**
@@ -835,8 +858,7 @@ export function camtChunks(
     statements = [];
     lines = [];
   };
-  const all = ordered(file, order);
-  const copies = fileCopies(all);
+  const { copies, statements: all } = fileCopies(ordered(file, order));
   for (const [index, s] of all.entries()) {
     // The preview refused a statement whose lines can't be added up exactly, so every head here has its sum.
     const found = decided[index];
@@ -932,16 +954,16 @@ async function statementTarget(
   }
   if (known) {
     // The same statement: the lines of it still missing go in, those there are skipped. Stored from this file before
-    // its fingerprint was kept, it gets it now (the same bytes say the same); stored before its times were kept, it
-    // gets the times its file gives.
-    const times = known.fromAt === null && known.toAt === null && (head.fromAt || head.toAt);
-    if (known.fingerprint === null || times)
+    // its fingerprint was kept, it gets it now (the same bytes say the same); each end it was stored without a time
+    // for gets the one its file gives, the start and the end each on their own.
+    const times = {
+      ...(known.fromAt === null && head.fromAt ? { fromAt: atOf(head.fromAt) } : {}),
+      ...(known.toAt === null && head.toAt ? { toAt: atOf(head.toAt) } : {}),
+    };
+    if (known.fingerprint === null || Object.keys(times).length > 0)
       await tx
         .update(financeBankStatements)
-        .set({
-          ...(known.fingerprint === null ? { fingerprint: head.fingerprint } : {}),
-          ...(times ? { fromAt: atOf(head.fromAt), toAt: atOf(head.toAt) } : {}),
-        })
+        .set({ ...(known.fingerprint === null ? { fingerprint: head.fingerprint } : {}), ...times })
         .where(eq(financeBankStatements.id, known.id));
     // This file's own statement, stored by an earlier run of this import (a new preview starts its counts over),
     // counts as what the import brought in, not as one that was there already.
