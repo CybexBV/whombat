@@ -1,12 +1,12 @@
 /**
  * Finance in the owner's Inbox (docs/decisions/finance.md): one item per administration (or staging) and reason with
  * open questions, so a backfill of hundreds of invoices gives a few rows. Fixed words: how many and why, and the
- * business's own short name; never an amount, a supplier or a number. One way forward, *Open*, to the questions of
- * that business and reason. The item leaves when its questions are answered: Finance never snoozes or drops it, and
+ * business's own short name; never an amount, a supplier or a number. One way forward, *Open*, to To do with that
+ * business and reason. The item leaves when its questions are answered: Finance never snoozes or drops it, and
  * the server refuses *Ignore* on it. Only the owner sees it, and only while Finance is on.
  *
  * An app from before Finance (below `FINANCE_MINOR`) has no page to open: it gets the item without *Open*, saying to
- * update the app or use a browser.
+ * update the app or use a browser. An app from before To do (below `FINANCE_TODO_MINOR`) opens its Questions page.
  */
 import {
   type HomeOverview,
@@ -14,7 +14,7 @@ import {
   type QuestionReason,
   QuestionReason as Reasons,
 } from '@whombat/core';
-import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { and, count, eq, min } from 'drizzle-orm';
 import { financeAdministrations, financeQuestions } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
@@ -27,10 +27,14 @@ import { financeEnabled } from './module';
 /** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>`). */
 export const FINANCE_REF_KIND = 'finance';
 
-/** The questions page an item opens: one business (or staging) and one reason. */
-export function financeQuestionsHref(adminId: string | null, reason: QuestionReason): string {
-  return `/finance/questions?admin=${adminId ?? 'staging'}&reason=${reason}`;
+/** What an item opens: To do with one business (or staging) and one reason. */
+export function financeTodoHref(adminId: string | null, reason: QuestionReason): string {
+  return `/finance/todo?admin=${adminId ?? 'staging'}&reason=${reason}`;
 }
+
+/** The same page on an app from before To do, which has the Questions page instead. */
+const TODO_PATH = '/finance/todo?';
+const QUESTIONS_PATH = '/finance/questions?';
 
 /** Open questions of one administration (or staging) and reason. */
 export interface QuestionGroup {
@@ -46,7 +50,7 @@ export interface QuestionGroup {
 /** The item for one group (pure). */
 export function financeInboxItem(group: QuestionGroup, locale?: string | null): NeedsYouItem {
   const key = group.adminId ?? 'staging';
-  const href = financeQuestionsHref(group.adminId, group.reason);
+  const href = financeTodoHref(group.adminId, group.reason);
   const body = group.adminId
     ? tServer(locale, 'finance.inbox.forBusiness', { business: group.business ?? '' })
     : tServer(
@@ -130,26 +134,45 @@ function forOlderApp(item: NeedsYouItem, words: string): NeedsYouItem {
   return { ...rest, body: words, actions: [] };
 }
 
-/** `home.overview` as an app at `minor` reads it: Finance's items adapted for an app from before Finance. */
+/** Whether a session at `minor` has the To do page; outside a session (`undefined`), it does. */
+export const readsTodo = (minor: number | undefined) => minor === undefined || minor >= FINANCE_TODO_MINOR;
+
+/** An item as an app from before To do reads it: *Open* goes to its Questions page, with the same business and reason. */
+function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
+  if (item.ref.kind !== FINANCE_REF_KIND) return item;
+  const back = (href: string | undefined) =>
+    href?.startsWith(TODO_PATH) ? `${QUESTIONS_PATH}${href.slice(TODO_PATH.length)}` : href;
+  return {
+    ...item,
+    ...(item.href ? { href: back(item.href) } : {}),
+    actions: item.actions.map((a) => (a.href ? { ...a, href: back(a.href) as string } : a)),
+  };
+}
+
+/**
+ * `home.overview` as an app at `minor` reads it: Finance's items adapted for an app from before Finance (no *Open*) or
+ * from before To do (*Open* to the Questions page).
+ */
 export async function financeAnswerFor(
   services: Services,
   op: string,
   body: unknown,
   minor: number | undefined,
 ): Promise<unknown> {
-  if (op !== 'home.overview' || readsFinance(minor) || !body || typeof body !== 'object') return body;
+  if (op !== 'home.overview' || readsTodo(minor) || !body || typeof body !== 'object') return body;
   const overview = body as HomeOverview;
   const has = (list: unknown) =>
     Array.isArray(list) && (list as NeedsYouItem[]).some((i) => i.ref?.kind === FINANCE_REF_KIND);
   if (!has(overview.needsYou) && !has(overview.needsYouList)) return body;
-  const words = tServer(await burrowLocale(services), 'finance.inbox.olderApp');
+  const adapt = readsFinance(minor)
+    ? forQuestionsPage
+    : (
+        (words) => (i: NeedsYouItem) =>
+          forOlderApp(i, words)
+      )(tServer(await burrowLocale(services), 'finance.inbox.olderApp'));
   return {
     ...overview,
-    ...(Array.isArray(overview.needsYou)
-      ? { needsYou: overview.needsYou.map((i) => forOlderApp(i, words)) }
-      : {}),
-    ...(Array.isArray(overview.needsYouList)
-      ? { needsYouList: overview.needsYouList.map((i) => forOlderApp(i, words)) }
-      : {}),
+    ...(Array.isArray(overview.needsYou) ? { needsYou: overview.needsYou.map(adapt) } : {}),
+    ...(Array.isArray(overview.needsYouList) ? { needsYouList: overview.needsYouList.map(adapt) } : {}),
   };
 }
