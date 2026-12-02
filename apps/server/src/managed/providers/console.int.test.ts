@@ -78,7 +78,7 @@ describe('the sign-in console (the server’s own executor)', () => {
     ).toMatchObject({ cols: 120, rows: 40 });
     // The resize reaches the fake as SIGWINCH, which its event loop may handle after the input sent right behind it
     // (it then prints the size before): ask again until the new size shows.
-    const sizes = (text: string) => text.match(/SIZE \d+x\d+/g) ?? [];
+    const sizes = (text: string): string[] => text.match(/SIZE \d+x\d+/g) ?? [];
     let seq = 0;
     for (let shown = 0; ; ) {
       expect(seq).toBeLessThan(20);
