@@ -88,6 +88,8 @@ export const BankLineIn = z.object({
 
 export const PayrollRunIn = z.object({
   runRef: z.string().min(1).max(80),
+  /** The line of the file the run starts on: names the run in a problem when its reference doesn't fit. */
+  line: z.number().int().min(1).optional(),
   period: PeriodKey,
   lines: z
     .array(
@@ -168,10 +170,7 @@ export const ChunkWork = z.discriminatedUnion('type', [
 ]);
 export type ChunkWork = z.infer<typeof ChunkWork>;
 
-/**
- * The most changed payroll runs a stored preview may name. A preview names only the ones its list shows, so at most
- * `PROBLEMS_MAX`; previews kept before that named up to this many.
- */
+/** The most changed payroll runs a preview kept before `payrollSaid` may name (`payrollChanged`). */
 export const PAYROLL_CHANGED_MAX = 5000;
 
 /** The most problems a preview keeps and shows (the contract's cap). */
@@ -197,8 +196,14 @@ export const ImportDepends = z.object({
   /** The opening of the books' first day as the preview compared the file with (`openingRevision`). */
   opening: z.object({ date: Day, revision: z.number().int().min(0) }).optional(),
   /**
-   * The payroll runs the preview's list names as imported before with another period or other lines: they are skipped
-   * as it said. A run found changed under the lock that isn't here, or whose warning the list doesn't show, wasn't said.
+   * The payroll runs, by their full references, whose warning that they were imported before with another period or
+   * other lines the preview's list shows (one each): a chunk leaves exactly these as they were. A run found changed
+   * under the lock that isn't here wasn't said.
+   */
+  payrollSaid: z.array(z.string().min(1).max(80)).max(PROBLEMS_MAX).optional(),
+  /**
+   * What a preview kept before `payrollSaid`: the changed runs, which its list may say in words two long references
+   * share. Read only where the words name one run (`saidRuns`); otherwise the preview is read again.
    */
   payrollChanged: z.array(z.string().min(1).max(80)).max(PAYROLL_CHANGED_MAX).optional(),
 });

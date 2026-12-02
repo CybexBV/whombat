@@ -573,7 +573,8 @@ after the first run, so a run that starts over never meets an earlier run's keys
 entry when it starts: a chunk that finds another import's opening entry after it refuses as `stale`, so a run resumed
 after another opening of that day came in never mixes the two. Its entry carries
 the import's id. A definitive balance after a provisional one posts one difference entry, and its summary names the
-imports it corrected (`corrects`: those whose entries the day still holds). The same figures post nothing. The summary
+imports it corrected (`corrects`: those whose entries for the day came before its own last entry and the day still
+holds, so a run that posted nothing names nothing new). The same figures post nothing. The summary
 counts and lists the entries the journal holds under the import's id, so one that started over says what its earlier
 run posted too. Before the balances, the import adds the accounts an
 audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties.
@@ -612,16 +613,20 @@ they are, not by the provider's account codes: on the account with that part's r
 (1760, 1770, 4000, 4010, 4020) while that account still has the template's name, so a chart with other codes books
 payroll by its roles. Charges and pension costs fall back to the wider wage accounts. They are added up per account. A
 line whose words say nothing, on either side, can't be placed: it goes to the suspense account, apart per account of the
-provider's and named by it. A file's runs are told apart by the reference as stored (its first 80 characters). A run
-under a reference already stored is skipped; when its period or lines differ (compared by the fingerprint the stored run
-keeps, or for a run stored before it was kept, the one its import kept in its `progress`), the preview says so
-(`duplicate`, `run <ref> changed`, not blocking, before the routine warnings) and keeps exactly the runs its list
-names (`depends.payrollChanged`, `saidChanged` in `imports/apply.ts`); changed runs that don't all fit in the list beside
-its blocking problems make the file `too_large` (`payroll runs changed`). Each chunk compares its runs again under the
-lock: a repeat is skipped, and a changed run the stored preview's list shows is left as it was and counted apart
+provider's and named by it. A file's runs are told apart by the reference as stored (its first 80 characters). A
+problem names a run whole (`run <ref>`) when it fits, else by the reference's start and the line the run starts on
+(`run <start>… line <n>`), so no two runs of a file share the words (`imports/payroll-said.ts`). A run under a
+reference already stored is skipped; when its period or lines differ (compared by the fingerprint the stored run keeps,
+or for a run stored before it was kept, the one its import kept in its `progress`), the preview says so (`duplicate`,
+`run <ref> changed`, not blocking, before the routine warnings) and keeps, by full reference, exactly the runs whose own
+warning its list shows (`depends.payrollSaid`); changed runs that don't all fit in the list beside its blocking problems
+make the file `too_large` (`payroll runs changed`). Each chunk compares its runs again under the lock: a repeat is
+skipped, and a changed run whose exact reference the preview kept is left as it was and counted apart
 (`payrollRunsChanged`, “changed pay runs left as they were”); any other changed run (its original came in after the
-preview, or a preview kept before names it without showing it) refuses the chunk as `stale`, naming the run
-(`duplicate`, blocking), and a new preview of the file says it. A run the same import stored before it stopped and was
+preview) refuses the chunk as `stale`, naming the run (`duplicate`, blocking), and a new preview of the file says it. A
+preview kept before `payrollSaid` kept `depends.payrollChanged` and said runs in words cut at 80 characters: a run
+counts as said there only when its list shows the run's words and they name no other run it kept (`saidRuns`), and one
+whose words stand for two of its runs counts as changed since (`dependsChanged`), so *Run* asks for a new preview. A run the same import stored before it stopped and was
 previewed again counts as made, with its draft, not as a repeat; so do a bank file's statement stored under its own
 document by an earlier run of the same import, and its lines already under that same statement (a line another statement
 of the file repeats stays a repeat).
@@ -1153,8 +1158,11 @@ asset, CSVs that name another company or day, a payroll correction known by the 
 original came in after its preview (refused, then said by a new preview) next to a repeat that is skipped. It also
 checks a second opening file after a reversal dated later (only the difference on the opening day, each month's trial
 balance) and on the day itself, an opening that starts over and counts every entry it posted, a changed run said before
-200 routine warnings, changed runs past the list (`too_large`), one a preview kept but didn't show (`stale`), and a
-stopped payroll import previewed again that counts the runs it made as its own.
+200 routine warnings, changed runs past the list (`too_large`), one a preview kept but didn't show (`stale`), a
+stopped payroll import previewed again that counts the runs it made as its own, two long run references alike in their
+start (told apart in the preview, the look-alike refused under the lock), an earlier preview that said two of them in
+the same words (a new preview first), and a stopped opening that another file made whole, run again (it corrects
+nothing new).
 `counterparties.int.test.ts` checks that a sighting with another VAT id or registration id is another business.
 
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:

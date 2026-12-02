@@ -31,6 +31,8 @@ export interface PayrollLine {
 
 export interface PayrollRunCsv {
   runRef: string;
+  /** The line of the file the run starts on: no other run shares it, so it tells apart two runs whose references don't fit. */
+  line: number;
   period: PeriodKey;
   lines: PayrollLine[];
   totals: { debit: number; credit: number };
@@ -101,7 +103,7 @@ export function parsePayrollCsv(input: string | Uint8Array, currency: string): P
   const company = csvCompany(data, columns, problems);
   const amounts = csvAmounts(amountTexts(data, [columns.debit, columns.credit]), money, problems);
   if (!amounts) return { runs: [], company, problems: problems.list };
-  const runs = new Map<string, PayrollRunCsv & { firstLine: number }>();
+  const runs = new Map<string, PayrollRunCsv>();
   for (const { line, cells } of data) {
     const at = `line ${line}`;
     const runRef = cell(cells, columns.run);
@@ -134,11 +136,11 @@ export function parsePayrollCsv(input: string | Uint8Array, currency: string): P
     if (!run) {
       run = {
         runRef: ref,
+        line,
         period,
         lines: [],
         totals: { debit: 0, credit: 0 },
         balanced: true,
-        firstLine: line,
       };
       runs.set(ref, run);
     } else if (run.period !== period) {
@@ -155,13 +157,13 @@ export function parsePayrollCsv(input: string | Uint8Array, currency: string): P
     });
   }
   const result: PayrollRunCsv[] = [];
-  for (const { firstLine, ...run } of runs.values()) {
+  for (const run of runs.values()) {
     run.totals = {
       debit: sumMinor(run.lines.map((l) => l.debit)),
       credit: sumMinor(run.lines.map((l) => l.credit)),
     };
     run.balanced = run.totals.debit === run.totals.credit;
-    if (!run.balanced) problems.add('unbalanced', `line ${firstLine}`);
+    if (!run.balanced) problems.add('unbalanced', `line ${run.line}`);
     result.push(run);
   }
   return { runs: result, company, problems: problems.list };

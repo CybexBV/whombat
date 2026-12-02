@@ -161,9 +161,11 @@ export async function openingRevision(
 }
 
 /**
- * The imports whose opening entries for the day are there besides `importId`'s (what a difference corrects): those
- * with an entry the day still holds, so not one reversed on the day itself. An entry reversed later is still part of
- * the day.
+ * The imports whose opening entries for the day `importId`'s entries corrected: those with an entry posted before the
+ * last of `importId`'s, which the day still holds, so not one reversed on the day itself (an entry reversed later is
+ * still part of the day). Read from the journal, so a run of it that posted a difference keeps what it corrected, and
+ * a run that posted nothing names nothing new: an import that came in after its entries corrected them, not the other
+ * way round.
  */
 export async function otherOpeningImports(
   db: Db,
@@ -181,6 +183,10 @@ export async function otherOpeningImports(
         eq(financeEntries.entryDate, date),
         isNotNull(financeEntries.importId),
         ne(financeEntries.importId, importId),
+        sql`${financeEntries.number} < (
+          select max(own.number) from finance_entries own
+          where own.admin_id = ${adminId} and own.import_id = ${importId}
+        )`,
         sql`not exists (
           select 1 from finance_entries reversal
           where reversal.reverses_entry_id = ${financeEntries.id} and reversal.entry_date <= ${date}

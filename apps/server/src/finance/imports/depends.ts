@@ -2,12 +2,15 @@
  * Whether what an import's preview read besides the business's version is still so (docs/architecture/finance.md,
  * Imports): the bank accounts its statements go to (each one's ledger account and currency), and the opening of the
  * books' first day it compared its file with. Neither moves the business's version, so the preview keeps them itself
- * (`ImportDepends`) and running the import, each of its chunks and a new preview of a failed one look again. A read;
- * inside a chunk's transaction it reads under the box's lock.
+ * (`ImportDepends`) and running the import, each of its chunks and a new preview of a failed one look again. A payroll
+ * preview kept before the exact references, whose list said two changed runs in the same words, counts as changed too:
+ * only a new preview says which run each warning is about. A read; inside a chunk's transaction it reads under the
+ * box's lock.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { financeBankAccounts } from '../../db/schema/index';
+import { earlierWordsAmbiguous } from './payroll-said';
 import { openingRevision } from './posted';
 import type { ImportRow } from './views';
 import { importNext } from './work';
@@ -15,6 +18,7 @@ import { importNext } from './work';
 export async function dependsChanged(db: Db, row: ImportRow): Promise<boolean> {
   const depends = importNext(row.progress.next).depends;
   if (!depends) return false;
+  if (earlierWordsAmbiguous(depends)) return true;
   const seen = depends.bankAccounts ?? [];
   if (seen.length > 0) {
     const now = await db
