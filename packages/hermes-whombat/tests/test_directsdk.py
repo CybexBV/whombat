@@ -132,6 +132,18 @@ def test_a_claude_model_newer_than_the_plugin_runs_with_its_own_window():
 
 
 @needs_hermes
+def test_the_accounts_default_model_sees_images():
+    from agent.image_routing import _lookup_supports_vision, decide_image_input_mode
+    from whombat_hermes.directsdk import gateway_profile, profile
+
+    # An agent without a chosen model runs on `default`: a screenshot must reach it as an image, not a note.
+    for p in (profile, gateway_profile):
+        assert p.model_capabilities["default"]["supports_vision"] is True
+        assert _lookup_supports_vision(p.name, "default", {}) is True
+        assert decide_image_input_mode(p.name, "default", {}) == "native"
+
+
+@needs_hermes
 def test_entry_points_load_without_a_turn_runtime_patch(hermes_home):
     from whombat_hermes.plugin import register
 
