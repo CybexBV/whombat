@@ -506,9 +506,14 @@ one, it says so (below). An audit file must be the business's own (`imports/comp
 runs:
 
 - its currency is the business's (`other_currency` otherwise), and one Whombat doesn't know is refused. A file that
-  names no currency is read as euros, so books kept in another currency refuse it (`currency EUR`). Its amounts are
-  read exactly in the currency's decimals: one with more is `unreadable`, and a declared total that can't be read is a
-  mismatch;
+  names no currency is read as euros, so books kept in another currency refuse it (`currency EUR`); one that names a
+  currency it can't read is `unreadable` (`header currency`). Its amounts are read exactly in the currency's decimals:
+  one with more is `unreadable`, and a declared total or line count that can't be read is a mismatch;
+- a value the file gives but that can't be read is refused (`unreadable`, blocking), never taken for one it left out:
+  a day (the header's, the opening's, a transaction's, a line's), a debit or credit side, an account's kind (balance
+  sheet or profit and loss) or an open item's (sales or purchase). Only a value that isn't there takes its default:
+  the opening on the file's first day, a line on its transaction's day, the side from the amount's sign, the kind
+  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets);
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
   id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
   file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`
@@ -609,7 +614,9 @@ stay), so no month closes and the start date stays until that part is whole (Set
 **Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
 administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
 another currency is `other_currency`; an unknown currency, extra decimals, a missing direction, a first day after the
-last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. A statement is
+last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. So is a day it
+gives but that can't be read (the statement's, a balance's, a line's booking or value day) and a line's status other
+than booked, pending, information or future: never made up from the rest, nor a line left out unseen. A statement is
 known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
 One already there (by bank account and reference) with the same fingerprint is the same statement: the lines it lacks go
 in and the rest are skipped, so a statement that stopped after its first chunk goes on after a restart. Another
@@ -617,17 +624,31 @@ fingerprint under that reference is a correction, refused on the preview and aga
 lock (`duplicate`, blocking). One stored before fingerprints were kept is compared on its days, currency, balances and
 its lines counted and added up; from the same file it goes on and takes its fingerprint. Each chunk reads the
 statement's bank account again: one that is gone is `unknown_account`, one in another currency `other_currency`. A
-statement without an id or sequence number is known by a hash of its account, days, balances and lines. A line already
-there (by its hash) is skipped, so an overlapping export adds only what is new, and the preview counts a line that would
-be new once per bank account, however many of the file's statements hold it. A statement the file holds twice (the same
+statement without an id or sequence number is known by a hash of its account, days, balances and lines. A line another
+statement brought already is skipped, so an overlapping export adds only what is new, and the preview counts a line that
+would be new once per bank account, however many of the file's statements hold it (`bank/repeats.ts`). A line with a bank
+reference or an end-to-end id is the line stored under its hash. One without either says only its days, amount,
+counterparty and words, so two movements can say the same: it is the stored line only when its statement can't have
+left that one out, by the two statements' days and balances. On a day one of them holds whole, or where both start or
+both end, they overlap, and it is a repeat (an extract inside a longer statement). On a day where one ends and the other
+starts, it is a movement of its own when the other closes where this one opens (they run on: two €10 coffees, morning
+and afternoon), and a repeat when the money between those balances is that of the lines both hold (overlapping
+exports). When both fit or neither does, the line is `unclear_repeat` (blocking, `statement <ref> line <n>`). A
+statement's identical lines are taken in their count's order: as many as the statements that are the same hold are
+repeats. A movement of its own whose hash another statement's line has is stored under a hash of its own statement's
+(`ownLineHash`), which a re-import of that statement finds as its own. Each chunk decides again under the lock against
+the rows there then, one statement after the other, and takes the preview's answer for a day where one statement ends
+and the other starts (`besides` on its statement head, since a chunk holds only some of the lines); another statement
+it has no answer for there refuses the chunk (`unclear_repeat`), and the next run reads both anew. A statement the file holds twice (the same
 account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
 statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
 statements under one account and reference in one file are `duplicate` (blocking) on the preview. Each statement's own
 problems (a line its reader couldn't read, which it leaves out of the lines, a line without a day, a missing balance)
 are said before it is taken for a copy, for one stored before or for one the file's earlier run stored part of, and
 block the file as they would on their own; the same problem of two copies is said once. The preview says a line the
-file holds before as a repeat (`bankLinesRepeated`), apart from the lines imported before, and counts the money in and
-out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat once. The preview checks
+file holds before as a repeat (`bankLinesRepeated`, by the same rule against the file's earlier statements), apart from
+the lines imported before, and counts the money in and out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat
+once. The preview checks
 that each statement balances and that it follows on from the closing of the statement before it: the one, of the file's
 and of those stored, that ends last before its first day, so an extract inside a longer statement follows on from
 nothing. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
@@ -1217,6 +1238,11 @@ imports and a mailbox, its dates following today.
 `imports-binding.int.test.ts` checks what binds an import to its preview: a CSV uploaded for another business, a
 business changed before Run and between two chunks, two opening balances of one day (one failed, one stopped mid-run),
 the VAT return's periods, currency and the period and VAT id a file names, and a payroll run sent again changed.
+`bank/repeats.int.test.ts` checks two statements of one day that run on (both coffees stored, in two files and in one
+cut per line, and each file again adds nothing), an extract inside a longer statement and an export that overlaps on its
+first day (repeats), balances that can't tell (`unclear_repeat`, refused), and a chunk cut before the statement it runs
+on from came in (refused under the lock, then stored by the next run); `imports.int.test.ts` also checks an audit file
+whose opening date can't be read, refused for both targets in the preview and when it runs.
 `imports-identity.int.test.ts` checks a statement that stops after its first chunk and goes on, another statement under
 the same reference and totals refused under the lock, a bank account's ledger account or currency or another opening
 changed before Run (`stale`, then a new preview), half an opening through an open-items file or a new preview of the

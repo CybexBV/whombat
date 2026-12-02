@@ -75,6 +75,16 @@ async function cardWith(user: ReturnType<typeof userEvent.setup>, problems?: Imp
 }
 
 describe('the problems a preview names', () => {
+  it('names a bank line Whombat can’t tell from one imported before in words, with its place', async () => {
+    const user = userEvent.setup();
+    const card = await cardWith(user, [
+      { code: 'unclear_repeat', at: 'statement PM-1 line 1', blocking: true },
+    ]);
+    const said = within(card).getByText(/statement PM-1 line 1/);
+    expect(said.textContent).not.toMatch(/fin\.imp\./);
+    expect(said.textContent).toMatch(/Whombat/);
+  });
+
   it('lists the first few, and every one on request', async () => {
     const user = userEvent.setup();
     const card = await cardWith(user);
