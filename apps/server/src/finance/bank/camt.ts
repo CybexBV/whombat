@@ -64,7 +64,7 @@ import { emitFinanceHook } from '../hooks';
 import { documentBytes, documentOf } from '../imports/document';
 import type { ImportRow } from '../imports/views';
 import type { Chunk, ChunkWork, ImportCounts, ImportDepends } from '../imports/work';
-import { previewOf } from '../imports/work';
+import { BANK_CHUNK_LINES, BANK_CHUNK_STATEMENTS, previewOf } from '../imports/work';
 import { financeError } from '../module';
 import { type Bounds, firstOf, lastBefore, lastOf, rowBounds } from './order';
 import {
@@ -867,10 +867,15 @@ function fileCopies(sorted: readonly CamtStatement[]): {
 }
 
 /**
- * The file's statements and lines in chunks of at most `size` lines; a statement's head rides with its lines. A copy
- * of a statement the file holds before it rides as a repeat, so its lines count as there already and never go in twice.
- * `decided` is what the preview found of each statement's lines and what it weighed (`CamtPreview`); a statement
- * without it carries no repeats and the evidence of no other statement.
+ * The file's statements and lines in chunks of at most `size` lines (never more than a chunk's command takes) and at
+ * most as many statement heads as it takes; a statement's head rides with its lines. A copy of a statement the file
+ * holds before it rides as a repeat, so its lines count as there already and never go in twice. `decided` is what the
+ * preview found of each statement's lines and what it weighed (`CamtPreview`); a statement without it carries no
+ * repeats and the evidence of no other statement.
+ *
+ * A chunk is cut before a statement's head only when the chunk holds as many heads as the command takes already, so
+ * every chunk an earlier release cut that its command could store is cut the same: a run it started and that stopped
+ * at a chunk with too many heads goes on from there.
  */
 export function camtChunks(
   file: CamtFile,
@@ -886,6 +891,7 @@ export function camtChunks(
     statements = [];
     lines = [];
   };
+  const lineMax = Math.min(size, BANK_CHUNK_LINES);
   const { copies, statements: all } = fileCopies(ordered(file, order));
   for (const [index, s] of all.entries()) {
     // The preview refused a statement whose lines can't be added up exactly, so every head here has its sum.
@@ -895,9 +901,10 @@ export function camtChunks(
       ...(copies[index] === 'repeat' ? { repeat: true } : {}),
       ...(found ? { evidence: found.evidence } : {}),
     };
+    if (statements.length >= BANK_CHUNK_STATEMENTS) close();
     statements.push({ ...head, first: true });
     for (const [i, e] of s.entries.entries()) {
-      if (lines.length >= size) {
+      if (lines.length >= lineMax) {
         close();
         statements.push({ ...head, first: false });
       }

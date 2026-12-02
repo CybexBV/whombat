@@ -1149,4 +1149,21 @@ describe('the statement before one of the same day', () => {
   });
 });
 
-
+describe('a statement file with more statements than one chunk’s command takes', () => {
+  it('is cut on the statements too, and runs', async () => {
+    const adminId = await administration('Many quiet days');
+    const iban = 'NL31ABNA0417164313';
+    await bankAccount(adminId, iban);
+    const day = (i: number) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+    const quiet = Array.from({ length: 501 }, (_, i) =>
+      statement(iban, `Q-${i}`, [`${day(i)}T00:00:00`, `${day(i)}T23:59:59`], ['100.00', '100.00'], ''),
+    );
+    const bytes = together(...quiet);
+    const imp = await preview(adminId, 'quiet.xml', bytes);
+    expect(blocking(imp)).toEqual([]);
+    const { file } = readCamt(bytes);
+    const chunks = file ? camtChunks(file, 300) : [];
+    expect(chunks.map((c) => (c.work as { statements: unknown[] }).statements.length)).toEqual([500, 1]);
+    expect((await run(imp.id)).import).toMatchObject({ status: 'done', summary: { statements: 501 } });
+  }, 60_000);
+});
