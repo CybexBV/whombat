@@ -816,8 +816,16 @@ export const ImportPreview = z.object({
       closing: MinorAmount,
       linesIn: z.number().int().min(0),
       linesOut: z.number().int().min(0),
-      /** The opening balance is where the statement before it closed; null when there is none before it. */
+      /**
+       * The opening balance is where the statement before it closed; null when there is none before it, or when which
+       * one that is can't be told (`beforeUnknown`).
+       */
       followsOn: z.boolean().nullable(),
+      /**
+       * The statement before one of the file's can't be told: statements ending that day with other closing balances,
+       * which neither the bank's times nor their balances put in order. No gap is said for it. Absent when it is known.
+       */
+      beforeUnknown: z.boolean().optional(),
       /**
        * Each statement's opening balance plus its lines gives its closing balance, and so do the figures shown: the
        * opening plus the money in, less the money out (each repeat once), is the closing.

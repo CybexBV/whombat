@@ -627,26 +627,31 @@ administration's bank accounts. Its money is read only in its own currency, to t
 another currency is `other_currency`; an unknown currency, extra decimals, a missing direction, a first day after the
 last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. So is a day or
 time it gives that doesn't read whole (the statement's, a balance's, a line's booking or value day: `2026-01-01broken`
-is no 1 January) and a line's status element that isn't booked, pending, information or future, a status in the bank's
-own words (`Prtry`) included: never made up from the rest, nor a line left out unseen. A line without a status element
-is booked. The statement's start and end times (`FrDtTm`, `ToDtTm`) are kept beside its days (`from_at`, `to_at`; a
-time without a zone is read as UTC). A statement is
-known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
-One already there (by bank account and reference) with the same fingerprint is the same statement: the lines it lacks go
-in and the rest are skipped, so a statement that stopped after its first chunk goes on after a restart. Another
-fingerprint under that reference is a correction, refused on the preview and again when its chunk is stored, under the
-lock (`duplicate`, blocking). One stored before fingerprints were kept is compared on its days, currency, balances and
+is no 1 January), one whose element is there but empty, a zone more than 14 hours from UTC (`+14:59`), and a line's
+status element that isn't booked, pending, information or future, a status in the bank's own words (`Prtry`) included:
+never made up from the rest, nor a line left out unseen. A line without a status element is booked. The statement's
+start and end times (`FrDtTm`, `ToDtTm`, else the date-time of the balance that gives that end's day, unless both
+balances are stamped with one moment) are kept beside its days (`from_at`, `to_at`; a time without a zone is read as
+UTC). A statement is known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
+One already there (by bank account and reference) with the same fingerprint, and no time both give that differs, is the
+same statement: the lines it lacks go in and the rest are skipped, so a statement that stopped after its first chunk
+goes on after a restart. Another fingerprint or other times under that reference is another statement, refused on the
+preview, within a file and again when its chunk is stored, under the lock (`duplicate`, blocking). One stored before fingerprints were kept is compared on its days, currency, balances and
 its lines counted and added up; from the same file it goes on and takes its fingerprint. Each chunk reads the
 statement's bank account again: one that is gone is `unknown_account`, one in another currency `other_currency`. A
-statement without an id or sequence number is known by a hash of its account, days, balances and lines. A line another
+statement without an id or sequence number is known by a hash of its account, days, balances and lines, and its times
+when it gives them (one with days only keeps the reference it had). A line another
 statement brought already is skipped, so an overlapping export adds only what is new, and the preview counts a line that
-would be new once per bank account, however many of the file's statements hold it (`bank/repeats.ts`). A line with a bank
-reference or an end-to-end id is the line stored under its hash. One without either says only its days, amount,
+would be new once per bank account, however many of the file's statements hold it (`bank/repeats.ts`). A line with the
+bank's own reference (`AcctSvcrRef`; `NONREF` and `NOTPROVIDED` are none) is the movement of that reference, day and
+amount, whatever text an export adds or leaves out (`movementKey`); the same reference with another day or amount,
+stored or earlier in the file, is `duplicate` (blocking, `statement <ref> line <n>`), on the preview and under the lock.
+One without it (a payer's end-to-end id is not enough: a payer may use one twice) says only its days, amount,
 counterparty and words, so two movements can say the same: it is the stored line only when its statement can't have
 left that one out, by the two statements' days, times and balances. On a day one of them holds whole, or where both
 start or both end, they overlap, and it is a repeat (an extract inside a longer statement). On a day where one ends and
-the other starts, the bank's times tell first when both give them: hours that don't meet share no line, and hours that
-hold the other's hold its every line. Otherwise the money between the one's closing and the other's opening is what
+the other starts, the bank's times tell first: one's end before the other's start says they share no line on its own,
+and hours that hold the other's hold its every line. Otherwise the money between the one's closing and the other's opening is what
 moved in the hours both hold, if they overlap. It is weighed against every line the other statement holds that day,
 also those another statement brought before it: a statement whose lines are all stored under it is read from its rows,
 another from its own file in the archive, read again while its fingerprint is still the one stored (one whose file
@@ -663,7 +668,8 @@ with what it weighed them against (`evidence` on the statement head, `evidenceOf
 statement's days, their figures, times and how many lines are stored under each, apart from the statements of the file
 itself). Under the lock each chunk takes those answers only while that is still so; a statement that came in since, or
 more lines of one, refuses the chunk (`unclear_repeat`), and the next run reads the file and the stored statements
-anew. A line it calls a repeat must find that movement stored, and a line with a bank reference it calls new must not.
+anew. A line it calls a repeat must find that movement stored, and a line with a bank reference it calls new must not
+find it stored as often as its count.
 A statement the file holds twice (the same
 account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
 statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
@@ -677,8 +683,12 @@ once. Its opening and closing are those of the statement that starts first and t
 one day ordered by the bank's times, else by their balances (one opens where the other closed; `bank/order.ts`); when
 that still leaves statements with other figures it says so (`bank.unordered`: no opening or closing, nothing adds up).
 The preview checks that each statement balances and that it follows on from the closing of the statement before it:
-the one, of the file's and of those stored, that ends last before its first day, so an extract inside a longer
-statement follows on from nothing. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
+the one, of the file's and of those stored, that ends last on the last day before its first day, of one day by the
+bank's times, else their balances (`order.ts`, `lastBefore`, which the Bank route uses too), never by which came in
+first, so an extract inside a longer statement follows on from nothing. When that one can't be told, the preview and
+its card say so (`bank.beforeUnknown`) and say no gap. A file's chunks are cut in the order its preview read the
+statements (`depends.statementOrder`: by days, then the bank's times); a preview kept before that order runs by days
+only, so a run an earlier release started resumes at the chunk it stopped at. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
 and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
 every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
 

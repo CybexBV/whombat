@@ -27,7 +27,7 @@ import {
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import type { ChunkSizes } from './sizes';
 import type { ImportRow } from './views';
-import type { Chunk, ChunkWork, OpeningPart } from './work';
+import { type Chunk, type ChunkWork, importNext, type OpeningPart } from './work';
 
 export interface ImportPlan {
   /** The file's rows, for progress. */
@@ -65,12 +65,25 @@ export async function planImport(
   const upload = await uploadProblems(db, imp.kind as ImportKind, imp.documentId, admin.id);
   if (upload.length > 0) refuse(upload);
   if (imp.kind === 'camt053') {
-    const { preview, decided } = await previewCamt(db, imp.burrowId, admin.id, imp.documentId, bytes, files);
+    // In the order its preview was made for: a run an earlier release started goes on in the order it cut its chunks.
+    const order = importNext(imp.progress.next).depends?.statementOrder ?? 'days';
+    const { preview, decided } = await previewCamt(
+      db,
+      imp.burrowId,
+      admin.id,
+      imp.documentId,
+      bytes,
+      files,
+      order,
+    );
     if (preview.problems.some((p) => p.blocking)) refuse(preview.problems);
     const { file } = readCamt(bytes);
     if (!file) refuse([{ code: 'unreadable', at: null, blocking: true }]);
     // Each chunk takes what the preview decided of its lines, and what against: it holds only some of them.
-    return { total: preview.counts.bankLines, chunks: fixed(camtChunks(file, sizes.bank, decided)) };
+    return {
+      total: preview.counts.bankLines,
+      chunks: fixed(camtChunks(file, sizes.bank, decided, order)),
+    };
   }
   if (imp.kind === 'payroll_csv') {
     const parsed = parsePayrollCsv(bytes, admin.baseCurrency);

@@ -563,6 +563,8 @@ export const EN_FINANCE = {
   'fin.imp.bank.closing': 'Closing',
   'fin.imp.bank.unordered':
     'This file has statements of one day whose order can’t be told, so no opening or closing balance is shown.',
+  'fin.imp.bank.beforeUnknown':
+    'For a statement in this file, Whombat can’t tell which statement comes just before it: those of that day end at different balances, in no known order. So it doesn’t check whether it follows on.',
   'fin.imp.bank.followsOn': 'same as the last statement',
   'fin.imp.bank.notFollowing': 'not where the last statement closed',
   'fin.imp.bank.known': { one: '1 line was imported before', other: '{n} lines were imported before' },

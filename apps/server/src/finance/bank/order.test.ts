@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Bounds, firstOf, lastOf } from './order';
+import { type Bounds, firstOf, lastBefore, lastOf, rowBounds } from './order';
 
 const DAY = '2026-01-05';
 const at = (h: number) => Date.UTC(2026, 0, 5, h);
@@ -37,5 +37,49 @@ describe('which statement of a day starts first and which ends last', () => {
   it('takes the later day over any time', () => {
     const later = { ...st(9000, 8000), fromDate: '2026-01-06', toDate: '2026-01-06' };
     expect(lastOf([later, st(10000, 9000, [0, 23])])).toEqual({ item: later, known: true });
+  });
+});
+
+describe('the statement before a day', () => {
+  const next = '2026-01-06';
+
+  it('is the one of the day before that ends last, by times or balances, whatever came in first', () => {
+    const afternoon = st(9000, 8000, [12, 23]);
+    const morning = st(10000, 9000, [0, 11]);
+    expect(lastBefore([afternoon, morning], next)).toEqual({ item: afternoon, known: true });
+    expect(lastBefore([st(9000, 8000), st(10000, 9000)], next).item?.closing).toBe(8000);
+  });
+
+  it('can’t be told when statements of that day close elsewhere in no known order', () => {
+    expect(lastBefore([st(10000, 9000), st(10000, 7000)], next).known).toBe(false);
+  });
+
+  it('leaves out the day itself and later ones, and is none when nothing ends before', () => {
+    const later = { ...st(8000, 7000), fromDate: next, toDate: next };
+    expect(lastBefore([later, st(10000, 9000)], next).item?.closing).toBe(9000);
+    expect(lastBefore([later], next)).toEqual({ item: undefined, known: true });
+  });
+});
+
+describe('a stored statement as ordering weighs it', () => {
+  it('keeps its row and gives its times in milliseconds', () => {
+    const row = {
+      id: 'fst_1',
+      fromDate: DAY,
+      toDate: DAY,
+      fromAt: new Date(at(0)),
+      toAt: null,
+      openingBalance: 100,
+      closingBalance: 90,
+    };
+    expect(rowBounds(row)).toEqual({
+      row,
+      fromDate: DAY,
+      toDate: DAY,
+      fromAt: at(0),
+      toAt: null,
+      opening: 100,
+      closing: 90,
+    });
   });
 });

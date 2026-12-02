@@ -109,7 +109,11 @@ async function previewOfKind(db: Db, request: PreviewRequest): Promise<PreviewRe
         bytes,
         request.files,
       );
-      return { preview: read.preview, depends: { bankAccounts: read.bankAccounts } };
+      // Its run cuts the statements in the order this preview read them in.
+      return {
+        preview: read.preview,
+        depends: { bankAccounts: read.bankAccounts, statementOrder: 'times' },
+      };
     }
     case 'payroll_csv':
       return previewPayroll(db, admin, bytes);
