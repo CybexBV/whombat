@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isDocumentAttachment, nextScan, RETRY_MAX_MS, readCursor, retryDelayMs, startScan } from './cursor';
-import { takenByFinance } from './exclusion';
 
 describe('a look through a folder', () => {
   it('keeps the look going when it reaches back far enough, else starts one further back', () => {
@@ -64,12 +63,5 @@ describe('what Finance takes from mail', () => {
     expect(isDocumentAttachment({ name: 'ubl.XML', mimeType: 'text/plain' })).toBe(true);
     expect(isDocumentAttachment({ name: 'e-invoice', mimeType: 'text/xml; charset=utf-8' })).toBe(true);
     expect(isDocumentAttachment({ name: 'logo.png', mimeType: 'image/png' })).toBe(false);
-  });
-
-  it('knows a message in a Finance label or folder', () => {
-    const folders = new Map([['con_1', new Set(['label_2', 'invoices'])]]);
-    expect(takenByFinance(folders, 'con_1', { labels: ['INBOX', 'Invoices'] })).toBe(true);
-    expect(takenByFinance(folders, 'con_1', { labels: ['INBOX'] })).toBe(false);
-    expect(takenByFinance(folders, 'con_2', { labels: ['Invoices'] })).toBe(false);
   });
 });

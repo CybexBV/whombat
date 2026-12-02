@@ -1,8 +1,9 @@
 /**
  * Settings → Finance's dialogs (Whombat finance.md): a business's accounts (add or change one by its code, close one
- * from a day, add a template's missing accounts), a bank account, a mailbox Finance reads (its label or folder, the
+ * from a day, add a template's missing accounts), a bank account, a mailbox Finance reads (its labels or folders, the
  * businesses its invoices may be for, from when, older mail too, stop reading) and reopening a month with a reason.
- * Each is one change through the box's pipeline; a refusal says why in its own words.
+ * Each is one change through the box's pipeline (a mailbox added with several folders is one change per folder); a
+ * refusal says why in its own words.
  */
 import { ApiError } from '@whombat/client';
 import { useFinanceChange, useFinanceChart, useFinanceMailFolders } from '@whombat/client/finance/react';
@@ -18,10 +19,10 @@ import type {
 } from '@whombat/core';
 import { AccountRole as Roles, AccountType as Types } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { CURRENCY_EXPONENTS, isValidIban, normalizeIban } from '@whombat/core/finance';
+import { CURRENCY_EXPONENTS, isValidIban, mailFolderKind, normalizeIban } from '@whombat/core/finance';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
-import { useFinanceFormat } from './format';
+import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChartCut, FinanceModal, fin, Notice, Refusal, today } from './parts';
 
 const f = api.finance;
@@ -446,15 +447,42 @@ export function BankAccountModal({
 
 /* Mailboxes ------------------------------------------------------------------------------------------------------- */
 
+/** A label or folder as the box lists it (`MailFolderChoice`). */
+type FolderChoice = { id: string; name: string };
+
+/** A folder as the person reads it: the inbox and all received mail in their own language, their own by its name. */
+export function mailFolderName(
+  t: FinanceFormat['t'],
+  provider: FinanceMailSource['provider'] | undefined,
+  folder: FolderChoice,
+): string {
+  const kind = provider ? mailFolderKind(provider, folder.id) : null;
+  if (kind === 'inbox') return t('fin.mail.inbox');
+  if (kind === 'received') return t('fin.mail.received');
+  return folder.name;
+}
+
+/** The inbox and all received mail first, then the person's own labels or folders as the provider lists them. */
+function inShownOrder(
+  provider: FinanceMailSource['provider'] | undefined,
+  folders: readonly FolderChoice[],
+): FolderChoice[] {
+  const special = (f: FolderChoice) => (provider && mailFolderKind(provider, f.id) ? 0 : 1);
+  return [...folders].sort((a, b) => special(a) - special(b));
+}
+
 export function MailSourceModal({
   burrow,
   admins,
   source,
+  sources = [],
   onClose,
 }: {
   burrow: string;
   admins: FinanceAdministration[];
   source: FinanceMailSource | null;
+  /** Every source there is, so adding shows the folders already read and never changes one of them. */
+  sources?: readonly FinanceMailSource[];
   onClose: () => void;
 }) {
   const { t, tp } = useFinanceFormat();
@@ -462,11 +490,21 @@ export function MailSourceModal({
   const mailboxes = (connectors.data?.connections ?? []).filter((c) => c.services.includes('mail'));
   const [connectionId, setConnectionId] = useState(source?.connectionId ?? '');
   const connection = connectionId || mailboxes[0]?.id || '';
+  const provider = source?.provider ?? mailboxes.find((c) => c.id === connection)?.provider;
   const folders = useFinanceMailFolders(
     connection ? { params: { burrow }, query: { connectionId: connection } } : null,
   );
+  const choices = inShownOrder(provider, folders.data?.folders ?? []);
   const [folderId, setFolderId] = useState(source?.folderId ?? '');
-  const folder = folderId || folders.data?.folders[0]?.id || '';
+  const folder = folderId || choices[0]?.id || '';
+  // Adding: the folders ticked, and those saved by this dialog (in case the list hasn't come back with them yet).
+  const [picked, setPicked] = useState<string[]>([]);
+  const [saved, setSaved] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+  const taken = new Set([
+    ...sources.filter((x) => x.connectionId === connection).map((x) => x.folderId),
+    ...saved,
+  ]);
   const [ids, setIds] = useState<string[]>(source?.administrationIds ?? admins.map((a) => a.id));
   const [from, setFrom] = useState(source?.activeFrom ?? `${today().slice(0, 4)}-01-01`);
   const [enabled, setEnabled] = useState(source?.enabled ?? true);
@@ -475,21 +513,55 @@ export function MailSourceModal({
   const forget = useFinanceChange(burrow, f.mailSourcesUpsert);
   const remove = useFinanceChange(burrow, f.mailSourcesRemove);
   const older = useFinanceChange(burrow, f.mailSourcesBackfill);
-  const folderName = folders.data?.folders.find((x) => x.id === folder)?.name ?? source?.folderName ?? folder;
+  const nameOf = (id: string) =>
+    choices.find((x) => x.id === id)?.name ?? (id === source?.folderId ? source.folderName : id);
+
+  /** One source per folder ticked, in the order shown; the first refusal stops there and keeps the dialog open. */
+  const addPicked = async () => {
+    const todo = choices.filter((x) => picked.includes(x.id) && !taken.has(x.id));
+    setAdding(true);
+    try {
+      for (const x of todo) {
+        await upsert.mutateAsync({
+          body: {
+            connectionId: connection,
+            folderId: x.id,
+            folderName: x.name,
+            administrationIds: ids,
+            activeFrom: from,
+            enabled,
+          },
+        });
+        setSaved((list) => [...list, x.id]);
+      }
+    } catch {
+      // The refusal shows below; the folders saved before it stay saved and show as read already.
+      return;
+    } finally {
+      setAdding(false);
+    }
+    onClose();
+  };
+
   return (
     <FinanceModal onClose={onClose} title={t('fin.mail.title')}>
       <form
         className={fin.modalBody}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!connection || !folder || ids.length === 0) return;
+          if (!connection || ids.length === 0 || upsert.isPending || adding) return;
+          if (!source) {
+            if (picked.some((id) => !taken.has(id))) void addPicked();
+            return;
+          }
+          if (!folder) return;
           upsert.mutate(
             {
               body: {
-                ...(source ? { id: source.id } : {}),
+                id: source.id,
                 connectionId: connection,
                 folderId: folder,
-                folderName,
+                folderName: nameOf(folder),
                 administrationIds: ids,
                 activeFrom: from,
                 enabled,
@@ -512,6 +584,7 @@ export function MailSourceModal({
             onChange={(e) => {
               setConnectionId(e.target.value);
               setFolderId('');
+              setPicked([]);
             }}
           >
             {mailboxes.map((c) => (
@@ -521,22 +594,55 @@ export function MailSourceModal({
             ))}
           </select>
         </div>
-        <div className={fin.fld}>
-          <label htmlFor="fin-mail-folder">{t('fin.mail.folder')}</label>
-          <select
-            id="fin-mail-folder"
-            className={fin.inp}
-            value={folder}
-            onChange={(e) => setFolderId(e.target.value)}
-          >
-            {folders.isLoading ? <option value="">{t('fin.mail.loadingFolders')}</option> : null}
-            {(folders.data?.folders ?? []).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        {source ? (
+          <div className={fin.fld}>
+            <label htmlFor="fin-mail-folder">{t('fin.mail.folder')}</label>
+            <select
+              id="fin-mail-folder"
+              className={fin.inp}
+              value={folder}
+              onChange={(e) => setFolderId(e.target.value)}
+            >
+              {folders.isLoading ? <option value="">{t('fin.mail.loadingFolders')}</option> : null}
+              {choices.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {mailFolderName(t, provider, x)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <fieldset className={cx(fin.fld, fin.plainSet)}>
+            <legend className={fin.fldLabel}>{t('fin.mail.folders')}</legend>
+            {folders.isLoading ? <p className={fin.hint}>{t('fin.mail.loadingFolders')}</p> : null}
+            <div className={fin.folderList}>
+              {choices.map((x) => {
+                const already = taken.has(x.id);
+                return (
+                  <label key={x.id} className={fin.checkLine} data-mail-folder={x.id}>
+                    <input
+                      type="checkbox"
+                      checked={already || picked.includes(x.id)}
+                      disabled={already}
+                      onChange={(e) =>
+                        setPicked((list) =>
+                          e.target.checked ? [...list, x.id] : list.filter((id) => id !== x.id),
+                        )
+                      }
+                    />
+                    {mailFolderName(t, provider, x)}
+                    {already ? (
+                      <>
+                        {' '}
+                        <small className={fin.muted}>{t('fin.mail.alreadyRead')}</small>
+                      </>
+                    ) : null}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
         <fieldset className={cx(fin.fld, fin.plainSet)}>
           <legend className={fin.fldLabel}>{t('fin.mail.businesses')}</legend>
           {admins.map((a) => (
@@ -624,7 +730,7 @@ export function MailSourceModal({
           </div>
         ) : null}
         <Refusal error={upsert.error ?? remove.error ?? older.error ?? forget.error} />
-        <Actions pending={upsert.isPending} onCancel={onClose} />
+        <Actions pending={upsert.isPending || adding} onCancel={onClose} />
       </form>
     </FinanceModal>
   );

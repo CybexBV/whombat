@@ -1,9 +1,11 @@
 /**
- * Reading one IMAP folder for Finance (the in-memory IMAP server): the folders a person may pick leave out the inbox
- * and the special ones, a page of the folder's mail is newest first, the feed follows new UIDs, a renumbered folder
- * (new UIDVALIDITY) starts over with `reset` and its old ids read as gone, a message's attachments come with the ids
- * `mailAttachment` takes, and the inbox's mail never appears.
+ * Reading one IMAP folder for Finance (the in-memory IMAP server): the folders a person may pick are the inbox first,
+ * then their own and Archive, never the other special ones; a page of the folder's mail is newest first, the feed follows
+ * new UIDs, a renumbered folder (new UIDVALIDITY) starts over with `reset` and its old ids read as gone, a message's
+ * attachments come with the ids `mailAttachment` takes, and another folder's mail never appears. The inbox read as a
+ * folder gives its messages the ids Looks ahead's read of the inbox does, so Finance's record of one is found by it.
  */
+import { MAIL_FOLDER_INBOX } from '@whombat/core/finance';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MailFolderGoneError } from '../types';
 import { MemoryMailServer } from './memory';
@@ -73,10 +75,28 @@ describe('one IMAP folder for Finance', () => {
     });
   });
 
-  it('offers the person’s own folders only', async () => {
-    const ids = (await ws.mailFolders(TOKEN)).map((f) => f.id);
-    expect(ids).toContain('Invoices');
-    for (const special of ['INBOX', 'Sent', 'Drafts', 'Trash']) expect(ids).not.toContain(special);
+  it('offers the inbox first, then the person’s own folders and Archive, never the other special ones', async () => {
+    const folders = await ws.mailFolders(TOKEN);
+    expect(folders[0]).toEqual({ id: MAIL_FOLDER_INBOX, name: 'Inbox' });
+    const ids = folders.map((f) => f.id);
+    expect(ids).toEqual([MAIL_FOLDER_INBOX, 'Archive', 'Invoices']);
+    for (const special of ['Sent', 'Drafts', 'Trash', 'Junk']) expect(ids).not.toContain(special);
+  });
+
+  it('reads the inbox under the ids Looks ahead’s read of the inbox gives', async () => {
+    server.add('INBOX', invoice('in-one', 'Mon, 18 Jan 2027 08:00:00 +0000'), {
+      date: new Date('2027-01-18T08:00:00Z'),
+    });
+    server.add('INBOX', plain('in-two'), { date: new Date('2027-01-19T08:00:00Z') });
+    server.add('Invoices', invoice('sorted', 'Mon, 18 Jan 2027 08:00:00 +0000'));
+    const page = await ws.folderPage(TOKEN, MAIL_FOLDER_INBOX, {
+      since: new Date('2027-01-01T00:00:00Z'),
+      pageToken: null,
+      limit: 50,
+    });
+    const swept = await ws.mailSearch(TOKEN, { query: 'in:INBOX', limit: 50 });
+    expect(page.headers).toHaveLength(2);
+    expect(page.headers.map((h) => h.id).sort()).toEqual(swept.map((m) => m.id).sort());
   });
 
   it('reads the folder newest first, a page at a time, and never the inbox', async () => {

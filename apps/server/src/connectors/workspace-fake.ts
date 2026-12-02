@@ -33,8 +33,10 @@ import {
   type SheetCell,
   serviceLabel,
 } from '@whombat/core';
+import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
 import { badRequest } from '../lib/errors';
 import { attachmentDigest, checkAttachmentTotal } from './binary';
+import { inGmailFolder } from './gmail-folders';
 import { capText, htmlToText, replySubject } from './mime';
 import {
   type CalendarEventsInput,
@@ -693,7 +695,7 @@ export class FakeGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
 
   private inLabel(m: FakeMail, labelId: string): boolean {
     return (
-      m.labelIds.includes(labelId) &&
+      inGmailFolder(labelId, m.labelIds) &&
       !m.labelIds.includes('DRAFT') &&
       !m.labelIds.includes('TRASH') &&
       !m.labelIds.includes('SPAM')
@@ -701,6 +703,7 @@ export class FakeGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
   }
 
   private labelOf(state: FakeGoogleState, labelId: string): void {
+    if (labelId === MAIL_FOLDER_RECEIVED) return;
     if (!state.labels.some((l) => l.id === labelId)) throw new MailFolderGoneError(labelId);
   }
 
@@ -711,10 +714,15 @@ export class FakeGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
 
   async mailFolders(accessToken: string): Promise<MailFolder[]> {
     const state = this.use(accessToken, 'mailFolders');
-    return state.labels
+    const own = state.labels
       .filter((l) => l.id.startsWith('Label_'))
       .map((l) => ({ id: l.id, name: l.name }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    return [
+      { id: MAIL_FOLDER_INBOX, name: 'Inbox' },
+      { id: MAIL_FOLDER_RECEIVED, name: 'All received mail (inbox and archive)' },
+      ...own,
+    ];
   }
 
   async folderFeedStart(accessToken: string, folderId: string): Promise<FolderFeedCursor> {
@@ -755,8 +763,11 @@ export class FakeGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
       state.expireNextCursor = false;
       return { cursor: { kind: 'fake', seq: state.mailSeq }, headers: [], reset: true };
     }
+    // All received mail is every new message; a label is the messages it came onto since the cursor.
     const ids = new Set(
-      state.labelLog.filter((e) => e.seq > cursor.seq && e.labelId === folderId).map((e) => e.messageId),
+      folderId === MAIL_FOLDER_RECEIVED
+        ? state.messages.filter((m) => (m.mailSeq ?? 0) > cursor.seq).map((m) => m.id)
+        : state.labelLog.filter((e) => e.seq > cursor.seq && e.labelId === folderId).map((e) => e.messageId),
     );
     const found = state.messages
       .filter((m) => ids.has(m.id) && this.inLabel(m, folderId) && receivedAtOrAfter(m.date, input.since))

@@ -16,7 +16,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { providerMode, providerWorkspace } from '../connectors/providers';
 import type { Db, Tx } from '../db/client';
 import { connections } from '../db/schema/index';
-import { financeMailFolders, takenByFinance } from '../finance/mail/exclusion';
+import { financeMailExclusion, financeMailRecords, takenByFinance } from '../finance/mail/exclusion';
 import type { Services } from '../services';
 import { withAccountToken } from '../things/accounts/reads';
 
@@ -134,8 +134,9 @@ export interface Sweep {
 
 /**
  * The newest inbox mail of the last 48 hours across all connected mailboxes, newest first, without the person's own
- * mail and without mail Finance takes (its label or folder), bulk mail marked. A mailbox that can't be read is skipped
- * this time (`partial`).
+ * mail and without mail Finance takes (its label or folder; with the inbox or all received mail as a Finance source,
+ * what Finance's record of each message says), bulk mail marked. A mailbox that can't be read is skipped this time
+ * (`partial`).
  */
 export async function sweepMail(
   services: Services,
@@ -145,7 +146,7 @@ export async function sweepMail(
 ): Promise<Sweep> {
   const ownAddresses = accounts.map((a) => a.email).filter(Boolean);
   // Invoices Finance reads are left out here, before any list is built, so no AI pass reads them.
-  const finance = await financeMailFolders(
+  const finance = await financeMailExclusion(
     services.db,
     accounts.map((a) => a.connectionId),
   );
@@ -167,6 +168,11 @@ export async function sweepMail(
       continue;
     }
     readAt = Math.min(readAt, read.at);
+    const records = await financeMailRecords(
+      services.db,
+      finance.broad.get(account.connectionId) ?? [],
+      read.items.map((m) => m.id),
+    );
     for (const m of read.items) {
       const key = mailEventKey(account.connectionId, m.id);
       if (seen.has(key)) continue;
@@ -174,7 +180,7 @@ export async function sweepMail(
       const at = m.date ? Date.parse(m.date) : Number.NaN;
       if (Number.isFinite(at) && at < cutoff) continue;
       if (aheadMailOwn({ from: m.from, ownAddresses })) continue;
-      if (takenByFinance(finance, account.connectionId, m)) continue;
+      if (takenByFinance(finance, records, account.connectionId, m)) continue;
       out.push({
         key,
         version: mailVersion(m.id),

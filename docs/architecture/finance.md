@@ -337,12 +337,16 @@ or use a browser (adapted in `managed/dispatcher.ts`). Finance sends no push of 
 
 Finance reads invoices from mail by itself, separately from mail automations. The owner picks a **mail source**: one
 of their own mail connections, one label (Gmail) or folder (IMAP) in it, the administrations its invoices may be for,
-and the day it starts from (`finance_mail_sources`). Outlook can't be read this way yet: its folders answer
-`not_built`. Finance only lists and reads that folder's mail. It never sends, marks, moves or labels anything.
+and the day it starts from (`finance_mail_sources`). The folder can be the inbox (`INBOX`, Gmail's label id and the
+IMAP path), on Gmail all received mail (`whombat:received`, inbox and archive), or one of the person's own labels or
+folders; the ids of the first two are core's `MAIL_FOLDER_INBOX` and `MAIL_FOLDER_RECEIVED` (`@whombat/core/finance`).
+Outlook can't be read this way yet: its folders answer `not_built`. Finance only lists and reads that folder's mail.
+It never sends, marks, moves or labels anything.
 
 - **Routes** (`routes/mail.ts`): the sources with their counts (stored, waiting, gone) and last problem; the labels or
-  folders of one of the owner's connections (the person's own, not the inbox or the special folders); add or change a
-  source; remove one; and a backfill to a day. A folder new to a source is checked with the provider first, and its
+  folders of one of the owner's connections (the inbox first; on Gmail all received mail, then the person's own labels;
+  on IMAP the folders other than Sent, Drafts, Trash, Spam and All Mail, Archive among them); add or change a source;
+  remove one; and a backfill to a day. A folder new to a source is checked with the provider first, and its
   name is the provider's own. The same connection and folder again changes the source already there. A source moved
   to another folder starts over there and forgets the old folder's message records. Saving a source with `forgetGone`
   drops its `gone` and `skipped` records once the owner dealt with them. Only the owner's own connections count; their sign-in
@@ -352,7 +356,9 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
   (`finance-mail`). Only that signer may move a source's place or record a message.
 - **Its place in a folder** (`mail/cursor.ts`) has two parts. The **feed** is the folder's change feed: Gmail's history
   scoped to the label, with both `messageAdded` and `labelAdded`, so mail given the label later is seen; or new IMAP
-  UIDs. It starts before anything is read. A **look** reads the folder's mail since a day, newest first, 50 a page: the
+  UIDs. All received mail has no label (`connectors/gmail-folders.ts`): its look lists `after:… -in:sent -in:drafts
+  -in:chats` (Spam and Trash are left out by default), its feed is history's `messageAdded` without a label, and a
+  message with SENT, DRAFT, SPAM, TRASH or CHAT is left out. It starts before anything is read. A **look** reads the folder's mail since a day, newest first, 50 a page: the
   first read from the start day, a backfill, or a new look when the provider forgot the feed (Gmail's history expired,
   IMAP renumbered the folder), again from the start day. A look goes on until it reaches its day, however much mail
   that is; the source keeps the oldest message it reached (`scan.reachedMs`), which the apps show as `reading`
@@ -384,8 +390,20 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
 - Removing a source drops its message records. The documents and their source rows stay, so reading the folder again
   later stores nothing twice.
 
-Looks ahead leaves out mail in a Finance source's label or folder when it sweeps the inbox, before any triage list,
-matter or check is made (`mail/exclusion.ts`).
+Looks ahead leaves out mail Finance takes when it sweeps the inbox, before any triage list, matter or check is made
+(`mail/exclusion.ts`). Mail in a Finance source's own label or folder is left out whole. With the inbox or all
+received mail as an enabled source, that would be the whole inbox, so Looks ahead reads the source's record of each
+message (`finance_mail_items`, by the message id both use: Gmail's message id, or the IMAP folder, UIDVALIDITY and
+UID): mail Finance found no invoice in (`no_documents`) is Looks ahead's; any other record keeps it out; mail without a
+record yet stays out of this sweep when it came on or after the source's day (or the earlier day of a look still
+going), and is Looks ahead's when it came before, since Finance never reads it. A Gmail account connected as plain
+IMAP is the exception: Looks ahead reads its inbox through All Mail, under other ids, so that inbox's mail from the
+source's day stays out.
+
+The web's dialog (Settings → Finance → Mail) adds a mailbox with several folders at once: one source per folder ticked,
+saved one after the other in the order shown, with the same businesses, day and switch. A folder already read on that
+mailbox shows ticked and can't be picked; changing a source keeps its one folder. The inbox and all received mail are
+named in the person's language by their ids, and come first.
 
 ## The ledger
 
