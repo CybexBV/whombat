@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- The council now sits as four painted elders from Dusty’s world, in front of a painted burrow wall, each showing
+  how its member is doing.
 - Finance keeps your businesses’ books on your Whombat, in the web app: invoices sorted per business, bookings you
   approve, the bank matched and your accountant’s figures compared. It’s off until you turn it on in Settings →
   Finance.

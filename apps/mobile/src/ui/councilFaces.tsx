@@ -1,16 +1,14 @@
 /**
- * The council's faces, small: its elders' heads (`@whombat/avatars` `elderSvg`, one per seat) in overlapping rounds, as
- * the council's room draws them at its table. Beside “What the council decided”, a point's council advice and T3 Code's
- * line while the council reviews. Decoration only: the words beside them say it is the council.
+ * The council's faces, small: its painted elders' smiling heads (one per seat, `@whombat/avatars` `elderAt`) in
+ * overlapping rounds, as the council's room seats them at its table. Beside “What the council decided”, a point's
+ * council advice and T3 Code's line while the council reviews. Decoration only: the words beside them say it is the
+ * council.
  */
-import { ELDER_VIEWBOX, elderSvg } from '@whombat/avatars';
-import { useId, useMemo } from 'react';
+import { elderAt } from '@whombat/avatars';
+import { Image as PictureView } from 'expo-image';
 import { View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
+import { ELDER_FACE_FILES } from '../avatars/elderFiles';
 import { useTheme } from '../theme/theme';
-
-/** How far the drawing reaches past the head on each side: its head spans about 87% of its width, from the top. */
-const HEAD_SHARE = 0.87;
 
 export function CouncilFaces({
   size = 22,
@@ -26,23 +24,13 @@ export function CouncilFaces({
   ring?: string;
 }) {
   const theme = useTheme();
-  const id = useId();
-  const width = Math.round(size / HEAD_SHARE);
-  const height = Math.round((width * ELDER_VIEWBOX.height) / ELDER_VIEWBOX.width);
-  const faces = useMemo(
-    () =>
-      Array.from({ length: count }, (_, seat) =>
-        elderSvg({ seat, pose: 'waiting', idPrefix: `faces${id}${seat}` }),
-      ),
-    [count, id],
-  );
   return (
     <View
       style={{ flexDirection: 'row' }}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      {faces.map((xml, seat) => (
+      {Array.from({ length: count }, (_, seat) => (
         <View
           // biome-ignore lint/suspicious/noArrayIndexKey: the seats never reorder
           key={seat}
@@ -57,9 +45,11 @@ export function CouncilFaces({
             overflow: 'hidden',
           }}
         >
-          <View style={{ position: 'absolute', top: -1, left: (size - width) / 2 }}>
-            <SvgXml xml={xml} width={width} height={height} color={theme.colors.ink2} />
-          </View>
+          <PictureView
+            source={ELDER_FACE_FILES[elderAt(seat)]}
+            style={{ width: size, height: size }}
+            transition={0}
+          />
         </View>
       ))}
     </View>

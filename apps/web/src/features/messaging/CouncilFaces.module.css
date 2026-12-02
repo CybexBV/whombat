@@ -12,7 +12,6 @@
   background: var(--sf2);
   box-shadow: 0 0 0 2px var(--bg);
   object-fit: cover;
-  object-position: 50% 12%;
 }
 
 .face:last-child {

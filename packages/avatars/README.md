@@ -82,3 +82,12 @@ is an old wombat at the council's table, its seat choosing the robe and what it 
 sits. `elderSvg` returns one SVG document as a string whose ids all start with `idPrefix`, so many elders share a page.
 The web puts it inline and animates the parts marked `data-elder` with CSS; the phone draws it with react-native-svg's
 `SvgXml`.
+
+The council's elders (`src/elders.ts`): four painted elders, one per seat (`elderAt(seat)`: the scholar, the tinker,
+the weaver, the wanderer, then again), each in six poses (`ELDER_POSES`), in `art/council/<elder>-<pose>@2x.webp`
+(300 × 300) and `@3x.webp` (450 × 450); each elder's smiling head in `art/council/<elder>-face.webp` (96 × 96) for the
+council's small faces; the burrow's wall behind them in `art/council/room.webp` (1536 × 512). All are made by
+`scripts/export-art.sh` from `docs/design-handoff/dusty/approved/council/`. The paintings carry no symbols:
+`elderMarkSvg(pose)` gives the thought dots or the z the apps draw over an elder's shoulder. The web loads the files
+through `@whombat/avatars/elder-urls`; the phones `require()` them (`apps/mobile/src/avatars/elderFiles.ts`).
+

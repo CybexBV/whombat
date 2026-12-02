@@ -1,5 +1,5 @@
 /**
- * @whombat/avatars: the agent's pictures, people's initials and the council's elders.
+ * @whombat/avatars: the agent's pictures, people's initials and the council's elders' names.
  *
  * The agent is always the painted Dusty (Whombat docs/decisions/painted-dusty.md), shown as still pictures: one per
  * state, exported into `art/` by `scripts/export-art.sh` from the approved masters in
@@ -88,4 +88,13 @@ export function avatarFileOf(state: FaceState, variant: AvatarVariant): string {
   return `dusty-${state}-${suffix}.webp`;
 }
 
-export { ELDER_VIEWBOX, elderSvg } from './elders';
+export {
+  ELDER_MARK_VIEWBOX,
+  ELDER_POSES,
+  ELDER_RATIO,
+  ELDERS,
+  type ElderName,
+  type ElderPose,
+  elderAt,
+  elderMarkSvg,
+} from './elders';

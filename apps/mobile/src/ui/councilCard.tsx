@@ -5,8 +5,8 @@
  * it is now.
  *
  * While it works the card is open on its work: the council's steps under the title (Look · Plan · Go-ahead · Build ·
- * Check, the current one marked), then the council's room: each member an elder at one table (`@whombat/avatars`
- * `elderSvg`), an elder thinking breathing slowly (still with Remove animations), and in front of each its plaque — its
+ * Check, the current one marked), then the council's room: each member a painted elder at one table in front of the
+ * burrow's painted wall (`@whombat/avatars` `elderAt`), thought dots over one that thinks, and in front of each its plaque — its
  * model, its provider's mark and name, what it does now, its score and verdict or its state and how long, and once it
  * answered “Read its answer”, which opens that answer under the table. Stop is a quiet word at the bottom right,
  * and in the ⋯ on the status line with Council settings; both ask first. Details keeps the rest: the earlier rounds
@@ -16,7 +16,7 @@
  * when they don't fit), the members whose answers can still be read, the plan and the pictures of what changed with
  * their numbered notes (a picture opens the image viewer). Its tasks are on the delegation card under it while it builds.
  */
-import { ELDER_VIEWBOX, elderSvg } from '@whombat/avatars';
+import { ELDER_MARK_VIEWBOX, elderAt, elderMarkSvg } from '@whombat/avatars';
 import {
   type CouncilMemberView,
   type CouncilScoreTable,
@@ -27,7 +27,8 @@ import {
   councilWords,
 } from '@whombat/client';
 import { type CouncilKind, type CouncilMark, type CouncilStage, formatClock } from '@whombat/core';
-import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
+import { Image as PictureView } from 'expo-image';
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -37,7 +38,8 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop, SvgXml } from 'react-native-svg';
+import Svg, { Circle, SvgXml } from 'react-native-svg';
+import { COUNCIL_ROOM_FILE, ELDER_FILES } from '../avatars/elderFiles';
 import type { CouncilItem } from '../data/council';
 import type { FileAccess } from '../data/fileAccess';
 import type { MessageFileActions } from '../data/useFiles';
@@ -332,13 +334,19 @@ function roomLayout(width: number, seats: number) {
     gap,
     side,
     elderWidth,
-    elderHeight: Math.round((elderWidth * ELDER_VIEWBOX.height) / ELDER_VIEWBOX.width),
+    // The paintings are square.
+    elderHeight: elderWidth,
   };
 }
 
+/** The wall painting's width over its height; the room shows its top, as wide as the room. */
+const WALL_RATIO = 3;
+/** The room's space above the elders, as a share of its width: the painted lamp hangs there. */
+const LAMP_SHARE = 0.07;
+
 /**
- * The council's room: a burrow with a lamp in it, each member an elder at one table, its plaque in front of it. The
- * drawings are hidden from screen readers; each plaque reads as one line (`label`). While the council works a plaque's
+ * The council's room: the burrow's painted wall, each member a painted elder at one table, its plaque in front of it.
+ * The paintings are hidden from screen readers; each plaque reads as one line (`label`). While the council works a plaque's
  * “Read its answer” opens that answer under the table, one at a time; a finished card reads them under Details.
  */
 function CouncilRoom({
@@ -352,14 +360,13 @@ function CouncilRoom({
 }) {
   const theme = useTheme();
   const still = useContext(CardStillContext);
-  // SVG ids take letters and digits only.
-  const id = useId().replace(/[^\w-]/g, '');
   const [openId, setOpenId] = useState<string | null>(null);
   // The room's own width, measured: it changes when a foldable opens or folds, or the phone turns. Until it is known,
   // the window's width less the chat's margins stands in, so the card doesn't jump.
   const screen = useWindowDimensions();
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const layout = roomLayout(size?.width ?? screen.width - 48, members.length);
+  const roomWidth = size?.width ?? screen.width - 48;
+  const layout = roomLayout(roomWidth, members.length);
   const read = reading && !still;
   const open = read ? members.find((m) => m.id === openId && m.answer) : undefined;
   const room = theme.room;
@@ -379,28 +386,35 @@ function CouncilRoom({
           borderBottomRightRadius: theme.radii.card,
         }}
       >
-        {/* Drawn at the room's measured size and again when it changes: an absolutely placed Svg doesn't follow its
-            parent when only the room widens (Hide threads on an opened foldable), not the window. */}
-        <Svg
-          key={size ? `${size.width}x${size.height}` : 'guess'}
-          width={size?.width ?? '100%'}
-          height={size?.height ?? '100%'}
-          style={{ position: 'absolute', top: 0, left: 0 }}
-          preserveAspectRatio="none"
+        {/* The wall, as wide as the room, from its top (its lamp over the elders); its own colour below, a dusk over
+            it on a dark page. */}
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: room.roomWall,
+          }}
         >
-          <Defs>
-            <LinearGradient id={`${id}den`} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={room.roomTop} />
-              <Stop offset="1" stopColor={room.roomBottom} />
-            </LinearGradient>
-            <RadialGradient id={`${id}lamp`} cx="0.5" cy="0.18" rx="0.6" ry="0.7" fx="0.5" fy="0.18">
-              <Stop offset="0" stopColor={room.roomLamp} />
-              <Stop offset="1" stopColor={room.roomLamp} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill={`url(#${id}den)`} />
-          <Rect width="100%" height="100%" fill={`url(#${id}lamp)`} />
-        </Svg>
+          <PictureView
+            source={COUNCIL_ROOM_FILE}
+            style={{ width: roomWidth, height: roomWidth / WALL_RATIO }}
+            contentFit="cover"
+            transition={0}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: room.roomDim,
+            }}
+          />
+        </View>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
@@ -409,19 +423,11 @@ function CouncilRoom({
             alignItems: 'flex-end',
             gap: layout.gap,
             paddingHorizontal: layout.side,
-            paddingTop: 16,
+            paddingTop: Math.round(roomWidth * LAMP_SHARE),
           }}
         >
           {members.map((m, i) => (
-            <Elder
-              key={m.id}
-              seat={i}
-              member={m}
-              idPrefix={`${id}e${i}`}
-              still={still}
-              width={layout.elderWidth}
-              height={layout.elderHeight}
-            />
+            <Elder key={m.id} seat={i} member={m} width={layout.elderWidth} height={layout.elderHeight} />
           ))}
         </View>
         <View
@@ -476,46 +482,42 @@ function CouncilRoom({
   );
 }
 
-/** One elder; while it thinks it breathes slowly (still on a card's copy and with Remove animations). */
+/** One painted elder in its pose, with the thought dots or the z the app draws over its shoulder (still). */
 function Elder({
   seat,
   member,
-  idPrefix,
-  still,
   width,
   height,
 }: {
   seat: number;
   member: CouncilMemberView;
-  idPrefix: string;
-  still: boolean;
   /** Its size in points: it sits on the table, as wide as its seat up to `ELDER_MAX`. */
   width: number;
   height: number;
 }) {
   const theme = useTheme();
-  const reduced = useReducedMotion();
-  const breath = useSharedValue(0);
-  const moving = member.pose === 'thinking' && !still && !reduced;
-  useEffect(() => {
-    if (!moving) return;
-    breath.value = withRepeat(withTiming(1, { duration: 2250, easing: Easing.inOut(Easing.quad) }), -1, true);
-    return () => {
-      cancelAnimation(breath);
-      breath.value = 0;
-    };
-  }, [moving, breath]);
-  const breathe = useAnimatedStyle(() => ({ transform: [{ translateY: breath.value * 1.5 }] }));
+  const mark = elderMarkSvg(member.pose);
+  const markWidth = Math.round(width * 0.22);
   return (
     <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
-      <Animated.View style={[{ width, height }, moving ? breathe : null]}>
-        <SvgXml
-          xml={elderSvg({ seat, pose: member.pose, idPrefix })}
-          width={width}
-          height={height}
-          color={theme.colors.ink2}
+      <View style={{ width, height }}>
+        <PictureView
+          source={ELDER_FILES[elderAt(seat)][member.pose]}
+          style={{ width, height }}
+          contentFit="contain"
+          transition={0}
         />
-      </Animated.View>
+        {mark ? (
+          <View style={{ position: 'absolute', top: 0, right: Math.round(width * 0.04) }}>
+            <SvgXml
+              xml={mark}
+              width={markWidth}
+              height={Math.round((markWidth * ELDER_MARK_VIEWBOX.height) / ELDER_MARK_VIEWBOX.width)}
+              color={theme.room.roomMark}
+            />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
