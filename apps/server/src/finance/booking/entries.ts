@@ -5,7 +5,7 @@
  * books, and who approved it when, through which card. Reads only.
  */
 import type { FinanceEntry, FinanceEntryTrail } from '@whombat/core';
-import { and, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -21,34 +21,45 @@ import { notFound } from '../../lib/errors';
 import { loadEntries } from '../views';
 import { proposalView } from './proposals';
 
+interface EntriesQuery {
+  administrationId: string;
+  from?: string;
+  to?: string;
+  accountCode?: string;
+}
+
+/** The entries a journal query takes, on every page. */
+const entriesIn = (burrowId: string, query: EntriesQuery) => [
+  eq(financeEntries.burrowId, burrowId),
+  eq(financeEntries.adminId, query.administrationId),
+  query.from ? gte(financeEntries.entryDate, query.from) : undefined,
+  query.to ? lte(financeEntries.entryDate, query.to) : undefined,
+  query.accountCode
+    ? sql`exists (select 1 from ${financeLines} join ${financeAccounts} on ${financeAccounts.id} = ${financeLines.accountId}
+              where ${financeLines.entryId} = ${financeEntries.id} and ${financeAccounts.code} = ${query.accountCode})`
+    : undefined,
+];
+
+/** How many entries a journal query takes, over every page. */
+export async function countEntries(db: Db, burrowId: string, query: EntriesQuery): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(financeEntries)
+    .where(and(...entriesIn(burrowId, query)));
+  return Number(row?.n ?? 0);
+}
+
 export async function listEntries(
   db: Db,
   burrowId: string,
-  query: {
-    administrationId: string;
-    from?: string;
-    to?: string;
-    accountCode?: string;
-    cursor?: string;
-    limit: number;
-  },
+  query: EntriesQuery & { cursor?: string; limit: number },
 ): Promise<{ entries: FinanceEntry[]; nextCursor: string | null }> {
   const before = query.cursor && /^\d+$/.test(query.cursor) ? Number(query.cursor) : null;
   const rows = await db
     .select({ id: financeEntries.id, number: financeEntries.number })
     .from(financeEntries)
     .where(
-      and(
-        eq(financeEntries.burrowId, burrowId),
-        eq(financeEntries.adminId, query.administrationId),
-        query.from ? gte(financeEntries.entryDate, query.from) : undefined,
-        query.to ? lte(financeEntries.entryDate, query.to) : undefined,
-        before !== null ? lt(financeEntries.number, before) : undefined,
-        query.accountCode
-          ? sql`exists (select 1 from ${financeLines} join ${financeAccounts} on ${financeAccounts.id} = ${financeLines.accountId}
-              where ${financeLines.entryId} = ${financeEntries.id} and ${financeAccounts.code} = ${query.accountCode})`
-          : undefined,
-      ),
+      and(...entriesIn(burrowId, query), before !== null ? lt(financeEntries.number, before) : undefined),
     )
     .orderBy(sql`${financeEntries.number} desc`)
     .limit(query.limit + 1);

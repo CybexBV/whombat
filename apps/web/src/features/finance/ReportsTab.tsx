@@ -42,7 +42,16 @@ import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { EntryTrail } from './JournalTab';
-import { comparisonSources, comparisonState, daysLate, vatCoverage, vatDueDate, vatLines } from './model';
+import {
+  comparisonSources,
+  comparisonState,
+  daysLate,
+  fiscalYearsSince,
+  periodsSince,
+  vatCoverage,
+  vatDueDate,
+  vatLines,
+} from './model';
 import {
   BusinessSelect,
   Dot,
@@ -100,7 +109,9 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
   const [csvFailed, setCsvFailed] = useState(false);
   if (!admin) return <div className={fin.body} />;
   const day = today();
-  const periods = recentPeriods(admin.vatPeriod, day, admin.vatPeriod === 'month' ? 12 : 6);
+  // Every period since the books' first day, so an older quarter or year opens from the picker too.
+  const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
+  const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
   // Without a choice: the last VAT period that is over, as the accountant last filed it.
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
   const period = search.period && report !== 'open' ? search.period : (periods[1] ?? periods[0] ?? year);
@@ -111,10 +122,10 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
     const r = trialRange(p, admin.fiscalYearStartMonth);
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
-  const choices =
-    report === 'trial'
-      ? [...periods, year].map((p) => ({ value: p, label: periodLabel(p) }))
-      : periods.map((p) => ({ value: p, label: periodLabel(p) }));
+  const choices = (report === 'trial' ? [...periods, ...years] : periods).map((p) => ({
+    value: p,
+    label: periodLabel(p),
+  }));
 
   const exportCsv = async () => {
     setMenu(false);
@@ -373,7 +384,7 @@ function Ledger({
     },
     (page) => page.nextCursor,
   );
-  if (ledger.error && !ledger.data)
+  if (ledger.error && !ledger.loaded)
     return (
       <tr className={fin.drill}>
         <td />
@@ -382,7 +393,7 @@ function Ledger({
         </td>
       </tr>
     );
-  const pages = ledger.data?.pages ?? [];
+  const pages = ledger.pages;
   const first = pages[0];
   if (!first) return null;
   const c = admin.baseCurrency;
@@ -433,7 +444,7 @@ function Ledger({
           ) : null}
         </Fragment>
       ))}
-      {ledger.hasNextPage ? (
+      {ledger.hasMore ? (
         <tr className={fin.drill}>
           <td />
           <td colSpan={3}>
@@ -441,8 +452,8 @@ function Ledger({
               type="button"
               className={fin.linkish}
               data-ledger-more=""
-              disabled={ledger.isFetchingNextPage}
-              onClick={() => void ledger.fetchNextPage()}
+              disabled={ledger.busy}
+              onClick={ledger.more}
             >
               {t('fin.showMore')}
             </button>
@@ -549,9 +560,9 @@ function Vat({
     { params: { burrow }, query: { administrationId: admin.id, period } },
     (page) => page.toReviewNext,
   );
-  if (chain.error && !chain.data)
+  if (chain.error && !chain.loaded)
     return <EmptyCard title={notEuro(chain.error) ? refused(chain.error) : t('fin.loadFailed')} />;
-  const pages = chain.data?.pages ?? [];
+  const pages = chain.pages;
   const report = pages[0];
   if (!report) return null;
   const lines = vatLines(report.rubrics);
@@ -579,9 +590,7 @@ function Vat({
             </div>
           </div>
           <ReviewRows burrow={burrow} admin={admin} lines={review} fmt={fmt} />
-          {chain.hasNextPage ? (
-            <MoreReview onMore={() => void chain.fetchNextPage()} busy={chain.isFetchingNextPage} fmt={fmt} />
-          ) : null}
+          {chain.hasMore ? <MoreReview onMore={chain.more} busy={chain.busy} fmt={fmt} /> : null}
         </section>
       ) : null}
       {report.closed ? null : (

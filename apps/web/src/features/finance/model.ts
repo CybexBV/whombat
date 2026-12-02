@@ -15,7 +15,6 @@ import type {
   FinanceComparison,
   FinanceCounts,
   FinanceDossier,
-  FinanceDossierSummary,
   FinanceImport,
   FinancePeriod,
   FinanceProposal,
@@ -24,6 +23,7 @@ import type {
   ProposalLine,
   QuestionReason,
   VatCode,
+  VatPeriod,
   VatRubric,
   VatRubricRow,
 } from '@whombat/core';
@@ -31,15 +31,19 @@ import { QuestionReason as Reasons, VatRubric as Rubrics, VatCode as VatCodes } 
 import { FINANCE_ERROR_CODES, type FinanceErrorCode } from '@whombat/core/contracts';
 import {
   type AmountNotation,
+  addDays,
   currencyExponent,
   decimalToMinor,
+  fiscalYearOf,
   isReverseCharge,
   minorToDecimal,
   parseAmount,
   parseDecimalText,
+  periodRange,
   proposalLine,
   type ReverseChargeMissing,
   reverseChargePair,
+  vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
 import type { DocumentFilter } from './search';
@@ -127,48 +131,15 @@ export function isToDo(d: { status: DossierStatus }): boolean {
   return d.status !== 'booked' && d.status !== 'not_invoice' && d.status !== 'duplicate';
 }
 
-/** How many documents each filter chip holds, counted from the whole unfiltered list. */
-export function documentCounts(rows: readonly { status: DossierStatus }[]): Record<DocumentFilter, number> {
-  return {
-    all: rows.length,
-    todo: rows.filter(isToDo).length,
-    booked: rows.filter((d) => d.status === 'booked').length,
-    not: rows.filter((d) => d.status === 'not_invoice').length,
-  };
-}
-
-/** The status the box filters on for a chip (To do is filtered here: it is several statuses). */
-export function filterStatus(filter: DocumentFilter): DossierStatus | undefined {
-  return filter === 'booked' ? 'booked' : filter === 'not' ? 'not_invoice' : undefined;
-}
-
-/** Documents for a chip and what was typed: a supplier's name, a number or an amount (`1391,50`, `1.391,50`). */
-export function filterDocuments(
-  rows: readonly FinanceDossierSummary[],
-  filter: DocumentFilter,
-  q: string | undefined,
-): FinanceDossierSummary[] {
-  const shown = filter === 'todo' ? rows.filter(isToDo) : [...rows];
-  const needle = (q ?? '').trim().toLowerCase();
-  if (!needle) return shown;
-  const cents = amountOf(needle);
-  return shown.filter(
-    (d) =>
-      (d.counterpartyName ?? '').toLowerCase().includes(needle) ||
-      (d.invoiceNumber ?? '').toLowerCase().includes(needle) ||
-      (cents !== null && d.totalGross !== null && Math.abs(d.totalGross) === cents),
-  );
-}
-
-/** An amount typed in either language's way, in cents; null when it isn't one. */
-export function amountOf(text: string): number | null {
-  const t = text.replace(/[€\s]/g, '');
-  if (!/^\d[\d.,]*$/.test(t)) return null;
-  const last = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
-  const decimals = last >= 0 && t.length - last - 1 <= 2 ? t.slice(last + 1) : '';
-  const whole = (decimals ? t.slice(0, last) : t).replace(/[.,]/g, '');
-  if (!whole) return null;
-  return Number(whole) * 100 + (decimals ? Number(decimals.padEnd(2, '0')) : 0);
+/**
+ * What the box filters on for a chip, before it cuts the list into pages: To do is several statuses (`isToDo`), so an
+ * old document still to do is found however many newer ones were booked.
+ */
+export function documentQuery(filter: DocumentFilter): { status?: DossierStatus; todo?: true } {
+  if (filter === 'todo') return { todo: true };
+  if (filter === 'booked') return { status: 'booked' };
+  if (filter === 'not') return { status: 'not_invoice' };
+  return {};
 }
 
 /**
@@ -180,14 +151,33 @@ export function fxRateOf(text: string): string | null {
   return /^\d{1,9}(\.\d{1,10})?$/.test(rate) && Number(rate) > 0 ? rate : null;
 }
 
-/** The first open question's reason per document. */
-export function reasonsByDossier(questions: readonly FinanceQuestion[]): Map<string, QuestionReason> {
-  const out = new Map<string, QuestionReason>();
-  for (const q of questions) {
-    if (q.status !== 'open' || !q.dossierId || out.has(q.dossierId)) continue;
-    out.set(q.dossierId, q.reason);
+/* Period pickers ------------------------------------------------------------------------------------------------- */
+
+/** The most choices a period picker offers, so books kept for decades still open a short list quickly. */
+const PERIOD_CHOICES_MAX = 400;
+
+/**
+ * The periods of `kind` to choose from, newest first: the one `day` is in back to the one the business's first day
+ * (`since`) is in, so an older VAT quarter or month opens from the picker, not only by editing the address.
+ */
+export function periodsSince(kind: VatPeriod, day: string, since: string): string[] {
+  const out: string[] = [];
+  let at = day;
+  while (out.length < PERIOD_CHOICES_MAX) {
+    const key = vatPeriodOf(at, kind);
+    out.push(key);
+    const { from } = periodRange(key);
+    if (from <= since) break;
+    at = addDays(from, -1);
   }
   return out;
+}
+
+/** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
+export function fiscalYearsSince(day: string, since: string, startMonth: number): string[] {
+  const last = fiscalYearOf(day, startMonth);
+  const first = Math.min(last, fiscalYearOf(since, startMonth));
+  return Array.from({ length: Math.min(last - first + 1, PERIOD_CHOICES_MAX) }, (_, i) => String(last - i));
 }
 
 /* Questions ------------------------------------------------------------------------------------------------------- */
@@ -195,17 +185,21 @@ export function reasonsByDossier(questions: readonly FinanceQuestion[]): Map<str
 export interface QuestionGroup {
   /** Null for the documents that wait for a business. */
   administrationId: string | null;
-  count: number;
+  /** How many wait, as the box counts them over every page; null when it didn't say and some aren't read yet. */
+  count: number | null;
   reasons: { reason: QuestionReason; questions: FinanceQuestion[] }[];
 }
 
 /**
  * Open questions by business (the ones waiting for a business first, then the businesses in their order) and by reason
- * within each, in the reasons' own order: a backfill of a hundred invoices is one group, not a hundred rows.
+ * within each, in the reasons' own order: a backfill of a hundred invoices is one group, not a hundred rows. Each
+ * group's count is the box's (`counts`, over every page), or what was read once every page is (`complete`).
  */
 export function groupQuestions(
   questions: readonly FinanceQuestion[],
   adminOrder: readonly string[],
+  counts?: readonly { administrationId: string | null; count: number }[],
+  complete = true,
 ): QuestionGroup[] {
   const groups = new Map<string | null, Map<QuestionReason, FinanceQuestion[]>>();
   for (const q of questions) {
@@ -225,11 +219,9 @@ export function groupQuestions(
       const reasons = Reasons.options
         .filter((r) => byReason.has(r))
         .map((reason) => ({ reason, questions: byReason.get(reason) ?? [] }));
-      return {
-        administrationId,
-        count: reasons.reduce((n, r) => n + r.questions.length, 0),
-        reasons,
-      };
+      const told = counts?.find((c) => c.administrationId === administrationId)?.count;
+      const read = reasons.reduce((n, r) => n + r.questions.length, 0);
+      return { administrationId, count: told ?? (complete ? read : null), reasons };
     });
 }
 
@@ -645,11 +637,15 @@ export function newDraftRow(rows: readonly DraftRow[]): DraftRow {
   };
 }
 
-const cents = (text: string, locale: string, exponent: number): number | null => {
+/**
+ * A debit or credit as typed on a booking line: empty is zero, and a negative amount isn't one (the other side is), so
+ * it is refused rather than left out.
+ */
+export function lineAmount(text: string, locale: string, exponent: number): number | null {
   if (!text.trim()) return 0;
   const n = typedAmount(text, locale, exponent);
   return n === null || n < 0 ? null : n;
-};
+}
 
 /**
  * One row as the line to save, or null while an amount can't be read or a new line has no account. A placeholder the
@@ -658,8 +654,8 @@ const cents = (text: string, locale: string, exponent: number): number | null =>
  * whose VAT base was its own amount no longer has that base (a VAT line keeps the base of the purchase it is on).
  */
 function rowLine(row: DraftRow, description: string, exponent: number, locale: string): ProposalLine | null {
-  const debit = cents(row.debit, locale, exponent);
-  const credit = cents(row.credit, locale, exponent);
+  const debit = lineAmount(row.debit, locale, exponent);
+  const credit = lineAmount(row.credit, locale, exponent);
   if (debit === null || credit === null || (!row.account && !row.line)) return null;
   const { placeholder, ...base } = row.line ?? proposalLine('', 0, { description });
   const code = row.vatCode || null;

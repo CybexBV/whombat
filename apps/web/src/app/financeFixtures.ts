@@ -22,9 +22,11 @@ import { api, matchPath } from '@whombat/core/contracts';
 import {
   addDays,
   addMonths,
+  currencyExponent,
   fiscalYearOf,
   monthOf,
   periodRange,
+  searchedAmount,
   VAT_NL_RUBRIC_COVERAGE,
   vatPeriodOf,
 } from '@whombat/core/finance';
@@ -340,20 +342,42 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const only = q('administrationId');
         const staging = q('staging') === 'true' || q('staging') === '1';
         const st = q('status');
+        const todo = q('todo') === 'true' || q('todo') === '1';
+        const typed = (q('q') ?? '').trim().toLowerCase();
         const limit = Number(q('limit') ?? 50);
-        const rows = world.dossiers
-          .filter(
-            (d) =>
-              (!only || d.administrationId === only) &&
-              (!staging || d.administrationId === null) &&
-              (!st || d.status === st),
-          )
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        const scoped = world.dossiers.filter(
+          (d) => (!only || d.administrationId === only) && (!staging || d.administrationId === null),
+        );
+        const settled = (d: FinanceDossier) => ['booked', 'not_invoice', 'duplicate'].includes(d.status);
+        // As the box matches what was typed: the name shown, the number, or the total in the invoice's own decimals.
+        const matches = (d: FinanceDossier) => {
+          const s = summary(d);
+          const cents = searchedAmount(typed, currencyExponent(s.currency));
+          return (
+            (s.counterpartyName ?? '').toLowerCase().includes(typed) ||
+            (s.invoiceNumber ?? '').toLowerCase().includes(typed) ||
+            (cents !== null && s.totalGross !== null && Math.abs(s.totalGross) === cents)
+          );
+        };
+        const rows = scoped
+          .filter((d) => (!st || d.status === st) && (!todo || !settled(d)) && (!typed || matches(d)))
           .sort((a, b) =>
             (b.fields.issueDate ?? b.createdAt).localeCompare(a.fields.issueDate ?? a.createdAt),
           );
         return json({
-          dossiers: rows.slice(0, limit).map(summary),
-          nextCursor: rows.length > limit ? 'more' : null,
+          dossiers: rows.slice(start, start + limit).map(summary),
+          nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
+          ...(start === 0
+            ? {
+                counts: {
+                  all: scoped.length,
+                  todo: scoped.filter((d) => !settled(d)).length,
+                  booked: scoped.filter((d) => d.status === 'booked').length,
+                  not: scoped.filter((d) => d.status === 'not_invoice').length,
+                },
+              }
+            : {}),
         });
       }
       case f.dossiersGet.id: {
@@ -418,8 +442,26 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             (!staging || x.administrationId === null) &&
             (!reason || x.reason === reason),
         );
-        const named = new Set(questions.map((x) => x.bankLineId).filter(Boolean));
-        return json({ questions, nextCursor: null, bankLines: world.lines.filter((l) => named.has(l.id)) });
+        const limit = Number(q('limit') ?? 50);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        const page = questions.slice(start, start + limit);
+        const named = new Set(page.map((x) => x.bankLineId).filter(Boolean));
+        const about = new Set(page.map((x) => x.dossierId).filter(Boolean));
+        const admins = [...new Set(questions.map((x) => x.administrationId))];
+        return json({
+          questions: page,
+          nextCursor: start + limit < questions.length ? `p${start + limit}` : null,
+          bankLines: world.lines.filter((l) => named.has(l.id)),
+          dossiers: world.dossiers.filter((d) => about.has(d.id)).map(summary),
+          ...(start === 0
+            ? {
+                counts: admins.map((id) => ({
+                  administrationId: id,
+                  count: questions.filter((x) => x.administrationId === id).length,
+                })),
+              }
+            : {}),
+        });
       }
       case f.proposalsList.id: {
         const only = q('administrationId');
@@ -433,7 +475,13 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         );
         // Newest first, as the box lists them.
         proposals.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        return json({ proposals: proposals.slice(0, Number(q('limit') ?? 200)), nextCursor: null });
+        const limit = Number(q('limit') ?? 50);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        return json({
+          proposals: proposals.slice(start, start + limit),
+          nextCursor: start + limit < proposals.length ? `p${start + limit}` : null,
+          ...(start === 0 ? { total: proposals.length } : {}),
+        });
       }
       case f.proposalsGet.id: {
         const p = proposalOf(params.proposalId);
@@ -510,7 +558,13 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
               (!account || e.lines.some((l) => l.accountCode === account)),
           )
           .sort((a, b) => b.number - a.number);
-        return json({ entries, nextCursor: null });
+        const limit = Number(q('limit') ?? 50);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        return json({
+          entries: entries.slice(start, start + limit),
+          nextCursor: start + limit < entries.length ? `p${start + limit}` : null,
+          ...(start === 0 ? { total: entries.length } : {}),
+        });
       }
       case f.entriesGet.id: {
         const e = world.entries.find((x) => x.id === params.entryId);

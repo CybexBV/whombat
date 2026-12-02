@@ -63,7 +63,7 @@ export function BankTab({
     { params: { burrow }, query: { ...scope, open: true, limit: PAGE } },
     (page) => page.nextCursor,
   );
-  const pages = lines.data?.pages ?? [];
+  const pages = lines.pages;
   const waiting = pages[0]?.waiting ?? [];
   const adminName = (id: string) => admins.find((a) => a.id === id)?.name ?? '';
   const rowProps = { burrow, admins, adminName, fmt };
@@ -92,7 +92,7 @@ export function BankTab({
           );
         })}
       </div>
-      {lines.error && !lines.data ? (
+      {lines.error && !lines.loaded ? (
         <EmptyCard title={t('fin.loadFailed')} />
       ) : pages[0] && pages[0].lines.length === 0 ? (
         <EmptyCard title={t('fin.bank.emptyTitle')} line={t('fin.bank.emptyLine')} />
@@ -121,14 +121,14 @@ export function BankTab({
               </tbody>
             </table>
           </div>
-          {lines.hasNextPage ? (
+          {lines.hasMore ? (
             <div className={cx(fin.row, fin.center)}>
               <button
                 type="button"
                 className={fin.linkish}
                 data-bank-more=""
-                disabled={lines.isFetchingNextPage}
-                onClick={() => void lines.fetchNextPage()}
+                disabled={lines.busy}
+                onClick={lines.more}
               >
                 {t('fin.showMore')}
               </button>

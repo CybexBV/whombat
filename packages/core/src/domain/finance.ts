@@ -531,6 +531,8 @@ export const FinanceDossierSummary = z.object({
   totalGross: MinorAmount.nullable(),
   currency: CurrencyCode.nullable(),
   openQuestions: z.number().int().min(0),
+  /** What its newest open question is about, so a list says what it waits on without reading every question. */
+  openReason: QuestionReason.nullable().optional(),
   createdAt: z.string(),
 });
 export type FinanceDossierSummary = z.infer<typeof FinanceDossierSummary>;

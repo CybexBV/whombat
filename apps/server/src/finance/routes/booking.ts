@@ -9,7 +9,7 @@ import { financeProposals } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import { entryWithTrail, listEntries } from '../booking/entries';
+import { countEntries, entryWithTrail, listEntries } from '../booking/entries';
 import { listProposals, proposalView } from '../booking/proposals';
 import {
   financeApproveProposal,
@@ -19,14 +19,19 @@ import {
   financeUpdateProposal,
 } from '../commands/booking';
 import { financeRoute } from '../module';
+import { countProposals } from '../reads';
 import { loadEntries, toFinanceProposal } from '../views';
 
 const F = api.finance;
 
 export const financeBookingRoutes: RouteDef[] = [
-  financeRoute(F.proposalsList, async ({ access, services, query }) =>
-    listProposals(services.db, access.burrow.id, query),
-  ),
+  financeRoute(F.proposalsList, async ({ access, services, query }) => {
+    const list = await listProposals(services.db, access.burrow.id, query);
+    // The first page says how many there are in all, so a screen never counts only what it has read.
+    return query.cursor
+      ? list
+      : { ...list, total: await countProposals(services.db, access.burrow.id, query) };
+  }),
 
   financeRoute(F.proposalsGet, async ({ access, services, params }) => {
     const [row] = await services.db
@@ -72,9 +77,10 @@ export const financeBookingRoutes: RouteDef[] = [
     return { proposal: await proposalView(ctx.services.db, row) };
   }),
 
-  financeRoute(F.entriesList, async ({ access, services, query }) =>
-    listEntries(services.db, access.burrow.id, query),
-  ),
+  financeRoute(F.entriesList, async ({ access, services, query }) => {
+    const list = await listEntries(services.db, access.burrow.id, query);
+    return query.cursor ? list : { ...list, total: await countEntries(services.db, access.burrow.id, query) };
+  }),
 
   financeRoute(F.entriesGet, async ({ access, services, params }) =>
     entryWithTrail(services.db, access.burrow.id, params.entryId),

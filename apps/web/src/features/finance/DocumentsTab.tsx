@@ -1,22 +1,27 @@
 /**
  * Finance → Documents (Whombat finance.md): drop invoices and receipts (or choose them), then every document with its
  * supplier or customer, number, date, amount, status and business, filtered by All · To do · Booked · Not an invoice,
- * the business and what was typed. A dropped file goes to the box as a `dossier` upload; Whombat reads it and finds the
- * business itself (the business shown is only a hint).
+ * the business and what was typed. The box filters before it cuts the list into pages, so an old document still to do,
+ * or the one searched for, is reached with Show more however many newer ones there are, and the chips count every page.
+ * A dropped file goes to the box as a `dossier` upload; Whombat reads it and finds the business itself (the business
+ * shown is only a hint).
  */
 import { useNavigate } from '@tanstack/react-router';
 import { blobChunkSource } from '@whombat/client';
-import { useFinanceDossiers, useFinanceQuestions, useFinanceUpload } from '@whombat/client/finance/react';
+import { useFinancePages, useFinanceUpload } from '@whombat/client/finance/react';
 import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
 import { Plus, Search, Upload } from 'lucide-react';
 import { type DragEvent, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
-import { documentCounts, dossierChip, filterDocuments, filterStatus, reasonsByDossier } from './model';
+import { documentQuery, dossierChip } from './model';
 import { BusinessSelect, DossierLink, EmptyCard, fin, StatusChip, useRefusalWords } from './parts';
 import { type DocumentFilter, type FinanceSearch, STAGING } from './search';
+import { useSettled } from './settled';
 
+/** Documents a page holds; Show more reads the next page. */
 const PAGE = 50;
 
 interface UploadState {
@@ -40,21 +45,24 @@ export function DocumentsTab({
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  const [limit, setLimit] = useState(PAGE);
   const filter: DocumentFilter = search.filter ?? 'all';
   const admin = search.admin;
   const where = admin === STAGING ? { staging: true } : admin ? { administrationId: admin } : {};
-  const query = { limit, ...where, ...(filterStatus(filter) ? { status: filterStatus(filter) } : {}) };
-  const list = useFinanceDossiers({ params: { burrow }, query });
-  // The chips' counts come from the whole list (the same query as All and To do), and only once it all came in.
-  const whole = useFinanceDossiers({
-    params: { burrow },
-    query: { limit, ...where },
-  });
-  const counts = whole.data && whole.data.nextCursor === null ? documentCounts(whole.data.dossiers) : null;
-  const questions = useFinanceQuestions({ params: { burrow }, query: { status: 'open', limit: 200 } });
-  const reasons = reasonsByDossier(questions.data?.questions ?? []);
-  const rows = filterDocuments(list.data?.dossiers ?? [], filter, search.q);
+  const typed = useSettled(search.q?.trim() ?? '');
+  // The box filters (To do, what was typed) before it cuts the pages, so an old document still to do, or the one
+  // searched for, is reached however many newer ones there are; Show more reads on.
+  const list = useFinancePages(
+    api.finance.dossiersList,
+    {
+      params: { burrow },
+      query: { limit: PAGE, ...where, ...documentQuery(filter), ...(typed ? { q: typed } : {}) },
+    },
+    (page) => page.nextCursor,
+    { keepPrevious: true },
+  );
+  // The chips' counts are the box's, over every page of the business (or staging).
+  const counts = list.pages[0]?.counts ?? null;
+  const rows = list.pages.flatMap((p) => p.dossiers);
   const adminName = (id: string | null) => admins.find((a) => a.id === id)?.name ?? null;
   const navigate = useNavigate();
   const open = (dossierId: string) =>
@@ -96,11 +104,11 @@ export function DocumentsTab({
           />
         </label>
       </div>
-      {list.error && !list.data ? (
+      {list.error && !list.loaded ? (
         <EmptyCard title={t('fin.loadFailed')} />
-      ) : list.data && rows.length === 0 ? (
-        search.q ? (
-          <EmptyCard title={t('fin.docs.noMatch', { q: search.q })} />
+      ) : list.loaded && rows.length === 0 ? (
+        typed ? (
+          <EmptyCard title={t('fin.docs.noMatch', { q: typed })} />
         ) : (
           <EmptyCard title={t('fin.docs.emptyTitle')} line={t('fin.docs.emptyLine')} />
         )
@@ -120,7 +128,7 @@ export function DocumentsTab({
               </thead>
               <tbody>
                 {rows.map((d) => {
-                  const chip = dossierChip(d, reasons.get(d.id));
+                  const chip = dossierChip(d, d.openReason);
                   const business = adminName(d.administrationId);
                   return (
                     <tr key={d.id} className={fin.click} data-dossier={d.id} onClick={() => open(d.id)}>
@@ -145,12 +153,14 @@ export function DocumentsTab({
               </tbody>
             </table>
           </div>
-          {list.data?.nextCursor && limit < 200 ? (
+          {list.hasMore ? (
             <div className={cx(fin.row, fin.center)}>
               <button
                 type="button"
                 className={fin.linkish}
-                onClick={() => setLimit((n) => Math.min(200, n + PAGE))}
+                data-documents-more=""
+                disabled={list.busy}
+                onClick={list.more}
               >
                 {t('fin.showMore')}
               </button>

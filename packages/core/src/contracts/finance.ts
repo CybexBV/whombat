@@ -393,11 +393,26 @@ export const FinanceDossiersQuery = z.object({
   staging: QueryBool.optional(),
   status: DossierStatus.optional(),
   kind: DossierKind.optional(),
+  /**
+   * Only the dossiers that still ask something of the owner (not booked, not “not an invoice”, not a duplicate), taken
+   * before the page is cut, so an old one still to do is on a page however many newer ones were booked.
+   */
+  todo: QueryBool.optional(),
+  /**
+   * What the owner typed: only dossiers whose supplier or customer or invoice number holds it, or whose total is that
+   * amount (`1391,50`, `1.391,50`, `1391.50`), taken before the page is cut.
+   */
+  q: z.string().trim().max(100).optional(),
   ...Page,
 });
+/** How many dossiers each Documents filter holds, over every page. */
+export const FinanceDossierCounts = z.object({ all: Count, todo: Count, booked: Count, not: Count });
+export type FinanceDossierCounts = z.infer<typeof FinanceDossierCounts>;
 export const FinanceDossiersList = z.object({
   dossiers: z.array(FinanceDossierSummary).max(FINANCE_LIST_MAX),
   nextCursor: NextCursor,
+  /** On the first page: the counts of the business (or staging) asked for, whatever the status, `todo` or `q`. */
+  counts: FinanceDossierCounts.optional(),
 });
 export const FinanceDossierAnswer = z.object({ dossier: FinanceDossier });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
@@ -448,6 +463,13 @@ export const FinanceQuestionsList = z.object({
   nextCursor: NextCursor,
   /** The bank lines these questions name (`bankLineId`), so a list shows each payment without asking again. */
   bankLines: z.array(FinanceBankLine).max(FINANCE_LIST_MAX).optional(),
+  /** The dossiers these questions are about (`dossierId`), so a list names each document without asking again. */
+  dossiers: z.array(FinanceDossierSummary).max(FINANCE_LIST_MAX).optional(),
+  /** On the first page: how many questions match, per business (null: waiting for one), over every page. */
+  counts: z
+    .array(z.object({ administrationId: FinanceAdministrationId.nullable(), count: Count }))
+    .max(FINANCE_LIST_MAX)
+    .optional(),
 });
 
 /* Booking --------------------------------------------------------------------------------------------------------- */
@@ -462,6 +484,8 @@ export const FinanceProposalsQuery = z.object({
 export const FinanceProposalsList = z.object({
   proposals: z.array(FinanceProposal).max(FINANCE_LIST_MAX),
   nextCursor: NextCursor,
+  /** On the first page: how many proposals match, over every page. */
+  total: Count.optional(),
 });
 export const FinanceProposalAnswer = z.object({ proposal: FinanceProposal });
 export type FinanceProposalAnswer = z.infer<typeof FinanceProposalAnswer>;
@@ -519,6 +543,8 @@ export const FinanceEntriesList = z.object({
   /** Newest number first. */
   entries: z.array(FinanceEntry).max(FINANCE_LIST_MAX),
   nextCursor: NextCursor,
+  /** On the first page: how many entries match, over every page. */
+  total: Count.optional(),
 });
 /**
  * Where an entry came from and who decided it, for the click-through from the journal: the proposal it posted (as
