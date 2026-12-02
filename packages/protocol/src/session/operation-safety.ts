@@ -972,6 +972,9 @@ const TABLE = {
   'finance.dossiersRoute': NEVER,
   'finance.dossiersAct': NEVER,
   'finance.questionsList': READ,
+  // To do and the figures read what the other reads read (session minor 32).
+  'finance.todo': READ,
+  'finance.overview': READ,
   'finance.proposalsList': READ,
   'finance.proposalsGet': READ,
   'finance.proposalsCreate': NEVER,
@@ -981,6 +984,8 @@ const TABLE = {
   'finance.entriesList': READ,
   'finance.entriesGet': READ,
   'finance.entriesReverse': DESTRUCTIVE_NEVER,
+  // Reverses an entry and posts its corrected copy, like a reversal (session minor 32).
+  'finance.entriesSetVat': DESTRUCTIVE_NEVER,
   'finance.bankStatements': READ,
   'finance.bankLines': READ,
   'finance.bankAct': NEVER,

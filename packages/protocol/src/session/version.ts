@@ -126,7 +126,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * postcode and house number (`finance.addressFind`), which an app asks only of a box at minor 31 or later (Whombat
  * finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 31 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 32 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -151,6 +151,13 @@ export const FINANCE_MINOR = 30;
  * (`finance.addressFind`): a business's form asks for those two there, and for the whole address on an older box.
  */
 export const FINANCE_ADDRESS_MINOR = 31;
+
+/**
+ * Session protocol minor (major 5) whose box gathers Finance's work in one list and says how each business is doing
+ * (`finance.todo`, `finance.overview`), answers a line the VAT return waits on (`finance.entriesSetVat`) and names a
+ * document's payment: the Finance place shows To do and the figures there, and its older tabs on an older box.
+ */
+export const FINANCE_TODO_MINOR = 32;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

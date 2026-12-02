@@ -36,6 +36,7 @@ import {
   FinanceBankLine,
   FinanceBankLineId,
   FinanceBankStatement,
+  FinanceBusinessFigures,
   FinanceComparison,
   FinanceCounterpartyId,
   FinanceDate,
@@ -50,6 +51,7 @@ import {
   FinanceEntryId,
   FinanceImport,
   FinanceImportId,
+  FinanceLineId,
   FinanceMailSource,
   FinanceMailSourceId,
   FinancePayrollRun,
@@ -59,6 +61,8 @@ import {
   FinanceQuestion,
   FinanceStatementId,
   FinanceStatus,
+  FinanceTodoCounts,
+  FinanceTodoItem,
   FxRate,
   Iban,
   ImportKind,
@@ -73,6 +77,7 @@ import {
   ProposalLine,
   ProposalStatus,
   QuestionReason,
+  TodoGroup,
   TrialBalance,
   VatCode,
   VatReport,
@@ -457,7 +462,14 @@ export const FinanceDossiersList = z.object({
   /** On the first page: the counts of the business (or staging) asked for, whatever the status, `todo` or `q`. */
   counts: FinanceDossierCounts.optional(),
 });
-export const FinanceDossierAnswer = z.object({ dossier: FinanceDossier });
+export const FinanceDossierAnswer = z.object({
+  dossier: FinanceDossier,
+  /**
+   * The bank line that pays it, when Whombat sees exactly one: matched by a draft or a booking, or waiting for the
+   * invoice to be booked first. With that line's draft or booked proposal when there is one. Absent from older servers.
+   */
+  payment: z.object({ bankLine: FinanceBankLine, proposal: FinanceProposal.nullable() }).nullable().optional(),
+});
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 
 export const FinanceDossierFieldsBody = z.strictObject({
@@ -628,6 +640,25 @@ export type FinanceEntryReverseBody = z.infer<typeof FinanceEntryReverseBody>;
 export const FinanceEntryReversed = z.object({ entry: FinanceEntry, reversal: FinanceEntry });
 export type FinanceEntryReversed = z.infer<typeof FinanceEntryReversed>;
 
+/**
+ * The owner's answer to a line the VAT return waits on: the line's VAT code is this one. A posted entry never changes,
+ * so this posts a reversal of the entry and a copy of it with the line's new code, both on the entry's own day (its
+ * month must be open: `closed_period` otherwise). The same `idempotencyKey` again answers the first correction.
+ */
+export const FinanceEntrySetVatBody = z.strictObject({
+  lineId: FinanceLineId,
+  vatCode: VatCode.exclude(['review']),
+  idempotencyKey: IdempotencyKey,
+});
+export type FinanceEntrySetVatBody = z.infer<typeof FinanceEntrySetVatBody>;
+/** The entry as it is now (reversed), its reversal and the corrected copy. */
+export const FinanceEntryVatSet = z.object({
+  entry: FinanceEntry,
+  reversal: FinanceEntry,
+  correction: FinanceEntry,
+});
+export type FinanceEntryVatSet = z.infer<typeof FinanceEntryVatSet>;
+
 /* Bank ------------------------------------------------------------------------------------------------------------ */
 
 export const FinanceStatementsQuery = z.object({
@@ -790,6 +821,7 @@ export const FinanceReferenceVat = z.object({
 });
 
 export const FinanceCsvReport = z.enum([
+  'profit_loss',
   'journal',
   'ledger',
   'trial_balance',
@@ -828,6 +860,31 @@ export type FinanceMailSourceUpsertBody = z.infer<typeof FinanceMailSourceUpsert
 export const FinanceMailSourceAnswer = z.object({ source: FinanceMailSource });
 
 export const FinanceMailBackfillBody = z.strictObject({ from: FinanceDate });
+
+/* To do and the overview ----------------------------------------------------------------------------------------- */
+
+export const FinanceTodoQuery = z.object({
+  administrationId: FinanceAdministrationId.optional(),
+  /** Only what waits for a business. */
+  staging: QueryBool.optional(),
+  /** One group; absent gives every group, `ready` first, then `choice`, then `look`. */
+  group: TodoGroup.optional(),
+  ...Page,
+});
+export const FinanceTodoList = z.object({
+  items: z.array(FinanceTodoItem).max(FINANCE_LIST_MAX),
+  nextCursor: NextCursor,
+  /** Over every page and every group, for the same business filter. */
+  counts: FinanceTodoCounts,
+});
+export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
+
+export const FinanceOverviewQuery = z.object({ administrationId: FinanceAdministrationId.optional() });
+export const FinanceOverview = z.object({
+  /** One per business, in the administrations list's order. */
+  businesses: z.array(FinanceBusinessFigures).max(FINANCE_ADMINISTRATIONS_MAX),
+});
+export type FinanceOverview = z.infer<typeof FinanceOverview>;
 
 /* Endpoints ------------------------------------------------------------------------------------------------------- */
 
@@ -1065,6 +1122,28 @@ export const financeEndpoints = {
     response: FinanceQuestionsList,
   }),
 
+  // To do and the overview (session minor 32).
+  todo: endpoint({
+    id: 'finance.todo',
+    method: 'GET',
+    path: `${P}/todo`,
+    summary:
+      'Everything that waits for the owner in one list, one item per subject, grouped by the effort it asks (ready, choice, look).',
+    params: B,
+    query: FinanceTodoQuery,
+    response: FinanceTodoList,
+  }),
+  overview: endpoint({
+    id: 'finance.overview',
+    method: 'GET',
+    path: `${P}/overview`,
+    summary:
+      'How each business is doing from its own books: bank, result this year, VAT this period, owed both ways.',
+    params: B,
+    query: FinanceOverviewQuery,
+    response: FinanceOverview,
+  }),
+
   // Booking.
   proposalsList: endpoint({
     id: 'finance.proposalsList',
@@ -1147,6 +1226,16 @@ export const financeEndpoints = {
     params: ENT,
     body: FinanceEntryReverseBody,
     response: FinanceEntryReversed,
+  }),
+  entriesSetVat: endpoint({
+    id: 'finance.entriesSetVat',
+    method: 'POST',
+    path: `${P}/entries/:entryId/vat`,
+    summary:
+      'Give a posted line the VAT code the owner chose: a reversal and a corrected copy on the entry’s own day, in an open month (session minor 32).',
+    params: ENT,
+    body: FinanceEntrySetVatBody,
+    response: FinanceEntryVatSet,
   }),
 
   // Bank.
@@ -1295,7 +1384,8 @@ export const financeEndpoints = {
     id: 'finance.exportsCsv',
     method: 'GET',
     path: `${P}/exports/csv`,
-    summary: 'A report as CSV: the journal, a ledger, the trial balance, open items, VAT or the comparison.',
+    summary:
+      'A report as CSV: profit and loss, the journal, a ledger, the trial balance, open items, VAT or the comparison.',
     params: B,
     query: FinanceCsvQuery,
     response: z.string(),

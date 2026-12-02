@@ -14,7 +14,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { FinanceAdministration, FinanceDossier, FinanceProposal, ImportKind } from '@whombat/core';
+import type { FinanceAdministration, FinanceDossier, FinanceProposal, ImportKind, VatCode } from '@whombat/core';
 import {
   type AnyEndpoint,
   api,
@@ -88,6 +88,10 @@ export const useFinanceDocumentContent = read(f.documentsContent);
 export const useFinanceDossiers = read(f.dossiersList);
 export const useFinanceDossier = read(f.dossiersGet);
 export const useFinanceQuestions = read(f.questionsList);
+/** Everything that waits for the owner, one item per subject (a box at `FINANCE_TODO_MINOR` or later). */
+export const useFinanceTodo = read(f.todo);
+/** How each business is doing (a box at `FINANCE_TODO_MINOR` or later). */
+export const useFinanceOverview = read(f.overview);
 export const useFinanceProposals = read(f.proposalsList);
 export const useFinanceProposal = read(f.proposalsGet);
 export const useFinanceEntries = read(f.entriesList);
@@ -206,6 +210,7 @@ type PagedRead =
   | typeof f.reportsVat
   | typeof f.dossiersList
   | typeof f.questionsList
+  | typeof f.todo
   | typeof f.entriesList
   | typeof f.proposalsList;
 export const useFinanceComparison = read(f.reportsComparison);
@@ -339,6 +344,37 @@ export function useReverseEntry(burrow: string) {
         await client.request(f.entriesReverse, {
           params: { burrow, entryId },
           body: { entryDate, reason, idempotencyKey },
+        }),
+      );
+      keys.done();
+      return answer;
+    },
+    onError: (error) => {
+      if (financeRefusal(error)) keys.done();
+    },
+    onSettled: () => invalidateFinance(qc),
+  });
+}
+
+/**
+ * The owner's answer to a line the VAT return waits on (`finance.entriesSetVat`): the box reverses the entry and posts
+ * its copy with the line's new VAT code. One key per attempt, so pressing twice corrects once.
+ */
+export function useSetEntryVat(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const keys = useRef(attemptKeys()).current;
+  return useMutation<
+    ResponseData<typeof f.entriesSetVat>,
+    Error,
+    { entryId: string; lineId: string; vatCode: Exclude<VatCode, 'review'> }
+  >({
+    mutationFn: async ({ entryId, lineId, vatCode }) => {
+      const idempotencyKey = keys.for(`${entryId}:${lineId}:${vatCode}`);
+      const answer = okOrThrow(
+        await client.request(f.entriesSetVat, {
+          params: { burrow, entryId },
+          body: { lineId, vatCode, idempotencyKey },
         }),
       );
       keys.done();
