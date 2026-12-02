@@ -959,10 +959,10 @@ served.
 
 **Finance answers.** A turn has what Finance gave back in view (`financeInView` in `runtime/finance-view.ts`) when it
 may read it at all and holds it. One check decides the first (`financeReader` in `module.ts`): a turn for the owner, in
-their private Chat with this assistant, not asked at the desk (a retry by its first try), not a search answer and not
-asked by a member. Its prompt, `read_conversation`, the files on messages and whether its posts are marked all ask it, so
-any other turn reads a Finance answer as the fixed line and gets none of its files. It holds it when it
-is marked already, when a Finance tool ran in it, when the session it continues holds it (`financeHeldIn`), when it
+their private Chat with this assistant, not from the desk (by what its dispatch stored, below; a retry by its first try
+too), not a search answer and not asked by a member. Its prompt, `read_conversation`, the files on messages and whether
+its posts are marked all ask it, so any other turn reads a Finance answer as the fixed line and gets none of its files.
+It holds it when it is marked already, when a Finance tool ran in it, when the session it continues holds it (`financeHeldIn`), when it
 carries on after a yes to a Finance card, or when its request, its whole thread, or without a thread the room's latest
 30 messages as of the turn's start, and every message since, hold a Finance answer or a Finance card (so what its window
 showed stays in view until the turn ends). Such a turn is marked (`markFinanceTurn` in `runtime/finance-mark.ts`) as its
@@ -1039,10 +1039,20 @@ failure keeps no detail and posts only Whombat's own sentence (`runtime/failure.
 the failure's kind (`keptError`), any error of one of its tool calls is logged by kind (`toolFailureLog`), and an MCP
 request that fails on a box where Finance ever was is logged by kind too.
 
-The desk never runs Finance: a question asked at the desk screen (its client id `desk:…`) is not the owner's own turn
-(`ownersOwnTurn` in `module.ts`), so it is served no Finance tools and carries on no Finance session. A Finance answer
-or card that still reaches a desk conversation (a phone turn in the desk thread) is shown, said and listed there as
-the fixed line in the owner's language, with nothing of its own. A turn answering a desk question (a follow-up included)
+The desk never runs Finance: a turn from the desk is not the owner's own turn (`ownersOwnTurn` in `module.ts`), so it is
+served no Finance tools and carries on no Finance session. Where a turn came from is stored on its dispatch when it is
+made (`dispatches.from_desk`, `newTurnFromDesk` in `desk/origin.ts`): from the desk when its request is a question asked
+at the desk screen (its client id `desk:…`, which `postMessage` hands to the queue), when the person decided a card
+there (`atTheDesk` around that commit in `desk/service.ts`), or when it carries on a turn from the desk: the turn the
+agent acts in, the turn it tries again or requeues after a usage limit (`runtime/failure.ts`), the turn that started its
+run or asked for its card (`domain/dispatch.ts`, `domain/wake.ts`, `commands/run-recovery.ts`). The check reads that,
+never the question, so deleting the question while the turn runs changes nothing; a dispatch made before it was stored
+(null) is told by its question while that is there and gets no Finance once it is gone (`turnFromDesk`). A request from
+the desk and one from anywhere else never share a turn: the queue, a wake a queued turn would take over and a running
+turn's live follow-ups (`runtime/steering.ts`, which also carries only the person's messages from the turn's own side)
+match on it, and one whose origin can't be told joins none. A Finance answer or card that still reaches a desk
+conversation (a phone turn in the desk thread) is shown, said and listed there as the fixed line in the owner's
+language, with nothing of its own. A turn answering a desk question (a follow-up included)
 reads it as the line in its prompt and its `read_conversation`, and gets none of its files (`financeReader`), and the screen shows no step of a turn with Finance
 in view (`desk/finance-line.ts`, used by the desk's live answer, its follow and its conversation read in
 `desk/talk.ts`). A shared link shows such a message as the same line, without its pictures, pages or card, keeps its
@@ -1334,7 +1344,10 @@ whose messages have no Finance column, and `backups/backup-file.int.test.ts` tha
 has committed the switch's row before the runner puts the home back. `desk/desk.int.test.ts` checks that the Desk
 Display shows a Finance card without its words or a yes, and `desk/finance.int.test.ts` that a desk question is served
 no Finance while the same words typed in Chat are, and that a Finance answer in a desk conversation is shown and said
-as the line with no step of its turn. `shares/shares.int.test.ts` checks a link's line, pictures and title (also for
+as the line with no step of its turn; also that a desk follow-up deleted while its turn runs, and a retry of a desk
+turn after its question is deleted, still get none, that a phone turn in that thread keeps Finance, that desk and phone
+requests neither queue together nor join each other's running turn, and that an older turn without a stored origin
+gets none once its question is gone. `shares/shares.int.test.ts` checks a link's line, pictures and title (also for
 a link from a later reply under a Finance answer, and a Finance answer's file another reply lists),
 `domain/finance-posts.int.test.ts` the same words said again and a reaction's event and automations, and
 `files/finance-files.int.test.ts` who reads a Finance answer's file, Files and a backup's Files list, also once the
