@@ -35,6 +35,7 @@
     "./backup-places/fake": "./src/managed/backup-places-fake.ts",
     "./host/fake": "./src/host/fake.ts",
     "./finance": "./src/finance/index.ts",
+    "./finance/files": "./src/finance/files.ts",
     "./finance/react": "./src/finance/react.ts",
     "./finance/status": "./src/finance/status.ts",
     "./hosts": "./src/hosts/index.ts",

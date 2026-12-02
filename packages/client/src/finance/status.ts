@@ -6,6 +6,7 @@ import { api } from '@whombat/core/contracts';
 import { useSessionProtocol } from '../react/context';
 import { useMyRole } from '../react/members';
 import { queryHook } from '../react/queries';
+import { financeFilesShown } from './files';
 import { financeAvailable, financeShown } from './index';
 
 const useStatusQuery = queryHook(api.finance.status);
@@ -27,6 +28,8 @@ export function useFinanceStatus(burrow: string | null | undefined) {
   return {
     available,
     shown: financeShown({ protocol, owner, enabled: query.data?.enabled }),
+    /** Whether Files shows the Finance folder (`financeFilesShown`). */
+    files: financeFilesShown({ protocol, owner, enabled: query.data?.enabled }),
     ...query,
   };
 }

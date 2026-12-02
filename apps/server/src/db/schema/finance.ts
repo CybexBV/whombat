@@ -286,7 +286,7 @@ export const financeUploads = pgTable(
     sha256: text('sha256'),
     /** The administration the person uploaded it in, as a hint for routing. */
     adminId: text('admin_id').references(() => financeAdministrations.id),
-    purpose: text('purpose').$type<'dossier' | 'import'>().notNull(),
+    purpose: text('purpose').$type<'dossier' | 'import' | 'keep'>().notNull(),
     status: text('status').$type<'uploading' | 'stored'>().notNull().default('uploading'),
     documentId: text('document_id').references(() => financeDocuments.id),
     createdAt: ts('created_at').notNull(),

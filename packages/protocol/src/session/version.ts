@@ -124,9 +124,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`finance.*`), the `finance-document` upload target and download resource, and the `finance.changed` event, which a
  * box sends only to the owner's session (Whombat finance.md); minor 31 is looking up a business's Dutch address by its
  * postcode and house number (`finance.addressFind`), which an app asks only of a box at minor 31 or later (Whombat
- * finance.md).
+ * finance.md); minor 32 is Finance's documents in Files: `finance.archiveTree`, `finance.archiveList` and the upload
+ * purpose `keep`, which an app uses only on a box at minor 32 or later (Whombat finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 31 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 32 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -151,6 +152,13 @@ export const FINANCE_MINOR = 30;
  * (`finance.addressFind`): a business's form asks for those two there, and for the whole address on an older box.
  */
 export const FINANCE_ADDRESS_MINOR = 31;
+
+/**
+ * Session protocol minor (major 5) whose box shows Finance's documents in Files (`finance.archiveTree`,
+ * `finance.archiveList`) and keeps a document that isn't an invoice (upload purpose `keep`): the apps show the Finance
+ * folder in Files only there.
+ */
+export const FINANCE_FILES_MINOR = 32;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

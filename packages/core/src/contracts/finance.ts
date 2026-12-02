@@ -345,8 +345,12 @@ export type FinancePeriodAnswer = z.infer<typeof FinancePeriodAnswer>;
 
 /* Documents and dossiers ------------------------------------------------------------------------------------------ */
 
-/** What an uploaded document is for: an invoice or receipt becomes a dossier; a statement or audit file waits for an import. */
-export const FinanceUploadPurpose = z.enum(['dossier', 'import']);
+/**
+ * What an uploaded document is for: an invoice or receipt becomes a dossier; a statement or audit file waits for an
+ * import; a document only to keep (a contract, a letter from the tax office) is kept with its business, read but asked
+ * nothing about (`keep`, session minor 32).
+ */
+export const FinanceUploadPurpose = z.enum(['dossier', 'import', 'keep']);
 export type FinanceUploadPurpose = z.infer<typeof FinanceUploadPurpose>;
 
 export const FinanceDocumentUploadBody = z.strictObject({
@@ -414,6 +418,77 @@ export const FinanceDocumentContent = z.object({
   truncated: z.boolean(),
 });
 export type FinanceDocumentContent = z.infer<typeof FinanceDocumentContent>;
+
+/* The archive in Files ------------------------------------------------------------------------------------------- */
+
+/**
+ * The folders of a business's year in Files → Finance, by what a document is: purchase invoices and their credit notes,
+ * sales invoices and theirs, receipts, other documents (kept ones and those the owner said aren't an invoice) and the
+ * files imports read.
+ */
+export const FinanceArchiveFolder = z.enum(['purchases', 'sales', 'receipts', 'other', 'imports']);
+export type FinanceArchiveFolder = z.infer<typeof FinanceArchiveFolder>;
+
+/** How many documents a place holds, their size and when the newest arrived. */
+const ArchiveCounts = { count: Count, bytes: Count, lastAddedAt: z.string() };
+
+export const FinanceArchiveFolderCount = z.object({ folder: FinanceArchiveFolder, ...ArchiveCounts });
+export type FinanceArchiveFolderCount = z.infer<typeof FinanceArchiveFolderCount>;
+
+export const FinanceArchiveYear = z.object({
+  year: z.number().int().min(1000).max(9999),
+  ...ArchiveCounts,
+  folders: z.array(FinanceArchiveFolderCount).max(FinanceArchiveFolder.options.length),
+});
+export type FinanceArchiveYear = z.infer<typeof FinanceArchiveYear>;
+
+export const FinanceArchiveBusiness = z.object({
+  /** Null: the documents that wait for their business (staging). */
+  administrationId: FinanceAdministrationId.nullable(),
+  /** The business's short name; null for staging. */
+  name: z.string().max(60).nullable(),
+  ...ArchiveCounts,
+  /** Newest year first. */
+  years: z.array(FinanceArchiveYear).max(200),
+});
+export type FinanceArchiveBusiness = z.infer<typeof FinanceArchiveBusiness>;
+
+/** Files → Finance: every business with documents (staging last), by year and folder. Documents counted, not listed. */
+export const FinanceArchiveTree = z.object({
+  businesses: z.array(FinanceArchiveBusiness).max(FINANCE_ADMINISTRATIONS_MAX + 1),
+});
+export type FinanceArchiveTree = z.infer<typeof FinanceArchiveTree>;
+
+export const FinanceArchiveQuery = z.object({
+  /** The business; leave it out with `staging` for the documents waiting for theirs. */
+  administrationId: FinanceAdministrationId.optional(),
+  staging: QueryBool.optional(),
+  year: z.coerce.number().int().min(1000).max(9999),
+  folder: FinanceArchiveFolder,
+  ...Page,
+});
+
+/** One document in a folder of Files → Finance: the original, and what Finance made of it. */
+export const FinanceArchiveEntry = z.object({
+  document: FinanceDocument,
+  /** The day it is filed by: the invoice's date when Finance read one, else the day it arrived (`YYYY-MM-DD`). */
+  day: FinanceDate,
+  /** The dossier it is in (an invoice, a receipt, a kept document); null for an import's file. */
+  dossierId: FinanceDossierId.nullable(),
+  /** The import that read it; null for a dossier's document. */
+  importId: FinanceImportId.nullable(),
+  /** Who the invoice is from or to, and its number, when Finance knows them. */
+  counterpartyName: z.string().max(200).nullable(),
+  invoiceNumber: z.string().max(80).nullable(),
+});
+export type FinanceArchiveEntry = z.infer<typeof FinanceArchiveEntry>;
+
+export const FinanceArchiveList = z.object({
+  /** Newest day first. */
+  documents: z.array(FinanceArchiveEntry).max(FINANCE_LIST_MAX),
+  nextCursor: NextCursor,
+});
+export type FinanceArchiveList = z.infer<typeof FinanceArchiveList>;
 
 /** The longest search the Documents list and the “same as” picker send; the screens cut what was typed to it. */
 export const FINANCE_SEARCH_MAX = 100;
@@ -998,6 +1073,25 @@ export const financeEndpoints = {
     params: DOC,
     query: FinanceDocumentContentQuery,
     response: FinanceDocumentContent,
+  }),
+  archiveTree: endpoint({
+    id: 'finance.archiveTree',
+    method: 'GET',
+    path: `${P}/archive`,
+    summary:
+      'Files → Finance: each business with documents (and staging), by year and folder, with counts and sizes (session minor 32).',
+    params: B,
+    response: FinanceArchiveTree,
+  }),
+  archiveList: endpoint({
+    id: 'finance.archiveList',
+    method: 'GET',
+    path: `${P}/archive/documents`,
+    summary:
+      'One folder of a year of a business in Files → Finance: its documents, newest day first (session minor 32).',
+    params: B,
+    query: FinanceArchiveQuery,
+    response: FinanceArchiveList,
   }),
   dossiersList: endpoint({
     id: 'finance.dossiersList',
