@@ -2,7 +2,6 @@ import type {
   ComparisonRow,
   FinanceAccount,
   FinanceCounts,
-  FinanceDossierSummary,
   FinancePeriod,
   FinanceQuestion,
   ProposalLine,
@@ -17,7 +16,6 @@ import {
 } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
-  amountOf,
   amountText,
   bankAccountLine,
   bookingTotals,
@@ -27,11 +25,11 @@ import {
   comparisonState,
   type DraftRow,
   daysLate,
-  documentCounts,
+  documentQuery,
   dossierChip,
   draftRows,
   fieldsInCurrency,
-  filterDocuments,
+  fiscalYearsSince,
   fxRateOf,
   groupQuestions,
   importSummaryParts,
@@ -39,8 +37,8 @@ import {
   lastClosed,
   newDraftRow,
   nextToClose,
+  periodsSince,
   rateFor,
-  reasonsByDossier,
   refusalKey,
   retypedAmount,
   rowsToLines,
@@ -62,21 +60,6 @@ const counts = (over: Partial<FinanceCounts> = {}): FinanceCounts => ({
   bankLinesToBook: 0,
   draftProposals: 0,
   openDifferences: 0,
-  ...over,
-});
-
-const doc = (over: Partial<FinanceDossierSummary>): FinanceDossierSummary => ({
-  id: 'fds_a',
-  administrationId: 'fad_hold',
-  kind: 'purchase_invoice',
-  status: 'needs_review',
-  counterpartyName: 'Acme Supplies B.V.',
-  invoiceNumber: '2027-0412',
-  issueDate: '2027-04-09',
-  totalGross: 139150,
-  currency: 'EUR',
-  openQuestions: 0,
-  createdAt: '2027-04-09T09:00:00Z',
   ...over,
 });
 
@@ -155,49 +138,52 @@ describe('a document’s status', () => {
   });
 });
 
-describe('the Documents filter and search', () => {
-  const rows = [
-    doc({ id: 'fds_1' }),
-    doc({
-      id: 'fds_2',
-      status: 'booked',
-      counterpartyName: 'Example Customer B.V.',
-      invoiceNumber: 'VH-2027-018',
-      totalGross: 302500,
-    }),
-    doc({
-      id: 'fds_3',
-      status: 'not_invoice',
-      counterpartyName: 'Voorbeeld Energie B.V.',
-      invoiceNumber: null,
-      totalGross: null,
-    }),
-  ];
+describe('the Documents filter', () => {
+  it('asks the box for each chip’s documents before it cuts the pages', () => {
+    expect(documentQuery('todo')).toEqual({ todo: true });
+    expect(documentQuery('booked')).toEqual({ status: 'booked' });
+    expect(documentQuery('not')).toEqual({ status: 'not_invoice' });
+    expect(documentQuery('all')).toEqual({});
+  });
+});
 
-  it('keeps only what is to do under To do', () => {
-    expect(filterDocuments(rows, 'todo', undefined).map((d) => d.id)).toEqual(['fds_1']);
-    expect(filterDocuments(rows, 'all', '').length).toBe(3);
+describe('period pickers', () => {
+  it('offer every period from the business’s first day to today, newest first', () => {
+    expect(periodsSince('quarter', '2027-05-10', '2025-11-15')).toEqual([
+      '2027-Q2',
+      '2027-Q1',
+      '2026-Q4',
+      '2026-Q3',
+      '2026-Q2',
+      '2026-Q1',
+      '2025-Q4',
+    ]);
+    expect(periodsSince('month', '2027-02-01', '2025-12-31')).toEqual([
+      '2027-02',
+      '2027-01',
+      '2026-12',
+      '2026-11',
+      '2026-10',
+      '2026-09',
+      '2026-08',
+      '2026-07',
+      '2026-06',
+      '2026-05',
+      '2026-04',
+      '2026-03',
+      '2026-02',
+      '2026-01',
+      '2025-12',
+    ]);
+    expect(periodsSince('month', '2027-02-01', '2027-02-01')).toEqual(['2027-02']);
+    // Books that start later than today still offer today's period.
+    expect(periodsSince('quarter', '2027-02-01', '2027-09-01')).toEqual(['2027-Q1']);
   });
 
-  it('counts each chip from the whole list', () => {
-    expect(documentCounts(rows)).toEqual({ all: 3, todo: 1, booked: 1, not: 1 });
-  });
-
-  it('finds a supplier, a number or an amount typed either way', () => {
-    expect(filterDocuments(rows, 'all', 'example').map((d) => d.id)).toEqual(['fds_2']);
-    expect(filterDocuments(rows, 'all', '0412').map((d) => d.id)).toEqual(['fds_1']);
-    expect(filterDocuments(rows, 'all', '1.391,50').map((d) => d.id)).toEqual(['fds_1']);
-    expect(filterDocuments(rows, 'all', '3025').map((d) => d.id)).toEqual(['fds_2']);
-    expect(filterDocuments(rows, 'all', '99').map((d) => d.id)).toEqual([]);
-    expect(filterDocuments(rows, 'all', '€ 3,025.00').map((d) => d.id)).toEqual(['fds_2']);
-  });
-
-  it('reads amounts in both languages', () => {
-    expect(amountOf('1391,50')).toBe(139150);
-    expect(amountOf('1,391.50')).toBe(139150);
-    expect(amountOf('1.391')).toBe(139100);
-    expect(amountOf('12')).toBe(1200);
-    expect(amountOf('acme')).toBeNull();
+  it('offer the fiscal years since the first day', () => {
+    expect(fiscalYearsSince('2027-05-10', '2025-03-01', 1)).toEqual(['2027', '2026', '2025']);
+    expect(fiscalYearsSince('2027-05-10', '2025-03-01', 7)).toEqual(['2026', '2025', '2024']);
+    expect(fiscalYearsSince('2027-05-10', '2028-01-01', 1)).toEqual(['2027']);
   });
 });
 
@@ -220,14 +206,24 @@ describe('questions', () => {
     expect(groups[1]?.reasons.map((r) => r.reason)).toEqual(['amounts_mismatch', 'check_fields']);
   });
 
-  it('takes each document’s first open reason', () => {
-    const map = reasonsByDossier([
-      question('x', 'fad_hold', 'possible_duplicate', 'fds_1'),
-      question('y', 'fad_hold', 'unknown_vat', 'fds_1'),
-      { ...question('z', 'fad_hold', 'unreadable', 'fds_2'), status: 'answered' },
+  it('counts each business as the box does, or not at all while some aren’t read', () => {
+    const told = [
+      { administrationId: null, count: 2 },
+      { administrationId: 'fad_hold', count: 350 },
+    ];
+    const groups = groupQuestions(qs, ['fad_hold', 'fad_trade'], told, false);
+    expect(groups.map((g) => [g.administrationId, g.count])).toEqual([
+      [null, 2],
+      ['fad_hold', 350],
+      ['fad_trade', null],
     ]);
-    expect(map.get('fds_1')).toBe('possible_duplicate');
-    expect(map.has('fds_2')).toBe(false);
+    // Without the box's counts, what was read counts once every page is.
+    expect(groupQuestions(qs, ['fad_hold'], undefined, true).map((g) => g.count)).toEqual([2, 2, 1]);
+    expect(groupQuestions(qs, ['fad_hold'], undefined, false).map((g) => g.count)).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 });
 

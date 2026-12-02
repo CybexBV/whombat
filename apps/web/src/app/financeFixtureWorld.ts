@@ -1001,6 +1001,7 @@ export function summary(d: FinanceDossier): FinanceDossierSummary {
     totalGross: d.fields.totalGross,
     currency: d.fields.currency,
     openQuestions: d.questions.filter((q) => q.status === 'open').length,
+    openReason: d.questions.find((q) => q.status === 'open')?.reason ?? null,
     createdAt: d.createdAt,
   };
 }

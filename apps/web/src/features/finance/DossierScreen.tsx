@@ -12,8 +12,8 @@ import {
   useFinanceChange,
   useFinanceChart,
   useFinanceDossier,
-  useFinanceDossiers,
   useFinanceEntry,
+  useFinancePages,
   useFinancePeriods,
   useFinanceProposal,
   useFinanceProposals,
@@ -36,7 +36,7 @@ import {
   isReverseCharge,
   monthOf,
 } from '@whombat/core/finance';
-import { Building2, Check, ChevronLeft, Copy, Ellipsis } from 'lucide-react';
+import { Building2, Check, ChevronLeft, Copy, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -70,6 +70,7 @@ import {
   SourceMarker,
   StatusChip,
 } from './parts';
+import { useSettled } from './settled';
 
 const f = api.finance;
 
@@ -293,7 +294,7 @@ export function DossierScreen({
         </div>
       </div>
       {editing ? <EditFields burrow={burrow} dossier={dossier} onClose={() => setEditing(false)} /> : null}
-      {sameAs && dossier.administrationId ? (
+      {sameAs ? (
         <SameAs
           burrow={burrow}
           dossier={dossier}
@@ -917,7 +918,13 @@ function RejectProposal({
   );
 }
 
-/** Pick the document this one is the same as, among the business's others. */
+/** Documents the same-as picker reads at a time. */
+const SAME_AS_PAGE = 50;
+
+/**
+ * Pick the document this one is the same as, among the business's others (any business's while it waits in staging),
+ * searched on the box by supplier, number or amount and read a page at a time, so an older one is found too.
+ */
 function SameAs({
   burrow,
   dossier,
@@ -933,17 +940,42 @@ function SameAs({
 }) {
   const { t } = fmt;
   const [choice, setChoice] = useState<string | null>(null);
-  const list = useFinanceDossiers({
-    params: { burrow },
-    query: { administrationId: dossier.administrationId ?? undefined, limit: 200 },
-  });
-  const others = (list.data?.dossiers ?? []).filter((d) => d.id !== dossier.id && d.status !== 'duplicate');
+  const [typed, setTyped] = useState('');
+  const asked = useSettled(typed.trim());
+  const list = useFinancePages(
+    f.dossiersList,
+    {
+      params: { burrow },
+      query: {
+        ...(dossier.administrationId ? { administrationId: dossier.administrationId } : {}),
+        ...(asked ? { q: asked } : {}),
+        limit: SAME_AS_PAGE,
+      },
+    },
+    (page) => page.nextCursor,
+    { keepPrevious: true },
+  );
+  const others = list.pages
+    .flatMap((p) => p.dossiers)
+    .filter((d) => d.id !== dossier.id && d.status !== 'duplicate');
   return (
     <FinanceModal onClose={onClose} title={t('fin.dos.sameAsTitle')}>
       <div className={fin.modalBody}>
-        {list.data && others.length === 0 ? <p className={fin.txt}>{t('fin.dos.sameAsNone')}</p> : null}
+        <label className={fin.searchbox}>
+          <Icon icon={Search} size={16} />
+          <input
+            type="search"
+            placeholder={t('fin.docs.search')}
+            aria-label={t('fin.docs.search')}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        </label>
+        {list.loaded && others.length === 0 && !list.hasMore ? (
+          <p className={fin.txt}>{asked ? t('fin.docs.noMatch', { q: asked }) : t('fin.dos.sameAsNone')}</p>
+        ) : null}
         <ChoiceList label={t('fin.dos.sameAsTitle')} flush>
-          {others.slice(0, 50).map((d) => (
+          {others.map((d) => (
             <ChoiceOption
               key={d.id}
               name={`same-${dossier.id}`}
@@ -963,6 +995,19 @@ function SameAs({
             </ChoiceOption>
           ))}
         </ChoiceList>
+        {list.hasMore ? (
+          <div className={cx(fin.row, fin.center)}>
+            <button
+              type="button"
+              className={fin.linkish}
+              data-same-as-more=""
+              disabled={list.busy}
+              onClick={list.more}
+            >
+              {t('fin.showMore')}
+            </button>
+          </div>
+        ) : null}
         <div className={fin.modalActions}>
           <button type="button" className={fin.btn} onClick={onClose}>
             {t('fin.cancel')}

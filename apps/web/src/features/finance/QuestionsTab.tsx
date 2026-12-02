@@ -3,10 +3,11 @@
  * the owner, grouped by business (the documents nobody could place first, as “Not chosen yet”) and by reason within
  * each, every document a row with Open. A payment another business made for an invoice without a document is a row of
  * its bank line. A hundred invoices from a backfill are one group with a count. The Inbox item's Open lands here on its
- * group: the box answers only the business and reason it asks for.
+ * group: the box answers only the business and reason it asks for. Questions come a page at a time with Show more,
+ * each page with the documents and payments it names, and each business's count is the box's, over every page.
  */
 
-import { useFinanceDossiers, useFinanceQuestions } from '@whombat/client/finance/react';
+import { useFinancePages } from '@whombat/client/finance/react';
 import { useTheAgent } from '@whombat/client/react';
 import type {
   FinanceAdministration,
@@ -15,6 +16,7 @@ import type {
   FinanceQuestion,
   QuestionReason,
 } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
 import {
   Building2,
   Calculator,
@@ -55,36 +57,43 @@ export function QuestionsTab({
   const fmt = useFinanceFormat();
   const { t } = fmt;
   const { words } = useTheAgent(burrow);
-  const questions = useFinanceQuestions({
-    params: { burrow },
-    query: {
-      status: 'open',
-      limit: 200,
-      ...(search.admin === STAGING
-        ? { staging: true }
-        : search.admin
-          ? { administrationId: search.admin }
-          : {}),
-      ...(search.reason ? { reason: search.reason } : {}),
+  // A page at a time, each with the documents and payments its questions are about, and the box's counts per business.
+  const questions = useFinancePages(
+    api.finance.questionsList,
+    {
+      params: { burrow },
+      query: {
+        status: 'open',
+        limit: PAGE,
+        ...(search.admin === STAGING
+          ? { staging: true }
+          : search.admin
+            ? { administrationId: search.admin }
+            : {}),
+        ...(search.reason ? { reason: search.reason } : {}),
+      },
     },
-  });
-  const dossiers = useFinanceDossiers({ params: { burrow }, query: { limit: 200 } });
-  const byId = new Map((dossiers.data?.dossiers ?? []).map((d) => [d.id, d]));
-  const lines = new Map((questions.data?.bankLines ?? []).map((l) => [l.id, l]));
+    (page) => page.nextCursor,
+  );
+  const pages = questions.pages;
+  const byId = new Map(pages.flatMap((p) => p.dossiers ?? []).map((d) => [d.id, d]));
+  const lines = new Map(pages.flatMap((p) => p.bankLines ?? []).map((l) => [l.id, l]));
   const groups = groupQuestions(
-    questions.data?.questions ?? [],
+    pages.flatMap((p) => p.questions),
     admins.map((a) => a.id),
+    pages[0]?.counts,
+    questions.loaded && !questions.hasMore,
   );
   const name = (id: string | null) =>
     id === null ? t('fin.notChosen') : (admins.find((a) => a.id === id)?.legalName ?? t('fin.notChosen'));
 
-  if (questions.error && !questions.data)
+  if (questions.error && !questions.loaded)
     return (
       <div className={fin.body}>
         <EmptyCard title={t('fin.loadFailed')} />
       </div>
     );
-  if (questions.data && groups.length === 0)
+  if (questions.loaded && groups.length === 0)
     return (
       <div className={fin.body}>
         <EmptyCard title={t('fin.q.emptyTitle')} line={t('fin.q.emptyLine')} />
@@ -101,7 +110,7 @@ export function QuestionsTab({
         >
           <div className={fin.grp}>
             <h2>{name(g.administrationId)}</h2>
-            <span>{g.count}</span>
+            {g.count === null ? null : <span>{g.count}</span>}
           </div>
           {g.reasons.map((r) => (
             <section key={r.reason} className={fin.card} data-finance-reason={r.reason}>
@@ -132,9 +141,25 @@ export function QuestionsTab({
           ))}
         </section>
       ))}
+      {questions.hasMore ? (
+        <div className={cx(fin.row, fin.center)}>
+          <button
+            type="button"
+            className={fin.linkish}
+            data-questions-more=""
+            disabled={questions.busy}
+            onClick={questions.more}
+          >
+            {t('fin.showMore')}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
+
+/** Questions a page holds; Show more reads the next page. */
+const PAGE = 200;
 
 /** A reason's line under its title; a payment from another business names that business when all its rows agree. */
 function reasonLine(

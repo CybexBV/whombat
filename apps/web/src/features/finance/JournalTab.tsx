@@ -3,19 +3,20 @@
  * and credit; a reversal and the entry it undoes point at each other (“Reverses 141”, “Reversed by 144”), and a posted
  * entry is never changed: Reverse books a new entry that undoes it, and the reversal says why. “Where it came from” opens
  * an entry's trail: its draft and who made it, the approval, its document, bank line, files and import. Draft bookings
- * wait above, to change, approve (one key per attempt) or reject; New entry makes a draft of the person's own. Amounts
- * are in the business's own currency.
+ * wait above, to change, approve (one key per attempt) or reject; New entry makes a draft of the person's own. Entries
+ * and drafts each come a page at a time with Show more and the box's count of all of them, and the months to choose
+ * reach back to the books' first day. Amounts are in the business's own currency.
  */
 import type { FinanceChart } from '@whombat/client/finance';
 import {
+  type FinancePages,
   useApproveProposal,
   useFinanceChange,
   useFinanceChart,
   useFinanceDocument,
-  useFinanceEntries,
   useFinanceEntry,
   useFinanceOriginal,
-  useFinanceProposals,
+  useFinancePages,
   useReverseEntry,
 } from '@whombat/client/finance/react';
 import { useTheAgent } from '@whombat/client/react';
@@ -27,7 +28,7 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { addMonths, currencyExponent, monthOf, periodRange } from '@whombat/core/finance';
+import { currencyExponent, periodRange } from '@whombat/core/finance';
 import { Plus, Undo2, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -35,7 +36,7 @@ import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { bookingTotals, rateFor, typedAmount, VAT_CHOICES } from './model';
+import { bookingTotals, lineAmount, periodsSince, rateFor, VAT_CHOICES } from './model';
 import {
   BusinessSelect,
   ChartCut,
@@ -67,30 +68,40 @@ export function JournalTab({
   const admin = admins.find((a) => a.id === search.admin && search.admin !== STAGING) ?? admins[0] ?? null;
   const month = search.period && /^\d{4}-\d{2}$/.test(search.period) ? search.period : undefined;
   const range = month ? periodRange(month) : null;
-  const entries = useFinanceEntries(
+  // Entries and drafts are two lists, each a page at a time with its own Show more and the box's count of all of it.
+  const entries = useFinancePages(
+    api.finance.entriesList,
     admin
       ? {
           params: { burrow },
           query: {
             administrationId: admin.id,
-            limit: 200,
+            limit: PAGE,
             ...(range ? { from: range.from, to: range.to } : {}),
           },
         }
       : null,
+    (page) => page.nextCursor,
   );
-  const drafts = useFinanceProposals(
-    admin ? { params: { burrow }, query: { administrationId: admin.id, status: 'draft', limit: 200 } } : null,
+  const drafts = useFinancePages(
+    api.finance.proposalsList,
+    admin
+      ? { params: { burrow }, query: { administrationId: admin.id, status: 'draft', limit: PAGE } }
+      : null,
+    (page) => page.nextCursor,
   );
   const accounts = useFinanceChart(burrow, admin?.id);
   const agent = useTheAgent(burrow);
   const [reversing, setReversing] = useState<FinanceEntry | null>(null);
   const [creating, setCreating] = useState(false);
-  const list = entries.data?.entries ?? [];
+  const list = entries.pages.flatMap((p) => p.entries);
   const numberOf = new Map(list.map((e) => [e.id, e.number]));
-  const draftList = drafts.data?.proposals ?? [];
-  const thisMonth = monthOf(today());
-  const months = Array.from({ length: 12 }, (_, i) => addMonths(thisMonth, -i));
+  const draftList = drafts.pages.flatMap((p) => p.proposals);
+  const entryCount = listCount(entries, list.length);
+  const draftCount = listCount(drafts, draftList.length);
+  // Every month the books were kept, so an older one opens from the picker too.
+  const months = admin ? periodsSince('month', today(), admin.startDate) : [];
+  if (month && !months.includes(month)) months.push(month);
 
   if (!admin) return <div className={fin.body} />;
 
@@ -114,8 +125,8 @@ export function JournalTab({
         />
         <span className={cx(fin.muted, fin.small13)}>
           {[
-            fmt.tp('fin.jr.entries', list.length),
-            draftList.length ? fmt.tp('fin.jr.draftsWait', draftList.length) : null,
+            entryCount === null ? null : fmt.tp('fin.jr.entries', entryCount),
+            draftCount ? fmt.tp('fin.jr.draftsWait', draftCount) : null,
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -129,15 +140,17 @@ export function JournalTab({
         <Drafts
           burrow={burrow}
           drafts={draftList}
+          count={draftCount}
           accounts={accounts.data?.accounts ?? []}
           currency={admin.baseCurrency}
           assistant={agent.words.name}
           fmt={fmt}
+          more={drafts.hasMore ? <ShowMore list={drafts} name="drafts" fmt={fmt} /> : null}
         />
       ) : null}
-      {entries.error && !entries.data ? (
+      {entries.error && !entries.loaded ? (
         <EmptyCard title={t('fin.loadFailed')} />
-      ) : entries.data && list.length === 0 ? (
+      ) : entries.loaded && list.length === 0 ? (
         <EmptyCard title={t('fin.jr.emptyTitle')} line={t('fin.jr.emptyLine')} />
       ) : (
         <section className={fin.card}>
@@ -175,6 +188,7 @@ export function JournalTab({
               </tbody>
             </table>
           </div>
+          {entries.hasMore ? <ShowMore list={entries} name="entries" fmt={fmt} /> : null}
         </section>
       )}
       {reversing ? (
@@ -183,6 +197,40 @@ export function JournalTab({
       {creating ? (
         <NewEntry burrow={burrow} admin={admin} chart={accounts.data} onClose={() => setCreating(false)} />
       ) : null}
+    </div>
+  );
+}
+
+/** Entries, or drafts, a page holds; Show more reads the next page. */
+const PAGE = 200;
+
+/** A list's count: the box's, over every page; what was read once all of it is; nothing while that isn't known. */
+function listCount(list: FinancePages<{ total?: number | undefined }>, read: number): number | null {
+  const told = list.pages[0]?.total;
+  if (told !== undefined) return told;
+  return list.loaded && !list.hasMore ? read : null;
+}
+
+function ShowMore({
+  list,
+  name,
+  fmt,
+}: {
+  list: FinancePages<unknown>;
+  name: 'entries' | 'drafts';
+  fmt: FinanceFormat;
+}) {
+  return (
+    <div className={cx(fin.row, fin.center)}>
+      <button
+        type="button"
+        className={fin.linkish}
+        data-journal-more={name}
+        disabled={list.busy}
+        onClick={list.more}
+      >
+        {fmt.t('fin.showMore')}
+      </button>
     </div>
   );
 }
@@ -372,17 +420,21 @@ function TrailFile({ burrow, documentId, fmt }: { burrow: string; documentId: st
 function Drafts({
   burrow,
   drafts,
+  count,
   accounts,
   currency,
   assistant,
   fmt,
+  more,
 }: {
   burrow: string;
   drafts: FinanceProposal[];
+  count: number | null;
   accounts: FinanceAccount[];
   currency: string;
   assistant: string;
   fmt: FinanceFormat;
+  more: ReactNode;
 }) {
   const { t } = fmt;
   const approve = useApproveProposal(burrow);
@@ -393,9 +445,11 @@ function Drafts({
     <section className={cx(fin.card, fin.qcard)} data-finance-drafts="">
       <div className={fin.ch}>
         <h3>{t('fin.jr.drafts')}</h3>
-        <div className={fin.chRight}>
-          <span>{drafts.length}</span>
-        </div>
+        {count === null ? null : (
+          <div className={fin.chRight}>
+            <span>{count}</span>
+          </div>
+        )}
       </div>
       {drafts.map((p) => {
         const totals = bookingTotals(p.lines);
@@ -455,6 +509,7 @@ function Drafts({
           </div>
         );
       })}
+      {more}
       <div className={fin.pad}>
         <Refusal error={approve.error ?? reject.error} problems />
       </div>
@@ -573,8 +628,14 @@ function NewEntry({
   const [bad, setBad] = useState(false);
   // Typed with the books' own decimals (none in yen), in the page's notation.
   const exponent = currencyExponent(admin.baseCurrency);
-  const cents = (s: string) => (s.trim() ? typedAmount(s, fmt.locale, exponent) : 0);
-  const parsed = lines.map((l) => ({ ...l, d: cents(l.debit), c: cents(l.credit) }));
+  // A line made before the chart came has no account yet: it books the account its choice shows, the first.
+  const accountOf = (l: DraftLine) => l.account || first;
+  const parsed = lines.map((l) => ({
+    ...l,
+    account: accountOf(l),
+    d: lineAmount(l.debit, fmt.locale, exponent),
+    c: lineAmount(l.credit, fmt.locale, exponent),
+  }));
   const valid = parsed.every((l) => l.d !== null && l.c !== null && l.account);
   const totals = bookingTotals(parsed.map((l) => ({ debit: l.d ?? 0, credit: l.c ?? 0 })));
   const set = (key: number, patch: Partial<DraftLine>) =>
@@ -666,7 +727,7 @@ function NewEntry({
                   <select
                     className={fin.inp}
                     aria-label={t('fin.jr.lineAccount')}
-                    value={l.account}
+                    value={accountOf(l)}
                     onChange={(e) => set(l.key, { account: e.target.value })}
                   >
                     {accounts.map((a) => (
