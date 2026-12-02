@@ -479,9 +479,13 @@ Statements and lines are read through `finance.bankStatements` and `finance.bank
 says whether its opening plus its own lines gives its closing (`balanced`): the lines its file listed, kept when it was
 stored (`linesInFile`), so lines an earlier overlapping file brought still count; the sum of its stored lines is exact or
 refused (`too_large`). It also says how far it opens from where the account's statement before it closed (`gap`, with
-that statement's last day), exact or refused (`too_large`). Statements come newest last day first; of an account's
-statements ending the same day, the one ending last comes first, by the bank's times, else their balances, weighed
-against every one of them ending that day; when that can't be told each says so (`orderUnknown`). Lines come newest
+that statement's last day), exact or refused (`too_large`): the statement before it is, of the account's statements
+ending on the last day before its first day, the one that ends last by the bank's times, else their balances
+(`bank/order.ts`), never the one stored last; when that can't be told it says so (`beforeUnknown`) and gives no gap.
+Statements come newest last day first; of an account's statements ending the same day, the one ending last comes
+first, by the same order, weighed against every one of them ending that day; when that can't be told each says so
+(`orderUnknown`). With `latest` the answer is each account's latest statement alone, chosen that way among all of its
+statements before any paging, accounts in the bank accounts list's order: what the Bank card shows. Lines come newest
 booking day first; `open` takes only those not booked yet before the page is cut, and then the answer also counts the
 lines waiting per bank account over every page (`waiting`) and brings the page's drafts (`proposals`).
 
@@ -517,9 +521,10 @@ runs:
   a day (the header's, the opening's, a transaction's, a line's), a debit or credit side, an account's kind (balance
   sheet or profit and loss) or an open item's (sales or purchase). Only a value that isn't there takes its default:
   the opening on the file's first day, a line on its transaction's day, the side from the amount's sign, the kind
-  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets). A day
-  is read whole (`xafDay`): an `xsd:date`, with a time zone or a time of day at most, and anything else after it
-  (`2026-01-01broken`) makes it unreadable. The header's two days must run forwards (`unreadable`, `header dates`);
+  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets); a day
+  given as an empty element is there and unreadable. A day is read whole (`xafDay`): an `xsd:date`, with a time zone
+  of at most ±14:00 or a time of day at most, and anything else after it (`2026-01-01broken`) makes it unreadable. The
+  header's two days must run forwards (`unreadable`, `header dates`);
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
   id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
   file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`
@@ -845,7 +850,8 @@ the list. One entry comes with its trail:
   their dossiers are read in one snapshot.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
   dossier's fields), original amount (reversals come off it; for an item an opening import brought, what the opening
-  imports posted on it, so a later file's correction changes it and is never read as paid) and dossier, each from that
+  imports posted on it and what reversals of those entries undid, so a later file's correction, or reversing it,
+  changes it and is never read as paid) and dossier, each from that
   side's own first booking. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
   (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
@@ -876,7 +882,8 @@ the list. One entry comes with its trail:
   rubric; the base beside a VAT column is keyed `<rubric>.base`. A column the accountant's figures leave out (a return
   of the VAT only, a blank cell) isn't compared. Per account, the balance at the period's last day against the
   accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. A row's difference is
-  exact or refused (`too_large`). An explained row carries the owner's explanation and when it was given.
+  exact or refused (`too_large`). An explained row carries the owner's explanation and when it was given. Beside the
+  rows, how many lines the books' return still waits on (`vatToReview`): while any stay, its figures can still change.
   An audit file of the accountant's balances replaces the months it covers in chunks, the first clearing them. While
   one that covers the period's last day runs, or stopped or failed with rows of its own written, and no other import's
   rows are on that day (they would have come after its first chunk cleared the month), the comparison waits: `waiting`
@@ -1226,10 +1233,11 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   the draft. The booking says whether its month
   is open or closed by the business's fiscal year.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
-  lines add up and nothing is missing before it; a gap says how much is missing, from which day. When which statement
-  of the last day ends last can't be told, the card says so instead of a balance. The lines are those not booked yet, a
-  page at a time with *Show more*; the counts (on each card and above the lines) are the box's, over every page, and
-  each line's draft comes with its page. A line whose draft
+  lines add up and nothing is missing before it; a gap says how much is missing, from which day. Each card shows the
+  latest statement the box chose for its account (`latest`); when which statement of the last day ends last can't be
+  told, the card says so instead of a balance, and when the statement before it can't be told, it says a missing
+  statement isn't checked. The lines are those not booked yet, a page at a time with *Show more*; the counts (on each
+  card and above the lines) are the box's, over every page, and each line's draft comes with its page. A line whose draft
   waits has *Change the booking*, *Reject the booking* and *Not something to book* under *Choose…*; a ready line has
   *Book* alone, and the same *Choose…* beside it once *Book* was refused. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
@@ -1248,8 +1256,15 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   lines to review counted and *Show more* for
   those past the first 500, and a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
-  figures differ by cents), with Explain, the explanation given, and a CSV of each. While the accountant's figures are
+  figures differ by cents), with Explain, the explanation given, and a CSV of each. Its header counts the differences
+  left to explain and those explained, names the accountant's figures that weren't supplied, and shows the VAT
+  return's lines to review beside a VAT match; it says everything matches, in green, only when both sides were
+  compared, nothing differs and nothing waits for review (`comparisonState`). While the accountant's figures are
   half imported, the comparison says they are still coming in, or that their import stopped halfway.
+  The screens shown a page at a time (the Bank's lines to book, an account's ledger, the VAT return's lines to review)
+  keep their pages as one chain from the first (`useFinancePages`): when the books change it is read again from its
+  first page, each page from the cursor the page before it gives now, and shown at once, so a line booked or backdated
+  near the top is never shown twice or skipped; another business, account or period starts its own chain.
 - **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
   accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
   account's currency; other files' totals in the business's), then its run and progress, earlier imports with what

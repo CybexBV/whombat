@@ -147,22 +147,22 @@ describe('each bank account’s latest statement', () => {
     const busy = await bankAccount(adminId, 'NL91ABNA0417164300', 'Busy');
     const quiet = await bankAccount(adminId, 'NL02RABO0123456789', 'Quiet');
     await statements(adminId, busy, [
-      { ref: 'B-1', from: '2026-03-01', to: '2026-03-01', balances: [0, 0] },
-      { ref: 'B-2', from: '2026-03-02', to: '2026-03-02', balances: [0, 0] },
-      { ref: 'B-3', from: '2026-03-03', to: '2026-03-03', balances: [0, 0] },
+      { ref: 'busy1', from: '2026-03-01', to: '2026-03-01', balances: [0, 0] },
+      { ref: 'busy2', from: '2026-03-02', to: '2026-03-02', balances: [0, 0] },
+      { ref: 'busy3', from: '2026-03-03', to: '2026-03-03', balances: [0, 0] },
     ]);
     await statements(adminId, quiet, [
-      { ref: 'Q-1', from: '2026-01-01', to: '2026-01-31', balances: [500, 500] },
+      { ref: 'quiet1', from: '2026-01-01', to: '2026-01-31', balances: [500, 500] },
     ]);
     // A page of two holds only the busy account's.
     expect((await shown(`administrationId=${adminId}&limit=2`)).map((s) => s.statementRef)).toEqual([
-      'B-3',
-      'B-2',
+      'busy3',
+      'busy2',
     ]);
     const latest = await shown(`administrationId=${adminId}&latest=true&limit=2`);
     expect(latest.map((s) => [s.bankAccountId, s.statementRef])).toEqual([
-      [busy, 'B-3'],
-      [quiet, 'Q-1'],
+      [busy, 'busy3'],
+      [quiet, 'quiet1'],
     ]);
   });
 
