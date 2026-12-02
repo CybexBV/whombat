@@ -423,7 +423,7 @@ export async function resolveClaimRouteAndEngine(
         return {
           kind: 'refused',
           code: fallback?.code ?? 'gateway.unreachable',
-          text: 'Whombat Engine can’t run on this Claude sign-in, and no Hermes runner is available.',
+          text: 'Digger can’t run on this Claude sign-in, and no Hermes runner is available.',
         };
       }
     }

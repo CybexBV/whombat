@@ -144,7 +144,7 @@ export const APP_ERROR_CODES = {
     'Members and channels come with this Whombat’s next update: invitations and new channels wait until then, as do channels for only some people and who sees one (`conflict`).',
   // What only a Whombat on Beta updates may switch on (Whombat digger.md).
   beta_only:
-    'Whombat Engine is switched on only while this Whombat gets Beta updates; switching it off always works (`conflict`).',
+    'Digger is switched on only while this Whombat gets Beta updates; switching it off always works (`conflict`).',
   recovery_key_missing: 'The appliance has no recovery key.',
   recovery_statement_expired: 'The recovery statement is outside the time window.',
   recovery_statement_used: 'The recovery statement was already used.',

@@ -54,13 +54,13 @@ function formatScriptedReply(messages: readonly ModelMessage[]): string {
   const snippet = extractQuestionSnippet(raw);
   if (userTurns > 1) {
     return snippet
-      ? `Got it from Whombat Engine’s scripted development stand-in — continuing with: “${snippet}”.`
-      : 'Got it from Whombat Engine’s scripted development stand-in — continuing in this session.';
+      ? `Got it from Digger’s scripted development stand-in — continuing with: “${snippet}”.`
+      : 'Got it from Digger’s scripted development stand-in — continuing in this session.';
   }
   if (snippet) {
-    return `Hi from Whombat Engine’s scripted development stand-in. I received your message: “${snippet}”.`;
+    return `Hi from Digger’s scripted development stand-in. I received your message: “${snippet}”.`;
   }
-  return 'Hi from Whombat Engine’s scripted development stand-in. Ready for your next question.';
+  return 'Hi from Digger’s scripted development stand-in. Ready for your next question.';
 }
 
 /**

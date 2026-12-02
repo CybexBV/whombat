@@ -62,7 +62,7 @@ rl.on('line', (line) => {
   } else if (method === 'tools/call') {
     result = {
       isError: true,
-      content: [{ type: 'text', text: 'Denied: native tools are inert; only Whombat Engine executes tools.' }],
+      content: [{ type: 'text', text: 'Denied: native tools are inert; only Digger executes tools.' }],
     };
   }
   if ('id' in row) {

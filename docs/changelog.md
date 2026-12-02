@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- Whombat’s own engine on Beta is called Digger again, in Settings and wherever your assistant mentions it. Your
+  setting and your chats stay as they are.
 - Finance is easier to work through. The overview shows each business’s bank balance, its result this year, its VAT
   this period and what is still owed. Everything waiting for you sits in one To do list, where you book, choose and
   answer right in place.
