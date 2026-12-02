@@ -14,12 +14,14 @@
  * owns or a plan step's; a queued `mention`/`dm` of the same agent, conversation, thread and person, never claimed, with
  * nothing of its own (a plan step, an approval, a schedule, a retry, a usage-limit requeue); a reply-mode one, or the
  * same run's answer for a run's turn; asked by the same person and capped alike (`sameAsking`), so a member's request
- * never rides in a turn somebody else asked for. Of two turns of that person in flight there (HRS-01), the one claimed
- * last.
+ * never rides in a turn somebody else asked for; from the desk screen alike (`dispatches.from_desk`), so a question
+ * asked at the desk never joins a turn from the phone, which may use Finance, nor the other way round. Of two such
+ * turns of that person in flight there (HRS-01), the one claimed last.
  *
  * The messages a queued dispatch carries: its trigger and the person's later messages in the same place that don't
- * name only others. One the person wrote elsewhere in the conversation has a turn of its own there (coalescing is per
- * thread), so it never keeps the dispatch out. A message Whombat posts for the
+ * name only others and came from where the turn did (the desk or not). One the person wrote elsewhere in the
+ * conversation, or on the other side of the desk, has a turn of its own (coalescing is per thread and per side), so it
+ * never keeps the dispatch out. A message Whombat posts for the
  * person with more for the agent than the chat shows (a brief, a Feedback handoff's report) reaches the agent whole only
  * as the request of a turn of its own: it is never offered, and a follow-up is offered only up to it. It also never
  * coalesces into a queued follow-up (`domain/dispatch.ts`), so the merge finds its own queued turn.
@@ -33,6 +35,8 @@ import { type DispatchTrigger, TURN_INJECT_MAX, type TurnInjection } from '@whom
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { dispatches, messages, principals } from '../db/schema/index';
+import { turnFromDesk } from '../desk/origin';
+import { isDeskQuestion } from '../desk/talk-mark';
 import { ownTurnMessages } from '../domain/agent-brief';
 import { enqueueInSession } from '../domain/dispatch';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
@@ -77,6 +81,8 @@ type Turn = Pick<
   | 'scheduleId'
   | 'capped'
   | 'askedById'
+  | 'fromDesk'
+  | 'messageId'
 >;
 
 /**
@@ -116,8 +122,8 @@ export function steerableTurn(row: Turn): boolean {
   );
 }
 
-/** The queued follow-ups that may join `turn`, oldest first (SX-07). */
-function followUpsOf(turn: Turn) {
+/** The queued follow-ups that may join `turn`, oldest first (SX-07): from where the turn came from (`desk`). */
+function followUpsOf(turn: Turn, desk: boolean) {
   const person = turn.onBehalfOfAccountId as string;
   const reply = and(eq(dispatches.mode, 'reply'), isNull(dispatches.runId));
   return and(
@@ -126,6 +132,7 @@ function followUpsOf(turn: Turn) {
     eq(dispatches.state, 'queued'),
     eq(dispatches.onBehalfOfAccountId, person),
     sameAsking(turn),
+    eq(dispatches.fromDesk, desk),
     turn.threadRootId ? eq(dispatches.threadRootId, turn.threadRootId) : isNull(dispatches.threadRootId),
     inArray(dispatches.trigger, FOLLOW_UP_TRIGGERS),
     // A run's turn also takes the same run's answer (RA-DS62) that came while it ran.
@@ -167,12 +174,14 @@ export class FollowUps {
    */
   async beat(turn: DispatchRow, injected: readonly string[]): Promise<TurnInjection[]> {
     try {
-      if (!steerableTurn(turn)) {
+      // Where the turn came from, as stored when it was made: one that can't be told takes nothing in.
+      const desk = steerableTurn(turn) ? await turnFromDesk(this.#services.db, turn) : null;
+      if (desk === null) {
         this.forget(turn.id);
         return [];
       }
-      if (injected.length) await this.#merge(turn, injected);
-      return await this.#offer(turn);
+      if (injected.length) await this.#merge(turn, injected, desk);
+      return await this.#offer(turn, desk);
     } catch (err) {
       this.#services.log.warn({ err: String(err), dispatchId: turn.id }, 'follow-ups for a running turn');
       return [];
@@ -184,7 +193,7 @@ export class FollowUps {
     this.#offered.delete(turnId);
   }
 
-  async #merge(turn: DispatchRow, injected: readonly string[]): Promise<void> {
+  async #merge(turn: DispatchRow, injected: readonly string[], desk: boolean): Promise<void> {
     const offered = this.#offered.get(turn.id);
     for (const queuedId of new Set(injected)) {
       // Never offered by this server (it restarted since): offered again now, merged when the runner reports it again.
@@ -197,9 +206,9 @@ export class FollowUps {
         const [queued] = await tx
           .select()
           .from(dispatches)
-          .where(and(eq(dispatches.id, queuedId), followUpsOf(turn)));
+          .where(and(eq(dispatches.id, queuedId), followUpsOf(turn, desk)));
         if (!queued || !(await askerStillFits(tx, turn))) return null;
-        const carried = await this.#carried(tx, turn, queued);
+        const carried = await this.#carried(tx, turn, queued, desk);
         if (!carried) return null;
         const [row] = await tx
           .update(dispatches)
@@ -237,14 +246,14 @@ export class FollowUps {
     }
   }
 
-  async #offer(turn: DispatchRow): Promise<TurnInjection[]> {
+  async #offer(turn: DispatchRow, desk: boolean): Promise<TurnInjection[]> {
     const db = this.#services.db;
     const queued = await db
       .select()
       .from(dispatches)
-      .where(followUpsOf(turn))
+      .where(followUpsOf(turn, desk))
       .orderBy(asc(dispatches.createdAt), asc(dispatches.id));
-    if (!queued.length || !(await this.#takesThem(turn)) || !(await askerStillFits(db, turn))) {
+    if (!queued.length || !(await this.#takesThem(turn, desk)) || !(await askerStillFits(db, turn))) {
       this.forget(turn.id);
       return [];
     }
@@ -253,7 +262,7 @@ export class FollowUps {
     const out: TurnInjection[] = [];
     for (const q of queued) {
       // Still able to join (a message elsewhere since keeps it out), in order: one that can't keeps the later ones out.
-      const carried = await this.#carried(db, turn, q);
+      const carried = await this.#carried(db, turn, q, desk);
       if (!carried?.length) break;
       // Only up to a message that needs a turn of its own: the merge queues it, and what follows it, as a follow-up of
       // its own, which then runs as its own turn.
@@ -276,8 +285,11 @@ export class FollowUps {
     return out;
   }
 
-  /** Of the person's turns in flight in this place, only the one claimed last takes follow-ups (HRS-01's pair). */
-  async #takesThem(turn: DispatchRow): Promise<boolean> {
+  /**
+   * Of the person's turns in flight in this place from where this one came from (the desk or not), only the one claimed
+   * last takes follow-ups (HRS-01's pair).
+   */
+  async #takesThem(turn: DispatchRow, desk: boolean): Promise<boolean> {
     const inFlight = await this.#services.db
       .select()
       .from(dispatches)
@@ -288,6 +300,7 @@ export class FollowUps {
           inArray(dispatches.state, ['claimed', 'running']),
           eq(dispatches.onBehalfOfAccountId, turn.onBehalfOfAccountId as string),
           sameAsking(turn),
+          eq(dispatches.fromDesk, desk),
           turn.threadRootId
             ? eq(dispatches.threadRootId, turn.threadRootId)
             : isNull(dispatches.threadRootId),
@@ -299,23 +312,25 @@ export class FollowUps {
 
   /**
    * The messages a queued follow-up carries for this turn (SX-09), oldest first: its trigger and the same person's
-   * later messages in the turn's place that don't name only others. Null when it can't join: its trigger isn't a
-   * person's message here. What the person wrote elsewhere since is another place's turn (HN-T05).
+   * later messages in the turn's place that don't name only others and came from where the turn did (`desk`). Null
+   * when it can't join: its trigger isn't a person's message here, or came from elsewhere. What the person wrote
+   * elsewhere since, or at the desk for a turn from the phone (or the other way round), is another turn (HN-T05).
    */
-  async #carried(db: Db | Tx, turn: Turn, queued: Pick<DispatchRow, 'messageId'>) {
+  async #carried(db: Db | Tx, turn: Turn, queued: Pick<DispatchRow, 'messageId'>, desk: boolean) {
     if (!queued.messageId) return null;
     const [first] = await db
       .select({
         id: messages.id,
         ord: messages.ord,
         authorId: messages.authorId,
+        clientId: messages.clientId,
         kind: principals.kind,
         member: principals.memberAccess,
       })
       .from(messages)
       .innerJoin(principals, eq(principals.id, messages.authorId))
       .where(and(eq(messages.id, queued.messageId), eq(messages.conversationId, turn.conversationId)));
-    if (first?.kind !== 'person') return null;
+    if (first?.kind !== 'person' || isDeskQuestion(first) !== desk) return null;
     // Only the words of the person who asked for the turn join it: in a channel the asker, elsewhere the owner (never
     // a member, whose words never go into a turn somebody else asked for).
     if (turn.askedById ? first.authorId !== turn.askedById : first.member !== null) return null;
@@ -337,8 +352,9 @@ export class FollowUps {
     for (const m of rows) {
       if (m.deletedAt) continue;
       const forOthers = m.mentions.length > 0 && !m.mentions.includes(turn.agentId);
-      // Elsewhere (another thread, or the top level of a thread's turn): its own turn there, never in this dispatch.
-      const here = (m.threadRootId ?? null) === (turn.threadRootId ?? null);
+      // Elsewhere (another thread, or the top level of a thread's turn), or asked from the other side of the desk: its
+      // own turn there, never in this dispatch.
+      const here = (m.threadRootId ?? null) === (turn.threadRootId ?? null) && isDeskQuestion(m) === desk;
       if (here && (!forOthers || m.id === first.id)) carried.push(m);
     }
     return carried.length && carried[0]?.id === first.id ? carried : null;

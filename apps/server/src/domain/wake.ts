@@ -3,12 +3,13 @@
  * their yes to what the agent asked for (docs/decisions/essentials-agents.md EA-07, trigger `approval_granted`).
  */
 import { type DispatchTrigger, newId, quietTurn } from '@whombat/core';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { approvals, councils, dispatches, messages, runs } from '../db/schema/index';
+import { newTurnFromDesk } from '../desk/origin';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { accountInBurrow, loadPrincipalRow } from '../read/principals';
 import { publishDispatch } from '../runtime/activity';
@@ -171,6 +172,12 @@ export async function wakeQuietly(
   const room = await loadConversationRow(tx, args.conversationId);
   if (!room || room.burrowId !== ctx.burrow.id) return null;
   const asked = await wakeAsked(tx, args);
+  // Whether the wake came from the desk (a yes given there, or a card a desk turn asked), kept on the dispatch.
+  const fromDesk = await newTurnFromDesk(tx, {
+    messageId: args.messageId,
+    approvalId: args.approvalId,
+    runId: args.runId,
+  });
   const [queued] = args.own
     ? []
     : await tx
@@ -200,6 +207,8 @@ export async function wakeQuietly(
             // who asked decides what the turn may do and whether it still runs.
             eq(dispatches.capped, asked.capped),
             asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
+            // A wake from the desk never joins a turn from the phone, nor the other way round (desk/origin.ts).
+            fromDesk === null ? sql`false` : eq(dispatches.fromDesk, fromDesk),
           ),
         )
         .limit(1);
@@ -226,6 +235,7 @@ export async function wakeQuietly(
       onBehalfOfAccountId: args.person,
       askedById: asked.askedById,
       capped: asked.capped,
+      fromDesk,
       approvalId: args.approvalId ?? null,
       // A wake in a thread of the person's Chat runs on the thread's choice (chat-runtime.md CR-02, CR-S04).
       runtime: await dispatchRuntimeFor(tx, {

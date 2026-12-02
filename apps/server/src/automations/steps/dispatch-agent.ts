@@ -261,6 +261,8 @@ export async function executeDispatchAgent({
       messageId: posted.id,
       threadRootId,
       state: 'queued',
+      // Whombat's own step, whatever started the automation: never a turn from the desk screen.
+      fromDesk: false,
       createdAt: ctx.now,
     })
     .returning();
@@ -373,6 +375,7 @@ export async function resumeDispatchAgent(
       messageId: handed.messageId,
       threadRootId: handed.threadRootId,
       state: 'queued',
+      fromDesk: false,
       createdAt: ctx.now,
     })
     .returning();

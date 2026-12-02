@@ -429,6 +429,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): attachments.finance, a boolean with default false marking a file that was on an assistant's Finance answer or card, filled for the files on such messages now, so a file saved into Files keeps the owner-only rule after its message is deleted. The release before it never reads it and its inserts take the default; after a rollback such a file is decided by its message alone, as before. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0070_dispatch_from_desk": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): dispatches.from_desk, a nullable boolean saying whether a turn came from the desk screen, set when it is made and carried through retries and resumes, so Finance never reads the question to decide it. The release before it never reads it and its inserts leave it null, which this release reads as can't be told: such a turn is told by its question while that is there and gets no Finance once it is gone. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

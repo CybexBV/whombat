@@ -2,8 +2,10 @@
  * The desk screen never shows or says what Finance gave back (`finance-line.ts`, `ownersOwnTurn` in
  * `finance/module.ts`): a question asked at the desk gets no Finance, and a Finance answer in a desk conversation (one
  * the owner's phone turn left in the desk thread) is shown, said and listed as one fixed line, with nothing of what the
- * turn with Finance in view is doing. Needs Postgres: the question, its turn, the Finance mark and the activity rows
- * are rows, and posting goes through the commit pipeline.
+ * turn with Finance in view is doing. A turn from the desk stays one (`origin.ts`): deleting its question, queuing,
+ * live follow-ups and retries never give it Finance, and never mix it with a turn from the phone. Needs Postgres: the
+ * question, its turn, the Finance mark and the activity rows are rows, and posting, queuing and retrying go through the
+ * commit pipeline.
  */
 import { newId } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -13,15 +15,19 @@ import { deleteMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
 import { activities, dispatches, messages } from '../db/schema/index';
 import { financeSetEnabled } from '../finance/commands/settings';
-import { financeServedIn } from '../finance/module';
+import { financeReader, financeServedIn } from '../finance/module';
 import { callTool } from '../mcp/server';
 import { withToolActivity } from '../runtime/activity-mcp';
+import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
+import { retryDispatch } from '../runtime/failure';
+import { FollowUps } from '../runtime/steering';
 import { IDS } from '../seed/test-world';
 import { deletedAfterRead } from '../test/deleted-after-read';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { agentTokenFor } from '../test/tokens';
 import { deskAnswer } from './finance-line';
+import { atTheDesk, newTurnFromDesk } from './origin';
 import { createDeskTalk, type DeskTalkHost, type DeskTalks, deskClientId } from './talk';
 
 const t = useTestServer({ seed: true, env: { WHOMBAT_VOICE: 'fake' } });
@@ -227,5 +233,224 @@ describe('the desk and Finance', () => {
     } finally {
       screen.close();
     }
+  });
+});
+
+/** Ends every turn still queued or running, so the next request gets a turn of its own. */
+async function settle() {
+  await t.services.db
+    .update(dispatches)
+    .set({ state: 'cancelled', finishedAt: new Date() })
+    .where(inArray(dispatches.state, ['queued', 'claimed', 'running']));
+}
+
+let talkNo = 0;
+
+/** A follow-up asked at the desk in a thread, posted as the desk posts it (`talk.ts`): its client id marks it. */
+async function askAtDesk(root: string, text: string) {
+  const clientId = deskClientId(`dtk_origin${++talkNo}`, true);
+  const sent = await t.commit(IDS.mara, sendMessage, {
+    conversationId: mine.dmId,
+    text,
+    threadRootId: root,
+    clientId,
+  });
+  if (sent.status !== 'ok') throw new Error(sent.status);
+  return sent.result;
+}
+
+/** A message the owner types on the phone in a thread. */
+async function askOnPhone(root: string, text: string) {
+  const sent = await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text, threadRootId: root });
+  if (sent.status !== 'ok') throw new Error(sent.status);
+  return sent.result;
+}
+
+async function turnRow(id: string) {
+  const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, id));
+  if (!row) throw new Error('no turn');
+  return row;
+}
+
+async function running(id: string) {
+  const at = new Date();
+  await t.services.db
+    .update(dispatches)
+    .set({ state: 'running', claimedAt: at })
+    .where(eq(dispatches.id, id));
+  return turnRow(id);
+}
+
+/** A thread asked at the desk, with the Finance answer a turn from the phone gave there. */
+async function threadWithFinanceAnswer(question: string) {
+  const { id } = await talks.start({ text: question, continue: false });
+  const root = await postedFor(id);
+  const auth = await phoneTurnReadingBooks(root.id);
+  const replied = await callTool(t.services, auth, 'reply_in_thread', {
+    messageId: root.id,
+    text: `You owe Acme Supplies B.V. €${FIGURE}.`,
+  });
+  expect(replied.isError, JSON.stringify(replied.structuredContent)).not.toBe(true);
+  talks.forget();
+  await settle();
+  return root;
+}
+
+const served = (turn: Parameters<typeof financeServedIn>[2]) =>
+  financeServedIn(t.services.db, t.burrowId, turn);
+
+describe('a turn from the desk stays one', () => {
+  it('a desk follow-up deleted from Chat while its turn runs still gets no Finance', async () => {
+    const root = await threadWithFinanceAnswer('What came in today?');
+    const asked = await askAtDesk(root.id, 'And how much do I owe?');
+    const turn = await running((await queuedFor(asked.id)).id);
+    expect(turn.fromDesk).toBe(true);
+    expect(await served(turn)).toBe(false);
+
+    expect((await t.commit(IDS.mara, deleteMessage, { messageId: asked.id })).status).toBe('ok');
+    const after = await turnRow(turn.id);
+    expect(after.state).toBe('running');
+    expect(after.fromDesk).toBe(true);
+    expect(await served(after)).toBe(false);
+    expect(await financeReader(t.services.db, after)).toBe(false);
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const read = await callTool(t.services, auth, 'finance_overview', {});
+    expect(read.isError).toBe(true);
+    expect(JSON.stringify(read)).not.toContain(FIGURE);
+  });
+
+  it('a turn from the phone in the same thread gets Finance, also once its question is deleted', async () => {
+    const root = await threadWithFinanceAnswer('Anything new?');
+    const asked = await askOnPhone(root.id, 'What do I owe Acme Supplies?');
+    const turn = await running((await queuedFor(asked.id)).id);
+    expect(turn.fromDesk).toBe(false);
+    expect(await served(turn)).toBe(true);
+    expect((await t.commit(IDS.mara, deleteMessage, { messageId: asked.id })).status).toBe('ok');
+    expect(await served(await turnRow(turn.id))).toBe(true);
+  });
+
+  it('a desk follow-up never joins a queued turn from the phone, nor the other way round', async () => {
+    const root = await threadWithFinanceAnswer('How is the month going?');
+    const phone = await queuedFor((await askOnPhone(root.id, 'What do I owe?')).id);
+    const desk = await queuedFor((await askAtDesk(root.id, 'And this week?')).id);
+    expect(desk.id).not.toBe(phone.id);
+    expect([phone.fromDesk, desk.fromDesk]).toEqual([false, true]);
+    expect(await served(phone)).toBe(true);
+    expect(await served(desk)).toBe(false);
+    // Requests from the same side still share their queued turn.
+    const again = await askOnPhone(root.id, 'And Example Trading?');
+    const deskAgain = await askAtDesk(root.id, 'And next week?');
+    const joined = await t.services.db
+      .select({ id: dispatches.id })
+      .from(dispatches)
+      .where(inArray(dispatches.messageId, [again.id, deskAgain.id]));
+    expect(joined).toEqual([]);
+
+    await settle();
+    const deskFirst = await queuedFor((await askAtDesk(root.id, 'Anything due?')).id);
+    const phoneAfter = await queuedFor((await askOnPhone(root.id, 'Show me what is due.')).id);
+    expect(phoneAfter.id).not.toBe(deskFirst.id);
+    expect(await served(phoneAfter)).toBe(true);
+    expect(await served(deskFirst)).toBe(false);
+  });
+
+  it('a running turn takes in follow-ups only from where it came from', async () => {
+    const root = await threadWithFinanceAnswer('What is open?');
+    const followUps = new FollowUps(t.services);
+
+    const phoneTurn = await running((await queuedFor((await askOnPhone(root.id, 'What do I owe?')).id)).id);
+    const deskWaiting = await queuedFor((await askAtDesk(root.id, 'And the rest?')).id);
+    const phoneWaiting = await queuedFor((await askOnPhone(root.id, 'And Acme Supplies?')).id);
+    const intoPhone = await followUps.beat(phoneTurn, []);
+    expect(intoPhone.map((i) => i.dispatchId)).toEqual([phoneWaiting.id]);
+    expect(intoPhone.map((i) => i.dispatchId)).not.toContain(deskWaiting.id);
+    followUps.forget(phoneTurn.id);
+
+    await settle();
+    const deskTurn = await running((await queuedFor((await askAtDesk(root.id, 'Anything due?')).id)).id);
+    const phoneNext = await queuedFor((await askOnPhone(root.id, 'What is due exactly?')).id);
+    const deskNext = await queuedFor((await askAtDesk(root.id, 'And tomorrow?')).id);
+    const intoDesk = await followUps.beat(deskTurn, []);
+    expect(intoDesk.map((i) => i.dispatchId)).toEqual([deskNext.id]);
+    expect(intoDesk.map((i) => i.dispatchId)).not.toContain(phoneNext.id);
+    followUps.forget(deskTurn.id);
+  });
+
+  it('a retry of a desk turn stays from the desk once its question is gone; a phone one keeps Finance', async () => {
+    const root = await threadWithFinanceAnswer('What changed?');
+    const fail = async (id: string) =>
+      t.services.db
+        .update(dispatches)
+        .set({
+          state: 'failed',
+          finishedAt: new Date(),
+          failure: {
+            code: 'provider',
+            reason: 'It stopped.',
+            messageId: null,
+            retriedAt: null,
+            retryDispatchId: null,
+          },
+        })
+        .where(eq(dispatches.id, id));
+
+    const asked = await askAtDesk(root.id, 'What do I owe?');
+    const deskTurn = await queuedFor(asked.id);
+    await fail(deskTurn.id);
+    const retried = await t.commit(IDS.mara, retryDispatch, { dispatchId: deskTurn.id });
+    if (retried.status !== 'ok') throw new Error(retried.status);
+    expect((await t.commit(IDS.mara, deleteMessage, { messageId: asked.id })).status).toBe('ok');
+    const retry = await turnRow(retried.result.dispatchId);
+    expect([retry.trigger, retry.fromDesk]).toEqual(['retry', true]);
+    expect(await served(retry)).toBe(false);
+
+    await settle();
+    const phoneTurn = await queuedFor((await askOnPhone(root.id, 'What do I owe Acme Supplies?')).id);
+    await fail(phoneTurn.id);
+    const again = await t.commit(IDS.mara, retryDispatch, { dispatchId: phoneTurn.id });
+    if (again.status !== 'ok') throw new Error(again.status);
+    const phoneRetry = await turnRow(again.result.dispatchId);
+    expect(phoneRetry.fromDesk).toBe(false);
+    expect(await served(phoneRetry)).toBe(true);
+  });
+
+  it('an older turn is told by its question while that is there, and gets no Finance once it is gone', async () => {
+    const root = await threadWithFinanceAnswer('Any news?');
+    const asked = await askOnPhone(root.id, 'What do I owe?');
+    await settle();
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, mine.agentId, mine.dmId, {
+      trigger: 'dm',
+      messageId: asked.id,
+      threadRootId: root.id,
+      fromDesk: null,
+    });
+    expect(await served(await turnRow(dispatchId))).toBe(true);
+    expect((await t.commit(IDS.mara, deleteMessage, { messageId: asked.id })).status).toBe('ok');
+    expect(await served(await turnRow(dispatchId))).toBe(false);
+  });
+
+  it('what carries on a desk turn, or is done at the desk, comes from the desk', async () => {
+    const root = await threadWithFinanceAnswer('What is due?');
+    const desk = await queuedFor((await askAtDesk(root.id, 'And next month?')).id);
+    const phone = await queuedFor((await askOnPhone(root.id, 'And this month?')).id);
+    const db = t.services.db;
+    expect(await runInDispatchScope(dispatchScopeOf(desk), () => newTurnFromDesk(db, {}))).toBe(true);
+    expect(await runInDispatchScope(dispatchScopeOf(phone), () => newTurnFromDesk(db, {}))).toBe(false);
+    expect(await newTurnFromDesk(db, { dispatchIds: [phone.id, desk.id] })).toBe(true);
+    expect(await atTheDesk(() => newTurnFromDesk(db, { dispatchIds: [phone.id] }))).toBe(true);
+    expect(await newTurnFromDesk(db, { messageId: 'msg_gone' })).toBe(null);
+    // What the person does at the desk (a yes there) reaches the queue through the commit pipeline.
+    await settle();
+    const done = await atTheDesk(() =>
+      t.commit(IDS.mara, sendMessage, {
+        conversationId: mine.dmId,
+        text: 'Go ahead.',
+        threadRootId: root.id,
+      }),
+    );
+    if (done.status !== 'ok') throw new Error(done.status);
+    const woken = await queuedFor(done.result.id);
+    expect(woken.fromDesk).toBe(true);
+    expect(await served(woken)).toBe(false);
   });
 });

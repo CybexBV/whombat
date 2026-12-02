@@ -471,6 +471,7 @@ export const startAssessment = defineCommand({
         messageId: posted.id,
         threadRootId: report.rootMessageId,
         state: 'queued',
+        fromDesk: false,
         createdAt: ctx.now,
       })
       .returning();

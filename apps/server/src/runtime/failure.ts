@@ -46,6 +46,7 @@ import { reopenRun } from '../commands/run-recovery';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { type DispatchFailure, dispatches, messages, runs } from '../db/schema/index';
+import { newTurnFromDesk } from '../desk/origin';
 import { postMessage } from '../domain/messages';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
 import { type Asked, askedFrom } from '../domain/wake';
@@ -312,6 +313,8 @@ async function requeueAfterLimit(
       notBefore,
       askedById: asked.askedById,
       capped: asked.capped,
+      // Where the turn it carries on came from (desk/origin.ts), never its question read again.
+      fromDesk: await newTurnFromDesk(ctx.tx, { dispatchIds: [row.id] }),
       // Re-resolve the thread's choice or background model setting as a new turn would take it.
       runtime: await dispatchRuntimeFor(ctx.tx, {
         agent,
@@ -524,6 +527,8 @@ async function queueRetry(
       retryOfId: row.id,
       askedById: asked.askedById,
       capped: asked.capped,
+      // Where the turn it tries again came from (desk/origin.ts), never its question read again.
+      fromDesk: await newTurnFromDesk(ctx.tx, { dispatchIds: [row.id] }),
       // Re-resolve the thread's choice or background model setting by the kind of turn it tries again.
       runtime: await dispatchRuntimeFor(ctx.tx, {
         agent,

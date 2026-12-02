@@ -191,6 +191,13 @@ export const dispatches = pgTable(
      */
     finance: boolean('finance').notNull().default(false),
     /**
+     * Whether the turn came from the desk screen (desk/origin.ts): a question asked there, a yes given there, or work
+     * that carries on such a turn (its retry, a run it started, a card it asked). Set when the dispatch is made and
+     * kept through retries and resumes, so deleting the question later never changes it. Null: made by a release that
+     * didn't record it; such a turn is told by its question while that is there, and gets no Finance once it is gone.
+     */
+    fromDesk: boolean('from_desk'),
+    /**
      * When an edit, a delete or a restore's repair forgot what the assistant read in the conversation while this attempt
      * was at work (`forgetStaleContext`): a session it reports after that, which may hold the old words, is forgotten
      * too rather than kept. Cleared at each claim.
