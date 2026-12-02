@@ -1,17 +1,24 @@
 /**
  * Finance's bank routes (docs/architecture/finance.md): statements, their lines and what is done with a line. The
  * statements come newest last day first, and of an account's statements ending the same day the one that ends last
- * first, by the bank's times, else their balances (`../bank/order.ts`); each says when that can't be told.
+ * first, by the bank's times, else their balances (`../bank/order.ts`); each says when that can't be told. `latest`
+ * gives each account's latest statement alone, chosen among all of its statements before any paging, as the Bank card
+ * shows it. A statement's gap is weighed against the statement before it chosen the same way.
  * Statements and lines come in through imports (`../bank/camt.ts`). What the owner does with a line (`bank.act`: set
  * aside, bring back, ask for a draft) is booking's (`../commands/booking`).
  */
-import { api } from '@whombat/core';
-import { and, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { api, FINANCE_LIST_MAX, type FinanceBankStatement } from '@whombat/core';
+import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
-import { financeBankLines, financeBankStatements, financeProposals } from '../../db/schema/index';
+import {
+  financeBankAccounts,
+  financeBankLines,
+  financeBankStatements,
+  financeProposals,
+} from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import { lastOf } from '../bank/order';
+import { type Bounds, lastOf } from '../bank/order';
 import { type StatementRow, toFinanceBankLine, toFinanceBankStatement } from '../bank/views';
 import { proposalView, withProblems } from '../booking/proposals';
 import { financeBankAct } from '../commands/booking';
@@ -22,33 +29,44 @@ import { exactCents } from '../reports/balances';
 
 const F = api.finance;
 
-type Before = Pick<StatementRow, 'toDate' | 'closingBalance'>;
+const s = financeBankStatements;
+
+/** What ordering a stored statement needs (`../bank/order.ts`). */
+const boundsOf = (row: StatementRow): Bounds & { id: string } => ({
+  id: row.id,
+  fromDate: row.fromDate,
+  toDate: row.toDate,
+  fromAt: row.fromAt?.getTime() ?? null,
+  toAt: row.toAt?.getTime() ?? null,
+  opening: row.openingBalance,
+  closing: row.closingBalance,
+});
+
+type Before = { row: StatementRow } | { unknown: true };
 
 /**
- * For each statement, the statement of the same bank account before it: the one that ends latest before its first day
- * (the newest stored first among equals), as the import's preview compares them. A statement that overlaps it isn't the
- * one before it.
+ * For each statement, the statement of the same bank account before it: of those ending on the last day before its
+ * first day, the one that ends last by the bank's times, else their balances, as the import's preview weighs them
+ * (`lastOf`). When that can't be told it says so; which was stored last never decides. A statement that overlaps it
+ * isn't the one before it.
  */
 async function statementsBefore(db: Db, page: readonly StatementRow[]): Promise<Map<string, Before>> {
-  const accounts = [...new Set(page.map((s) => s.bankAccountId))];
-  if (accounts.length === 0) return new Map();
-  const all = await db
-    .select({
-      id: financeBankStatements.id,
-      bankAccountId: financeBankStatements.bankAccountId,
-      toDate: financeBankStatements.toDate,
-      closingBalance: financeBankStatements.closingBalance,
-      createdAt: financeBankStatements.createdAt,
-    })
-    .from(financeBankStatements)
-    .where(inArray(financeBankStatements.bankAccountId, accounts))
-    .orderBy(desc(financeBankStatements.toDate), desc(financeBankStatements.createdAt));
-  const out = new Map<string, Before>();
-  for (const s of page) {
-    const prev = all.find(
-      (o) => o.bankAccountId === s.bankAccountId && o.id !== s.id && o.toDate < s.fromDate,
+  const pairs = [...new Map(page.map((r) => [`${r.bankAccountId} ${r.fromDate}`, r])).values()];
+  if (pairs.length === 0) return new Map();
+  // The statements ending on each account's last day before each first day the page holds.
+  const dayBefore = (r: StatementRow) =>
+    sql`(select max(o.to_date) from finance_bank_statements o where o.bank_account_id = ${r.bankAccountId} and o.to_date < ${r.fromDate})`;
+  const found = await db
+    .select()
+    .from(s)
+    .where(
+      or(...pairs.map((r) => and(eq(s.bankAccountId, r.bankAccountId), eq(s.toDate, dayBefore(r))) as SQL)),
     );
-    if (prev) out.set(s.id, prev);
+  const out = new Map<string, Before>();
+  for (const r of page) {
+    const earlier = found.filter((o) => o.bankAccountId === r.bankAccountId && o.toDate < r.fromDate);
+    const { item, known } = lastOf(earlier.map((o) => ({ ...boundsOf(o), row: o })));
+    if (item) out.set(r.id, known ? { row: item.row } : { unknown: true });
   }
   return out;
 }
@@ -62,49 +80,31 @@ async function lastFirst(
   db: Db,
   page: readonly StatementRow[],
 ): Promise<{ row: StatementRow; orderUnknown: boolean }[]> {
-  const key = (s: Pick<StatementRow, 'bankAccountId' | 'toDate'>) =>
-    JSON.stringify([s.bankAccountId, s.toDate]);
-  const pairs = [...new Map(page.map((s) => [key(s), s])).values()];
+  const key = (r: Pick<StatementRow, 'bankAccountId' | 'toDate'>) =>
+    JSON.stringify([r.bankAccountId, r.toDate]);
+  const pairs = [...new Map(page.map((r) => [key(r), r])).values()];
   const sameDay =
     pairs.length === 0
       ? []
       : await db
           .select()
-          .from(financeBankStatements)
+          .from(s)
           .where(
-            or(
-              ...pairs.map(
-                (p) =>
-                  and(
-                    eq(financeBankStatements.bankAccountId, p.bankAccountId),
-                    eq(financeBankStatements.toDate, p.toDate),
-                  ) as SQL,
-              ),
-            ),
+            or(...pairs.map((p) => and(eq(s.bankAccountId, p.bankAccountId), eq(s.toDate, p.toDate)) as SQL)),
           );
   const decided = new Map<string, { last: string | undefined; known: boolean }>();
   for (const pair of pairs) {
-    const group = sameDay.filter((s) => key(s) === key(pair));
+    const group = sameDay.filter((r) => key(r) === key(pair));
     if (group.length < 2) continue;
-    const { item, known } = lastOf(
-      group.map((s) => ({
-        id: s.id,
-        fromDate: s.fromDate,
-        toDate: s.toDate,
-        fromAt: s.fromAt?.getTime() ?? null,
-        toAt: s.toAt?.getTime() ?? null,
-        opening: s.openingBalance,
-        closing: s.closingBalance,
-      })),
-    );
+    const { item, known } = lastOf(group.map(boundsOf));
     decided.set(key(pair), { last: item?.id, known });
   }
   const out: { row: StatementRow; orderUnknown: boolean }[] = [];
   const placed = new Set<string>();
-  for (const s of page) {
-    if (placed.has(s.id)) continue;
-    const said = decided.get(key(s));
-    const group = said ? page.filter((o) => key(o) === key(s)) : [s];
+  for (const r of page) {
+    if (placed.has(r.id)) continue;
+    const said = decided.get(key(r));
+    const group = said ? page.filter((o) => key(o) === key(r)) : [r];
     const ordered = said?.known
       ? [...group].sort((a, b) => Number(b.id === said.last) - Number(a.id === said.last))
       : group;
@@ -116,54 +116,105 @@ async function lastFirst(
   return out;
 }
 
+/**
+ * Each bank account's latest statement: of the statements ending on its last day, the one that ends last (`lastOf`),
+ * weighed against all of them whatever a page would hold. When that can't be told the statement says so. Accounts in
+ * the bank accounts list's order (by name), as many as that list holds.
+ */
+async function latestStatements(
+  db: Db,
+  burrowId: string,
+  query: { administrationId?: string; bankAccountId?: string },
+): Promise<{ row: StatementRow; orderUnknown: boolean }[]> {
+  const rows = await db
+    .select({ statement: s })
+    .from(s)
+    .innerJoin(financeBankAccounts, eq(financeBankAccounts.id, s.bankAccountId))
+    .where(
+      and(
+        eq(s.burrowId, burrowId),
+        ...(query.administrationId ? [eq(s.adminId, query.administrationId)] : []),
+        ...(query.bankAccountId ? [eq(s.bankAccountId, query.bankAccountId)] : []),
+        sql`${s.toDate} = (select max(o.to_date) from finance_bank_statements o where o.bank_account_id = ${s.bankAccountId})`,
+      ),
+    )
+    .orderBy(asc(financeBankAccounts.name), asc(financeBankAccounts.id), desc(s.id));
+  const byAccount = new Map<string, StatementRow[]>();
+  for (const { statement } of rows)
+    byAccount.set(statement.bankAccountId, [...(byAccount.get(statement.bankAccountId) ?? []), statement]);
+  return [...byAccount.values()].slice(0, FINANCE_LIST_MAX).flatMap((group) => {
+    const { item, known } = lastOf(group.map((r) => ({ ...boundsOf(r), row: r })));
+    return item ? [{ row: item.row, orderUnknown: !known }] : [];
+  });
+}
+
+/** Statements as the apps see them: each with its lines' count and sum, and the statement before it. */
+async function statementViews(
+  db: Db,
+  shown: readonly { row: StatementRow; orderUnknown: boolean }[],
+): Promise<FinanceBankStatement[]> {
+  const ids = shown.map(({ row }) => row.id);
+  // Each statement's lines counted and added up, to say whether the opening plus the lines gives the closing.
+  const sums =
+    ids.length === 0
+      ? []
+      : await db
+          .select({
+            statementId: financeBankLines.statementId,
+            count: sql<number>`count(*)::int`,
+            sum: sql<string>`coalesce(sum(${financeBankLines.amount}), 0)::text`,
+          })
+          .from(financeBankLines)
+          .where(inArray(financeBankLines.statementId, ids))
+          .groupBy(financeBankLines.statementId);
+  // Exact or refused (`too_large`): a rounded sum could say a statement balances when it doesn't.
+  const lines = new Map(sums.map((r) => [r.statementId, { count: r.count, sum: exactCents(r.sum) }]));
+  const before = await statementsBefore(
+    db,
+    shown.map(({ row }) => row),
+  );
+  return shown.map(({ row, orderUnknown }) => {
+    const b = before.get(row.id);
+    return {
+      ...toFinanceBankStatement(
+        row,
+        lines.get(row.id) ?? { count: 0, sum: 0 },
+        b && 'row' in b ? b.row : null,
+        orderUnknown,
+      ),
+      ...(b && 'unknown' in b ? { beforeUnknown: true } : {}),
+    };
+  });
+}
+
 export const financeBankRoutes: RouteDef[] = [
   financeRoute(F.bankStatements, async ({ access, services, query }) => {
+    if (query.latest)
+      return {
+        statements: await statementViews(
+          services.db,
+          await latestStatements(services.db, access.burrow.id, query),
+        ),
+        nextCursor: null,
+      };
     const rows = await services.db
       .select()
-      .from(financeBankStatements)
+      .from(s)
       .where(
         and(
-          eq(financeBankStatements.burrowId, access.burrow.id),
-          ...(query.administrationId ? [eq(financeBankStatements.adminId, query.administrationId)] : []),
-          ...(query.bankAccountId ? [eq(financeBankStatements.bankAccountId, query.bankAccountId)] : []),
-          ...afterPage(query.cursor, financeBankStatements.toDate, financeBankStatements.id),
+          eq(s.burrowId, access.burrow.id),
+          ...(query.administrationId ? [eq(s.adminId, query.administrationId)] : []),
+          ...(query.bankAccountId ? [eq(s.bankAccountId, query.bankAccountId)] : []),
+          ...afterPage(query.cursor, s.toDate, s.id),
         ),
       )
-      .orderBy(desc(financeBankStatements.toDate), desc(financeBankStatements.id))
+      .orderBy(desc(s.toDate), desc(s.id))
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
-    // Each statement's lines counted and added up, to say whether the opening plus the lines gives the closing.
-    const sums =
-      page.length === 0
-        ? []
-        : await services.db
-            .select({
-              statementId: financeBankLines.statementId,
-              count: sql<number>`count(*)::int`,
-              sum: sql<string>`coalesce(sum(${financeBankLines.amount}), 0)::text`,
-            })
-            .from(financeBankLines)
-            .where(
-              inArray(
-                financeBankLines.statementId,
-                page.map((r) => r.id),
-              ),
-            )
-            .groupBy(financeBankLines.statementId);
-    // Exact or refused (`too_large`): a rounded sum could say a statement balances when it doesn't.
-    const lines = new Map(sums.map((s) => [s.statementId, { count: s.count, sum: exactCents(s.sum) }]));
-    const before = await statementsBefore(services.db, page);
     // The cursor is the last row in the page's own order (by day and id), whatever order the same day's are shown in.
     const last = page.at(-1);
     return {
-      statements: (await lastFirst(services.db, page)).map(({ row, orderUnknown }) =>
-        toFinanceBankStatement(
-          row,
-          lines.get(row.id) ?? { count: 0, sum: 0 },
-          before.get(row.id) ?? null,
-          orderUnknown,
-        ),
-      ),
+      statements: await statementViews(services.db, await lastFirst(services.db, page)),
       nextCursor: rows.length > query.limit && last ? encodePage(last.toDate, last.id) : null,
     };
   }),

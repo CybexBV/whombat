@@ -710,6 +710,11 @@ export const FinanceBankStatement = z.object({
    * balances say which ends last: which is the account's latest can't be told. Absent when it can.
    */
   orderUnknown: z.boolean().optional(),
+  /**
+   * Which of the account's statements comes before it can't be told: more than one ends on that day with other closing
+   * balances, and neither the bank's times nor their balances say which ends last. No `gap` is said. Absent when it can.
+   */
+  beforeUnknown: z.boolean().optional(),
 });
 export type FinanceBankStatement = z.infer<typeof FinanceBankStatement>;
 

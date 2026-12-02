@@ -564,6 +564,11 @@ export type FinanceEntryReversed = z.infer<typeof FinanceEntryReversed>;
 export const FinanceStatementsQuery = z.object({
   administrationId: FinanceAdministrationId.optional(),
   bankAccountId: FinanceBankAccountId.optional(),
+  /**
+   * Only each bank account's latest statement (the one that ends last, chosen among all its statements before any
+   * paging), accounts in the order the bank accounts list has them; one page, no cursor.
+   */
+  latest: QueryBool.optional(),
   ...Page,
 });
 export const FinanceStatementsList = z.object({
