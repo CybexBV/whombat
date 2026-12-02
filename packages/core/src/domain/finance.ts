@@ -784,20 +784,31 @@ export const ImportPreview = z.object({
     bankLinesRepeated: z.number().int().min(0).optional(),
     payrollRuns: z.number().int().min(0),
   }),
-  totals: z.object({ debit: MinorAmount, credit: MinorAmount }),
+  totals: z.object({
+    debit: MinorAmount,
+    credit: MinorAmount,
+    /**
+     * What the totals are in when the file says it: a bank statement file's own currency (its accounts'), or null when
+     * its statements are in several, which have no one total (both are 0 then). Absent: the business's own currency.
+     */
+    currency: CurrencyCode.nullable().optional(),
+  }),
   problems: z.array(ImportProblem).max(200),
   /** A bank statement file for one of the administration's accounts: its balances, as the preview's figures. */
   bank: z
     .object({
       iban: Iban,
-      /** The first statement's opening balance and the last one's closing balance. */
+      /** The opening balance of the statement that starts first, and the closing balance of the one that ends last. */
       opening: MinorAmount,
       closing: MinorAmount,
       linesIn: z.number().int().min(0),
       linesOut: z.number().int().min(0),
       /** The opening balance is where the statement before it closed; null when there is none before it. */
       followsOn: z.boolean().nullable(),
-      /** Each statement's opening balance plus its lines gives its closing balance. */
+      /**
+       * Each statement's opening balance plus its lines gives its closing balance, and so do the figures shown: the
+       * opening plus the money in, less the money out (each repeat once), is the closing.
+       */
       addsUp: z.boolean(),
     })
     .nullable()

@@ -357,6 +357,11 @@ export function parseXaf(input: string | Uint8Array): XafFile {
       hasItems: subledgers.length > 0,
       items,
     };
+    // An opening balance is the balance on its own day. Dated after the first day the file covers, it can't be the
+    // balance of the days before it: every month end before it would be read from a later balance, and an opening
+    // posted from it would leave out what happened in between. Whichever day is wrong, the file can't be used as is.
+    if (opening.date && header.startDate && opening.date > header.startDate)
+      problem('opening_date', placeAt`opening ${opening.date} after ${header.startDate}`, true);
     const debit = sumMinor(lines.map((l) => l.debit));
     const credit = sumMinor(lines.map((l) => l.credit));
     if (debit !== credit) problem('unbalanced', 'opening balance', true);

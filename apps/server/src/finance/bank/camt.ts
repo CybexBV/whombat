@@ -5,7 +5,11 @@
  * - The preview checks every statement: its IBAN is one of the administration's bank accounts (another
  *   administration's, or none, keeps the import from running), every amount is in the account's currency with that
  *   currency's decimals, its lines are booked on its own days, the opening balance plus the lines gives the closing
- *   balance, and it follows on from the statement before it (a gap is only said).
+ *   balance, and it follows on from the statement before it, the one that ends last before its first day (a gap is
+ *   only said).
+ * - The preview's figures for one account are those of its statements together: the opening of the one that starts
+ *   first, the closing of the one that ends last, and the money in and out between them with each repeat once. They
+ *   add up only when those reconcile. Totals are in the statements' one currency; statements in several have none.
  * - A statement is known by what it says whole (`statementFingerprint`: its days, currency, balances and every line).
  *   One stored before under the same account and reference with the same fingerprint is the same statement: the lines
  *   of it still missing go in (an import stopped after its first chunk goes on), the rest are skipped. One with
@@ -225,7 +229,8 @@ export async function previewCamt(
   let lines = 0;
   let fresh = 0;
   let repeated = 0;
-  const closingBefore = new Map<string, number>();
+  // Per bank account, the last day and closing balance of each of the file's statements checked so far.
+  const endedInFile = new Map<string, { toDate: string; closing: number }[]>();
   // Whether the file's first statement follows on from the one stored before it (null: none before, or not known).
   let followsOn: boolean | null = null;
   // Per account (by IBAN), the lines the file holds before: a line two of its statements hold (a statement it holds
@@ -312,12 +317,15 @@ export async function previewCamt(
         problems.push({ code: 'duplicate', at, blocking: true });
       continue;
     }
-    // The statement before it: earlier in this file, else the last one stored for the account that ends before its
-    // first day (an overlapping export that starts on a day a stored statement covers follows on from the one before).
-    let before = closingBefore.get(account.id);
-    if (before === undefined && s.fromDate) {
+    // The statement before it is the one that ends last before its first day, of the file's and of those stored for
+    // the account: a statement it overlaps isn't before it, wherever the file has it (an overlapping export that starts
+    // on a day another statement covers follows on from the one before both).
+    let before: { toDate: string; closing: number } | undefined;
+    if (s.fromDate) {
+      for (const ended of endedInFile.get(account.id) ?? [])
+        if (ended.toDate < s.fromDate && (!before || ended.toDate >= before.toDate)) before = ended;
       const [last] = await db
-        .select({ closing: financeBankStatements.closingBalance })
+        .select({ toDate: financeBankStatements.toDate, closing: financeBankStatements.closingBalance })
         .from(financeBankStatements)
         .where(
           and(
@@ -328,31 +336,38 @@ export async function previewCamt(
         )
         .orderBy(desc(financeBankStatements.toDate), desc(financeBankStatements.createdAt))
         .limit(1);
-      before = last?.closing;
+      if (last && (!before || last.toDate > before.toDate)) before = last;
     }
     if (index === 0 && before !== undefined && s.openingBalance !== null)
-      followsOn = before === s.openingBalance;
-    if (before !== undefined && s.openingBalance !== null && before !== s.openingBalance)
+      followsOn = before.closing === s.openingBalance;
+    if (before !== undefined && s.openingBalance !== null && before.closing !== s.openingBalance)
       problems.push({
         code: 'balance_mismatch',
         at: placeAt`statement ${s.statementRef} opening`,
         blocking: false,
       });
-    if (s.closingBalance !== null) closingBefore.set(account.id, s.closingBalance);
+    if (s.toDate && s.closingBalance !== null)
+      endedInFile.set(account.id, [
+        ...(endedInFile.get(account.id) ?? []),
+        { toDate: s.toDate, closing: s.closingBalance },
+      ]);
   }
-  // Money in and out over the file's lines, each repeat once, added up exactly; a file in several currencies has no
-  // one total to show.
+  // Money in and out over the file's lines, each repeat once, added up exactly, in the statements' one currency: a
+  // file in several currencies has no one total to show, so it shows none.
   const currencies = new Set(statements.map((s) => s.currency));
-  let totals = { debit: 0, credit: 0 };
-  if (currencies.size === 1) {
+  const currency = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
+  let totals: ImportPreview['totals'] = { debit: 0, credit: 0, currency };
+  if (currency !== null) {
     try {
       totals = {
         debit: sumMinor(movements.filter((a) => a >= 0)),
         credit: -sumMinor(movements.filter((a) => a < 0)),
+        currency,
       };
     } catch (error) {
       if (!(error instanceof MoneyRangeError)) throw error;
       problems.push({ code: 'too_large', at: 'lines', blocking: true });
+      totals = { debit: 0, credit: 0, currency: null };
     }
   }
   const linesIn = movements.filter((a) => a >= 0).length;
@@ -362,21 +377,15 @@ export async function previewCamt(
     .sort();
   // The figures of one account's statements, as the preview shows them; a file for several accounts shows counts only.
   const first = statements[0];
-  const last = statements.at(-1);
   const account = first?.iban ? byIban.get(first.iban) : undefined;
   const bank =
-    first && last && account && account.adminId === adminId && statements.every((s) => s.iban === first.iban)
-      ? first.openingBalance !== null && last.closingBalance !== null
-        ? {
-            iban: account.iban,
-            opening: first.openingBalance,
-            closing: last.closingBalance,
-            linesIn,
-            linesOut: movements.length - linesIn,
-            followsOn,
-            addsUp: statements.every((s) => s.balanced === true),
-          }
-        : null
+    first && account && account.adminId === adminId && statements.every((s) => s.iban === first.iban)
+      ? accountFigures(statements, totals, {
+          iban: account.iban,
+          linesIn,
+          linesOut: movements.length - linesIn,
+          followsOn,
+        })
       : null;
   return {
     preview: previewOf({
@@ -396,6 +405,39 @@ export async function previewCamt(
       .filter((a) => a.adminId === adminId)
       .map((a) => ({ iban: a.iban, id: a.id, accountId: a.accountId, currency: a.currency }))
       .sort((a, b) => a.iban.localeCompare(b.iban)),
+  };
+}
+
+/**
+ * One account's statements as the preview shows them: the opening balance of the one that starts first and the closing
+ * balance of the one that ends last (an extract inside a longer statement neither opens nor closes the file), and
+ * whether they add up: every statement on its own, and the opening plus the money in less the money out (each repeat
+ * once) is the closing. Null when either balance is missing. `statements` are in `ordered` order.
+ */
+export function accountFigures(
+  statements: readonly CamtStatement[],
+  totals: ImportPreview['totals'],
+  rest: Pick<NonNullable<ImportPreview['bank']>, 'iban' | 'linesIn' | 'linesOut' | 'followsOn'>,
+): NonNullable<ImportPreview['bank']> | null {
+  const first = statements[0];
+  const last = statements.reduce<CamtStatement | undefined>(
+    (latest, s) => (!latest || (s.toDate ?? '') >= (latest.toDate ?? '') ? s : latest),
+    undefined,
+  );
+  if (first?.openingBalance == null || last?.closingBalance == null) return null;
+  let reconciles = false;
+  try {
+    reconciles =
+      totals.currency !== null &&
+      sumMinor([first.openingBalance, totals.debit, -totals.credit]) === last.closingBalance;
+  } catch (error) {
+    if (!(error instanceof MoneyRangeError)) throw error;
+  }
+  return {
+    ...rest,
+    opening: first.openingBalance,
+    closing: last.closingBalance,
+    addsUp: reconciles && statements.every((s) => s.balanced === true),
   };
 }
 

@@ -314,10 +314,11 @@ export function ImportTab({
         <PreviewCard
           imp={imp}
           business={admins.find((a) => a.id === imp.administrationId)?.name ?? ''}
-          currency={
-            banks.data?.bankAccounts.find((b) => b.iban === imp.preview?.bank?.iban)?.currency ??
-            admins.find((a) => a.id === imp.administrationId)?.baseCurrency
-          }
+          currency={previewCurrency(
+            imp,
+            banks.data?.bankAccounts.find((b) => b.iban === imp.preview?.bank?.iban)?.currency,
+            admins.find((a) => a.id === imp.administrationId)?.baseCurrency,
+          )}
           fmt={fmt}
           running={run.isPending}
           onRun={() => runImport(imp.id)}
@@ -362,6 +363,22 @@ function counts(preview: ImportPreview, kind: ImportKind, fmt: FinanceFormat) {
   return tiles;
 }
 
+/**
+ * What a preview's money is in: what the file says (a statement file's own currency, or null for statements in several,
+ * which have no one total), else the bank account of a one-account statement file, else the business's own currency. A
+ * statement file of several accounts previewed before the file said it has no currency to trust: it shows no total.
+ */
+export function previewCurrency(
+  imp: FinanceImport,
+  accountCurrency: string | undefined,
+  businessCurrency: string | undefined,
+): string | null | undefined {
+  const p = imp.preview;
+  if (p?.totals.currency !== undefined) return p.totals.currency;
+  if (imp.kind === 'camt053') return p?.bank ? (accountCurrency ?? businessCurrency) : null;
+  return businessCurrency;
+}
+
 /** How many of a preview's problems its card lists before “Show more”. */
 const PROBLEMS_FIRST = 8;
 
@@ -376,8 +393,11 @@ function PreviewCard({
 }: {
   imp: FinanceImport;
   business: string;
-  /** What the file's amounts are in: the business's own currency, or a statement's bank account's. */
-  currency: string | undefined;
+  /**
+   * What the file's amounts are in: the business's own currency, or a statement file's (its accounts'); null for a
+   * statement file whose money has no one currency, which shows no total.
+   */
+  currency: string | null | undefined;
   fmt: FinanceFormat;
   running: boolean;
   onRun: () => void;
@@ -393,7 +413,9 @@ function PreviewCard({
   // so none of them may stay out of reach. The box lists the blocking ones first, then the changed runs.
   const [allFor, setAllFor] = useState<string | null>(null);
   const shown = allFor === imp.id ? problems : problems.slice(0, PROBLEMS_FIRST);
-  const addsUp = p ? p.totals.debit === p.totals.credit : false;
+  // Money in and out of bank accounts needn't be equal: only a file of entries adds up when its two sides are.
+  const bankFile = imp.kind === 'camt053';
+  const addsUp = p && !bankFile ? p.totals.debit === p.totals.credit : false;
   const toImport = p ? p.counts.bankLinesNew || p.counts.lines || p.counts.entries : 0;
   const errorCode = imp.error?.code ?? null;
   const errorWords =
@@ -409,7 +431,13 @@ function PreviewCard({
         </div>
       </div>
       {p?.bank ? (
-        <BankFigures preview={p} bank={p.bank} business={business} currency={currency} fmt={fmt} />
+        <BankFigures
+          preview={p}
+          bank={p.bank}
+          business={business}
+          currency={currency ?? undefined}
+          fmt={fmt}
+        />
       ) : p ? (
         <>
           {p.from && p.to ? (
@@ -430,20 +458,30 @@ function PreviewCard({
                   {tile.note ? <small>{tile.note}</small> : null}
                 </div>
               ))}
-            <div className={fin.kpi}>
-              <span className={fin.label}>{t('fin.imp.total.debit')}</span>
-              <b>{fmt.money(p.totals.debit, currency)}</b>
-            </div>
-            <div className={fin.kpi}>
-              <span className={fin.label}>{t('fin.imp.total.credit')}</span>
-              <b>{fmt.money(p.totals.credit, currency)}</b>
-              {addsUp ? (
-                <small>
-                  <Dot tone="ok" /> {t('fin.imp.addsUp')}
-                </small>
-              ) : null}
-            </div>
+            {/* Totals only in the one currency the file's money is in, never across two. */}
+            {currency !== null ? (
+              <>
+                <div className={fin.kpi} data-preview-total="debit">
+                  <span className={fin.label}>
+                    {bankFile ? t('fin.imp.bank.moneyIn') : t('fin.imp.total.debit')}
+                  </span>
+                  <b>{fmt.money(p.totals.debit, currency)}</b>
+                </div>
+                <div className={fin.kpi} data-preview-total="credit">
+                  <span className={fin.label}>
+                    {bankFile ? t('fin.imp.bank.moneyOut') : t('fin.imp.total.credit')}
+                  </span>
+                  <b>{fmt.money(bankFile ? -p.totals.credit : p.totals.credit, currency)}</b>
+                  {addsUp ? (
+                    <small>
+                      <Dot tone="ok" /> {t('fin.imp.addsUp')}
+                    </small>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
           </div>
+          {bankFile ? <BankRepeats preview={p} fmt={fmt} /> : null}
         </>
       ) : null}
       {problems.length ? (
@@ -558,9 +596,8 @@ function BankFigures({
 }) {
   const { t } = fmt;
   const c = preview.counts;
-  // A line the file holds twice is a repeat of it, not one imported before: each is said apart.
-  const repeated = c.bankLinesRepeated ?? 0;
-  const known = Math.max(c.bankLines - c.bankLinesNew - repeated, 0);
+  // Said only when the figures shown add up, also for a preview kept from before the server checked that itself.
+  const addsUp = bank.addsUp && bank.opening + preview.totals.debit - preview.totals.credit === bank.closing;
   const tiles: { key: string; amount: number; note: ReactNode }[] = [
     {
       key: 'opening',
@@ -577,7 +614,7 @@ function BankFigures({
     {
       key: 'closing',
       amount: bank.closing,
-      note: bank.addsUp ? (
+      note: addsUp ? (
         <>
           <Dot tone="ok" /> {t('fin.imp.addsUp')}
         </>
@@ -609,6 +646,22 @@ function BankFigures({
           </div>
         ))}
       </div>
+      <BankRepeats preview={preview} fmt={fmt} />
+    </>
+  );
+}
+
+/**
+ * The lines of a statement file an earlier file brought in already, and apart from those the lines the file itself
+ * holds twice: both are skipped.
+ */
+function BankRepeats({ preview, fmt }: { preview: ImportPreview; fmt: FinanceFormat }) {
+  const c = preview.counts;
+  // A line the file holds twice is a repeat of it, not one imported before: each is said apart.
+  const repeated = c.bankLinesRepeated ?? 0;
+  const known = Math.max(c.bankLines - c.bankLinesNew - repeated, 0);
+  return (
+    <>
       {known > 0 ? (
         <div className={fin.row} data-preview-known={known}>
           <span className={cx(fin.ic, fin.icWarn)}>

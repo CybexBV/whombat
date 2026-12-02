@@ -152,9 +152,16 @@ async function booksOn(adminId: string, day: string): Promise<Record<string, num
 
 /* Statement files ---------------------------------------------------------------------------------------------- */
 
-const entry = (amount: string, side: 'CRDT' | 'DBIT', day: string, ref: string, info: string) => `
+const entry = (
+  amount: string,
+  side: 'CRDT' | 'DBIT',
+  day: string,
+  ref: string,
+  info: string,
+  ccy = 'EUR',
+) => `
       <Ntry>
-        <Amt Ccy="EUR">${amount}</Amt><CdtDbtInd>${side}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <Amt Ccy="${ccy}">${amount}</Amt><CdtDbtInd>${side}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
         <BookgDt><Dt>${day}</Dt></BookgDt><ValDt><Dt>${day}</Dt></ValDt>
         <AcctSvcrRef>${ref}</AcctSvcrRef><AddtlNtryInf>${info}</AddtlNtryInf>
       </Ntry>`;
@@ -173,6 +180,39 @@ function camt(iban: string, id: string, day: string, open: string, close: string
   </Stmt>
 </BkToCstmrStmt></Document>`);
 }
+
+/** A statement from one day to another, in a currency of choice. */
+function statement(
+  iban: string,
+  id: string,
+  days: [string, string],
+  balances: [string, string],
+  entries: string,
+  ccy = 'EUR',
+): Buffer {
+  const [from, to] = days;
+  const balance = (code: string, amount: string) =>
+    `<Bal><Tp><CdOrPrtry><Cd>${code}</Cd></CdOrPrtry></Tp><Amt Ccy="${ccy}">${amount}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>`;
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>
+  <GrpHdr><MsgId>${id}-MSG</MsgId><CreDtTm>${to}T06:00:00</CreDtTm></GrpHdr>
+  <Stmt>
+    <Id>${id}</Id>
+    <FrToDt><FrDtTm>${from}T00:00:00</FrDtTm><ToDtTm>${to}T23:59:59</ToDtTm></FrToDt>
+    <Acct><Id><IBAN>${iban}</IBAN></Id><Ccy>${ccy}</Ccy></Acct>
+    ${balance('OPBD', balances[0])}
+    ${balance('CLBD', balances[1])}
+    ${entries}
+  </Stmt>
+</BkToCstmrStmt></Document>`);
+}
+
+/** The statements of several files as one file, in the order given. */
+const together = (...parts: Buffer[]) => {
+  const stmt = (xml: string) => xml.slice(xml.indexOf('<Stmt>'), xml.indexOf('</Stmt>') + '</Stmt>'.length);
+  const [head, ...rest] = parts.map((p) => p.toString('utf8'));
+  return Buffer.from((head ?? '').replace('</Stmt>', `</Stmt>\n  ${rest.map(stmt).join('\n  ')}`));
+};
 
 /** The first chunk the runner would cut from a file, as a runner that planned before a change holds it. */
 function firstChunk(bytes: Buffer) {
@@ -354,12 +394,6 @@ describe('a bank statement known by what it says whole', () => {
   });
 
   /** A file holding the statements of `parts` (each `camt`'s own `<Stmt>`) one after the other. */
-  const together = (...parts: Buffer[]) => {
-    const stmt = (xml: string) => xml.slice(xml.indexOf('<Stmt>'), xml.indexOf('</Stmt>') + '</Stmt>'.length);
-    const [head, ...rest] = parts.map((p) => p.toString('utf8'));
-    return Buffer.from((head ?? '').replace('</Stmt>', `</Stmt>\n  ${rest.map(stmt).join('\n  ')}`));
-  };
-
   it('counts a line two statements of the file hold once among the new ones', async () => {
     const adminId = await administration('Statements share a line', '2026-01-01');
     await bankAccount(adminId, 'NL98INGB0001234521', '1100');
@@ -409,7 +443,7 @@ describe('a bank statement known by what it says whole', () => {
       bankLinesNew: 1,
       bankLinesRepeated: 1,
     });
-    expect(imp.preview.totals).toEqual({ debit: 0, credit: 1000 });
+    expect(imp.preview.totals).toEqual({ debit: 0, credit: 1000, currency: 'EUR' });
     expect(imp.preview.bank).toMatchObject({ opening: 10000, closing: 9000, linesIn: 0, linesOut: 1 });
     // A chunk per line, so the copy comes in a chunk after the statement's own.
     await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 1, start: false }, AS);
@@ -522,6 +556,115 @@ describe('a bank statement known by what it says whole', () => {
     });
     expect((await call('POST', `/imports/${imp.id}/run`)).statusCode).toBe(409);
     expect(await stored(adminId)).toEqual({ statements: 0, lines: 0 });
+  });
+});
+
+describe('a bank statement file’s figures', () => {
+  it('opens with the statement that starts first, closes with the one that ends last, and adds up only then', async () => {
+    const adminId = await administration('Statement and extract', '2026-01-01');
+    const iban = 'NL70INGB0001234540';
+    await bankAccount(adminId, iban, '1100');
+    const tea = entry('10.00', 'DBIT', '2026-01-07', 'J-2', 'Thee');
+    // 1 to 10 January, €100 to €70; an extract of 6 to 8 January inside it repeats its €10 of the 7th.
+    const month = statement(
+      iban,
+      'JAN-1',
+      ['2026-01-01', '2026-01-10'],
+      ['100.00', '70.00'],
+      entry('10.00', 'DBIT', '2026-01-02', 'J-1', 'Koffie') +
+        tea +
+        entry('10.00', 'DBIT', '2026-01-09', 'J-3', 'Lunch'),
+    );
+    const extract = statement(iban, 'JAN-X', ['2026-01-06', '2026-01-08'], ['90.00', '80.00'], tea);
+    const both = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('january-and-extract.xml', together(month, extract)),
+    });
+    // The extract overlaps the month, so it doesn't follow on from it: no gap is said.
+    expect(both.preview.problems).toEqual([]);
+    expect(both.preview).toMatchObject({ from: '2026-01-01', to: '2026-01-10' });
+    expect(both.preview.counts).toMatchObject({ bankLines: 4, bankLinesNew: 3, bankLinesRepeated: 1 });
+    expect(both.preview.totals).toEqual({ debit: 0, credit: 3000, currency: 'EUR' });
+    expect(both.preview.bank).toMatchObject({ opening: 10000, closing: 7000, linesOut: 3, addsUp: true });
+
+    // A gap between two statements that each add up: €100 less €40 isn't the €40 shown as the closing.
+    const later = statement(
+      iban,
+      'JAN-3',
+      ['2026-01-20', '2026-01-31'],
+      ['50.00', '40.00'],
+      entry('10.00', 'DBIT', '2026-01-25', 'J-4', 'Taxi'),
+    );
+    const gap = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('january-with-gap.xml', together(month, later)),
+    });
+    expect(gap.preview.problems).toEqual([
+      { code: 'balance_mismatch', at: 'statement JAN-3 opening', blocking: false },
+    ]);
+    expect(gap.preview.bank).toMatchObject({ opening: 10000, closing: 4000, addsUp: false });
+  });
+
+  it('counts the repeats of several accounts and gives their totals in their own currency, never across two', async () => {
+    const adminId = await administration('Two dollar accounts', '2026-01-01');
+    const [first, second, euros] = ['NL43INGB0001234541', 'NL16INGB0001234542', 'NL86INGB0001234543'];
+    const saved = await saveAccounts(adminId, [
+      { code: '1110', name: 'Rekening dollar', type: 'asset', role: 'bank' },
+      { code: '1120', name: 'Rekening euro', type: 'asset', role: 'bank' },
+    ]);
+    expect(saved.statusCode, saved.body).toBe(200);
+    await bankAccount(adminId, first, '1100', { currency: 'USD' });
+    await bankAccount(adminId, second, '1110', { currency: 'USD' });
+    await bankAccount(adminId, euros, '1120');
+    const day: [string, string] = ['2026-01-05', '2026-01-05'];
+    const paid = statement(
+      first,
+      'USD-1',
+      day,
+      ['100.00', '90.00'],
+      entry('10.00', 'DBIT', '2026-01-05', 'U-1', 'Koffie', 'USD'),
+      'USD',
+    );
+    const received = statement(
+      second,
+      'USD-2',
+      day,
+      ['50.00', '75.00'],
+      entry('25.00', 'CRDT', '2026-01-05', 'U-2', 'Advies', 'USD'),
+      'USD',
+    );
+    const dollars = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('two-dollar-accounts.xml', together(paid, paid, received)),
+    });
+    expect(dollars.preview.problems).toEqual([]);
+    expect(dollars.preview.bank).toBeNull();
+    expect(dollars.preview.counts).toMatchObject({
+      statements: 3,
+      bankLines: 3,
+      bankLinesNew: 2,
+      bankLinesRepeated: 1,
+    });
+    expect(dollars.preview.totals).toEqual({ debit: 2500, credit: 1000, currency: 'USD' });
+
+    // A euro account beside a dollar account: no one total.
+    const kept = statement(
+      euros,
+      'EUR-1',
+      day,
+      ['10.00', '15.00'],
+      entry('5.00', 'CRDT', '2026-01-05', 'E-1', 'Rente'),
+    );
+    const mixed = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('dollars-and-euros.xml', together(paid, kept)),
+    });
+    expect(mixed.preview.problems).toEqual([]);
+    expect(mixed.preview.totals).toEqual({ debit: 0, credit: 0, currency: null });
   });
 });
 

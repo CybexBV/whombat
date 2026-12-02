@@ -1,6 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseXaf } from '../formats/xaf';
+import { openingFromXaf } from './opening';
 import { REFERENCE_CODE_MAX, referenceBalances, referenceCodeFits } from './reference-balances';
+
+/** The made-up audit file of January and February with an opening balance on 1 January, its opening on `day`. */
+const openingOn = (day: string) =>
+  readFileSync(new URL('../formats/fixtures/xaf32-opening-two-journals.xaf', import.meta.url))
+    .toString('utf8')
+    .replace('<opBalDate>2026-01-01', `<opBalDate>${day}`);
 
 /**
  * A made-up audit file for January to March: €100 debited to the bank and credited to a sales account whose code
@@ -103,5 +111,20 @@ describe('the accountant’s month-end balances an audit file gives', () => {
     const read = referenceBalances(parseXaf(salesXaf('70/01', '<startDate>2026-01-01</startDate>')));
     expect(read.span).toBeNull();
     expect(read.problems).toContainEqual({ code: 'missing_field', at: 'header dates', blocking: true });
+  });
+
+  it('refuses an opening balance dated after the first day the file covers, for its figures and for the books', () => {
+    const later = parseXaf(openingOn('2026-03-01'));
+    const refused = { code: 'opening_date', at: 'opening 2026-03-01 after 2026-01-01', blocking: true };
+    expect(referenceBalances(later).problems).toContainEqual(refused);
+    expect(openingFromXaf(later).problems).toContainEqual(refused);
+    // On the first day, or on the last day before it (as some packages write it), it is the balance the year starts with.
+    for (const day of ['2026-01-01', '2025-12-31']) {
+      const read = referenceBalances(parseXaf(openingOn(day)));
+      expect(read.problems, day).toEqual([]);
+      expect(read.rows.find((r) => r.periodEnd === '2026-01-31' && r.accountCode === '1100')?.balance).toBe(
+        321000,
+      );
+    }
   });
 });
