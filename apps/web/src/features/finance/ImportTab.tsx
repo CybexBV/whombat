@@ -540,7 +540,8 @@ function PreviewCard({
 
 /**
  * A bank statement file for one account, as the mock has it: the account and period, its opening and closing balance
- * with the money in and out between them, and the lines an earlier file brought in already.
+ * with the money in and out between them (each line the file repeats counted once), the lines an earlier file brought
+ * in already, and apart from those the lines the file itself holds twice.
  */
 function BankFigures({
   preview,
@@ -557,7 +558,9 @@ function BankFigures({
 }) {
   const { t } = fmt;
   const c = preview.counts;
-  const known = c.bankLines - c.bankLinesNew;
+  // A line the file holds twice is a repeat of it, not one imported before: each is said apart.
+  const repeated = c.bankLinesRepeated ?? 0;
+  const known = Math.max(c.bankLines - c.bankLinesNew - repeated, 0);
   const tiles: { key: string; amount: number; note: ReactNode }[] = [
     {
       key: 'opening',
@@ -614,6 +617,17 @@ function BankFigures({
           <div className={fin.tx}>
             <b>{fmt.tp('fin.imp.bank.known', known)}</b>
             <small>{fmt.tp('fin.imp.bank.skipped', known)}</small>
+          </div>
+        </div>
+      ) : null}
+      {repeated > 0 ? (
+        <div className={fin.row} data-preview-repeated={repeated}>
+          <span className={cx(fin.ic, fin.icWarn)}>
+            <Icon icon={Copy} size={17} />
+          </span>
+          <div className={fin.tx}>
+            <b>{fmt.tp('fin.imp.bank.repeated', repeated)}</b>
+            <small>{fmt.tp('fin.imp.bank.skipped', repeated)}</small>
           </div>
         </div>
       ) : null}

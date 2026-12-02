@@ -777,6 +777,11 @@ export const ImportPreview = z.object({
     statements: z.number().int().min(0),
     bankLines: z.number().int().min(0),
     bankLinesNew: z.number().int().min(0),
+    /**
+     * Bank lines the file holds before already (a statement it holds twice, a line two overlapping statements share):
+     * skipped as repeats, apart from the lines imported before. Absent in previews made before it was counted.
+     */
+    bankLinesRepeated: z.number().int().min(0).optional(),
     payrollRuns: z.number().int().min(0),
   }),
   totals: z.object({ debit: MinorAmount, credit: MinorAmount }),

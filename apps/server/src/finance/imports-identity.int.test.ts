@@ -402,7 +402,15 @@ describe('a bank statement known by what it says whole', () => {
     });
     // The copy follows on from nothing: it is the same statement, so no gap is said either.
     expect(imp.preview.problems).toEqual([]);
-    expect(imp.preview.counts).toMatchObject({ statements: 2, bankLines: 2, bankLinesNew: 1 });
+    // Its line is a repeat in the file, not one imported before, and the money out between €100 and €90 is €10 once.
+    expect(imp.preview.counts).toMatchObject({
+      statements: 2,
+      bankLines: 2,
+      bankLinesNew: 1,
+      bankLinesRepeated: 1,
+    });
+    expect(imp.preview.totals).toEqual({ debit: 0, credit: 1000 });
+    expect(imp.preview.bank).toMatchObject({ opening: 10000, closing: 9000, linesIn: 0, linesOut: 1 });
     // A chunk per line, so the copy comes in a chunk after the statement's own.
     await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 1, start: false }, AS);
     expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('done');
@@ -413,6 +421,81 @@ describe('a bank statement known by what it says whole', () => {
       bankLines: 1,
       bankLinesSkipped: 1,
     });
+  });
+
+  it('says a line a copy of a statement couldn’t read, and refuses the file', async () => {
+    const adminId = await administration('Statement copy with a bad line', '2026-01-01');
+    await bankAccount(adminId, 'NL17INGB0001234524', '1100');
+    const once = (extra: string) =>
+      camt(
+        'NL17INGB0001234524',
+        'BAD-1',
+        '2026-12-02',
+        '100.00',
+        '90.00',
+        entry('10.00', 'DBIT', '2026-12-02', 'B-1', 'Koffie') + extra,
+      );
+    // The copy has one more booked entry whose amount can't be read: the parser leaves it out of the lines.
+    const file = together(once(''), once(entry('1O.00', 'DBIT', '2026-12-02', 'B-2', 'Thee')));
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('bad-copy.xml', file),
+    });
+    expect(imp.preview.problems).toContainEqual({
+      code: 'unreadable',
+      at: 'statement BAD-1 line 2',
+      blocking: true,
+    });
+    expect((await call('POST', `/imports/${imp.id}/run`)).statusCode).toBe(409);
+    expect(await stored(adminId)).toEqual({ statements: 0, lines: 0 });
+  });
+
+  it('says a bad line of a statement stored before, and of one this file stored part of', async () => {
+    const adminId = await administration('Statement stored with a bad line', '2026-01-01');
+    await bankAccount(adminId, 'NL87INGB0001234525', '1100');
+    const good = camt(
+      'NL87INGB0001234525',
+      'KEPT-1',
+      '2026-12-02',
+      '100.00',
+      '90.00',
+      entry('10.00', 'DBIT', '2026-12-02', 'K-1', 'Koffie'),
+    );
+    expect(
+      (
+        await run(
+          (
+            await preview({
+              administrationId: adminId,
+              kind: 'camt053',
+              documentId: await upload('kept.xml', good),
+            })
+          ).id,
+        )
+      ).import.status,
+    ).toBe('done');
+    const bad = camt(
+      'NL87INGB0001234525',
+      'KEPT-1',
+      '2026-12-02',
+      '100.00',
+      '90.00',
+      entry('10.00', 'DBIT', '2026-12-02', 'K-1', 'Koffie') +
+        entry('1O.00', 'DBIT', '2026-12-02', 'K-2', 'Thee'),
+    );
+    const again = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('kept-bad.xml', bad),
+    });
+    expect(again.preview.problems).toContainEqual({
+      code: 'unreadable',
+      at: 'statement KEPT-1 line 2',
+      blocking: true,
+    });
+    expect((await call('POST', `/imports/${again.id}/run`)).statusCode).toBe(409);
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 1 });
   });
 
   it('refuses at the preview two different statements a file holds under one reference', async () => {

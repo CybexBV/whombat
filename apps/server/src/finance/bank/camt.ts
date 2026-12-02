@@ -14,7 +14,11 @@
  *   overlapping statement) is skipped too. Importing the same statements again stores nothing.
  * - Within one file it is the same: a statement the file holds twice is stored once and its copy counts as there
  *   already, and two different statements under one account and reference keep the import from running. The preview
- *   counts each line that would be new once per account, however many of the file's statements hold it.
+ *   counts each line that would be new once per account, however many of the file's statements hold it; a line the
+ *   file holds before is said as a repeat (apart from the lines imported before), and its money counts once.
+ * - Every statement's own problems (a line its reader couldn't read and left out, a missing balance) are said before
+ *   it is taken for a copy, for one stored before or for one an earlier run of the file stored part of: its lines can
+ *   match those of the other while it says more, and it keeps the file from running as it would on its own.
  * - Each chunk stores its statements only in the bank account the preview read for their IBAN, with the ledger
  *   account and currency it had then (`ImportDepends`): a change in between asks for a new preview.
  * - After each chunk, the new lines go to booking (`bankLinesStored`), which matches them with open items.
@@ -29,6 +33,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
 import { CamtError, type CamtFile, type CamtStatement, parseCamt053 } from '../formats/camt053';
+import { placeAt } from '../formats/place';
 import { emitFinanceHook } from '../hooks';
 import type { ImportRow } from '../imports/views';
 import type { Chunk, ChunkWork, ImportCounts, ImportDepends } from '../imports/work';
@@ -56,7 +61,7 @@ export function readCamt(bytes: Uint8Array): { file: CamtFile | null; problems: 
   }
 }
 
-const where = (s: CamtStatement) => `statement ${s.statementRef}`.slice(0, 80);
+const where = (s: CamtStatement) => placeAt`statement ${s.statementRef}`;
 
 /** The statements in the order they are stored and checked: per account, by their days. */
 function ordered(file: CamtFile): CamtStatement[] {
@@ -219,26 +224,53 @@ export async function previewCamt(
   const byIban = new Map(accounts.map((a) => [a.iban, a]));
   let lines = 0;
   let fresh = 0;
-  let linesIn = 0;
+  let repeated = 0;
   const closingBefore = new Map<string, number>();
   // Whether the file's first statement follows on from the one stored before it (null: none before, or not known).
   let followsOn: boolean | null = null;
-  // Per account, the lines counted as new so far: a line two statements of the file share goes in once.
-  const counted = new Map<string, Set<string>>();
-  const countNew = (key: string, hashes: readonly string[], there: ReadonlySet<string>) => {
-    const seen = counted.get(key) ?? new Set<string>();
-    counted.set(key, seen);
-    for (const hash of hashes)
-      if (!there.has(hash) && !seen.has(hash)) {
-        seen.add(hash);
-        fresh++;
-      }
+  // Per account (by IBAN), the lines the file holds before: a line two of its statements hold (a statement it holds
+  // twice, an overlapping export) is one movement of the account, said as a repeat and counted new at most once.
+  const inFile = new Map<string, Set<string>>();
+  // The amounts of the file's lines with each repeat left out: the money in and out between its balances.
+  const movements: number[] = [];
+  // What a statement says of itself is said once, however many copies of it the file holds.
+  const said = new Set<string>();
+  const say = (p: ImportProblem) => {
+    const key = JSON.stringify([p.code, p.at, p.blocking]);
+    if (said.has(key)) return;
+    said.add(key);
+    problems.push(p);
   };
   const copies = fileCopies(statements);
   for (const [index, s] of statements.entries()) {
     lines += s.entries.length;
-    linesIn += s.entries.filter((e) => e.amount >= 0).length;
     const at = where(s);
+    const seen = inFile.get(s.iban ?? '') ?? new Set<string>();
+    inFile.set(s.iban ?? '', seen);
+    const firsts = s.entries.filter((e) => {
+      if (seen.has(e.lineHash)) {
+        repeated++;
+        return false;
+      }
+      seen.add(e.lineHash);
+      return true;
+    });
+    movements.push(...firsts.map((e) => e.amount));
+    // Each statement's own problems are said before it is taken for a copy of one before it or for one stored already:
+    // its lines can match those while it holds a line the reader couldn't read, which it leaves out of them.
+    for (const p of s.problems) say({ code: p.code, at: p.at, blocking: true });
+    for (const e of s.entries)
+      if (!e.bookingDate)
+        say({
+          code: 'missing_field',
+          at: placeAt`statement ${s.statementRef} line ${e.position}`,
+          blocking: true,
+        });
+    if (s.balanced === false) say({ code: 'balance_mismatch', at, blocking: true });
+    const head = statementHead(s);
+    if (!head) say({ code: 'too_large', at, blocking: true });
+    if (s.openingBalance === null || s.closingBalance === null || !s.fromDate || !s.toDate || !s.currency)
+      say({ code: 'missing_field', at, blocking: true });
     // A copy of a statement the file holds before it is that statement again: nothing more of it comes in. Another
     // statement under the same account and reference can't be stored beside it, so it is refused now, not halfway.
     const copy = copies[index];
@@ -247,23 +279,10 @@ export async function previewCamt(
       problems.push({ code: 'duplicate', at, blocking: true });
       continue;
     }
-    for (const p of s.problems) problems.push({ code: p.code, at: p.at, blocking: true });
-    for (const [i, e] of s.entries.entries())
-      if (!e.bookingDate)
-        problems.push({ code: 'missing_field', at: `${at} line ${i + 1}`.slice(0, 80), blocking: true });
-    if (s.balanced === false) problems.push({ code: 'balance_mismatch', at, blocking: true });
-    const head = statementHead(s);
-    if (!head) problems.push({ code: 'too_large', at, blocking: true });
-    if (s.openingBalance === null || s.closingBalance === null || !s.fromDate || !s.toDate || !s.currency)
-      problems.push({ code: 'missing_field', at, blocking: true });
     const account = s.iban ? byIban.get(s.iban) : undefined;
     if (!account) {
       problems.push({ code: 'unknown_account', at, blocking: true });
-      countNew(
-        `iban ${s.iban ?? ''}`,
-        s.entries.map((e) => e.lineHash),
-        new Set(),
-      );
+      fresh += firsts.length;
       continue;
     }
     if (account.adminId !== adminId) {
@@ -282,8 +301,9 @@ export async function previewCamt(
             .where(
               and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
             );
+    const stored = new Set(there.map((r) => r.hash));
+    fresh += firsts.filter((e) => !stored.has(e.lineHash)).length;
     const known = await storedStatement(db, account.id, s.statementRef);
-    countNew(account.id, hashes, new Set(there.map((r) => r.hash)));
     if (known) {
       // The same statement again: its lines still missing go in (an import that stopped goes on), the rest are
       // skipped. Another one under its reference is a correction the owner looks at.
@@ -313,24 +333,29 @@ export async function previewCamt(
     if (index === 0 && before !== undefined && s.openingBalance !== null)
       followsOn = before === s.openingBalance;
     if (before !== undefined && s.openingBalance !== null && before !== s.openingBalance)
-      problems.push({ code: 'balance_mismatch', at: `${at} opening`.slice(0, 80), blocking: false });
+      problems.push({
+        code: 'balance_mismatch',
+        at: placeAt`statement ${s.statementRef} opening`,
+        blocking: false,
+      });
     if (s.closingBalance !== null) closingBefore.set(account.id, s.closingBalance);
   }
-  // Money in and out over the file's lines, added up exactly; a file in several currencies has no one total to show.
+  // Money in and out over the file's lines, each repeat once, added up exactly; a file in several currencies has no
+  // one total to show.
   const currencies = new Set(statements.map((s) => s.currency));
   let totals = { debit: 0, credit: 0 };
   if (currencies.size === 1) {
-    const amounts = statements.flatMap((s) => s.entries.map((e) => e.amount));
     try {
       totals = {
-        debit: sumMinor(amounts.filter((a) => a >= 0)),
-        credit: -sumMinor(amounts.filter((a) => a < 0)),
+        debit: sumMinor(movements.filter((a) => a >= 0)),
+        credit: -sumMinor(movements.filter((a) => a < 0)),
       };
     } catch (error) {
       if (!(error instanceof MoneyRangeError)) throw error;
       problems.push({ code: 'too_large', at: 'lines', blocking: true });
     }
   }
+  const linesIn = movements.filter((a) => a >= 0).length;
   const days = statements
     .flatMap((s) => [s.fromDate, s.toDate])
     .filter((d): d is string => !!d)
@@ -347,7 +372,7 @@ export async function previewCamt(
             opening: first.openingBalance,
             closing: last.closingBalance,
             linesIn,
-            linesOut: lines - linesIn,
+            linesOut: movements.length - linesIn,
             followsOn,
             addsUp: statements.every((s) => s.balanced === true),
           }
@@ -357,7 +382,12 @@ export async function previewCamt(
     preview: previewOf({
       from: days[0] ?? null,
       to: days.at(-1) ?? null,
-      counts: { statements: statements.length, bankLines: lines, bankLinesNew: fresh },
+      counts: {
+        statements: statements.length,
+        bankLines: lines,
+        bankLinesNew: fresh,
+        bankLinesRepeated: repeated,
+      },
       totals,
       problems,
       bank,
@@ -434,7 +464,7 @@ export function camtChunks(file: CamtFile, size: number): Chunk[] {
 
 /** The bank account a statement's IBAN names, refused unless it is kept in the statement's currency. */
 async function accountAsPreviewed(tx: Tx, imp: ImportRow, head: StatementHead) {
-  const at = `statement ${head.ref}`.slice(0, 80);
+  const at = placeAt`statement ${head.ref}`;
   const [account] = await tx
     .select()
     .from(financeBankAccounts)
@@ -512,7 +542,7 @@ export async function applyBankChunk(
         'import_problems',
         'A statement with this reference was imported before with other figures.',
         {
-          problems: [{ code: 'duplicate', at: `statement ${head.ref}`.slice(0, 80), blocking: true }],
+          problems: [{ code: 'duplicate', at: placeAt`statement ${head.ref}`, blocking: true }],
         },
       );
     // Stored before its fingerprint was kept, from another file: only its figures could be compared, so it stays as it
