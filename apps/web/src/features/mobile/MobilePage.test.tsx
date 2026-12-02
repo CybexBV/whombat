@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MobilePage } from './MobilePage';
 import { appLink, PhoneLinkPage, PublicMobilePage, takePhoneLink } from './PhoneLinkPage';
+import { boxAndroidDownload } from './sources';
 import type { PhoneSignInDeps } from './usePhoneSignIn';
 
 const ORIGIN = 'https://app.whombat.com';
@@ -220,6 +221,15 @@ describe('the Mobile app page (AP-521…AP-525)', () => {
       .click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('link', { name: 'Download for Android' })).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('a Whombat’s own page asks control nothing: Download opens app.whombat.com’s download page', async () => {
+    render(<MobilePage signIn={null} whombatName={null} loadDownload={boxAndroidDownload} back={null} />);
+    const link = await screen.findByRole('link', { name: 'Download for Android' });
+    expect(link.getAttribute('href')).toBe('https://app.whombat.com/mobile');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.getByText('The latest version, from app.whombat.com · Updates itself')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('no code: the card says why with Try again, and no steps that need a code', async () => {
