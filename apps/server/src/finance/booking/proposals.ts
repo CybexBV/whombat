@@ -3,7 +3,8 @@
  * draft (a memorial entry, or one for a dossier or a bank line), changes it against its version, or rejects it.
  * Approving posts it (`ledger/approve.ts`); then its dossier and bank line are `booked`, and the counterparty learns
  * the account and VAT code the owner chose, for its next invoice. A reversal opens them again. A rejected draft gives
- * its dossier back as `ready` and its bank line as `new`.
+ * its bank line back as `new` and its dossier back to where its questions leave it. Only a checked dossier, with no
+ * question open, gets a draft.
  */
 import type {
   FinanceProposal,
@@ -14,7 +15,7 @@ import type {
   ProposalProblem,
   VatCode,
 } from '@whombat/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -28,13 +29,18 @@ import {
   financePeriods,
   financePostings,
   financeProposals,
+  financeQuestions,
 } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import { dayIn } from '../dates';
+import { planDossier } from '../documents/plan';
+import { syncQuestions } from '../documents/questions';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { dossierInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
-import { publishFinanceChanged, staleError } from '../module';
+import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { storeDraftProposal } from './drafts';
@@ -182,6 +188,42 @@ async function checkLineLinks(tx: Tx, draft: LinkedDraft): Promise<void> {
 /** Dossiers that are done with (booked, a duplicate, not an invoice) take no new booking. */
 const DOSSIER_DONE = new Set(['booked', 'duplicate', 'not_invoice']);
 
+/**
+ * The dossiers a draft may book: settled (`ready`), or waiting on a draft already (`proposed`), with no question open.
+ * One the owner still has to check (`new`, `needs_review`, `error`) would be booked with its question open for good,
+ * since a booked dossier takes no answer.
+ */
+const DOSSIER_DRAFTABLE = new Set(['ready', 'proposed']);
+
+const NOT_SETTLED = 'Answer this document’s questions first: only a checked document gets a booking draft.';
+
+/** Whether a question about the dossier is still open, whatever its reason. */
+async function dossierAsks(db: Reader, dossierId: string): Promise<boolean> {
+  const [open] = await db
+    .select({ id: financeQuestions.id })
+    .from(financeQuestions)
+    .where(and(eq(financeQuestions.dossierId, dossierId), eq(financeQuestions.status, 'open')))
+    .limit(1);
+  return !!open;
+}
+
+/** The lines of the live drafts of a dossier or bank line: what a new draft for it supersedes. */
+async function liveDraftLines(
+  tx: Tx,
+  source: { dossierId: string | null; bankLineId: string | null },
+): Promise<ProposalLine[]> {
+  const of = [
+    ...(source.dossierId ? [eq(financeProposals.dossierId, source.dossierId)] : []),
+    ...(source.bankLineId ? [eq(financeProposals.bankLineId, source.bankLineId)] : []),
+  ];
+  if (of.length === 0) return [];
+  const live = await tx
+    .select({ lines: financeProposals.lines })
+    .from(financeProposals)
+    .where(and(or(...of), eq(financeProposals.status, 'draft')));
+  return live.flatMap((p) => p.lines);
+}
+
 /** Makes a draft by hand: the owner's (`person`) or the assistant's in the owner's turn. */
 export async function createProposal(
   tx: Tx,
@@ -216,6 +258,8 @@ export async function createProposal(
   if (input.dossierId && (!dossier || dossier.adminId !== admin.id)) throw notFound('Dossier');
   if (dossier && DOSSIER_DONE.has(dossier.status))
     throw conflict('That document is booked or set aside already.');
+  if (dossier && (!DOSSIER_DRAFTABLE.has(dossier.status) || (await dossierAsks(tx, dossier.id))))
+    throw financeError('not_ready', NOT_SETTLED);
   const [line] = input.bankLineId
     ? await tx
         .select()
@@ -226,7 +270,18 @@ export async function createProposal(
   if (input.bankLineId && (!line || line.adminId !== admin.id)) throw notFound('Bank line');
   if (line && (line.status === 'booked' || line.status === 'ignored'))
     throw conflict('That bank line is booked or ignored already.');
-  const lines = await withBankLine(tx, line?.id ?? null, input.lines);
+  // A new draft of the assistant's for a source that has one keeps Whombat's guess as its change of that draft would:
+  // otherwise a second draft would be the way round the owner's choice of an account.
+  const kept =
+    madeBy === 'assistant'
+      ? await keepPlaceholders(
+          tx,
+          admin.id,
+          await liveDraftLines(tx, { dossierId: dossier?.id ?? null, bankLineId: line?.id ?? null }),
+          input.lines,
+        )
+      : input.lines;
+  const lines = await withBankLine(tx, line?.id ?? null, kept);
   await checkLineLinks(tx, {
     burrowId,
     adminId: admin.id,
@@ -361,8 +416,8 @@ export async function updateProposal(
 }
 
 /**
- * Rejects a draft: its dossier is `ready` again and its bank line `new`, for another booking. The owner's reason stays
- * on the proposal to read; the event carries none.
+ * Rejects a draft: its dossier goes back to where its questions leave it and its bank line is `new`, for another
+ * booking. The owner's reason stays on the proposal to read; the event carries none.
  */
 export async function rejectProposal(
   tx: Tx,
@@ -393,30 +448,28 @@ export async function rejectProposal(
     payload: { administrationId: row.adminId, proposalId: row.id, version: updated.version },
   });
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', ...freed]);
+  if (freed.includes('questions')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return updated;
 }
 
+/** What giving a proposal's sources back changed, for the owner's apps. */
+export type FreedArea = 'dossiers' | 'bank' | 'questions';
+
 /**
- * Gives a proposal's dossier back as `ready` and its bank line as `new`, when they are still in the state `from`
- * left them (`proposed` for a rejected draft, `booked` for a reversed entry) and still point to this proposal.
+ * Gives a proposal's dossier and bank line back, when they are still in the state `from` left them (`proposed` for a
+ * rejected draft, `booked` for a reversed entry) and still point to this proposal: the bank line as `new`, the dossier
+ * as its questions leave it (`giveDossierBack`).
  */
 async function freeSources(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'now'>,
+  ctx: ApplyContext,
   proposal: Pick<ProposalRow, 'id' | 'dossierId' | 'bankLineId'>,
   from: 'proposed' | 'booked',
-): Promise<('dossiers' | 'bank')[]> {
-  const areas: ('dossiers' | 'bank')[] = [];
+): Promise<FreedArea[]> {
+  const areas: FreedArea[] = [];
   if (proposal.dossierId) {
-    const [dossier] = await tx
-      .select({ id: financeDossiers.id, status: financeDossiers.status })
-      .from(financeDossiers)
-      .where(eq(financeDossiers.id, proposal.dossierId))
-      .for('update');
-    if (dossier?.status === from) {
-      await setDossierStatus(tx, dossier, 'ready', ctx.now);
-      areas.push('dossiers');
-    }
+    const back = await giveDossierBack(tx, ctx, proposal.dossierId, from);
+    if (back) areas.push('dossiers', ...(back.questions ? (['questions'] as const) : []));
   }
   if (proposal.bankLineId) {
     const freed = await tx
@@ -433,6 +486,62 @@ async function freeSources(
     if (freed.length > 0) areas.push('bank');
   }
   return areas;
+}
+
+/**
+ * A dossier whose draft went or whose booking was reversed goes back to where the planner puts it, never straight to
+ * `ready`: `ready` when everything about it is settled, else `needs_review` with its questions open (a draft made before
+ * drafts waited for them may have left some). It is planned as it stood with its draft, and its questions are brought in
+ * line as any change of a dossier brings them. No draft follows by itself: the owner asks for one (`draftStrandedDossiers`
+ * leaves a rejected or reversed one alone). Null when it isn't in the state `from` any more.
+ */
+async function giveDossierBack(
+  tx: Tx,
+  ctx: ApplyContext,
+  dossierId: string,
+  from: 'proposed' | 'booked',
+): Promise<{ questions: boolean } | null> {
+  const [dossier] = await tx
+    .select()
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, dossierId))
+    .for('update');
+  if (dossier?.status !== from) return null;
+  const plan = await planDossier(
+    tx,
+    { ...dossier, status: 'proposed' },
+    { today: dayIn(ctx.now, ctx.burrow.timeZone), promote: true, duplicates: 'keep' },
+  );
+  const [row] = await tx
+    .update(financeDossiers)
+    .set({
+      status: plan.status,
+      checks: plan.checks,
+      duplicateOf: plan.duplicateOf,
+      version: dossier.version + 1,
+      updatedAt: ctx.now,
+    })
+    .where(eq(financeDossiers.id, dossier.id))
+    .returning();
+  if (!row) return null;
+  const changed = await syncQuestions(tx, ctx, row, plan.wanted, { by: null });
+  // Signed as every change of a dossier is: ids, status and counts.
+  await ctx.emit({
+    type: 'finance.dossier_changed',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: {
+      dossierId: row.id,
+      administrationId: row.adminId,
+      version: row.version,
+      status: row.status,
+      created: false,
+      questionsAsked: changed.asked,
+      questionsClosed: changed.closed.length,
+    },
+  });
+  return { questions: changed.asked > 0 || changed.closed.length > 0 };
 }
 
 /** After a proposal is posted: its dossier and bank line are booked, and its counterparty learns the owner's choice. */
@@ -519,9 +628,9 @@ async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: P
 /** After an entry is reversed: the dossier and bank line its proposal booked are open for a new booking. */
 export async function afterReversal(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'now'>,
+  ctx: ApplyContext,
   reversedEntryId: string,
-): Promise<('dossiers' | 'bank')[]> {
+): Promise<FreedArea[]> {
   const [source] = await tx
     .select({
       id: financeProposals.id,
