@@ -759,6 +759,50 @@ describe('CSV', () => {
   });
 });
 
+describe('a ledger across a fiscal year’s start', () => {
+  it('starts a revenue account’s running balance again at zero, page by page and in its file', async () => {
+    // Two sales in February of the next year, beside those of this one.
+    await post('2028-02-10', [line('1000', 1000, 0), line('8000', 0, 1000)]);
+    await post('2028-02-11', [line('1000', 1000, 0), line('8000', 0, 1000)]);
+    const span = `administrationId=${admin}&accountCode=8000&from=2027-01-01&to=2028-02-28`;
+    const balances: { day: string; balance: number }[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const res = await call(
+        'GET',
+        `/reports/ledger?${span}&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      balances.push(
+        ...res.json().rows.map((r: { entryDate: string; balance: number }) => ({
+          day: r.entryDate,
+          balance: r.balance,
+        })),
+      );
+      cursor = res.json().nextCursor;
+      if (!cursor) break;
+    }
+    // This year's sales add up as they did; the next year's start from nothing.
+    expect(
+      balances
+        .filter((b) => b.day < '2028-01-01')
+        .slice(0, 2)
+        .map((b) => b.balance),
+    ).toEqual([-100000, -104999]);
+    expect(balances.filter((b) => b.day >= '2028-01-01').map((b) => b.balance)).toEqual([-1000, -2000]);
+
+    const file = await call('GET', `/exports/csv?${span}&report=ledger`);
+    expect(file.statusCode, file.body).toBe(200);
+    const rows = file.body
+      .trim()
+      .split(/\r?\n/)
+      .filter((r) => r.startsWith('2028-'))
+      // A cell that starts with a minus is kept from reading as a formula by a leading quote.
+      .map((r) => r.split(',')[5]?.replace(/^'/, ''));
+    expect(rows).toEqual(['-10.00', '-20.00']);
+  });
+});
+
 describe('closing and who may look', () => {
   it('marks a period’s return closed once all its months are', async () => {
     for (const month of ['2027-04', '2027-05', '2027-06'])

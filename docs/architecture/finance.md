@@ -821,8 +821,10 @@ the list. One entry comes with its trail:
   transaction on the pool, or the caller's own transaction), so a chart change while it reads shows in all of it or
   in none.
 - **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
-  (cursor `date|number|line`). Each row names its document, dossier and bank line. A page's account, opening, the sum
-  before its cursor, its lines and their dossiers are read in one snapshot.
+  (cursor `date|number|line`). A revenue or expense account's balance starts again at zero on each fiscal year's first
+  day, as in the trial balance, so a ledger or its file across a year's start never carries last year's result. Each
+  row names its document, dossier and bank line. A page's account, opening, the sum before its cursor, its lines and
+  their dossiers are read in one snapshot.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
   dossier's fields), original amount (reversals come off it; for an item an opening import brought, what the opening
   imports posted on it, so a later file's correction changes it and is never read as paid) and dossier, each from that
