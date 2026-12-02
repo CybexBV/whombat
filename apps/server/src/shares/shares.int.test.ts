@@ -137,6 +137,107 @@ describe('shared links', () => {
     expect(JSON.stringify(snapshot)).not.toContain('Acme');
   });
 
+  it('takes no title from a Finance answer at the thread’s start when the link starts at a later reply', async () => {
+    const figure = '7.654,00';
+    const said = await t.commit(mine.agentId, sendMessage, {
+      conversationId: mine.dmId,
+      text: `Example Trading B.V. owes you €${figure}.`,
+    });
+    if (said.status !== 'ok') throw new Error('send');
+    const rootId = (said.result as { id: string }).id;
+    await t.services.db.update(dispatches).set({ state: 'done' });
+    // What the thread is about is on its first message too.
+    await t.services.db
+      .update(messages)
+      .set({
+        finance: true,
+        subjectKind: 'connection',
+        subjectId: 'c-1',
+        subjectName: 'Example Trading ledger',
+      })
+      .where(eq(messages.id, rootId));
+    const asked = await t.commit(IDS.mara, sendMessage, {
+      conversationId: mine.dmId,
+      text: 'Remind me on Monday to chase it.',
+      threadRootId: rootId,
+    });
+    if (asked.status !== 'ok') throw new Error('reply');
+    const fromMessageId = (asked.result as { id: string }).id;
+    await t.services.db.update(dispatches).set({ state: 'done' });
+    const answered = await t.commit(mine.agentId, sendMessage, {
+      conversationId: mine.dmId,
+      text: 'I will remind you on Monday.',
+      threadRootId: rootId,
+    });
+    if (answered.status !== 'ok') throw new Error('answer');
+    await t.services.db.update(dispatches).set({ state: 'done' });
+
+    const preview = await req('POST', '/shares/preview', { rootId, fromMessageId });
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json()).toMatchObject({ messages: 2 });
+    expect(preview.json().title).toContain('Monday');
+    expect(preview.body).not.toContain(figure);
+    expect(preview.body).not.toContain('Example Trading');
+
+    const made = await req('POST', '/shares', { rootId, fromMessageId, pictures: true, expiry: '7d' });
+    expect(made.statusCode, made.body).toBe(201);
+    expect(made.json().share.title).toContain('Monday');
+    expect(made.body).not.toContain('Example Trading');
+    const snapshot = opened(made.json().share.url);
+    expect(snapshot?.title).toContain('Monday');
+    expect(snapshot?.messages.map((m) => m.from)).toEqual(['person', 'assistant']);
+    expect(JSON.stringify(snapshot)).not.toContain(figure);
+    expect(JSON.stringify(snapshot)).not.toContain('Example Trading');
+    const list = await req('GET', '/shares');
+    expect(list.body).not.toContain('Example Trading');
+  });
+
+  it('keeps a Finance answer’s picture out when a later reply lists it too', async () => {
+    const rootId = await thread('Show me the invoice');
+    const answer = await t.commit(mine.agentId, sendMessage, {
+      conversationId: mine.dmId,
+      text: 'Here is the invoice of €1.234,00.',
+      threadRootId: rootId,
+    });
+    if (answer.status !== 'ok') throw new Error('answer');
+    const answerId = (answer.result as { id: string }).id;
+    const again = await t.commit(mine.agentId, sendMessage, {
+      conversationId: mine.dmId,
+      text: 'It is above.',
+      threadRootId: rootId,
+    });
+    if (again.status !== 'ok') throw new Error('again');
+    const againId = (again.result as { id: string }).id;
+    await t.services.db.update(dispatches).set({ state: 'done' });
+    const picture = await upload(
+      t.api,
+      { cookie },
+      mine.dmId,
+      'acme-invoice-1234.png',
+      makePng(8, 8),
+      'image/png',
+    );
+    await t.services.db
+      .update(attachments)
+      .set({ messageId: answerId })
+      .where(eq(attachments.id, picture.id));
+    await t.services.db.update(messages).set({ finance: true }).where(eq(messages.id, answerId));
+    // The later reply, not a Finance answer, names the same file.
+    await t.services.db
+      .update(messages)
+      .set({ attachmentIds: [picture.id] })
+      .where(eq(messages.id, againId));
+
+    const preview = await req('POST', '/shares/preview', { rootId });
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json()).toMatchObject({ messages: 3, pictures: 0 });
+    const made = await req('POST', '/shares', { rootId, pictures: true, expiry: '7d' });
+    expect(made.statusCode, made.body).toBe(201);
+    const snapshot = opened(made.json().share.url);
+    expect(snapshot?.pictures).toEqual([]);
+    expect(JSON.stringify(snapshot)).not.toContain('acme-invoice');
+  });
+
   it('shares a thread: control keeps a sealed copy only the link opens, for seven days', async () => {
     const rootId = await thread('Plan a trip to Lisbon', 'May is lovely there.', 'And the food?');
     const res = await req('POST', '/shares', { rootId, pictures: true, expiry: '7d' });
