@@ -8,16 +8,22 @@
  *   balance, and it follows on from the statement before it, the one that ends last before its first day (a gap is
  *   only said).
  * - The preview's figures for one account are those of its statements together: the opening of the one that starts
- *   first, the closing of the one that ends last, and the money in and out between them with each repeat once. They
- *   add up only when those reconcile. Totals are in the statements' one currency; statements in several have none.
+ *   first, the closing of the one that ends last (by days, then the bank's times, then their balances: `order.ts`), and
+ *   the money in and out between them with each repeat once. They add up only when those reconcile. When statements of
+ *   one day can't be ordered, it says so and nothing adds up. Totals are in the statements' one currency; statements in
+ *   several have none.
  * - A statement is known by what it says whole (`statementFingerprint`: its days, currency, balances and every line).
  *   One stored before under the same account and reference with the same fingerprint is the same statement: the lines
  *   of it still missing go in (an import stopped after its first chunk goes on), the rest are skipped. One with
  *   another fingerprint is a corrected statement, which keeps the import from running, in the preview and again under
  *   the lock when its chunk is stored. A line another statement brought already (the same line in an overlapping
- *   statement) is skipped too; one without a bank reference or end-to-end id only when the two statements' days and
- *   balances say they overlap there, and the line keeps the import from running when they can't say (`repeats.ts`).
- *   Importing the same statements again stores nothing.
+ *   statement) is skipped too; one without a bank reference or end-to-end id only when the two statements' days, times
+ *   and balances say they overlap there, weighed against every line the other statement holds (its file says them, also
+ *   those another statement brought before it), and the line keeps the import from running when they can't say
+ *   (`repeats.ts`). Importing the same statements again stores nothing.
+ * - The preview decides each line, and keeps with its answers what it weighed (`evidenceOf`): the other statements over
+ *   the statement's days. A chunk writes the preview's answers only while that is still so under the lock; a statement
+ *   that came in since, or more lines of one, refuses the chunk, and the next run reads everything anew.
  * - Within one file it is the same: a statement the file holds twice is stored once and its copy counts as there
  *   already, and two different statements under one account and reference keep the import from running. The preview
  *   counts each line that would be new once per account, however many of the file's statements hold it; a line the
@@ -38,6 +44,7 @@ import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
+import type { Services } from '../../services';
 import {
   type CamtEntry,
   CamtError,
@@ -48,21 +55,28 @@ import {
 } from '../formats/camt053';
 import { placeAt } from '../formats/place';
 import { emitFinanceHook } from '../hooks';
+import { documentBytes, documentOf } from '../imports/document';
 import type { ImportRow } from '../imports/views';
 import type { Chunk, ChunkWork, ImportCounts, ImportDepends } from '../imports/work';
 import { previewOf } from '../imports/work';
 import { financeError } from '../module';
+import { firstOf, lastOf } from './order';
 import {
   byDay,
+  evidenceOf,
   type Held,
   isReferenced,
   type Line,
   meets,
+  NO_EVIDENCE,
   ownLineHash,
   type Relation,
   relation,
   type Span,
+  type StatementOver,
   sharedLines,
+  spanOfRow,
+  statementsOver,
   storedOn,
   type Verdict,
   verdicts,
@@ -91,26 +105,39 @@ export function readCamt(bytes: Uint8Array): { file: CamtFile | null; problems: 
 
 const where = (s: CamtStatement) => placeAt`statement ${s.statementRef}`;
 
-/** The statements in the order they are stored and checked: per account, by their days. */
+/** The statements in the order they are stored and checked: per account, by their days, then the bank's times. */
 function ordered(file: CamtFile): CamtStatement[] {
   return [...file.statements].sort(
     (a, b) =>
       (a.iban ?? '').localeCompare(b.iban ?? '') ||
       (a.fromDate ?? '').localeCompare(b.fromDate ?? '') ||
-      (a.toDate ?? '').localeCompare(b.toDate ?? ''),
+      (a.fromAt ?? '').localeCompare(b.fromAt ?? '') ||
+      (a.toDate ?? '').localeCompare(b.toDate ?? '') ||
+      (a.toAt ?? '').localeCompare(b.toAt ?? ''),
   );
 }
 
 type StatementHead = Omit<Extract<ChunkWork, { type: 'bank' }>['statements'][number], 'first'>;
-type Besides = NonNullable<StatementHead['besides']>;
 
-/** A statement's days and balances, when it says them all (one that doesn't is refused for it). */
+/** What the preview found of a statement's lines, as its chunks take it (in `ordered` order). */
+export interface Decided {
+  /** What it weighed them against (`evidenceOf`). */
+  evidence: string;
+  /** Per line in the file's order: whether another statement brought that movement already. */
+  repeats: boolean[];
+}
+
+const millis = (at: string | null): number | null => (at === null ? null : Date.parse(at));
+
+/** A statement's days, times and balances, when it says them all (one that doesn't is refused for it). */
 function spanOf(s: CamtStatement): Span | null {
   if (!s.fromDate || !s.toDate || s.openingBalance === null || s.closingBalance === null) return null;
   return {
     ref: s.statementRef,
     fromDate: s.fromDate,
     toDate: s.toDate,
+    fromAt: millis(s.fromAt),
+    toAt: millis(s.toAt),
     opening: s.openingBalance,
     closing: s.closingBalance,
   };
@@ -128,23 +155,17 @@ function lineOf(s: CamtStatement, e: CamtEntry): Line {
 }
 
 /**
- * How statement `n` stands to the statements whose lines `held` has, on the days of its `lines`: from their spans and
- * the money of the lines both have that day. Each answer on a day where one ends and the other starts goes into
- * `besides` (when it is one), as its chunk takes it.
+ * How statement `n` stands to other statements on the days of its `lines`: from their spans and every line each of
+ * them holds (`members`; `unknown` names those whose every line can't be known, so only their times can tell).
  */
 function relating(
   n: Span | null,
   lines: readonly Line[],
-  held: readonly Held[],
+  members: ReadonlyMap<string, readonly Held[]>,
   spans: ReadonlyMap<string, Span>,
-  besides?: Besides,
+  unknown: ReadonlySet<string> = new Set(),
 ): (statement: string, day: string) => Relation {
   const mine = byDay(lines);
-  const theirs = new Map<string, Held[]>();
-  for (const h of held) {
-    const key = JSON.stringify([h.statement, h.day]);
-    theirs.set(key, [...(theirs.get(key) ?? []), h]);
-  }
   const known = new Map<string, Relation>();
   return (statement, day) => {
     const key = JSON.stringify([statement, day]);
@@ -154,13 +175,81 @@ function relating(
     if (!meets(n, q, day)) return 'same';
     const said = known.get(key);
     if (said) return said;
-    const r = relation(n, q, day, sharedLines(mine.get(day) ?? [], theirs.get(key) ?? []), [
-      ...spans.values(),
-    ]);
+    const theirs = unknown.has(statement)
+      ? null
+      : (members.get(statement) ?? []).filter((h) => h.day === day);
+    const r = relation(n, q, day, theirs && sharedLines(mine.get(day) ?? [], theirs), [...spans.values()]);
     known.set(key, r);
-    if (r !== 'unclear') besides?.push({ ref: statement, day, apart: r === 'apart' });
     return r;
   };
+}
+
+/** A file's statements as the movements they hold, by reference, for statements of one account. */
+const linesOf = (s: CamtStatement): Held[] =>
+  s.entries.map((e) => ({ ...lineOf(s, e), statement: s.statementRef }));
+
+/** Reads a stored document's bytes: an earlier statement's file, to know every line it holds. */
+export type StatementFiles = (documentId: string) => Promise<Uint8Array | null>;
+
+/** The archive's files for a box's statements. */
+export function statementFiles(services: Pick<Services, 'config' | 'db'>, burrowId: string): StatementFiles {
+  return async (documentId) => {
+    try {
+      return await documentBytes(services, await documentOf(services.db, burrowId, documentId));
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
+ * Every line the stored statements over a statement's days hold, by reference: the lines stored under one that stored
+ * each of its file's lines, else the lines its own file says (read again, and only while it is that statement still).
+ * One whose lines can't be known so is named in `unknown`.
+ */
+async function storedMembers(
+  over: readonly StatementOver[],
+  rows: readonly (Held & { statementId: string })[],
+  iban: string,
+  files: StatementFiles | undefined,
+  current: { documentId: string; file: CamtFile },
+): Promise<{ members: Map<string, Held[]>; unknown: Set<string> }> {
+  const members = new Map<string, Held[]>();
+  const unknown = new Set<string>();
+  const read = new Map<string, Promise<CamtFile | null>>();
+  for (const o of over) {
+    if (o.linesInFile !== null && o.rows === o.linesInFile) {
+      members.set(
+        o.ref,
+        rows.filter((r) => r.statementId === o.id),
+      );
+      continue;
+    }
+    if (!read.has(o.documentId))
+      read.set(
+        o.documentId,
+        o.documentId === current.documentId
+          ? Promise.resolve(current.file)
+          : (files?.(o.documentId) ?? Promise.resolve(null)).then((bytes) =>
+              bytes ? readCamt(bytes).file : null,
+            ),
+      );
+    const file = await read.get(o.documentId);
+    const found = file?.statements.find(
+      (f) =>
+        f.iban === iban &&
+        f.statementRef === o.ref &&
+        (o.fingerprint !== null
+          ? statementFingerprint(f) === o.fingerprint
+          : f.fromDate === o.fromDate &&
+            f.toDate === o.toDate &&
+            f.openingBalance === o.opening &&
+            f.closingBalance === o.closing),
+    );
+    if (found) members.set(o.ref, linesOf(found));
+    else unknown.add(o.ref);
+  }
+  return { members, unknown };
 }
 
 /**
@@ -211,6 +300,8 @@ function statementHead(s: CamtStatement): StatementHead | null {
     currency: s.currency ?? 'EUR',
     fromDate: s.fromDate ?? '',
     toDate: s.toDate ?? '',
+    fromAt: s.fromAt,
+    toAt: s.toAt,
     openingBalance: s.openingBalance ?? 0,
     closingBalance: s.closingBalance ?? 0,
     linesInFile: s.entries.length,
@@ -225,6 +316,8 @@ type StoredStatement = Pick<
   | 'documentId'
   | 'fromDate'
   | 'toDate'
+  | 'fromAt'
+  | 'toAt'
   | 'currency'
   | 'openingBalance'
   | 'closingBalance'
@@ -245,6 +338,8 @@ async function storedStatement(
       documentId: t.documentId,
       fromDate: t.fromDate,
       toDate: t.toDate,
+      fromAt: t.fromAt,
+      toAt: t.toAt,
       currency: t.currency,
       openingBalance: t.openingBalance,
       closingBalance: t.closingBalance,
@@ -284,13 +379,15 @@ export type BankAccountBasis = NonNullable<ImportDepends['bankAccounts']>[number
 export interface CamtPreview {
   preview: ImportPreview;
   bankAccounts: BankAccountBasis[];
-  /** Per statement in `ordered` order, how it stands to others on the days one ends and the other starts. */
-  besides: Besides[];
+  /** Per statement in `ordered` order, what it decided of its lines and what against (absent: not decided). */
+  decided: (Decided | undefined)[];
 }
 
 /**
  * What a statement file would store for an administration, and what keeps it from running. `documentId` is the file's
- * own document: a statement it stored part of before (an import that stopped) is this file's to finish.
+ * own document: a statement it stored part of before (an import that stopped) is this file's to finish. `files` reads
+ * an earlier statement's file again, to know every line it holds; without it, a statement whose lines aren't all stored
+ * under it is told only by its times.
  */
 export async function previewCamt(
   db: Db,
@@ -298,9 +395,11 @@ export async function previewCamt(
   adminId: string,
   documentId: string,
   bytes: Uint8Array,
+  files?: StatementFiles,
 ): Promise<CamtPreview> {
   const read = readCamt(bytes);
-  if (!read.file) return { preview: previewOf({ problems: read.problems }), bankAccounts: [], besides: [] };
+  if (!read.file) return { preview: previewOf({ problems: read.problems }), bankAccounts: [], decided: [] };
+  const whole = read.file;
   const problems: ImportProblem[] = [];
   const statements = ordered(read.file);
   const ibans = [...new Set(statements.flatMap((s) => (s.iban ? [s.iban] : [])))];
@@ -319,13 +418,15 @@ export async function previewCamt(
   const endedInFile = new Map<string, { toDate: string; closing: number }[]>();
   // Whether the file's first statement follows on from the one stored before it (null: none before, or not known).
   let followsOn: boolean | null = null;
-  // Per account (by IBAN), the movements the file's statements checked so far brought, and their spans: a line two of
-  // its statements hold (a statement it holds twice, an overlapping export) is one movement of the account, said as a
-  // repeat and counted new at most once.
-  const inFile = new Map<string, { held: Held[]; spans: Map<string, Span> }>();
+  // Per account (by IBAN), the movements the file's statements checked so far brought, every line each holds, and their
+  // spans: a line two of its statements hold (a statement it holds twice, an overlapping export) is one movement of the
+  // account, said as a repeat and counted new at most once.
+  type Seen = { held: Held[]; members: Map<string, Held[]>; spans: Map<string, Span> };
+  const seen = (): Seen => ({ held: [], members: new Map(), spans: new Map() });
+  const inFile = new Map<string, Seen>();
   // Per account (by id), the lines the file's statements checked so far would store, as stored lines to later ones.
-  const toStore = new Map<string, { held: Held[]; spans: Map<string, Span> }>();
-  const besides: Besides[] = [];
+  const toStore = new Map<string, Seen>();
+  const decided: (Decided | undefined)[] = [];
   // The amounts of the file's lines with each repeat left out: the money in and out between its balances.
   const movements: number[] = [];
   // What a statement says of itself is said once, however many copies of it the file holds.
@@ -338,19 +439,24 @@ export async function previewCamt(
   };
   const copies = fileCopies(statements);
   for (const [index, s] of statements.entries()) {
-    besides.push([]);
+    decided.push(undefined);
     lines += s.entries.length;
     const at = where(s);
     const span = spanOf(s);
     const own = s.entries.map((e) => lineOf(s, e));
     const lineAt = (e: CamtEntry) => placeAt`statement ${s.statementRef} line ${e.position}`;
-    const file = inFile.get(s.iban ?? '') ?? { held: [], spans: new Map<string, Span>() };
+    const file = inFile.get(s.iban ?? '') ?? seen();
     inFile.set(s.iban ?? '', file);
     // A copy of a statement the file holds before is that statement again, every line of it.
     const inFileVerdicts: Verdict[] =
       copies[index] === 'repeat'
         ? own.map(() => 'repeat')
-        : verdicts(own, file.held, relating(span, own, file.held, file.spans));
+        : verdicts(
+            own,
+            file.held,
+            relating(span, own, file.members, file.spans),
+            [...file.members.values()].flat(),
+          );
     const firsts = s.entries.filter((e, i) => {
       if (inFileVerdicts[i] === 'unclear') say({ code: 'unclear_repeat', at: lineAt(e), blocking: true });
       if (inFileVerdicts[i] !== 'repeat') return true;
@@ -364,6 +470,7 @@ export async function previewCamt(
           inFileVerdicts[i] === 'repeat' ? [] : [{ ...l, statement: s.statementRef }],
         ),
       );
+      file.members.set(s.statementRef, linesOf(s));
     }
     movements.push(...firsts.map((e) => e.amount));
     // Each statement's own problems are said before it is taken for a copy of one before it or for one stored already:
@@ -419,34 +526,47 @@ export async function previewCamt(
       problems.push({ code: 'duplicate', at, blocking: true });
       continue;
     }
-    // Which of its lines another statement brought already, stored or earlier in this file, and which are new.
-    const pending = toStore.get(account.id) ?? { held: [], spans: new Map<string, Span>() };
+    // Which of its lines another statement brought already, stored or earlier in this file, and which are new: weighed
+    // against every statement over its days, each with every line it holds.
+    const pending = toStore.get(account.id) ?? seen();
     toStore.set(account.id, pending);
-    const onItsDays = await storedOn(
-      db,
-      account,
-      own.map((l) => l.day),
+    const days = own.map((l) => l.day);
+    const onItsDays = await storedOn(db, account, days);
+    const over = s.fromDate && s.toDate ? await statementsOver(db, account.id, s.fromDate, s.toDate) : [];
+    const others = over.filter((o) => o.ref !== s.statementRef);
+    const stored = await storedMembers(
+      others,
+      onItsDays.lines.filter((l) => days.includes(l.day)),
+      account.iban,
+      files,
+      { documentId, file: whole },
     );
     // Its own lines, stored by an earlier run of an import of it: under the hash it says, or the one it was given.
     const mine = new Set(onItsDays.lines.filter((l) => l.statementId === known?.id).map((l) => l.lineHash));
     const held = [...onItsDays.lines.filter((l) => l.statementId !== known?.id), ...pending.held];
-    const spans = new Map([...onItsDays.spans, ...pending.spans]);
+    const spans = new Map([...others.map((o) => [o.ref, spanOfRow(o)] as const), ...pending.spans]);
+    const members = new Map([...stored.members, ...pending.members]);
     const left = s.entries.flatMap((e, i) =>
       mine.has(e.lineHash) || mine.has(ownLineHash(e.lineHash, s.statementRef)) ? [] : [i],
     );
-    const decided = verdicts(
+    const said = verdicts(
       left.map((i) => own[i] as Line),
       held,
-      relating(span, own, held, spans, besides[index]),
+      relating(span, own, members, spans, stored.unknown),
+      [...members.values()].flat(),
     );
+    const repeats = s.entries.map(() => false);
     for (const [n, i] of left.entries()) {
       const e = s.entries[i] as CamtEntry;
-      if (decided[n] === 'unclear') say({ code: 'unclear_repeat', at: lineAt(e), blocking: true });
-      if (decided[n] !== 'new') continue;
+      if (said[n] === 'unclear') say({ code: 'unclear_repeat', at: lineAt(e), blocking: true });
+      if (said[n] === 'repeat') repeats[i] = true;
+      if (said[n] !== 'new') continue;
       fresh++;
       pending.held.push({ ...(own[i] as Line), statement: s.statementRef });
     }
+    decided[index] = { evidence: evidenceOf(over, { ref: s.statementRef, documentId }), repeats };
     if (span) pending.spans.set(s.statementRef, span);
+    pending.members.set(s.statementRef, linesOf(s));
     if (known) continue;
     // The statement before it is the one that ends last before its first day, of the file's and of those stored for
     // the account: a statement it overlaps isn't before it, wherever the file has it (an overlapping export that starts
@@ -536,39 +656,48 @@ export async function previewCamt(
       .filter((a) => a.adminId === adminId)
       .map((a) => ({ iban: a.iban, id: a.id, accountId: a.accountId, currency: a.currency }))
       .sort((a, b) => a.iban.localeCompare(b.iban)),
-    besides,
+    decided,
   };
 }
 
 /**
  * One account's statements as the preview shows them: the opening balance of the one that starts first and the closing
- * balance of the one that ends last (an extract inside a longer statement neither opens nor closes the file), and
- * whether they add up: every statement on its own, and the opening plus the money in less the money out (each repeat
- * once) is the closing. Null when either balance is missing. `statements` are in `ordered` order.
+ * balance of the one that ends last (an extract inside a longer statement neither opens nor closes the file; statements
+ * of one day by the bank's times, else their balances: `order.ts`), and whether they add up: every statement on its
+ * own, and the opening plus the money in less the money out (each repeat once) is the closing. Null when either balance
+ * is missing. When statements of one day can't be ordered, `unordered`: no opening or closing is told, and nothing adds
+ * up.
  */
 export function accountFigures(
   statements: readonly CamtStatement[],
   totals: ImportPreview['totals'],
   rest: Pick<NonNullable<ImportPreview['bank']>, 'iban' | 'linesIn' | 'linesOut' | 'followsOn'>,
 ): NonNullable<ImportPreview['bank']> | null {
-  const first = statements[0];
-  const last = statements.reduce<CamtStatement | undefined>(
-    (latest, s) => (!latest || (s.toDate ?? '') >= (latest.toDate ?? '') ? s : latest),
-    undefined,
-  );
-  if (first?.openingBalance == null || last?.closingBalance == null) return null;
+  const bounds = statements.map((s) => ({
+    s,
+    fromDate: s.fromDate ?? '',
+    toDate: s.toDate ?? '',
+    fromAt: millis(s.fromAt),
+    toAt: millis(s.toAt),
+    opening: s.openingBalance,
+    closing: s.closingBalance,
+  }));
+  const first = firstOf(bounds);
+  const last = lastOf(bounds);
+  const opening = first.item?.s.openingBalance;
+  const closing = last.item?.s.closingBalance;
+  if (opening == null || closing == null) return null;
+  if (!first.known || !last.known) return { ...rest, opening: 0, closing: 0, addsUp: false, unordered: true };
   let reconciles = false;
   try {
-    reconciles =
-      totals.currency !== null &&
-      sumMinor([first.openingBalance, totals.debit, -totals.credit]) === last.closingBalance;
+    reconciles = totals.currency !== null && sumMinor([opening, totals.debit, -totals.credit]) === closing;
   } catch (error) {
     if (!(error instanceof MoneyRangeError)) throw error;
   }
   return {
     ...rest,
-    opening: first.openingBalance,
-    closing: last.closingBalance,
+    opening,
+    closing,
     addsUp: reconciles && statements.every((s) => s.balanced === true),
   };
 }
@@ -593,9 +722,14 @@ function fileCopies(statements: readonly CamtStatement[]): ('repeat' | 'other' |
 /**
  * The file's statements and lines in chunks of at most `size` lines; a statement's head rides with its lines. A copy
  * of a statement the file holds before it rides as a repeat, so its lines count as there already and never go in twice.
- * `besides` is what the preview found of how each statement stands to others (`CamtPreview`).
+ * `decided` is what the preview found of each statement's lines and what it weighed (`CamtPreview`); a statement
+ * without it carries no repeats and the evidence of no other statement.
  */
-export function camtChunks(file: CamtFile, size: number, besides: readonly Besides[] = []): Chunk[] {
+export function camtChunks(
+  file: CamtFile,
+  size: number,
+  decided: readonly (Decided | undefined)[] = [],
+): Chunk[] {
   const chunks: Chunk[] = [];
   let statements: Extract<ChunkWork, { type: 'bank' }>['statements'] = [];
   let lines: Extract<ChunkWork, { type: 'bank' }>['lines'] = [];
@@ -608,14 +742,14 @@ export function camtChunks(file: CamtFile, size: number, besides: readonly Besid
   const copies = fileCopies(all);
   for (const [index, s] of all.entries()) {
     // The preview refused a statement whose lines can't be added up exactly, so every head here has its sum.
-    const found = besides[index] ?? [];
+    const found = decided[index];
     const head: StatementHead = {
       ...(statementHead(s) as StatementHead),
       ...(copies[index] === 'repeat' ? { repeat: true } : {}),
-      ...(found.length > 0 ? { besides: found } : {}),
+      ...(found ? { evidence: found.evidence } : {}),
     };
     statements.push({ ...head, first: true });
-    for (const e of s.entries) {
+    for (const [i, e] of s.entries.entries()) {
       if (lines.length >= size) {
         close();
         statements.push({ ...head, first: false });
@@ -634,6 +768,7 @@ export function camtChunks(file: CamtFile, size: number, besides: readonly Besid
         lineHash: e.lineHash,
         occurrence: e.occurrence,
         position: e.position,
+        ...(found?.repeats[i] ? { repeat: true } : {}),
       });
     }
   }
@@ -699,11 +834,16 @@ async function statementTarget(
   }
   if (known) {
     // The same statement: the lines of it still missing go in, those there are skipped. Stored from this file before
-    // its fingerprint was kept, it gets it now (the same bytes say the same).
-    if (known.fingerprint === null)
+    // its fingerprint was kept, it gets it now (the same bytes say the same); stored before its times were kept, it
+    // gets the times its file gives.
+    const times = known.fromAt === null && known.toAt === null && (head.fromAt || head.toAt);
+    if (known.fingerprint === null || times)
       await tx
         .update(financeBankStatements)
-        .set({ fingerprint: head.fingerprint })
+        .set({
+          ...(known.fingerprint === null ? { fingerprint: head.fingerprint } : {}),
+          ...(times ? { fromAt: atOf(head.fromAt), toAt: atOf(head.toAt) } : {}),
+        })
         .where(eq(financeBankStatements.id, known.id));
     // This file's own statement, stored by an earlier run of this import (a new preview starts its counts over),
     // counts as what the import brought in, not as one that was there already.
@@ -720,6 +860,8 @@ async function statementTarget(
     statementRef: head.ref,
     fromDate: head.fromDate,
     toDate: head.toDate,
+    fromAt: atOf(head.fromAt),
+    toAt: atOf(head.toAt),
     openingBalance: head.openingBalance,
     closingBalance: head.closingBalance,
     currency: head.currency,
@@ -732,11 +874,27 @@ async function statementTarget(
   return { statementId: id, account, own: true };
 }
 
+const atOf = (at: string | null | undefined): Date | null => (at ? new Date(at) : null);
+
+/** A refusal of a line, or of its statement, that may be one imported before and can't be told now. */
+function unclear(head: StatementHead, position?: number): never {
+  throw financeError('import_problems', 'A bank line may be one imported before, and that can’t be told.', {
+    problems: [
+      {
+        code: 'unclear_repeat',
+        at: position ? placeAt`statement ${head.ref} line ${position}` : placeAt`statement ${head.ref}`,
+        blocking: true,
+      },
+    ],
+  });
+}
+
 /**
- * Stores a chunk of statements and lines (inside the chunk's command), one statement after the other so each sees the
- * lines the one before it brought; new lines go to booking after the commit. A line is skipped when it is there
- * already: under its own statement (an earlier run of an import of it), or another statement's that is the same
- * movement (`repeats.ts`, with what the preview found of the statements' balances). One that can't be told is refused.
+ * Stores a chunk of statements and lines (inside the chunk's command), one statement after the other; new lines go to
+ * booking after the commit. A line is skipped when it is there already: under its own statement (an earlier run of an
+ * import of it), or as the movement another statement brought, as the preview decided (`repeats.ts`). The preview's
+ * answers hold only while the other statements over the statement's days are those it weighed: one that came in since,
+ * or more lines of one, refuses the chunk (`unclear_repeat`), and the next run reads the file and them anew.
  */
 export async function applyBankChunk(
   tx: Tx,
@@ -753,6 +911,9 @@ export async function applyBankChunk(
       counts.bankLinesSkipped += lines.length;
       continue;
     }
+    const over = await statementsOver(tx, target.account.id, head.fromDate, head.toDate);
+    if (evidenceOf(over, { ref: head.ref, documentId: imp.documentId }) !== (head.evidence ?? NO_EVIDENCE))
+      unclear(head);
     const stored = await storedOn(
       tx,
       target.account,
@@ -761,56 +922,29 @@ export async function applyBankChunk(
     const mine = new Set(
       stored.lines.filter((l) => l.statementId === target.statementId).map((l) => l.lineHash),
     );
-    const taken = new Set(stored.lines.map((l) => l.lineHash));
-    const left = lines.filter((l) => {
-      if (!mine.has(l.lineHash) && !mine.has(ownLineHash(l.lineHash, head.ref))) return true;
-      // Stored by an earlier run of this import: what it brought in. Under the same statement from another file: there.
-      counts[target.own ? 'bankLines' : 'bankLinesSkipped']++;
-      return false;
-    });
-    const span: Span = {
-      ref: head.ref,
-      fromDate: head.fromDate,
-      toDate: head.toDate,
-      opening: head.openingBalance,
-      closing: head.closingBalance,
-    };
-    // How the statement stands to another on a day one ends and the other starts is what the preview found from their
-    // balances (the chunk holds only some of its lines); another statement it didn't see there can't be told.
-    const relate = (statement: string, day: string): Relation => {
-      const q = stored.spans.get(statement);
-      if (!q) return 'unclear';
-      if (!meets(span, q, day)) return 'same';
-      const found = head.besides?.find((b) => b.ref === statement && b.day === day);
-      return found ? (found.apart ? 'apart' : 'same') : 'unclear';
-    };
-    const decided = verdicts(
-      left.map((l) => lineIn(head.iban, l)),
-      stored.lines.filter((l) => l.statementId !== target.statementId),
-      relate,
+    const others = new Set(
+      stored.lines
+        .filter((l) => l.statementId !== target.statementId)
+        .map((l) => JSON.stringify([l.day, l.key])),
     );
+    const taken = new Set(stored.lines.map((l) => l.lineHash));
     const rows: { l: BankLineIn; lineHash: string }[] = [];
-    for (const [i, l] of left.entries()) {
-      if (decided[i] === 'unclear')
-        throw financeError(
-          'import_problems',
-          'A bank line may be one imported before, and that can’t be told.',
-          {
-            problems: [
-              {
-                code: 'unclear_repeat',
-                at: l.position
-                  ? placeAt`statement ${head.ref} line ${l.position}`
-                  : placeAt`statement ${head.ref}`,
-                blocking: true,
-              },
-            ],
-          },
-        );
-      if (decided[i] === 'repeat') {
+    for (const l of lines) {
+      if (mine.has(l.lineHash) || mine.has(ownLineHash(l.lineHash, head.ref))) {
+        // Stored by an earlier run of this import: what it brought in. Under the same statement from another file: there.
+        counts[target.own ? 'bankLines' : 'bankLinesSkipped']++;
+        continue;
+      }
+      const line = lineIn(head.iban, l);
+      const there = others.has(JSON.stringify([line.day, line.key]));
+      if (l.repeat) {
+        // The movement another statement brought, as the preview found: it is there, or what it weighed has changed.
+        if (!there) unclear(head, l.position);
         counts.bankLinesSkipped++;
         continue;
       }
+      // A line with the bank's own reference whose movement is stored is that one: the preview would have said so.
+      if (line.referenced && there) unclear(head, l.position);
       // A movement of its own whose hash another statement's line has: stored under one of its own statement's.
       rows.push({ l, lineHash: taken.has(l.lineHash) ? ownLineHash(l.lineHash, head.ref) : l.lineHash });
     }

@@ -579,7 +579,8 @@ function PreviewCard({
 /**
  * A bank statement file for one account, as the mock has it: the account and period, its opening and closing balance
  * with the money in and out between them (each line the file repeats counted once), the lines an earlier file brought
- * in already, and apart from those the lines the file itself holds twice.
+ * in already, and apart from those the lines the file itself holds twice. When the file's statements of one day can't be
+ * ordered, it says so instead of an opening and a closing balance.
  */
 function BankFigures({
   preview,
@@ -598,7 +599,7 @@ function BankFigures({
   const c = preview.counts;
   // Said only when the figures shown add up, also for a preview kept from before the server checked that itself.
   const addsUp = bank.addsUp && bank.opening + preview.totals.debit - preview.totals.credit === bank.closing;
-  const tiles: { key: string; amount: number; note: ReactNode }[] = [
+  const all: { key: string; amount: number; note: ReactNode }[] = [
     {
       key: 'opening',
       amount: bank.opening,
@@ -621,6 +622,9 @@ function BankFigures({
       ) : null,
     },
   ];
+  const tiles = bank.unordered
+    ? all.filter((tile) => tile.key === 'moneyIn' || tile.key === 'moneyOut')
+    : all;
   return (
     <>
       <div className={cx(fin.row, fin.first)} data-preview-bank="">
@@ -646,6 +650,11 @@ function BankFigures({
           </div>
         ))}
       </div>
+      {bank.unordered ? (
+        <p className={cx(fin.txt, fin.small13)} data-preview-bank-unordered="">
+          {t('fin.imp.bank.unordered')}
+        </p>
+      ) : null}
       <BankRepeats preview={preview} fmt={fmt} />
     </>
   );

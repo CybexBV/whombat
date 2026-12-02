@@ -705,6 +705,11 @@ export const FinanceBankStatement = z.object({
    * closing, and the last day of that statement. A statement in between is probably missing.
    */
   gap: z.object({ amount: MinorAmount, after: FinanceDate }).nullable().optional(),
+  /**
+   * Another statement of its account ends on the same day with other figures, and neither the bank's times nor their
+   * balances say which ends last: which is the account's latest can't be told. Absent when it can.
+   */
+  orderUnknown: z.boolean().optional(),
 });
 export type FinanceBankStatement = z.infer<typeof FinanceBankStatement>;
 
@@ -813,6 +818,11 @@ export const ImportPreview = z.object({
        * opening plus the money in, less the money out (each repeat once), is the closing.
        */
       addsUp: z.boolean(),
+      /**
+       * Statements of one day whose order neither the bank's times nor their balances tell: which opens and which closes
+       * the file can't be said, so `opening` and `closing` are 0 and nothing adds up. Absent when the order is known.
+       */
+      unordered: z.boolean().optional(),
     })
     .nullable()
     .optional(),

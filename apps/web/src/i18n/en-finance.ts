@@ -328,6 +328,8 @@ export const EN_FINANCE = {
   'fin.q.otherReason': 'Something to look at',
   // 5 · Bank
   'fin.bank.last': 'Last statement · {from} – {to}',
+  'fin.bank.sameDay':
+    'More than one statement ends on {day}, and which one ends last can’t be told, so no balance is shown.',
   'fin.bank.noStatement': 'No statement yet',
   'fin.bank.opening': 'Opening',
   'fin.bank.closing': 'Closing',
@@ -540,6 +542,8 @@ export const EN_FINANCE = {
   'fin.imp.bank.moneyIn': 'Money in',
   'fin.imp.bank.moneyOut': 'Money out',
   'fin.imp.bank.closing': 'Closing',
+  'fin.imp.bank.unordered':
+    'This file has statements of one day whose order can’t be told, so no opening or closing balance is shown.',
   'fin.imp.bank.followsOn': 'same as the last statement',
   'fin.imp.bank.notFollowing': 'not where the last statement closed',
   'fin.imp.bank.known': { one: '1 line was imported before', other: '{n} lines were imported before' },

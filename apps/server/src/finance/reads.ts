@@ -200,15 +200,29 @@ export async function dossierOf(
 
 /* Bank ------------------------------------------------------------------------------------------------------------- */
 
-/** Bank statement lines, newest booking day first. */
+interface BankLinesScope {
+  administrationId?: string | undefined;
+  bankAccountId?: string | undefined;
+  statementId?: string | undefined;
+}
+
+const bankLinesIn = (burrowId: string, scope: BankLinesScope): SQL[] => [
+  eq(financeBankLines.burrowId, burrowId),
+  ...(scope.administrationId ? [eq(financeBankLines.adminId, scope.administrationId)] : []),
+  ...(scope.bankAccountId ? [eq(financeBankLines.bankAccountId, scope.bankAccountId)] : []),
+  ...(scope.statementId ? [eq(financeBankLines.statementId, scope.statementId)] : []),
+];
+
+/**
+ * Bank statement lines, newest booking day first. `open` takes only lines not booked yet (waiting, or set aside) before
+ * the page is cut, so an old line still to book is on a page however many newer ones were booked.
+ */
 export async function listBankLines(
   db: Db,
   burrowId: string,
-  query: {
-    administrationId?: string | undefined;
-    bankAccountId?: string | undefined;
-    statementId?: string | undefined;
+  query: BankLinesScope & {
     status?: string | undefined;
+    open?: boolean | undefined;
     cursor?: string | undefined;
     limit: number;
   },
@@ -218,11 +232,9 @@ export async function listBankLines(
     .from(financeBankLines)
     .where(
       and(
-        eq(financeBankLines.burrowId, burrowId),
-        ...(query.administrationId ? [eq(financeBankLines.adminId, query.administrationId)] : []),
-        ...(query.bankAccountId ? [eq(financeBankLines.bankAccountId, query.bankAccountId)] : []),
-        ...(query.statementId ? [eq(financeBankLines.statementId, query.statementId)] : []),
+        ...bankLinesIn(burrowId, query),
         ...(query.status ? [eq(financeBankLines.status, query.status as 'new')] : []),
+        ...(query.open ? [inArray(financeBankLines.status, ['new', 'proposed', 'ignored'])] : []),
         ...afterPage(query.cursor, financeBankLines.bookingDate, financeBankLines.id),
       ),
     )
@@ -234,6 +246,20 @@ export async function listBankLines(
     lines: page.map(toFinanceBankLine),
     nextCursor: rows.length > query.limit && last ? encodePage(last.bookingDate, last.id) : null,
   };
+}
+
+/** Per bank account, the lines that wait to be booked (not booked, not set aside), counted over all of them. */
+export async function waitingBankLines(
+  db: Db,
+  burrowId: string,
+  scope: BankLinesScope,
+): Promise<{ bankAccountId: string; count: number }[]> {
+  return db
+    .select({ bankAccountId: financeBankLines.bankAccountId, count: count() })
+    .from(financeBankLines)
+    .where(and(...bankLinesIn(burrowId, scope), inArray(financeBankLines.status, ['new', 'proposed'])))
+    .groupBy(financeBankLines.bankAccountId)
+    .orderBy(asc(financeBankLines.bankAccountId));
 }
 
 /* Settings --------------------------------------------------------------------------------------------------------- */

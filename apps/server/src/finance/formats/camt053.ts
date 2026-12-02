@@ -6,8 +6,12 @@
  *
  * Every amount is read in the statement's own currency with that currency's decimals: an amount in another currency,
  * a currency whose decimals Whombat doesn't know, more decimals than the currency has, or a line booked outside the
- * statement's days is a problem of the statement (`problems`), never rounded or added up with the rest. So is a day or
- * a status the file gives but that can't be read: it is never taken for one the file left out.
+ * statement's days is a problem of the statement (`problems`), never rounded or added up with the rest. So is a day, a
+ * time or a status the file gives but that can't be read whole (`2026-01-01broken`, a status in words of the bank's own):
+ * it is never taken for one the file left out, nor for the part of it that reads.
+ *
+ * A statement's start and end times (`FrDtTm`, `ToDtTm`) are kept beside its days: they order statements of one day.
+ * A time without a zone is read as UTC; one bank writes its times one way, so their order holds.
  *
  * Every line gets a hash from what it says (not from the statement it came in), so the same line in an overlapping
  * statement, in this file or a later one, can be recognised as one already imported. Identical lines within one
@@ -80,6 +84,9 @@ export interface CamtStatement {
   currency: string | null;
   fromDate: FinanceDate | null;
   toDate: FinanceDate | null;
+  /** The statement's own start and end times as ISO instants, when its file gives them (`FrDtTm`, `ToDtTm`). */
+  fromAt: string | null;
+  toAt: string | null;
   /** From the opening (OPBD, else PRCD) and closing (CLBD) booked balances. */
   openingBalance: number | null;
   closingBalance: number | null;
@@ -106,12 +113,58 @@ function dateIn(element: XmlElement | null): FinanceDate | null {
   return day === 'unreadable' ? null : day;
 }
 
-/** The day a `Dt` or `DtTm` element gives: null when there is none, `unreadable` when it gives one that isn't a day. */
+/**
+ * The day a `Dt` or `DtTm` element gives (or the element's own text, as older versions write it): null when there is
+ * none, `unreadable` when what it gives isn't a whole date or date-time.
+ */
 function dayIn(element: XmlElement | null): FinanceDate | null | 'unreadable' {
-  const text = textAt(element, 'Dt') ?? textAt(element, 'DtTm') ?? textOf(element);
+  const date = textAt(element, 'Dt');
+  const dateTime = date === null ? textAt(element, 'DtTm') : null;
+  const own = date === null && dateTime === null ? textOf(element) : null;
+  const text = date ?? dateTime ?? own;
   if (text === null) return null;
-  const day = text.slice(0, 10);
-  return isCalendarDate(day) ? day : 'unreadable';
+  const read = momentOf(text, date !== null ? 'date' : dateTime !== null ? 'time' : 'either');
+  return read === null ? 'unreadable' : read.day;
+}
+
+const DATE_TEXT = /^(\d{4}-\d{2}-\d{2})(Z|[+-]\d{2}:\d{2})?$/;
+const TIME_TEXT = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))?$/;
+
+/** A date or date-time read whole: its calendar day as written, and its instant when it gives a time. */
+export interface Moment {
+  day: FinanceDate;
+  at: string | null;
+}
+
+/**
+ * A supplied date (`2026-01-05`, a zone allowed) or date-time (`2026-01-05T12:00:00`, fractions and a zone allowed),
+ * read whole; null when any of it doesn't read. `as` says which the field holds; `either` for a field that may hold both.
+ */
+export function momentOf(text: string, as: 'date' | 'time' | 'either'): Moment | null {
+  if (as !== 'time') {
+    const date = DATE_TEXT.exec(text);
+    if (date) {
+      const zone = date[2];
+      if (!isCalendarDate(date[1]) || (zone && zone !== 'Z' && !zoneFits(zone))) return null;
+      return { day: date[1] as FinanceDate, at: null };
+    }
+    if (as === 'date') return null;
+  }
+  const m = TIME_TEXT.exec(text);
+  if (!m) return null;
+  const [, day, hh, mm, ss, fraction, zone, zh, zm] = m;
+  if (!isCalendarDate(day) || Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 59) return null;
+  if (zone && zone !== 'Z' && (Number(zh) > 14 || Number(zm) > 59)) return null;
+  const [y, mo, d] = (day as string).split('-').map(Number) as [number, number, number];
+  const millis = Number(`${(fraction ?? '.0').slice(1)}00`.slice(0, 3));
+  const offset = !zone || zone === 'Z' ? 0 : (zone.startsWith('-') ? -1 : 1) * (Number(zh) * 60 + Number(zm));
+  const utc = Date.UTC(y, mo - 1, d, Number(hh), Number(mm), Number(ss), millis) - offset * 60_000;
+  return { day, at: new Date(utc).toISOString() };
+}
+
+function zoneFits(zone: string): boolean {
+  const [h, m] = zone.slice(1).split(':').map(Number) as [number, number];
+  return h <= 14 && m <= 59;
 }
 
 /** The statuses of an entry the bank hasn't booked yet: left out. Any other but `BOOK` can't be read. */
@@ -203,8 +256,10 @@ function statement(element: XmlElement, index: number): CamtStatement {
   const entries: CamtEntry[] = [];
   const seen = new Map<string, number>();
   for (const [n, ntry] of kids(element, 'Ntry').entries()) {
-    // Older versions write the status as text, newer ones in a code element.
-    const status = textAt(ntry, 'Sts', 'Cd') ?? textAt(ntry, 'Sts');
+    // Older versions write the status as text, newer ones in a code element. A status element without either (one in
+    // the bank's own words, `Prtry`) gives a status Whombat can't read: never taken for booked.
+    const sts = kid(ntry, 'Sts');
+    const status = sts ? (textAt(sts, 'Cd') ?? textOf(sts) ?? 'unreadable') : null;
     if (status && status !== 'BOOK') {
       // A status it can't read is no reason to leave the line out unseen.
       if (!NOT_BOOKED.has(status)) problem('unreadable', placeAt`statement ${name} line ${n + 1}`);
@@ -224,31 +279,25 @@ function statement(element: XmlElement, index: number): CamtStatement {
   }
 
   const range = kid(element, 'FrToDt');
-  // The statement's days as it gives them; one it gives that can't be read is never made up from its balances or lines.
-  const given = [
-    textAt(range, 'FrDtTm') ?? textAt(range, 'FrDt'),
-    textAt(range, 'ToDtTm') ?? textAt(range, 'ToDt'),
-  ];
+  // The statement's days and times as it gives them; one it gives that can't be read whole is never made up from its
+  // balances or lines.
+  const given = [rangeEnd(range, 'Fr'), rangeEnd(range, 'To')];
   if (
-    given.some((text) => text !== null && !dateOf(text)) ||
+    given.some((read) => read === 'unreadable') ||
     dayIn(kid(opening, 'Dt')) === 'unreadable' ||
     dayIn(kid(closing, 'Dt')) === 'unreadable'
   )
     problem('unreadable', placeAt`statement ${name} dates`);
+  const [start, end] = given.map((read) => (read === 'unreadable' ? null : read));
   const bookingDates = entries
     .map((e) => e.bookingDate)
     .filter((d): d is string => !!d)
     .sort();
-  const fromDate =
-    dateOf(textAt(range, 'FrDtTm') ?? textAt(range, 'FrDt')) ??
-    dateIn(kid(opening, 'Dt')) ??
-    bookingDates[0] ??
-    null;
-  const toDate =
-    dateOf(textAt(range, 'ToDtTm') ?? textAt(range, 'ToDt')) ??
-    dateIn(kid(closing, 'Dt')) ??
-    bookingDates[bookingDates.length - 1] ??
-    null;
+  const fromDate = start?.day ?? dateIn(kid(opening, 'Dt')) ?? bookingDates[0] ?? null;
+  const toDate = end?.day ?? dateIn(kid(closing, 'Dt')) ?? bookingDates[bookingDates.length - 1] ?? null;
+  const fromAt = start?.at ?? null;
+  const toAt = end?.at ?? null;
+  if (fromAt && toAt && fromAt > toAt) problem('unreadable', placeAt`statement ${name} dates`);
   if (fromDate && toDate && fromDate > toDate) problem('unreadable', placeAt`statement ${name} dates`);
   // A line booked outside the statement's days isn't part of what its balances say.
   for (const e of entries)
@@ -271,6 +320,8 @@ function statement(element: XmlElement, index: number): CamtStatement {
     currency,
     fromDate,
     toDate,
+    fromAt,
+    toAt,
     openingBalance,
     closingBalance,
     entries,
@@ -301,9 +352,15 @@ function contentRef(
   return `auto-${digest.slice(0, 32)}`;
 }
 
-function dateOf(text: string | null): FinanceDate | null {
-  const day = text?.slice(0, 10) ?? null;
-  return isCalendarDate(day) ? day : null;
+/**
+ * One end of `FrToDt`: its date-time (`FrDtTm`, `ToDtTm`), else its date (`FrDt`, `ToDt`); null when it gives none,
+ * `unreadable` when the one it gives doesn't read whole.
+ */
+function rangeEnd(range: XmlElement | null, end: 'Fr' | 'To'): Moment | null | 'unreadable' {
+  const time = textAt(range, `${end}DtTm`);
+  const text = time ?? textAt(range, `${end}Dt`);
+  if (text === null) return null;
+  return momentOf(text, time !== null ? 'time' : 'date') ?? 'unreadable';
 }
 
 function entryOf(

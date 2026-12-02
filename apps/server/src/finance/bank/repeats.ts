@@ -8,25 +8,29 @@
  * statement can't have left that one out: the same statement (an exact re-import, an import that stopped going on), or
  * one whose part of the day holds this line's (an extract inside a longer statement, two exports that overlap).
  *
- * A statement's days don't say its hours. On a day where one statement ends and the other starts, the balances tell: the
- * money between the one's closing and the other's opening is what moved in the hours both hold, if they overlap: when
- * the lines both hold make it, they overlap there and the lines are one; when no set of them can, they can't share a
- * line and the lines are two movements (two €10 coffees, morning and afternoon). When only some of them make it, or
- * all do but the two also run on (the morning closes where the evening opens, straight or through the statements
- * between), Whombat can't tell, and the line keeps the import from running (`unclear_repeat`) rather than being skipped
- * or stored twice.
+ * On a day where one statement ends and the other starts, their times tell first when both give them: hours that don't
+ * meet share no line, and one statement whose hours hold the other's holds its every line. Otherwise the balances tell:
+ * the money between the one's closing and the other's opening is what moved in the hours both hold, if they overlap.
+ * Weighed against every line the other statement holds that day (also those another statement brought before it), the
+ * two overlap there only when all the lines both hold make that money and no smaller set of them does; they share no
+ * line when no set of them can. Anything else (a smaller set fits too, or all do but the two also run on, straight or
+ * through the statements between) Whombat can't tell, and the line keeps the import from running (`unclear_repeat`)
+ * rather than being skipped or stored twice.
  */
 import { createHash } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeBankLines, financeBankStatements } from '../../db/schema/index';
 import { lineKey } from '../formats/camt053';
 
-/** A statement's days and balances, under its reference (one account's statements never share one). */
+/** A statement's days, times and balances, under its reference (one account's statements never share one). */
 export interface Span {
   ref: string;
   fromDate: string;
   toDate: string;
+  /** Its start and end in milliseconds, when its file gave times. */
+  fromAt?: number | null;
+  toAt?: number | null;
   opening: number;
   closing: number;
 }
@@ -43,7 +47,10 @@ export interface Line {
   referenced: boolean;
 }
 
-/** A line another statement brought: stored before, or by a statement earlier in the same file. */
+/**
+ * A line another statement holds: as a movement it brought (stored before, or by a statement earlier in the same file),
+ * or as one of its lines, whichever statement brought that movement.
+ */
 export interface Held {
   /** The reference of the statement it came in. */
   statement: string;
@@ -68,20 +75,20 @@ export function meets(n: Span, q: Span, day: string): boolean {
 }
 
 /**
- * How statement `n` stands to `q` on a day both have a line on, from their balances. `shared` is the money of each line
- * both have on that day, as often as both have it (`sharedLines`); `others` are the account's other statements, through
- * which one may run on from the other.
+ * How statement `n` stands to `q` on a day both have a line on. `shared` is the money of each line both have on that
+ * day, as often as both have it (`sharedLines`), from every line `q` holds there; null when those aren't known, so only
+ * their times can tell. `others` are the account's other statements, through which one may run on from the other.
  *
- * Where one ends the day and the other starts it, the money between the one's closing and the other's opening is what
- * moved in the hours both hold, if they overlap. All the shared lines make it: they overlap, so the lines are one
- * (unless the two also run on, when both fit). No set of them can make it: they can't share a line, so the lines are
- * two movements. Only some of them make it: Whombat can't tell.
+ * Where one ends the day and the other starts it: hours that don't meet share no line, and hours that hold the other's
+ * hold its lines. Otherwise the money between the one's closing and the other's opening is what moved in the hours both
+ * hold, if they overlap. Only all the shared lines make it, and no smaller set does: they overlap, so the lines are one.
+ * No set of them can make it: they can't share a line, so the lines are two movements. Anything else can't be told.
  */
 export function relation(
   n: Span,
   q: Span,
   day: string,
-  shared: readonly number[],
+  shared: readonly number[] | null,
   others: readonly Span[] = [],
 ): Relation {
   const after = q.toDate === day && n.fromDate === day;
@@ -89,16 +96,36 @@ export function relation(
   // Neither ends the day where the other starts it (both start or both end on it, or one has the whole day): the part
   // of the day one has lies inside the other's.
   if (!after && !before) return 'same';
+  const hours = byHours(n, q);
+  if (hours) return hours;
+  if (shared === null) return 'unclear';
   const between = [
     ...(after ? [BigInt(q.closing) - BigInt(n.opening)] : []),
     ...(before ? [BigInt(n.closing) - BigInt(q.opening)] : []),
   ];
   const all = shared.reduce((sum, a) => sum + BigInt(a), 0n);
-  if (between.some((money) => money !== 0n && money === all)) {
-    const runsOn = (after && runsOnTo(q, n, day, others)) || (before && runsOnTo(n, q, day, others));
-    return runsOn ? 'unclear' : 'same';
+  // Which of the shared lines the hours both hold could have: none, all of them, or some (a smaller set).
+  const could = new Set<'none' | 'all' | 'some'>();
+  for (const money of between) {
+    if (money === 0n) could.add('none');
+    if (shared.length > 0 && money === all) {
+      could.add('all');
+      // A smaller set makes it too when the lines left out add up to nothing (a debit and its refund).
+      if (all !== 0n && someMake(shared, 0n)) could.add('some');
+    } else if (someMake(shared, money)) could.add('some');
   }
-  return between.some((money) => someMake(shared, money)) ? 'unclear' : 'apart';
+  if ((after && runsOnTo(q, n, day, others)) || (before && runsOnTo(n, q, day, others))) could.add('none');
+  if (could.size === 1 && could.has('all')) return 'same';
+  return could.has('all') || could.has('some') ? 'unclear' : 'apart';
+}
+
+/** What the two statements' times say, when both give them: apart, one inside the other, or nothing (they cross). */
+function byHours(n: Span, q: Span): Relation | null {
+  const [nf, nt, qf, qt] = [n.fromAt, n.toAt, q.fromAt, q.toAt];
+  if (nf == null || nt == null || qf == null || qt == null) return null;
+  if (nf > qt || qf > nt) return 'apart';
+  if ((nf <= qf && qt <= nt) || (qf <= nf && nt <= qt)) return 'same';
+  return null;
 }
 
 /** Whether some of the amounts (at least one) add up to `target`; past what can be counted, as if they could. */
@@ -162,34 +189,46 @@ export function sharedLines(
 
 /**
  * Per line (none of them stored before under its own statement), whether another statement's line is this one
- * (`repeat`), it is a movement of its own (`new`), or that can't be told (`unclear`). `relate` says how the statement
- * stands to another one on a day. The statement's identical lines are taken in their count's order: as many as the
- * statements that are the same hold are repeats, those past what any of them could be are new.
+ * (`repeat`), it is a movement of its own (`new`), or that can't be told (`unclear`). `held` are the movements stored,
+ * each under the statement that brought it; `members` every line each other statement holds, whichever brought it
+ * (none given: the movements it brought). `relate` says how the statement stands to another one on a day. The
+ * statement's identical lines are taken in their count's order: as many as the statements that are the same brought
+ * are repeats; past those, as many as one of them holds, or another that can't be told brought, can't be told; the
+ * rest are new.
  */
 export function verdicts(
   lines: readonly Line[],
   held: readonly Held[],
   relate: (statement: string, day: string) => Relation,
+  members: readonly Held[] = [],
 ): Verdict[] {
-  const groups = new Map<string, Map<string, number>>();
-  for (const h of held) {
+  type Count = { rows: number; lines: number };
+  const groups = new Map<string, Map<string, Count>>();
+  const count = (h: Held, field: keyof Count) => {
     const group = JSON.stringify([h.day, h.key]);
-    const per = groups.get(group) ?? new Map<string, number>();
+    const per = groups.get(group) ?? new Map<string, Count>();
     groups.set(group, per);
-    per.set(h.statement, (per.get(h.statement) ?? 0) + 1);
-  }
+    const counted = per.get(h.statement) ?? { rows: 0, lines: 0 };
+    per.set(h.statement, counted);
+    counted[field]++;
+  };
+  for (const h of held) count(h, 'rows');
+  for (const m of members) count(m, 'lines');
   return lines.map((l) => {
     const others = groups.get(JSON.stringify([l.day, l.key]));
-    if (!others) return 'new';
+    if (!others || ![...others.values()].some((c) => c.rows > 0)) return 'new';
     let same = 0;
     let unclear = 0;
-    for (const [statement, count] of others) {
+    let reach = 0;
+    for (const [statement, c] of others) {
       const r = l.referenced ? 'same' : relate(statement, l.day);
-      if (r === 'same') same += count;
-      else if (r === 'unclear') unclear += count;
+      if (r === 'apart') continue;
+      if (r === 'same') same += c.rows;
+      else unclear += c.rows;
+      reach = Math.max(reach, c.rows, c.lines);
     }
     if (l.occurrence < same) return 'repeat';
-    if (l.occurrence < same + unclear) return 'unclear';
+    if (l.occurrence < Math.max(same + unclear, reach)) return 'unclear';
     return 'new';
   });
 }
@@ -221,6 +260,8 @@ export async function storedOn(
       ref: s.statementRef,
       fromDate: s.fromDate,
       toDate: s.toDate,
+      fromAt: s.fromAt,
+      toAt: s.toAt,
       opening: s.openingBalance,
       closing: s.closingBalance,
       bookingDate: l.bookingDate,
@@ -238,13 +279,7 @@ export async function storedOn(
     .where(and(eq(l.bankAccountId, account.id), inArray(l.bookingDate, [...new Set(days)])));
   const spans = new Map<string, Span>();
   const lines = rows.map((r) => {
-    spans.set(r.ref, {
-      ref: r.ref,
-      fromDate: r.fromDate,
-      toDate: r.toDate,
-      opening: r.opening,
-      closing: r.closing,
-    });
+    spans.set(r.ref, spanOfRow(r));
     return {
       statementId: r.statementId,
       statement: r.ref,
@@ -264,3 +299,110 @@ export async function storedOn(
   });
   return { lines, spans };
 }
+
+/** A stored statement's span. */
+export function spanOfRow(r: {
+  ref: string;
+  fromDate: string;
+  toDate: string;
+  fromAt: Date | null;
+  toAt: Date | null;
+  opening: number;
+  closing: number;
+}): Span {
+  return {
+    ref: r.ref,
+    fromDate: r.fromDate,
+    toDate: r.toDate,
+    fromAt: r.fromAt?.getTime() ?? null,
+    toAt: r.toAt?.getTime() ?? null,
+    opening: r.opening,
+    closing: r.closing,
+  };
+}
+
+/** A stored statement over some days, with how many lines are stored under it. */
+export interface StatementOver {
+  id: string;
+  ref: string;
+  documentId: string;
+  fromDate: string;
+  toDate: string;
+  fromAt: Date | null;
+  toAt: Date | null;
+  opening: number;
+  closing: number;
+  fingerprint: string | null;
+  linesInFile: number | null;
+  rows: number;
+}
+
+/** Every statement of a bank account whose days meet `from` to `to`, with the lines stored under each. */
+export async function statementsOver(
+  db: Db | Tx,
+  bankAccountId: string,
+  from: string,
+  to: string,
+): Promise<StatementOver[]> {
+  const s = financeBankStatements;
+  const found = await db
+    .select({
+      id: s.id,
+      ref: s.statementRef,
+      documentId: s.documentId,
+      fromDate: s.fromDate,
+      toDate: s.toDate,
+      fromAt: s.fromAt,
+      toAt: s.toAt,
+      opening: s.openingBalance,
+      closing: s.closingBalance,
+      fingerprint: s.fingerprint,
+      linesInFile: s.linesInFile,
+    })
+    .from(s)
+    .where(and(eq(s.bankAccountId, bankAccountId), lte(s.fromDate, to), gte(s.toDate, from)));
+  if (found.length === 0) return [];
+  const l = financeBankLines;
+  const counted = await db
+    .select({ statementId: l.statementId, rows: sql<number>`count(*)::int` })
+    .from(l)
+    .where(
+      and(
+        eq(l.bankAccountId, bankAccountId),
+        inArray(
+          l.statementId,
+          found.map((f) => f.id),
+        ),
+      ),
+    )
+    .groupBy(l.statementId);
+  const rows = new Map(counted.map((c) => [c.statementId, c.rows]));
+  return found.map((f) => ({ ...f, rows: rows.get(f.id) ?? 0 }));
+}
+
+/**
+ * What a statement's lines are decided against, as one hash: the other statements over its days (their figures, times
+ * and how many lines are stored under each), apart from itself and the statements of its own file, which the preview
+ * reads from the file. The preview keeps it with its answers; each chunk takes them only while it is still the same,
+ * so a statement that came in between (or more lines of one) asks for the file to be read again.
+ */
+export function evidenceOf(over: readonly StatementOver[], own: { ref: string; documentId: string }): string {
+  const weighed = over
+    .filter((o) => o.ref !== own.ref && o.documentId !== own.documentId)
+    .map((o) => [
+      o.ref,
+      o.fingerprint,
+      o.fromDate,
+      o.toDate,
+      o.fromAt?.getTime() ?? null,
+      o.toAt?.getTime() ?? null,
+      o.opening,
+      o.closing,
+      o.rows,
+    ])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  return createHash('sha256').update(JSON.stringify(weighed)).digest('hex');
+}
+
+/** The evidence of a statement with no other statement over its days. */
+export const NO_EVIDENCE = evidenceOf([], { ref: '', documentId: '' });

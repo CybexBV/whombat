@@ -17,6 +17,7 @@ export function toFinanceBankStatement(
   row: StatementRow,
   lines: { count: number; sum: number },
   before: Pick<StatementRow, 'toDate' | 'closingBalance'> | null = null,
+  orderUnknown = false,
 ): FinanceBankStatement {
   const own = row.linesTotal ?? lines.sum;
   // Two whole numbers within the exact range subtract exactly whenever the difference is in it too.
@@ -36,6 +37,7 @@ export function toFinanceBankStatement(
     lineCount: lines.count,
     linesInFile: row.linesInFile,
     gap: before && gap !== 0 ? { amount: gap, after: before.toDate } : null,
+    ...(orderUnknown ? { orderUnknown: true } : {}),
   };
 }
 

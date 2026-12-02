@@ -9,6 +9,7 @@ import { financeImports, financePayrollRuns } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
+import { statementFiles } from '../bank/camt';
 import {
   financeRunImport,
   financeStoreImportPreview,
@@ -93,6 +94,7 @@ export const financeImportRoutes: RouteDef[] = [
           bytes,
           period,
           importId: earlier?.id ?? null,
+          files: statementFiles(services, burrowId),
         })
       : { preview: previewOf({ problems: [{ code: 'unreadable', at: null, blocking: true }] }), depends: {} };
     const row = await commitAs(ctx, financeStoreImportPreview, {

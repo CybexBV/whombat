@@ -119,6 +119,25 @@ describe('a bank statement file’s preview', () => {
     expect(kept.textContent).not.toContain('adds up');
   });
 
+  it('shows no opening or closing when the file’s statements of one day can’t be ordered', async () => {
+    const card = await cardWith(twice, {
+      bank: {
+        iban: 'NL91ABNA0417164300',
+        opening: 0,
+        closing: 0,
+        linesIn: 0,
+        linesOut: 1,
+        followsOn: null,
+        addsUp: false,
+        unordered: true,
+      },
+    });
+    expect(card.querySelector('[data-preview-bank-unordered]')).toBeTruthy();
+    expect(card.textContent).not.toContain('Opening');
+    expect(card.textContent).not.toContain('Closing');
+    expect(card.textContent).not.toContain('adds up');
+  });
+
   it('says the counts and the repeats of several accounts, with their totals in their own currency', async () => {
     const card = await cardWith(twoAccounts, {
       bank: null,

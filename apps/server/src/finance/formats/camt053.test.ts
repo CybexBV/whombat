@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CamtError, parseCamt053 } from './camt053';
+import { CamtError, momentOf, parseCamt053 } from './camt053';
 
 const fixture = readFileSync(new URL('./fixtures/camt053-two-statements.xml', import.meta.url), 'utf8');
 
@@ -243,5 +243,76 @@ describe('a day or status a statement gives but that can’t be read', () => {
     expect(
       said(v02('111.00', received).replace('<Dt><Dt>2026-11-30</Dt></Dt>', '<Dt><Dt>2026-11-31</Dt></Dt>')),
     ).toEqual(['statement S-1 dates']);
+  });
+
+  it('refuses a day with more after it, never reading the part that reads', () => {
+    const file = parseCamt053(
+      v02('111.00', received.replace('<BookgDt><Dt>2026-12-01', '<BookgDt><Dt>2026-12-01broken')),
+    );
+    expect(file.statements[0]?.problems.map((p) => p.at)).toContain('statement S-1 line 1');
+    expect(file.statements[0]?.entries).toEqual([]);
+    const balanceDay = v02('111.00', received).replace(
+      '<Dt><Dt>2026-11-30</Dt></Dt>',
+      '<Dt><DtTm>2026-11-30T25:00:00</DtTm></Dt>',
+    );
+    expect(said(balanceDay)).toEqual(['statement S-1 dates']);
+  });
+
+  it('refuses a status element in the bank’s own words, and reads one that isn’t there as booked', () => {
+    const own = parseCamt053(
+      v02('111.00', received.replace('<Sts>BOOK</Sts>', '<Sts><Prtry>PENDING</Prtry></Sts>')),
+    );
+    expect(own.statements[0]?.problems).toEqual([{ code: 'unreadable', at: 'statement S-1 line 1' }]);
+    expect(own.statements[0]?.entries).toEqual([]);
+    const none = parseCamt053(v02('111.00', received.replace('<Sts>BOOK</Sts>', '')));
+    expect(none.statements[0]).toMatchObject({ problems: [], skipped: 0 });
+    expect(none.statements[0]?.entries).toHaveLength(1);
+  });
+});
+
+describe('a statement’s times', () => {
+  const range = '<Acct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></Acct>';
+  const between = (from: string, to: string) =>
+    v02('111.00', received).replace(range, `<FrToDt>${from}${to}</FrToDt>${range}`);
+
+  it('keeps the bank’s start and end times beside its days', () => {
+    const [statement] = parseCamt053(
+      between('<FrDtTm>2026-11-30T08:00:00+01:00</FrDtTm>', '<ToDtTm>2026-12-01T23:59:59Z</ToDtTm>'),
+    ).statements;
+    expect(statement).toMatchObject({
+      fromDate: '2026-11-30',
+      toDate: '2026-12-01',
+      fromAt: '2026-11-30T07:00:00.000Z',
+      toAt: '2026-12-01T23:59:59.000Z',
+      problems: [],
+    });
+  });
+
+  it('keeps none for days without times, and refuses an end before the start', () => {
+    const [days] = parseCamt053(between('<FrDt>2026-11-30</FrDt>', '<ToDt>2026-12-01</ToDt>')).statements;
+    expect(days).toMatchObject({ fromDate: '2026-11-30', fromAt: null, toAt: null, problems: [] });
+    const [backwards] = parseCamt053(
+      between('<FrDtTm>2026-12-01T12:00:00</FrDtTm>', '<ToDtTm>2026-12-01T08:00:00</ToDtTm>'),
+    ).statements;
+    expect(backwards?.problems).toEqual([{ code: 'unreadable', at: 'statement S-1 dates' }]);
+  });
+
+  it('reads a date or date-time whole, or not at all', () => {
+    expect(momentOf('2026-01-01', 'date')).toEqual({ day: '2026-01-01', at: null });
+    expect(momentOf('2026-01-01+01:00', 'date')).toEqual({ day: '2026-01-01', at: null });
+    expect(momentOf('2026-01-01T10:00:00.5-02:30', 'time')).toEqual({
+      day: '2026-01-01',
+      at: '2026-01-01T12:30:00.500Z',
+    });
+    for (const text of [
+      '2026-01-01broken',
+      '2026-01-01T10:00',
+      '2026-02-30',
+      '2026-01-01T24:00:00',
+      '2026-1-01',
+    ])
+      expect(momentOf(text, 'either'), text).toBeNull();
+    expect(momentOf('2026-01-01T10:00:00', 'date')).toBeNull();
+    expect(momentOf('2026-01-01', 'time')).toBeNull();
   });
 });

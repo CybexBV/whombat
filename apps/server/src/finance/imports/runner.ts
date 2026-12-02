@@ -13,6 +13,7 @@ import type { ApplyContext } from '../../commit/types';
 import { financeAdministrations, financeImports } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
+import { statementFiles } from '../bank/camt';
 import { financeFailImport, financeFinishImport, financeImportChunk } from '../commands/imports';
 import { loggedError } from '../log';
 import { documentBytes, documentOf } from './document';
@@ -124,6 +125,7 @@ export async function runImport(
       bytes,
       chunkSizes(next.chunkRows),
       next.options.period ?? null,
+      statementFiles(services, burrowId),
     );
     let index = 0;
     let committed = 0;

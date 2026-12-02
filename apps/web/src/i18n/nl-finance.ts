@@ -331,6 +331,8 @@ export const NL_FINANCE = {
   'fin.q.otherReason': 'Iets om naar te kijken',
   // 5 · Bank
   'fin.bank.last': 'Laatste afschrift · {from} – {to}',
+  'fin.bank.sameDay':
+    'Op {day} eindigt meer dan één afschrift, en welk als laatste eindigt is niet te zien. Daarom staat er geen saldo.',
   'fin.bank.noStatement': 'Nog geen afschrift',
   'fin.bank.opening': 'Begin',
   'fin.bank.closing': 'Eind',
@@ -550,6 +552,8 @@ export const NL_FINANCE = {
   'fin.imp.bank.moneyIn': 'Bij',
   'fin.imp.bank.moneyOut': 'Af',
   'fin.imp.bank.closing': 'Eind',
+  'fin.imp.bank.unordered':
+    'Dit bestand heeft afschriften van één dag waarvan de volgorde niet te zien is. Daarom staat er geen begin- of eindsaldo.',
   'fin.imp.bank.followsOn': 'gelijk aan het vorige afschrift',
   'fin.imp.bank.notFollowing': 'niet waar het vorige afschrift eindigde',
   'fin.imp.bank.known': {

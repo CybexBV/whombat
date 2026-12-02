@@ -7,7 +7,7 @@
 import type { ImportKind, ImportPreview, ImportProblem } from '@whombat/core';
 import { MoneyRangeError, periodRange, sumMinor } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
-import { previewCamt } from '../bank/camt';
+import { previewCamt, type StatementFiles } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
 import { inClosedPeriod } from '../ledger/problems';
@@ -49,6 +49,8 @@ export interface PreviewRequest {
   period: string | null;
   /** The import an earlier preview of the same file made, if any: its own opening entries are what it replaces. */
   importId: string | null;
+  /** Earlier bank statements' files, read again to know every line they hold. */
+  files?: StatementFiles;
 }
 
 /** A preview, and what it read that running the import needs unchanged. */
@@ -99,7 +101,14 @@ async function previewOfKind(db: Db, request: PreviewRequest): Promise<PreviewRe
         ? previewOpening(db, admin, kind, bytes, request.importId)
         : only(previewXafReference(db, admin, bytes));
     case 'camt053': {
-      const read = await previewCamt(db, request.burrowId, admin.id, request.documentId, bytes);
+      const read = await previewCamt(
+        db,
+        request.burrowId,
+        admin.id,
+        request.documentId,
+        bytes,
+        request.files,
+      );
       return { preview: read.preview, depends: { bankAccounts: read.bankAccounts } };
     }
     case 'payroll_csv':
