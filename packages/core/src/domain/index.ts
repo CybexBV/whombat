@@ -105,6 +105,7 @@ export * from './tool-limits.js';
 export * from './tracker.js';
 export * from './update-note.js';
 export * from './usage.js';
+export * from './victron.js';
 export * from './voice.js';
 export * from './weather.js';
 export * from './web-search.js';

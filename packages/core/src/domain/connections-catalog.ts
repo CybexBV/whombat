@@ -187,6 +187,7 @@ import { entry as grafanaEntry } from './connections-catalog/grafana.js';
 import { entry as hetznerEntry } from './connections-catalog/hetzner.js';
 import { entry as homeassistantEntry } from './connections-catalog/homeassistant.js';
 import { entry as hubspotEntry } from './connections-catalog/hubspot.js';
+import { CATALOG_IDS } from './connections-catalog/ids.js';
 import { entry as imapEntry } from './connections-catalog/imap.js';
 import { entry as immichEntry } from './connections-catalog/immich.js';
 import { entry as jellyfinEntry } from './connections-catalog/jellyfin.js';
@@ -233,6 +234,8 @@ import {
   uptimeFields,
   uptimeWebsiteHost,
 } from './connections-catalog/uptime.js';
+import { entry as victronEntry } from './connections-catalog/victron.js';
+import { entry as victronEvcsEntry } from './connections-catalog/victron_evcs.js';
 import { entry as whombatServersEntry } from './connections-catalog/whombat_servers.js';
 
 const ENTRIES = [
@@ -245,6 +248,8 @@ const ENTRIES = [
   deviceEntry,
   homeassistantEntry,
   esphomeEntry,
+  victronEntry,
+  victronEvcsEntry,
   ps5Entry,
   findmyEntry,
   notionEntry,
@@ -322,72 +327,7 @@ export const CATALOG: readonly CatalogEntry[] = ENTRIES.map((e) =>
   CatalogEntry.parse(withCertificateField(e)),
 );
 
-export const CATALOG_IDS = [
-  'github',
-  'google',
-  'microsoft',
-  'imap',
-  'feedback',
-  'whombat_servers',
-  'device',
-  'homeassistant',
-  'esphome',
-  'ps5',
-  'findmy',
-  'notion',
-  'todoist',
-  'airtable',
-  'onepassword',
-  'nextcloud',
-  'dropbox',
-  'moneybird',
-  'paperless',
-  'immich',
-  'plex',
-  'jellyfin',
-  'overseerr',
-  'sabnzbd',
-  'qbittorrent',
-  'nzbhydra',
-  'sonarr',
-  'radarr',
-  'proxmox',
-  'proxmox_backup',
-  'hetzner',
-  'unifi_network',
-  'unifi_protect',
-  'frigate',
-  'unifi_access',
-  'adguard',
-  'pihole',
-  'opnsense',
-  'nginx_proxy_manager',
-  'uptime',
-  'tailscale',
-  'cloudflare',
-  'portainer',
-  'unraid',
-  'truenas',
-  'synology',
-  'qnap',
-  'grafana',
-  'pterodactyl',
-  'mollie',
-  'hubspot',
-  'pipedrive',
-  'freshdesk',
-  'freshservice',
-  'plausible',
-  'gitlab',
-  'forgejo',
-  'github_actions',
-  't3code',
-  'tracker',
-  'fusebox',
-  'ai_gateway',
-  'custom_mcp',
-  'custom_api',
-] as const;
+export { CATALOG_IDS };
 /** A catalog entry's id. Open on the wire elsewhere (`CatalogIdText`): a client may meet ids its catalog lacks. */
 export const CatalogId = z.enum(CATALOG_IDS);
 export type CatalogId = z.infer<typeof CatalogId>;

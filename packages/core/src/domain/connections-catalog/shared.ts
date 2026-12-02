@@ -788,6 +788,12 @@ export const CatalogCheck = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mac') }),
   z.object({ kind: z.literal('uptime') }),
   /**
+   * A device that speaks Modbus TCP at the connection's address (Victron, docs/decisions/victron.md): Whombat opens the
+   * port (the address's own, else 502) and reads the device's own registers once; the server's checker says what it is.
+   * No sign-in, nothing sent over HTTP, and no `request`.
+   */
+  z.object({ kind: z.literal('modbus') }),
+  /**
    * A 1Password connection's check (Whombat onepassword-sync.md): the service account token signs in through 1Password's
    * own SDK, in a process of its own, and lists the vaults it can see. Nothing is ever sent to the entry's base URL, and
    * it has no `request`.

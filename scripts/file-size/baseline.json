@@ -42,7 +42,7 @@
   "packages/core/src/automations/recipes.ts": 1735,
   "packages/core/src/contracts/runner.ts": 2111,
   "packages/core/src/domain/automation.ts": 1567,
-  "packages/core/src/domain/connections-catalog.ts": 1963,
+  "packages/core/src/domain/connections-catalog.ts": 1903,
   "packages/core/src/domain/desk.ts": 1862,
   "packages/core/src/domain/looks-ahead.ts": 1840,
   "packages/screen/src/WidgetView.tsx": 1726,
