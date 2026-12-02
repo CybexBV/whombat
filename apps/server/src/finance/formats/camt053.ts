@@ -9,8 +9,10 @@
  * statement's days is a problem of the statement (`problems`), never rounded or added up with the rest.
  *
  * Every line gets a hash from what it says (not from the statement it came in), so the same line in an overlapping
- * statement, in this file or a later one, is recognised as one already imported. Identical lines within one statement
- * (two coffees of the same price on one day) get a count in their hash, so they stay two.
+ * statement, in this file or a later one, can be recognised as one already imported. Identical lines within one
+ * statement (two coffees of the same price on one day) get a count in their hash, so they stay two. Whether a line
+ * with the hash of one stored before is that line again is the importer's to decide (`../bank/repeats.ts`): a line
+ * without a bank reference or end-to-end id says too little to tell two movements apart on its own.
  */
 
 import { createHash } from 'node:crypto';
@@ -49,6 +51,8 @@ export interface CamtEntry {
   bankReference: string | null;
   /** Stable over re-imports and overlapping statements: what the line says, plus its count among identical lines. */
   lineHash: string;
+  /** Its count among the statement's identical lines before it, from 0: the count in its hash. */
+  occurrence: number;
   /** Where the entry sits in the file. */
   path: string;
   /** Its place among the statement's entries, from 1, as problems name it. */
@@ -308,9 +312,7 @@ function entryOf(
   const bankReference = clip(textAt(ntry, 'AcctSvcrRef') ?? textAt(single, 'Refs', 'AcctSvcrRef'), 80);
   const bookingDate = dateIn(kid(ntry, 'BookgDt'));
   const valueDate = dateIn(kid(ntry, 'ValDt'));
-  const key = JSON.stringify([
-    iban,
-    currency,
+  const key = lineKey(iban, currency, {
     bookingDate,
     valueDate,
     amount,
@@ -318,7 +320,7 @@ function entryOf(
     endToEndId,
     counterpartyIban,
     description,
-  ]);
+  });
   const occurrence = seen.get(key) ?? 0;
   seen.set(key, occurrence + 1);
   return {
@@ -331,8 +333,40 @@ function entryOf(
     description,
     endToEndId,
     bankReference,
-    lineHash: createHash('sha256').update(`${key}#${occurrence}`).digest('hex'),
+    lineHash: lineHashOf(key, occurrence),
+    occurrence,
     path: pathOf(ntry),
     position,
   };
 }
+
+/** What a line says, as its hash is made from: the same for a line stored before, read back from its row. */
+export function lineKey(
+  iban: string | null,
+  currency: string,
+  line: {
+    bookingDate: FinanceDate | null;
+    valueDate: FinanceDate | null;
+    amount: number;
+    bankReference: string | null;
+    endToEndId: string | null;
+    counterpartyIban: string | null;
+    description: string;
+  },
+): string {
+  return JSON.stringify([
+    iban,
+    currency,
+    line.bookingDate,
+    line.valueDate,
+    line.amount,
+    line.bankReference,
+    line.endToEndId,
+    line.counterpartyIban,
+    line.description,
+  ]);
+}
+
+/** The hash of a line from what it says and its count among the statement's identical lines. */
+export const lineHashOf = (key: string, occurrence: number): string =>
+  createHash('sha256').update(`${key}#${occurrence}`).digest('hex');

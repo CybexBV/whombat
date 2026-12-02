@@ -553,6 +553,7 @@ export const EN_FINANCE = {
   'fin.imp.problem.unbalanced': 'The amounts don’t balance',
   'fin.imp.problem.unknown_account': 'An account isn’t in the chart',
   'fin.imp.problem.duplicate': 'Imported before: it’s skipped',
+  'fin.imp.problem.unclear_repeat': 'This line may be one imported before, and Whombat can’t tell',
   'fin.imp.problem.other_administration': 'It belongs to another business',
   'fin.imp.problem.other_currency': 'It’s in another currency',
   'fin.imp.problem.before_start': 'It’s before the books start',

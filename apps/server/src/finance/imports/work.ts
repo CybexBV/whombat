@@ -75,6 +75,15 @@ export const StatementHead = z.object({
    * already, with its lines. Absent on every other statement.
    */
   repeat: z.boolean().optional(),
+  /**
+   * How the preview found the statement stands to another one on a day one of them ends and the other starts, by its
+   * balances: apart (they run on, so a line both say is two movements) or not (they overlap, so it is one). A line
+   * without a reference that another statement's line says on such a day, with no word here, is refused.
+   */
+  besides: z
+    .array(z.object({ ref: z.string().min(1).max(80), day: Day, apart: z.boolean() }))
+    .max(200)
+    .optional(),
 });
 
 export const BankLineIn = z.object({
@@ -90,6 +99,10 @@ export const BankLineIn = z.object({
   endToEndId: z.string().max(80).nullable(),
   bankRef: z.string().max(80).nullable(),
   lineHash: z.string().regex(/^[0-9a-f]{64}$/),
+  /** Its count among the statement's identical lines before it (the count in its hash). */
+  occurrence: z.number().int().min(0),
+  /** Its place among the statement's entries, from 1, as a problem names it. */
+  position: z.number().int().min(1).optional(),
 });
 
 export const PayrollRunIn = z.object({

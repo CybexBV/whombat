@@ -753,6 +753,9 @@ export const ImportProblem = z.object({
     'too_large',
     // An opening balance dated on another day than the books' first day.
     'opening_date',
+    // A bank line without a reference that says what a line imported before says, where Whombat can't tell whether
+    // the two are one movement or two.
+    'unclear_repeat',
   ]),
   at: Text(80).nullable(),
   /**
