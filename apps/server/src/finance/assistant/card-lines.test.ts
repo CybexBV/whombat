@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EN, NL } from '../../i18n/catalog';
 import { cardFactsDigest, cardLines } from '../module';
 import { shortName } from './cards';
 
@@ -37,5 +38,20 @@ describe('a Finance card’s lines', () => {
     expect(cardFactsDigest({ act: 'post', facts })).not.toBe(
       cardFactsDigest({ act: 'upsert_accounts', facts }),
     );
+  });
+});
+
+describe('a Finance card’s question', () => {
+  it('is a fixed sentence in both languages, never one a name, month or amount is put in', () => {
+    const keys = Object.keys(EN).filter((k) => /^finance\.card\.[^.]+\.question$/.test(k));
+    // One for every act a card asks: booking, documents, bank lines, differences and settings.
+    expect(keys.length).toBeGreaterThanOrEqual(20);
+    for (const key of keys) {
+      for (const words of [EN[key as keyof typeof EN], NL[key as keyof typeof NL]]) {
+        expect(typeof words, key).toBe('string');
+        expect(String(words), key).not.toMatch(/[{}]/);
+        expect(String(words).endsWith('?'), key).toBe(true);
+      }
+    }
   });
 });

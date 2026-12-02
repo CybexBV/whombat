@@ -4,17 +4,27 @@
  * ones with their kind and changed ones from what they are to what they become; a bank account card shows its
  * currency and what a change changes; each changed field has a line of its own, whole however long its names; and a
  * yes to a card whose facts changed since it was asked (an account renamed, a value it changes from) is refused, while
- * a card whose facts are the same posts.
+ * a card whose facts are the same posts. A card's question names nothing (a phone shows it outside Chat); its title and
+ * lines do.
  * Needs Postgres: turns, approvals, drafts, accounts and the journal are rows, and every change goes through the
  * commit pipeline.
  */
+import { approvalLiveActivity, newId } from '@whombat/core';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../../auth/agent-tokens';
 import { decideApproval } from '../../commands/approvals';
 import { sendMessage } from '../../commands/messages';
-import { approvals, financeAccounts, financeAdministrations, financeProposals } from '../../db/schema/index';
+import {
+  approvals,
+  financeAccounts,
+  financeAdministrations,
+  financeDossiers,
+  financeProposals,
+} from '../../db/schema/index';
 import { callTool } from '../../mcp/server';
+import { toApproval } from '../../read/work';
 import { IDS } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor } from '../../test/tokens';
@@ -326,5 +336,45 @@ describe('a settings card', () => {
     expect(renamed.whatHappens[0]).toContain('Current');
     expect(renamed.whatHappens[0]).toContain('→ Main');
     expect(renamed.whatHappens[0]).not.toContain('IBAN');
+  });
+});
+
+describe('a card’s question', () => {
+  it('names no business or month, while its title and lines do, so a lock screen built from it shows neither', async () => {
+    const dossierId = newId('financeDossier');
+    await db()
+      .insert(financeDossiers)
+      .values({
+        id: dossierId,
+        burrowId: t.burrowId,
+        adminId: null,
+        kind: 'purchase_invoice',
+        status: 'needs_review',
+        fields: { ...emptyInvoiceFields(), documentType: 'invoice', currency: 'EUR' },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    const routed = await cardOf(
+      await call(await turn(), 'finance_route', { dossierId, expectedVersion: 1, administrationId: holding }),
+    );
+    expect(routed.title).toContain('Holding');
+    expect(routed.whatHappens.join(' ')).toContain('Holding');
+    expect(routed.question).not.toContain('Holding');
+
+    const closing = await cardOf(
+      await call(await turn(), 'finance_settings', {
+        setting: { change: 'close_month', administrationId: holding, month: '2027-01' },
+      }),
+    );
+    expect(closing.title).toContain('2027-01');
+    expect(closing.title).toContain('Holding');
+    expect(closing.question).not.toMatch(/2027|Holding/);
+
+    for (const card of [routed, closing]) {
+      // An app that shows the question as it is (one installed before this), and one that hides a Finance card's.
+      expect(card.question.endsWith('?')).toBe(true);
+      const live = approvalLiveActivity(toApproval(card), 'Dusty');
+      expect(JSON.stringify(live)).not.toMatch(/2027-01|Holding/);
+    }
   });
 });

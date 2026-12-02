@@ -4,7 +4,8 @@
  *
  * The assistant's Finance cards (`finance.card.*`, `finance/assistant/cards.ts`): what the owner says yes to, with the
  * exact lines, accounts, amounts and dates in its list. Only the owner reads a card; its title and the assistant's line
- * above it carry no amounts or names besides the owner's own business.
+ * above it carry no amounts or names besides the owner's own business. Its question (`.question`) names nothing at all
+ * and takes no values: a phone shows it outside Chat, on the lock screen.
  */
 import { splitPairs } from './pairs';
 
@@ -100,7 +101,10 @@ export const FINANCE = splitPairs({
     'Mag ik deze conceptboeking afwijzen? Hij wacht op je ja.',
   ],
   'finance.card.route.title': ['Put a document in {business}', 'Een document in {business} zetten'],
-  'finance.card.route.question': ['Put this document in {business}?', 'Dit document in {business} zetten?'],
+  'finance.card.route.question': [
+    'Put this document in this business?',
+    'Dit document in dit bedrijf zetten?',
+  ],
   'finance.card.route.after': [
     'It moves to {business}’s books and carries on there.',
     'Het gaat naar de boekhouding van {business} en gaat daar verder.',
@@ -110,6 +114,10 @@ export const FINANCE = splitPairs({
     'Mag ik dit met het document doen? Het wacht op je ja.',
   ],
   'finance.card.ready.title': ['Mark a document ready to book', 'Een document klaarzetten om te boeken'],
+  'finance.card.ready.question': [
+    'Mark this document ready to book?',
+    'Dit document klaarzetten om te boeken?',
+  ],
   'finance.card.ready.after': [
     'Whombat drafts its booking for you to post.',
     'Whombat maakt er een conceptboeking van, die jij boekt.',
@@ -122,23 +130,44 @@ export const FINANCE = splitPairs({
     'Mark a document as not an invoice',
     'Een document markeren als geen factuur',
   ],
+  'finance.card.not_invoice.question': [
+    'Mark this document as not an invoice?',
+    'Dit document markeren als geen factuur?',
+  ],
   'finance.card.not_invoice.after': ['It isn’t booked.', 'Het wordt niet geboekt.'],
   'finance.card.duplicate.title': ['Mark a document as a duplicate', 'Een document markeren als dubbel'],
+  'finance.card.duplicate.question': [
+    'Mark this document as a duplicate?',
+    'Dit document markeren als dubbel?',
+  ],
   'finance.card.duplicate.of': ['A duplicate of: {document}', 'Dubbel van: {document}'],
   'finance.card.not_duplicate.title': [
     'Mark a document as not a duplicate',
     'Een document markeren als niet dubbel',
   ],
+  'finance.card.not_duplicate.question': [
+    'Mark this document as not a duplicate?',
+    'Dit document markeren als niet dubbel?',
+  ],
   'finance.card.link.title': [
     'Link a credit note to its invoice',
     'Een creditnota aan zijn factuur koppelen',
+  ],
+  'finance.card.link.question': [
+    'Link this credit note to its invoice?',
+    'Deze creditnota aan zijn factuur koppelen?',
   ],
   'finance.card.link.to': ['Its invoice: {document}', 'De factuur: {document}'],
   'finance.card.unlink.title': [
     'Unlink a credit note from its invoice',
     'Een creditnota loskoppelen van zijn factuur',
   ],
+  'finance.card.unlink.question': [
+    'Unlink this credit note from its invoice?',
+    'Deze creditnota loskoppelen van zijn factuur?',
+  ],
   'finance.card.reopen.title': ['Reopen a document', 'Een document heropenen'],
+  'finance.card.reopen.question': ['Reopen this document?', 'Dit document heropenen?'],
   'finance.card.reopen.after': [
     'It can be checked and booked again.',
     'Het kan weer gecontroleerd en geboekt worden.',
@@ -146,11 +175,13 @@ export const FINANCE = splitPairs({
   'finance.card.bankLine': ['{date} · {party} · {amount}', '{date} · {party} · {amount}'],
   'finance.card.bankLine.noParty': ['No name', 'Geen naam'],
   'finance.card.ignore.title': ['Set a bank line aside', 'Een bankregel opzij zetten'],
+  'finance.card.ignore.question': ['Set this bank line aside?', 'Deze bankregel opzij zetten?'],
   'finance.card.ignore.after': [
     'It won’t be booked, and its draft booking is rejected.',
     'Hij wordt niet geboekt, en zijn conceptboeking wordt afgewezen.',
   ],
   'finance.card.restore.title': ['Bring a bank line back', 'Een bankregel terugzetten'],
+  'finance.card.restore.question': ['Bring this bank line back?', 'Deze bankregel terugzetten?'],
   'finance.card.restore.after': ['It can be booked again.', 'Hij kan weer geboekt worden.'],
   'finance.card.bank.ask': [
     'Can I do this with the bank line? It waits for your yes.',
@@ -198,7 +229,7 @@ export const FINANCE = splitPairs({
     'Mag ik dit in Financiën veranderen? Het wacht op je ja.',
   ],
   'finance.card.add.title': ['Add {business} to Finance', '{business} toevoegen aan Financiën'],
-  'finance.card.add.question': ['Add {business} to Finance?', '{business} toevoegen aan Financiën?'],
+  'finance.card.add.question': ['Add this business to Finance?', 'Dit bedrijf toevoegen aan Financiën?'],
   'finance.card.add.chart': [
     'It starts with the Dutch chart of accounts.',
     'Het begint met het Nederlandse rekeningschema.',
@@ -277,13 +308,13 @@ export const FINANCE = splitPairs({
     '{name} · {iban} · {currency} · geboekt op {account}',
   ],
   'finance.card.close.title': ['Close {month} for {business}', '{month} afsluiten voor {business}'],
-  'finance.card.close.question': ['Close {month}?', '{month} afsluiten?'],
+  'finance.card.close.question': ['Close this month?', 'Deze maand afsluiten?'],
   'finance.card.close.after': [
     'Nothing can be booked in {month} until it’s reopened.',
     'In {month} kan niets meer geboekt worden tot je hem heropent.',
   ],
   'finance.card.reopen_month.title': ['Reopen {month} for {business}', '{month} heropenen voor {business}'],
-  'finance.card.reopen_month.question': ['Reopen {month}?', '{month} heropenen?'],
+  'finance.card.reopen_month.question': ['Reopen this month?', 'Deze maand heropenen?'],
   'finance.card.reopen_month.after': [
     'Bookings in {month} can change again.',
     'Boekingen in {month} kunnen weer veranderen.',

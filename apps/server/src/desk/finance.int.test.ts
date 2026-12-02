@@ -3,7 +3,8 @@
  * `finance/module.ts`): a question asked at the desk gets no Finance, and a Finance answer in a desk conversation (one
  * the owner's phone turn left in the desk thread) is shown, said and listed as one fixed line, with nothing of what the
  * turn with Finance in view is doing. A turn from the desk stays one (`origin.ts`): deleting its question, queuing,
- * live follow-ups and retries never give it Finance, and never mix it with a turn from the phone. Needs Postgres: the
+ * live follow-ups and retries never give it Finance, and never mix it with a turn from the phone; More detail asked for on
+ * the phone under a desk answer is a phone turn. Needs Postgres: the
  * question, its turn, the Finance mark and the activity rows are rows, and posting, queuing and retrying go through the
  * commit pipeline.
  */
@@ -14,7 +15,7 @@ import { financeCardDeclined } from '../approvals/finance-card';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { decideApproval, undoDecision } from '../commands/approvals';
 import { deleteMessage } from '../commands/message-edits';
-import { sendMessage } from '../commands/messages';
+import { requestMore, sendMessage } from '../commands/messages';
 import {
   activities,
   approvals,
@@ -677,6 +678,33 @@ describe('what a card wakes keeps where its turn came from', () => {
     const woken = await turnOf(cardId);
     expect(woken.fromDesk).toBe(true);
     expect(await served(woken)).toBe(false);
+  });
+
+  it('More detail asked for on the phone under a desk answer is a phone turn, which may use Finance', async () => {
+    const root = await threadWithFinanceAnswer('How are things?');
+    const desk = await running(
+      (await queuedFor((await askAtDesk(root.id, 'Anything I should know?')).id)).id,
+    );
+    expect(desk.fromDesk).toBe(true);
+    const auth = { dispatchId: desk.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const replied = await callTool(t.services, auth, 'reply_in_thread', {
+      messageId: root.id,
+      text: 'All quiet.',
+      more: 'what came in and what went out',
+    });
+    expect(replied.isError, JSON.stringify(replied.structuredContent)).not.toBe(true);
+    const short = (replied.structuredContent as { messageId: string }).messageId;
+    const [said] = await t.services.db.select().from(messages).where(eq(messages.id, short));
+    expect(said?.dispatchId).toBe(desk.id);
+    await settle();
+    expect((await t.commit(IDS.mara, requestMore, { messageId: short })).status).toBe('ok');
+    const [more] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(and(eq(dispatches.messageId, short), eq(dispatches.trigger, 'expand')));
+    if (!more) throw new Error('no turn for the detail');
+    expect(more.fromDesk).toBe(false);
+    expect(await served(await running(more.id))).toBe(true);
   });
 
   it('a yes given at the desk wakes a desk turn when the action runs later, outside the desk', async () => {
