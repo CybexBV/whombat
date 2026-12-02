@@ -475,6 +475,11 @@ export const EN_FINANCE = {
     one: '1 difference to explain. The accountant’s figures came from {file}, imported {date}.',
     other: '{n} differences to explain. The accountant’s figures came from {file}, imported {date}.',
   },
+  'fin.cmp.stateTwoFiles': {
+    one: '1 difference to explain. The accountant’s figures came from {file}, imported {date}, and {file2}, imported {date2}.',
+    other:
+      '{n} differences to explain. The accountant’s figures came from {file}, imported {date}, and {file2}, imported {date2}.',
+  },
   'fin.cmp.stateNoFile': {
     one: '1 difference to explain.',
     other: '{n} differences to explain.',
@@ -493,6 +498,7 @@ export const EN_FINANCE = {
     'The accountant’s VAT return for this period isn’t here, so the VAT isn’t compared.',
   'fin.cmp.noBalanceFigures':
     'The accountant’s balances for this period aren’t here, so the accounts aren’t compared.',
+  'fin.cmp.notCompared': '{figures}: not in the accountant’s figures, so not compared.',
   'fin.cmp.vatToReview': {
     one: 'This VAT return still has 1 line to review, so its figures can still change.',
     other: 'This VAT return still has {n} lines to review, so its figures can still change.',

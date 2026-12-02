@@ -245,10 +245,26 @@ function negateAmounts(fields: InvoiceFields): void {
 type Note = (field: string, element: XmlElement | null, text?: string | null) => void;
 
 function readDate(field: string, element: XmlElement | null, note: Note) {
-  const text = textOf(element)?.slice(0, 10) ?? null;
-  if (!isCalendarDate(text)) return null;
+  const day = ublDay(textOf(element));
+  if (day === null) return null;
   note(field, element);
-  return text;
+  return day;
+}
+
+/**
+ * A UBL date (`2027-01-05`, a time zone after it at most, ±14:00 at most) or a date-time on that day. The whole value
+ * is read: a day followed by anything else (`2027-01-05GARBAGE`) isn't one, so the field stays empty for a person to
+ * fill rather than hold a day the invoice never gave (its issue date picks the month it is booked in).
+ */
+export function ublDay(text: string | null): string | null {
+  const m =
+    text === null
+      ? null
+      : /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))?$/.exec(
+          text,
+        );
+  const day = m?.[1] ?? null;
+  return isCalendarDate(day) ? day : null;
 }
 
 /**

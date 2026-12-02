@@ -203,7 +203,7 @@ export function DossierScreen({
           <Original burrow={burrow} document={doc} evidence={selected} />
         ) : (
           <div className={fin.orig}>
-            <div className={fin.sheet}>
+            <div className={fin.sheet} data-theme="light">
               <div className={fin.sheetBlank}>{t('fin.dos.noText')}</div>
             </div>
           </div>

@@ -104,6 +104,16 @@ describe('an audit file of the chosen business', () => {
     expect(companyProblems(file({ registrationId: '00099998' }, 'JPY'), yen)).toEqual([]);
   });
 
+  it('takes a currency the reader couldn’t read for no currency at all, never for euros', () => {
+    const yen = { ...business, baseCurrency: 'JPY' };
+    const unread = file({ registrationId: '00099998' }, null, [
+      { code: 'unreadable', at: 'header currency', blocking: true },
+    ]);
+    // The reader's own problem refuses the file; the check adds no currency it never read.
+    expect(companyProblems(unread, yen)).toEqual([]);
+    expect(companyProblems(unread, business)).toEqual([]);
+  });
+
   it('compares a Dutch VAT number written without its NL', () => {
     expect(companyProblems(file({ vatId: '000099998B57' }), business)).toEqual([]);
     expect(

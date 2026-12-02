@@ -217,8 +217,9 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   // them, so the file is refused here, for every import that reads it.
   else if (header.startDate && header.endDate && header.startDate > header.endDate)
     problem('unreadable', 'header dates', true);
-  // Only a file that names no currency is taken in euros; one it names but that can't be read isn't read at all.
-  if (currencyText === null) problem('missing_field', 'header currency', false);
+  // Only a file without a currency element is taken in euros. One it gives but that can't be read isn't read at all,
+  // and neither is one it gives empty (`<curCode/>`): taken for one left out, its amounts would be read as euros.
+  if (kid(headerElement, 'curCode') === null) problem('missing_field', 'header currency', false);
   else if (!header.currency) problem('unreadable', 'header currency', true);
   else if (!isKnownCurrency(header.currency)) {
     // Its decimals are unknown, so no amount in the file can be read as meant.

@@ -870,14 +870,14 @@
   margin-left: auto;
 }
 
-/* The document's own picture, light in both themes as the PDF itself is. */
+/* The document's own picture, light in both themes as paper is: it carries the light theme (`data-theme`). */
 .sheet {
   position: relative;
   overflow: hidden;
   border-radius: 4px;
-  background: #fffdf9;
+  background: var(--sf);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
-  color: #221d18;
+  color: var(--ink);
 }
 
 .sheet img,
@@ -890,7 +890,7 @@
   display: grid;
   place-items: center;
   aspect-ratio: 1 / 1.3;
-  color: #6e655c;
+  color: var(--mut);
   font-size: 13px;
   padding: 24px;
   text-align: center;

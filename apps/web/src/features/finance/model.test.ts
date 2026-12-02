@@ -24,6 +24,7 @@ import {
   checkLines,
   chooseVat,
   chooseVatLines,
+  comparisonSources,
   comparisonState,
   type DraftRow,
   daysLate,
@@ -754,6 +755,7 @@ describe('reports', () => {
       open: 0,
       explained: 0,
       missing: [],
+      notCompared: [],
       vatToReview: 0,
       allSame: true,
     });
@@ -777,6 +779,73 @@ describe('reports', () => {
       vatToReview: 2,
       allSame: false,
     });
+  });
+
+  it('counts a figure the accountant’s leave out as not compared, never as a match', () => {
+    // A €100 sale with €21 VAT, the accountant's balances alike, and a return of the VAT only.
+    const vatRow = (column: 'base' | 'vat', ours: number, theirs: number | null): ComparisonRow => ({
+      scope: 'vat_rubric',
+      key: column === 'base' ? '1a.base' : '1a',
+      column,
+      name: null,
+      ours,
+      theirs,
+      difference: theirs === null ? ours : ours - theirs,
+      differenceId: null,
+      status: theirs === null ? 'no_reference' : ours === theirs ? 'same' : 'open',
+    });
+    const account = (key: string, ours: number): ComparisonRow => ({
+      scope: 'account',
+      key,
+      name: null,
+      ours,
+      theirs: ours,
+      difference: 0,
+      differenceId: null,
+      status: 'same',
+    });
+    const rows = [
+      vatRow('vat', 2100, 2100),
+      vatRow('base', 10000, null),
+      account('1300', 12100),
+      account('8000', -10000),
+      account('1500', -2100),
+    ];
+    const state = comparisonState({ rows, hasReference: { vat: true, balances: true }, vatToReview: 0 });
+    expect(state).toMatchObject({ open: 0, explained: 0, missing: [], allSame: false });
+    expect(state.notCompared.map((r) => r.key)).toEqual(['1a.base']);
+    // A side not supplied at all is said once as missing, not row by row.
+    const noBalances = comparisonState({
+      rows: rows.map((r) => (r.scope === 'account' ? { ...r, theirs: null, status: 'no_reference' } : r)),
+      hasReference: { vat: true, balances: false },
+      vatToReview: 0,
+    });
+    expect(noBalances.missing).toEqual(['balances']);
+    expect(noBalances.notCompared.map((r) => r.key)).toEqual(['1a.base']);
+  });
+
+  it('names the files the accountant’s figures came from only when an import stored every side compared', () => {
+    const vatFile = {
+      importId: 'fim_vatq1',
+      documentId: 'fdc_vatq1',
+      importedAt: '2027-04-02T09:00:00.000Z',
+    };
+    const xafFile = { importId: 'fim_xaf', documentId: 'fdc_xaf', importedAt: '2027-04-03T09:00:00.000Z' };
+    const both = { vat: true, balances: true };
+    expect(comparisonSources({ hasReference: both, sources: { vat: vatFile, balances: xafFile } })).toEqual([
+      vatFile,
+      xafFile,
+    ]);
+    expect(
+      comparisonSources({
+        hasReference: { vat: true, balances: false },
+        sources: { vat: vatFile, balances: null },
+      }),
+    ).toEqual([vatFile]);
+    // The balances typed in, or stored by more than one import: no file speaks for them.
+    expect(comparisonSources({ hasReference: both, sources: { vat: vatFile, balances: null } })).toBeNull();
+    // An older box says nothing of where they came from.
+    expect(comparisonSources({ hasReference: both })).toBeNull();
   });
 
   it('dues VAT at the end of the month after the period', () => {

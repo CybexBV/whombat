@@ -7,7 +7,14 @@
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComparisonRow, FinanceComparison, FinanceEntry, LedgerRow, OpenItem } from '@whombat/core';
+import type {
+  ComparisonRow,
+  FinanceComparison,
+  FinanceEntry,
+  FinanceImport,
+  LedgerRow,
+  OpenItem,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -406,5 +413,80 @@ describe('the comparison’s header', () => {
     const line = await header({ rows: [row('same', 'vat_rubric'), row('same')], vatToReview: 0 });
     expect(line.hasAttribute('data-all-same')).toBe(true);
     expect(line.textContent).toContain('Everything matches');
+  });
+
+  it('names a figure the accountant’s leave out, and doesn’t say everything matches', async () => {
+    // A €100 sale with €21 VAT, the balances alike, and a return of the VAT only: the turnover isn't compared.
+    const turnover: ComparisonRow = {
+      ...row('same', 'vat_rubric'),
+      key: '1a.base',
+      column: 'base',
+      ours: 10000,
+      theirs: null,
+      difference: 10000,
+      differenceId: null,
+      status: 'no_reference',
+    };
+    const line = await header({ rows: [row('same', 'vat_rubric'), turnover, row('same')], vatToReview: 0 });
+    expect(line.hasAttribute('data-all-same')).toBe(false);
+    expect(line.textContent).not.toContain('Everything matches');
+    const note = document.querySelector('[data-comparison-not-compared]');
+    expect(note?.getAttribute('data-comparison-not-compared')).toBe('vat_rubric:1a.base');
+    expect(note?.textContent).toContain('1a · Turnover');
+  });
+
+  it('names the file that stored the period’s figures, never the latest import of another', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    const listed = await services.client.request(f.importsList, {
+      params: { burrow: BURROW },
+      query: { administrationId: HOLD },
+    } as never);
+    if (listed.status !== 'ok') throw new Error('imports');
+    const imports = (listed.data as { imports: FinanceImport[] }).imports;
+    // The latest VAT import stands for another quarter's; this period's figures came from other files.
+    const latest = imports.find((i) => i.kind === 'reference_vat_csv') as FinanceImport;
+    const [vatFile, balanceFile] = imports.filter((i) => i.kind !== 'reference_vat_csv');
+    if (!vatFile || !balanceFile) throw new Error('fixture imports');
+    const nameOf = async (i: FinanceImport) => {
+      const got = await services.client.request(f.documentsGet, {
+        params: { burrow: BURROW, documentId: i.documentId },
+      } as never);
+      if (got.status !== 'ok') throw new Error('document');
+      return (got.data as { document: { name: string } }).document.name;
+    };
+    const source = (i: FinanceImport) => ({
+      importId: i.id,
+      documentId: i.documentId,
+      importedAt: '2027-04-10T09:00:00.000Z',
+    });
+    const comparison = (sources: FinanceComparison['sources']) => ({
+      administrationId: HOLD,
+      hasReference: { vat: true, balances: true },
+      rows: [row('open', 'vat_rubric'), row('same')],
+      vatToReview: 0,
+      sources,
+    });
+    let sources: FinanceComparison['sources'] = { vat: source(vatFile), balances: source(balanceFile) };
+    answer(services, { [f.reportsComparison.id]: (q) => ({ ...comparison(sources), period: q.period }) });
+    renderApp(`/finance/reports?report=compare&admin=${HOLD}`, services);
+    const [vatName, balanceName, latestName] = [
+      await nameOf(vatFile),
+      await nameOf(balanceFile),
+      await nameOf(latest),
+    ];
+    const line = await waitFor(() => {
+      const found = document.querySelector('[data-differences]');
+      expect(found?.textContent).toContain(balanceName);
+      return found as HTMLElement;
+    });
+    expect(line.textContent).toContain(vatName);
+    expect(line.textContent).not.toContain(latestName);
+    // Balances that no one import stored: no file is said to hold them, so none is named.
+    sources = { vat: source(vatFile), balances: null };
+    await act(async () => {
+      await services.queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(line.textContent).not.toContain(vatName));
+    expect(line.textContent).toContain('1 difference to explain.');
   });
 });

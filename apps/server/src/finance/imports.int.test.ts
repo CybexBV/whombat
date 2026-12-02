@@ -552,6 +552,36 @@ describe('an audit file that isn’t the business’s own', () => {
     expect(refusedFor(yen)).toEqual([{ code: 'other_currency', at: 'currency EUR', blocking: true }]);
   });
 
+  it('refuses a currency given empty for both targets, never taking it for euros', async () => {
+    const blank = Buffer.from(xaf().toString('utf8').replace('<curCode>EUR</curCode>', '<curCode/>'));
+    for (const target of ['books', 'reference'] as const) {
+      const adminId = await administration(`Blank currency ${target}`, '2026-01-01', FIXTURE_COMPANY);
+      const imp = await preview({
+        administrationId: adminId,
+        kind: 'xaf',
+        documentId: await upload(`auditfile-blank-currency-${target}.xaf`, blank, adminId),
+        ...(target === 'reference' ? { target } : {}),
+      });
+      const refused = { code: 'unreadable', at: 'header currency', blocking: true };
+      expect(refusedFor(imp), target).toEqual([refused]);
+      expect((await call('POST', `/imports/${imp.id}/run`)).statusCode, target).toBe(409);
+      // A preview kept from before the check: running it reads the file again and refuses before anything is written.
+      await t.services.db
+        .update(financeImports)
+        .set({ preview: { ...imp.preview, problems: [] } })
+        .where(eq(financeImports.id, imp.id));
+      const ran = await run(imp.id);
+      expect(ran.status, target).toBe('failed');
+      expect(ran.error.problems, target).toContainEqual(refused);
+      expect(await entriesOf(adminId), target).toBe(0);
+      const kept = await t.services.db
+        .select({ n: count() })
+        .from(financeReferenceBalances)
+        .where(eq(financeReferenceBalances.adminId, adminId));
+      expect(kept[0]?.n, target).toBe(0);
+    }
+  });
+
   it('checks again when it runs, so a business changed since the preview gets nothing', async () => {
     const adminId = await administration('Changed company', '2026-01-01', FIXTURE_COMPANY);
     const imp = await preview({
@@ -1417,12 +1447,41 @@ describe('the accountant’s VAT return', () => {
           .where(eq(financeReferenceVat.adminId, adminId))
       ).map((r) => r.period);
     expect(new Set(await periodsOf())).toEqual(new Set(['2026-Q1']));
+    // The comparison names the import that stored the period's figures, not the newer preview of another quarter.
+    const sourceOf = async (period: string) => {
+      const res = await call('GET', `/reports/comparison?administrationId=${adminId}&period=${period}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().sources;
+    };
+    expect(await sourceOf('2026-Q1')).toEqual({
+      vat: { importId: q1.id, documentId: doc, importedAt: expect.any(String) },
+      balances: null,
+    });
+    expect(await sourceOf('2026-Q2')).toEqual({ vat: null, balances: null });
     // The done Q1 import doesn't stand in for Q2.
     const again = await forPeriod('2026-Q2');
     expect(again).toMatchObject({ id: q2.id, status: 'previewed' });
     expect(await run(q2.id)).toMatchObject({ status: 'done' });
     expect(new Set(await periodsOf())).toEqual(new Set(['2026-Q1', '2026-Q2']));
     expect(await forPeriod('2026-Q1')).toMatchObject({ id: q1.id, status: 'done' });
+    expect((await sourceOf('2026-Q1')).vat.importId).toBe(q1.id);
+    expect((await sourceOf('2026-Q2')).vat.importId).toBe(q2.id);
+    // A figure typed in beside the imported ones: no one file holds them all.
+    const typed = await t.services.db
+      .select()
+      .from(financeReferenceVat)
+      .where(and(eq(financeReferenceVat.adminId, adminId), eq(financeReferenceVat.periodKey, '2026-Q1')));
+    await t.services.db
+      .update(financeReferenceVat)
+      .set({ source: 'manual', importId: null })
+      .where(
+        and(
+          eq(financeReferenceVat.adminId, adminId),
+          eq(financeReferenceVat.periodKey, '2026-Q1'),
+          eq(financeReferenceVat.rubric, typed[0]?.rubric ?? ''),
+        ),
+      );
+    expect((await sourceOf('2026-Q1')).vat).toBeNull();
   });
 });
 

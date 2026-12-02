@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseUbl, UblError, vatCodeFor } from './ubl';
+import { parseUbl, UblError, ublDay, vatCodeFor } from './ubl';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 
@@ -189,6 +189,25 @@ describe('what isn’t a UBL invoice', () => {
         <cbc:TaxExclusiveAmount currencyID="EUR">10.005</cbc:TaxExclusiveAmount></cac:LegalMonetaryTotal>`),
     );
     expect(doc.fields).toMatchObject({ issueDate: null, amountDue: null, currency: 'EUR', totalNet: null });
+  });
+
+  it('reads a date whole: one with anything after it but a time or a zone isn’t one', () => {
+    const dates = (issue: string, due: string) =>
+      parseUbl(
+        minimal(
+          `<cbc:ID>X-5</cbc:ID><cbc:IssueDate>${issue}</cbc:IssueDate><cbc:DueDate>${due}</cbc:DueDate>`,
+        ),
+      );
+    const junk = dates('2027-01-05GARBAGE', '2027-02-04 extra');
+    expect(junk.fields).toMatchObject({ issueDate: null, dueDate: null });
+    expect(junk.evidence.issueDate).toBeUndefined();
+    for (const bad of ['2027-01-05+14:59', '2027-01-05T25:00:00', '2027-1-5', ' '])
+      expect(ublDay(bad), bad).toBeNull();
+    // A date with its zone, or a date-time on that day, is the day it says.
+    expect(dates('2027-01-05+01:00', '2027-02-04T23:30:00Z').fields).toMatchObject({
+      issueDate: '2027-01-05',
+      dueDate: '2027-02-04',
+    });
   });
 });
 

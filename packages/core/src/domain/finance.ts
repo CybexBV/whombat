@@ -1056,6 +1056,14 @@ export const ComparisonRow = z.object({
 });
 export type ComparisonRow = z.infer<typeof ComparisonRow>;
 
+/** The import that stored one side of the accountant's figures for a period: its file, and when it stored them. */
+export const ComparisonSource = z.object({
+  importId: FinanceImportId,
+  documentId: FinanceDocumentId,
+  importedAt: z.string(),
+});
+export type ComparisonSource = z.infer<typeof ComparisonSource>;
+
 export const FinanceComparison = z.object({
   administrationId: FinanceAdministrationId,
   period: PeriodKey,
@@ -1074,6 +1082,11 @@ export const FinanceComparison = z.object({
    * change, also where they match the accountant's now. Absent from older servers and while the comparison waits.
    */
   vatToReview: z.number().int().min(0).optional(),
+  /**
+   * The import that stored each side of the period's accountant's figures: null for a side with no figures, figures
+   * typed in, or figures more than one import stored. Absent from older servers and while the comparison waits.
+   */
+  sources: z.object({ vat: ComparisonSource.nullable(), balances: ComparisonSource.nullable() }).optional(),
 });
 export type FinanceComparison = z.infer<typeof FinanceComparison>;
 

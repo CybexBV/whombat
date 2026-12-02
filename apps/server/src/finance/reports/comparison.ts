@@ -12,7 +12,9 @@
  *   zero there.
  *
  * Beside them, how many lines the books' VAT return still waits on (to review): a VAT figure that matches now can still
- * change while any stay.
+ * change while any stay; and, for each side of the accountant's figures, the import that stored all of the period's
+ * figures there (its file and when), so the screen names the file they came from and no other: none when they were
+ * typed in, or came from more than one import.
  *
  * Each difference is kept in `finance_differences` until the owner explains it. Reading the comparison keeps them up
  * to date (`trackDifferences`, in a command): a new difference is added as open, one whose amounts changed opens
@@ -29,6 +31,7 @@
  */
 import {
   type ComparisonRow,
+  type ComparisonSource,
   type FinanceComparison,
   type FinanceDifference,
   newId,
@@ -73,6 +76,8 @@ export interface ComparedFigures {
   hasReference: { balances: boolean; vat: boolean };
   /** The lines the books' VAT return for the period still waits on; null while the comparison waits. */
   vatToReview: number | null;
+  /** The import that stored each side of the accountant's figures for the period (see the header); null while it waits. */
+  sources: { vat: ComparisonSource | null; balances: ComparisonSource | null } | null;
   /** Set while the accountant's balances for the period are half replaced (see the header): nothing is compared. */
   waiting: ComparisonWaiting | null;
 }
@@ -136,7 +141,13 @@ async function figuresOf(
         and(eq(financeReferenceVat.adminId, administration.id), eq(financeReferenceVat.periodKey, period)),
       )
       .limit(1);
-    return { rows: [], hasReference: { balances: true, vat: vat !== undefined }, vatToReview: null, waiting };
+    return {
+      rows: [],
+      hasReference: { balances: true, vat: vat !== undefined },
+      vatToReview: null,
+      sources: null,
+      waiting,
+    };
   }
   const [vat, refVat, ourBalances, refBalances] = await Promise.all([
     vatReport(db, administration, period),
@@ -212,7 +223,41 @@ async function figuresOf(
     rows,
     hasReference: { balances: hasBalances, vat: hasVat },
     vatToReview: vat.toReviewCount ?? vat.toReview.length,
+    sources: {
+      vat: await sourceOf(db, administration.id, refVat),
+      balances: await sourceOf(db, administration.id, refBalances),
+    },
     waiting: null,
+  };
+}
+
+/**
+ * The import that stored every one of a side's figures for the period, with its file and when it stored them. None
+ * when there are no figures, when one was typed in, or when more than one import stored them: naming one file then
+ * would say all of them came from it. Never an import that only previewed a file: only stored rows name one.
+ */
+async function sourceOf(
+  db: Reader,
+  adminId: string,
+  rows: readonly { importId: string | null }[],
+): Promise<ComparisonSource | null> {
+  const ids = new Set(rows.map((r) => r.importId));
+  const [only] = ids;
+  if (ids.size !== 1 || !only) return null;
+  const [found] = await db
+    .select({
+      documentId: financeImports.documentId,
+      finishedAt: financeImports.finishedAt,
+      updatedAt: financeImports.updatedAt,
+    })
+    .from(financeImports)
+    .where(and(eq(financeImports.id, only), eq(financeImports.adminId, adminId)))
+    .limit(1);
+  if (!found) return null;
+  return {
+    importId: only,
+    documentId: found.documentId,
+    importedAt: (found.finishedAt ?? found.updatedAt).toISOString(),
   };
 }
 
@@ -337,6 +382,7 @@ export function comparisonView(
     hasReference: figures.hasReference,
     ...(figures.waiting ? { waiting: figures.waiting } : {}),
     ...(figures.vatToReview === null ? {} : { vatToReview: figures.vatToReview }),
+    ...(figures.sources ? { sources: figures.sources } : {}),
     rows: figures.rows
       .filter((f) => !scope || f.scope === scope)
       .map((f): ComparisonRow => {

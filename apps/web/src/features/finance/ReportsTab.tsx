@@ -13,7 +13,6 @@ import {
   useFinanceCsv,
   useFinanceDocument,
   useFinanceEntry,
-  useFinanceImports,
   useFinancePages,
   useFinanceTrialBalance,
 } from '@whombat/client/finance/react';
@@ -43,7 +42,7 @@ import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { EntryTrail } from './JournalTab';
-import { comparisonState, daysLate, vatCoverage, vatDueDate, vatLines } from './model';
+import { comparisonSources, comparisonState, daysLate, vatCoverage, vatDueDate, vatLines } from './model';
 import {
   BusinessSelect,
   Dot,
@@ -660,12 +659,11 @@ function Compare({
 }) {
   const { t } = fmt;
   const cmp = useFinanceComparison({ params: { burrow }, query: { administrationId: admin.id, period } });
-  const imports = useFinanceImports({
-    params: { burrow },
-    query: { administrationId: admin.id, kind: 'reference_vat_csv', limit: 1 },
-  });
-  const last = imports.data?.imports[0] ?? null;
-  const file = useFinanceDocument(last ? { params: { burrow, documentId: last.documentId } } : null);
+  // The files that stored this period's figures, never the latest import of another period or a preview.
+  const sources = cmp.data ? comparisonSources(cmp.data) : null;
+  const [one, two] = sources ?? [];
+  const first = useFinanceDocument(one ? { params: { burrow, documentId: one.documentId } } : null);
+  const second = useFinanceDocument(two ? { params: { burrow, documentId: two.documentId } } : null);
   const [explaining, setExplaining] = useState<ComparisonRow | null>(null);
   const refused = useRefusalWords();
   if (cmp.error && !cmp.data)
@@ -696,12 +694,19 @@ function Compare({
         <Dot tone={state.open ? 'warn' : state.allSame ? 'ok' : 'off'} />
         <span>
           {state.open
-            ? file.data && last
+            ? one && first.data && !two
               ? fmt.tp('fin.cmp.state', state.open, {
-                  file: file.data.document.name,
-                  date: fmt.dayShort(last.createdAt),
+                  file: first.data.document.name,
+                  date: fmt.dayShort(one.importedAt),
                 })
-              : fmt.tp('fin.cmp.stateNoFile', state.open)
+              : one && first.data && two && second.data
+                ? fmt.tp('fin.cmp.stateTwoFiles', state.open, {
+                    file: first.data.document.name,
+                    date: fmt.dayShort(one.importedAt),
+                    file2: second.data.document.name,
+                    date2: fmt.dayShort(two.importedAt),
+                  })
+                : fmt.tp('fin.cmp.stateNoFile', state.open)
             : state.allSame
               ? t('fin.cmp.allSame')
               : state.explained
@@ -716,6 +721,19 @@ function Compare({
           <span>{t(side === 'vat' ? 'fin.cmp.noVatFigures' : 'fin.cmp.noBalanceFigures')}</span>
         </p>
       ))}
+      {state.notCompared.length ? (
+        <p
+          className={fin.shadow}
+          data-comparison-not-compared={state.notCompared.map((r) => `${r.scope}:${r.key}`).join(' ')}
+        >
+          <Icon icon={Info} size={16} />
+          <span>
+            {t('fin.cmp.notCompared', {
+              figures: state.notCompared.map((r) => figureName(r, t)).join(', '),
+            })}
+          </span>
+        </p>
+      ) : null}
       {state.vatToReview ? (
         <p className={fin.shadow} data-comparison-vat-review={state.vatToReview}>
           <Icon icon={Info} size={16} />
@@ -848,14 +866,23 @@ function CompareTable({
   );
 }
 
-/** The rubric a VAT row compares (`1a`); its key names the column too when the rubric has two. */
 /** A VAT return refused because the books aren't kept in euros: its own words say why, not “couldn't load”. */
 function notEuro(error: Parameters<typeof financeRefusal>[0]): boolean {
   return financeRefusal(error)?.code === 'vat_not_eur';
 }
 
+/** The rubric a VAT row compares (`1a`); its key names the column too when the rubric has two. */
 function rubricOf(row: ComparisonRow): string {
   return row.key.split('.')[0] ?? row.key;
+}
+
+/** A figure as the header names it: the box, with its column when it has two (`1a · Turnover`); an account's code. */
+function figureName(row: ComparisonRow, t: FinanceFormat['t']): string {
+  if (row.scope !== 'vat_rubric') return row.key;
+  const rubric = rubricOf(row);
+  const columns = rubricColumns(rubric as VatRubric);
+  if (!row.column || !columns.base || !columns.vat) return rubric;
+  return `${rubric} · ${t(row.column === 'base' ? 'fin.rep.col.turnover' : 'fin.rep.col.vat')}`;
 }
 
 /** A VAT row's name: the rubric's, and which column when the rubric has both turnover and VAT. */
