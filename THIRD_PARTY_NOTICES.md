@@ -1179,7 +1179,7 @@ Corrected from the package's own files:
 | react-native | 0.86.3 | MIT | <https://reactnative.dev/> |
 | react-native-gesture-handler | 2.32.0 | MIT | <https://docs.swmansion.com/react-native-gesture-handler/> |
 | react-native-is-edge-to-edge | 1.3.1 | MIT | <https://github.com/zoontek/react-native-edge-to-edge> |
-| react-native-keyboard-controller | 1.21.9 | MIT | <https://kirillzyusko.github.io/react-native-keyboard-controller/> |
+| react-native-keyboard-controller | 1.21.14 | MIT | <https://kirillzyusko.github.io/react-native-keyboard-controller/> |
 | react-native-reanimated | 4.5.1 | MIT | <https://docs.swmansion.com/react-native-reanimated> |
 | react-native-safe-area-context | 5.7.0 | MIT | <https://github.com/AppAndFlow/react-native-safe-area-context#readme> |
 | react-native-screens | 4.26.2 | MIT | <https://github.com/software-mansion/react-native-screens#readme> |
