@@ -19,6 +19,7 @@ import { type CatalogEntry, newId, REQUEST_TOOL_NAME, SOCKET_TOOL_NAME, thingHre
 import { and, eq } from 'drizzle-orm';
 import { connectionTools } from '../db/schema/index';
 import type { Services } from '../services';
+import { victronChange } from '../victron/words';
 import { connectionCallAccess } from './call-access';
 import { callTarget } from './call-target';
 import { nameWithoutAddress } from './labels';
@@ -286,6 +287,8 @@ export async function prepareConnectionChange(
     // Todoist's own typed tools only: signed in with Todoist, its MCP server's tools are its own (SG-20).
     else if (entry.id === 'todoist' && tool.origin === 'adapter')
       known = await todoistChange(tool, args, row.id, read);
+    else if ((entry.id === 'victron' || entry.id === 'victron_evcs') && tool.origin === 'adapter')
+      known = await victronChange(row.id, tool.name, args, read);
   } catch {
     known = null;
   }

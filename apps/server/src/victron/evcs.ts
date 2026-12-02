@@ -1,0 +1,266 @@
+/**
+ * A Victron EV Charging Station on its own (docs/decisions/victron.md): its own Modbus TCP server at unit 1, registers
+ * 5000 on, as Victron's GX reads it (dbus-modbus-client's `ev_charger.py`). With a GX the station is one of the GX's
+ * devices instead; this is for a station without one.
+ *
+ * Text is two characters a register with the first in the low byte, unlike the GX's. Firmware before 1.21~1 answers at
+ * most 50 registers at once, so the main block is 5000–5049 and the newer values are asked one by one.
+ */
+import { ConnectionArgumentError } from '../connections/request';
+import { type ModbusLink, VictronError, writeAndCheck } from './session';
+
+export const EVCS_UNIT = 1;
+const BASE = 5000;
+const BLOCK = 50;
+
+/** Victron's product ids of the station (register 5000) and the model each is. */
+export const EVCS_MODELS: Readonly<Record<number, { model: string; display: boolean }>> = {
+  49187: { model: 'EVCS 32A V2', display: true },
+  49188: { model: 'AC22', display: false },
+  49189: { model: 'AC22E', display: true },
+  49190: { model: 'AC22NS', display: false },
+  49191: { model: 'EVCS 32A NS V2', display: false },
+};
+
+export const EVCS_STATUS: Readonly<Record<number, string>> = {
+  0: 'Disconnected',
+  1: 'Connected',
+  2: 'Charging',
+  3: 'Charged',
+  4: 'Waiting for sun',
+  5: 'Waiting for RFID',
+  6: 'Waiting for start',
+  7: 'Battery too low',
+  8: 'Ground fault',
+  9: 'Welded contacts',
+  10: 'Control pilot shorted',
+  11: 'Earth leakage',
+  12: 'Undervoltage',
+  13: 'Overvoltage',
+  14: 'Too hot',
+  21: 'Starting to charge',
+  22: 'Switching to 3 phases',
+  23: 'Switching to 1 phase',
+  24: 'Stopping',
+};
+
+/** Statuses that are a fault at the station, not a car's or a person's choice. */
+export const EVCS_FAULTS: ReadonlySet<number> = new Set([8, 9, 10, 11, 12, 13, 14]);
+
+export const EVCS_MODES = ['manual', 'auto', 'scheduled'] as const;
+export type EvcsMode = (typeof EVCS_MODES)[number];
+
+export interface EvcsReading {
+  model: string | null;
+  productId: number;
+  serial: string;
+  firmware: string;
+  name: string;
+  mode: EvcsMode | null;
+  charging: boolean;
+  status: number;
+  statusText: string;
+  /** W. */
+  power: number;
+  phases: [number, number, number];
+  /** A. */
+  setCurrent: number;
+  maxCurrent: number;
+  minCurrent: number | null;
+  current: number;
+  /** s. */
+  sessionTime: number;
+  /** kWh. */
+  sessionEnergy: number;
+  sessionCost: number;
+  /** kWh, ever. */
+  totalEnergy: number;
+  position: 'output' | 'input' | null;
+  autostart: boolean;
+  display: boolean | null;
+}
+
+/** Text of `count` registers from `at`, low byte first, cut at the first NUL. */
+function textLe(words: readonly number[], at: number, count: number, encoding: 'latin1' | 'utf8'): string {
+  const bytes: number[] = [];
+  for (const w of words.slice(at, at + count)) bytes.push(w & 0xff, w >> 8);
+  const end = bytes.indexOf(0);
+  return Buffer.from(end >= 0 ? bytes.slice(0, end) : bytes)
+    .toString(encoding)
+    .replace(/\p{C}/gu, '')
+    .trim();
+}
+
+/**
+ * Victron's version register pair (`0x0001_2102` → 1.21~2). The low byte numbers a test build; 0xFF (and 0) is the
+ * release itself (`0x0002_05FF` → 2.05), which also orders it after its test builds.
+ */
+export function evcsFirmware(hi: number, lo: number): string {
+  const major = hi & 0xff;
+  const minor = lo >> 8;
+  const beta = lo & 0xff;
+  const build = beta && beta !== 0xff ? `~${beta}` : '';
+  return `${major.toString(16)}.${minor.toString(16).padStart(2, '0')}${build}`;
+}
+
+const firmwareAtLeast = (hi: number, lo: number, want: number) => (hi & 0xff) * 0x10000 + lo >= want;
+
+/** A setting's value in words for a message: “charging”, “auto”, “16 A”. */
+function evcsValueWords(setting: EvcsSetting, v: unknown): string {
+  if (setting === 'charging') return v ? 'charging' : 'not charging';
+  if (setting === 'autostart') return v ? 'on' : 'off';
+  if (setting === 'current') return `${String(v)} A`;
+  return String(v);
+}
+
+/** Whether a product id is a station this connection knows. */
+export function isEvcsProduct(id: number): boolean {
+  return Object.hasOwn(EVCS_MODELS, id);
+}
+
+/** Reads the station. Throws `VictronError('refused')` for a device that isn't one. */
+export async function readEvcs(link: ModbusLink): Promise<EvcsReading> {
+  const w = await link.read(EVCS_UNIT, BASE, BLOCK);
+  const at = (address: number) => w[address - BASE] ?? 0;
+  const productId = at(5000);
+  if (!isEvcsProduct(productId))
+    throw new VictronError('refused', 'That isn’t a Victron EV Charging Station Whombat knows.');
+  const known = EVCS_MODELS[productId];
+  const hi = at(5007);
+  const lo = at(5008);
+  const optional = async (address: number, from: number): Promise<number | null> => {
+    if (!firmwareAtLeast(hi, lo, from)) return null;
+    try {
+      return (await link.read(EVCS_UNIT, address, 1))[0] ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const display = known?.display ? await optional(5050, 0x12101) : null;
+  const minCurrent = await optional(5062, 0x12202);
+  const mode = at(5009);
+  const status = at(5015);
+  return {
+    model: known?.model ?? null,
+    productId,
+    serial: textLe(w, 1, 6, 'latin1'),
+    firmware: evcsFirmware(hi, lo),
+    name: textLe(w, 27, 22, 'utf8'),
+    mode: EVCS_MODES[mode] ?? null,
+    charging: at(5010) === 1,
+    status,
+    statusText: EVCS_STATUS[status] ?? `Status ${status}`,
+    power: at(5014),
+    phases: [at(5011), at(5012), at(5013)],
+    setCurrent: at(5016),
+    maxCurrent: at(5017),
+    minCurrent,
+    current: at(5018) / 10,
+    sessionTime: at(5019) * 0x10000 + at(5020),
+    sessionEnergy: at(5021) / 100,
+    sessionCost: at(5022) / 100,
+    totalEnergy: (at(5023) * 0x10000 + at(5024)) / 100,
+    position: at(5026) === 0 ? 'output' : at(5026) === 1 ? 'input' : null,
+    autostart: at(5049) === 1,
+    display: display === null ? null : display === 1,
+  };
+}
+
+/** What the station's controls take. */
+export const EVCS_SETTINGS = ['charging', 'mode', 'current', 'autostart'] as const;
+export type EvcsSetting = (typeof EVCS_SETTINGS)[number];
+
+const ADDRESS: Readonly<Record<EvcsSetting, number>> = {
+  charging: 5010,
+  mode: 5009,
+  current: 5016,
+  autostart: 5049,
+};
+
+export type EvcsValue = boolean | number | EvcsMode;
+
+/** A setting's value now. */
+export function evcsValue(r: EvcsReading, setting: EvcsSetting): EvcsValue | null {
+  switch (setting) {
+    case 'charging':
+      return r.charging;
+    case 'mode':
+      return r.mode;
+    case 'current':
+      return r.setCurrent;
+    default:
+      return r.autostart;
+  }
+}
+
+/** A setting's value from a call, checked against the station's limits. */
+export function evcsInput(r: EvcsReading, setting: EvcsSetting, value: unknown): EvcsValue {
+  if (setting === 'mode') {
+    const word = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (!(EVCS_MODES as readonly string[]).includes(word))
+      throw new ConnectionArgumentError(`value: one of ${EVCS_MODES.join(', ')}.`);
+    return word as EvcsMode;
+  }
+  if (setting === 'current') {
+    const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+    if (typeof n !== 'number' || !Number.isInteger(n))
+      throw new ConnectionArgumentError('value: whole amps.');
+    const min = r.minCurrent ?? 6;
+    if (n < min || n > r.maxCurrent)
+      throw new ConnectionArgumentError(`value: from ${min} to ${r.maxCurrent} A on this station.`);
+    return n;
+  }
+  if (typeof value === 'boolean') return value;
+  if (value === 'on' || value === 'start' || value === 'true' || value === 1) return true;
+  if (value === 'off' || value === 'stop' || value === 'false' || value === 0) return false;
+  throw new ConnectionArgumentError('value: true or false.');
+}
+
+function wordOf(setting: EvcsSetting, value: EvcsValue): number {
+  if (setting === 'mode') return EVCS_MODES.indexOf(value as EvcsMode);
+  if (setting === 'current') return value as number;
+  return value ? 1 : 0;
+}
+
+export interface EvcsChange {
+  setting: EvcsSetting;
+  before: EvcsValue | null;
+  value: EvcsValue;
+  after: EvcsValue | null;
+  taken: boolean;
+}
+
+/** Sets one of the station's settings and reads it back; `expect` (Undo) must still be its value. */
+export async function setEvcs(
+  link: ModbusLink,
+  setting: EvcsSetting,
+  raw: unknown,
+  { expect, settleMs }: { expect?: unknown; settleMs?: number } = {},
+): Promise<EvcsChange> {
+  const before = await readEvcs(link);
+  const value = evcsInput(before, setting, raw);
+  const now = evcsValue(before, setting);
+  if (
+    expect !== undefined &&
+    now !== evcsInput({ ...before, minCurrent: 0, maxCurrent: 0xffff }, setting, expect)
+  )
+    throw new VictronError(
+      'refused',
+      `It was changed since: it is ${evcsValueWords(setting, now)} now, so Whombat left it.`,
+    );
+  const word = wordOf(setting, value);
+  const check = await writeAndCheck(link, EVCS_UNIT, ADDRESS[setting], [word], {
+    what: 'The charging station',
+    ...(settleMs !== undefined ? { settleMs } : {}),
+  });
+  const afterWord = check.now?.[0];
+  const after =
+    afterWord === undefined
+      ? null
+      : setting === 'mode'
+        ? (EVCS_MODES[afterWord] ?? null)
+        : setting === 'current'
+          ? afterWord
+          : afterWord === 1;
+  return { setting, before: now, value, after, taken: check.taken };
+}

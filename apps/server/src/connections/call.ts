@@ -59,6 +59,7 @@ import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { VaultCallError, VaultEchoError } from '../vault/net';
+import { VictronError, withModbus } from '../victron/session';
 import { adapterFor, callReaches, callWordsFor } from './adapters/index';
 import { heldChanged, NOWHERE, signingOnlyAs } from './bound-targets';
 import { connectionCallAccess, coversReads } from './call-access';
@@ -454,6 +455,15 @@ export function failureOf(err: unknown): { reason: CallFailure; message: string;
     return { reason: 'timeout', message: err.message, outcome: 'timeout' };
   if (err instanceof ConnectionArgumentError)
     return { reason: 'invalid_arguments', message: err.message, outcome: 'refused' };
+  // A Victron device's answer in our words (docs/decisions/victron.md).
+  if (err instanceof VictronError)
+    return err.reason === 'destination'
+      ? { reason: 'destination_refused', message: err.message, outcome: 'refused' }
+      : {
+          reason: err.reason === 'unreachable' || err.reason === 'timeout' ? 'unreachable' : 'service_error',
+          message: err.message,
+          outcome: err.reason === 'readonly' || err.reason === 'refused' ? 'refused' : 'failed',
+        };
   if (err instanceof ConnectionAuthError)
     return {
       reason: 'needs_reauth',
@@ -848,6 +858,12 @@ async function runTool(
           }),
         datagram: (port, payload) => connectionDatagram(services, row, port, payload, { target }),
         line: (port, command, idempotent) => connectionLine(services, row, port, command, idempotent, target),
+        modbus: {
+          services,
+          connectionId: row.id,
+          session: (writes, work, options) =>
+            withModbus(services, row, { target, effect: 'connections.modbus', writes, ...options }, work),
+        },
         // A callable builtin acts as the agent (the Servers tools, one-whombat-servers.md ONE-DH14).
         ...(call
           ? {

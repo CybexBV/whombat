@@ -1,5 +1,7 @@
 /** The server adapters by catalog id (docs/decisions/connections-catalog.md CX-34): which typed tools run where. */
 
+import { EVCS_ADAPTER, VICTRON_ADAPTER } from '../../victron/adapter';
+import { EVCS_CALL_WORDS, VICTRON_CALL_WORDS } from '../../victron/words';
 import { DROPBOX_FILES } from './files-dropbox';
 import { NEXTCLOUD_FILES } from './files-nextcloud';
 import { FINDMY_ADAPTER } from './findmy';
@@ -14,6 +16,8 @@ const ADAPTERS: Readonly<Record<string, Adapter>> = {
   nextcloud: NEXTCLOUD_FILES,
   ps5: PS5_ADAPTER,
   todoist: TODOIST_TASKS,
+  victron: VICTRON_ADAPTER,
+  victron_evcs: EVCS_ADAPTER,
 };
 
 const builtinAdapters = new Map<string, Adapter>();
@@ -62,6 +66,8 @@ export function callWordsFor(catalogId: string): CallWords | null {
 }
 
 registerCallWords('ps5', PS5_CALL_WORDS);
+registerCallWords('victron', VICTRON_CALL_WORDS);
+registerCallWords('victron_evcs', EVCS_CALL_WORDS);
 
 /**
  * The other connections a builtin's call acts through as well as its own, by id, from its arguments (a Servers backup

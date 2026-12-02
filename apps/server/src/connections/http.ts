@@ -14,6 +14,7 @@ import { CONNECTION_CALL_DEADLINE_MS, sessionIsStale } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import { catalogConnections } from '../db/schema/index';
+import { deviceDialAddress } from '../devices/destination';
 import {
   OutboundError,
   type OutboundInit,
@@ -180,6 +181,22 @@ export async function connectionLine(
     },
     { idempotent },
   );
+}
+
+/**
+ * The address to dial for a plain TCP protocol on the connection's own host (Modbus to a Victron GX), checked now under
+ * the devices' rule (`deviceDialAddress`: the local network only, DNS resolved once), and only while the connection is
+ * where the work under way was checked on it (as a datagram or a line). Throws `ConnectionChangedError` when it moved,
+ * `DeviceDestinationError` in plain words when the address may not be reached.
+ */
+export async function connectionDialAddress(
+  services: Services,
+  row: CallTargetRow,
+  port: number,
+  target?: string,
+): Promise<string> {
+  await keepSendingTo(services, row, target);
+  return deviceDialAddress(services, new URL(row.baseUrl).hostname.replace(/^\[|\]$/g, ''), port, 'call');
 }
 
 /** The body as JSON, or null. */
