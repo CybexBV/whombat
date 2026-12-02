@@ -318,6 +318,11 @@ export const financeDossiers = pgTable(
     extractorVersion: text('extractor_version'),
     /** Why its document couldn't be read (`DossierProblem`), while that holds. */
     problem: text('problem').$type<DossierProblem>(),
+    /**
+     * When Finance put it aside by itself: a document from the inbox or all received mail that doesn't read like an
+     * invoice. It counts only while the status is `not_invoice`; the owner's reopen clears it.
+     */
+    setAsideAt: ts('set_aside_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },

@@ -1,7 +1,8 @@
 /**
  * Finance → Documents (Whombat finance.md): drop invoices and receipts (or choose them), then every document with its
- * supplier or customer, number, date, amount, status and business, filtered by All · To do · Booked · Not an invoice,
- * the business and what was typed. The box filters before it cuts the list into pages, so an old document still to do,
+ * supplier or customer, number, date, amount, status and business, filtered by All · To do · Booked · Not an invoice
+ * (and Put aside: what Whombat set aside from the inbox or all received mail, on a box that keeps it), the business and
+ * what was typed. The box filters before it cuts the list into pages, so an old document still to do,
  * or the one searched for, is reached with Show more however many newer ones there are, and the chips count every page.
  * A dropped file goes to the box as a `dossier` upload; Whombat reads it and finds the business itself (the business
  * shown is only a hint).
@@ -62,6 +63,11 @@ export function DocumentsTab({
   );
   // The chips' counts are the box's, over every page of the business (or staging).
   const counts = list.pages[0]?.counts ?? null;
+  // Put aside shows once there is something in it (or it is chosen); an older box keeps no such list.
+  const asideShown = filter === 'aside' || (counts?.aside ?? 0) > 0;
+  const filters = (['all', 'todo', 'booked', 'not', 'aside'] as const).filter(
+    (f) => f !== 'aside' || asideShown,
+  );
   const rows = list.pages.flatMap((p) => p.dossiers);
   const adminName = (id: string | null) => admins.find((a) => a.id === id)?.name ?? null;
   const navigate = useNavigate();
@@ -72,7 +78,7 @@ export function DocumentsTab({
     <div className={fin.body} data-finance-documents="">
       <DropZone burrow={burrow} administrationId={admin && admin !== STAGING ? admin : undefined} />
       <div className={fin.filters}>
-        {(['all', 'todo', 'booked', 'not'] as const).map((f) => (
+        {filters.map((f) => (
           <button
             key={f}
             type="button"
@@ -82,7 +88,7 @@ export function DocumentsTab({
             onClick={() => onSearch({ ...search, filter: f === 'all' ? undefined : f })}
           >
             {t(`fin.docs.filter.${f}`)}
-            {counts ? <small className={fin.chipCount}>{counts[f]}</small> : null}
+            {counts ? <small className={fin.chipCount}>{counts[f] ?? 0}</small> : null}
           </button>
         ))}
         <BusinessSelect
@@ -104,11 +110,14 @@ export function DocumentsTab({
           />
         </label>
       </div>
+      {filter === 'aside' && rows.length > 0 ? <p className={fin.hint}>{t('fin.docs.asideLine')}</p> : null}
       {list.error && !list.loaded ? (
         <EmptyCard title={t('fin.loadFailed')} />
       ) : list.loaded && rows.length === 0 ? (
         typed ? (
           <EmptyCard title={t('fin.docs.noMatch', { q: typed })} />
+        ) : filter === 'aside' ? (
+          <EmptyCard title={t('fin.docs.asideEmpty')} />
         ) : (
           <EmptyCard title={t('fin.docs.emptyTitle')} line={t('fin.docs.emptyLine')} />
         )
@@ -134,9 +143,11 @@ export function DocumentsTab({
                     <tr key={d.id} className={fin.click} data-dossier={d.id} onClick={() => open(d.id)}>
                       <td className={fin.nm}>
                         <DossierLink id={d.id} className={fin.rowLink}>
-                          <b>{d.counterpartyName ?? t('fin.docs.unnamed')}</b>
+                          <b>
+                            {(d.setAside ? d.sender : null) ?? d.counterpartyName ?? t('fin.docs.unnamed')}
+                          </b>
                         </DossierLink>
-                        <small>{t(`fin.kind.${d.kind}`)}</small>
+                        <small>{d.setAside && d.fileName ? d.fileName : t(`fin.kind.${d.kind}`)}</small>
                       </td>
                       <td className={cx(fin.code, fin.codeInk2)}>{d.invoiceNumber ?? t('fin.none')}</td>
                       <td className={fin.date}>{d.issueDate ? fmt.day(d.issueDate) : t('fin.none')}</td>

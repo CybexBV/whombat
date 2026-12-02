@@ -9,7 +9,7 @@
  * and the place in the folder moves only after every message before it has its record (stored, a retry queued, gone,
  * or without documents). After a stop the same messages come again and their records say they are done.
  */
-import type { ConnectorProvider } from '@whombat/core';
+import { type ConnectorProvider, mailFromAddress } from '@whombat/core';
 import { and, asc, count, eq, gte, inArray, lte } from 'drizzle-orm';
 import { folderMailReader } from '../../connectors/folder-mail';
 import { providerWorkspace } from '../../connectors/providers';
@@ -389,7 +389,11 @@ export class FinanceMailIntake {
    * commit. A read that fails queues a retry; a message deleted meanwhile is `gone`.
    */
   private async take(run: Run, header: MailHeader, attempts: number): Promise<void> {
-    const id = { messageId: header.id, rfcMessageId: normalizeRfcMessageId(header.messageId) ?? null };
+    const id = {
+      messageId: header.id,
+      rfcMessageId: normalizeRfcMessageId(header.messageId) ?? null,
+      sender: mailFromAddress(header.from)?.toLowerCase().slice(0, 320) || null,
+    };
     const staged: Staged[] = [];
     let outcome: 'stored' | 'gone' | 'no_documents' | 'skipped';
     try {
@@ -482,7 +486,7 @@ export class FinanceMailIntake {
 
   private async record(
     run: Run,
-    id: { messageId: string; rfcMessageId: string | null },
+    id: { messageId: string; rfcMessageId: string | null; sender?: string | null },
     status: 'stored' | 'retry' | 'gone' | 'no_documents' | 'skipped',
     attempts: number,
     staged: Staged[] = [],
@@ -495,6 +499,7 @@ export class FinanceMailIntake {
           sourceId: run.row.id,
           messageId: id.messageId.slice(0, 400),
           rfcMessageId: id.rfcMessageId ? id.rfcMessageId.slice(0, 998) : null,
+          sender: id.sender ?? null,
           status,
           attempts,
           nextAttemptAt:

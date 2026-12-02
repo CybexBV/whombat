@@ -1194,7 +1194,7 @@ interface Shelved {
 
 /**
  * Every document placed as the box places it for Files: a dossier's documents by its business, kind and invoice day (a
- * duplicate's left out), an import's file in Imported files by the day it ran. Once per business, folder and document.
+ * duplicate's and what was put aside left out), an import's file in Imported files by the day it ran. Once per business, folder and document.
  */
 function shelved(world: World): Shelved[] {
   const placed = new Map<string, Shelved>();
@@ -1203,7 +1203,8 @@ function shelved(world: World): Shelved[] {
     if (!placed.has(key)) placed.set(key, s);
   };
   for (const d of world.dossiers) {
-    if (d.status === 'duplicate') continue;
+    // A duplicate's copy, and mail Finance put aside, stay out of Files.
+    if (d.status === 'duplicate' || (d.status === 'not_invoice' && d.setAside)) continue;
     const folder: FinanceArchiveFolder =
       d.status === 'not_invoice' || d.kind === 'other'
         ? 'other'

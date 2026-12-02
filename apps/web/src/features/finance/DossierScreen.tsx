@@ -155,6 +155,18 @@ export function DossierScreen({
                   {approve.isPending ? t('fin.dos.approving') : t('fin.dos.approve')}
                 </button>
               ) : null}
+              {dossier.setAside ? (
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.primary, fin.growNarrow)}
+                  disabled={act.isPending}
+                  data-keep-invoice=""
+                  onClick={() => doAct({ action: 'reopen', expectedVersion: dossier.version })}
+                >
+                  <Icon icon={Check} size={16} />
+                  {t('fin.dos.isInvoice')}
+                </button>
+              ) : null}
               {dossier.status !== 'not_invoice' && dossier.status !== 'booked' ? (
                 <button
                   type="button"
@@ -191,6 +203,11 @@ export function DossierScreen({
         ) : (
           <Refusal error={error} problems />
         )}
+        {dossier.setAside ? (
+          <Notice>
+            <span data-set-aside="">{t('fin.dos.asideNotice')}</span>
+          </Notice>
+        ) : null}
         {dossier.problem ? (
           <Notice warn>
             <span data-dossier-problem={dossier.problem}>
@@ -385,7 +402,11 @@ function MoreChoices({
       label: t('fin.dos.notDuplicate'),
       run: () => onAct({ action: 'not_duplicate', expectedVersion: v }),
     });
-  if (dossier.status === 'not_invoice' || dossier.status === 'duplicate' || dossier.status === 'error')
+  // What Whombat put aside is kept with “It’s an invoice” beside the title, not reopened from here.
+  if (
+    !dossier.setAside &&
+    (dossier.status === 'not_invoice' || dossier.status === 'duplicate' || dossier.status === 'error')
+  )
     choices.push({
       key: 'reopen',
       label: t('fin.dos.reopen'),

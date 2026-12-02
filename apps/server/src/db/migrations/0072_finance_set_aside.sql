@@ -1,0 +1,1 @@
+ALTER TABLE "finance_dossiers" ADD COLUMN "set_aside_at" timestamp with time zone;

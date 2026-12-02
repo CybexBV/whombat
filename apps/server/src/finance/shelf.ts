@@ -2,8 +2,9 @@
  * Finance's documents as Files shows them (docs/architecture/finance.md, “Documents in Files”): every original sorted
  * into its business, year and folder. Nothing is stored for it: where a document sits follows from the dossier it is in
  * (its business, kind and invoice day) or the import that read it (its business and the day it arrived), so a dossier
- * the owner moves or marks moves in Files too. A duplicate's copy stays out (its invoice is there already), and so does
- * a document nothing has placed yet (one still being read, or a file for an import that was never previewed).
+ * the owner moves or marks moves in Files too. A duplicate's copy stays out (its invoice is there already), so does mail
+ * Finance put aside as no invoice (until the owner keeps it), and so does a document nothing has placed yet (one still
+ * being read, or a file for an import that was never previewed).
  */
 import type {
   FinanceArchiveEntry,
@@ -44,6 +45,7 @@ function placed(burrowId: string, timeZone: string): SQL {
       join finance_dossiers x on x.id = dd.dossier_id
       left join finance_counterparties c on c.id = x.counterparty_id
       where dd.burrow_id = ${burrowId} and x.status <> 'duplicate'
+        and not (x.status = 'not_invoice' and x.set_aside_at is not null)
       union all
       select i.document_id, i.admin_id, null::text, i.id, 'imports', null::text, null::text, null::text
       from finance_imports i

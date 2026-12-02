@@ -10,7 +10,7 @@
  */
 import { googleScopesFor, microsoftScopesFor } from '@whombat/core';
 import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
 import { storeGoogleConnection } from '../../connectors/store';
@@ -19,6 +19,8 @@ import {
   events,
   financeDocumentSources,
   financeDocuments,
+  financeDossierDocuments,
+  financeDossiers,
   financeMailItems,
   financeMailSources,
   principals,
@@ -27,10 +29,12 @@ import { ApiError } from '../../lib/errors';
 import { sweepMail } from '../../looks-ahead/mail';
 import { IDS } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
+import { minimalPdf } from '../../test/pdf';
 import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive } from '../archive';
 import { financeMailSetState } from '../commands/mail';
+import { readWaitingDocuments } from '../documents/process';
 import { financeMailIntakeFor } from './intake';
 
 const t = useTestServer({ seed: true, app: true });
@@ -59,11 +63,20 @@ const pdf = (text: string) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`).toStri
 
 function deliver(
   id: string,
-  options: { labels: string[]; attachments?: boolean; date?: Date; messageId?: string; pdfText?: string },
+  options: {
+    labels: string[];
+    attachments?: boolean;
+    date?: Date;
+    messageId?: string;
+    pdfText?: string;
+    /** A real PDF's bytes instead of the stand-in. */
+    pdfBytes?: Buffer;
+    from?: string;
+  },
 ): void {
   fake.deliverMail(FAKE_ACCESS_TOKEN, {
     id,
-    from: 'Acme Supplies B.V. <billing@example.com>',
+    from: options.from ?? 'Acme Supplies B.V. <billing@example.com>',
     to: ['you@example.com'],
     subject: `Invoice ${id}`,
     body: 'Attached.',
@@ -79,7 +92,9 @@ function deliver(
               name: `${id}.pdf`,
               mimeType: 'application/pdf',
               size: 40,
-              contentBase64: pdf(options.pdfText ?? id),
+              contentBase64: options.pdfBytes
+                ? options.pdfBytes.toString('base64')
+                : pdf(options.pdfText ?? id),
             },
             { id: 'a2', name: 'logo.png', mimeType: 'image/png', size: 4, contentBase64: 'iVBORw==' },
           ],
@@ -697,5 +712,99 @@ describe('the inbox as a source', () => {
     expect(ids).toContain('m-archived');
     expect(ids).toContain('m-inbox-invoice');
     expect(ids).not.toContain('m-sent');
+  });
+  it('puts aside what doesn’t read like an invoice, gives its mail back to Looks ahead, and keeps it when told', async () => {
+    const school = 'Hondsrug College <office@school.example.com>';
+    const letter = minimalPdf([
+      'Hondsrug College',
+      'Welcome to the new school year',
+      'Parents evening on 14 January',
+    ]);
+    const bill = minimalPdf([
+      'Factuur',
+      'Factuurnummer: 2027-118',
+      'Factuurdatum: 12-01-2027',
+      'Totaal te betalen € 121,00',
+    ]);
+    deliver('m-letter', { labels: ['INBOX'], from: school, pdfBytes: letter });
+    deliver('m-bill', { labels: ['INBOX'], from: 'Vendor <bills@vendor.example.com>', pdfBytes: bill });
+    // Every source reads it: the inbox, and all received mail from the test before.
+    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).pollOnce();
+    await t.services.background.settle();
+    // Each stored document is read into a dossier (on a box, right after it is stored).
+    while ((await readWaitingDocuments(t.services)).read > 0);
+
+    const dossierOf = async (messageId: string) => {
+      const [row] = await t.services.db
+        .select({ dossier: financeDossiers })
+        .from(financeDocumentSources)
+        .innerJoin(
+          financeDossierDocuments,
+          eq(financeDossierDocuments.documentId, financeDocumentSources.documentId),
+        )
+        .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+        .where(sql`${financeDocumentSources.sourceRef}->>'messageId' = ${messageId}`);
+      return row?.dossier;
+    };
+    const aside = await dossierOf('m-letter');
+    expect(aside).toMatchObject({
+      status: 'not_invoice',
+      kind: 'other',
+      adminId: null,
+      counterpartyId: null,
+    });
+    expect(aside?.setAsideAt).not.toBeNull();
+    const kept = await dossierOf('m-bill');
+    expect(kept?.setAsideAt).toBeNull();
+    expect(kept?.status).not.toBe('not_invoice');
+
+    // Its mail is Looks ahead's again; the invoice stays Finance's.
+    const swept = (
+      await sweepMail(
+        t.services,
+        [{ connectionId, accountId, provider: 'google', email: 'you@example.com' }],
+        new Date(),
+        true,
+      )
+    ).mails.map((m) => m.message.id);
+    expect(swept).toContain('m-letter');
+    expect(swept).not.toContain('m-bill');
+
+    // Put aside is a list of its own, with the mail's sender and the file's name, and in none of the others.
+    const list = async (query: string) => (await call('GET', `/dossiers?limit=200${query}`)).json();
+    const all = await list('');
+    expect(all.dossiers.map((d: { id: string }) => d.id)).not.toContain(aside?.id);
+    expect(all.counts.aside).toBeGreaterThanOrEqual(1);
+    const not = await list('&status=not_invoice');
+    expect(not.dossiers.map((d: { id: string }) => d.id)).not.toContain(aside?.id);
+    const asideList = await list('&aside=true');
+    expect(asideList.dossiers).toContainEqual(
+      expect.objectContaining({
+        id: aside?.id,
+        setAside: true,
+        sender: 'office@school.example.com',
+        fileName: 'm-letter.pdf',
+      }),
+    );
+
+    // The owner says it is an invoice: it is read as one, and that sender's next mail is kept.
+    const reopened = await call('POST', `/dossiers/${aside?.id}/act`, {
+      action: 'reopen',
+      expectedVersion: aside?.version,
+    });
+    expect(reopened.statusCode, reopened.body).toBe(200);
+    expect(reopened.json().dossier.setAside).toBeUndefined();
+    expect(reopened.json().dossier.status).not.toBe('not_invoice');
+    deliver('m-letter-2', {
+      labels: ['INBOX'],
+      from: school,
+      pdfBytes: minimalPdf(['Hondsrug College', 'Trip to the museum', 'Bring a packed lunch']),
+    });
+    // Every source reads it: the inbox, and all received mail from the test before.
+    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).pollOnce();
+    await t.services.background.settle();
+    // Each stored document is read into a dossier (on a box, right after it is stored).
+    while ((await readWaitingDocuments(t.services)).read > 0);
+    expect((await dossierOf('m-letter-2'))?.setAsideAt).toBeNull();
   });
 });

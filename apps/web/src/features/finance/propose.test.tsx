@@ -89,3 +89,35 @@ describe('a booking proposed again', () => {
     expect(within(booking()).queryByRole('button', { name: 'Propose a booking' })).toBeNull();
   });
 });
+
+describe('a document Whombat put aside', () => {
+  it('says why, and keeps it with “It’s an invoice”', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const f = api.finance;
+    const params = { burrow: 'burrow-hq', dossierId: 'fds_fxcafe' };
+    const { dossier } = (await call(services, f.dossiersGet, { params })) as { dossier: FinanceDossier };
+    const aside: FinanceDossier = { ...dossier, status: 'not_invoice', kind: 'other', setAside: true };
+    const acts: unknown[] = [];
+    const real = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === f.dossiersGet.id)
+        return { status: 200, body: { dossier: acts.length ? dossier : aside }, requestId: 'req_get' };
+      if (ep.id === f.dossiersAct.id) {
+        acts.push(input.body);
+        return { status: 200, body: { dossier }, requestId: 'req_act' };
+      }
+      return real(ep, input, options);
+    });
+    renderApp('/finance/documents/fds_fxcafe', services);
+
+    await waitFor(() => expect(document.querySelector('[data-set-aside]')).toBeTruthy());
+    // Kept with the button beside the title, not reopened from More choices.
+    await user.click(screen.getByRole('button', { name: 'More choices' }));
+    expect(screen.queryByRole('menuitem', { name: 'Reopen' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'It’s an invoice' }));
+    await waitFor(() => expect(acts).toEqual([{ action: 'reopen', expectedVersion: aside.version }]));
+    await waitFor(() => expect(document.querySelector('[data-set-aside]')).toBeNull());
+  });
+});
