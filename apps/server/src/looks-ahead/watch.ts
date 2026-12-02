@@ -368,6 +368,47 @@ function factsOfListed(m: TriageMail): MailFacts {
   };
 }
 
+/** When each mail thread of the picks was last checked (`<connection id> <thread id>` → start), failed checks left out. */
+async function threadChecksOf(
+  services: Services,
+  burrowId: string,
+  picked: readonly { mail: TriageMail }[],
+): Promise<Map<string, number>> {
+  const threads = [...new Set(picked.map((p) => p.mail.threadId.slice(0, 200)).filter(Boolean))];
+  const out = new Map<string, number>();
+  if (!threads.length) return out;
+  const threadOf = sql<string | null>`${aheadChecks.event}->'mail'->>'threadId'`;
+  const rows = await services.db
+    .select({
+      connectionId: sql<string | null>`${aheadChecks.event}->>'connectionId'`,
+      threadId: threadOf,
+      startedAt: aheadChecks.startedAt,
+    })
+    .from(aheadChecks)
+    .where(
+      and(
+        eq(aheadChecks.burrowId, burrowId),
+        eq(aheadChecks.source, 'mail'),
+        sql`${aheadChecks.state} <> 'failed'`,
+        inArray(threadOf, threads),
+      ),
+    );
+  for (const r of rows) {
+    if (!r.connectionId || !r.threadId) continue;
+    const key = `${r.connectionId} ${r.threadId}`;
+    out.set(key, Math.max(out.get(key) ?? 0, r.startedAt.getTime()));
+  }
+  return out;
+}
+
+/** Whether a check of this mail's thread began after the mail came, and so could read it. */
+function seenInThread(threadChecks: ReadonlyMap<string, number>, facts: MailFacts): boolean {
+  if (!facts.threadId) return false;
+  const last = threadChecks.get(`${facts.connectionId} ${facts.threadId.slice(0, 200)}`);
+  const came = Date.parse(facts.start);
+  return last !== undefined && Number.isFinite(came) && last > came;
+}
+
 /**
  * A mail check of one mail, with the next 14 days of plans and the matter it is about, if any (`matched`: the mail
  * really matches it).
@@ -736,9 +777,13 @@ async function mailFound(
   // the mail really matches that matter and came after it began: a pass's say-so, steered by a stranger's subject
   // line, isn't enough to make a mail that matter's. Otherwise it is checked as any other mail.
   const openById = new Map(matters.map((m) => [m.id, m]));
+  const threadChecks = await threadChecksOf(services, burrowId, picked);
   for (const p of picked) {
     const facts = factsOfListed(p.mail);
     if (out.has(facts.key)) continue;
+    // A check of its thread that began after it came read it already: two mails in one thread (a company's two
+    // requests sent a moment apart) make one finding, not two.
+    if (seenInThread(threadChecks, facts)) continue;
     const version = versionFor(facts.key, facts.version);
     if (!version) continue;
     const linked = p.matterId ? openById.get(p.matterId) : undefined;

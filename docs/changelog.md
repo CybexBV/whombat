@@ -12,6 +12,8 @@ them once they have been tried on Beta.
   working.
 - On Android, Chat no longer stops halfway down the screen with the new chat button floating in the middle after the
   keyboard closed on its own (a sheet closing, switching apps, sharing).
+- Two emails in one conversation, like a company sending the same request twice, now make one item in your Inbox
+  instead of two.
 
 ## 1 December 2026
 
