@@ -92,14 +92,17 @@ const month = (period: string, status: FinancePeriod['status']): FinancePeriod =
 });
 
 describe('what waits in a business', () => {
-  it('lists only what waits, each opening its tab, questions in the warning colour', () => {
-    const rows = waitingRows(counts({ openQuestions: 2, bankLinesToBook: 5, openDifferences: 1 }));
-    expect(rows.map((r) => [r.tab, r.count])).toEqual([
-      ['questions', 2],
-      ['bank', 5],
-      ['reports', 1],
+  it('lists only what waits, each opening its page, questions in the warning colour', () => {
+    const rows = waitingRows(
+      counts({ openQuestions: 2, bankLinesToBook: 5, draftProposals: 3, openDifferences: 1 }),
+    );
+    expect(rows.map((r) => [r.tab, r.report, r.count])).toEqual([
+      ['todo', undefined, 2],
+      ['bank', undefined, 5],
+      ['reports', 'bookings', 3],
+      ['reports', 'compare', 1],
     ]);
-    expect(rows.find((r) => r.tab === 'questions')?.warn).toBe(true);
+    expect(rows.find((r) => r.tab === 'todo')?.warn).toBe(true);
     expect(rows.find((r) => r.tab === 'bank')?.warn).toBe(false);
   });
 

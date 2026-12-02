@@ -31,17 +31,20 @@ describe('Finance in the app', () => {
     expect(await screen.findByRole('link', { name: 'Add a business' })).toBeTruthy();
   });
 
-  it('opens the Inbox’s questions on the documents that wait for a business, and only those', async () => {
-    renderApp(
+  it('opens an Inbox item’s old address on To do, with only the documents that wait for a business', async () => {
+    const app = renderApp(
       '/finance/questions?admin=staging&reason=choose_administration',
       fixtureServices({ finance: 'seeded' }),
     );
-    const reason = await screen.findByRole('heading', { name: 'Which business is this for?' });
-    const card = reason.closest('[data-finance-reason]') as HTMLElement;
+    await waitFor(() =>
+      expect(app.location()).toBe('/finance/todo?admin=staging&reason=choose_administration'),
+    );
+    const choice = await screen.findByRole('region', { name: 'Your choice' });
+    await waitFor(() => expect(within(choice).getAllByRole('link').length).toBe(3));
     for (const supplier of ['Acme Cloud B.V.', 'Voorbeeld Telecom B.V.', 'Example Print B.V.'])
-      expect(await within(card).findByText(supplier)).toBeTruthy();
-    expect(document.querySelectorAll('[data-finance-reason]').length).toBe(1);
-    expect(screen.queryByRole('heading', { name: 'Check these fields' })).toBeNull();
+      expect(within(choice).getByRole('link', { name: new RegExp(supplier) })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Needs a look' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show everything' })).toBeTruthy();
   });
 
   it('asks where an audit file goes, and which period the accountant’s VAT figures cover', async () => {

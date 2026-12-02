@@ -1376,14 +1376,35 @@ PDOK's Locatieserver over the BAG, on the open-data path, each answer kept a day
 the box) and the form shows the address it found. *Type the address yourself* gives the three fields for any other
 address, and an older box always shows them.
 
-Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
-that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
+Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place
+(`FinanceScreen`, `FinanceHeader`) with a title, one business picker, *Add* and five tabs, each at `/finance/<tab>`
+(`FINANCE_TABS`): Overview, To do, Documents, Bank and Reports. The picker offers all businesses together except on
+Reports and Import, which always show one business (the address's, else the first by short name, given to them as
+`admin`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
+tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
+header sends the files and says how it went), a bank statement and something else to import, both on Import
+(`/finance/import`, a page without a tab). To do's tab shows the box's count of what waits for the business shown.
+The old tabs' addresses still open what took their place (`financeAlias`): `/finance/questions?…` is To do with the
+same search and `/finance/journal?…` is Reports' All bookings (`report=bookings`); `financeQuestionsHref` is
+`financeTodoHref`'s other name.
 
-- **Overview**: what waits in each business and in staging, each business's last closed month and who files, and
-  where documents come in from, with any messages a mailbox lost before they were read.
-- **Questions**: open questions by business and reason, filtered by the server, a page at a time with *Show more*,
-  each document named from its own page; a business's count is the box's. The Inbox links here with
-  `?admin=<id|staging>&reason=…`. A payment another business made shows its bank line, linked to Bank.
+- **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start* (or a calm “Nothing waits for
+  you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
+  tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
+  missing statement leaves unexplained), the result this fiscal year beside last year's, this period's VAT to pay or
+  claim back with its due day and lines to decide (not for books outside euros), and what is owed both ways. Each tile
+  opens Bank or the report behind it. The card's foot names the last closed month and who files. Below the cards is
+  where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
+  these books sit next to the accountant's.
+- **To do** (`TodoTab.tsx`, rows from `todoModel.ts`): everything that waits, one row per subject, in three sections
+  each read from `finance.todo` with its group a page at a time (*Show {n} more*) and hidden when empty: *Ready to
+  book* (each with *Book*, and *Book all*, which books the drafts shown in order and stops at the first refusal,
+  saying which and why), *Your choice* (the business as a button per business, the suggested one outlined, or a
+  *Choose…* menu past three; a possible copy; fields to confirm; a bank line to book or not) and *Needs a look*
+  (*Open*). A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the document's
+  page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version first; a
+  refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
+  `?admin=<id|staging>&reason=…`: only that reason's questions show, with *Show everything*.
 - **Documents**: the list with a filter and search, and uploads by drag and drop. The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. A
   document's page
@@ -1427,7 +1448,8 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
   business's asks the exchange rate first and sends it (`fxRate`). Settings' bank account form shows and keeps the
   account's currency (a new one starts in the business's own).
-- **Journal**: entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
+- **Reports → All bookings** (the journal, `JournalTab.tsx`): entries, a reversal with the owner's reason, and drafts
+  that wait, each with *Change* (the same form).
   Entries and drafts each come a page at a time with their own *Show more* and the box's count of all of them; the
   months to choose reach back to the business's first day. *Where it came from* opens an entry's trail: who approved
   it and when, its document, its bank lines, its import and its files to save. *New entry* takes a VAT code per line,
@@ -1449,22 +1471,29 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   match; it says everything matches, in green, only when both sides were supplied, every row was compared, nothing
   differs and nothing waits for review (`comparisonState`). While the accountant's figures are
   half imported, the comparison says they are still coming in, or that their import stopped halfway.
-  The screens shown a page at a time (Documents, Questions, the Journal's entries and drafts, the same-as picker, the
-  Bank's lines to book, an account's ledger, the VAT return's lines to review) keep their pages as one chain from the
+  The screens shown a page at a time (Documents, each To do section, an older box's questions, All bookings' entries
+  and drafts, the same-as picker, the Bank's lines to book, an account's ledger, the VAT return's lines to review)
+  keep their pages as one chain from the
   first (`useFinancePages`): when the books change it is read again from its first page, each page from the cursor
   the page before it gives now, and shown at once, so a line booked or backdated near the top is never shown twice or
   skipped; another business, account, period or search starts its own chain. *Show more* waits while any page of the
   chain is being read (`busy`) and never cancels that read (`more` asks for the next page with `cancelRefetch: false`),
   so it can't add a page from a cursor the new chain no longer holds.
-- **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
+- **Import** (a page without a tab, from *Add* and the Bank cards; `?kind=` picks the kind): where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
   accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
   account's currency; other files' totals in the business's), then its run and progress, earlier imports with what
   each brought, and payroll runs. A failed import shows why (the file's problems when they were the cause) and *Import
   again*.
 
-At phone width (720 px and less) a document's page starts at its back link with *Approve and book* across the row and
-its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page is
-wider than the screen.
+At phone width (720 px and less) the header is the title with *Add*, the tabs are a segmented row of four (Overview,
+To do, Bank, and More with Documents, Reports and Import) and the picker has its own row under them. To do's rows are
+cards with 44 px buttons two to a row. A document's page starts at its back link with *Approve and book* across the
+row and its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page
+is wider than the screen.
+
+A box below session minor 32 (`FINANCE_TODO_MINOR`) has no `finance.todo` or `finance.overview`: To do shows its open
+questions by business and reason (`QuestionsTab.tsx`, a page at a time, each business's count the box's), and the
+Overview each business's rows of what waits, each opening its page, without the bar or the figures.
 
 Every read and change goes through `@whombat/client/finance`. A screen that offers accounts reads the whole chart
 (`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200); past that, the forms where an account is
@@ -1475,7 +1504,8 @@ opens the web app in the browser.
 
 In fixture mode Finance answers from a world of its own when asked (`VITE_FIXTURE_FINANCE=seeded|new`, or
 `whombat:fixture-finance` in the browser's storage): two made-up businesses with documents, a journal, bank lines,
-imports and a mailbox, its dates following today.
+imports and a mailbox, its dates following today. Its To do and figures come from `financeFixtureTodo.ts`, a small
+stand-in for the box's grouping.
 
 ## Tests
 

@@ -3,7 +3,7 @@
  * source marker, the business picker, a link to a tab that keeps the business, an empty card and a refusal's words.
  */
 import { Link } from '@tanstack/react-router';
-import { type FinanceChart, type FinanceTab, financeRefusal } from '@whombat/client/finance';
+import { type FinanceChart, type FinanceView, financeRefusal } from '@whombat/client/finance';
 import type { FinanceAdministration } from '@whombat/core';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import { Building2, ChevronDown, ChevronRight, Info } from 'lucide-react';
@@ -15,13 +15,14 @@ import { useWebI18n } from '../../i18n/provider';
 import styles from './Finance.module.css';
 import forms from './FinanceForms.module.css';
 import narrow from './FinanceNarrow.module.css';
+import place from './FinancePlace.module.css';
 import trail from './FinanceTrail.module.css';
 import type { FinanceFormat } from './format';
 import { type ChipTone, refusalKey, type SourceMark } from './model';
 import type { FinanceSearch } from './search';
 
-/** Finance's classes: the screens' and the forms' (two files, each under the size a file may have). */
-export const fin: Readonly<Record<string, string>> = { ...styles, ...forms, ...trail, ...narrow };
+/** Finance's classes: the screens', the forms' and the place's (files each under the size a file may have). */
+export const fin: Readonly<Record<string, string>> = { ...styles, ...forms, ...trail, ...narrow, ...place };
 
 export function Dot({ tone }: { tone: 'ok' | 'warn' | 'off' }) {
   return (
@@ -101,6 +102,7 @@ export function BusinessSelect({
   onChange,
   allLabel,
   staging = false,
+  stagingLabel,
   label,
   big = false,
 }: {
@@ -109,6 +111,8 @@ export function BusinessSelect({
   onChange: (next: string | undefined) => void;
   allLabel?: string;
   staging?: boolean;
+  /** The words for what waits for a business (“Not chosen yet” without). */
+  stagingLabel?: string;
   label: string;
   big?: boolean;
 }) {
@@ -124,7 +128,7 @@ export function BusinessSelect({
         data-business-select=""
       >
         {allLabel ? <option value="">{allLabel}</option> : null}
-        {staging ? <option value="staging">{t('fin.notChosen')}</option> : null}
+        {staging ? <option value="staging">{stagingLabel ?? t('fin.notChosen')}</option> : null}
         {admins.map((a) => (
           <option key={a.id} value={a.id}>
             {a.legalName}
@@ -162,7 +166,7 @@ export function PlainSelect({
   );
 }
 
-/** A link to one of Finance's tabs, keeping what the address says beside it. */
+/** A link to one of Finance's tabs (or Import, a page without one), keeping what the address says beside it. */
 export function TabLink({
   tab,
   search,
@@ -170,12 +174,14 @@ export function TabLink({
   children,
   ...rest
 }: {
-  tab: FinanceTab;
+  tab: FinanceView;
   search?: FinanceSearch;
   className?: string;
   children: ReactNode;
   'aria-current'?: 'page' | undefined;
-  'data-finance-tab'?: string;
+  role?: string;
+  onClick?: () => void;
+  [data: `data-${string}`]: string | undefined;
 }) {
   const to = tab === 'overview' ? '/finance' : '/finance/$tab';
   return (
@@ -193,14 +199,16 @@ export function TabLink({
   );
 }
 
-/** A link to a document's page. */
+/** A link to a document's page; from To do it says so (`?from=todo`), so its page steps through To do. */
 export function DossierLink({
   id,
+  search,
   className,
   children,
   ...rest
 }: {
   id: string;
+  search?: FinanceSearch;
   className?: string;
   children: ReactNode;
   'aria-label'?: string;
@@ -209,6 +217,7 @@ export function DossierLink({
     <Link
       to={'/finance/documents/$dossierId' as never}
       params={{ dossierId: id } as never}
+      search={(search ?? {}) as never}
       className={className}
       {...rest}
     >
