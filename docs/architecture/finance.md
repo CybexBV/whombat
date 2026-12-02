@@ -354,8 +354,10 @@ and the day it starts from (`finance_mail_sources`). Outlook can't be read this 
   scoped to the label, with both `messageAdded` and `labelAdded`, so mail given the label later is seen; or new IMAP
   UIDs. It starts before anything is read. A **look** reads the folder's mail since a day, newest first, 50 a page: the
   first read from the start day, a backfill, or a new look when the provider forgot the feed (Gmail's history expired,
-  IMAP renumbered the folder), again from the start day. A look takes at most 500 new messages and reads at most 40
-  pages. One run of a source reads at most 4 pages or feed reads and 20 retries, then the next source has its turn.
+  IMAP renumbered the folder), again from the start day. A look goes on until it reaches its day, however much mail
+  that is; the source keeps the oldest message it reached (`scan.reachedMs`), which the apps show as `reading`
+  (“reading older mail, now at …”). One run of a source reads at most 4 pages or feed reads and 20 retries, then the
+  next run of that source follows straight after the others had their turn.
 - **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone`,
   `no_documents`, or `skipped` when it had PDF or XML attachments but none could be taken (too large, refused by the
   provider, empty, without an id, or gone from a message that is still in the folder). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are

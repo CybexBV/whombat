@@ -800,6 +800,8 @@ export const EN_FINANCE = {
     other:
       'Whombat couldn’t read {n} messages in this folder: they went first, or their files were too large. Their invoices may be missing. Find them and add them under Documents.',
   },
+  'fin.mail.reading': 'reading older mail…',
+  'fin.mail.readingAt': 'reading older mail, now at {date}',
   'fin.mail.goneDone': 'Mark as dealt with',
   'fin.mail.backfill': 'Read older mail…',
   'fin.mail.backfillFrom': 'Back to',

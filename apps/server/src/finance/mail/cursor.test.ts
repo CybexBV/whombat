@@ -1,18 +1,9 @@
 /**
- * The rules Finance's mail intake reads a folder by: a look through the folder goes back as far as asked and stops at
- * its limits, failed messages wait longer each time (at most a day), and only PDF and XML attachments count.
+ * The rules Finance's mail intake reads a folder by: a look through the folder goes back as far as asked, however
+ * much mail that is, and remembers how far it got; failed messages wait longer each time (at most a day), and only PDF and XML attachments count.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  isDocumentAttachment,
-  nextScan,
-  RETRY_MAX_MS,
-  readCursor,
-  retryDelayMs,
-  SCAN_MAX_PAGES,
-  SCAN_MAX_TAKEN,
-  startScan,
-} from './cursor';
+import { isDocumentAttachment, nextScan, RETRY_MAX_MS, readCursor, retryDelayMs, startScan } from './cursor';
 import { takenByFinance } from './exclusion';
 
 describe('a look through a folder', () => {
@@ -23,12 +14,30 @@ describe('a look through a folder', () => {
     expect(startScan(null, 100)).toEqual({ sinceMs: 100, pageToken: null, taken: 0, pages: 0 });
   });
 
-  it('ends at the last page and at its limits', () => {
+  it('goes on until the last page, however many messages it took, and keeps the oldest it reached', () => {
     const scan = { sinceMs: 0, pageToken: null, taken: 0, pages: 0 };
-    expect(nextScan(scan, null, 5)).toBeNull();
-    expect(nextScan(scan, 'p2', 5)).toEqual({ sinceMs: 0, pageToken: 'p2', taken: 5, pages: 1 });
-    expect(nextScan({ ...scan, taken: SCAN_MAX_TAKEN - 1 }, 'p2', 1)).toBeNull();
-    expect(nextScan({ ...scan, pages: SCAN_MAX_PAGES - 1 }, 'p2', 0)).toBeNull();
+    expect(nextScan(scan, null, 5, 7000)).toBeNull();
+    expect(nextScan(scan, 'p2', 5, 9000)).toEqual({
+      sinceMs: 0,
+      pageToken: 'p2',
+      taken: 5,
+      pages: 1,
+      reachedMs: 9000,
+    });
+    // Far past a year of invoices, it still goes on.
+    const deep = nextScan({ ...scan, taken: 5000, pages: 400, reachedMs: 3000 }, 'p402', 50, 4000);
+    expect(deep).toMatchObject({ pageToken: 'p402', taken: 5050, pages: 401, reachedMs: 3000 });
+    // A page with no dates keeps what it had.
+    expect(nextScan({ ...scan, reachedMs: 3000 }, 'p2', 0, null)).toMatchObject({ reachedMs: 3000 });
+    expect(nextScan(scan, 'p2', 0, null)).not.toHaveProperty('reachedMs');
+  });
+
+  it('reads a look saved before it kept how far it got', () => {
+    const saved = {
+      feed: { kind: 'gmail', historyId: '12' },
+      scan: { sinceMs: 1, pageToken: 'p', taken: 500, pages: 10 },
+    };
+    expect(readCursor(saved)).toEqual(saved);
   });
 
   it('reads a cursor it doesn’t know as a fresh start', () => {

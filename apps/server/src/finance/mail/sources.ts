@@ -7,6 +7,7 @@ import type { Db, Tx } from '../../db/client';
 import { connections, financeMailItems, financeMailSources } from '../../db/schema/index';
 import { thePerson } from '../../domain/the-person';
 import { notFound } from '../../lib/errors';
+import { readCursor } from './cursor';
 
 export type MailSourceRow = typeof financeMailSources.$inferSelect;
 export type ConnectionRow = typeof connections.$inferSelect;
@@ -49,6 +50,13 @@ export async function mailSourceCounts(
   return out;
 }
 
+/** How far a look through the folder's older mail got, while one is going on. */
+function readingOf(row: MailSourceRow): FinanceMailSource['reading'] {
+  const scan = readCursor(row.cursor).scan;
+  if (!row.enabled || !scan) return null;
+  return { reachedAt: scan.reachedMs === undefined ? null : new Date(scan.reachedMs).toISOString() };
+}
+
 export function toFinanceMailSource(
   row: MailSourceRow,
   counts: MailCounts = { stored: 0, waiting: 0, gone: 0 },
@@ -67,6 +75,7 @@ export function toFinanceMailSource(
     lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
     problem: code && PROBLEMS.has(code) ? code : null,
     counts,
+    reading: readingOf(row),
   };
 }
 

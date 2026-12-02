@@ -220,6 +220,9 @@ export const financeMailSetState = financeCommand({
     if (row.updatedAt.getTime() !== Date.parse(input.basedOn))
       return { status: 'stale' as const, updatedAt: null };
     const problemChanged = (row.error?.code ?? null) !== input.problem;
+    // A look through older mail starting or ending changes what the apps show ("reading older mail").
+    const lookChanged =
+      input.cursor !== undefined && (readCursor(row.cursor).scan === null) !== (input.cursor.scan === null);
     const [updated] = await tx
       .update(financeMailSources)
       .set({
@@ -231,7 +234,7 @@ export const financeMailSetState = financeCommand({
       })
       .where(eq(financeMailSources.id, row.id))
       .returning();
-    if (problemChanged) publishFinanceChanged(ctx, ownerId, null, ['mail']);
+    if (problemChanged || lookChanged) publishFinanceChanged(ctx, ownerId, null, ['mail']);
     return { status: 'ok' as const, updatedAt: updated?.updatedAt.toISOString() ?? null };
   },
 });

@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- Finance reads all the mail in your invoices label back to the day you chose, however much there is: it no longer
+  stops after 500 messages and leaves the oldest out. While it reads, Finance shows how far back it got.
 - Android phones get notifications again: since 30 November none arrived, while iPhones still got theirs.
 - The council now sits as four painted elders from Dusty’s world, in front of a painted burrow wall, each showing
   how its member is doing.

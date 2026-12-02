@@ -462,8 +462,14 @@ describe('reading the label', () => {
     const from = new Date(Date.now() - 90 * DAY).toISOString().slice(0, 10);
     const res = await call('POST', `/mail-sources/${sourceId}/backfill`, { from });
     expect(res.statusCode, res.body).toBe(200);
+    // The apps say Finance is reading older mail until the look reaches the day.
+    const reading = async () =>
+      (await call('GET', '/mail-sources')).json().sources.find((s: { id: string }) => s.id === sourceId)
+        ?.reading;
+    expect(await reading()).toEqual({ reachedAt: null });
     await readMail();
     expect((await item('m-old'))?.status).toBe('stored');
+    expect(await reading()).toBeNull();
   });
 
   it('signs events with ids and counts only', async () => {

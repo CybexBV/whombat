@@ -814,6 +814,8 @@ export const NL_FINANCE = {
     other:
       'Whombat kon {n} berichten in deze map niet lezen: ze waren al weg, of de bestanden waren te groot. Die facturen kunnen ontbreken. Zoek ze op en voeg ze toe bij Documenten.',
   },
+  'fin.mail.reading': 'oudere mail lezen…',
+  'fin.mail.readingAt': 'oudere mail lezen, nu bij {date}',
   'fin.mail.goneDone': 'Markeer als afgehandeld',
   'fin.mail.backfill': 'Oudere mail lezen…',
   'fin.mail.backfillFrom': 'Terug tot',

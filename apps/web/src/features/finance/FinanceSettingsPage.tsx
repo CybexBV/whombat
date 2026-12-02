@@ -32,7 +32,17 @@ import { useNow } from '../messaging/useRoom';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { lastClosed, nextToClose } from './model';
-import { businessesWords, Chevron, Dot, fin, Notice, PlainSelect, Refusal, today } from './parts';
+import {
+  businessesWords,
+  Chevron,
+  Dot,
+  fin,
+  Notice,
+  PlainSelect,
+  Refusal,
+  readingWords,
+  today,
+} from './parts';
 import { AccountsModal, BankAccountModal, MailSourceModal, ReopenModal } from './SettingsModals';
 
 const f = api.finance;
@@ -369,9 +379,11 @@ function Mailboxes({
                   ? t(`fin.set.mailProblem.${s.problem}`)
                   : !s.enabled
                     ? t('fin.set.mailOff')
-                    : s.lastSuccessAt
-                      ? t('fin.ov.checked', { ago: fmt.ago(s.lastSuccessAt, now) })
-                      : t('fin.ov.notChecked')}
+                    : s.reading
+                      ? readingWords(s.reading, fmt)
+                      : s.lastSuccessAt
+                        ? t('fin.ov.checked', { ago: fmt.ago(s.lastSuccessAt, now) })
+                        : t('fin.ov.notChecked')}
               </small>
             </span>
             <Chevron />

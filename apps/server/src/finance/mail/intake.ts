@@ -86,6 +86,16 @@ type Staged = StagedDocument & { attachmentId: string };
 /** The run stops: the source changed or went, or Finance went off. Nothing is wrong. */
 class StopRun extends Error {}
 
+/** When the oldest message of a page arrived (ms), or null when none says. */
+function oldestOf(headers: readonly MailHeader[]): number | null {
+  let oldest: number | null = null;
+  for (const h of headers) {
+    const at = Date.parse(h.date);
+    if (Number.isFinite(at) && (oldest === null || at < oldest)) oldest = at;
+  }
+  return oldest;
+}
+
 function isGone(err: unknown): boolean {
   if (err instanceof GoogleApiError) return err.status === 404 || err.reason === 'not_found';
   if (err instanceof ApiError) return err.code === 'not_found';
@@ -242,7 +252,7 @@ export class FinanceMailIntake {
           });
           const taken = await this.takeAll(run, page.headers, scan.sinceMs);
           handled += taken;
-          cursor = { ...cursor, scan: nextScan(scan, page.nextPageToken, taken) };
+          cursor = { ...cursor, scan: nextScan(scan, page.nextPageToken, taken, oldestOf(page.headers)) };
           await this.save(run, cursor);
           continue;
         }
