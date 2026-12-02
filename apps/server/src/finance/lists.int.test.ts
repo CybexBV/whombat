@@ -138,7 +138,7 @@ describe('Documents', () => {
     expect(todo).toHaveLength(1);
     const [first] = todo;
     expect((first?.dossiers as { id: string }[] | undefined)?.map((d) => d.id)).toEqual([oldest]);
-    expect(todo[0]?.counts).toEqual({ all: 253, todo: 1, booked: 250, not: 1 });
+    expect(todo[0]?.counts).toEqual({ all: 253, todo: 1, booked: 250, not: 1, aside: 0 });
 
     // All of them, a page at a time: each once, none skipped; only the first page counts.
     const all = await allPages(`/dossiers?administrationId=${admin}`, 200);
