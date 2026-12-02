@@ -506,6 +506,7 @@ export function ThreadPane({
             topic={data?.topic ?? null}
             lookup={lookup}
             timeZone={timeZone}
+            now={now}
             onClose={onClose}
             layout={focus ? 'focus' : 'pane'}
             onFocusChange={onFocusChange}
