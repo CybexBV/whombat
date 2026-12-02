@@ -485,7 +485,10 @@ that statement's last day), exact or refused (`too_large`).
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
 running. Its problems come in the order they matter, at most 200 (`shownProblems` in `imports/work.ts`): the blocking
 ones first, then those running it relies on having shown (a changed payroll run), then routine warnings. A problem
-about a payroll run also carries the line the run starts on (`line`), which the card shows after its words. The Import
+about a payroll run also carries the line the run starts on (`line`), which the card shows after its words. A
+problem's place (`at`) is at most 80 characters with its own words whole: a code, reference or number from the file is
+shortened inside it with `…`, the longest first (`placeAt` in `formats/place.ts`), so `account <code> open items` or
+`statement <ref> line <n>` keeps what it says after the name. The Import
 tab lists the first 8 and every one with *Show more*. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
 bank account, a statement that doesn't balance and a VAT return without its period. A CSV file goes only into the
 business it was uploaded for as an import (`other_administration`, `upload`). An opening or payroll CSV may name its
@@ -610,7 +613,12 @@ there (by its hash) is skipped, so an overlapping export adds only what is new, 
 be new once per bank account, however many of the file's statements hold it. A statement the file holds twice (the same
 account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
 statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
-statements under one account and reference in one file are `duplicate` (blocking) on the preview. The preview checks
+statements under one account and reference in one file are `duplicate` (blocking) on the preview. Each statement's own
+problems (a line its reader couldn't read, which it leaves out of the lines, a line without a day, a missing balance)
+are said before it is taken for a copy, for one stored before or for one the file's earlier run stored part of, and
+block the file as they would on their own; the same problem of two copies is said once. The preview says a line the
+file holds before as a repeat (`bankLinesRepeated`), apart from the lines imported before, and counts the money in and
+out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat once. The preview checks
 that each statement balances and that it follows on from the previous statement's closing; its totals add up only statements of one
 currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
 and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
@@ -644,8 +652,12 @@ document by an earlier run of the same import, and its lines already under that 
 of the file repeats stays a repeat).
 
 
-**The accountant's figures.** An audit file as reference replaces the month-end balances of its year (the header's
-start and end day; a file without both is refused). It keeps every account the file has a balance on, under its exact
+**The accountant's figures.** An audit file as reference replaces the month-end balances of the days it covers (the
+header's start and end day; a file without both is refused). It gives a balance only at the month ends on or before its
+last day (`xafMonthEnds`): a month it ends inside keeps the month end it had, which the preview says (`missing_field`,
+`month end <day>`, not blocking), and a file that covers no month end is refused (`month end`). Its first chunk clears
+its own days, which hold every row it writes, and a chunk with a row outside them is refused, so each month end is one
+export's. It keeps every account the file has a balance on, under its exact
 code, also one Whombat's chart can't take (`70/01`): the comparison matches a balance only by that code, so it stands
 beside nothing in the books rather than going missing. A code of more than 40 characters, or with something
 unprintable, is `unreadable` (`account <code>`, blocking), so nothing is replaced. The preview and the run read the
