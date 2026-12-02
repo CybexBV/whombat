@@ -997,8 +997,10 @@ or card that still reaches a desk conversation (a phone turn in the desk thread)
 the fixed line in the owner's language, with nothing of its own. A turn answering a desk question (a follow-up included)
 reads it as the line in its prompt and its `read_conversation`, and gets none of its files (`financeReader`), and the screen shows no step of a turn with Finance
 in view (`desk/finance-line.ts`, used by the desk's live answer, its follow and its conversation read in
-`desk/talk.ts`). A shared link shows such a message as the same line, without its pictures, pages or card, and takes
-neither its title nor its warnings from it (`shares/snapshot.ts`, for the Share sheet and `share_link` alike). When a
+`desk/talk.ts`). A shared link shows such a message as the same line, without its pictures, pages or card, keeps its
+files out under any other message that lists them, and takes neither its title nor its warnings from it; the thread's
+first message is checked for the mark also when the link starts at a later reply, since it names the link
+(`shares/snapshot.ts`, for the Share sheet, the copy at control and `share_link` alike). When a
 turn says its last message's words again after Finance came into view and that message isn't a Finance answer, the
 words are posted as a new Finance answer rather than adding their buttons to it (`joinRepeatedPost` in
 `domain/turn-post.ts`). A file on a Finance answer or card is read only by the owner, and by a turn only with Finance in
@@ -1251,7 +1253,8 @@ whose messages have no Finance column, and `backups/backup-file.int.test.ts` tha
 has committed the switch's row before the runner puts the home back. `desk/desk.int.test.ts` checks that the Desk
 Display shows a Finance card without its words or a yes, and `desk/finance.int.test.ts` that a desk question is served
 no Finance while the same words typed in Chat are, and that a Finance answer in a desk conversation is shown and said
-as the line with no step of its turn. `shares/shares.int.test.ts` checks a link's line, pictures and title,
+as the line with no step of its turn. `shares/shares.int.test.ts` checks a link's line, pictures and title (also for
+a link from a later reply under a Finance answer, and a Finance answer's file another reply lists),
 `domain/finance-posts.int.test.ts` the same words said again and a reaction's event and automations, and
 `files/finance-files.int.test.ts` who reads a Finance answer's file, Files and a backup's Files list. The web's
 `needsYou.test.tsx` checks that its Inbox offers only *Open approval*.
