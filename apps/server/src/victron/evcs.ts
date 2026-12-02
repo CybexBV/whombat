@@ -68,6 +68,8 @@ export interface EvcsReading {
   setCurrent: number;
   maxCurrent: number;
   minCurrent: number | null;
+  /** The station has a minimum current setting but didn't say it just now: its current isn't changed. */
+  minUnknown?: boolean;
   current: number;
   /** s. */
   sessionTime: number;
@@ -139,6 +141,8 @@ export async function readEvcs(link: ModbusLink): Promise<EvcsReading> {
   };
   const display = known?.display ? await optional(5050, 0x12101) : null;
   const minCurrent = await optional(5062, 0x12202);
+  // Newer firmware has its own minimum: one it didn't say is unknown, not the 6 A of older firmware.
+  const minUnknown = minCurrent === null && firmwareAtLeast(hi, lo, 0x12202);
   const mode = at(5009);
   const status = at(5015);
   return {
@@ -156,6 +160,7 @@ export async function readEvcs(link: ModbusLink): Promise<EvcsReading> {
     setCurrent: at(5016),
     maxCurrent: at(5017),
     minCurrent,
+    ...(minUnknown ? { minUnknown } : {}),
     current: at(5018) / 10,
     sessionTime: at(5019) * 0x10000 + at(5020),
     sessionEnergy: at(5021) / 100,
@@ -206,6 +211,11 @@ export function evcsInput(r: EvcsReading, setting: EvcsSetting, value: unknown):
     const n = typeof value === 'string' && value.trim() ? Number(value) : value;
     if (typeof n !== 'number' || !Number.isInteger(n))
       throw new ConnectionArgumentError('value: whole amps.');
+    if (r.minUnknown)
+      throw new VictronError(
+        'refused',
+        'The charging station didn’t say its lowest current just now, so Whombat left the current alone.',
+      );
     const min = r.minCurrent ?? 6;
     if (n < min || n > r.maxCurrent)
       throw new ConnectionArgumentError(`value: from ${min} to ${r.maxCurrent} A on this station.`);
@@ -254,7 +264,7 @@ export async function setEvcs(
   const now = evcsValue(before, setting);
   if (
     expect !== undefined &&
-    now !== evcsInput({ ...before, minCurrent: 0, maxCurrent: 0xffff }, setting, expect)
+    now !== evcsInput({ ...before, minCurrent: 0, maxCurrent: 0xffff, minUnknown: false }, setting, expect)
   )
     throw new VictronError(
       'refused',

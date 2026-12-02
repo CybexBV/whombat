@@ -6,6 +6,7 @@ import { probeVictron } from './check';
 import {
   COARSE_TEXT,
   ESS_UNKNOWN_TEXT,
+  EXTERNAL_TEXT,
   findControl,
   listControls,
   NO_INPUT_TEXT,
@@ -301,6 +302,17 @@ describe('controls', () => {
     gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
     await setControl(link, list, { control: 'relay', which: 1 }, 'closed', { settleMs: 0 });
     expect(gx.word(100, 'system', 806)).toBe(1);
+    // A genset at unit 1 that doesn't answer at all may be there: relay 1 is left alone.
+    const silent: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (unit === 1 && address >= 3500 && address < 3600) throw new ModbusError('timeout', 'no answer');
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(setControl(silent, list, { control: 'relay', which: 1 }, false)).rejects.toMatchObject({
+      reason: 'refused',
+    });
     // A connected genset's start/stop (unit 1) may use relay 1 as its helper relay: locked again.
     device(gx, 1, 'generator', { '/State': 0, '/ManualStart': 0 });
     await expect(setControl(link, list, { control: 'relay', which: 1 }, false)).rejects.toMatchObject({
@@ -309,6 +321,28 @@ describe('controls', () => {
     // Its start goes through the generator control, never a raw write to a genset.
     expect(neverWrites('genset', '/Start', 1)).toMatch(/generator control/);
     expect(neverWrites('dcgenset', '/Start', 0)).toMatch(/generator control/);
+  });
+
+  it('asks again just before writing whether ESS is still its to change, and once more after', async () => {
+    const settings = deviceOf('settings');
+    // External control takes over after the controls were read: nothing written.
+    await expect(
+      setControl(link, list, { control: 'ess_mode' }, 'keep_charged', {
+        beforeWrite: async () => put(settings, '/Settings/CGwacs/Hub4Mode', 3),
+      }),
+    ).rejects.toThrow(EXTERNAL_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    put(settings, '/Settings/CGwacs/Hub4Mode', 1);
+    // It takes over while the change is written: the change may not hold.
+    const keep = gx.knobs.onWrite;
+    gx.knobs.onWrite = (d, at) => {
+      keep?.(d, at);
+      put(settings, '/Settings/CGwacs/Hub4Mode', 3);
+    };
+    await expect(
+      setControl(link, list, { control: 'ess_mode' }, 'keep_charged', { settleMs: 0 }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
+    gx.knobs.onWrite = keep;
   });
 
   it('leaves ESS alone in a BatteryLife state it can’t name', async () => {

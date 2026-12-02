@@ -547,8 +547,13 @@ async function relayOneLock(link: ModbusLink): Promise<string | null> {
   // connected genset's start/stop (unit 1) may use relay 1 as its helper relay: switching that relay by hand could start
   // or stop it, so it goes through the generator control instead.
   // Unit 1 is often another device (a solar charger answers “unknown address”): only a generator answering there counts.
-  if ((await answersAs(link, GENSET_UNIT, 'generator').catch(() => null)) === true)
-    return RELAY_GENERATOR_TEXT;
+  // A genset that didn't answer at all (a timeout) may still be there: relay 1 stays alone then too.
+  const genset = await answersAs(link, GENSET_UNIT, 'generator').then(
+    (v) => v,
+    () => 'failed' as const,
+  );
+  if (genset === true) return RELAY_GENERATOR_TEXT;
+  if (genset === 'failed') return RELAY_UNKNOWN_TEXT;
   const generator = await answersAs(link, GX_UNIT, 'generator').catch(() => null);
   if (generator === false) return null;
   return generator ? RELAY_GENERATOR_TEXT : RELAY_UNKNOWN_TEXT;
@@ -843,6 +848,9 @@ export async function setControl(
       'refused',
       `It was changed since: it is ${lowerFirst(controlValueWords(c, shown.value))} now, so Whombat left it.`,
     );
+  // ESS may have gone to external control or Node-RED since the controls were read: asked again just before the write.
+  const essLock = await writeLock(link, c.unit, c.service, c.path);
+  if (essLock) throw new VictronError('refused', essLock);
   // Already so, read exactly in this session: nothing is written.
   if (leaveIfSame && expect === undefined && !shown.rounded && sameValue(shown.value, value))
     return {
@@ -866,6 +874,11 @@ export async function setControl(
   if (inputLimit && (await activeInput(link, c.unit).catch(() => undefined)) !== c.which)
     throw new ConnectionOutcomeUnknownError(
       'The inverter/charger switched AC input while Whombat changed the limit, so it can’t say which input took it. Check both limits before trying again.',
+    );
+  // Taken over while it was written (external control, Node-RED): the change may not hold.
+  if (check.taken && (await writeLock(link, c.unit, c.service, c.path)))
+    throw new ConnectionOutcomeUnknownError(
+      'Something else took over ESS while Whombat changed it, so Whombat can’t say the change holds. Check ESS before trying again.',
     );
   const after = check.now ? shows(check.now) : null;
   // A setpoint the GX said only rounded before can't be put back from.

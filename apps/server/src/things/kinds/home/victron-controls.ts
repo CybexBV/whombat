@@ -14,14 +14,19 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../../..
 import { ApiError, badRequest, conflict, UnknownOutcomeError } from '../../../lib/errors';
 import {
   amountWords,
+  COARSE_TEXT,
   type Control,
   type ControlChange,
   type ControlId,
   type ControlValue,
   controlValueWords,
   EV_MODE_WORDS,
+  EXTERNAL_TEXT,
   listControls,
   MODE_WORDS,
+  NO_INPUT_TEXT,
+  NODE_RED_TEXT,
+  RELAY_GENERATOR_TEXT,
   restartsGenerator,
   setControl,
 } from '../../../victron/controls';
@@ -168,7 +173,20 @@ export const isLive = (c: Pick<Control, 'control'>) => LIVE.has(c.control);
 
 /** The short words of a lock on a tile; the panel's hint says why. */
 function lockedState(c: Control): string {
-  return c.locked?.includes('Node-RED') ? 'Run by Node-RED' : 'Set by external control';
+  switch (c.locked) {
+    case EXTERNAL_TEXT:
+      return 'Set by external control';
+    case NODE_RED_TEXT:
+      return 'Run by Node-RED';
+    case RELAY_GENERATOR_TEXT:
+      return 'Used by the generator';
+    case NO_INPUT_TEXT:
+      return 'No input in use';
+    case COARSE_TEXT:
+      return 'Needs newer GX firmware';
+    default:
+      return 'Left alone for now';
+  }
 }
 
 /**

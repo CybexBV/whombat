@@ -339,6 +339,21 @@ describe('the charging station on its own', () => {
     expect(words.get(5016)).toBe(10);
   });
 
+  it('leaves the current alone when the station doesn’t say its minimum', async () => {
+    const { link, words } = station();
+    const blind: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (address === 5062) throw new ModbusError('timeout', 'no answer');
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(EVCS_ADAPTER.evcs_set?.(ctx(blind), { setting: 'current', value: 8 })).rejects.toMatchObject(
+      { reason: 'refused', message: expect.stringContaining('lowest current') },
+    );
+    expect(words.get(5016)).toBe(16);
+  });
+
   it('offers no Undo to a current the station no longer takes', async () => {
     const { link, words } = station();
     // 16 A now, but the station's maximum went down to 10 A.

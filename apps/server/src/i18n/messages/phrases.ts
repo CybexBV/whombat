@@ -424,6 +424,13 @@ export const PHRASES = splitPairs({
   ],
   'phrase.victronNodeRed': ['Node-RED runs Dynamic ESS here.', 'Node-RED regelt Dynamic ESS hier.'],
   'phrase.aboutWhat': ['About {what}', 'Ongeveer {what}'],
+  // Why a Victron control can't be changed now, in the tile's few words (the panel's hint says why).
+  'phrase.victronLockExternal': ['Set by external control', 'Ingesteld door externe besturing'],
+  'phrase.victronLockNodeRed': ['Run by Node-RED', 'Geregeld door Node-RED'],
+  'phrase.victronLockGenerator': ['Used by the generator', 'In gebruik voor het aggregaat'],
+  'phrase.victronLockNoInput': ['No input in use', 'Geen ingang in gebruik'],
+  'phrase.victronLockFirmware': ['Needs newer GX firmware', 'Nieuwere GX-firmware nodig'],
+  'phrase.victronLockLeft': ['Left alone for now', 'Voorlopig met rust gelaten'],
   // What a Victron change does, said before it.
   'phrase.victronNoteInverterOff': [
     'Everything the inverter powers loses power until you switch it back on.',

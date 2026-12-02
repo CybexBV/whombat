@@ -1,7 +1,7 @@
 import { ThingPageNotice, ThingPagePanel, ThingPageTab } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
-import type { Control } from '../../../victron/controls';
+import { type Control, EXTERNAL_TEXT, RELAY_GENERATOR_TEXT } from '../../../victron/controls';
 import type { DeviceReading, GxOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
 import { slotProblems } from '../slots';
@@ -361,15 +361,21 @@ describe('the Victron controls', () => {
 
   it('shows a control under external control without buttons, and says why', () => {
     const locked = CONTROLS.map((c) =>
-      c.control === 'ess_mode'
-        ? { ...c, value: 'external_control', locked: 'Something else sets its ESS.' }
-        : c,
+      c.control === 'ess_mode' ? { ...c, value: 'external_control', locked: EXTERNAL_TEXT } : c,
     );
     const panel = liveControlsPanel(locked, { buttons: { row: ROW } });
     const ess = tiles(panel).find((t) => t.id === 'ess_mode@100/settings');
     expect(ess?.buttons).toBeUndefined();
-    expect(ess?.state).toContain('external control');
-    expect(panel?.hint).toBe('Something else sets its ESS.');
+    expect(ess?.state).toBe('External control · Set by external control');
+    expect(panel?.hint).toBe(EXTERNAL_TEXT);
+    // Another lock says its own reason on the tile, not external control.
+    const relay = CONTROLS.find((c) => c.control === 'relay');
+    if (relay) {
+      const used = tiles(
+        liveControlsPanel([{ ...relay, locked: RELAY_GENERATOR_TEXT }], { buttons: { row: ROW } }),
+      );
+      expect(used[0]?.state).toContain('Used by the generator');
+    }
   });
 
   it('draws every button disabled with the reason on Look only', () => {
