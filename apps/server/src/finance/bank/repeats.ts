@@ -20,6 +20,12 @@
  * line when no set of them can. Anything else (a smaller set fits too, or all do but the two also run on, straight or
  * through the statements between) Whombat can't tell, and the line keeps the import from running (`unclear_repeat`)
  * rather than being skipped or stored twice.
+ *
+ * An export may say a movement in other words than another export of it (a longer remittance text, a payer's reference
+ * it leaves out) while its day and amount stay. So a line that no line of an overlapping statement says word for word,
+ * where that statement holds a line of the same day and amount that none of this one's says word for word either, may
+ * be that line: when the two statements can overlap there, weighing such lines as one (`otherWords`), it can't be told
+ * and keeps the import from running too. Two lines with different bank references are never one.
  */
 import { createHash } from 'node:crypto';
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
@@ -262,6 +268,95 @@ export function verdicts(
     if (l.occurrence < same) return 'repeat';
     if (l.occurrence < Math.max(same + unclear, reach)) return 'unclear';
     return 'new';
+  });
+}
+
+/** A line as matching in other words needs it: the movement it says, its amount and the bank's reference, if any. */
+type Said = { key: string; amount: number; bankRef?: string | null };
+
+/** Per key, how many of the lines say it. */
+function countKeys(list: readonly Said[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const l of list) out.set(l.key, (out.get(l.key) ?? 0) + 1);
+  return out;
+}
+
+/** The lines of `list` that no line of `other` says word for word, each as often as `list` holds it past those. */
+function unmatched(list: readonly Said[], other: readonly Said[]): Said[] {
+  const theirs = countKeys(other);
+  const taken = new Map<string, number>();
+  return list.filter((l) => {
+    const n = taken.get(l.key) ?? 0;
+    taken.set(l.key, n + 1);
+    return n >= (theirs.get(l.key) ?? 0);
+  });
+}
+
+/** How many lines of one amount may pair in other words: any two, except two that both have a bank reference. */
+function pairsInOtherWords(mine: readonly Said[], theirs: readonly Said[]): number {
+  const plain = (list: readonly Said[]) => list.filter((l) => !l.bankRef).length;
+  return Math.min(mine.length, theirs.length, plain(mine) + plain(theirs));
+}
+
+/**
+ * The amounts of the lines two lists of one day may both have: each line both say word for word (`sharedLines`), and
+ * past those, lines of one amount that say it in other words, as many as can pair.
+ */
+export function sharedInOtherWords(mine: readonly Said[], theirs: readonly Said[]): number[] {
+  const out = sharedLines(mine, theirs);
+  const left = { mine: unmatched(mine, theirs), theirs: unmatched(theirs, mine) };
+  for (const amount of new Set(left.mine.map((l) => l.amount))) {
+    const pairs = pairsInOtherWords(
+      left.mine.filter((l) => l.amount === amount),
+      left.theirs.filter((l) => l.amount === amount),
+    );
+    for (let i = 0; i < pairs; i++) out.push(amount);
+  }
+  return out;
+}
+
+/**
+ * Per line, the verdict `verdicts` gave, with a line it called new made `unclear` where another statement may hold it
+ * in other words: that statement holds a line of its day and amount that none of the statement's own lines (`own`, all
+ * of them) says word for word, while no line of it says this one word for word, a bank reference on both lines only
+ * when the two differ never; and the two statements can overlap there when such lines are taken as one (`relate`, with
+ * `sharedInOtherWords`). `others` are every line each other statement holds.
+ */
+export function otherWords(
+  lines: readonly Line[],
+  said: readonly Verdict[],
+  own: readonly Line[],
+  others: ReadonlyMap<string, readonly Held[]>,
+  relate: (statement: string, day: string) => Relation,
+): Verdict[] {
+  const mine = byDay(own);
+  // Per other statement and day: its lines' keys counted, and its lines none of this statement's says word for word.
+  const seen = new Map<string, { keys: Map<string, number>; left: Said[] }>();
+  const theirsOn = (statement: string, held: readonly Held[], day: string) => {
+    const key = JSON.stringify([statement, day]);
+    let found = seen.get(key);
+    if (!found) {
+      const theirs = held.filter((h) => h.day === day);
+      found = { keys: countKeys(theirs), left: unmatched(theirs, mine.get(day) ?? []) };
+      seen.set(key, found);
+    }
+    return found;
+  };
+  const ownKeys = new Map([...mine].map(([day, list]) => [day, countKeys(list)]));
+  return lines.map((l, i) => {
+    const verdict = said[i] as Verdict;
+    if (verdict !== 'new') return verdict;
+    for (const [statement, held] of others) {
+      const theirs = theirsOn(statement, held, l.day);
+      const left = theirs.left.filter((h) => h.amount === l.amount);
+      if (left.length === 0) continue;
+      // Said word for word by a line of the other statement: that line, as `verdicts` weighed it.
+      const wordForWord = Math.min(ownKeys.get(l.day)?.get(l.key) ?? 0, theirs.keys.get(l.key) ?? 0);
+      if (l.occurrence < wordForWord) continue;
+      if (pairsInOtherWords([l], left) === 0) continue;
+      if (relate(statement, l.day) !== 'apart') return 'unclear';
+    }
+    return verdict;
   });
 }
 

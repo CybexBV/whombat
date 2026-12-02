@@ -22,8 +22,8 @@
  *   bank's own reference by that reference, its day and its amount (the reference with another day or amount keeps the
  *   import from running); any other only when the two statements' days, times and balances say they overlap there,
  *   weighed against every line the other statement holds (its file says them, also those another statement brought
- *   before it), and the line keeps the import from running when they can't say (`repeats.ts`). Importing the same
- *   statements again stores nothing.
+ *   before it), and the line keeps the import from running when they can't say (`repeats.ts`); so does a line another
+ *   statement there may hold in other words (`otherWords`). Importing the same statements again stores nothing.
  * - The preview decides each line, and keeps with its answers what it weighed (`evidenceOf`): the other statements over
  *   the statement's days. A chunk writes the preview's answers only while that is still so under the lock; a statement
  *   that came in since, or more lines of one, refuses the chunk, and the next run reads everything anew.
@@ -75,12 +75,14 @@ import {
   type Line,
   meets,
   NO_EVIDENCE,
+  otherWords,
   ownLineHash,
   type Relation,
   refConflicts,
   relation,
   type Span,
   type StatementOver,
+  sharedInOtherWords,
   sharedLines,
   spanOfRow,
   statementsOver,
@@ -173,7 +175,9 @@ function lineOf(s: CamtStatement, e: CamtEntry): Line {
 
 /**
  * How statement `n` stands to other statements on the days of its `lines`: from their spans and every line each of
- * them holds (`members`; `unknown` names those whose every line can't be known, so only their times can tell).
+ * them holds (`members`; `unknown` names those whose every line can't be known, so only their times can tell). With
+ * `inOtherWords`, lines of one day and amount that say it in other words count as lines both may hold
+ * (`sharedInOtherWords`), as `otherWords` weighs them.
  */
 function relating(
   n: Span | null,
@@ -181,11 +185,11 @@ function relating(
   members: ReadonlyMap<string, readonly Held[]>,
   spans: ReadonlyMap<string, Span>,
   unknown: ReadonlySet<string> = new Set(),
-): (statement: string, day: string) => Relation {
+): (statement: string, day: string, inOtherWords?: boolean) => Relation {
   const mine = byDay(lines);
   const known = new Map<string, Relation>();
-  return (statement, day) => {
-    const key = JSON.stringify([statement, day]);
+  return (statement, day, inOtherWords = false) => {
+    const key = JSON.stringify([statement, day, inOtherWords]);
     const q = spans.get(statement);
     // A statement missing its days or balances is refused for that already; its lines are taken as they read.
     if (!n || !q) return 'same';
@@ -195,10 +199,35 @@ function relating(
     const theirs = unknown.has(statement)
       ? null
       : (members.get(statement) ?? []).filter((h) => h.day === day);
-    const r = relation(n, q, day, theirs && sharedLines(mine.get(day) ?? [], theirs), [...spans.values()]);
+    const shared = inOtherWords ? sharedInOtherWords : sharedLines;
+    const r = relation(n, q, day, theirs && shared(mine.get(day) ?? [], theirs), [...spans.values()]);
     known.set(key, r);
     return r;
   };
+}
+
+/**
+ * Per line, whether another statement brought it already (`verdicts`), with a line called new made `unclear` where an
+ * overlapping statement may hold it in other words (`otherWords`). `held` are the movements the other statements
+ * brought, `members` every line each holds (a statement missing there is known by the movements it brought).
+ */
+function decide(
+  lines: readonly Line[],
+  own: readonly Line[],
+  held: readonly Held[],
+  members: ReadonlyMap<string, readonly Held[]>,
+  relate: ReturnType<typeof relating>,
+): Verdict[] {
+  const others = new Map(members);
+  for (const h of held)
+    if (!members.has(h.statement)) others.set(h.statement, [...(others.get(h.statement) ?? []), h]);
+  return otherWords(
+    lines,
+    verdicts(lines, held, relate, [...members.values()].flat()),
+    own,
+    others,
+    (statement, day) => relate(statement, day, true),
+  );
 }
 
 /** A file's statements as the movements they hold, by reference, for statements of one account. */
@@ -500,12 +529,7 @@ export async function previewCamt(
     const inFileVerdicts: Verdict[] =
       copies[index] === 'repeat'
         ? own.map(() => 'repeat')
-        : verdicts(
-            own,
-            file.held,
-            relating(span, own, file.members, file.spans),
-            [...file.members.values()].flat(),
-          );
+        : decide(own, own, file.held, file.members, relating(span, own, file.members, file.spans));
     const firsts = s.entries.filter((e, i) => {
       if (inFileVerdicts[i] === 'unclear') say({ code: 'unclear_repeat', at: lineAt(e), blocking: true });
       if (inFileVerdicts[i] !== 'repeat') return true;
@@ -605,11 +629,12 @@ export async function previewCamt(
     const left = s.entries.flatMap((e, i) =>
       mine.has(e.lineHash) || mine.has(ownLineHash(e.lineHash, s.statementRef)) ? [] : [i],
     );
-    const said = verdicts(
+    const said = decide(
       left.map((i) => own[i] as Line),
+      own,
       held,
+      members,
       relating(span, own, members, spans, stored.unknown),
-      [...members.values()].flat(),
     );
     const repeats = s.entries.map(() => false);
     for (const [n, i] of left.entries()) {
@@ -675,6 +700,8 @@ export async function previewCamt(
     .filter((d): d is string => !!d)
     .sort();
   // The figures of one account's statements, as the preview shows them; a file for several accounts shows counts only.
+  // A line that may be one another statement brought leaves the money in and out unknown: nothing adds up then.
+  const unsure = problems.some((p) => p.code === 'unclear_repeat');
   const first = statements[0];
   const account = first?.iban ? byIban.get(first.iban) : undefined;
   const bank =
@@ -687,6 +714,7 @@ export async function previewCamt(
           ...(beforeUnknown ? { beforeUnknown } : {}),
         })
       : null;
+  if (bank && unsure) bank.addsUp = false;
   return {
     preview: previewOf({
       from: days[0] ?? null,
