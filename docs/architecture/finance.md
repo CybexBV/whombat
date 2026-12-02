@@ -480,8 +480,11 @@ says whether its opening plus its own lines gives its closing (`balanced`): the 
 stored (`linesInFile`), so lines an earlier overlapping file brought still count; the sum of its stored lines is exact or
 refused (`too_large`). It also says how far it opens from where the account's statement before it closed (`gap`, with
 that statement's last day), exact or refused (`too_large`): the statement before it is, of the account's statements
-ending on the last day before its first day, the one that ends last by the bank's times, else their balances
-(`bank/order.ts`), never the one stored last; when that can't be told it says so (`beforeUnknown`) and gives no gap.
+that end before it starts (on an earlier day, or on its first day when both give times and that one ends by them at or
+before its start: `endsBefore`), the one that ends last by the bank's times, else their balances (`bank/order.ts`,
+`lastBefore`, as the import's preview weighs it), never the one stored last; when that can't be told it says so
+(`beforeUnknown`) and gives no gap. The Bank card says a gap after a statement of the same day as missing earlier that
+day.
 Statements come newest last day first; of an account's statements ending the same day, the one ending last comes
 first, by the same order, weighed against every one of them ending that day; when that can't be told each says so
 (`orderUnknown`). With `latest` the answer is each account's latest statement alone, chosen that way among all of its
@@ -670,10 +673,20 @@ itself). Under the lock each chunk takes those answers only while that is still 
 more lines of one, refuses the chunk (`unclear_repeat`), and the next run reads the file and the stored statements
 anew. A line it calls a repeat must find that movement stored, and a line with a bank reference it calls new must not
 find it stored as often as its count.
+An export may say a movement in other words than another export of it (a longer remittance text, a payer's reference
+it leaves out). So a line no line of an overlapping statement says word for word, where that statement holds a line of
+the same day and amount none of this one's lines says word for word, is `unclear_repeat` too when the two statements
+can overlap there with such lines taken as one (`otherWords`, `sharedInOtherWords`; two different bank references are
+never one): in one file, across files and, through the evidence each chunk carries, under the lock. A preview with
+such a line says nothing adds up.
 A statement the file holds twice (the same
 account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
 statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
-statements under one account and reference in one file are `duplicate` (blocking) on the preview. Each statement's own
+statements under one account and reference in one file are `duplicate` (blocking) on the preview. The times its copies
+give are gathered, each end from whichever copy gives it: a copy is weighed against all of them, so one with days only
+never lets two copies with other times pass, and the first copy, which is stored, carries them all, to be compared with
+a statement stored under the reference and to fill each end that one was stored without (the start and the end on
+their own). Each statement's own
 problems (a line its reader couldn't read, which it leaves out of the lines, a line without a day, a missing balance)
 are said before it is taken for a copy, for one stored before or for one the file's earlier run stored part of, and
 block the file as they would on their own; the same problem of two copies is said once. The preview says a line the
@@ -683,12 +696,14 @@ once. Its opening and closing are those of the statement that starts first and t
 one day ordered by the bank's times, else by their balances (one opens where the other closed; `bank/order.ts`); when
 that still leaves statements with other figures it says so (`bank.unordered`: no opening or closing, nothing adds up).
 The preview checks that each statement balances and that it follows on from the closing of the statement before it:
-the one, of the file's and of those stored, that ends last on the last day before its first day, of one day by the
-bank's times, else their balances (`order.ts`, `lastBefore`, which the Bank route uses too), never by which came in
-first, so an extract inside a longer statement follows on from nothing. When that one can't be told, the preview and
+the one, of the file's and of those stored, that ends last before it starts (on an earlier day, or on its first day by
+the bank's times, both given), of one day by the bank's times, else their balances (`order.ts`, `lastBefore`, which the
+Bank route uses too), never by which came in first, so an extract inside a longer statement follows on from nothing. When that one can't be told, the preview and
 its card say so (`bank.beforeUnknown`) and say no gap. A file's chunks are cut in the order its preview read the
 statements (`depends.statementOrder`: by days, then the bank's times); a preview kept before that order runs by days
-only, so a run an earlier release started resumes at the chunk it stopped at. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
+only, so a run an earlier release started resumes at the chunk it stopped at. A chunk holds at most as many statement
+heads (500) and lines (2,000) as its command takes: it is cut before a head only when it holds 500 already, so every
+chunk an earlier release cut that its command could take is cut the same. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
 and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
 every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
 
