@@ -404,6 +404,11 @@ describe('a statement’s times on its balances', () => {
     expect(parseCamt053(xml).statements[0]).toMatchObject({ fromAt: null, toAt: null, problems: [] });
   });
 
+  it('takes no times from balances stamped with one moment', () => {
+    const [statement] = parseCamt053(balanceTimes('2026-12-01T18:00:00', '2026-12-01T18:00:00')).statements;
+    expect(statement).toMatchObject({ fromDate: '2026-12-01', fromAt: null, toAt: null, problems: [] });
+  });
+
   it('refuses balance times that run backwards', () => {
     const [statement] = parseCamt053(balanceTimes('2026-12-01T12:00:00', '2026-12-01T08:00:00')).statements;
     expect(statement?.problems).toEqual([{ code: 'unreadable', at: 'statement S-1 dates' }]);

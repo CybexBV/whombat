@@ -319,8 +319,11 @@ function statement(element: XmlElement, index: number): CamtStatement {
     .sort();
   const fromDate = start?.day ?? first?.day ?? bookingDates[0] ?? null;
   const toDate = end?.day ?? last?.day ?? bookingDates[bookingDates.length - 1] ?? null;
-  const fromAt = start?.at ?? first?.at ?? null;
-  const toAt = end?.at ?? last?.at ?? null;
+  // Both balances stamped with one moment (the time the file was made) bound no hours: no times rather than an hour
+  // that would set it apart from every other export of the day.
+  const stamped = first?.at != null && first.at === last?.at;
+  const fromAt = start?.at ?? (stamped ? null : first?.at) ?? null;
+  const toAt = end?.at ?? (stamped ? null : last?.at) ?? null;
   if (fromAt && toAt && fromAt > toAt) problem('unreadable', placeAt`statement ${name} dates`);
   if (fromDate && toDate && fromDate > toDate) problem('unreadable', placeAt`statement ${name} dates`);
   // A line booked outside the statement's days isn't part of what its balances say.
