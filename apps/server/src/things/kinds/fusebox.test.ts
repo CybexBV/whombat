@@ -635,6 +635,47 @@ describe('the page (FP-06…FP-11), in slots', () => {
     expect(panel(v, 'limits')?.kind === 'gallery').toBe(true);
   });
 
+  it('lists a watch-only subscription as such and leaves it out of the working counts', () => {
+    const WATCH = `gwa_${'9'.repeat(24)}`;
+    const watched = {
+      key: WATCH,
+      label: 'watch@example.com',
+      provider: 'antigravity',
+      plan: 'Pro',
+      noFiveHourLimit: false,
+      watchOnly: true,
+      status: 'ok' as const,
+      until: null,
+      windows: [
+        { kind: 'other' as const, label: 'Gemini', usedPct: 25, resetsAt: null, status: 'ok' as const },
+      ],
+    };
+    const v = fuseboxView(input({ snapshot: { ...SNAPSHOT, others: [watched] } }));
+    const subs = panel(v, 'subscriptions');
+    if (subs?.kind !== 'table') throw new Error('no subscriptions');
+    // The four Claude and ChatGPT ones work; the watch-only one is listed but not counted.
+    expect(subs.rows).toHaveLength(5);
+    expect(subs.meta).toBe('All 4 working');
+    expect(subs.rows.find((r) => r.id === WATCH)?.cells.status).toMatchObject({
+      text: 'Watch only',
+      dot: 'off',
+    });
+    const inv = panel(v, 'gateway');
+    const line = inv?.kind === 'list' ? inv.items.find((i) => i.id === 'subscriptions') : undefined;
+    expect(line).toMatchObject({ detail: '1 watch only', figure: { value: '5', note: 'All working' } });
+
+    // Only watch-only ones: nothing takes requests, so nothing is called working.
+    const alone = fuseboxView(
+      input({ snapshot: { ...SNAPSHOT, accounts: [], signedIn: new Set<string>(), others: [watched] } }),
+    );
+    const only = panel(alone, 'subscriptions');
+    expect(only?.kind === 'table' && only.meta).toBeUndefined();
+    const aloneInv = panel(alone, 'gateway');
+    const aloneLine =
+      aloneInv?.kind === 'list' ? aloneInv.items.find((i) => i.id === 'subscriptions') : undefined;
+    expect(aloneLine?.figure?.note).toBeUndefined();
+  });
+
   it('draws the forecast only when it is within the range ahead (FP-S03)', () => {
     const week = (range: FuseboxInput['range']) => {
       const c = panel(fuseboxView(input({ range })), 'claude-week');

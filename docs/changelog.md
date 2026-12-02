@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 2 December 2026
+
+- Fusebox’s page lists an Antigravity subscription Fusebox only watches as “Watch only”, and no longer counts it as
+  working.
+
 ## 1 December 2026
 
 - Adding your phone with the letters on your Whombat’s screen works again on a Whombat you installed yourself: the
