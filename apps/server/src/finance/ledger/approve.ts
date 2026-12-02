@@ -30,6 +30,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
+import { creditItem } from '../booking/facts';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
 import { type ProposalRow, toFinanceProposal } from '../views';
@@ -201,6 +202,7 @@ export async function checkDraftFits(
   lock = false,
 ): Promise<void> {
   await checkDossier(db, row, lock);
+  await checkCreditLink(db, row);
   await checkBankLine(db, row, baseCurrency, lock);
   await checkOpenItems(db, row);
   // Its lines still point only into its business. An import's lines are Whombat's own reading of the business's file.
@@ -229,6 +231,46 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
     .where(and(eq(financeQuestions.dossierId, row.dossierId), eq(financeQuestions.status, 'open')))
     .limit(1);
   if (asks) throw financeError('not_ready', 'Answer this document’s questions first, then post its booking.');
+}
+
+/**
+ * A credit note linked to its invoice reduces that invoice and no other: every line of the draft on the receivables or
+ * payables account names the invoice's item. Whoever made the draft (Whombat before the link changed, the assistant or
+ * the owner by hand), one that names another item, or a link that can't settle its invoice any more (paid since, moved,
+ * set aside), is outdated: posting it would leave the linked invoice open and reduce another.
+ */
+async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
+  if (!row.dossierId) return;
+  const [dossier] = await db
+    .select({
+      id: financeDossiers.id,
+      kind: financeDossiers.kind,
+      adminId: financeDossiers.adminId,
+      counterpartyId: financeDossiers.counterpartyId,
+      fields: financeDossiers.fields,
+      relatedDossierId: financeDossiers.relatedDossierId,
+    })
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, row.dossierId));
+  if (!dossier) return;
+  const credited = await creditItem(db, dossier);
+  if (credited.link === 'none') return;
+  if (credited.link === 'ask') throw financeError('draft_outdated', OUTDATED);
+  const withItem = row.lines.filter((l) => l.itemRef);
+  if (withItem.length === 0) return;
+  const items = await db
+    .select({ code: financeAccounts.code })
+    .from(financeAccounts)
+    .where(
+      and(
+        eq(financeAccounts.adminId, row.adminId),
+        inArray(financeAccounts.code, [...new Set(withItem.map((l) => l.accountCode))]),
+        inArray(financeAccounts.role, ['receivables', 'payables']),
+      ),
+    );
+  const onItems = new Set(items.map((a) => a.code));
+  if (withItem.some((l) => onItems.has(l.accountCode) && l.itemRef !== credited.itemRef))
+    throw financeError('draft_outdated', OUTDATED);
 }
 
 /**

@@ -454,6 +454,8 @@ export const QuestionReason = z.enum([
   'unknown_vat',
   'check_fields',
   'paid_by_other',
+  // A credit note whose linked invoice it can't settle: another party or currency, not a live invoice, or paid.
+  'credit_link',
 ]);
 export type QuestionReason = z.infer<typeof QuestionReason>;
 

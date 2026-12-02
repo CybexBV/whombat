@@ -151,6 +151,26 @@ describe('a purchase invoice', () => {
     expect(result.lines[0]?.vatBase).toBe(-10000);
   });
 
+  it('books a linked credit note on its invoice’s item, whatever number it names', () => {
+    const credit = fields({
+      documentType: 'credit_note',
+      invoiceNumber: 'CRN/9',
+      creditedInvoiceNumber: 'INV-2027-001',
+    });
+    const linked = ok(
+      book({ kind: 'purchase_credit_note', fields: credit, creditedItemRef: 'fcp_acmesupplies1:INV2027002' }),
+    );
+    expect(linked.lines.filter((l) => l.itemRef).map((l) => [l.accountCode, l.itemRef])).toEqual([
+      ['1600', 'fcp_acmesupplies1:INV2027002'],
+    ]);
+    // The number stays the credit note's own; an invoice ignores a link.
+    expect(linked.invoiceNumber).toBe('CRN/9');
+    const invoice = ok(
+      book({ kind: 'purchase_invoice', fields: fields(), creditedItemRef: 'fcp_acmesupplies1:INV2027002' }),
+    );
+    expect(invoice.lines.at(-1)?.itemRef).toBe('fcp_acmesupplies1:INV2027001');
+  });
+
   it('refuses a credit note whose amounts carry a minus sign, which would book it as an invoice', () => {
     const minus = fields({
       documentType: 'credit_note',

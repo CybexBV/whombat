@@ -6,8 +6,13 @@
  * the rest open and a reversal puts it back. Reads only; inside a command they read the command's transaction.
  */
 import type { AccountRole, OpenItem, VatCode } from '@whombat/core';
-import type { BookingAccount, BookingCounterparty, OpenItemFacts } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNotNull, lte, type SQL, sql } from 'drizzle-orm';
+import {
+  type BookingAccount,
+  type BookingCounterparty,
+  itemRefFor,
+  type OpenItemFacts,
+} from '@whombat/core/finance';
+import { and, asc, desc, eq, inArray, isNotNull, lte, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -18,6 +23,7 @@ import {
   financeLines,
   financePostings,
   financeProposals,
+  financeQuestions,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { inSnapshot } from '../ledger/snapshot';
@@ -278,4 +284,146 @@ export function toOpenItem(row: OpenItemRow): OpenItem {
     dossierId: row.dossierId,
     dueDate: row.dueDate,
   };
+}
+
+/** Why a credit note's link can't settle the invoice it points to. */
+export type CreditLinkMisfit = 'not_invoice' | 'other_party' | 'other_currency' | 'no_item' | 'not_open';
+
+/**
+ * Where a credit note's open-item line books. `none`: it has no link, so the number it names decides, as for any
+ * credit note. `item`: the item of the invoice it is linked to; the owner's link wins over the number the credit note
+ * names. `ask`: the link can't settle that item safely, so the owner decides before any draft and nothing posts
+ * against the number instead.
+ */
+export type CreditItem =
+  | { link: 'none' }
+  | { link: 'item'; itemRef: string }
+  | { link: 'ask'; why: CreditLinkMisfit };
+
+type DossierFacts = typeof financeDossiers.$inferSelect;
+
+/** The invoice kind each credit note settles. */
+const CREDITED_KIND: Partial<Record<string, DossierFacts['kind']>> = {
+  purchase_credit_note: 'purchase_invoice',
+  sales_credit_note: 'sales_invoice',
+};
+
+/** Statuses of a dossier that is no live invoice: nothing to settle. */
+const SET_ASIDE = new Set<string>(['duplicate', 'not_invoice', 'error']);
+
+/**
+ * The item a linked credit note settles (see `CreditItem`). The link fits when it points to a live invoice of the
+ * credit note's own side in its business, from the same supplier (or customer), in the same currency, with an item:
+ * the one its booking opened, or while it isn't booked, the one its number will open. A booked invoice must still have
+ * at least the credit note open (in the books' currency; in another currency, anything open), unless the owner said to
+ * book it anyway: a credit note on a paid invoice is money the other side owes back, which is theirs to decide.
+ */
+export async function creditItem(
+  db: Reader,
+  note: Pick<DossierFacts, 'id' | 'kind' | 'adminId' | 'counterpartyId' | 'fields' | 'relatedDossierId'>,
+): Promise<CreditItem> {
+  const invoiceKind = CREDITED_KIND[note.kind];
+  if (!invoiceKind || !note.relatedDossierId) return { link: 'none' };
+  const ask = (why: CreditLinkMisfit): CreditItem => ({ link: 'ask', why });
+  const [invoice] = await db
+    .select({
+      id: financeDossiers.id,
+      kind: financeDossiers.kind,
+      status: financeDossiers.status,
+      adminId: financeDossiers.adminId,
+      counterpartyId: financeDossiers.counterpartyId,
+      fields: financeDossiers.fields,
+    })
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, note.relatedDossierId));
+  if (
+    !invoice ||
+    invoice.kind !== invoiceKind ||
+    SET_ASIDE.has(invoice.status) ||
+    !note.adminId ||
+    invoice.adminId !== note.adminId
+  )
+    return ask('not_invoice');
+  if (!note.counterpartyId || invoice.counterpartyId !== note.counterpartyId) return ask('other_party');
+  const [books] = await db
+    .select({ currency: financeAdministrations.baseCurrency })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, note.adminId));
+  const base = books?.currency ?? 'EUR';
+  const currency = note.fields.currency ?? base;
+  if ((invoice.fields.currency ?? base) !== currency) return ask('other_currency');
+  const role = invoiceKind === 'sales_invoice' ? 'receivables' : 'payables';
+  const booked = invoice.status === 'booked';
+  const itemRef = booked
+    ? await bookedItem(db, invoice.id, role)
+    : itemRefFor(invoice.counterpartyId, invoice.fields.invoiceNumber);
+  if (!itemRef) return ask('no_item');
+  // An item's key names its counterparty: one of another counterparty's is never this credit note's to settle.
+  if (!itemRef.startsWith(`${note.counterpartyId}:`)) return ask('other_party');
+  if (booked) {
+    const open = await openOnItem(db, note.adminId, itemRef, role);
+    const credit = currency === base ? (note.fields.totalGross ?? note.fields.amountDue) : null;
+    const short = open <= 0 || (credit !== null && credit > open);
+    if (short && !(await bookedAnyway(db, note.id, note.relatedDossierId))) return ask('not_open');
+  }
+  return { link: 'item', itemRef };
+}
+
+/** The item a booked invoice's latest posting opened on its side; null when it opened none, or more than one. */
+async function bookedItem(db: Reader, dossierId: string, role: AccountRole): Promise<string | null> {
+  const [posted] = await db
+    .select({ entryId: financeProposals.entryId })
+    .from(financeProposals)
+    .where(and(eq(financeProposals.dossierId, dossierId), eq(financeProposals.status, 'posted')))
+    .orderBy(desc(financeProposals.approvedAt), desc(financeProposals.createdAt))
+    .limit(1);
+  if (!posted?.entryId) return null;
+  const refs = await db
+    .selectDistinct({ itemRef: financeLines.itemRef })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        eq(financeLines.entryId, posted.entryId),
+        isNotNull(financeLines.itemRef),
+        eq(financeAccounts.role, role),
+      ),
+    );
+  return refs.length === 1 ? (refs[0]?.itemRef ?? null) : null;
+}
+
+/** What is open on one item of an administration, in its own direction (as `openItems` works it out). */
+async function openOnItem(db: Reader, adminId: string, itemRef: string, role: AccountRole): Promise<number> {
+  const [sum] = await db
+    .select({
+      balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)`.mapWith(
+        exactCents,
+      ),
+    })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        eq(financeLines.itemRef, itemRef),
+        eq(financeAccounts.role, role),
+      ),
+    );
+  const balance = sum?.balance ?? 0;
+  return role === 'receivables' ? balance : -balance;
+}
+
+/** Whether the owner said to book the credit note on this very invoice although it wasn't open for it. */
+async function bookedAnyway(db: Reader, dossierId: string, invoiceId: string): Promise<boolean> {
+  const answered = await db
+    .select({ answer: financeQuestions.answer })
+    .from(financeQuestions)
+    .where(
+      and(
+        eq(financeQuestions.dossierId, dossierId),
+        eq(financeQuestions.reason, 'credit_link'),
+        eq(financeQuestions.status, 'answered'),
+      ),
+    );
+  return answered.some((q) => q.answer?.accepted === true && q.answer.relatedDossierId === invoiceId);
 }

@@ -23,6 +23,7 @@ import { and, asc, eq, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzl
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeQuestions } from '../../db/schema/index';
+import { creditItem } from '../booking/facts';
 import { findCounterparty, findOrCreateCounterparty } from '../counterparties';
 import { DOCUMENT_REASONS, type DocumentReason, openQuestionsOf } from './questions';
 import type { DossierRow } from './views';
@@ -285,6 +286,9 @@ export async function planDossier(tx: Tx, next: DossierRow, options: PlanOptions
     wanted.add('amounts_mismatch');
   if (failing.some((c) => !AMOUNT_CHECKS.has(c.id)) && !accepted.has('check_fields'))
     wanted.add('check_fields');
+  // A credit note in a business, linked to an invoice it can't settle safely, waits for the owner to link the right
+  // one (or say to book it on a paid one anyway): booking never falls back to the number it names.
+  if (next.adminId && (await creditItem(tx, next)).link === 'ask') wanted.add('credit_link');
 
   // Booking's own questions (paid by another business, which VAT) hold the dossier too, until booking settles them.
   const others = open.filter((q) => !(DOCUMENT_REASONS as readonly string[]).includes(q.reason));

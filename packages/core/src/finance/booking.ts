@@ -87,6 +87,8 @@ export type BookingMissing =
   | 'amounts'
   | 'account'
   | 'fx_rate'
+  // A credit note linked to an invoice it can't settle safely: the owner decides first.
+  | 'credit_link'
   | `role:${AccountRole}`;
 
 /** What the owner should know about a proposal that was built. */
@@ -198,6 +200,11 @@ export interface InvoiceBookingInput {
    * rate). Left out, such a line is left for review rather than guessed.
    */
   reverseChargeRate?: string | null;
+  /**
+   * The open item a credit note settles: that of the invoice the owner linked it to, which wins over the number the
+   * credit note names (that number stays on it as what the document says). Left out, the number decides.
+   */
+  creditedItemRef?: string | null;
 }
 
 interface VatGroup {
@@ -365,7 +372,8 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
   const description = describe(partyName, fields.invoiceNumber);
   const itemNumber =
     credit && fields.creditedInvoiceNumber ? fields.creditedInvoiceNumber : fields.invoiceNumber;
-  const itemRef = itemRefFor(counterpartyId, itemNumber);
+  const itemRef =
+    credit && input.creditedItemRef ? input.creditedItemRef : itemRefFor(counterpartyId, itemNumber);
   if (!itemRef) notes.add('no_item_ref');
   const documentId = input.documentId ?? null;
   // Revenue and VAT due are credits on a sale; expense and input VAT are debits on a purchase.

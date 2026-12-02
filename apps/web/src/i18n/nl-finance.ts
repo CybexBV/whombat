@@ -324,6 +324,9 @@ export const NL_FINANCE = {
   'fin.q.paid_by_other': 'Betaald door een ander bedrijf',
   'fin.q.paid_by_other.line': 'Een ander bedrijf heeft dit betaald. De factuur blijft waar hij is.',
   'fin.q.paid_by_other.lineFrom': '{business} heeft dit betaald. De factuur blijft waar hij is.',
+  'fin.q.credit_link': 'Welke factuur verlaagt hij?',
+  'fin.q.credit_link.line':
+    'Deze creditnota kan de gekoppelde factuur niet verlagen, of die is al betaald. Vraag {assistant} de juiste te koppelen.',
   'fin.q.linesTotal': 'regels {lines}, totaal {total}',
   'fin.q.likeOne': 'net als die van {date}',
   'fin.q.emptyTitle': 'Geen vragen',
