@@ -75,12 +75,14 @@ export function bankLineFacts(row: BankLineRow): BankLineFacts {
 
 /**
  * What draft payments of an administration already take of each item, in the item's direction. A payment is a bank
- * line's draft, whatever kind it was saved as (the same rule approving checks open items by).
+ * line's draft, whatever kind it was saved as (the same rule approving checks open items by). The drafts of
+ * `exceptBankLineId` don't count: a line drafted again is matched against what is open without the draft it replaces.
  */
 async function pendingPayments(
   tx: Tx,
   adminId: string,
   items: readonly OpenItemRow[],
+  exceptBankLineId: string | null,
 ): Promise<Map<string, number>> {
   const sides = new Map(items.map((i) => [i.itemRef, i.side]));
   const drafts = await tx
@@ -94,6 +96,7 @@ async function pendingPayments(
   const pending = new Map<string, number>();
   const settled = new Set<string>();
   for (const draft of drafts) {
+    if (exceptBankLineId && draft.bankLineId === exceptBankLineId) continue;
     if (!isBankBooking(draft, draft.lines)) continue;
     for (const l of draft.lines) {
       const side = l.itemRef ? sides.get(l.itemRef) : undefined;
@@ -290,11 +293,15 @@ export async function settleBankLineQuestions(
   return [...new Set(closed.flatMap((q) => (q.adminId ? [q.adminId] : [])))];
 }
 
-/** Reads what matching needs for the administrations of some lines, and the other administrations' items. */
+/**
+ * Reads what matching needs for the administrations of some lines, and the other administrations' items.
+ * `exceptBankLineId`: a line drafted again, whose own draft takes nothing of the items it is matched with.
+ */
 async function matchingFacts(
   tx: Tx,
   burrowId: string,
   adminIds: readonly string[],
+  exceptBankLineId: string | null = null,
 ): Promise<{ byAdmin: Map<string, AdminMatching>; all: OpenItemRow[] }> {
   const admins = await tx
     .select({ id: financeAdministrations.id })
@@ -308,7 +315,7 @@ async function matchingFacts(
   for (const adminId of new Set(adminIds)) {
     const chart = await bookingChart(tx, burrowId, adminId);
     const mine = all.filter((i) => i.administrationId === adminId);
-    const items = lessPending(mine, await pendingPayments(tx, adminId, mine));
+    const items = lessPending(mine, await pendingPayments(tx, adminId, mine, exceptBankLineId));
     byAdmin.set(adminId, { chart, items });
   }
   return { byAdmin, all };
@@ -478,8 +485,9 @@ export function listenForBankLines(): () => void {
 
 /**
  * The owner's own request for a draft from a line (`bank.act` `propose`): a sure match or the bank's costs as the rule
- * would, else the suspense account. A line booked already can't get another. A line in another currency than the
- * books' is booked at the rate the owner gives (`fxRate`); without one, the rate is what is missing.
+ * would, else the suspense account. A line booked already can't get another; one with a draft gets a new one, matched
+ * against what is open without the draft it replaces. A line in another currency than the books' is booked at the rate
+ * the owner gives (`fxRate`); without one, the rate is what is missing.
  */
 export async function proposeForBankLine(
   tx: Tx,
@@ -489,7 +497,8 @@ export async function proposeForBankLine(
   fxRate: string | null = null,
 ): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
   if (fxRate !== null && !isFxRate(fxRate)) throw badRequest('The rate must be above zero.');
-  const { byAdmin } = await matchingFacts(tx, ctx.burrow.id, [line.adminId]);
+  // A line that has a draft already is matched as if it had none: the new draft supersedes it.
+  const { byAdmin } = await matchingFacts(tx, ctx.burrow.id, [line.adminId], line.id);
   const own = byAdmin.get(line.adminId) as AdminMatching;
   const fx = fxRate === null ? null : { rate: fxRate, source: 'manual' as const };
   const out = await bookLine(tx, ctx, line, own, [], { madeBy, fallback: true, fx });

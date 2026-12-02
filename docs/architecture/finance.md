@@ -436,7 +436,8 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
 
 1. It answers the earlier result for a known key.
 2. It locks the proposal and checks `expectedVersion` and that the proposal is a draft.
-3. A draft for a dossier posts only while that dossier is `proposed` in the draft's administration. A payment's draft
+3. A draft for a dossier posts only while that dossier is `proposed` in the draft's administration, and refuses with
+   `not_ready` while a question about the dossier is open (a booked dossier takes no answer). A payment's draft
    posts only while what it settles of each open item is still open: an item that is settled, or has less left than
    the draft takes, refuses it. A payment is any booking of a bank line (`isBankBooking`), whatever kind it was saved
    as. Both refusals are `draft_outdated`, and the owner drafts again. An item the journal
@@ -800,11 +801,14 @@ A drafted line becomes `proposed` with its proposal. A line that has a live draf
 
 **Proposals** (`booking/proposals.ts`, `commands/booking.ts`). The owner lists, reads, makes, changes and rejects
 proposals. A proposal is read with its `problems`, worked out from the chart, the closed months and the start date. A
-proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A change needs
+proposal made by hand is the owner's (`person`), or the assistant's in the owner's turn. A draft for a dossier is made
+only while the dossier is `ready` or `proposed` with no question open, by the route and the assistant's tool alike
+(`not_ready` otherwise): a dossier the owner still has to check waits for their answers. A change needs
 `expectedVersion` and keeps the draft a draft; it may carry the whole set of lines. A changed draft becomes the
 changer's, so a later draft run leaves it alone. The assistant's lines carry no placeholder mark, so while the draft
 holds Whombat's guess, a line it leaves on the account that has the suspense role now keeps the mark; only the owner's
-save drops it. A bank line's draft, made or changed, has the bank line stamped on its lines on the statement's bank
+save drops it. A new draft of the assistant's for a dossier or bank line with a live draft keeps that draft's guess the
+same way. A bank line's draft, made or changed, has the bank line stamped on its lines on the statement's bank
 account (`bankLineId`); a line naming any other bank line loses it. A line's other links must stay in the draft's
 business (`ledger/links.ts`), or the save is `bad_request`:
 
@@ -822,14 +826,16 @@ After a posting:
   booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
   line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase).
 
-Rejecting a draft keeps the owner's reason on it (`rejectReason`) and gives its dossier back as `ready` and its bank
-line as `new`. Reversing an entry does the same for
-the dossier and bank line it booked.
+Rejecting a draft keeps the owner's reason on it (`rejectReason`) and gives its bank line back as `new` and its dossier
+back to where the planner puts it (`planDossier`, the dossier as it stood with its draft): `ready` when everything about
+it is settled, else `needs_review`, with its questions brought in line as any change of a dossier brings them. No draft
+follows by itself. Reversing an entry does the same for the dossier and bank line it booked.
 
 **`finance.bankAct`** sets a bank line aside (`ignore`, which rejects its draft), brings it back (`restore`), or asks
 for a draft (`propose`). A line in another currency than the books' is drafted only at the rate the owner gives
 (`fxRate`, books' currency per unit of the line's); without one, `fx_rate` is what is missing. A draft asked for is
-matched as above; a line with no sure match goes to the suspense account,
+matched as above, a line that has a draft already without what that draft takes of the items (the new one replaces
+it); a line with no sure match goes to the suspense account,
 and so does what a payment takes beyond its item, each marked as Whombat's guess (`placeholder`): the draft waits until
 someone chooses where the money goes. A payroll line Whombat can't place is marked the same way. A booked line refuses
 all three.
@@ -1050,6 +1056,11 @@ runner's file fetch shows it an answer or a file on one in full (`financeTurnNow
 turn marked already gets them too, also one that may not read the books in full (a desk question that called a Finance
 tool by name): the mark closes, it never opens a read. The prompt itself shows Finance answers as
 `read_conversation` does (below): a turn in a thread of a flat room reads the room's top-level answers as one line.
+A running turn's follow-ups (`runtime/steering.ts`) bring a Finance answer or card, the owner's note under a Finance
+card or a message with a Finance file only into a turn marked as a Finance turn, its words and files read by the same
+check as its prompt; for any other turn the offer stops before such a message (`ownTurnMessages` with the turn's mark),
+and it runs as its own turn, a Finance turn from its start. The mark is what the turn's engine was told, so a turn that
+runs with every tool never takes one in.
 What the assistant posts in such a turn, or in any turn marked already, is a Finance answer: `postMessage` stores
 `messages.finance` (migration 0066), asking the same question as it posts (`postedWithFinance`), so a reply before the first Finance call isn't one and every reply after is. A
 card that moves to the end of its thread off a Finance answer (`domain/card-move.ts`) keeps the mark, whoever moves it. The

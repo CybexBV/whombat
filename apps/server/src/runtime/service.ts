@@ -879,7 +879,8 @@ export class RunnerRuntime {
     this.showThinking(row, !reason && body.thinking && row.mode !== 'answer');
     // Folders a browser_preview of this turn waits for (BT-48).
     const previews = previewsFor(this.services).forRunner(id);
-    // The person's follow-ups: merged when the runner delivered them, offered while they wait (steering.md SX-07).
+    // The person's follow-ups: merged when the runner delivered them, offered while they wait (steering.md SX-07). The
+    // row as this beat left it: what Finance gave back is offered only to a turn marked as a Finance turn.
     const inject = reason ? [] : await this.followUps.beat(renewed[0] as DispatchRow, body.injected ?? []);
     return {
       cancel: reason !== null,

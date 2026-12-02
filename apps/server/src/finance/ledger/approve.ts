@@ -27,6 +27,7 @@ import {
   financeLines,
   financePostings,
   financeProposals,
+  financeQuestions,
 } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
 import { financeError, publishFinanceChanged, staleError } from '../module';
@@ -209,7 +210,9 @@ export async function checkDraftFits(
 
 /**
  * A draft for a dossier books it only while the dossier waits on it (`proposed`) in the draft's own business:
- * otherwise the dossier moved or changed after the draft was made, and posting would book the wrong thing.
+ * otherwise the dossier moved or changed after the draft was made, and posting would book the wrong thing. Nor while a
+ * question about it is open (a draft made before drafts waited for the answers): a booked dossier takes no answer, so
+ * the question would stay open for good.
  */
 async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promise<void> {
   if (!row.dossierId) return;
@@ -220,6 +223,12 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
   const [dossier] = lock ? await read.for('update') : await read;
   if (dossier?.adminId !== row.adminId || dossier.status !== 'proposed')
     throw financeError('draft_outdated', OUTDATED);
+  const [asks] = await db
+    .select({ id: financeQuestions.id })
+    .from(financeQuestions)
+    .where(and(eq(financeQuestions.dossierId, row.dossierId), eq(financeQuestions.status, 'open')))
+    .limit(1);
+  if (asks) throw financeError('not_ready', 'Answer this document’s questions first, then post its booking.');
 }
 
 /**

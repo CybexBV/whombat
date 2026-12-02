@@ -422,6 +422,7 @@ describe('drafts from ready dossiers', () => {
       invoice({
         invoiceNumber: '2027-002',
         issueDate: '2027-02-15',
+        supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
         totalNet: 1000,
         totalVat: 210,
         totalGross: 1210,
@@ -431,9 +432,14 @@ describe('drafts from ready dossiers', () => {
     await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [next.dossierId] });
     const [draft] = await proposalsOf({ dossierId: next.dossierId });
     if (!draft) throw new Error('no draft');
+    // Rejected on a day the invoice's own date has come: the dossier goes back to where its checks leave it.
+    const real = t.services.clock;
+    t.services.clock = () => new Date('2027-02-20T10:00:00Z');
     const rejected = await call('POST', `/proposals/${draft.id}/reject`, {
       expectedVersion: 1,
       reason: 'Not ours',
+    }).finally(() => {
+      t.services.clock = real;
     });
     expect(rejected.statusCode, rejected.body).toBe(200);
     // The owner's reason stays on the proposal to read.

@@ -24,7 +24,11 @@
  * never keeps the dispatch out. A message Whombat posts for the
  * person with more for the agent than the chat shows (a brief, a Feedback handoff's report) reaches the agent whole only
  * as the request of a turn of its own: it is never offered, and a follow-up is offered only up to it. It also never
- * coalesces into a queued follow-up (`domain/dispatch.ts`), so the merge finds its own queued turn.
+ * coalesces into a queued follow-up (`domain/dispatch.ts`), so the merge finds its own queued turn. What Finance gave
+ * back (a Finance answer or card, the owner's note under a Finance card, a message with a Finance file) is offered only
+ * to a turn marked as a Finance turn (`dispatches.finance`), which is what its engine was told: a turn without the mark
+ * runs with every tool, so the offer stops before such a message as it does before a brief, and it runs as its own turn,
+ * which has Finance in view from its start (docs/architecture/finance.md).
  *
  * What a follow-up is offered with is fixed at its first offer and kept in memory per turn (SX-10), so a report always
  * means those messages. The merge runs under the burrow lock (serialized with the enqueue that coalesces); a message
@@ -40,11 +44,13 @@ import { isDeskQuestion } from '../desk/talk-mark';
 import { ownTurnMessages } from '../domain/agent-brief';
 import { enqueueInSession } from '../domain/dispatch';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
-import { dispatchAttachments } from '../files/dispatch';
+import { dispatchAttachmentRows, toAttachmentRef } from '../files/access';
 import { loadMessages } from '../read/messages';
 import type { Services } from '../services';
 import { publishDispatch } from './activity';
 import { type DispatchRow, WINDOW_SIZE } from './context';
+import { financeShownTo } from './finance-view';
+import { financeAnswersAsLines } from './outsiders-view';
 
 /** `dispatches.error` of a follow-up merged into a running turn: `merged:<that turn's id>` (SX-11). */
 export const MERGED_ERROR_PREFIX = 'merged:';
@@ -265,8 +271,8 @@ export class FollowUps {
       const carried = await this.#carried(db, turn, q, desk);
       if (!carried?.length) break;
       // Only up to a message that needs a turn of its own: the merge queues it, and what follows it, as a follow-up of
-      // its own, which then runs as its own turn.
-      const own = await ownTurnMessages(db, turn.burrowId, turn.agentId, carried);
+      // its own, which then runs as its own turn. For a turn without Finance in view, a Finance message is one.
+      const own = await ownTurnMessages(db, turn.burrowId, turn.agentId, carried, { finance: turn.finance });
       const cut = carried.findIndex((m) => own.has(m.id));
       const offerable = cut === -1 ? carried : carried.slice(0, cut);
       if (!offerable.length) break;
@@ -360,19 +366,32 @@ export class FollowUps {
     return carried.length && carried[0]?.id === first.id ? carried : null;
   }
 
-  /** The follow-up's messages as the agent reads them, with the files the turn may fetch (runnerFetch's own rule). */
+  /**
+   * The follow-up's messages as the agent reads them, with the files the turn may fetch (runnerFetch's own rule). What
+   * Finance gave back is read in full, and its files listed, only by a turn its engine was told is a Finance turn (its
+   * mark) that may read it now; anywhere else it is the fixed line and no file. The offer already stops before such a
+   * message for a turn without the mark: this keeps the rule should one still be among them.
+   */
   async #items(
     turn: DispatchRow,
     queuedId: string,
     rows: Parameters<typeof loadMessages>[1],
   ): Promise<TurnInjection[]> {
     const db = this.#services.db;
-    const shown = await loadMessages(db, rows, turn.agentId);
-    const out: TurnInjection[] = [];
-    for (const message of shown) {
-      const attachments = await dispatchAttachments(db, turn, WINDOW_SIZE, [message]);
-      out.push({ dispatchId: queuedId, messageId: message.id, message, attachments });
-    }
-    return out;
+    let asked: Promise<boolean> | undefined;
+    const inView = () => {
+      asked ??= turn.finance ? financeShownTo(db, turn.id) : Promise.resolve(false);
+      return asked;
+    };
+    const shown = await financeAnswersAsLines(db, await loadMessages(db, rows, turn.agentId), turn, inView);
+    const files = await dispatchAttachmentRows(db, turn, WINDOW_SIZE, inView);
+    return shown.map((message) => ({
+      dispatchId: queuedId,
+      messageId: message.id,
+      message,
+      attachments: files
+        .filter((f) => f.messageId === message.id)
+        .map((f) => toAttachmentRef(f, turn.conversationId)),
+    }));
   }
 }

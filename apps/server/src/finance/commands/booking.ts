@@ -120,6 +120,7 @@ export const financeReverseEntry = financeCommand({
     if (!out.replay) {
       const freed = await afterReversal(tx, ctx, out.reversedEntryId);
       if (freed.length > 0) publishFinanceChanged(ctx, ownerId, entry.adminId, freed);
+      if (freed.includes('questions')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return out;
   },
