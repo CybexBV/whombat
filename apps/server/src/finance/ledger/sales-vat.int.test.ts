@@ -2,8 +2,9 @@
  * VAT at 21% and 9% that fits what it is on (docs/architecture/finance.md): a sale whose VAT isn't its rate of the
  * turnover is saved with VAT to review and refused at posting, while a correct sale, a credit note, an invoice whose
  * lines each had their VAT rounded and the codes without VAT post as before. The VAT return lists a sale like that
- * posted before this check, and a purchase whose input VAT doesn't fit, and stops listing an entry once it is reversed.
- * Needs Postgres: drafts, dossiers and the journal are rows, and the posting checks and the return read them.
+ * posted before this check, and a purchase whose input VAT doesn't fit. A reversal and the entry it undoes cancel out
+ * only in a return that holds them both; one that falls in a return on its own is listed there when what it undoes
+ * didn't fit, measured by that entry's invoice. Needs Postgres: drafts, dossiers and the journal are rows, and the posting checks and the return read them.
  */
 import { randomBytes } from 'node:crypto';
 import { type InvoiceFields, newId, type ProposalLine } from '@whombat/core';
@@ -89,6 +90,17 @@ async function post(entryDate: string, lines: ProposalLine[]): Promise<string> {
   const res = await approve(made.id, made.version);
   expect(res.statusCode, res.body).toBe(200);
   return res.json().entry.id as string;
+}
+
+/** Reverses a posted entry on a day; the reversal's id. */
+async function reverse(entryId: string, entryDate: string): Promise<string> {
+  const res = await call('POST', `/entries/${entryId}/reverse`, {
+    entryDate,
+    reason: 'Booked wrong',
+    idempotencyKey: `undo-${entryId}`,
+  });
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json().reversal.id as string;
 }
 
 const vat = async (period: string) => {
@@ -360,12 +372,83 @@ describe('the VAT return', () => {
       ],
     });
     // Reversed, the sale is corrected: neither it nor its reversal is listed, and they cancel out.
-    const undone = await call('POST', `/entries/${sale}/reverse`, {
-      entryDate: '2027-04-20',
-      reason: 'VAT left off',
-      idempotencyKey: `undo-${sale}`,
-    });
-    expect(undone.statusCode, undone.body).toBe(200);
+    await reverse(sale, '2027-04-20');
     expect(await vat('2027-Q2')).toMatchObject({ '1a': [0, 0], toReview: [[purchase, 'vat_mismatch']] });
+  });
+
+  it('keeps a quarter’s warning when the entry is reversed in a later one, and lists the reversal where it lands', async () => {
+    // €20 of input VAT on a €100 purchase at 21%, and a sale posted before the check without its VAT.
+    const purchase = await post('2028-01-15', [
+      line('4220', 10000, 0, 'nl_high'),
+      line('1520', 2000, 0, 'nl_high'),
+      line('1600', 0, 12000),
+    ]);
+    const sale = await writtenBefore('2028-01-20', [
+      ['1300', 10000, 0, null],
+      ['8000', 0, 10000, 'nl_high'],
+    ]);
+    const purchaseUndone = await reverse(purchase, '2028-04-10');
+    const saleUndone = await reverse(sale, '2028-04-11');
+    // The first quarter still counts both as they were booked, so it still lists them.
+    expect(await vat('2028-Q1')).toMatchObject({
+      '1a': [10000, 0],
+      '5b': 2000,
+      toReview: [
+        [purchase, 'vat_mismatch'],
+        [sale, 'vat_mismatch'],
+      ],
+    });
+    // The second counts only their undoing, which doesn't fit either.
+    expect(await vat('2028-Q2')).toMatchObject({
+      '1a': [-10000, 0],
+      '5b': -2000,
+      toReview: [
+        [purchaseUndone, 'vat_mismatch'],
+        [saleUndone, 'vat_mismatch'],
+      ],
+    });
+    // The year's return holds both sides of each, which cancel out.
+    expect(await vat('2028')).toMatchObject({ '1a': [0, 0], '5b': 0, toReview: [] });
+  });
+
+  it('lists neither side when an entry and its reversal fall in the same quarter', async () => {
+    const purchase = await post('2028-07-15', [
+      line('4220', 10000, 0, 'nl_high'),
+      line('1520', 2000, 0, 'nl_high'),
+      line('1600', 0, 12000),
+    ]);
+    await reverse(purchase, '2028-08-10');
+    expect(await vat('2028-Q3')).toMatchObject({ '5b': 0, toReview: [] });
+  });
+
+  it('lists neither quarter when an invoice whose lines each had their VAT rounded is reversed in the next', async () => {
+    const dossierId = await seedSale({
+      ...emptyInvoiceFields(),
+      documentType: 'invoice',
+      invoiceNumber: 'V-2028-101',
+      issueDate: '2028-11-02',
+      currency: 'EUR',
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Voorbeeld Holding B.V.', vatId: 'NL000099998B57' },
+      buyer: { ...emptyInvoiceFields().buyer, name: 'Example Trading B.V.' },
+      totalNet: 123400,
+      totalVat: 25910,
+      totalGross: 149310,
+      vat: [{ vatCode: null, rate: '21', base: 123400, vat: 25910 }],
+      lines: Array.from({ length: 10 }, (_, i) => ({
+        description: `Uren week ${i + 1}`,
+        quantity: '1',
+        net: 12340,
+        rate: '21',
+      })),
+    });
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
+    const [row] = await db().select().from(financeProposals).where(eq(financeProposals.dossierId, dossierId));
+    if (!row) throw new Error('no draft');
+    const posted = await approve(row.id, row.version);
+    expect(posted.statusCode, posted.body).toBe(200);
+    // One turnover line four cents off 21%: the invoice's ten lines account for it, on either side of the new year.
+    await reverse(posted.json().entry.id as string, '2029-01-08');
+    expect(await vat('2028-Q4')).toMatchObject({ '1a': [123400, 25910], toReview: [] });
+    expect(await vat('2029-Q1')).toMatchObject({ '1a': [-123400, -25910], toReview: [] });
   });
 });
