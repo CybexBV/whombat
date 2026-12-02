@@ -46,7 +46,18 @@ def _add_newer_models():
     upstream.model_aliases = {alias: model_catalog.native_model(alias) for alias in model_catalog.ALIASES}
 
 
+# An agent without a chosen model runs on Claude Code's `default`, the account's own pick. Hermes asks by this exact
+# name whether the model sees images; unlisted, it turned every picture into “I couldn't see it” and sent the agent to
+# vision_analyze. Every model Claude Code picks sees images. No window: which model `default` is depends on the plan.
+DEFAULT_MODEL = "default"
+
+
+def _default_model_sees_images():
+    model_catalog.MODEL_CAPABILITIES.setdefault(DEFAULT_MODEL, {"supports_vision": True})
+
+
 _add_newer_models()
+_default_model_sees_images()
 
 # Claude Code names its own caller, as OpenClaw leaves it: the plugin's `hermes-agent` name drew Anthropic's
 # “third-party apps draw from extra usage” refusal on Team and Enterprise plans (hermes-official-plugins#296).
