@@ -10,6 +10,8 @@ them once they have been tried on Beta.
   Finance.
 - Fusebox’s page lists an Antigravity subscription Fusebox only watches as “Watch only”, and no longer counts it as
   working.
+- On Android, Chat no longer stops halfway down the screen with the new chat button floating in the middle after the
+  keyboard closed on its own (a sheet closing, switching apps, sharing).
 
 ## 1 December 2026
 

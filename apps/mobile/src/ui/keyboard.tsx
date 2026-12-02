@@ -37,6 +37,9 @@ export function useKeyboardPadding(rest: number, open: number) {
  * It measures itself in the app's window each time the keyboard starts and stops moving, and when its own layout
  * changes (a folding phone opened with the keyboard up). The library's own view measured once, on the phone's screen
  * rather than in the window, so on some phones it lifted a reply box well above the keyboard.
+ *
+ * On Android the keyboard can also go away with no movement at all (a sheet closing over it, another app, a share):
+ * the library reports that only from 1.21.12 on. Before, the last height stayed and Chat's list ended halfway down.
  */
 export function KeyboardAvoidingView({
   style,
