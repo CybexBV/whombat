@@ -146,3 +146,27 @@ describe('a business’s addresses', () => {
     expect(saved.vatTaxNumber).toBe(' kept ');
   });
 });
+
+describe('a new business', () => {
+  it('needs only the legal name: the short name is the legal name without its legal form', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const sent: Record<string, unknown>[] = [];
+    const session = services.client.session;
+    const call = session.call.bind(session);
+    vi.spyOn(session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === f.administrationsCreate.id) sent.push(input.body as never);
+      return call(ep, input, options);
+    });
+    renderApp('/settings?tab=finance&admin=new', services);
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    // Only what is missing is named: the books' first day is already there.
+    screen.getByText('Fill in the legal name.');
+    expect(sent).toHaveLength(0);
+    await user.type(screen.getByLabelText('Legal name'), 'Voorbeeld Werk B.V.');
+    expect((screen.getByLabelText('Short name') as HTMLInputElement).placeholder).toBe('Voorbeeld Werk');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ legalName: 'Voorbeeld Werk B.V.', name: 'Voorbeeld Werk' });
+  });
+});

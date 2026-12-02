@@ -13,6 +13,8 @@ them once they have been tried on Beta.
   Finance.
 - In Settings → Finance, a business’s Dutch address fills in by itself from its postcode and house number, and spaces
   typed in the form’s fields stay.
+- Adding a business in Finance needs only its legal name: the short name is optional and comes from the legal name
+  when you leave it empty.
 - Fusebox’s page lists an Antigravity subscription Fusebox only watches as “Watch only”, and no longer counts it as
   working.
 - On Android, Chat no longer stops halfway down the screen with the new chat button floating in the middle after the

@@ -238,6 +238,33 @@ export function normalizeName(value: string | null | undefined): string | null {
   return name || null;
 }
 
+/** How long a business's short name may be (the contracts' `name`). */
+export const SHORT_NAME_MAX = 60;
+
+/**
+ * A business's short name made from its legal name, when the owner gives none: the legal name as written, without a
+ * legal form at its end (`Voorbeeld Holding B.V.` → `Voorbeeld Holding`), at most `SHORT_NAME_MAX` characters. Null
+ * when the legal name is empty.
+ */
+export function shortNameOf(legalName: string | null | undefined): string | null {
+  const words = (legalName ?? '').trim().split(/\s+/).filter(Boolean);
+  const form = (w: string) => LEGAL_FORMS.has(w.toLowerCase().replace(/[^a-z]/g, ''));
+  while (words.length > 1) {
+    const last = words[words.length - 1] as string;
+    const pair = words.length > 2 ? `${words[words.length - 2]}${last}` : '';
+    // `B V` and `N. V.` are one form written in two.
+    if (/^[a-z]\.?$/i.test(last) && pair && form(pair)) words.splice(-2, 2);
+    else if (form(last)) words.pop();
+    else break;
+  }
+  const name = words
+    .join(' ')
+    .replace(/[\s,;:–—-]+$/, '')
+    .slice(0, SHORT_NAME_MAX)
+    .trim();
+  return name || null;
+}
+
 /** A postcode as a key (`1234 ab` → `1234AB`). */
 export function normalizePostcode(value: string | null | undefined): string | null {
   if (!value) return null;

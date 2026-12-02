@@ -13,6 +13,7 @@ import {
   normalizePostcode,
   normalizeRegistrationId,
   normalizeVatId,
+  shortNameOf,
 } from './fields.js';
 
 describe('normalizers', () => {
@@ -205,5 +206,20 @@ describe('checking fields', () => {
       iban: ['supplier.iban'],
       currency: ['currency'],
     });
+  });
+});
+
+describe('a short name from the legal name', () => {
+  it('is the legal name without the legal form at its end', () => {
+    expect(shortNameOf('Voorbeeld Holding B.V.')).toBe('Voorbeeld Holding');
+    expect(shortNameOf('  Voorbeeld  Holding,  BV ')).toBe('Voorbeeld Holding');
+    expect(shortNameOf('Voorbeeld N. V.')).toBe('Voorbeeld');
+    expect(shortNameOf('Stichting Voorbeeld')).toBe('Stichting Voorbeeld');
+    // A name that is only a form stays as it is.
+    expect(shortNameOf('B.V.')).toBe('B.V.');
+    expect(shortNameOf('Voorbeeld')).toBe('Voorbeeld');
+    expect(shortNameOf(`${'Voorbeeld '.repeat(10)}B.V.`)?.length).toBeLessThanOrEqual(60);
+    expect(shortNameOf('   ')).toBeNull();
+    expect(shortNameOf(null)).toBeNull();
   });
 });

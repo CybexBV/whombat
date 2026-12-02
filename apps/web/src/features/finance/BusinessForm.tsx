@@ -17,7 +17,14 @@ import type {
 } from '@whombat/core';
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
-import { dutchPostcode, HOUSE_NUMBER_MAX, houseNumberText, streetParts } from '@whombat/core/finance';
+import {
+  dutchPostcode,
+  HOUSE_NUMBER_MAX,
+  houseNumberText,
+  SHORT_NAME_MAX,
+  shortNameOf,
+  streetParts,
+} from '@whombat/core/finance';
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -96,13 +103,15 @@ function tidy(text: string | null, oneLine = false): string | null {
 
 /**
  * What a form saves. A field keeps its spaces while it is typed in (a space typed between two words must stay) and
- * loses those around it here; a field the form didn't change (`before`) stays as it was. The first address (the one
+ * loses those around it here; an empty short name becomes the legal name without its legal form; a field the form didn't change (`before`) stays as it was. The first address (the one
  * it shows) emptied is left out, and the others are kept as they are. The form keeps the emptied address while it is
  * open, so its fields don't fill with the next one as they clear. An empty first address the business already had
  * stays as it was.
  */
 export function savedDraft(draft: Draft, before: Draft | null = null): Draft {
-  const out: Draft = { ...draft, legalName: draft.legalName.trim(), name: draft.name.trim() };
+  const legalName = draft.legalName.trim();
+  // The short name is optional: left empty, it is the legal name without its legal form.
+  const out: Draft = { ...draft, legalName, name: draft.name.trim() || (shortNameOf(legalName) ?? '') };
   for (const key of TEXT_FIELDS) if (!before || draft[key] !== before[key]) out[key] = tidy(draft[key]);
   const [shown, ...rest] = draft.addresses;
   if (!shown) return out;
@@ -171,7 +180,8 @@ function Form({
   const [draft, setDraft] = useState<Draft>(() => (admin ? draftOf(admin) : newBusinessDraft(today())));
   const [chart, setChart] = useState<Chart>('nl_small_business');
   const [effectiveFrom, setEffectiveFrom] = useState(today());
-  const [missing, setMissing] = useState(false);
+  // What the owner must still fill in, said once they press Save.
+  const [missing, setMissing] = useState<{ legalName: boolean; startDate: boolean } | null>(null);
   const [saved, setSaved] = useState(false);
   const create = useFinanceChange(burrow, f.administrationsCreate);
   const update = useFinanceChange(burrow, f.administrationsUpdate);
@@ -193,11 +203,12 @@ function Form({
   const back = () => navigate({ to: '/settings', search: { tab: 'finance' } as never });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!draft.legalName.trim() || !draft.name.trim() || !draft.startDate) {
-      setMissing(true);
+    const lacking = { legalName: !draft.legalName.trim(), startDate: !draft.startDate };
+    if (lacking.legalName || lacking.startDate) {
+      setMissing(lacking);
       return;
     }
-    setMissing(false);
+    setMissing(null);
     if (!admin) {
       create.mutate({ body: { ...savedDraft(draft), chart } }, { onSuccess: back });
       return;
@@ -228,6 +239,7 @@ function Form({
               value={draft.legalName}
               maxLength={200}
               required
+              aria-invalid={missing?.legalName || undefined}
               onChange={(e) => set('legalName', e.target.value)}
             />
           )}
@@ -238,8 +250,8 @@ function Form({
               id={id}
               className={fin.inp}
               value={draft.name}
-              maxLength={60}
-              required
+              maxLength={SHORT_NAME_MAX}
+              placeholder={shortNameOf(draft.legalName) ?? ''}
               onChange={(e) => set('name', e.target.value)}
             />
           )}
@@ -390,6 +402,7 @@ function Form({
               type="date"
               value={draft.startDate}
               required
+              aria-invalid={missing?.startDate || undefined}
               onChange={(e) => set('startDate', e.target.value)}
             />
           )}
@@ -448,7 +461,17 @@ function Form({
         ) : null}
       </section>
 
-      {missing ? <p className={fin.formError}>{t('fin.biz.missing')}</p> : null}
+      {missing ? (
+        <p className={fin.formError}>
+          {t(
+            missing.legalName && missing.startDate
+              ? 'fin.biz.missing'
+              : missing.legalName
+                ? 'fin.biz.missingLegalName'
+                : 'fin.biz.missingStart',
+          )}
+        </p>
+      ) : null}
       {financeRefusal(update.error)?.code === 'stale' ? null : (
         <Refusal error={create.error ?? update.error} />
       )}
