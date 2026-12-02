@@ -435,6 +435,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): dispatches.from_desk, a nullable boolean saying whether a turn came from the desk screen, set when it is made and carried through retries and resumes, so Finance never reads the question to decide it. The release before it never reads it and its inserts leave it null, which this release reads as can't be told: such a turn is told by its question while that is there and gets no Finance once it is gone. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0071_finance_times_desk_decisions": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_bank_statements.from_at and to_at, the statement's own start and end times when its file gives them, so statements of one day are ordered by the bank's times; and approvals.decided_at_desk, whether a yes or no was given at the desk screen, so the turn it wakes stays a desk turn however late its action runs. All nullable. The release before it never reads them and its inserts leave them null, read as not given. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

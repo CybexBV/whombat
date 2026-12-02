@@ -579,6 +579,12 @@ export const financeBankStatements = pgTable(
     statementRef: text('statement_ref').notNull(),
     fromDate: day('from_date').notNull(),
     toDate: day('to_date').notNull(),
+    /**
+     * The statement's own start and end times, when its file gives them (`FrDtTm`, `ToDtTm`): they order statements of
+     * the same day. Null when the file gives days only, and for statements stored before they were kept.
+     */
+    fromAt: ts('from_at'),
+    toAt: ts('to_at'),
     openingBalance: amount('opening_balance').notNull(),
     closingBalance: amount('closing_balance').notNull(),
     currency: text('currency').notNull(),
