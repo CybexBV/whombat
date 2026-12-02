@@ -279,6 +279,21 @@ textarea.inp {
   font-size: 14px;
 }
 
+/* A mailbox can have many labels: the list scrolls inside the dialog instead of stretching it. */
+.folderList {
+  max-height: 264px;
+  overflow-y: auto;
+}
+
+.folderList .checkLine {
+  display: flex;
+  margin-bottom: 0;
+}
+
+.folderList .checkLine small {
+  font-weight: 400;
+}
+
 .inline {
   display: flex;
   flex-wrap: wrap;

@@ -972,6 +972,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({
           folders: [
             { id: 'INBOX', name: 'Inbox' },
+            { id: 'whombat:received', name: 'All received mail (inbox and archive)' },
             { id: 'Label_invoices', name: 'Invoices' },
             { id: 'Label_receipts', name: 'Receipts' },
           ],

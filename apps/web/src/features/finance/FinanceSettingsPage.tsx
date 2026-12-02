@@ -33,7 +33,13 @@ import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { lastClosed, nextToClose } from './model';
 import { businessesWords, Chevron, Dot, fin, Notice, PlainSelect, Refusal, today } from './parts';
-import { AccountsModal, BankAccountModal, MailSourceModal, ReopenModal } from './SettingsModals';
+import {
+  AccountsModal,
+  BankAccountModal,
+  MailSourceModal,
+  mailFolderName,
+  ReopenModal,
+} from './SettingsModals';
 
 const f = api.finance;
 
@@ -333,6 +339,8 @@ function Mailboxes({
   const [open, setOpen] = useState<FinanceMailSource | 'new' | null>(null);
   const list = sources.data?.sources ?? [];
   const email = (id: string) => connectors.data?.connections.find((c) => c.id === id)?.email;
+  const folderOf = (s: FinanceMailSource) =>
+    mailFolderName(t, s.provider, { id: s.folderId, name: s.folderName });
   return (
     <div className={fin.sgroup}>
       <h2>{t('fin.set.mail')}</h2>
@@ -349,10 +357,10 @@ function Mailboxes({
               <Icon icon={Mail} size={17} />
             </span>
             <span className={fin.tx}>
-              <b>{email(s.connectionId) ?? s.folderName}</b>
+              <b>{email(s.connectionId) ?? folderOf(s)}</b>
               <small>
                 {t('fin.set.mailRow', {
-                  label: s.folderName,
+                  label: folderOf(s),
                   businesses: businessesWords(s.administrationIds, admins, fmt),
                   date: fmt.day(s.activeFrom),
                 })}
@@ -389,6 +397,7 @@ function Mailboxes({
           burrow={burrow}
           admins={admins}
           source={open === 'new' ? null : open}
+          sources={list}
           onClose={() => setOpen(null)}
         />
       ) : null}
