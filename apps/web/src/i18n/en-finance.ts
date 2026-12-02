@@ -80,7 +80,7 @@ export const EN_FINANCE = {
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
   'fin.err.not_ready':
-    'This can’t be ready yet: it needs a business and a supplier or customer, and it can’t be a duplicate.',
+    'This can’t be ready yet: it needs a business and a supplier or customer, its open questions answered, and it can’t be a duplicate.',
   'fin.err.duplicate_number':
     'Another invoice from this supplier has that number already. Change the number first.',
   'fin.err.import_problems':

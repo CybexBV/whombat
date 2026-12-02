@@ -79,7 +79,7 @@ export const NL_FINANCE = {
   'fin.err.upload_mismatch': 'Het bestand kwam niet heel aan. Probeer het opnieuw.',
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',
   'fin.err.not_ready':
-    'Dit kan nog niet klaarstaan: er moet een bedrijf en een leverancier of klant bij, en het mag geen dubbele zijn.',
+    'Dit kan nog niet klaarstaan: er moet een bedrijf en een leverancier of klant bij, de open vragen moeten beantwoord zijn en het mag geen dubbele zijn.',
   'fin.err.duplicate_number':
     'Een andere factuur van deze leverancier heeft dat nummer al. Pas eerst het nummer aan.',
   'fin.err.import_problems':
