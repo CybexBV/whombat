@@ -7,27 +7,38 @@
  * question, its turn, the Finance mark and the activity rows are rows, and posting, queuing and retrying go through the
  * commit pipeline.
  */
-import { newId } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { newId, VAULT_ASK_DECLINE } from '@whombat/core';
+import { and, asc, desc, eq, ilike, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { financeCardDeclined } from '../approvals/finance-card';
 import type { AgentAuth } from '../auth/agent-tokens';
+import { decideApproval, undoDecision } from '../commands/approvals';
 import { deleteMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
-import { activities, dispatches, messages } from '../db/schema/index';
-import { financeSetEnabled } from '../finance/commands/settings';
+import {
+  activities,
+  approvals,
+  dispatches,
+  financeAccounts,
+  messages,
+  searchDocuments,
+} from '../db/schema/index';
+import { financeCreateAdministration, financeSetEnabled } from '../finance/commands/settings';
 import { financeReader, financeServedIn } from '../finance/module';
+import { actOnGuide } from '../guides/commands';
 import { callTool } from '../mcp/server';
 import { withToolActivity } from '../runtime/activity-mcp';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { retryDispatch } from '../runtime/failure';
 import { FollowUps } from '../runtime/steering';
 import { IDS } from '../seed/test-world';
+import { loadShareThread } from '../shares/snapshot';
 import { deletedAfterRead } from '../test/deleted-after-read';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { agentTokenFor } from '../test/tokens';
 import { deskAnswer } from './finance-line';
-import { atTheDesk, newTurnFromDesk } from './origin';
+import { atTheDesk, newTurnFromDesk, storedOrigin } from './origin';
 import { createDeskTalk, type DeskTalkHost, type DeskTalks, deskClientId } from './talk';
 
 const t = useTestServer({ seed: true, env: { WHOMBAT_VOICE: 'fake' } });
@@ -452,5 +463,286 @@ describe('a turn from the desk stays one', () => {
     const woken = await queuedFor(done.result.id);
     expect(woken.fromDesk).toBe(true);
     expect(await served(woken)).toBe(false);
+  });
+});
+
+/** The owner's business, as a Finance card's title names it. */
+const BUSINESS = 'Voorbeeld Holding';
+let books: { adminId: string; expense: string; liability: string } | null = null;
+
+/** The owner's books with one business, made once. */
+async function theBooks() {
+  if (books) return books;
+  const made = await t.commit(IDS.mara, financeCreateAdministration, {
+    name: BUSINESS,
+    legalName: `${BUSINESS} B.V.`,
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: '12345678',
+    vatId: 'NL000099998B57',
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: '2027-01-01',
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+  });
+  if (made.status !== 'ok') throw new Error('no business');
+  const accounts = await t.services.db
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.adminId, made.result.id))
+    .orderBy(asc(financeAccounts.code));
+  books = {
+    adminId: made.result.id,
+    expense: accounts.find((a) => a.type === 'expense' && !a.role)?.code ?? '',
+    liability: accounts.find((a) => a.type === 'liability' && !a.role)?.code ?? '',
+  };
+  return books;
+}
+
+/** A phone turn in the thread drafts a booking and asks the owner with a card to post it. */
+async function bookingCardIn(root: string) {
+  const { adminId, expense, liability } = await theBooks();
+  const auth = await phoneTurnReadingBooks(root);
+  const drafted = await callTool(t.services, auth, 'finance_propose', {
+    administrationId: adminId,
+    kind: 'memorial',
+    entryDate: '2027-01-30',
+    description: 'Printer ink',
+    lines: [
+      { accountCode: expense, debit: 4321, description: 'Printer ink' },
+      { accountCode: liability, credit: 4321, description: 'Printer ink' },
+    ],
+  });
+  expect(drafted.isError, JSON.stringify(drafted.structuredContent)).not.toBe(true);
+  const proposal = (drafted.structuredContent as { proposal: { id: string; version: number } }).proposal;
+  const asked = await callTool(t.services, auth, 'finance_post', {
+    proposalId: proposal.id,
+    expectedVersion: proposal.version,
+  });
+  const approvalId = (asked.structuredContent as { approvalId: string }).approvalId;
+  const [card] = await t.services.db.select().from(approvals).where(eq(approvals.id, approvalId));
+  if (!card) throw new Error(`no card: ${JSON.stringify(asked.structuredContent)}`);
+  return card;
+}
+
+/** The owner's latest message in a thread. */
+async function lastFromOwner(root: string) {
+  const [row] = await t.services.db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.threadRootId, root), eq(messages.authorId, IDS.mara)))
+    .orderBy(desc(messages.ord))
+    .limit(1);
+  if (!row) throw new Error('nothing from the owner');
+  return row;
+}
+
+describe('a no to a Finance card', () => {
+  it('names nothing of the books, with a note or without: in a share, in search and at the desk', async () => {
+    const { id } = await talks.start({ text: 'Can you book the printer ink?', continue: false });
+    const root = await postedFor(id);
+    const noted = await bookingCardIn(root.id);
+    expect(noted.title).toContain(BUSINESS);
+    const note = `Not on ${BUSINESS}’s books, it was for home.`;
+    const no = await t.commit(IDS.mara, decideApproval, { number: noted.number, decision: 'decline', note });
+    expect(no.status).toBe('ok');
+    const withNote = await lastFromOwner(root.id);
+    // In the owner's Chat the reply keeps their note; it is a Finance message, so only there it reads in full.
+    expect(withNote.text).toContain(financeCardDeclined(null));
+    expect(withNote.text).toContain(note);
+    expect(withNote.text).not.toContain(noted.title);
+    expect(withNote.finance).toBe(true);
+
+    const bare = await bookingCardIn(root.id);
+    expect(
+      (await t.commit(IDS.mara, decideApproval, { number: bare.number, decision: 'decline' })).status,
+    ).toBe('ok');
+    const withoutNote = await lastFromOwner(root.id);
+    expect(withoutNote.id).not.toBe(withNote.id);
+    expect(withoutNote.text).toContain(financeCardDeclined(null));
+    expect(withoutNote.text).not.toContain(BUSINESS);
+
+    // The desk screen showing this conversation.
+    const session = await talks.session();
+    const shown = session.messages.map((m) => m.id);
+    expect(shown).toEqual(expect.arrayContaining([withNote.id, withoutNote.id]));
+    expect(session.messages.find((m) => m.id === withNote.id)?.paragraphs.join(' ')).toContain('Finance');
+    expect(JSON.stringify(session)).not.toContain(BUSINESS);
+    talks.forget();
+
+    // A link to the thread.
+    const shared = await loadShareThread(t.services.db, t.burrowId, IDS.mara, { rootId: root.id });
+    const sharedIds = shared.shown.map((s) => s.row.id);
+    expect(sharedIds).toEqual(expect.arrayContaining([withNote.id, withoutNote.id]));
+    expect(JSON.stringify(shared.shown.map((s) => s.row.text))).not.toContain(BUSINESS);
+
+    // Search: the bare no is found by its plain words, nothing by the books' names.
+    await t.services.background.settle();
+    await vi.waitFor(
+      async () => {
+        const found = await t.services.db
+          .select({ id: searchDocuments.id })
+          .from(searchDocuments)
+          .where(eq(searchDocuments.id, withoutNote.id));
+        if (found.length !== 1) throw new Error('not indexed yet');
+      },
+      { interval: 10, timeout: 5000 },
+    );
+    const named = await t.services.db
+      .select({ id: searchDocuments.id })
+      .from(searchDocuments)
+      .where(and(eq(searchDocuments.burrowId, t.burrowId), ilike(searchDocuments.text, `%${BUSINESS}%`)));
+    expect(named).toEqual([]);
+    expect(
+      await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, withNote.id)),
+    ).toEqual([]);
+  });
+});
+
+/** A card the agent asks in a turn, about something ordinary. */
+async function ordinaryCard(turnId: string, conversationId = mine.dmId) {
+  const auth = { dispatchId: turnId, agentId: mine.agentId, burrowId: t.burrowId };
+  const asked = await callTool(t.services, auth, 'request_approval', {
+    conversationId,
+    action: { type: 'custom', params: { name: 'Tidy the canvas', keyId: 'canvas.write', data: {} } },
+    whatHappens: ['The canvas is tidied'],
+    explainer: 'You asked for it.',
+    summary: 'Tidy the canvas.',
+  });
+  expect(asked.isError, JSON.stringify(asked.structuredContent)).not.toBe(true);
+  const [card] = await t.services.db
+    .select()
+    .from(approvals)
+    .where(eq(approvals.createdByDispatchId, turnId))
+    .orderBy(desc(approvals.number))
+    .limit(1);
+  if (!card) throw new Error('no card');
+  return card;
+}
+
+/** The turn a message queued. */
+async function turnOf(messageId: string) {
+  return vi.waitFor(
+    async () => {
+      const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.messageId, messageId));
+      if (!row) throw new Error('not queued yet');
+      return row;
+    },
+    { interval: 10, timeout: 5000 },
+  );
+}
+
+describe('what a card wakes keeps where its turn came from', () => {
+  it('a no on the phone to a card a finished desk turn asked for wakes a desk turn', async () => {
+    const root = await threadWithFinanceAnswer('Tidy things up?');
+    const desk = await running((await queuedFor((await askAtDesk(root.id, 'Tidy the canvas?')).id)).id);
+    const card = await ordinaryCard(desk.id);
+    await settle();
+    expect(
+      (await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'decline' })).status,
+    ).toBe('ok');
+    const [decided] = await t.services.db.select().from(approvals).where(eq(approvals.id, card.id));
+    expect(decided?.decidedAtDesk).toBe(false);
+    const woken = await turnOf((await lastFromOwner(root.id)).id);
+    expect([woken.trigger, woken.fromDesk]).toEqual(['approval_declined', true]);
+    expect(await served(woken)).toBe(false);
+  });
+
+  it('a Vault card a finished desk turn posted wakes a desk turn when it is answered on the phone', async () => {
+    const root = await threadWithFinanceAnswer('Can you sign in there?');
+    const desk = await running(
+      (await queuedFor((await askAtDesk(root.id, 'Sign in to example.com?')).id)).id,
+    );
+    const auth = { dispatchId: desk.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const asked = await callTool(t.services, auth, 'vault_ask', { kind: 'code', name: 'example.com' });
+    expect(asked.isError, JSON.stringify(asked.structuredContent)).not.toBe(true);
+    const cardId = (asked.structuredContent as { messageId: string }).messageId;
+    await settle();
+    const vault = await t.services.guides.answerVaultCard(t.burrowId, IDS.mara, cardId, {
+      actionId: VAULT_ASK_DECLINE,
+    });
+    expect(vault?.wake).toBe(true);
+    const acted = await t.commit(IDS.mara, actOnGuide, {
+      messageId: cardId,
+      actionId: VAULT_ASK_DECLINE,
+      ...(vault ? { vault } : {}),
+    });
+    expect(acted.status).toBe('ok');
+    const woken = await turnOf(cardId);
+    expect(woken.fromDesk).toBe(true);
+    expect(await served(woken)).toBe(false);
+  });
+
+  it('a yes given at the desk wakes a desk turn when the action runs later, outside the desk', async () => {
+    const root = await threadWithFinanceAnswer('Anything to tidy?');
+    const phone = await running((await queuedFor((await askOnPhone(root.id, 'Tidy the canvas?')).id)).id);
+    const card = await ordinaryCard(phone.id);
+    await settle();
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    const yes = await atTheDesk(() =>
+      t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve', executeAt: later }),
+    );
+    expect(yes.status).toBe('ok');
+    const [decided] = await t.services.db.select().from(approvals).where(eq(approvals.id, card.id));
+    expect(decided?.decidedAtDesk).toBe(true);
+    // Its time comes: the engine runs it from its own loop, not from the desk.
+    await t.services.db
+      .update(approvals)
+      .set({ executeAt: new Date(Date.now() - 1000) })
+      .where(eq(approvals.id, card.id));
+    await t.services.approvals.reevaluate(t.burrowId, { approvalIds: [card.id] });
+    const woken = await vi.waitFor(
+      async () => {
+        const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.approvalId, card.id));
+        if (!row) throw new Error('not woken yet');
+        return row;
+      },
+      { interval: 10, timeout: 5000 },
+    );
+    expect([woken.trigger, woken.fromDesk]).toEqual(['approval_granted', true]);
+    expect(await served(woken)).toBe(false);
+  });
+
+  it('an undone answer forgets where it was given', async () => {
+    const root = await threadWithFinanceAnswer('Tidy later?');
+    const phone = await running((await queuedFor((await askOnPhone(root.id, 'Tidy the canvas?')).id)).id);
+    const card = await ordinaryCard(phone.id);
+    await settle();
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    await atTheDesk(() =>
+      t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve', executeAt: later }),
+    );
+    expect((await t.commit(IDS.mara, undoDecision, { number: card.number })).status).toBe('ok');
+    const [undone] = await t.services.db.select().from(approvals).where(eq(approvals.id, card.id));
+    expect([undone?.state, undone?.decidedAtDesk]).toEqual(['pending', null]);
+  });
+
+  it('a turn carrying on one whose origin is lost is stored as the desk’s, never as an older turn’s null', async () => {
+    const root = await threadWithFinanceAnswer('What about the canvas?');
+    const asked = await askOnPhone(root.id, 'Tidy the canvas?');
+    // A turn made before origins were kept, whose question is then deleted: where it came from is lost.
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, mine.agentId, mine.dmId, {
+      trigger: 'dm',
+      messageId: asked.id,
+      threadRootId: root.id,
+      fromDesk: null,
+    });
+    const card = await ordinaryCard(dispatchId);
+    expect((await t.commit(IDS.mara, deleteMessage, { messageId: asked.id })).status).toBe('ok');
+    await settle();
+    expect(
+      (await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'decline' })).status,
+    ).toBe('ok');
+    // The no's reply survives, but the turn it woke reads as no-Finance for good.
+    const woken = await turnOf((await lastFromOwner(root.id)).id);
+    expect(woken.fromDesk).toBe(true);
+    expect(await served(woken)).toBe(false);
+    expect(storedOrigin(null)).toBe(true);
   });
 });

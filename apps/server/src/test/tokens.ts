@@ -3,7 +3,7 @@ import { newId } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { issueDispatchToken } from '../auth/agent-tokens';
 import { conversations, dispatches, principals } from '../db/schema/index';
-import { newTurnFromDesk } from '../desk/origin';
+import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { thePersonAccountId } from '../domain/the-person';
 import type { Services } from '../services';
 import { TEST_ACCOUNT_BEARER, TEST_ACCOUNT_COOKIE } from './api';
@@ -87,7 +87,9 @@ export async function agentTokenFor(
     fromDesk:
       options.fromDesk !== undefined
         ? options.fromDesk
-        : await newTurnFromDesk(services.db, { messageId: options.messageId, runId: options.runId }),
+        : storedOrigin(
+            await newTurnFromDesk(services.db, { messageId: options.messageId, runId: options.runId }),
+          ),
     createdAt: services.clock(),
   });
   return { dispatchId: id, ...(await tokenForDispatch(services, id)) };

@@ -1,8 +1,8 @@
 /**
  * The assistant's Finance cards (`finance/module.ts`, `finance/assistant/cards.ts`): only the owner reads their words.
  * Their title, question, target and lines name the business, the supplier, amounts and invoice numbers, so everything
- * that leaves the card itself (the signed log, the Inbox, a push, the lock screen, search, a member's copy) says only
- * which act it was, or a fixed line in the owner's language.
+ * that leaves the card itself (the signed log, the Inbox, a push, the lock screen, search, a member's copy, the reply
+ * a no posts) says only which act it was, or a fixed line in the owner's language.
  */
 import type { Approval, ApprovalAction } from '@whombat/core';
 import { tServer } from '../i18n/catalog';
@@ -36,6 +36,15 @@ export function financeAct(action: ApprovalAction): string {
 /** What the Inbox, a push and the lock screen say of a Finance card, in the owner's language. */
 export function financeCardWaits(locale: string | null | undefined): string {
   return tServer(locale, 'finance.card.waits');
+}
+
+/**
+ * What the owner's no to a Finance card says in its thread, in their language, to `to` (the assistant that asked, as
+ * “@Dusty”): that they declined a Finance step, naming nothing of the books. A note of theirs goes after it, and makes
+ * the reply a Finance message.
+ */
+export function financeCardDeclined(locale: string | null | undefined, to: string | null = null): string {
+  return to ? tServer(locale, 'finance.card.declinedTo', { to }) : tServer(locale, 'finance.card.declined');
 }
 
 /** A Finance card as the lock screen may show it: the fixed line in place of its own words. */

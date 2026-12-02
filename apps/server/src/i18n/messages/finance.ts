@@ -60,6 +60,11 @@ export const FINANCE = splitPairs({
   ],
   'finance.card.finance': ['Finance', 'Financiën'],
   'finance.card.waits': ['A Finance step waits for your OK', 'Een stap in Financiën wacht op je goedkeuring'],
+  'finance.card.declined': ['I declined the Finance step.', 'Ik heb de stap in Financiën afgewezen.'],
+  'finance.card.declinedTo': [
+    '{to}, I declined the Finance step.',
+    '{to}, ik heb de stap in Financiën afgewezen.',
+  ],
   'finance.answer.notice': ['{agent} answered in Finance', '{agent} heeft geantwoord in Financiën'],
   'finance.card.open': ['Open approval', 'Goedkeuring openen'],
   'finance.card.why': ['Why: {reason}', 'Waarom: {reason}'],
