@@ -108,7 +108,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
     mail's number and perhaps a matter's ref; it reads no mail and writes no words. The picks stay on its row
     (`event.triage.picks`) for 48 hours, and the watcher starts each as a mail check within the day's budget; a pass's
     link to a matter holds only when the mail matches that matter and came after it began, else the pick is checked as
-    any other mail. A read takes the newest 50 mails of a mailbox.
+    any other mail. A pick whose mail thread had a check (not failed) begin after the mail came is left out: that
+    check read the thread. A read takes the newest 50 mails of a mailbox.
   - **A mail check** reads one mail (`mail_search`, `mail_read`, its attachments with `mail_attachment_open`, files,
     docs; the web is closed from the start: its
     row's `mail_read_at` is stamped) with the next 14 days of plans, and ends with `ahead_report`. The server refuses

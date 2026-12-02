@@ -1554,6 +1554,63 @@ describe('Looks ahead: senders, picks, retries, deferred mail and threads (looks
     expect(again.id).not.toBe(first.id);
   });
 
+  it('checks two picked mails of one thread once, and a later reply in it again', async () => {
+    await clean();
+    now = new Date('2026-12-30T09:00:00Z');
+    const from = 'Water <meters@water.example>';
+    const listed = (ids: string[]) =>
+      insertRow({
+        source: 'triage',
+        stage: 'triage',
+        eventKey: `triage:${ids.join('+')}`,
+        summary: 'New mail',
+        startedAt: new Date(now.getTime() - 30 * 60_000),
+        event: {
+          start: now.toISOString(),
+          end: now.toISOString(),
+          description: '',
+          timeZone: 'UTC',
+          connectionId: '',
+          calendarId: '',
+          eventId: '',
+          triage: {
+            since: now.toISOString(),
+            count: ids.length,
+            mails: ids.map((id, i) => ({
+              ref: `m${i + 1}`,
+              connectionId: mine.connectionId ?? '',
+              provider: 'google' as const,
+              account: 'you@example.com',
+              messageId: id,
+              threadId: 'thr_meters',
+              from,
+              subject: 'Send us your meter reading',
+              date: (google.messages.find((m) => m.id === id)?.date ?? now).toISOString(),
+              snippet: 'Send us your meter reading',
+            })),
+            matters: [],
+            picks: ids.map((_, i) => ({ ref: `m${i + 1}` })),
+          },
+        },
+      });
+    mail('w_12g', from, 'Send us your meter reading', '2026-12-30T07:00:00Z', { threadId: 'thr_meters' });
+    mail('w_12h', from, 'Send us your meter reading', '2026-12-30T07:00:04Z', { threadId: 'thr_meters' });
+    await listed(['w_12h', 'w_12g']);
+    const first = await row(await pass());
+    expect(first).toMatchObject({ source: 'mail', eventKey: `mail:${mine.connectionId}:w_12h` });
+    await finishQuietly(first.id);
+    // Its check read the thread the other mail is in: one finding, not two.
+    now = new Date('2026-12-30T09:10:00Z');
+    expect(await pass()).toBeNull();
+    // A reply that came after that check is news, and is checked.
+    mail('w_reply', from, 'Re: Send us your meter reading', '2026-12-30T09:05:00Z', {
+      threadId: 'thr_meters',
+    });
+    await listed(['w_reply']);
+    expect(await row(await pass())).toMatchObject({ eventKey: `mail:${mine.connectionId}:w_reply` });
+    await endTurns();
+  });
+
   it('opens nothing once incoming mail was switched off', async () => {
     await clean();
     now = new Date('2026-12-28T10:00:00Z');

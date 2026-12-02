@@ -141,7 +141,7 @@ decision gets a row in the section it belongs to.
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
 | LR-01…LR-12 | The assistant looks into a problem by itself and says what is wrong and what it can do. (`look-research.md`, `handle-it.md`) |
 | LKA-01…LKA-24 | The assistant looks ahead at upcoming plans and incoming mail and tells only a sourced mismatch. (`looks-ahead.md`) |
-| LKA-30…LKA-33 | New mail is looked through as a whole, up to three times a day. (`looks-ahead.md`) |
+| LKA-30…LKA-34 | New mail is looked through as a whole, up to three times a day; one check per mail thread. (`looks-ahead.md`) |
 | LKA-40…LKA-46 | Whombat keeps an eye on a short list of matters the person cares about. (`looks-ahead.md`) |
 | C-16 | **Secrets come from mode-600 files** (`<NAME>_FILE`) or the unit's systemd credentials. (`managed-runtime.md`) |
 | BP-F01, BP-F07, BP-F20 | **Runtime bundles are reproducible and signed** (`SHA256SUMS.sig`); migrations run under one advisory lock. (`bp-distribution.md`) |
