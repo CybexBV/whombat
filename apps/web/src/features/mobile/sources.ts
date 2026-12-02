@@ -1,6 +1,5 @@
 import type { AndroidDownload, ControlApi } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
-import { AndroidDownload as AndroidDownloadSchema, downloadsApi } from '@whombat/control-contracts';
 import type { PhoneSignInDeps } from './usePhoneSignIn';
 
 /** The phone sign-in over control and, with a Whombat open, its pairing calls. */
@@ -39,15 +38,14 @@ export const FIXTURE_DOWNLOAD: AndroidDownload = {
 };
 
 /**
- * The self-hosted build has no control session; the APK is public (CT-191), so it asks Whombat's control directly,
- * and only when this page is opened (AP-525).
+ * Where a page that can't ask control sends people for the Android app: the hosted app's public `/mobile` page
+ * (AP-526), the same page the website's download page and the phone app's “Update the app” open.
  */
-export async function publicAndroidDownload(): Promise<AndroidDownload | null> {
-  const base = (import.meta.env.VITE_WHOMBAT_CONTROL_URL ?? 'https://api.whombat.com').replace(/\/+$/, '');
-  const res = await fetch(`${base}/v1${downloadsApi.android.path}`, { credentials: 'omit' });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`downloads.android ${res.status}`);
-  const body = (await res.json()) as { android?: unknown };
-  const parsed = AndroidDownloadSchema.safeParse(body.android);
-  return parsed.success ? parsed.data : null;
-}
+export const PUBLIC_MOBILE_PAGE = 'https://app.whombat.com/mobile';
+
+/**
+ * A Whombat's own page has no control session, and its CSP connects to its own origin only (hermes-engine-app.md
+ * AP-5322), so it can't ask control for the APK: the browser refuses before the question leaves the page. It links to
+ * the public page instead, and asks nothing (mobile-qr.md AP-525, amended).
+ */
+export const boxAndroidDownload = (): Promise<'elsewhere'> => Promise.resolve('elsewhere');

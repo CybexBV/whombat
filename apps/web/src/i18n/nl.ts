@@ -1589,6 +1589,7 @@ export const NL = {
   'mobile.download.none': 'De Android-app staat hier nog niet. Kijk binnenkort nog eens.',
   'mobile.download.loading': 'Zoeken naar de nieuwste versie…',
   'mobile.download.failed': 'Kon net niet naar de app kijken.',
+  'mobile.download.elsewhere': 'De nieuwste versie, van app.whombat.com · Werkt zichzelf bij',
   'mobile.download.retry': 'Opnieuw proberen',
   'mobile.selfHosted': 'Op deze server logt de app in met je e-mail, net als deze browser.',
   'mobile.landing.kicker': 'TELEFOON-APP',

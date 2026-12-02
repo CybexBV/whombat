@@ -11,7 +11,7 @@ import { MOBILE_TEXT } from './copy';
 import { type DownloadLoader, useAndroidDownload } from './DownloadCard';
 import { PhoneAppBody } from './MobilePage';
 import styles from './mobile.module.css';
-import { FIXTURE_DOWNLOAD, phoneSignInDeps, publicAndroidDownload } from './sources';
+import { boxAndroidDownload, FIXTURE_DOWNLOAD, phoneSignInDeps } from './sources';
 import type { PhoneSignInDeps } from './usePhoneSignIn';
 
 const RouterButtonLink = createLink(ButtonLink);
@@ -40,7 +40,7 @@ export function usePhoneAppSources(): {
         ? () => control.androidDownload()
         : fixtures
           ? () => Promise.resolve(FIXTURE_DOWNLOAD)
-          : publicAndroidDownload,
+          : boxAndroidDownload,
     [control, fixtures],
   );
   return { signIn, whombatName: managed?.applianceName ?? null, loadDownload };

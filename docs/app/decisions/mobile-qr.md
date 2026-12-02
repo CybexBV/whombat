@@ -93,7 +93,7 @@ calls. Rules:
 
 ### AP-525 Get the app
 
-*Superseded in part by docs/decisions/settings-phone-link.md SPL-06 (a row for the iPhone app with Ask for an invite; Try again after a failed check).*
+*Superseded in part by docs/decisions/settings-phone-link.md SPL-06 (a row for the iPhone app with Ask for an invite; Try again after a failed check) and SPL-29 (a Whombat's own page links to app.whombat.com's download page instead of asking control).*
 
 `control.androidDownload()` (CT-191): “Whombat for Android”, “Version 0.16.0 · 41 MB · APK” (decimal units, like
 Android: `41 MB`, `8.4 MB`, `950 kB`), **Download for Android** as a plain `<a href download>` to control's file

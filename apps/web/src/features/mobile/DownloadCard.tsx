@@ -7,11 +7,15 @@ import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { formatDownloadSize, MOBILE_TEXT } from './copy';
 import styles from './mobile.module.css';
+import { PUBLIC_MOBILE_PAGE } from './sources';
 
-export type DownloadLoader = () => Promise<AndroidDownload | null>;
+export type DownloadLoader = () => Promise<AndroidDownload | null | 'elsewhere'>;
 
-/** The APK, none published (`null`), still asking, or the question failed. */
-export type DownloadState = AndroidDownload | null | 'loading' | 'failed';
+/**
+ * The APK, none published (`null`), still asking, or the question failed; `elsewhere`: this page can't ask control (a
+ * Whombat's own page), so it links to the public page that can.
+ */
+export type DownloadState = AndroidDownload | null | 'loading' | 'failed' | 'elsewhere';
 
 export interface AndroidDownloadQuery {
   state: DownloadState;
@@ -74,9 +78,11 @@ export function DownloadCard({
                 ? t.loading
                 : state === 'failed'
                   ? t.failed
-                  : state === null
-                    ? t.none
-                    : t.meta(state.version, formatDownloadSize(state.size))}
+                  : state === 'elsewhere'
+                    ? t.elsewhere
+                    : state === null
+                      ? t.none
+                      : t.meta(state.version, formatDownloadSize(state.size))}
             </span>
           </div>
           {ready ? (
@@ -86,6 +92,18 @@ export function DownloadCard({
               className={styles.downloadButton}
               href={state.url}
               download
+              iconStart={<Icon name="download" size={16} />}
+            >
+              {t.button}
+            </ButtonLink>
+          ) : state === 'elsewhere' ? (
+            <ButtonLink
+              variant="primary"
+              size="xl"
+              className={styles.downloadButton}
+              href={PUBLIC_MOBILE_PAGE}
+              target="_blank"
+              rel="noopener noreferrer"
               iconStart={<Icon name="download" size={16} />}
             >
               {t.button}

@@ -121,6 +121,8 @@ export const MOBILE_TEXT_EN = {
     none: 'The Android app isn’t published here yet. Check back soon.',
     loading: 'Looking for the latest version…',
     failed: 'Couldn’t check for the app just now.',
+    /** A Whombat's own page, which can't ask control: the button opens app.whombat.com's download page. */
+    elsewhere: 'The latest version, from app.whombat.com · Updates itself',
     retry: 'Try again',
   },
 

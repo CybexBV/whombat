@@ -1554,6 +1554,7 @@ export const EN = {
   'mobile.download.none': 'The Android app isn’t published here yet. Check back soon.',
   'mobile.download.loading': 'Looking for the latest version…',
   'mobile.download.failed': 'Couldn’t check for the app just now.',
+  'mobile.download.elsewhere': 'The latest version, from app.whombat.com · Updates itself',
   'mobile.download.retry': 'Try again',
   'mobile.selfHosted': 'On this server, the app signs in with your email, like this browser did.',
   'mobile.landing.kicker': 'PHONE APP',
