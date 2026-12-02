@@ -480,7 +480,7 @@ export class RealGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
 
   private readonly folders = new GmailFolders({
     get: (token, path, query) => this.json(token, 'GET', `${GMAIL_API}${path}`, { query: query ?? {} }),
-    headers: (token, ids, since, label) => this.fetchGmailHeaders(token, ids, since, label),
+    headers: (token, ids, since, keep) => this.fetchGmailHeaders(token, ids, since, keep),
   });
 
   mailFolders(token: string): Promise<MailFolder[]> {
@@ -545,12 +545,15 @@ export class RealGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
     return { count, newest };
   }
 
-  /** Headers of `ids` that carry `label` (the inbox for mail automations, a label for Finance's intake). */
+  /**
+   * Headers of `ids` whose labels `keep` takes: those in the inbox for mail automations, in the folder Finance reads for
+   * its intake. Drafts, trash and spam are always left out.
+   */
   private async fetchGmailHeaders(
     accessToken: string,
     ids: readonly string[],
     since?: Date | null,
-    label = 'INBOX',
+    keep: (labelIds: readonly string[]) => boolean = (l) => l.includes('INBOX'),
   ): Promise<MailHeader[]> {
     if (ids.length === 0) return [];
     // Partial response omits body.data so Gmail sends only headers, snippet and attachment metadata.
@@ -570,8 +573,7 @@ export class RealGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
     for (const m of fetched) {
       if (!m) continue;
       const ids = m.labelIds ?? [];
-      if (!ids.includes(label) || ids.includes('DRAFT') || ids.includes('TRASH') || ids.includes('SPAM'))
-        continue;
+      if (!keep(ids) || ids.includes('DRAFT') || ids.includes('TRASH') || ids.includes('SPAM')) continue;
       const dateIso = isoFromMs(m.internalDate);
       if (!receivedAtOrAfter(dateIso, since)) continue;
       const attachments = extractBody(m.payload).attachments.map((a) => ({

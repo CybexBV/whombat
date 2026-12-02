@@ -4,9 +4,12 @@
  * administrations for routing), and reads nothing outside it; a label put on after delivery is seen; a stop between
  * storing and moving on, and a history Gmail forgot, lose and double nothing; a failed read waits and a deleted message
  * is a visible gap; a backfill reaches older mail; Looks ahead leaves the label's mail out; members and admins are
- * refused. Needs Postgres: every step is a commit through the pipeline, and dedupe and counts are rows.
+ * refused. The inbox and all received mail can be sources too: Looks ahead then holds back inbox mail until Finance read
+ * it, and gets back what had no invoice. Needs Postgres: every step is a commit through the pipeline, and dedupe and
+ * counts are rows.
  */
 import { googleScopesFor, microsoftScopesFor } from '@whombat/core';
+import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
 import { and, count, eq } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
@@ -154,12 +157,13 @@ afterEach(() => {
 });
 
 describe('choosing a folder', () => {
-  it('lists the owner’s own labels, and refuses members, admins and unknown connections', async () => {
+  it('lists the inbox, all received mail and the owner’s own labels, and refuses members, admins and unknown connections', async () => {
     const res = await call('GET', `/mail-sources/folders?connectionId=${connectionId}`);
     expect(res.statusCode, res.body).toBe(200);
     const folders = res.json().folders as { id: string; name: string }[];
+    expect(folders.slice(0, 2).map((f) => f.id)).toEqual([MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED]);
     expect(folders).toContainEqual({ id: label, name: 'Invoices' });
-    expect(folders.map((f) => f.id)).not.toContain('INBOX');
+    expect(folders.map((f) => f.id)).not.toContain('SENT');
     for (const who of [member, admin]) {
       for (const [method, path, body] of [
         ['GET', '/mail-sources'],
@@ -614,5 +618,78 @@ describe('around the intake', () => {
       .where(eq(financeMailItems.sourceId, sourceId));
     expect(items?.n).toBe(0);
     expect(await t.services.db.select({ n: count() }).from(financeDocuments)).toEqual(docs);
+  });
+});
+
+describe('the inbox as a source', () => {
+  it('reads the inbox, and Looks ahead holds back its mail until Finance read it', async () => {
+    const sweep = async () =>
+      (
+        await sweepMail(
+          t.services,
+          [{ connectionId, accountId, provider: 'google', email: 'you@example.com' }],
+          new Date(),
+          true,
+        )
+      ).mails.map((m) => m.message.id);
+    const added = await call('PUT', '/mail-sources', {
+      connectionId,
+      folderId: MAIL_FOLDER_INBOX,
+      folderName: 'Typed by the app',
+      administrationIds: [administrationId],
+      activeFrom,
+    });
+    expect(added.statusCode, added.body).toBe(200);
+    expect(added.json().source).toMatchObject({ folderId: MAIL_FOLDER_INBOX, folderName: 'Inbox' });
+    const inboxId = added.json().source.id as string;
+    deliver('m-inbox-invoice', { labels: ['INBOX'] });
+    deliver('m-inbox-note', { labels: ['INBOX'], attachments: false });
+
+    // Not read by Finance yet: neither goes to Looks ahead.
+    const before = await sweep();
+    expect(before).not.toContain('m-inbox-invoice');
+    expect(before).not.toContain('m-inbox-note');
+
+    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).syncSource(inboxId);
+    await t.services.background.settle();
+    const status = async (messageId: string) =>
+      (
+        await t.services.db
+          .select({ status: financeMailItems.status })
+          .from(financeMailItems)
+          .where(and(eq(financeMailItems.sourceId, inboxId), eq(financeMailItems.messageId, messageId)))
+      )[0]?.status;
+    expect(await status('m-inbox-invoice')).toBe('stored');
+    expect(await status('m-inbox-note')).toBe('no_documents');
+
+    // Looks ahead finds Finance's records under its own ids: the note comes back, the invoice stays Finance's.
+    const after = await sweep();
+    expect(after).toContain('m-inbox-note');
+    expect(after).not.toContain('m-inbox-invoice');
+  });
+
+  it('takes all received mail as a source', async () => {
+    const res = await call('PUT', '/mail-sources', {
+      connectionId,
+      folderId: MAIL_FOLDER_RECEIVED,
+      folderName: 'Typed by the app',
+      administrationIds: [administrationId],
+      activeFrom,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().source).toMatchObject({ folderId: MAIL_FOLDER_RECEIVED });
+    const receivedId = res.json().source.id as string;
+    deliver('m-archived', { labels: ['CATEGORY_UPDATES'] });
+    deliver('m-sent', { labels: ['SENT'] });
+    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).syncSource(receivedId);
+    await t.services.background.settle();
+    const rows = await t.services.db
+      .select({ messageId: financeMailItems.messageId })
+      .from(financeMailItems)
+      .where(eq(financeMailItems.sourceId, receivedId));
+    const ids = rows.map((r) => r.messageId);
+    expect(ids).toContain('m-archived');
+    expect(ids).toContain('m-inbox-invoice');
+    expect(ids).not.toContain('m-sent');
   });
 });

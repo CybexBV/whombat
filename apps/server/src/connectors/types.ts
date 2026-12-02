@@ -363,7 +363,10 @@ export class MailFolderGoneError extends Error {
  * listing can't promise that, `attachments` is null and the reader asks `folderMessage`).
  */
 export interface FolderMailReader {
-  /** The folders or labels a person may pick: Gmail's own labels, IMAP's folders other than the inbox and Whombat's. */
+  /**
+   * The folders or labels a person may pick, the inbox first: on Gmail all received mail and the person's own labels
+   * next, on IMAP the folders other than the special ones (Archive is one to pick).
+   */
   mailFolders(accessToken: string): Promise<MailFolder[]>;
   /** The folder's change feed as it stands now (reads no mail). Throws `MailFolderGoneError`. */
   folderFeedStart(accessToken: string, folderId: string): Promise<FolderFeedCursor>;

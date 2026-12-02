@@ -1,8 +1,10 @@
 /**
- * Reading one Gmail label for Finance: the person's own labels only, a page of the label's mail by `labelIds` and
- * `after:`, and a change feed that asks for both new mail and labels put on later, scoped to the label, resuming a
- * long history and starting over when Gmail forgot the history id.
+ * Reading one Gmail label for Finance: the inbox and all received mail first, then the person's own labels; a page of
+ * the label's mail by `labelIds` and `after:`, and a change feed that asks for both new mail and labels put on later,
+ * scoped to the label, resuming a long history and starting over when Gmail forgot the history id. All received mail is
+ * read without a label: what came in, in the inbox or archived, never Sent, Drafts, Spam, Trash or Chats.
  */
+import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import { type GmailFolderApi, GmailFolders } from './gmail-folders';
 import { GoogleApiError, MailFolderGoneError, type MailHeader } from './types';
@@ -24,10 +26,22 @@ function header(id: string): MailHeader {
   };
 }
 
-/** A Gmail that answers by path; records every GET and every header fetch. */
+/** Label sets a header fetch is asked about: what it keeps of them says which folder it reads. */
+const SAMPLES = {
+  inbox: ['INBOX', 'UNREAD'],
+  archived: ['CATEGORY_UPDATES'],
+  invoices: ['Label_2'],
+  sent: ['SENT'],
+  draft: ['DRAFT'],
+  spam: ['SPAM'],
+  trash: ['TRASH'],
+  chat: ['CHAT'],
+} as const;
+
+/** A Gmail that answers by path; records every GET, and every header fetch with the sample label sets it keeps. */
 function fakeApi(answer: (path: string, query: Query) => unknown) {
   const gets: { path: string; query: Query }[] = [];
-  const fetched: { ids: string[]; label: string }[] = [];
+  const fetched: { ids: string[]; keeps: string[] }[] = [];
   const api: GmailFolderApi = {
     async get<T>(_token: string, path: string, query: Query = {}) {
       gets.push({ path, query });
@@ -35,27 +49,88 @@ function fakeApi(answer: (path: string, query: Query) => unknown) {
       if (out instanceof Error) throw out;
       return out as T;
     },
-    async headers(_token, ids, _since, label) {
-      fetched.push({ ids: [...ids], label });
+    async headers(_token, ids, _since, keep) {
+      const keeps = Object.entries(SAMPLES)
+        .filter(([, labels]) => keep(labels))
+        .map(([name]) => name);
+      fetched.push({ ids: [...ids], keeps });
       return ids.map(header);
     },
   };
   return { api, gets, fetched };
 }
 
+const since = new Date('2027-01-01T00:00:00Z');
+
 describe('GmailFolders', () => {
-  it('lists only the person’s own labels', async () => {
+  it('lists the inbox and all received mail first, then the person’s own labels', async () => {
     const { api } = fakeApi(() => ({
       labels: [
         { id: 'INBOX', name: 'INBOX', type: 'system' },
+        { id: 'SENT', name: 'SENT', type: 'system' },
         { id: 'Label_2', name: 'Invoices', type: 'user' },
         { id: 'Label_1', name: 'Bills', type: 'user' },
       ],
     }));
-    expect(await new GmailFolders(api).mailFolders('t')).toEqual([
-      { id: 'Label_1', name: 'Bills' },
-      { id: 'Label_2', name: 'Invoices' },
-    ]);
+    const ids = (await new GmailFolders(api).mailFolders('t')).map((f) => f.id);
+    expect(ids).toEqual([MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED, 'Label_1', 'Label_2']);
+  });
+
+  it('reads the inbox as a label', async () => {
+    const { api, gets, fetched } = fakeApi((path) =>
+      path === '/messages' ? { messages: [{ id: 'm1' }] } : { id: 'INBOX' },
+    );
+    const folders = new GmailFolders(api);
+    await folders.folderPage('t', MAIL_FOLDER_INBOX, { since, pageToken: null, limit: 50 });
+    expect(gets.map((g) => g.path)).toEqual(['/labels/INBOX', '/messages']);
+    expect(gets[1]?.query.labelIds).toBe('INBOX');
+    expect(fetched).toEqual([{ ids: ['m1'], keeps: ['inbox'] }]);
+  });
+
+  it('reads all received mail without a label, and none that wasn’t received', async () => {
+    const { api, gets, fetched } = fakeApi((path) =>
+      path === '/messages' ? { messages: [{ id: 'm1' }, { id: 'm2' }] } : { historyId: '700' },
+    );
+    const folders = new GmailFolders(api);
+    expect(await folders.folderFeedStart('t', MAIL_FOLDER_RECEIVED)).toEqual({
+      kind: 'gmail',
+      historyId: '700',
+    });
+    const page = await folders.folderPage('t', MAIL_FOLDER_RECEIVED, { since, pageToken: null, limit: 50 });
+    expect(page.headers.map((h) => h.id)).toEqual(['m1', 'm2']);
+    expect(gets.some((g) => g.path.startsWith('/labels'))).toBe(false);
+    const list = gets.find((g) => g.path === '/messages');
+    expect(list?.query.labelIds).toBeUndefined();
+    expect(String(list?.query.q)).toMatch(/^after:\d+ -in:sent -in:drafts -in:chats$/);
+    expect(fetched).toEqual([{ ids: ['m1', 'm2'], keeps: ['inbox', 'archived', 'invoices'] }]);
+  });
+
+  it('follows new received mail without a label, leaving out mail sent and labels put on later', async () => {
+    const { api, gets, fetched } = fakeApi((path) =>
+      path === '/history'
+        ? {
+            historyId: '900',
+            history: [
+              { messagesAdded: [{ message: { id: 'new', labelIds: ['INBOX', 'UNREAD'] } }] },
+              { messagesAdded: [{ message: { id: 'archived', labelIds: ['CATEGORY_UPDATES'] } }] },
+              { messagesAdded: [{ message: { id: 'mine', labelIds: ['SENT'] } }] },
+              { messagesAdded: [{ message: { id: 'junk', labelIds: ['SPAM'] } }] },
+              { labelsAdded: [{ message: { id: 'later' }, labelIds: ['Label_2'] }] },
+            ],
+          }
+        : {},
+    );
+    const changes = await new GmailFolders(api).folderChanges(
+      't',
+      MAIL_FOLDER_RECEIVED,
+      { kind: 'gmail', historyId: '800' },
+      { since: new Date(0) },
+    );
+    const q = gets[0]?.query;
+    expect(q?.labelId).toBeUndefined();
+    expect(q?.historyTypes).toEqual(['messageAdded']);
+    expect(fetched).toEqual([{ ids: ['new', 'archived'], keeps: ['inbox', 'archived', 'invoices'] }]);
+    expect(changes.cursor).toEqual({ kind: 'gmail', historyId: '900' });
   });
 
   it('reads a page of the label’s mail by label and day', async () => {
@@ -65,7 +140,7 @@ describe('GmailFolders', () => {
         : { id: 'Label_2' },
     );
     const page = await new GmailFolders(api).folderPage('t', 'Label_2', {
-      since: new Date('2027-01-01T00:00:00Z'),
+      since,
       pageToken: null,
       limit: 50,
     });
@@ -74,7 +149,7 @@ describe('GmailFolders', () => {
     const list = gets.find((g) => g.path === '/messages');
     expect(list?.query.labelIds).toBe('Label_2');
     expect(String(list?.query.q)).toMatch(/^after:\d+$/);
-    expect(fetched).toEqual([{ ids: ['m1', 'm2'], label: 'Label_2' }]);
+    expect(fetched).toEqual([{ ids: ['m1', 'm2'], keeps: ['invoices'] }]);
   });
 
   it('says the label is gone', async () => {
@@ -107,7 +182,7 @@ describe('GmailFolders', () => {
     expect(q?.labelId).toBe('Label_2');
     expect(q?.historyTypes).toEqual(['messageAdded', 'labelAdded']);
     expect(q?.startHistoryId).toBe('800');
-    expect(fetched).toEqual([{ ids: ['new', 'later'], label: 'Label_2' }]);
+    expect(fetched).toEqual([{ ids: ['new', 'later'], keeps: ['invoices'] }]);
     expect(changes.cursor).toEqual({ kind: 'gmail', historyId: '900' });
     expect(changes.more).toBeUndefined();
   });

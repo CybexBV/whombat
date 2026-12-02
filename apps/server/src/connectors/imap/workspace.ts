@@ -26,6 +26,7 @@ import {
   type MailServer,
   MailSummary,
 } from '@whombat/core';
+import { MAIL_FOLDER_INBOX } from '@whombat/core/finance';
 import type { SearchObject } from 'imapflow';
 import type { ParsedMail } from 'mailparser';
 import { ApiError, badRequest } from '../../lib/errors';
@@ -406,18 +407,24 @@ export class ImapWorkspace implements GoogleWorkspace, FolderMailReader {
     }));
   }
 
-  /** Every folder that holds mail, except the inbox and the special ones (Sent, Drafts, Trash, Spam, All Mail). */
+  /**
+   * The inbox first, then every other folder that holds mail, Archive among them, except the special ones (Sent,
+   * Drafts, Trash, Spam, All Mail).
+   */
   async mailFolders(token: string): Promise<MailFolder[]> {
     return this.withImap(token, async (s) => {
       const folders = await s.list();
-      return folders
+      const own = folders
         .filter((f) => {
-          if (f.noSelect || f.path.toUpperCase() === 'INBOX') return false;
+          if (f.noSelect || f.path.toUpperCase() === MAIL_FOLDER_INBOX) return false;
           const role = roleOf(folders, f.path);
           return role === null || role === 'archive';
         })
         .map((f) => ({ id: f.path, name: f.path }))
         .sort((a, b) => a.name.localeCompare(b.name));
+      // Every server has an inbox, and imapflow names it `INBOX` whatever case the server lists it in.
+      const inbox = folders.some((f) => f.path === MAIL_FOLDER_INBOX && !f.noSelect);
+      return inbox ? [{ id: MAIL_FOLDER_INBOX, name: 'Inbox' }, ...own] : own;
     });
   }
 
