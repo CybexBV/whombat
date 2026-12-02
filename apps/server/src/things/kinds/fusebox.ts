@@ -627,6 +627,8 @@ interface Subscription {
   until: string | null;
   windows: GatewayAccountUsage['windows'];
   noFiveHourLimit: boolean;
+  /** Fusebox only shows its quota, read by a usage collector, and never sends it a request (Antigravity). */
+  watchOnly?: boolean;
 }
 
 /**
@@ -653,6 +655,15 @@ export function subscriptionsOf(
 
 const working = (a: Pick<Subscription, 'status'>) => a.status === 'ok' || a.status === 'rate_limited';
 
+/** The subscriptions that take requests: a watch-only one never does, so it isn't counted as working or not. */
+const takesRequests = (a: Pick<Subscription, 'watchOnly'>) => !a.watchOnly;
+
+/**
+ * A watch-only subscription's status: Fusebox's own word for it. No dot: none fits one that takes no requests, and a
+ * screen reader would say “Off” for the grey one.
+ */
+const WATCH_ONLY = { text: 'Watch only' } as const;
+
 /** The Subscriptions table's rows: each with its tool's mark for the screen, its 5 hours and week, and how it is. */
 function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): ThingPageRow[] {
   const { snapshot, now, timeZone } = input;
@@ -670,9 +681,12 @@ function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): T
       };
     };
     const week = window('seven_day');
-    const status = ACCOUNT_STATUS[a.status];
+    const status: { text: string; dot?: (typeof ACCOUNT_STATUS)[keyof typeof ACCOUNT_STATUS]['dot'] } =
+      a.watchOnly ? WATCH_ONLY : ACCOUNT_STATUS[a.status];
     const until =
-      a.until && (a.status === 'used_up' || a.status === 'rate_limited') ? new Date(a.until) : null;
+      !a.watchOnly && a.until && (a.status === 'used_up' || a.status === 'rate_limited')
+        ? new Date(a.until)
+        : null;
     const last = snapshot.more.get(a.key)?.lastUsed ?? null;
     const tool = fuseboxToolName(a.provider);
     const mark = fuseboxProviderMark(a.provider);
@@ -691,7 +705,7 @@ function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): T
           : { text: '—', tone: 'muted' },
         status: {
           text: until ? `${status.text} until ${untilWords(until, now, timeZone)}` : status.text,
-          dot: status.dot,
+          ...(status.dot ? { dot: status.dot } : {}),
           ...(last ? { note: ago(last, now) } : {}),
         },
       },
@@ -860,22 +874,31 @@ export function fuseboxInventory(input: FuseboxInput): InventoryPanel | null {
   const items: ThingPageItem[] = [];
   const subs = subscriptionsOf(snapshot);
   if (subs.length) {
-    const on = subs.filter((a) => a.status !== 'off');
+    const counted = subs.filter(takesRequests);
+    const on = counted.filter((a) => a.status !== 'off');
     const broken = on.filter((a) => !working(a)).length;
     const usedUp = on.filter((a) => a.status === 'used_up').length;
+    const watched = subs.length - counted.length;
+    const detail = [
+      ...(counted.length > on.length ? [`${counted.length - on.length} off in Fusebox`] : []),
+      ...(watched ? [`${watched} watch only`] : []),
+    ].join(' · ');
     items.push(
       countLine({
         id: 'subscriptions',
         title: 'Subscriptions',
         icon: 'key',
         value: thousands(subs.length),
-        ...(subs.length > on.length ? { detail: `${subs.length - on.length} off in Fusebox` } : {}),
-        ...(broken
-          ? {
-              note: usedUp === broken ? `${usedUp} used up` : `${broken} not working`,
-              noteTone: usedUp === broken ? ('warn' as const) : ('bad' as const),
-            }
-          : { note: 'All working' }),
+        ...(detail ? { detail } : {}),
+        // None on that takes requests (all off, or only watch-only ones): there is nothing to call working.
+        ...(!on.length
+          ? {}
+          : broken
+            ? {
+                note: usedUp === broken ? `${usedUp} used up` : `${broken} not working`,
+                noteTone: usedUp === broken ? ('warn' as const) : ('bad' as const),
+              }
+            : { note: 'All working' }),
       }),
     );
   }
@@ -1069,12 +1092,15 @@ function fuseboxMore(
   const all = subscriptionsOf(snapshot);
   const subs = subscriptionRows(input, all);
   if (subs.length) {
-    const on = all.filter(working).length;
+    const counted = all.filter(takesRequests);
+    const on = counted.filter(working).length;
     panels.push({
       kind: 'table',
       id: 'subscriptions',
       title: 'Subscriptions',
-      meta: on === all.length ? `All ${on} working` : `${on} of ${all.length} working`,
+      ...(counted.length
+        ? { meta: on === counted.length ? `All ${on} working` : `${on} of ${counted.length} working` }
+        : {}),
       columns: [
         { key: 'subscription', label: 'Subscription' },
         { key: 'five', label: '5 hours', numeric: true },

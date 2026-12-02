@@ -50,6 +50,8 @@ import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { CLAIM_BEGIN_TTL_MS, type SessionScope } from './claim';
 import { consoleDisplayName } from './console-burrows';
+import type { SessionTransport } from './direct/transport';
+import { deviceFileOf } from './link/origin';
 import { SECURITY_NOTICES, type SecurityNotice } from './security-push';
 import { SessionOpError } from './session-error';
 import type { Identity } from './trust';
@@ -77,10 +79,10 @@ export interface ScreenEndpoint {
 /** What the screen sign-in needs from the database (and the push), so its rules can be tested without one. */
 export interface ScreenSignInStore {
   /**
-   * The box's device id once it is claimed (the PAKE's `deviceId`): provisioning's, or its PeerId when it was claimed on
-   * its own page; null before the claim.
+   * The box's device id once it is claimed (the PAKE's `deviceId`, `screenDeviceId`) for a device that reached it
+   * `direct`ly or through Whombat's servers; null before the claim.
    */
-  claimedDeviceId(): Promise<string | null>;
+  claimedDeviceId(direct: boolean): Promise<string | null>;
   /** This key's endpoint here, if it is one already (revoked or not), and whose it is. */
   endpointState(peerId: string): Promise<{ accountId: string; revoked: boolean } | null>;
   /** The person's account (the claimer's, one-person.md OP-S02), or null before the claim. */
@@ -227,9 +229,9 @@ export class ScreenSignInService {
    * before the claim (`screen_unavailable`), for a revoked key or another account's endpoint, in backoff and over the
    * request limits.
    */
-  async request(identity: Identity, input: { endpoint: ScreenEndpoint }) {
+  async request(identity: Identity, input: { endpoint: ScreenEndpoint }, transport?: SessionTransport) {
     if (!this.screen.showsScreen) throw unavailable();
-    const deviceId = await this.store.claimedDeviceId();
+    const deviceId = await this.store.claimedDeviceId(transport?.via === 'direct');
     if (!deviceId) throw unavailable();
     const known = await this.store.endpointState(identity.peerId);
     if (known?.revoked)
@@ -374,6 +376,24 @@ export class ScreenSignInService {
   }
 }
 
+/**
+ * The device id the screen's letters are bound to, which the device typing them must name the box by; it depends on
+ * how the device reached the box. Through Whombat's servers it is the phone app or the hosted app, which name the box by
+ * the id those servers list it by: provisioning's from the claim, else (a box claimed on its own page, every
+ * self-installed one) its `device.json`'s, else (a box without one) its PeerId. Directly (the local network,
+ * Tailscale, its own address) it is a phone that joined by address or link, which names the box by the PeerId it
+ * pinned, or the box's own page, which takes the box's answer to `enroll.screen.request`: the PeerId.
+ */
+export function screenDeviceId(input: {
+  claimed: string | null;
+  listed: string | null;
+  peerId: string;
+  direct: boolean;
+}): string {
+  if (input.direct) return input.peerId;
+  return input.claimed ?? input.listed ?? input.peerId;
+}
+
 /** The screen sign-in's database and push (`TrustService`'s). */
 export class DbScreenSignInStore implements ScreenSignInStore {
   constructor(
@@ -385,15 +405,18 @@ export class DbScreenSignInStore implements ScreenSignInStore {
     return this.services.db;
   }
 
-  async claimedDeviceId(): Promise<string | null> {
+  async claimedDeviceId(direct: boolean): Promise<string | null> {
     const [row] = await this.db
       .select({ consumed: applianceState.claimConsumedAt, deviceId: applianceState.claimDeviceId })
       .from(applianceState)
       .where(eq(applianceState.id, 1));
     if (!row?.consumed) return null;
-    // A box claimed on its own page (every self-installed one) has no device id from provisioning: the apps and its
-    // page name it by its PeerId, so the screen's exchange binds that.
-    return row.deviceId ?? this.trust.appliancePeerId;
+    return screenDeviceId({
+      claimed: row.deviceId,
+      listed: deviceFileOf(this.services.config)?.deviceId ?? null,
+      peerId: this.trust.appliancePeerId,
+      direct,
+    });
   }
 
   async endpointState(peerId: string): Promise<{ accountId: string; revoked: boolean } | null> {

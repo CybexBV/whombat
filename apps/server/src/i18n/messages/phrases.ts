@@ -104,6 +104,7 @@ export const PHRASES = splitPairs({
   'phrase.allGood': ['All good.', 'Alles in orde.'],
   'phrase.connected': ['Connected', 'Verbonden'],
   'phrase.notWorking': ['Not working', 'Werkt niet'],
+  'phrase.watchOnly': ['Watch only', 'Alleen kijken'],
   'phrase.needsALook': ['Needs a look', 'Even naar kijken'],
   'phrase.worthALook': ['Worth a look', 'Even naar kijken'],
   'phrase.diskAlmostFull': ['Disk almost full', 'Schijf bijna vol'],
@@ -203,6 +204,7 @@ export const PHRASES = splitPairs({
   'phrase.offlineCount': ['{count} offline', '{count} offline'],
   'phrase.runningCount': ['{count} running', '{count} actief'],
   'phrase.stoppedCount': ['{count} stopped', '{count} gestopt'],
+  'phrase.watchOnlyCount': ['{count} watch only', '{count} alleen kijken'],
   'phrase.ofOnline': ['{n} of {total} online', '{n} van {total} online'],
   'phrase.ofRunning': ['{n} of {total} running', '{n} van {total} actief'],
   'phrase.deviceCount': [

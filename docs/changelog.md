@@ -3,11 +3,20 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 2 December 2026
+
+- Finance keeps your businesses’ books on your Whombat, in the web app: invoices sorted per business, bookings you
+  approve, the bank matched and your accountant’s figures compared. It’s off until you turn it on in Settings →
+  Finance.
+- Fusebox’s page lists an Antigravity subscription Fusebox only watches as “Watch only”, and no longer counts it as
+  working.
+
 ## 1 December 2026
 
-- Finance keeps your businesses' books on your Whombat, in the web app: invoices sorted per business, bookings you
-  approve, the bank matched and your accountant's figures compared. It's off until you turn it on in Settings →
-  Finance.
+- Adding your phone with the letters on your Whombat’s screen works again on a Whombat you installed yourself: the
+  right letters no longer come back as wrong.
+- On your phone, Set up this device now takes the link behind Show QR code and the Phone app code from Sign-in and
+  security, and its tips name the pages and buttons that are there now.
 - Typing `/` in Chat now offers everyday commands (`/prompt`, `/automate`, `/remind`, `/remember`) for everyone, and
   adds `/code` and `/council` when T3 Code is connected; `/code` opens a window to choose a saved or custom prompt, a
   project, and the model and effort from T3 Code.

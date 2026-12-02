@@ -65,7 +65,7 @@ export const PASSKEY_WORDS = treeCatalogs(
         'You already have 20 passkeys for this Whombat. Remove one in Settings → Sign-in and security first.',
       exists: 'This device already has a passkey for this Whombat.',
       unsupported: 'Passkeys don’t work here. Sign in with your email instead.',
-      none: 'There’s no passkey for your Whombat on this device. Sign in another way, then add one in Devices.',
+      none: 'There’s no passkey for your Whombat on this device. Sign in another way, then add one in Settings → Sign-in and security.',
       controlFailed:
         'Your Whombat saved the passkey but Whombat’s servers didn’t, so it was removed again. Try again in a moment.',
       rateLimited: 'Too many tries. Wait a few minutes, then try again.',
@@ -135,7 +135,7 @@ export const PASSKEY_WORDS = treeCatalogs(
         'Je hebt al 20 passkeys voor deze Whombat. Verwijder er eerst een in Instellingen → Inloggen en beveiliging.',
       exists: 'Dit apparaat heeft al een passkey voor deze Whombat.',
       unsupported: 'Passkeys werken hier niet. Log in plaats daarvan in met je e-mailadres.',
-      none: 'Er staat geen passkey voor je Whombat op dit apparaat. Log op een andere manier in en voeg er dan een toe bij Apparaten.',
+      none: 'Er staat geen passkey voor je Whombat op dit apparaat. Log op een andere manier in en voeg er dan een toe bij Instellingen → Inloggen en beveiliging.',
       controlFailed:
         'Je Whombat heeft de passkey bewaard, maar de servers van Whombat niet, dus hij is weer verwijderd. Probeer het zo opnieuw.',
       rateLimited: 'Te veel pogingen. Wacht een paar minuten en probeer het dan opnieuw.',

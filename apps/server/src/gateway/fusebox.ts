@@ -263,6 +263,11 @@ export interface FuseboxOtherSubscription {
   provider: string;
   plan: string | null;
   noFiveHourLimit: boolean;
+  /**
+   * Watch-only (Fusebox 0.18+ `watch`, Antigravity only): a usage collector reads its quota with Google's own CLI, and
+   * Fusebox never sends a request to it. It reads as not switched off, yet takes no requests.
+   */
+  watchOnly?: boolean;
   status: GatewayAccountStatus;
   until: string | null;
   windows: UsageWindow[];
@@ -320,12 +325,14 @@ export function mapFuseboxOtherSubscriptions(
       faults.filter((f) => f.accountId === id),
     );
     const planName = str(quota?.plan_name)?.replace(/^Google AI\s+/i, '') ?? planWords(str(quota?.plan));
+    const watchOnly = obj(a.watch) !== null;
     out.push({
       key: gatewayAccountKey(connectionId, id),
       label: (str(a.email) ?? str(a.label) ?? `${fuseboxToolName(provider)} account`).slice(0, 256),
       provider,
       plan: planName ? planName.slice(0, USAGE_PLAN_MAX) : null,
       noFiveHourLimit,
+      ...(watchOnly ? { watchOnly } : {}),
       status,
       until,
       windows: [...sortUsageWindows(windows), ...limits].slice(0, USAGE_WINDOWS_MAX),

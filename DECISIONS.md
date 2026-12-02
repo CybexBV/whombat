@@ -126,7 +126,7 @@ decision gets a row in the section it belongs to.
 | HE-50, HE-51 | **The direct connection**: the same Noise session over the local network or Tailscale; the box serves its own page there, only over HTTPS (DC-20). (`direct-connection.md`) |
 | TN-01…TN-07 | The agent reaches everything on the person's tailnet. (`tailnet-reach.md`) |
 | OS-01…OS-08 | Opening the app stays bounded and starts on intent. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
-| BX-01…BX-09 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
+| BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
 | OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |

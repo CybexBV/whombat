@@ -331,6 +331,33 @@ describe('every subscription Fusebox lists', () => {
     ]);
   });
 
+  it('marks a watch-only Antigravity account (Fusebox 0.18), which reads as on but takes no requests', () => {
+    const watched = account({
+      id: 'agy-watch.json',
+      provider: 'antigravity',
+      email: 'watch@example.com',
+      disabled: false,
+      watch: { collector_id: '00000000-0000-4000-8000-000000000001', state: 'ok', can_read: true },
+      quota_attribution: null,
+      quota: { limits: [{ id: 'gemini', name: 'Gemini', scope: { kind: 'account' }, used_percent: 25 }] },
+    });
+    const signedIn = account({
+      id: 'agy.json',
+      provider: 'antigravity',
+      email: 'agy@example.com',
+      quota: { limits: [{ id: 'gemini', name: 'Gemini', scope: { kind: 'account' }, used_percent: 10 }] },
+    });
+    const subs = mapFuseboxOtherSubscriptions('con_1', [watched, signedIn], [], NOW);
+    expect(subs.map((s) => [s.label, s.status, s.watchOnly ?? false])).toEqual([
+      ['watch@example.com', 'ok', true],
+      ['agy@example.com', 'ok', false],
+    ]);
+    expect(subs[0]?.windows.map((w) => [w.label, w.usedPct])).toEqual([['Gemini', 25]]);
+    // Not read by its collector yet: no limits, so it isn't listed until it is.
+    const unread = account({ ...watched, id: 'agy-new.json', quota: {} });
+    expect(mapFuseboxOtherSubscriptions('con_1', [unread], [], NOW)).toEqual([]);
+  });
+
   it('names each tool and its mark as Fusebox’s dashboard does', () => {
     expect(['claude', 'codex', 'meta', 'xai', 'antigravity'].map(fuseboxToolName)).toEqual([
       'Claude',

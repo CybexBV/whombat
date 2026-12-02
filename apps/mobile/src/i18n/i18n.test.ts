@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { settingsDetailWords, settingsPageWords } from '@whombat/client';
 import { clientTranslator } from '@whombat/client/i18n';
+import { linkText } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { placeLabel } from '../data/places';
 import { tabWords } from '../data/shell';
@@ -96,5 +98,30 @@ describe('native permission resources', () => {
     expect(read('../../plugins/with-english-resources.cjs')).toContain(
       'resourceConfigurations += ["en", "nl"]',
     );
+  });
+});
+
+describe.each(['en', 'nl'])('where the phone sends you on your computer, in %s', (locale) => {
+  const page = settingsPageWords('Dusty', locale).security.title;
+  const phoneApp = settingsDetailWords('Dusty', locale).phone.title;
+  const t = (key: Parameters<ReturnType<typeof mobileTranslator>['t']>[0]) => mobileTranslator(locale).t(key);
+
+  it('the computer’s QR code is under Sign-in and security → Phone app', () => {
+    for (const key of [
+      'copy.copy.signIn.scanSub',
+      'copy.copy.phone.scanWrong',
+      'copy.copy.phone.pairScanHint',
+    ] as const) {
+      expect(t(key)).toContain(page);
+      expect(t(key)).toContain(phoneApp);
+      // The Phone app page shows its code only in the hosted app, not on a Whombat's own address.
+      expect(t(key)).toContain('app.whombat.com');
+    }
+    // Signing in, the scanner takes the box's own QR code too (“Show QR code” at its own address).
+    expect(t('copy.copy.signIn.scanSub')).toContain(linkText(locale).device.make);
+  });
+
+  it('a phone let in with a link shows under Sign-in and security', () => {
+    expect(t('community.phoneCommunityText.device.tip')).toContain(page);
   });
 });
