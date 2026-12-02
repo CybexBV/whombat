@@ -1063,6 +1063,18 @@ A run's question that is a Finance answer becomes its attention line as the same
 `commands/run-answers.ts`), so the run card, its page and Work say only that. Inbox rows, pushes and their email
 digest read the line already (`domain/message-notify.ts`); a shared link and the desk have their own (above).
 
+A message's words and its Finance mark are read together, so a delete between two reads can't leave words without
+their mark (a deleted message's row is gone, and with it its mark). Whatever reads a message's words to use them
+elsewhere reads the mark, the answer's and the card's alike, as a column of the same query (`financeMarked` in
+`runtime/finance-mark.ts`): the automation collector (`dispatchResult`), what starts an automation (`eventFacts`), a
+run's question (`awaitAnswer`), a shared link's thread, its files and its first message (`loadShareThread`), and the
+desk's conversation read and its questions (`desk/talk.ts`, `questionAsk`). Where the words came from elsewhere, the
+mark is read after them and a message that is gone counts as marked (`financeOrGone`): the assistant's conversation
+read, whose words come from the shared message loaders (`financeAnswersAsLines`), and a reaction's signed event. A
+desk answer heard on the bus has its row read again: a Finance one is said as the line, and one deleted meanwhile is
+dropped, so the talk ends without an answer (`deskAnswer`). A mark is written with its message and never taken off,
+so a message found unmarked after its words were read was unmarked when they were.
+
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
 Finance on or off, the chart template, addresses, trade and former names, account roles, mail folders and imports stay
