@@ -18,8 +18,9 @@ the web app.
 ## Where it lives
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits) and `packages/core/src/contracts/finance.ts`
-  (`api.finance`, one endpoint per operation, and `FINANCE_ERROR_CODES`). Pure helpers are in
-  `packages/core/src/finance/`, including the chart template `chart-template.ts`. The assistant's tools are in
+  (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, and
+  `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the chart template
+  `chart-template.ts`. The assistant's tools are in
   `packages/core/src/contracts/mcp-finance.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
@@ -1502,7 +1503,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   loss (`ProfitLoss.tsx`) shows revenue, then costs, each with its total, then the profit or loss, from the balances
   (core's `profitAndLoss`), each account opening its ledger. The VAT return (`VatReturn.tsx`) answers first: what to
   pay or get back and by when, the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
-  decide”, each with Open (All bookings at its month) and, on a box at session minor 32, “No VAT on it” on a cost or
+  decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
   asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
   behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
   its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
@@ -1541,7 +1542,7 @@ cards with 44 px buttons two to a row. A document's page starts at its back link
 row (without its ↵) and its other actions under ⋯, tables scroll inside their cards, Reports' segments are a select,
 and no page is wider than the screen.
 
-A box below session minor 32 (`FINANCE_TODO_MINOR`) has no `finance.todo` or `finance.overview`: To do shows its open
+A box below session minor 33 (`FINANCE_TODO_MINOR`) has no `finance.todo` or `finance.overview`: To do shows its open
 questions by business and reason (`QuestionsTab.tsx`, a page at a time, each business's count the box's), and the
 Overview each business's rows of what waits, each opening its page, without the bar or the figures.
 
