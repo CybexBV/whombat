@@ -141,8 +141,9 @@ export function DossierScreen({
   const doc = shownDocument(dossier.documents);
   const selected = field ? (dossier.evidence[field] ?? null) : null;
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
-  // Which business is the first thing to settle when the box asks: its card leads the column then.
-  const asking = !admin || dossier.routing?.decision === 'ask';
+  // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
+  // (private, or by Whombat) asks nothing until it is brought back.
+  const asking = !dossier.setAside && (!admin || dossier.routing?.decision === 'ask');
   const title = [dossier.fields.supplier.name ?? t('fin.docs.unnamed'), dossier.fields.invoiceNumber]
     .filter(Boolean)
     .join(' · ');
@@ -265,17 +266,20 @@ export function DossierScreen({
         )}
         <div className={fin.stack}>
           {asking ? business : null}
-          <WhatGetsBooked
-            burrow={burrow}
-            dossier={dossier}
-            proposal={proposal}
-            payment={query.data?.payment ?? null}
-            currency={admin?.baseCurrency}
-            startMonth={admin?.fiscalYearStartMonth}
-            assistant={words.name}
-            pending={act.isPending}
-            onLooksRight={() => doAct({ action: 'ready', expectedVersion: dossier.version })}
-          />
+          {/* What is put aside gets no booking; the notice above says why. */}
+          {dossier.setAside ? null : (
+            <WhatGetsBooked
+              burrow={burrow}
+              dossier={dossier}
+              proposal={proposal}
+              payment={query.data?.payment ?? null}
+              currency={admin?.baseCurrency}
+              startMonth={admin?.fiscalYearStartMonth}
+              assistant={words.name}
+              pending={act.isPending}
+              onLooksRight={() => doAct({ action: 'ready', expectedVersion: dossier.version })}
+            />
+          )}
           <section className={fin.card} data-finance-fields="">
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>
@@ -316,7 +320,7 @@ export function DossierScreen({
               </tbody>
             </table>
           </section>
-          {asking ? null : business}
+          {asking || dossier.setAside ? null : business}
         </div>
       </div>
       {editing ? <EditFields burrow={burrow} dossier={dossier} onClose={() => setEditing(false)} /> : null}

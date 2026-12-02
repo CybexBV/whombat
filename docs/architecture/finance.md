@@ -1450,7 +1450,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
   aside* shows once it holds something: private invoices (chip *Private*, by supplier) and mail Finance put aside (by
-  sender); such a page says why and offers *It’s for a business* or *It’s an invoice*, which reopens it. A
+  sender); such a page says why, shows no business question and no booking, and offers *It’s for a business* or *It’s
+  an invoice*, which reopens it. A
   document's page
   (`/finance/documents/<dossier>`) leads back to Documents, or to To do when it was opened from there
   (`?from=todo`); then it says where it is in To do's documents (“3 of 12”, ‹ ›) and approving opens the next one, or

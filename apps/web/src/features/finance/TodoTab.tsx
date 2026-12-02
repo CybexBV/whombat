@@ -16,6 +16,7 @@ import { api } from '@whombat/core/contracts';
 import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
+import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { DossierLink, EmptyCard, fin, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
@@ -412,7 +413,13 @@ function TodoRowView({ burrow, row, fmt }: { burrow: string; row: TodoRow; fmt: 
       <button
         key={`${a.kind}-${i}`}
         type="button"
-        className={cx(fin.btn, fin.small, a.kind === 'route' && a.suggested && fin.suggested)}
+        className={cx(
+          fin.btn,
+          fin.small,
+          a.kind === 'route' && a.suggested && fin.suggested,
+          // Private is the quiet answer beside the businesses, like Not an invoice beside Approve.
+          a.kind === 'private' && pg.ghost,
+        )}
         disabled={pending}
         data-todo-action={a.kind}
         {...(a.kind === 'route'
