@@ -335,24 +335,63 @@ describe('controls', () => {
     ).rejects.toThrow('it is 35 % now');
   });
 
-  it('never takes a rounded reading for a lost write’s answer', async () => {
+  it('never takes a register that already read as asked for a lost write’s answer', async () => {
     const settings = deviceOf('settings');
     const path = '/Settings/CGwacs/AcPowerSetPoint';
     // The write never arrives and its answer is lost.
-    const lossy: ModbusLink = {
+    const dropped: ModbusLink = {
       read: link.read,
       write: async () => {
         throw new ModbusError('timeout', 'no answer');
       },
     };
-    put(settings, path, 40049);
+    // Rounded, or exact but already on the coarse register's step: the read-back can't tell.
+    for (const [was, asked] of [
+      [40049, 40000],
+      [32765, 32800],
+      [1234, 1234],
+    ] as const) {
+      put(settings, path, was);
+      await expect(
+        setControl(dropped, list, { control: 'grid_setpoint' }, asked, { settleMs: 0 }),
+      ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
+    }
+    // A write that arrived and lost its answer shows in the read-back.
+    const late: ModbusLink = {
+      read: link.read,
+      write: async (unit, address, words) => {
+        await link.write(unit, address, words);
+        throw new ModbusError('timeout', 'no answer');
+      },
+    };
+    put(settings, path, 1000);
+    const c = await setControl(late, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 });
+    expect([c.taken, c.before, c.after]).toEqual([true, 1000, 1234]);
+  });
+
+  it('says already so only from an exact reading of the input in use', async () => {
+    const vebus = deviceOf('vebus');
+    // Input 1 is in use at its limit: nothing written.
+    const limit = (await controlOf('input_limit'))?.value as number;
+    const same = await setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, limit, {
+      leaveIfSame: true,
+    });
+    expect(same.unchanged).toBe(true);
+    // The system moves to input 2 between the limit's read and the second look at the input: refused, nothing written.
+    let reads = 0;
+    const moving: ModbusLink = {
+      read: async (unit, address, count) => {
+        const words = await link.read(unit, address, count);
+        if (unit === 227 && address === addressOf('vebus', '/Ac/ActiveIn/CurrentLimit') && ++reads === 2)
+          put(vebus, '/Ac/ActiveIn/ActiveInput', 1);
+        return words;
+      },
+      write: link.write,
+    };
     await expect(
-      setControl(lossy, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 }),
-    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
-    // An exact reading that already shows it says the system is as asked.
-    put(settings, path, 1234);
-    const exact = await setControl(lossy, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 });
-    expect(exact.taken).toBe(true);
+      setControl(moving, list, { control: 'input_limit', unit: 227, which: 1 }, limit, { leaveIfSame: true }),
+    ).rejects.toThrow(/AC input 2/);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
   it('shows and writes a grid setpoint past what the exact register holds, rounded there', async () => {
@@ -553,6 +592,9 @@ describe('other registers', () => {
     );
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     expect(neverWrites('generator', '/ServiceCounterReset')).toMatch(/service counter/);
+    // Switching every solar inverter off is external control's.
+    expect(neverWrites('system', '/Pv/Disable', 1)).toMatch(/solar inverters/);
+    expect(neverWrites('acsystem', '/Pv/Disable', 1)).toMatch(/solar inverters/);
   });
 
   it('takes a coded value by its words', async () => {

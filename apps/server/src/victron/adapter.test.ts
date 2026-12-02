@@ -3,7 +3,7 @@ import type { AdapterContext } from '../connections/adapters/types';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import type { Services } from '../services';
 import { EVCS_ADAPTER, VICTRON_ADAPTER } from './adapter';
-import { keptDevices } from './scan';
+import { forgetDevices, keptDevices } from './scan';
 import type { ModbusLink } from './session';
 import type { FakeGx } from './testing/fake-gx';
 import { linkTo, put, startWorld } from './testing/world';
@@ -181,7 +181,17 @@ describe('the Victron tools', () => {
       VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' }),
     ).rejects.toMatchObject({ reason: 'refused', message: expect.stringContaining('didn’t say which one') });
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    // A list made while the GX didn't say its serial is made again before a write, of the GX there now.
+    forgetDevices(services);
+    await VICTRON_ADAPTER.victron_overview?.(ctx, {});
+    expect(
+      keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.serial,
+    ).toBeNull();
     if (system) put(system, '/Serial', 'c0619ab1d2e3');
+    await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'on' });
+    expect(keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.serial).toBe(
+      'c0619ab1d2e3',
+    );
     // Another GX or device answers by the time the change shows: where it went can't be said.
     const keep = gx.knobs.onWrite;
     for (const [d, was, other] of [
@@ -318,7 +328,7 @@ describe('the charging station on its own', () => {
     expect(words.get(5016)).toBe(10);
   });
 
-  it('gives no Undo when another station answers by the time the change shows', async () => {
+  it('says the outcome is unknown when another station answers by the time the change shows', async () => {
     const { link, words } = station();
     const swapped: ModbusLink = {
       read: link.read,
@@ -327,8 +337,9 @@ describe('the charging station on its own', () => {
         words.set(5001, 'X'.charCodeAt(0) + ('Q'.charCodeAt(0) << 8));
       },
     };
-    const out = await EVCS_ADAPTER.evcs_set?.(ctx(swapped), { setting: 'current', value: 10 });
-    expect(out?.change).toEqual({ title: 'Set the car’s charging current to 10 A', undo: null });
+    await expect(
+      EVCS_ADAPTER.evcs_set?.(ctx(swapped), { setting: 'current', value: 10 }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
   });
 
   it('names a release without a build number', async () => {

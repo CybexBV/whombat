@@ -91,7 +91,7 @@ async function onGx<T>(
       m.session(
         writes,
         async (link) => {
-          const list = await devicesOn(m.services, row, link, { fresh, scan });
+          const list = await devicesOn(m.services, row, link, { fresh, scan, writes });
           try {
             return await work(link, list, noteGone);
           } catch (err) {

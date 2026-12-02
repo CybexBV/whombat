@@ -746,6 +746,8 @@ export interface ControlChange {
   taken: boolean;
   /** Both before and after are exact: a grid setpoint past what its exact register holds is only known rounded. */
   exact: boolean;
+  /** It was already so: nothing was written (`leaveIfSame`). */
+  unchanged?: boolean;
 }
 
 /** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */
@@ -764,7 +766,18 @@ export async function setControl(
   list: GxDevices,
   target: ControlTarget,
   rawValue: unknown,
-  { expect, settleMs, beforeWrite }: { expect?: unknown; settleMs?: number; beforeWrite?: BeforeWrite } = {},
+  {
+    expect,
+    settleMs,
+    beforeWrite,
+    leaveIfSame = false,
+  }: {
+    expect?: unknown;
+    settleMs?: number;
+    beforeWrite?: BeforeWrite;
+    /** Already so (read exactly): write nothing and say so (`unchanged`). */
+    leaveIfSame?: boolean;
+  } = {},
 ): Promise<ControlChange> {
   const controls = await listControls(link, list);
   const c = findControl(controls, target);
@@ -774,10 +787,33 @@ export async function setControl(
   if (!listed?.reg.writable) throw new VictronError('refused', 'The GX doesn’t take that change.');
   const write = rawFor(c, listed, value);
   const place: Place = { ...listed, reg: write.reg };
+  const read = (words: readonly number[]) => {
+    const raw = rawOf(write.reg, words);
+    return typeof raw === 'number' ? raw : null;
+  };
+  const shows = (words: readonly number[]) =>
+    c.control === 'grid_setpoint' && write.reg.scale !== 1
+      ? (read(words) ?? 0) / write.reg.scale
+      : valueFrom(place, read(words));
   // The hardware is named first, then its value is read again: what the change starts from (and an Undo goes back
   // to) is the value of the device that takes the write, read between the two looks at the hardware.
   await beforeWrite?.({ unit: c.unit, service: c.service });
+  // The input limit register follows the input in use: the input is asked on both sides of reading it, so the value
+  // is that input's, and a switch since the controls were read doesn't move the change to the other input.
+  const inputLimit = c.control === 'input_limit' && c.service === 'vebus';
+  const sameInput = async () => {
+    const now = await activeInput(link, c.unit);
+    if (now !== c.which)
+      throw new VictronError(
+        'refused',
+        now
+          ? `The inverter/charger switched to AC input ${now} just now, so Whombat left the limit alone.`
+          : NO_INPUT_TEXT,
+      );
+  };
+  if (inputLimit) await sameInput();
   const shown = await shownNow(link, listed);
+  if (inputLimit) await sameInput();
   // A value the GX only says rounded can't show it is still what a change left: it is never put back from.
   if (expect !== undefined && shown.rounded)
     throw new VictronError(
@@ -789,33 +825,24 @@ export async function setControl(
       'refused',
       `It was changed since: it is ${lowerFirst(controlValueWords(c, shown.value))} now, so Whombat left it.`,
     );
-  // The input limit register follows the input in use: asked again just before the write, so a switch since the
-  // controls were read doesn't move the change to the other input, and once more after it.
-  const inputLimit = c.control === 'input_limit' && c.service === 'vebus';
-  if (inputLimit) {
-    const now = await activeInput(link, c.unit);
-    if (now !== c.which)
-      throw new VictronError(
-        'refused',
-        now
-          ? `The inverter/charger switched to AC input ${now} just now, so Whombat left the limit alone.`
-          : NO_INPUT_TEXT,
-      );
-  }
-  const read = (words: readonly number[]) => {
-    const raw = rawOf(write.reg, words);
-    return typeof raw === 'number' ? raw : null;
-  };
+  // Already so, read exactly in this session: nothing is written.
+  if (leaveIfSame && expect === undefined && !shown.rounded && sameValue(shown.value, value))
+    return {
+      control: c,
+      before: shown.value,
+      value,
+      after: shown.value,
+      taken: true,
+      exact: true,
+      unchanged: true,
+    };
+  // The register written may already read as asked (the coarse setpoint at 100 W steps): then a read-back after a lost
+  // answer can't say the write arrived.
+  const written = shown.words.get(write.reg);
+  const readsAsAsked = written !== undefined && sameValue(shows(written), value);
   const check = await writeAndCheck(link, c.unit, write.reg.address, write.words, {
-    taken: (now) => {
-      const v =
-        c.control === 'grid_setpoint' && write.reg.scale !== 1
-          ? (read(now) ?? 0) / write.reg.scale
-          : valueFrom(place, read(now));
-      return sameValue(v, value);
-    },
-    // Rounded, it may already have read as asked: a read-back after a lost answer can't say the write arrived.
-    lostReadBack: !(shown.rounded && sameValue(shown.value, value)),
+    taken: (now) => sameValue(shows(now), value),
+    lostReadBack: !readsAsAsked,
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
   // Switched while it was written, the limit may be on either input.
@@ -823,11 +850,7 @@ export async function setControl(
     throw new ConnectionOutcomeUnknownError(
       'The inverter/charger switched AC input while Whombat changed the limit, so it can’t say which input took it. Check both limits before trying again.',
     );
-  const after = check.now
-    ? c.control === 'grid_setpoint' && write.reg.scale !== 1
-      ? (read(check.now) ?? 0) / write.reg.scale
-      : valueFrom(place, read(check.now))
-    : null;
+  const after = check.now ? shows(check.now) : null;
   // Read back from the coarse register (100 W steps), the setpoint is only known rounded.
   const exact = !shown.rounded && !(c.control === 'grid_setpoint' && write.reg.scale !== 1);
   return { control: c, before: shown.value, value, after, taken: check.taken, exact };
@@ -845,7 +868,7 @@ async function activeInput(link: ModbusLink, unit: number): Promise<number | und
 async function shownNow(
   link: ModbusLink,
   place: Place & { high?: VictronRegister },
-): Promise<{ value: ControlValue | null; rounded: boolean }> {
+): Promise<{ value: ControlValue | null; rounded: boolean; words: ReadonlyMap<VictronRegister, number[]> }> {
   const words = await readRegisters(
     link,
     place.unit,
@@ -853,13 +876,14 @@ async function shownNow(
     new Set([place.reg, ...(place.high ? [place.high] : [])]),
   );
   const raw = rawIn(place.reg, words);
-  if (place.control !== 'grid_setpoint') return { value: valueFrom(place, raw), rounded: false };
+  if (place.control !== 'grid_setpoint') return { value: valueFrom(place, raw), rounded: false, words };
   const high = place.high ? rawIn(place.high, words) : null;
   return {
     value: valueFrom(place, raw, {
       setpointHigh: place.high && high !== null ? high / place.high.scale : null,
     }),
     rounded: raw !== null && Math.abs(raw) > SETPOINT_EXACT,
+    words,
   };
 }
 
@@ -897,6 +921,17 @@ const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
     why: 'it belongs to external control',
   },
   { service: 'hub4', path: /.*/, why: 'it belongs to external control' },
+  // Switches every PV inverter off: what external control does to stop feeding in.
+  {
+    service: 'system',
+    path: /^\/Pv\/Disable$/,
+    why: 'it switches the solar inverters off for external control',
+  },
+  {
+    service: 'acsystem',
+    path: /^\/Pv\/Disable$/,
+    why: 'it switches the solar inverters off for external control',
+  },
   {
     service: 'settings',
     path: /^\/Settings\/DynamicEss\/Schedule\//,

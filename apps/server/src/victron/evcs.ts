@@ -6,7 +6,7 @@
  * Text is two characters a register with the first in the low byte, unlike the GX's. Firmware before 1.21~1 answers at
  * most 50 registers at once, so the main block is 5000–5049 and the newer values are asked one by one.
  */
-import { ConnectionArgumentError } from '../connections/request';
+import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { boolValue } from './controls';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
@@ -272,8 +272,13 @@ export async function setEvcs(
         : setting === 'current'
           ? afterWord
           : afterWord === 1;
-  // Undo is bound to the station that took the change: still the same one after the read-back, or none.
+  // Undo is bound to the station that took the change: still the same one after the read-back, or none. Another one
+  // answering it means the change may have gone to either.
   const still = check.taken ? await stationSerial(link) : null;
+  if (still !== null && still !== '' && still !== before.serial)
+    throw new ConnectionOutcomeUnknownError(
+      'Another charging station answered while Whombat made the change, so it can’t say where the change went. Check it before trying again.',
+    );
   const serial = still !== null && still === before.serial ? before.serial : '';
   return { setting, serial, before: now, value, after, taken: check.taken };
 }

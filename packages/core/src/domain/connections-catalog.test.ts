@@ -241,6 +241,12 @@ describe('fields, bases and labels', () => {
     expect(resolveBaseUrl(ha, {})).toBeNull();
     expect(resolveBaseUrl(ha, { url: 'ftp://x' })).toBeNull();
     expect(resolveBaseUrl(entry('todoist'), {})).toBe('https://api.todoist.com');
+    // A Modbus device's address without a port gets Modbus TCP's, so its network check is on the port it dials.
+    expect(resolveBaseUrl(entry('victron'), { url: 'http://192.168.1.50' })).toBe('http://192.168.1.50:502');
+    expect(resolveBaseUrl(entry('victron'), { url: 'http://192.168.1.50:5020/' })).toBe(
+      'http://192.168.1.50:5020',
+    );
+    expect(resolveBaseUrl(entry('victron_evcs'), { url: 'http://[fd00::5]' })).toBe('http://[fd00::5]:502');
     expect(resolveBaseUrl(entry('gitlab'), {})).toBe('https://gitlab.com');
     expect(resolveBaseUrl(entry('github'), {})).toBeNull();
   });

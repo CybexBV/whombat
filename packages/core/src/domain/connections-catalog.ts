@@ -36,6 +36,7 @@ import {
   type DiscoveryProbe,
   jsonPathValue,
   jsonPathValues,
+  modbusAddress,
   REQUEST_TOOL_NAME,
   type SensitiveRule,
   type SessionAnswerMatch,
@@ -622,9 +623,8 @@ export function fillTemplate(
 export function resolveBaseUrl(entry: CatalogEntry, fields: Readonly<Record<string, string>>): string | null {
   if (!entry.baseUrl) return null;
   const filled = fillTemplate(entry, entry.baseUrl, fields, true);
-  if (filled === null) return null;
-  const url = filled.replace(/\/+$/, '');
-  return parseVaultUrl(url).ok ? url : null;
+  const url = filled === null ? null : modbusAddress(entry.check, filled.replace(/\/+$/, ''));
+  return url !== null && parseVaultUrl(url).ok ? url : null;
 }
 
 /** Where the MCP server is (CX-32): a sign-in's fixed URL, else the base plus `mcpPath`; null without one. */

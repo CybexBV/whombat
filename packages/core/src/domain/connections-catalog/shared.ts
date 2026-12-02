@@ -815,6 +815,19 @@ export const CatalogCheck = z.discriminatedUnion('kind', [
 
 export type CatalogCheck = z.input<typeof CatalogCheck>;
 
+/** Modbus TCP's port. */
+const MODBUS_TCP_PORT = 502;
+
+/**
+ * A Modbus device's address with Modbus TCP's port when it names none (`http://192.168.1.50` → `…:502`), so the
+ * network check and the address dialled agree on it. Other entries' addresses as they are.
+ */
+export function modbusAddress(check: { kind: string } | null | undefined, url: string): string {
+  if (check?.kind !== 'modbus') return url;
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)(\[[^\]]*\]|[^/:?#@]+)(?=$|[/?#])/i.exec(url);
+  return m ? `${m[1]}${m[2]}:${MODBUS_TCP_PORT}${url.slice(m[0].length)}` : url;
+}
+
 /** Every value at a dotted path of a JSON answer, `*` taking each element of an array (`data.*.type`; CT-314). */
 export function jsonPathValues(json: unknown, path: string): unknown[] {
   let values: unknown[] = [json];

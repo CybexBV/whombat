@@ -563,28 +563,29 @@ export const victronSet: KindAction = async ({ services, row }: KindActionCtx, {
         row,
         { effect: 'things.action', writes: true, deadlineMs: scan ? 90_000 : 30_000 },
         async (link) => {
-          const list = await devicesOn(services, row, link, { scan });
+          const list = await devicesOn(services, row, link, { scan, writes: true });
           const plan = planSet(await listControls(link, list), target, value);
           const c = plan.control;
           // An Undo names the GX and device it was made on: another one there now is left alone.
           const t = parseTarget(target);
           const asked = { gx: t?.gx, device: t?.device };
           await sameHardware(link, { ...asked, unit: c.unit, service: c.service });
-          // Rounded, it may only read as asked: written anyway.
-          if (expect === undefined && !c.rounded && same(c.value, plan.value))
-            return {
-              message: `${controlLabel(c)} is already ${controlValueWords(c, plan.value).toLowerCase()}.`,
-              title: clip(pastTense(changePhrase(c, plan.value)), 200),
-              unchanged: true,
-            };
           const seen = seeHardware(link, asked, list.serial);
+          // Already so is decided on the value read in the write's own checks (exactly, the right input): a reading the
+          // GX only gives rounded is written anyway.
           const change = await setControl(
             link,
             list,
             { control: c.control, unit: c.unit, service: c.service, ...(c.which ? { which: c.which } : {}) },
             plan.value,
-            { ...(expect !== undefined ? { expect } : {}), beforeWrite: seen.before },
+            { ...(expect !== undefined ? { expect } : {}), beforeWrite: seen.before, leaveIfSame: true },
           );
+          if (change.unchanged)
+            return {
+              message: `${controlLabel(c)} is already ${controlValueWords(c, plan.value).toLowerCase()}.`,
+              title: clip(pastTense(changePhrase(c, plan.value)), 200),
+              unchanged: true,
+            };
           const place = change.taken ? await seen.place(c) : null;
           return setResult(change, controlTarget(c), place);
         },

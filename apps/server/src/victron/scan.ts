@@ -238,9 +238,16 @@ export async function devicesOn(
   services: Services,
   row: { id: string; baseUrl: string },
   link: ModbusLink,
-  { fresh = false, now = Date.now(), scan = true }: { fresh?: boolean; now?: number; scan?: boolean } = {},
+  {
+    fresh = false,
+    now = Date.now(),
+    scan = true,
+    writes = false,
+  }: { fresh?: boolean; now?: number; scan?: boolean; writes?: boolean } = {},
 ): Promise<GxDevices> {
   let list = keptDevices(services, row);
+  // A write needs a list made of a GX that said its serial: one made without it is made again first.
+  if (list && writes && !list.serial) list = null;
   if (list && !fresh && list.serial) {
     const serial = await gxSerial(link);
     if (serial && serial !== list.serial) {
@@ -396,8 +403,8 @@ export function seeHardware(
     before: async (where: { unit: number; service: string }): Promise<void> => {
       const now = await hardwareNow(link, where.unit, where.service);
       // Only a GX that says its serial is written to: another Modbus device at the address never is.
-      if (!now.gx) throw new VictronError('refused', NO_SERIAL);
-      if (listed && now.gx !== listed) throw new VictronError('refused', OTHER_GX_NOW);
+      if (!now.gx || !listed) throw new VictronError('refused', NO_SERIAL);
+      if (now.gx !== listed) throw new VictronError('refused', OTHER_GX_NOW);
       matchHardware(asked, now);
       before = now;
     },
