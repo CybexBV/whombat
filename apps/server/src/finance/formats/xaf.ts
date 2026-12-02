@@ -27,6 +27,7 @@ import {
   normalizeVatId,
   sumMinor,
 } from '@whombat/core/finance';
+import { placeAt } from './place';
 import { kid, kids, kidsAt, parseXml, textAt, textOf, type XmlElement, XmlError } from './xml';
 
 export class XafError extends Error {
@@ -301,7 +302,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   };
 
   const checkAccount = (code: string) => {
-    if (known.size > 0 && !known.has(code)) problem('unknown_account', `account ${code}`, true);
+    if (known.size > 0 && !known.has(code)) problem('unknown_account', placeAt`account ${code}`, true);
   };
 
   // The opening balance, and what the file declares about it.
@@ -312,7 +313,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     const accountOfLine = new Map<string, string>();
     for (const [i, line] of kids(openingElement, 'obLine').entries()) {
       const code = textAt(line, 'accID');
-      const where = `opening line ${textAt(line, 'nr') ?? i + 1}`;
+      const where = placeAt`opening line ${textAt(line, 'nr') ?? i + 1}`;
       if (!code) {
         problem('missing_field', where, true);
         continue;
@@ -328,13 +329,14 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     const items: XafOpenItem[] = [];
     for (const subledger of subledgers) {
       for (const [i, line] of kids(subledger, 'sbLine').entries()) {
-        const where = `open item ${textAt(line, 'nr') ?? i + 1}`;
+        const itemNr = textAt(line, 'nr') ?? i + 1;
+        const where = placeAt`open item ${itemNr}`;
         const amount = amountOf(line, where);
         if (!amount) continue;
         const lineNr = textAt(line, 'obLineNr');
         // A reference to an opening line the file doesn't have is broken, not absent: the item's account is unknown.
         if (lineNr && !accountOfLine.has(lineNr)) {
-          problem('missing_field', `${where} opening line ${lineNr}`, true);
+          problem('missing_field', placeAt`open item ${itemNr} opening line ${lineNr}`, true);
           continue;
         }
         const side = textAt(line, 'invPurSalTp')?.toUpperCase();
@@ -382,13 +384,13 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     };
     for (const transactionElement of kids(journalElement, 'transaction')) {
       const nr = textAt(transactionElement, 'nr') ?? String(journal.transactions.length + 1);
-      const where = `journal ${journal.id} transaction ${nr}`;
+      const where = placeAt`journal ${journal.id} transaction ${nr}`;
       const trDate = date(textAt(transactionElement, 'trDt'));
       const lines: XafLine[] = [];
       for (const lineElement of kids(transactionElement, 'trLine')) {
         const code = textAt(lineElement, 'accID');
         if (!code) {
-          problem('missing_field', `${where} line`, true);
+          problem('missing_field', placeAt`journal ${journal.id} transaction ${nr} line`, true);
           continue;
         }
         const amount = amountOf(lineElement, where);
@@ -485,6 +487,11 @@ function compareDeclared(
   }
 }
 
+/** The month ends from a file's first day through its last that the file covers whole: none after its last day. */
+export function xafMonthEnds(from: FinanceDate, to: FinanceDate): FinanceDate[] {
+  return monthEnds(from, to).filter((end) => end <= to);
+}
+
 /**
  * Why the file's journals can't give month-end balances: a line without a valid day, or one dated after the file's
  * year, would count in its totals and in no month. (A line before the year counts in every month end, as the balance
@@ -495,7 +502,7 @@ export function xafDateProblems(file: XafFile): ImportProblem[] {
   const problems: ImportProblem[] = [];
   for (const journal of file.journals)
     for (const transaction of journal.transactions) {
-      const at = `journal ${journal.id} transaction ${transaction.nr} date`.slice(0, 80);
+      const at = placeAt`journal ${journal.id} transaction ${transaction.nr} date`;
       if (transaction.lines.some((l) => l.date === null))
         problems.push({ code: 'missing_field', at, blocking: true });
       else if (endDate && transaction.lines.some((l) => (l.date as string) > endDate))
@@ -506,9 +513,10 @@ export function xafDateProblems(file: XafFile): ImportProblem[] {
 }
 
 /**
- * Each account's balance (debit positive) at every month end of the file's year: the opening balance plus every
- * line dated on or before that day. Accounts without an opening balance or a line don't appear. A file whose lines
- * aren't all dated inside its year has `xafDateProblems`.
+ * Each account's balance (debit positive) at every month end the file covers: the opening balance plus every line
+ * dated on or before that day. A month the file ends inside gives no month end: its lines after the file's last day
+ * aren't in it, so a balance under that month's last day would pass part of a month off as the whole. Accounts without
+ * an opening balance or a line don't appear. A file whose lines aren't all dated inside its year has `xafDateProblems`.
  */
 export function xafMonthEndBalances(
   file: XafFile,
@@ -530,7 +538,7 @@ export function xafMonthEndBalances(
       (a.date as string) < (b.date as string) ? -1 : (a.date as string) > (b.date as string) ? 1 : 0,
     );
   let next = 0;
-  return monthEnds(from, to).map((periodEnd) => {
+  return xafMonthEnds(from, to).map((periodEnd) => {
     while (next < ordered.length && (ordered[next]?.date as string) <= periodEnd) {
       const line = ordered[next] as XafLine;
       add(line.accountCode, line.debit - line.credit);

@@ -560,6 +560,39 @@ describe('an audit file with account codes Whombat’s own chart can’t take', 
     expect(blockingOf(held)).toEqual([{ code: 'unknown_account', at: 'account 01/00', blocking: true }]);
     expect(held.preview.problems).not.toContainEqual(expect.objectContaining({ blocking: false }));
   });
+
+  it('says an overlong receivables code and its open items within the place a problem has', async () => {
+    const adminId = await administration('Overlong receivables', '2026-01-01', FIXTURE_COMPANY);
+    const code = `1300-${'D'.repeat(85)}`;
+    // Its one open invoice is €1,000 of the account's €1,210, so the items don't add up to the balance.
+    const bytes = Buffer.from(
+      recoded('1300', code)
+        .toString('utf8')
+        .replace(
+          '</openingBalance>',
+          '<obSubledgers><obSubledger><sbType>C</sbType><sbLine><nr>1</nr><obLineNr>3</obLineNr>' +
+            '<custSupID>D1001</custSupID><invRef>INV-2025-0099</invRef><invPurSalTp>S</invPurSalTp>' +
+            '<amnt>1000.00</amnt><amntTp>D</amntTp></sbLine></obSubledger></obSubledgers></openingBalance>',
+        ),
+    );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-overlong-receivables.xaf', bytes),
+    });
+    const problems = imp.preview.problems as { code: string; at: string; blocking: boolean }[];
+    expect(problems.every((p) => p.at.length <= 80)).toBe(true);
+    expect(blockingOf(imp)).toContainEqual(
+      expect.objectContaining({ code: 'unknown_account', at: expect.stringMatching(/^account 1300-D+…$/) }),
+    );
+    expect(problems).toContainEqual(
+      expect.objectContaining({
+        code: 'balance_mismatch',
+        at: expect.stringMatching(/^account 1300-D+… open items$/),
+        blocking: false,
+      }),
+    );
+  });
 });
 
 describe('the accountant’s balances from two exports of one year', () => {
@@ -764,6 +797,68 @@ describe('the accountant’s balances from two exports of one year', () => {
     });
     // Not left running, so the restart test below counts only its own.
     await t.services.pipeline.commit(financeFailImport, { importId: next.id, code: 'internal' }, as);
+  });
+
+  it('keeps each month end one export’s when a replacement ends before the month does', async () => {
+    const adminId = await administration('Mid-month replacement', '2026-01-01', FIXTURE_COMPANY);
+    const text = fixture('xaf32-opening-two-journals.xaf').toString('utf8');
+    const ending = (day: string) => text.replace('<endDate>2026-12-31', `<endDate>${day}`);
+    const march = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-to-march.xaf', Buffer.from(ending('2026-03-31'))),
+      target: 'reference',
+    });
+    expect(march.preview.problems).toEqual([]);
+    expect((await run(march.id)).status).toBe('done');
+    // Made halfway through March, with the general costs under another code: the old export's 4000 is left out.
+    const mid = Buffer.from(ending('2026-03-15').replaceAll('<accID>4000</accID>', '<accID>4001</accID>'));
+    const replacement = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-mid-march.xaf', mid),
+      target: 'reference',
+    });
+    expect(replacement.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
+    expect((await run(replacement.id)).status).toBe('done');
+
+    const rows = await t.services.db
+      .select({ periodEnd: financeReferenceBalances.periodEnd, importId: financeReferenceBalances.importId })
+      .from(financeReferenceBalances)
+      .where(eq(financeReferenceBalances.adminId, adminId));
+    const byMonthEnd: Record<string, string[]> = {};
+    for (const r of rows)
+      byMonthEnd[r.periodEnd] = [...new Set([...(byMonthEnd[r.periodEnd] ?? []), r.importId ?? ''])];
+    expect(byMonthEnd).toEqual({
+      '2026-01-31': [replacement.id],
+      '2026-02-28': [replacement.id],
+      '2026-03-31': [march.id],
+    });
+    // March compares the first export alone; February the replacement alone.
+    const accounts = async (period: string) =>
+      (await call('GET', `/reports/comparison?administrationId=${adminId}&period=${period}`))
+        .json()
+        .rows.filter((r: { scope: string }) => r.scope === 'account')
+        .map((r: { key: string }) => r.key);
+    expect(await accounts('2026-03')).toContain('4000');
+    expect(await accounts('2026-03')).not.toContain('4001');
+    expect(await accounts('2026-02')).toContain('4001');
+    expect(await accounts('2026-02')).not.toContain('4000');
+
+    // A file of the first half of March only covers no month end: refused before anything is replaced.
+    const kept = await rowsByImport(adminId);
+    const none = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload(
+        'auditfile-early-march.xaf',
+        Buffer.from(ending('2026-03-15').replace('<startDate>2026-01-01', '<startDate>2026-03-01')),
+      ),
+      target: 'reference',
+    });
+    expect(none.preview.problems).toEqual([{ code: 'missing_field', at: 'month end', blocking: true }]);
+    expect((await call('POST', `/imports/${none.id}/run`)).statusCode).toBe(409);
+    expect(await rowsByImport(adminId)).toEqual(kept);
   });
 
   it('refuses a stopped import that goes on after the other replaced its year', async () => {

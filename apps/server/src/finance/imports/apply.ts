@@ -261,6 +261,12 @@ async function storeReferenceBalances(
   work: Extract<ChunkWork, { type: 'reference_balances' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
+  // The first chunk clears the file's days and the rest come back inside them: a month end outside them would stand
+  // beside another export's figures of that month, so it is never written.
+  if (work.rows.some((r) => r.periodEnd < work.span.from || r.periodEnd > work.span.to))
+    throw financeError('import_problems', 'This file gives a month end it doesn’t cover.', {
+      problems: [{ code: 'missing_field', at: 'month end', blocking: true }],
+    });
   if (!work.clear) await refuseReplacedReference(tx, work.span, c);
   if (work.clear)
     await tx

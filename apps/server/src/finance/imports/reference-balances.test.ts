@@ -72,6 +72,33 @@ describe('the accountant’s month-end balances an audit file gives', () => {
     ]);
   });
 
+  it('gives only the month ends the file covers, and says the month it ends inside', () => {
+    const days = (to: string) => `<startDate>2026-01-01</startDate><endDate>${to}</endDate>`;
+    const mid = referenceBalances(parseXaf(salesXaf('70/01', days('2026-03-15'))));
+    expect([...new Set(mid.rows.map((r) => r.periodEnd))]).toEqual(['2026-01-31', '2026-02-28']);
+    expect(mid.span).toEqual({ from: '2026-01-01', to: '2026-03-15' });
+    expect(mid.problems).toEqual([{ code: 'missing_field', at: 'month end 2026-03-31', blocking: false }]);
+    // Every row lies inside the days its import clears first.
+    expect(mid.rows.every((r) => r.periodEnd >= '2026-01-01' && r.periodEnd <= '2026-03-15')).toBe(true);
+
+    const whole = referenceBalances(parseXaf(salesXaf('70/01', days('2026-03-31'))));
+    expect([...new Set(whole.rows.map((r) => r.periodEnd))]).toEqual([
+      '2026-01-31',
+      '2026-02-28',
+      '2026-03-31',
+    ]);
+    expect(whole.problems).toEqual([]);
+  });
+
+  it('refuses a file that covers no month end', () => {
+    const read = referenceBalances(
+      parseXaf(salesXaf('70/01', '<startDate>2026-01-01</startDate><endDate>2026-01-30</endDate>')),
+    );
+    expect(read.rows).toEqual([]);
+    expect(read.span).toBeNull();
+    expect(read.problems).toContainEqual({ code: 'missing_field', at: 'month end', blocking: true });
+  });
+
   it('refuses a file whose header doesn’t give the year it replaces, however its lines are dated', () => {
     const read = referenceBalances(parseXaf(salesXaf('70/01', '<startDate>2026-01-01</startDate>')));
     expect(read.span).toBeNull();
