@@ -658,8 +658,11 @@ const working = (a: Pick<Subscription, 'status'>) => a.status === 'ok' || a.stat
 /** The subscriptions that take requests: a watch-only one never does, so it isn't counted as working or not. */
 const takesRequests = (a: Pick<Subscription, 'watchOnly'>) => !a.watchOnly;
 
-/** A watch-only subscription's status: Fusebox's own word for it, grey because nothing goes through it. */
-const WATCH_ONLY = { text: 'Watch only', dot: 'off' } as const;
+/**
+ * A watch-only subscription's status: Fusebox's own word for it. No dot: none fits one that takes no requests, and a
+ * screen reader would say “Off” for the grey one.
+ */
+const WATCH_ONLY = { text: 'Watch only' } as const;
 
 /** The Subscriptions table's rows: each with its tool's mark for the screen, its 5 hours and week, and how it is. */
 function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): ThingPageRow[] {
@@ -678,7 +681,8 @@ function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): T
       };
     };
     const week = window('seven_day');
-    const status = a.watchOnly ? WATCH_ONLY : ACCOUNT_STATUS[a.status];
+    const status: { text: string; dot?: (typeof ACCOUNT_STATUS)[keyof typeof ACCOUNT_STATUS]['dot'] } =
+      a.watchOnly ? WATCH_ONLY : ACCOUNT_STATUS[a.status];
     const until =
       !a.watchOnly && a.until && (a.status === 'used_up' || a.status === 'rate_limited')
         ? new Date(a.until)
@@ -701,7 +705,7 @@ function subscriptionRows(input: FuseboxInput, subs: readonly Subscription[]): T
           : { text: '—', tone: 'muted' },
         status: {
           text: until ? `${status.text} until ${untilWords(until, now, timeZone)}` : status.text,
-          dot: status.dot,
+          ...(status.dot ? { dot: status.dot } : {}),
           ...(last ? { note: ago(last, now) } : {}),
         },
       },
@@ -886,8 +890,8 @@ export function fuseboxInventory(input: FuseboxInput): InventoryPanel | null {
         icon: 'key',
         value: thousands(subs.length),
         ...(detail ? { detail } : {}),
-        // Only watch-only ones: none takes requests, so there is nothing to call working.
-        ...(!counted.length
+        // None on that takes requests (all off, or only watch-only ones): there is nothing to call working.
+        ...(!on.length
           ? {}
           : broken
             ? {

@@ -656,10 +656,7 @@ describe('the page (FP-06…FP-11), in slots', () => {
     // The four Claude and ChatGPT ones work; the watch-only one is listed but not counted.
     expect(subs.rows).toHaveLength(5);
     expect(subs.meta).toBe('All 4 working');
-    expect(subs.rows.find((r) => r.id === WATCH)?.cells.status).toMatchObject({
-      text: 'Watch only',
-      dot: 'off',
-    });
+    expect(subs.rows.find((r) => r.id === WATCH)?.cells.status).toEqual({ text: 'Watch only' });
     const inv = panel(v, 'gateway');
     const line = inv?.kind === 'list' ? inv.items.find((i) => i.id === 'subscriptions') : undefined;
     expect(line).toMatchObject({ detail: '1 watch only', figure: { value: '5', note: 'All working' } });
@@ -674,6 +671,20 @@ describe('the page (FP-06…FP-11), in slots', () => {
     const aloneLine =
       aloneInv?.kind === 'list' ? aloneInv.items.find((i) => i.id === 'subscriptions') : undefined;
     expect(aloneLine?.figure?.note).toBeUndefined();
+
+    // One switched off and one watch-only: none on takes requests, so no “All working” either.
+    const off = { ...ACCOUNTS[0], status: 'off' as const } as GatewayAccountUsage;
+    const offInv = panel(
+      fuseboxView(
+        input({
+          snapshot: { ...SNAPSHOT, accounts: [off], signedIn: new Set([off.key]), others: [watched] },
+        }),
+      ),
+      'gateway',
+    );
+    const offLine = offInv?.kind === 'list' ? offInv.items.find((i) => i.id === 'subscriptions') : undefined;
+    expect(offLine).toMatchObject({ detail: '1 off in Fusebox · 1 watch only' });
+    expect(offLine?.figure?.note).toBeUndefined();
   });
 
   it('draws the forecast only when it is within the range ahead (FP-S03)', () => {
