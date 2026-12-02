@@ -13406,6 +13406,8 @@
   "server:finance.card.close.title": "86c7d57e3f65259c",
   "server:finance.card.credit": "3be85882c7c7fe31",
   "server:finance.card.debit": "59d32da693366de6",
+  "server:finance.card.declined": "ef70a1a76737d233",
+  "server:finance.card.declinedTo": "2382217bdaaf610a",
   "server:finance.card.document.ask": "7aad27cb46378592",
   "server:finance.card.document.none": "0b1b5b4debadd3a1",
   "server:finance.card.duplicate.of": "5412563ef52935ff",

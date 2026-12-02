@@ -8,14 +8,22 @@
  * commit pipeline.
  */
 import { newId, VAULT_ASK_DECLINE } from '@whombat/core';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { financeCardDeclined } from '../approvals/finance-card';
 import type { AgentAuth } from '../auth/agent-tokens';
 import { decideApproval, undoDecision } from '../commands/approvals';
 import { deleteMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
-import { activities, approvals, dispatches, messages } from '../db/schema/index';
-import { financeSetEnabled } from '../finance/commands/settings';
+import {
+  activities,
+  approvals,
+  dispatches,
+  financeAccounts,
+  messages,
+  searchDocuments,
+} from '../db/schema/index';
+import { financeCreateAdministration, financeSetEnabled } from '../finance/commands/settings';
 import { financeReader, financeServedIn } from '../finance/module';
 import { actOnGuide } from '../guides/commands';
 import { callTool } from '../mcp/server';
@@ -24,6 +32,7 @@ import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { retryDispatch } from '../runtime/failure';
 import { FollowUps } from '../runtime/steering';
 import { IDS } from '../seed/test-world';
+import { loadShareThread } from '../shares/snapshot';
 import { deletedAfterRead } from '../test/deleted-after-read';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
@@ -457,6 +466,71 @@ describe('a turn from the desk stays one', () => {
   });
 });
 
+/** The owner's business, as a Finance card's title names it. */
+const BUSINESS = 'Voorbeeld Holding';
+let books: { adminId: string; expense: string; liability: string } | null = null;
+
+/** The owner's books with one business, made once. */
+async function theBooks() {
+  if (books) return books;
+  const made = await t.commit(IDS.mara, financeCreateAdministration, {
+    name: BUSINESS,
+    legalName: `${BUSINESS} B.V.`,
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: '12345678',
+    vatId: 'NL000099998B57',
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: '2027-01-01',
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+  });
+  if (made.status !== 'ok') throw new Error('no business');
+  const accounts = await t.services.db
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.adminId, made.result.id))
+    .orderBy(asc(financeAccounts.code));
+  books = {
+    adminId: made.result.id,
+    expense: accounts.find((a) => a.type === 'expense' && !a.role)?.code ?? '',
+    liability: accounts.find((a) => a.type === 'liability' && !a.role)?.code ?? '',
+  };
+  return books;
+}
+
+/** A phone turn in the thread drafts a booking and asks the owner with a card to post it. */
+async function bookingCardIn(root: string) {
+  const { adminId, expense, liability } = await theBooks();
+  const auth = await phoneTurnReadingBooks(root);
+  const drafted = await callTool(t.services, auth, 'finance_propose', {
+    administrationId: adminId,
+    kind: 'memorial',
+    entryDate: '2027-01-30',
+    description: 'Printer ink',
+    lines: [
+      { accountCode: expense, debit: 4321, description: 'Printer ink' },
+      { accountCode: liability, credit: 4321, description: 'Printer ink' },
+    ],
+  });
+  expect(drafted.isError, JSON.stringify(drafted.structuredContent)).not.toBe(true);
+  const proposal = (drafted.structuredContent as { proposal: { id: string; version: number } }).proposal;
+  const asked = await callTool(t.services, auth, 'finance_post', {
+    proposalId: proposal.id,
+    expectedVersion: proposal.version,
+  });
+  const approvalId = (asked.structuredContent as { approvalId: string }).approvalId;
+  const [card] = await t.services.db.select().from(approvals).where(eq(approvals.id, approvalId));
+  if (!card) throw new Error(`no card: ${JSON.stringify(asked.structuredContent)}`);
+  return card;
+}
+
 /** The owner's latest message in a thread. */
 async function lastFromOwner(root: string) {
   const [row] = await t.services.db
@@ -468,6 +542,68 @@ async function lastFromOwner(root: string) {
   if (!row) throw new Error('nothing from the owner');
   return row;
 }
+
+describe('a no to a Finance card', () => {
+  it('names nothing of the books, with a note or without: in a share, in search and at the desk', async () => {
+    const { id } = await talks.start({ text: 'Can you book the printer ink?', continue: false });
+    const root = await postedFor(id);
+    const noted = await bookingCardIn(root.id);
+    expect(noted.title).toContain(BUSINESS);
+    const note = `Not on ${BUSINESS}’s books, it was for home.`;
+    const no = await t.commit(IDS.mara, decideApproval, { number: noted.number, decision: 'decline', note });
+    expect(no.status).toBe('ok');
+    const withNote = await lastFromOwner(root.id);
+    // In the owner's Chat the reply keeps their note; it is a Finance message, so only there it reads in full.
+    expect(withNote.text).toContain(financeCardDeclined(null));
+    expect(withNote.text).toContain(note);
+    expect(withNote.text).not.toContain(noted.title);
+    expect(withNote.finance).toBe(true);
+
+    const bare = await bookingCardIn(root.id);
+    expect(
+      (await t.commit(IDS.mara, decideApproval, { number: bare.number, decision: 'decline' })).status,
+    ).toBe('ok');
+    const withoutNote = await lastFromOwner(root.id);
+    expect(withoutNote.id).not.toBe(withNote.id);
+    expect(withoutNote.text).toContain(financeCardDeclined(null));
+    expect(withoutNote.text).not.toContain(BUSINESS);
+
+    // The desk screen showing this conversation.
+    const session = await talks.session();
+    const shown = session.messages.map((m) => m.id);
+    expect(shown).toEqual(expect.arrayContaining([withNote.id, withoutNote.id]));
+    expect(session.messages.find((m) => m.id === withNote.id)?.paragraphs.join(' ')).toContain('Finance');
+    expect(JSON.stringify(session)).not.toContain(BUSINESS);
+    talks.forget();
+
+    // A link to the thread.
+    const shared = await loadShareThread(t.services.db, t.burrowId, IDS.mara, { rootId: root.id });
+    const sharedIds = shared.shown.map((s) => s.row.id);
+    expect(sharedIds).toEqual(expect.arrayContaining([withNote.id, withoutNote.id]));
+    expect(JSON.stringify(shared.shown.map((s) => s.row.text))).not.toContain(BUSINESS);
+
+    // Search: the bare no is found by its plain words, nothing by the books' names.
+    await t.services.background.settle();
+    await vi.waitFor(
+      async () => {
+        const found = await t.services.db
+          .select({ id: searchDocuments.id })
+          .from(searchDocuments)
+          .where(eq(searchDocuments.id, withoutNote.id));
+        if (found.length !== 1) throw new Error('not indexed yet');
+      },
+      { interval: 10, timeout: 5000 },
+    );
+    const named = await t.services.db
+      .select({ id: searchDocuments.id })
+      .from(searchDocuments)
+      .where(and(eq(searchDocuments.burrowId, t.burrowId), ilike(searchDocuments.text, `%${BUSINESS}%`)));
+    expect(named).toEqual([]);
+    expect(
+      await t.services.db.select().from(searchDocuments).where(eq(searchDocuments.id, withNote.id)),
+    ).toEqual([]);
+  });
+});
 
 /** A card the agent asks in a turn, about something ordinary. */
 async function ordinaryCard(turnId: string, conversationId = mine.dmId) {

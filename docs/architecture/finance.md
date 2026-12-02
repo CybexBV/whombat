@@ -922,7 +922,9 @@ one field by field.
 Those words stay on the card (`approvals/finance-card.ts`, a card whose action carries `data.finance`). The action the
 log signs keeps only its type, and every event text names only the act: “Asked to post a booking in Finance”, “Approved
 Dusty’s request to post a booking in Finance”. A note the owner adds to a no is never signed, and a failure's reason
-stays on the card. The Inbox row, the push that previews it and the lock screen's live activity say only “A Finance
+stays on the card. The reply a no posts under the card (`commands/approvals.ts`) says only “@Dusty, I declined the
+Finance step.” in the owner's language (`financeCardDeclined`); with the owner's note after it, the reply is marked as a
+Finance message, so a link and the desk show it as the fixed line and search leaves it out. The Inbox row, the push that previews it and the lock screen's live activity say only “A Finance
 step waits for your OK”. Search never indexes the card, and a member's copy of it names only the kind of change.
 
 So a Finance card is said yes to only on the approval itself, where its words are. Home's Inbox (`home/overview.ts`)
