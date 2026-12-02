@@ -869,6 +869,8 @@ export const FinanceTodoQuery = z.object({
   staging: QueryBool.optional(),
   /** One group; absent gives every group, `ready` first, then `choice`, then `look`. */
   group: TodoGroup.optional(),
+  /** Only the questions with this reason (what an Inbox item opens); the counts stay over everything. */
+  reason: QuestionReason.optional(),
   ...Page,
 });
 export const FinanceTodoList = z.object({

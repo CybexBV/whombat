@@ -1,0 +1,354 @@
+/**
+ * Finance's To do (Whombat finance.md): everything that waits for the owner in one list, one item per subject, each in
+ * the group of the effort it asks. `ready` is a draft one press books; `choice` is answered with a button in its row;
+ * `look` needs its page opened. Pure, so the server's `finance.todo` and the web's fixture world place items alike.
+ *
+ * The input is what the server reads (or a fixture holds): the open questions, the dossiers not settled yet, the
+ * drafts with their problems, the bank lines that wait (`new` or `proposed`) and the open differences. The contract's
+ * own shapes fit each list (`FinanceQuestion`, a `FinanceDossierSummary` plus `checksOk`, `FinanceProposal`,
+ * `FinanceBankLine`, `FinanceDifference`); anything settled in them is left out here, so a caller may pass whole lists.
+ *
+ * One item per subject: a question about a dossier hides that dossier's own item and its draft; a question about a bank
+ * line hides the line and its draft; a dossier or a bank line with a draft is shown as that draft.
+ */
+import type {
+  BankLineStatus,
+  DossierKind,
+  DossierStatus,
+  FinanceTodoCounts,
+  PeriodKey,
+  QuestionReason,
+  TodoGroup,
+  TodoKind,
+} from '../domain/finance.js';
+import { type BankLineFacts, type OpenItemFacts, scoreBankMatch } from './booking.js';
+import { periodRange } from './periods.js';
+
+/** An open question (a `FinanceQuestion` fits; one that isn't open is left out). */
+export interface TodoQuestionFacts {
+  id: string;
+  reason: QuestionReason;
+  administrationId: string | null;
+  dossierId: string | null;
+  bankLineId?: string | null | undefined;
+  status?: string | undefined;
+  createdAt: string;
+}
+
+/** A dossier (a `FinanceDossierSummary` with `checksOk` fits; a booked, set-aside or duplicate one is left out). */
+export interface TodoDossierFacts {
+  id: string;
+  administrationId: string | null;
+  status: DossierStatus;
+  issueDate: string | null;
+  createdAt: string;
+  /** Whether every check of its fields passes. */
+  checksOk: boolean;
+  /** Whether Whombat couldn't read its document (the dossier's `problem`). */
+  problem?: boolean | undefined;
+  setAside?: boolean | undefined;
+}
+
+/** A draft booking (a `FinanceProposal` fits; one that isn't a draft is left out). */
+export interface TodoDraftFacts {
+  id: string;
+  administrationId: string;
+  dossierId: string | null;
+  bankLineId: string | null;
+  entryDate: string;
+  status?: string | undefined;
+  /** What keeps it from being booked; none when one press books it. */
+  problems: readonly string[];
+}
+
+/** A bank line (a `FinanceBankLine` fits; only `new` and `proposed` ones wait). */
+export interface TodoBankLineFacts {
+  id: string;
+  administrationId: string;
+  status: BankLineStatus;
+  proposalId: string | null;
+  bookingDate: string;
+}
+
+/** A difference with the accountant (a `FinanceDifference` fits; an explained one is left out). */
+export interface TodoDifferenceFacts {
+  id: string;
+  administrationId: string;
+  period: PeriodKey;
+  status?: string | undefined;
+}
+
+export interface TodoFacts {
+  questions: readonly TodoQuestionFacts[];
+  dossiers: readonly TodoDossierFacts[];
+  drafts: readonly TodoDraftFacts[];
+  bankLines: readonly TodoBankLineFacts[];
+  differences: readonly TodoDifferenceFacts[];
+  /**
+   * For a bank line `new` without a draft: the invoice that waits for it (`relatedInvoice`), by the line's id. Such a
+   * line needs that invoice opened first, so it needs a look rather than a choice.
+   */
+  relatedDossierOf?: ReadonlyMap<string, string> | undefined;
+}
+
+/** Where one item goes and what it is about, by id; the server fills in the objects. */
+export interface TodoPlace {
+  /** `q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`. */
+  key: string;
+  group: TodoGroup;
+  kind: TodoKind;
+  administrationId: string | null;
+  date: string | null;
+  questionId: string | null;
+  dossierId: string | null;
+  bankLineId: string | null;
+  proposalId: string | null;
+  differenceId: string | null;
+  /** A bank line's invoice that waits for it, when the line's group depends on it. */
+  relatedDossierId: string | null;
+}
+
+/** The groups in their order in the list. */
+export const TODO_GROUPS: readonly TodoGroup[] = ['ready', 'choice', 'look'];
+
+/** Questions answered with a button in the row: which business, and whether it is a copy. */
+const CHOICE_REASONS: ReadonlySet<QuestionReason> = new Set(['choose_administration', 'possible_duplicate']);
+
+/** Dossiers that wait for nobody (or are shown as their draft once they have one). */
+const SETTLED: ReadonlySet<DossierStatus> = new Set(['booked', 'not_invoice', 'duplicate']);
+
+const day = (iso: string): string => iso.slice(0, 10);
+
+/**
+ * Every item that waits, in the list's order (`compareTodo`), and how many documents are still being read (`new`, no
+ * problem, nothing asked: not To do yet).
+ */
+export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: number } {
+  const questions = facts.questions.filter((q) => q.status === undefined || q.status === 'open');
+  const dossiers = facts.dossiers.filter((d) => !SETTLED.has(d.status) && !d.setAside);
+  const drafts = facts.drafts.filter((p) => p.status === undefined || p.status === 'draft');
+  const lines = facts.bankLines.filter((l) => l.status === 'new' || l.status === 'proposed');
+  const dossierOf = new Map(facts.dossiers.map((d) => [d.id, d]));
+  const lineOf = new Map(facts.bankLines.map((l) => [l.id, l]));
+  const asked = new Set(questions.flatMap((q) => (q.dossierId ? [q.dossierId] : [])));
+  const askedLines = new Set(questions.flatMap((q) => (q.bankLineId ? [q.bankLineId] : [])));
+  const drafted = new Set(drafts.flatMap((p) => [p.dossierId, p.bankLineId].filter((id) => id !== null)));
+  const none = {
+    questionId: null,
+    dossierId: null,
+    bankLineId: null,
+    proposalId: null,
+    differenceId: null,
+    relatedDossierId: null,
+  };
+  const items: TodoPlace[] = [];
+  let reading = 0;
+
+  for (const q of questions) {
+    const dossier = q.dossierId ? dossierOf.get(q.dossierId) : undefined;
+    const line = q.bankLineId ? lineOf.get(q.bankLineId) : undefined;
+    items.push({
+      ...none,
+      key: `q:${q.id}`,
+      group: CHOICE_REASONS.has(q.reason) ? 'choice' : 'look',
+      kind: 'question',
+      administrationId: q.administrationId,
+      date: dossier?.issueDate ?? line?.bookingDate ?? day(q.createdAt),
+      questionId: q.id,
+      dossierId: q.dossierId,
+      bankLineId: q.bankLineId ?? null,
+    });
+  }
+
+  for (const d of dossiers) {
+    if (asked.has(d.id)) continue;
+    // A dossier with a draft is that draft's item.
+    if ((d.status === 'proposed' || d.status === 'ready') && drafted.has(d.id)) continue;
+    if (d.status === 'new' && !d.problem) {
+      reading += 1;
+      continue;
+    }
+    const fieldsLookRight = d.status === 'needs_review' && d.checksOk && !d.problem;
+    items.push({
+      ...none,
+      key: `d:${d.id}`,
+      group: fieldsLookRight ? 'choice' : 'look',
+      kind: 'dossier',
+      administrationId: d.administrationId,
+      date: d.issueDate ?? day(d.createdAt),
+      dossierId: d.id,
+    });
+  }
+
+  for (const p of drafts) {
+    if ((p.dossierId && asked.has(p.dossierId)) || (p.bankLineId && askedLines.has(p.bankLineId))) continue;
+    const dossier = p.dossierId ? dossierOf.get(p.dossierId) : undefined;
+    const checked = !dossier || (dossier.checksOk && !dossier.problem);
+    items.push({
+      ...none,
+      key: `p:${p.id}`,
+      group: p.problems.length === 0 && checked ? 'ready' : 'look',
+      kind: 'draft',
+      administrationId: p.administrationId,
+      date: p.entryDate,
+      dossierId: p.dossierId,
+      bankLineId: p.bankLineId,
+      proposalId: p.id,
+    });
+  }
+
+  for (const l of lines) {
+    if (askedLines.has(l.id) || drafted.has(l.id)) continue;
+    // A line waiting on a draft that isn't there any more still waits for the owner.
+    const related = l.status === 'new' && !l.proposalId ? (facts.relatedDossierOf?.get(l.id) ?? null) : null;
+    items.push({
+      ...none,
+      key: `b:${l.id}`,
+      group: l.status === 'new' && !l.proposalId && !related ? 'choice' : 'look',
+      kind: 'bank_line',
+      administrationId: l.administrationId,
+      date: l.bookingDate,
+      bankLineId: l.id,
+      relatedDossierId: related,
+    });
+  }
+
+  for (const f of facts.differences) {
+    if (f.status !== undefined && f.status !== 'open') continue;
+    items.push({
+      ...none,
+      key: `f:${f.id}`,
+      group: 'look',
+      kind: 'difference',
+      administrationId: f.administrationId,
+      date: periodRange(f.period).to,
+      differenceId: f.id,
+    });
+  }
+
+  return { items: items.sort(compareTodo), reading };
+}
+
+/** The list's order: `ready`, `choice`, `look`; in a group the oldest day first (none last), then by key. */
+export function compareTodo(a: Pick<TodoPlace, 'group' | 'date' | 'key'>, b: typeof a): number {
+  return (
+    TODO_GROUPS.indexOf(a.group) - TODO_GROUPS.indexOf(b.group) ||
+    order(a.date ?? '~', b.date ?? '~') ||
+    order(a.key, b.key)
+  );
+}
+
+const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** How many items each group holds, and the documents still being read. */
+export function todoCounts(items: readonly Pick<TodoPlace, 'group'>[], reading: number): FinanceTodoCounts {
+  const counts: FinanceTodoCounts = { ready: 0, choice: 0, look: 0, reading };
+  for (const item of items) counts[item.group] += 1;
+  return counts;
+}
+
+/** An item's place in the list, as a page's cursor: `<group>|<day>|<key>`. */
+export function todoCursor(item: Pick<TodoPlace, 'group' | 'date' | 'key'>): string {
+  return `${item.group}|${item.date ?? '~'}|${item.key}`;
+}
+
+/** One page of the list after `cursor` (a cursor it never gave reads from the start of what follows it). */
+export function todoPage<T extends Pick<TodoPlace, 'group' | 'date' | 'key'>>(
+  items: readonly T[],
+  cursor: string | null | undefined,
+  limit: number,
+): { items: T[]; nextCursor: string | null } {
+  const after = cursor ? readCursor(cursor) : null;
+  const rest = after ? items.filter((i) => compareTodo(i, after) > 0) : [...items];
+  const page = rest.slice(0, limit);
+  const last = page.at(-1);
+  return { items: page, nextCursor: rest.length > limit && last ? todoCursor(last) : null };
+}
+
+function readCursor(cursor: string): Pick<TodoPlace, 'group' | 'date' | 'key'> | null {
+  const [group, date, ...key] = cursor.split('|');
+  if (!group || !TODO_GROUPS.includes(group as TodoGroup) || !date || key.length === 0) return null;
+  return { group: group as TodoGroup, date: date === '~' ? null : date, key: key.join('|') };
+}
+
+/* The other half: which invoice a payment is for ------------------------------------------------------------------ */
+
+/** An invoice that isn't booked yet (a `FinanceDossierSummary` fits), with what a payment of it may name. */
+export interface TodoInvoiceFacts {
+  id: string;
+  administrationId: string | null;
+  kind: DossierKind;
+  status: DossierStatus;
+  /** What it comes to, in `currency`: a credit note's as a positive amount. */
+  totalGross: number | null;
+  currency: string | null;
+  invoiceNumber: string | null;
+  counterpartyName: string | null;
+  counterpartyIbans?: readonly string[] | undefined;
+  paymentReference?: string | null | undefined;
+  setAside?: boolean | undefined;
+}
+
+/** A bank line as a payment of an invoice is told from it (a `FinanceBankLine` fits). */
+export type TodoPaymentFacts = Pick<
+  BankLineFacts,
+  'amount' | 'currency' | 'counterpartyName' | 'counterpartyIban' | 'description' | 'endToEndId'
+> & { id: string; administrationId: string };
+
+/** Which side an invoice's money is on, and which way it goes: a credit note's comes back. */
+const SIDE: Partial<Record<DossierKind, { side: OpenItemFacts['side']; sign: 1 | -1 }>> = {
+  sales_invoice: { side: 'receivable', sign: 1 },
+  sales_credit_note: { side: 'receivable', sign: -1 },
+  purchase_invoice: { side: 'payable', sign: 1 },
+  purchase_credit_note: { side: 'payable', sign: -1 },
+  receipt: { side: 'payable', sign: 1 },
+};
+
+/**
+ * Whether a bank line pays an invoice that waits: the same business, an invoice that isn't booked, set aside or a copy,
+ * exactly its total moving the right way in its currency, and the line naming it (its number, its payment reference)
+ * or its party (the IBAN, the name), as matching weighs them (core's `scoreBankMatch`).
+ */
+export function paysInvoice(line: TodoPaymentFacts, invoice: TodoInvoiceFacts): boolean {
+  const side = SIDE[invoice.kind];
+  if (!side || invoice.totalGross === null || invoice.totalGross === 0 || !invoice.currency) return false;
+  if (invoice.administrationId !== line.administrationId || invoice.setAside) return false;
+  if (invoice.status === 'booked' || invoice.status === 'duplicate' || invoice.status === 'not_invoice')
+    return false;
+  const match = scoreBankMatch(
+    { ...line, id: line.id, bookingDate: '1970-01-01' },
+    {
+      itemRef: invoice.id,
+      side: side.side,
+      counterpartyId: null,
+      counterpartyName: invoice.counterpartyName,
+      invoiceNumber: invoice.invoiceNumber,
+      open: side.sign * Math.abs(invoice.totalGross),
+      currency: invoice.currency,
+      paymentReference: invoice.paymentReference ?? null,
+      counterpartyIbans: invoice.counterpartyIbans ?? [],
+    },
+  );
+  const has = (s: (typeof match.signals)[number]) => match.signals.includes(s);
+  return (
+    has('amount_exact') && (has('invoice_number') || has('payment_reference') || has('iban') || has('name'))
+  );
+}
+
+/** The one invoice a bank line pays (`paysInvoice`), or null when none or several fit. */
+export function relatedInvoice(
+  line: TodoPaymentFacts,
+  invoices: readonly TodoInvoiceFacts[],
+): string | null {
+  const fits = invoices.filter((i) => paysInvoice(line, i));
+  return fits.length === 1 ? (fits[0]?.id ?? null) : null;
+}
+
+/** The one bank line that pays an invoice (`paysInvoice`), or null when none or several fit. */
+export function relatedPayment(
+  invoice: TodoInvoiceFacts,
+  lines: readonly TodoPaymentFacts[],
+): string | null {
+  const fits = lines.filter((l) => paysInvoice(l, invoice));
+  return fits.length === 1 ? (fits[0]?.id ?? null) : null;
+}

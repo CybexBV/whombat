@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest';
+import {
+  paysInvoice,
+  placeTodo,
+  relatedInvoice,
+  relatedPayment,
+  type TodoBankLineFacts,
+  type TodoDossierFacts,
+  type TodoDraftFacts,
+  type TodoFacts,
+  type TodoInvoiceFacts,
+  type TodoPaymentFacts,
+  type TodoQuestionFacts,
+  todoCounts,
+  todoPage,
+} from './todo.js';
+
+const A = 'fad_a';
+const question = (id: string, over: Partial<TodoQuestionFacts> = {}): TodoQuestionFacts => ({
+  id,
+  reason: 'check_fields',
+  administrationId: A,
+  dossierId: null,
+  bankLineId: null,
+  createdAt: '2027-03-01T10:00:00.000Z',
+  ...over,
+});
+const dossier = (id: string, over: Partial<TodoDossierFacts> = {}): TodoDossierFacts => ({
+  id,
+  administrationId: A,
+  status: 'needs_review',
+  issueDate: '2027-02-01',
+  createdAt: '2027-02-02T10:00:00.000Z',
+  checksOk: true,
+  ...over,
+});
+const draft = (id: string, over: Partial<TodoDraftFacts> = {}): TodoDraftFacts => ({
+  id,
+  administrationId: A,
+  dossierId: null,
+  bankLineId: null,
+  entryDate: '2027-02-01',
+  problems: [],
+  ...over,
+});
+const line = (id: string, over: Partial<TodoBankLineFacts> = {}): TodoBankLineFacts => ({
+  id,
+  administrationId: A,
+  status: 'new',
+  proposalId: null,
+  bookingDate: '2027-02-05',
+  ...over,
+});
+const facts = (over: Partial<TodoFacts>): TodoFacts => ({
+  questions: [],
+  dossiers: [],
+  drafts: [],
+  bankLines: [],
+  differences: [],
+  ...over,
+});
+const placed = (f: TodoFacts) => placeTodo(f).items.map((i) => [i.key, i.group, i.kind]);
+
+describe('placeTodo', () => {
+  it('puts each question in the group of its answer', () => {
+    expect(
+      placed(
+        facts({
+          questions: [
+            question('1', { reason: 'choose_administration', administrationId: null }),
+            question('2', { reason: 'possible_duplicate' }),
+            question('3', { reason: 'amounts_mismatch' }),
+            question('4', { reason: 'paid_by_other', bankLineId: 'l1' }),
+            question('5', { status: 'answered' }),
+          ],
+        }),
+      ),
+    ).toEqual([
+      ['q:1', 'choice', 'question'],
+      ['q:2', 'choice', 'question'],
+      ['q:3', 'look', 'question'],
+      ['q:4', 'look', 'question'],
+    ]);
+  });
+
+  it('asks a choice of a dossier whose fields all pass, a look otherwise, and counts what is still read', () => {
+    const out = placeTodo(
+      facts({
+        dossiers: [
+          dossier('ok'),
+          dossier('failing', { checksOk: false }),
+          dossier('broken', { status: 'error', problem: true }),
+          dossier('reading', { status: 'new' }),
+          dossier('unreadable', { status: 'new', problem: true }),
+          dossier('booked', { status: 'booked' }),
+          dossier('aside', { status: 'not_invoice', setAside: true }),
+          dossier('copy', { status: 'duplicate' }),
+        ],
+      }),
+    );
+    expect(out.items.map((i) => [i.key, i.group])).toEqual([
+      ['d:ok', 'choice'],
+      ['d:broken', 'look'],
+      ['d:failing', 'look'],
+      ['d:unreadable', 'look'],
+    ]);
+    expect(out.reading).toBe(1);
+  });
+
+  it('shows one item per subject: a question hides its dossier and draft, a draft stands for its dossier and line', () => {
+    expect(
+      placed(
+        facts({
+          questions: [
+            question('q1', { dossierId: 'd1' }),
+            question('q2', { reason: 'paid_by_other', bankLineId: 'l2' }),
+          ],
+          dossiers: [dossier('d1', { status: 'proposed' }), dossier('d3', { status: 'proposed' })],
+          drafts: [
+            draft('p1', { dossierId: 'd1' }),
+            draft('p2', { bankLineId: 'l2' }),
+            draft('p3', { dossierId: 'd3' }),
+            draft('p4', { bankLineId: 'l4' }),
+          ],
+          bankLines: [
+            line('l2'),
+            line('l4', { status: 'proposed', proposalId: 'p4' }),
+            line('l5', { status: 'booked' }),
+            line('l6', { status: 'ignored' }),
+          ],
+        }),
+      ),
+    ).toEqual([
+      ['p:p3', 'ready', 'draft'],
+      ['p:p4', 'ready', 'draft'],
+      ['q:q1', 'look', 'question'],
+      ['q:q2', 'look', 'question'],
+    ]);
+  });
+
+  it('books in one press only a draft without problems whose document passes its checks', () => {
+    expect(
+      placed(
+        facts({
+          dossiers: [dossier('d1', { status: 'proposed', checksOk: false })],
+          drafts: [
+            draft('ok'),
+            draft('problems', { problems: ['vat_review'] }),
+            draft('fields', { dossierId: 'd1' }),
+            draft('gone', { status: 'rejected' }),
+          ],
+        }),
+      ),
+    ).toEqual([
+      ['p:ok', 'ready', 'draft'],
+      ['p:fields', 'look', 'draft'],
+      ['p:problems', 'look', 'draft'],
+    ]);
+  });
+
+  it('asks a choice of a bank line without a draft, and a look when its invoice waits first', () => {
+    const out = placeTodo(
+      facts({
+        bankLines: [line('free'), line('paysInvoice')],
+        relatedDossierOf: new Map([['paysInvoice', 'd9']]),
+      }),
+    );
+    expect(out.items.map((i) => [i.key, i.group, i.relatedDossierId])).toEqual([
+      ['b:free', 'choice', null],
+      ['b:paysInvoice', 'look', 'd9'],
+    ]);
+  });
+
+  it('shows a ready dossier without a draft and a difference as a look', () => {
+    expect(
+      placed(
+        facts({
+          dossiers: [dossier('d1', { status: 'ready' })],
+          differences: [{ id: 'f1', administrationId: A, period: '2026-Q4' }],
+        }),
+      ),
+    ).toEqual([
+      ['f:f1', 'look', 'difference'],
+      ['d:d1', 'look', 'dossier'],
+    ]);
+  });
+
+  it('orders by group, then the oldest day, then the key, and dates a question by its invoice', () => {
+    const out = placeTodo(
+      facts({
+        questions: [question('late', { dossierId: 'dq' }), question('early', { createdAt: '2026-01-05T00:00:00Z' })],
+        dossiers: [dossier('dq', { issueDate: '2027-05-01', checksOk: false })],
+        drafts: [draft('b', { entryDate: '2027-01-02' }), draft('a', { entryDate: '2027-01-02' })],
+        bankLines: [line('l', { bookingDate: '2026-12-30' })],
+      }),
+    );
+    expect(out.items.map((i) => [i.key, i.date])).toEqual([
+      ['p:a', '2027-01-02'],
+      ['p:b', '2027-01-02'],
+      ['b:l', '2026-12-30'],
+      ['q:early', '2026-01-05'],
+      ['q:late', '2027-05-01'],
+    ]);
+    expect(todoCounts(out.items, out.reading)).toEqual({ ready: 2, choice: 1, look: 2, reading: 0 });
+  });
+});
+
+describe('todoPage', () => {
+  it('pages the list without skipping or repeating an item', () => {
+    const { items } = placeTodo(
+      facts({ bankLines: Array.from({ length: 5 }, (_, i) => line(`l${i}`, { bookingDate: '2027-01-01' })) }),
+    );
+    const first = todoPage(items, undefined, 2);
+    const second = todoPage(items, first.nextCursor, 2);
+    const third = todoPage(items, second.nextCursor, 2);
+    expect([...first.items, ...second.items, ...third.items].map((i) => i.key)).toEqual(
+      items.map((i) => i.key),
+    );
+    expect(third.nextCursor).toBeNull();
+  });
+});
+
+describe('the other half of a payment', () => {
+  const invoice = (id: string, over: Partial<TodoInvoiceFacts> = {}): TodoInvoiceFacts => ({
+    id,
+    administrationId: A,
+    kind: 'purchase_invoice',
+    status: 'needs_review',
+    totalGross: 12_100,
+    currency: 'EUR',
+    invoiceNumber: '2027-0412',
+    counterpartyName: 'Acme Supplies B.V.',
+    ...over,
+  });
+  const payment = (over: Partial<TodoPaymentFacts> = {}): TodoPaymentFacts => ({
+    id: 'l1',
+    administrationId: A,
+    amount: -12_100,
+    currency: 'EUR',
+    counterpartyName: null,
+    counterpartyIban: null,
+    description: 'Factuur 2027-0412',
+    endToEndId: null,
+    ...over,
+  });
+
+  it('pairs exactly the total moving the right way with the invoice number or the party', () => {
+    expect(paysInvoice(payment(), invoice('d1'))).toBe(true);
+    expect(paysInvoice(payment({ description: 'x', counterpartyName: 'ACME Supplies' }), invoice('d1'))).toBe(
+      true,
+    );
+    expect(paysInvoice(payment({ amount: -12_000 }), invoice('d1'))).toBe(false);
+    expect(paysInvoice(payment({ amount: 12_100 }), invoice('d1'))).toBe(false);
+    expect(paysInvoice(payment({ description: 'Huur' }), invoice('d1'))).toBe(false);
+    expect(paysInvoice(payment({ administrationId: 'fad_b' }), invoice('d1'))).toBe(false);
+    expect(paysInvoice(payment(), invoice('d1', { status: 'booked' }))).toBe(false);
+    expect(paysInvoice(payment(), invoice('d1', { setAside: true }))).toBe(false);
+    expect(paysInvoice(payment({ amount: 12_100 }), invoice('d1', { kind: 'purchase_credit_note' }))).toBe(
+      true,
+    );
+    expect(paysInvoice(payment({ amount: 12_100 }), invoice('d1', { kind: 'sales_invoice' }))).toBe(true);
+  });
+
+  it('names the other half only when exactly one fits', () => {
+    expect(relatedInvoice(payment(), [invoice('d1'), invoice('d2', { invoiceNumber: '2027-0500' })])).toBe(
+      'd1',
+    );
+    expect(relatedInvoice(payment(), [invoice('d1'), invoice('d2')])).toBeNull();
+    expect(relatedPayment(invoice('d1'), [payment(), payment({ id: 'l2', amount: -1 })])).toBe('l1');
+    expect(relatedPayment(invoice('d1'), [payment(), payment({ id: 'l2' })])).toBeNull();
+  });
+});
