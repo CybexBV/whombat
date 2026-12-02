@@ -54,6 +54,8 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.accountsList',
   'finance.bankAccountsList',
   'finance.documentsContent',
+  'finance.archiveTree',
+  'finance.archiveList',
   'finance.dossiersList',
   'finance.dossiersGet',
   'finance.questionsList',

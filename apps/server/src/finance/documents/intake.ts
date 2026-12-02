@@ -6,12 +6,17 @@
  *
  * The same invoice in the other format is found by the mail it came with, else by supplier, number and total. A UBL
  * file brings better fields than a PDF's text, so it takes over a PDF dossier's fields unless a person set them.
+ *
+ * A document the owner only wants kept (a contract, a letter: uploaded to keep, never by mail) becomes a dossier that
+ * is no invoice, in the business it was added in, asking nothing: its text is still kept, so *Reopen* reads it as an
+ * invoice if it turns out to be one.
  */
 import {
   DossierProblem,
   FieldEvidence,
   FinanceDocumentId,
   type FinanceMailSource,
+  type FinanceRouting,
   type InvoiceFields,
   InvoiceFields as InvoiceFieldsSchema,
   type JsonObject,
@@ -110,6 +115,13 @@ export const financeStoreExtraction = financeCommand({
     const role = roleFor(input.format);
     const plan = { today: dayIn(ctx.now, ctx.burrow.timeZone), promote: true, duplicates: 'keep' as const };
     const settled = { by: null };
+
+    if (sources.every(onlyToKeep)) {
+      const next = keptDossier(ctx, input, keptIn(sources));
+      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
+      await attach(tx, ctx, saved.row.id, document.id, role);
+      return { dossierId: saved.row.id, joined: false, skipped: false };
+    }
 
     if (!input.fields) {
       const next = newDossierRow(ctx, {
@@ -216,6 +228,39 @@ export const financeStoreExtraction = financeCommand({
     return { dossierId: saved.row.id, joined: false, skipped: false };
   },
 });
+
+/** An upload the owner meant only to keep. */
+function onlyToKeep(source: SourceRow): boolean {
+  return source.source === 'upload' && source.sourceRef.purpose === 'keep';
+}
+
+/** The business a kept document was added in: the first upload's that names one, else none (it waits in staging). */
+function keptIn(sources: readonly SourceRow[]): string | null {
+  for (const s of sources)
+    if (typeof s.sourceRef.administrationId === 'string') return s.sourceRef.administrationId;
+  return null;
+}
+
+/**
+ * A kept document's dossier: no invoice, placed by the person who added it, with what was read so a *Reopen* starts
+ * from it. No supplier is looked up or made: a contract's other side isn't a supplier until the owner says so.
+ */
+function keptDossier(ctx: ApplyContext, input: ExtractionInput, adminId: string | null): DossierRow {
+  const routing: FinanceRouting | null = adminId
+    ? { decision: 'assigned', rule: 'person', evidence: [], candidates: [adminId], reason: null }
+    : null;
+  return newDossierRow(ctx, {
+    kind: 'other',
+    status: 'not_invoice',
+    fields: input.fields ?? emptyInvoiceFields(),
+    evidence: input.fields ? input.evidence : {},
+    adminId,
+    routing,
+    invoiceNumberNorm: input.fields ? normalizeInvoiceNumber(input.fields.invoiceNumber) : null,
+    extractorVersion: input.extractor,
+    problem: input.fields ? null : input.problem,
+  });
+}
 
 /**
  * What a document's fields make of it as an invoice: its kind, its business (routing over the businesses its sources

@@ -966,6 +966,8 @@ const TABLE = {
   'finance.documentsUpload': NEVER,
   'finance.documentsGet': READ,
   'finance.documentsContent': READ,
+  'finance.archiveTree': READ,
+  'finance.archiveList': READ,
   'finance.dossiersList': READ,
   'finance.dossiersGet': READ,
   'finance.dossiersUpdateFields': NEVER,

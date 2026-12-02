@@ -13,6 +13,9 @@ import type {
   DossierStatus,
   FinanceAccount,
   FinanceAdministration,
+  FinanceArchiveEntry,
+  FinanceArchiveFolder,
+  FinanceArchiveTree,
   FinanceBankAccount,
   FinanceBankLine,
   FinanceBankStatement,
@@ -1176,4 +1179,138 @@ export function fixturePdf(text: string): Uint8Array<ArrayBuffer> {
   for (const off of offsets) out += `${String(off).padStart(10, '0')} 00000 n \n`;
   out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new TextEncoder().encode(out);
+}
+
+/* Files → Finance ------------------------------------------------------------------------------------------------- */
+
+const SHELF_ORDER: readonly FinanceArchiveFolder[] = ['purchases', 'sales', 'receipts', 'other', 'imports'];
+
+interface Shelved {
+  entry: FinanceArchiveEntry;
+  admin: string | null;
+  folder: FinanceArchiveFolder;
+  addedAt: string;
+}
+
+/**
+ * Every document placed as the box places it for Files: a dossier's documents by its business, kind and invoice day (a
+ * duplicate's and what was put aside left out), an import's file in Imported files by the day it ran. Once per business, folder and document.
+ */
+function shelved(world: World): Shelved[] {
+  const placed = new Map<string, Shelved>();
+  const put = (s: Shelved) => {
+    const key = `${s.admin}:${s.folder}:${s.entry.document.id}`;
+    if (!placed.has(key)) placed.set(key, s);
+  };
+  for (const d of world.dossiers) {
+    // A duplicate's copy, and mail Finance put aside, stay out of Files.
+    if (d.status === 'duplicate' || (d.status === 'not_invoice' && d.setAside)) continue;
+    const folder: FinanceArchiveFolder =
+      d.status === 'not_invoice' || d.kind === 'other'
+        ? 'other'
+        : d.kind.startsWith('purchase')
+          ? 'purchases'
+          : d.kind.startsWith('sales')
+            ? 'sales'
+            : 'receipts';
+    const issue =
+      d.fields.issueDate && /^\d{4}-\d{2}-\d{2}$/.test(d.fields.issueDate) ? d.fields.issueDate : null;
+    for (const { document } of d.documents)
+      put({
+        admin: d.administrationId,
+        folder,
+        addedAt: d.createdAt,
+        entry: {
+          document,
+          day: issue ?? d.createdAt.slice(0, 10),
+          dossierId: d.id,
+          importId: null,
+          counterpartyName:
+            (d.kind.startsWith('sales') ? d.fields.buyer.name : d.fields.supplier.name) ?? null,
+          invoiceNumber: d.fields.invoiceNumber,
+        },
+      });
+  }
+  for (const i of world.imports) {
+    const document = world.documents.find((x) => x.id === i.documentId);
+    if (!document) continue;
+    put({
+      admin: i.administrationId,
+      folder: 'imports',
+      addedAt: i.createdAt,
+      entry: {
+        document,
+        day: i.createdAt.slice(0, 10),
+        dossierId: null,
+        importId: i.id,
+        counterpartyName: null,
+        invoiceNumber: null,
+      },
+    });
+  }
+  return [...placed.values()];
+}
+
+const counted = (list: readonly Shelved[]) => ({
+  count: list.length,
+  bytes: list.reduce((n, s) => n + s.entry.document.size, 0),
+  lastAddedAt: list.reduce((at, s) => (s.addedAt > at ? s.addedAt : at), ''),
+});
+
+/**
+ * `finance.archiveTree`: every business, one without documents too (so a first one can be added there), and staging
+ * when it holds any, last; each by year newest first and its folders.
+ */
+export function archiveTreeOf(world: World): FinanceArchiveTree {
+  const all = shelved(world);
+  const admins: (string | null)[] = [
+    ...world.admins.map((a) => a.id),
+    ...(all.some((s) => s.admin === null) ? [null] : []),
+  ];
+  const businesses = admins.map((admin) => {
+    const mine = all.filter((s) => s.admin === admin);
+    const years = [...new Set(mine.map((s) => Number(s.entry.day.slice(0, 4))))]
+      .sort((a, b) => b - a)
+      .map((year) => {
+        const inYear = mine.filter((s) => Number(s.entry.day.slice(0, 4)) === year);
+        const folders = SHELF_ORDER.flatMap((folder) => {
+          const here = inYear.filter((s) => s.folder === folder);
+          return here.length ? [{ folder, ...counted(here) }] : [];
+        });
+        return { year, ...counted(inYear), folders };
+      });
+    const totals = counted(mine);
+    return {
+      administrationId: admin,
+      name: admin ? (world.admins.find((a) => a.id === admin)?.name ?? null) : null,
+      ...totals,
+      lastAddedAt: totals.lastAddedAt || null,
+      years,
+    };
+  });
+  businesses.sort((a, b) => {
+    if (!a.administrationId) return 1;
+    if (!b.administrationId) return -1;
+    return (a.name ?? '').localeCompare(b.name ?? '');
+  });
+  return { businesses };
+}
+
+/** `finance.archiveList`: one folder of a business's year (or staging's), newest day first, a page at a time. */
+export function archiveListOf(
+  world: World,
+  query: { admin: string | null; year: number; folder: FinanceArchiveFolder; cursor: number; limit: number },
+): { documents: FinanceArchiveEntry[]; nextCursor: string | null } {
+  const rows = shelved(world)
+    .filter(
+      (s) => s.admin === query.admin && s.folder === query.folder && s.entry.day.startsWith(`${query.year}-`),
+    )
+    .sort(
+      (a, b) =>
+        b.entry.day.localeCompare(a.entry.day) || b.entry.document.id.localeCompare(a.entry.document.id),
+    )
+    .map((s) => s.entry);
+  const documents = rows.slice(query.cursor, query.cursor + query.limit);
+  const end = query.cursor + documents.length;
+  return { documents, nextCursor: end < rows.length ? `p${end}` : null };
 }

@@ -413,3 +413,58 @@
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+/* Files → Finance: Files' rows, its hints and Show more, and the original's viewer. A document's day has a column of
+   its own on wide screens and ends its line where that column is hidden. */
+.narrowOnly {
+  display: none;
+}
+
+.shelfHint {
+  margin: 0;
+  max-width: 38em;
+  color: var(--mut);
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.showMore {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 0;
+}
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.viewerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.viewerTitle {
+  overflow: hidden;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .wideOnly {
+    display: none;
+  }
+
+  .narrowOnly {
+    display: block;
+  }
+}

@@ -67,7 +67,7 @@ What happens today: [docs/architecture/finance.md](../architecture/finance.md).
 | # | Decision | Why |
 |---|---|---|
 | FIN-30 | **Finance has its own Inbox kind.** Items stay while they need the owner. Finance never snoozes or drops them by itself, and the server refuses *Ignore*. A row shows one way forward (*Open*) and Settle; the choices are on the dossier screen. Items group by administration and reason, so a backfill can't crowd the list. Older apps get an adapted item. | An unrouted invoice is the owner's to resolve. The Inbox is the one place for that. |
-| FIN-31 | **Mocks come before screens, for the pilot's screens only.** The web comes first; the phone gets only the Inbox item. | Bookkeeping is desk work. A phone can still answer a question. |
+| FIN-31 | **Superseded in part by FIN-1356:** the phone shows Finance's documents in Files too. **Mocks come before screens, for the pilot's screens only.** The web comes first; the phone gets only the Inbox item. | Bookkeeping is desk work. A phone can still answer a question. |
 
 ## Imports, the bank and payroll
 
@@ -546,3 +546,20 @@ migration (`0064_finance_details`, expand only); every new contract field is opt
 | FIN-460 | **Finance's Inbox items carry Finance's sign and “Finance” before their time,** told by their `finance` ref in the shared client, on web and phone. | The mock, without a new subject kind in the contracts. |
 | FIN-461 | **No “today” upload count and no detail lines per VAT rubric yet.** The server has no day in the owner's time zone for uploads, and the VAT return gives one count per rubric. | Showing them would mean inventing figures the server doesn't give. |
 | FIN-462 | **At phone width a document's page starts at its back link.** *Approve and book* takes the row, *Not an invoice* and *Same as another…* move under ⋯, and the Finance header and tabs are hidden there. | The mock's phone page: one main action within thumb's reach. |
+
+## Documents in Files
+
+John, 2026-12-02: “In Whombat Finance we need a place where we can store invoices and other documents. I suggest we use
+"Files" and show an "Finance" item there.” Agreed on the condition that Files only shows the archive and Finance keeps
+storing it.
+
+| # | Decision | Why |
+|---|---|---|
+| FIN-1350 | **Files shows Finance's archive; Finance keeps it.** Files → Finance → business → year → folder, for the owner only, while Finance is on, on a box at session minor 32 (`finance.archiveTree`, `finance.archiveList`, both export reads the assistant has no setting for). Originals open and download as Finance's own; Files offers no rename, move, remove or new folder there. | The archive's rules (owner only, never deleted, cut off when Finance is switched off, one document per set of bytes) hold only while Finance keeps the documents. Files is where people look for a file. |
+| FIN-1351 | **Where a document sits follows from Finance, nothing is stored for it.** A dossier's documents sit in its business (staging: “Waiting for a business”) under its kind: purchase invoices and their credit notes, sales invoices and theirs, receipts, other documents (kind other or not an invoice). An import's file sits in its business under imported files. A copy marked duplicate stays out, and so does mail Finance put aside until the owner keeps it; a document nothing placed yet (still being read, or a file for an import never previewed) isn't shown. | A dossier the owner moves or marks moves in Files with it, with no second record to keep in step. A duplicate shown beside its invoice would look like two invoices; what was put aside is the assistant's mail, not the books'. |
+| FIN-1352 | **A document's year is its invoice's calendar year,** from the invoice date Finance read, else the day it arrived on the box's clock. Not the fiscal year. Folders list newest day first. | Accountants file invoices by year, and most of the pilot's businesses keep calendar years. A fiscal-year label would need each business's year start in every path. |
+| FIN-1353 | **A document only to keep is uploaded with purpose `keep`:** it becomes a dossier that is no invoice (kind other), in the business it was added in by the person's choice, or in staging without one. It asks no question, makes no supplier and drafts nothing; its text is still read, so *Reopen* starts from what was read. | Contracts and letters need a place without invoice questions. Not-an-invoice already means exactly that in Finance's screens, so no new table or state was needed. |
+| FIN-1354 | **Adding in Files follows the folder:** in other documents a file is kept (`keep`); anywhere else Finance reads it as an invoice or receipt (`dossier`), with the business as a hint, and files it where it belongs. Imported files takes nothing: imports start in Finance's Import tab. | The owner drops a file where they think it goes, and Finance's own reading still decides an invoice's business and kind. An import needs its kind and preview, which only the Import tab asks. |
+| FIN-1355 | **Every business shows, one without documents too, and this year always; a year shows its four folders a file can go into, empty ones too, and imported files only when it holds some.** Staging shows only what it holds. The Finance row in Files shows once a business exists. | A first contract or receipt needs a folder to go into before anything is there. |
+| FIN-1356 | **The phone shows the Finance folder in Files too:** browse, open or share an original, and add a file or a photo (the chat's own picker and camera). *Open in Finance* opens the web app, as Finance's other links do. Supersedes in part FIN-31. | Receipts are photographed where they are handed over; finding an invoice on the go needs no bookkeeping screen. |
+

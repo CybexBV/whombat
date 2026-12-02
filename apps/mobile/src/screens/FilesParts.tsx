@@ -12,7 +12,7 @@ import { useTheAgentHere } from '../data/useAgent';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { AttachmentImage, type FileAccess, isRaster } from '../ui/attachments';
-import { FileIcon, FileText, Folder, ImageIcon, Layers } from '../ui/icons';
+import { FileIcon, FileText, Folder, ImageIcon, Layers, type LucideIcon } from '../ui/icons';
 import { ConversationMark } from './ConversationScreen';
 
 /** A conversation in the Files list: the agent's face for the person's own rooms with it, else the branch's mark. */
@@ -39,6 +39,16 @@ function Tile({ size, children }: { size: number; children: ReactNode }) {
     >
       {children}
     </View>
+  );
+}
+
+/** A tile with any icon: a Finance document's kind (its picture isn't fetched for the list). */
+export function IconTile({ icon: Icon, size = 44 }: { icon: LucideIcon; size?: number }) {
+  const theme = useTheme();
+  return (
+    <Tile size={size}>
+      <Icon size={Math.round(size * 0.44)} color={theme.colors.ink2} strokeWidth={1.75} />
+    </Tile>
   );
 }
 

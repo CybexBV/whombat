@@ -2602,6 +2602,7 @@ export const NL = {
   'feedbackField.handoffAgentId': 'Je agent kan geen oplossingen voor deze meldingen bouwen.',
   'feedbackText.emailVerifiedLabel': 'E-mail bevestigd: de bezoeker is met dit adres ingelogd',
   'files.inFolder': 'Bestanden in {folder}',
+  'files.foldersCount': { one: '{n} MAP', other: '{n} MAPPEN' },
   'files.yours': 'Je bestanden',
   'files.truncated': 'De nieuwste 10.000 bestanden worden getoond. Zoeken vindt de rest.',
   'home.doneFailed': 'Deze lijst kon niet worden geladen. Probeer het opnieuw.',

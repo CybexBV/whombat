@@ -61,6 +61,8 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
   const [, section, id, extra, more] = pathname.split('/').map(decode);
   // A thing's page and the pages under it (a guest of a server) keep its sidebar row selected (AP-1258).
   if (section === 'things' && id) return { kind: 'thing', id };
+  // Finance's documents in Files (`/files/finance/<business>/<year>/<folder>`) keep Files' row selected.
+  if (section === 'files' && id === 'finance') return { kind: 'files' };
   if (section === 'files') return !id || (extra && !more) ? { kind: 'files' } : { kind: 'other' };
   // A document's dossier (`/finance/documents/<id>`) keeps Finance's row selected.
   if (section === 'finance') return { kind: 'finance' };

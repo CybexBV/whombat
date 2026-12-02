@@ -678,6 +678,14 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             ).ConversationFilesScreen
           }
         />
+        {/* Files → Finance: the owner's Finance archive by business, year and folder, a level per screen. */}
+        <Stack.Screen
+          name="FinanceFiles"
+          getComponent={() =>
+            (require('../screens/FinanceFilesScreen') as typeof import('../screens/FinanceFilesScreen'))
+              .FinanceFilesScreen
+          }
+        />
         {/* Servers and Connections as places (servers-connections-places.md): one list screen for both. */}
         <Stack.Screen
           name="ServersPlace"

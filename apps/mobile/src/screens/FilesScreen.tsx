@@ -4,24 +4,28 @@
  * Files home, the conversations whose files the viewer may see, newest file first, in one card — the person's Chat with
  * the agent's face, branch rooms with theirs — each with “4 files · 136 MB · Last added 23 Sep 11:20”. A row opens that
  * conversation's Files. A conversation the sidebar doesn't list (a task chat) is looked up on its own. Loading, no
- * files yet (with Go to Chat) and a failed read each have a card of their own.
+ * files yet (with Go to Chat) and a failed read each have a card of their own. Above them, for the owner with Finance
+ * on, Finance's archive as a folder of its own (“12 documents · 3.4 MB”), once Finance has a business.
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { type FilesConversationRow, filesConversationRows } from '@whombat/client';
+import { useFinanceArchive } from '@whombat/client/finance/react';
+import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useConversation, useFilesSummary } from '@whombat/client/react';
 import { useMemo } from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
 import { useBurrow, useViewContext } from '../data/BurrowProvider';
 import { filesListRow, filesRowFor } from '../data/files';
 import { filesCopy } from '../data/filesCopy';
+import { financeFilesRow } from '../data/financeFiles';
 import { useAgentWords } from '../data/useAgent';
 import { useFilesSpace } from '../data/useFiles';
 import { useI18n, useMobileT } from '../i18n';
 import type { RootStackParamList } from '../navigation/routes';
 import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
-import { Folder } from '../ui/icons';
+import { Folder, ReceiptEuro } from '../ui/icons';
 import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceState, PlaceTitle } from '../ui/place';
 import { PlacesButton } from '../ui/places';
 import { useBottomRoom } from '../ui/screenBottom';
@@ -75,6 +79,11 @@ export function FilesScreen({ navigation, route }: Props) {
   const words = useAgentWords();
   const summary = useFilesSummary(on ? { params: { burrow: slug } } : null);
   const rows = useMemo(() => filesConversationRows(summary.data, bootstrap), [summary.data, bootstrap]);
+  // Finance's archive as a folder of its own at the top (the owner's, with Finance on, once it has a business).
+  const finance = useFinanceStatus(slug);
+  const financeOn = on && finance.files;
+  const archive = useFinanceArchive(financeOn ? { params: { burrow: slug } } : null);
+  const financeRow = financeFilesRow(financeOn, archive.data, rawLocale);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
   const open = (conversationId: string) => navigation.navigate('ConversationFiles', { conversationId });
 
@@ -92,13 +101,28 @@ export function FilesScreen({ navigation, route }: Props) {
         refreshControl={
           <RefreshControl
             refreshing={summary.isRefetching}
-            onRefresh={() => void summary.refetch()}
+            onRefresh={() => {
+              void summary.refetch();
+              if (financeOn) void archive.refetch();
+            }}
             colors={[theme.colors.ink]}
             progressBackgroundColor={theme.colors.sf}
           />
         }
       >
         <PlaceTitle title={filesCopyHere.title} intro={filesCopyHere.intro} />
+        {financeRow ? (
+          <PlaceCard>
+            <PlaceRow
+              first
+              icon={ReceiptEuro}
+              title={financeRow.title}
+              line={financeRow.line}
+              label={financeRow.label}
+              onPress={() => navigation.navigate('FinanceFiles', { back: filesCopyHere.title })}
+            />
+          </PlaceCard>
+        ) : null}
         {!on ? null : summary.error && !summary.data ? (
           <PlaceState
             kind="failed"
