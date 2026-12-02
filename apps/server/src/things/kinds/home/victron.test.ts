@@ -334,6 +334,29 @@ describe('the Victron controls', () => {
     expect(items.find((i) => i.id === 'dynamic_ess@100/settings')?.toggle?.value).toBe('auto');
   });
 
+  it('says a setpoint the GX only shows rounded is about that much', () => {
+    const setpoint: Control = {
+      control: 'grid_setpoint',
+      unit: 100,
+      service: 'settings',
+      device: 'ESS',
+      path: '/Settings/CGwacs/AcPowerSetPoint',
+      value: 40000,
+      min: -1_000_000,
+      max: 1_000_000,
+      step: 1,
+      unit_label: 'W',
+      rounded: true,
+    };
+    const ctx = { buttons: { row: ROW } };
+    const shown = [
+      ...tiles(liveControlsPanel([setpoint], ctx)),
+      ...(essLimitsPanel([setpoint], ctx)?.groups.flatMap((g) => g.items) ?? []),
+    ].filter((t) => t.id.startsWith('grid_setpoint@100/settings'));
+    expect(shown.length).toBeGreaterThan(0);
+    for (const t of shown) expect(t.state).toMatch(/^About 40 kW/);
+  });
+
   it('shows a control under external control without buttons, and says why', () => {
     const locked = CONTROLS.map((c) =>
       c.control === 'ess_mode'

@@ -311,7 +311,7 @@ export const VICTRON_ADAPTER: Adapter = {
     const a = parse(VictronSetArgs, args, 'victron_set');
     const { change, place } = await onGx(ctx, true, async (link, list) => {
       await sameHardware(link, a);
-      const seen = seeHardware(link, a);
+      const seen = seeHardware(link, a, list.serial);
       const change = await setControl(
         link,
         list,
@@ -337,7 +337,7 @@ export const VICTRON_ADAPTER: Adapter = {
     const a = parse(VictronWriteArgs, args, 'victron_write');
     const { change, place } = await onGx(ctx, true, async (link, list) => {
       await sameHardware(link, a);
-      const seen = seeHardware(link, a);
+      const seen = seeHardware(link, a, list.serial);
       const change = await writeRegister(
         link,
         list,

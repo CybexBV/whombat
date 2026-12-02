@@ -5,7 +5,7 @@
  * keeps the list in memory for the connection. It asks again once a day, when someone asks, when another GX answers at
  * the address, and half an hour after a device it knew stopped answering.
  */
-import { ConnectionArgumentError } from '../connections/request';
+import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import type { Services } from '../services';
 import { GX_UNIT, kindRank, VICTRON_KINDS, victronKind } from './devices';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
@@ -315,6 +315,9 @@ export async function deviceIdentity(
 
 const OTHER_GX =
   'That change was made on another GX than the one at this address now, so Whombat left this one alone.';
+const OTHER_GX_NOW =
+  'Another GX answers at this address just now, so Whombat left it alone. Look again in a moment.';
+const NO_SERIAL = 'This GX didn’t say which one it is just now, so Whombat left it alone.';
 
 /** The GX answering now and the device at a unit behind it, as each says it now. */
 export interface Hardware {
@@ -336,10 +339,7 @@ export function matchHardware(
   now: Hardware,
 ): void {
   if (asked.gx !== undefined && now.gx !== asked.gx.toLowerCase())
-    throw new VictronError(
-      'refused',
-      now.gx ? OTHER_GX : 'This GX didn’t say which one it is just now, so Whombat left it alone.',
-    );
+    throw new VictronError('refused', now.gx ? OTHER_GX : NO_SERIAL);
   if (asked.device !== undefined && now.device.id !== asked.device)
     throw new VictronError(
       'refused',
@@ -382,21 +382,38 @@ export function undoPlace(before: Hardware | null, after: Hardware): Record<stri
 }
 
 /**
- * The hardware around one write: read just before it is sent (and checked against the GX and device an Undo names), then
- * again after the read-back, so an Undo is offered only for the GX and device that took the change.
+ * The hardware around one write: read just before it is sent and checked (the GX must say which one it is, the one the
+ * device list is of, and the GX and device an Undo names), then again after the read-back, so an Undo is offered only
+ * for the GX and device that took the change.
  */
 export function seeHardware(
   link: ModbusLink,
   asked: { gx?: string | undefined; device?: string | undefined },
+  listed: string | null,
 ) {
   let before: Hardware | null = null;
   return {
     before: async (where: { unit: number; service: string }): Promise<void> => {
-      before = await hardwareNow(link, where.unit, where.service);
-      matchHardware(asked, before);
+      const now = await hardwareNow(link, where.unit, where.service);
+      // Only a GX that says its serial is written to: another Modbus device at the address never is.
+      if (!now.gx) throw new VictronError('refused', NO_SERIAL);
+      if (listed && now.gx !== listed) throw new VictronError('refused', OTHER_GX_NOW);
+      matchHardware(asked, now);
+      before = now;
     },
-    place: async (where: { unit: number; service: string }): Promise<Record<string, string> | null> =>
-      before ? undoPlace(before, await hardwareNow(link, where.unit, where.service)) : null,
+    place: async (where: { unit: number; service: string }): Promise<Record<string, string> | null> => {
+      if (!before) return null;
+      const after = await hardwareNow(link, where.unit, where.service);
+      // Another GX or device answered the read-back: the change may have gone to either.
+      if (
+        (after.gx && after.gx !== before.gx) ||
+        (after.device.id && before.device.id && after.device.id !== before.device.id)
+      )
+        throw new ConnectionOutcomeUnknownError(
+          'Another GX or device answered while Whombat made the change, so it can’t say where the change went. Check it before trying again.',
+        );
+      return undoPlace(before, after);
+    },
   };
 }
 

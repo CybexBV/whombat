@@ -170,17 +170,19 @@ describe('the Victron tools', () => {
     );
   });
 
-  it('binds an Undo only to the GX and device seen just before the write and still there after it', async () => {
+  it('writes only to a GX that says which one it is, and binds an Undo to what took the change', async () => {
     const ctx = ctxFor();
     const system = gx.devices.find((d) => d.service === 'system');
     const charger = gx.devices.find((d) => d.service === 'evcharger');
     await VICTRON_ADAPTER.victron_overview?.(ctx, {});
-    // The GX is known from the list but doesn't say which one it is now: no Undo bound to the old serial.
+    // The GX is known from the list but doesn't say which one it is now: another Modbus device may answer there.
     if (system) put(system, '/Serial', '');
-    const blind = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' });
-    expect(blind?.change).toMatchObject({ title: 'Turned the inverter/charger off', undo: null });
+    await expect(
+      VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' }),
+    ).rejects.toMatchObject({ reason: 'refused', message: expect.stringContaining('didn’t say which one') });
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     if (system) put(system, '/Serial', 'c0619ab1d2e3');
-    // Another GX or device answers by the time the change shows: no Undo for either.
+    // Another GX or device answers by the time the change shows: where it went can't be said.
     const keep = gx.knobs.onWrite;
     for (const [d, was, other] of [
       [system, 'c0619ab1d2e3', 'c0619ab1ffff'],
@@ -190,13 +192,22 @@ describe('the Victron tools', () => {
         keep?.(dev, at);
         if (d) put(d, '/Serial', other);
       };
-      const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
-      expect(off?.change).toEqual({ title: 'Stopped charging the car', undo: null });
+      await expect(
+        VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false }),
+      ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
       gx.knobs.onWrite = keep;
       if (d) put(d, '/Serial', was);
       const on = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: true });
-      expect(on?.change?.undo).not.toBeNull();
+      expect(on?.change?.title).toBe('Started charging the car');
     }
+    // The device doesn't say its serial after the change: no Undo.
+    gx.knobs.onWrite = (dev, at) => {
+      keep?.(dev, at);
+      if (charger) put(charger, '/Serial', '');
+    };
+    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
+    expect(off?.change).toEqual({ title: 'Stopped charging the car', undo: null });
+    gx.knobs.onWrite = keep;
   });
 
   it('gives no Undo when the device can’t be told apart, and says an unshown change is unknown', async () => {

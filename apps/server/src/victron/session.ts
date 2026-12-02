@@ -224,11 +224,14 @@ export async function writeAndCheck(
     settleMs = 3000,
     stepMs = 250,
     what = 'The GX',
+    lostReadBack = true,
   }: {
     taken?: (now: readonly number[]) => boolean;
     settleMs?: number;
     stepMs?: number;
     what?: string;
+    /** A read-back may confirm a write whose answer was lost: not when it would have read so before the write too. */
+    lostReadBack?: boolean;
   } = {},
 ): Promise<WriteCheck> {
   try {
@@ -243,7 +246,7 @@ export async function writeAndCheck(
       );
     // No answer, or the connection ended: the write may have arrived. One read back says; otherwise it stays unknown.
     if (isLostAnswer(err)) {
-      const now = await link.read(unit, address, words.length).catch(() => null);
+      const now = lostReadBack ? await link.read(unit, address, words.length).catch(() => null) : null;
       if (now && taken(now)) return { now, taken: true };
       throw new ConnectionOutcomeUnknownError(
         `${what} may have taken the change, but its answer was lost. Check the value before trying again.`,

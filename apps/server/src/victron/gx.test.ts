@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
-import { ModbusTcpClient } from '../devices/modbus';
+import { ModbusError, ModbusTcpClient } from '../devices/modbus';
 import type { Services } from '../services';
 import { probeVictron } from './check';
 import {
@@ -317,6 +317,44 @@ describe('controls', () => {
     expect((await controlOf('input_limit', 227))?.locked).toBe(NO_INPUT_TEXT);
   });
 
+  it('starts a change from the value read once the hardware was named', async () => {
+    const settings = deviceOf('settings');
+    const path = '/Settings/CGwacs/BatteryLife/MinimumSocLimit';
+    // Another device's value was listed; the one that takes the write shows 25 %.
+    const c = await setControl(link, list, { control: 'minimum_soc' }, 40, {
+      settleMs: 0,
+      beforeWrite: async () => put(settings, path, 25),
+    });
+    expect([c.before, c.after]).toEqual([25, 40]);
+    await expect(
+      setControl(link, list, { control: 'minimum_soc' }, 30, {
+        expect: 40,
+        settleMs: 0,
+        beforeWrite: async () => put(settings, path, 35),
+      }),
+    ).rejects.toThrow('it is 35 % now');
+  });
+
+  it('never takes a rounded reading for a lost write’s answer', async () => {
+    const settings = deviceOf('settings');
+    const path = '/Settings/CGwacs/AcPowerSetPoint';
+    // The write never arrives and its answer is lost.
+    const lossy: ModbusLink = {
+      read: link.read,
+      write: async () => {
+        throw new ModbusError('timeout', 'no answer');
+      },
+    };
+    put(settings, path, 40049);
+    await expect(
+      setControl(lossy, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
+    // An exact reading that already shows it says the system is as asked.
+    put(settings, path, 1234);
+    const exact = await setControl(lossy, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 });
+    expect(exact.taken).toBe(true);
+  });
+
   it('shows and writes a grid setpoint past what the exact register holds, rounded there', async () => {
     const settings = deviceOf('settings');
     const path = '/Settings/CGwacs/AcPowerSetPoint';
@@ -401,6 +439,17 @@ describe('controls', () => {
       setControl(switching, list, { control: 'input_limit', unit: 227, which: 1 }, 25),
     ).rejects.toThrow(/AC input 2/);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    put(vebus, '/Ac/ActiveIn/ActiveInput', 0);
+    // Switched while it was written: the limit may be on either input, so the outcome is unknown.
+    const keep = gx.knobs.onWrite;
+    gx.knobs.onWrite = (d, at) => {
+      keep?.(d, at);
+      put(vebus, '/Ac/ActiveIn/ActiveInput', 1);
+    };
+    await expect(
+      setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, 25, { settleMs: 0 }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
+    gx.knobs.onWrite = keep;
   });
 
   it('leaves Dynamic ESS to Node-RED when Node-RED runs it', async () => {
@@ -496,6 +545,12 @@ describe('other registers', () => {
     await expect(raw(100, 'settings', '/Settings/DynamicEss/BatteryCapacity', 10)).rejects.toMatchObject({
       reason: 'refused',
     });
+    // Whether Node-RED runs it can't be read: left alone too.
+    put(settings, '/Settings/DynamicEss/Mode', 0);
+    gx.knobs.missing.add(addressOf('settings', '/Settings/DynamicEss/Mode'));
+    await expect(raw(100, 'settings', '/Settings/DynamicEss/BatteryCapacity', 10)).rejects.toThrow(
+      /Node-RED/,
+    );
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     expect(neverWrites('generator', '/ServiceCounterReset')).toMatch(/service counter/);
   });

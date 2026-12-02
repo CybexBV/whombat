@@ -7,7 +7,7 @@
  * stay untouched, a system under external control keeps its ESS settings, and nothing writes the GX's resets,
  * restores or schedules.
  */
-import { ConnectionArgumentError } from '../connections/request';
+import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
 import { readRegisters, readValues, type VictronValue, valueOfWords } from './read';
@@ -770,26 +770,30 @@ export async function setControl(
   const c = findControl(controls, target);
   if (c.locked) throw new VictronError('refused', c.locked);
   const value = normalValue(c, rawValue);
+  const listed = PLACES.get(c);
+  if (!listed?.reg.writable) throw new VictronError('refused', 'The GX doesn’t take that change.');
+  const write = rawFor(c, listed, value);
+  const place: Place = { ...listed, reg: write.reg };
+  // The hardware is named first, then its value is read again: what the change starts from (and an Undo goes back
+  // to) is the value of the device that takes the write, read between the two looks at the hardware.
+  await beforeWrite?.({ unit: c.unit, service: c.service });
+  const shown = await shownNow(link, listed);
   // A value the GX only says rounded can't show it is still what a change left: it is never put back from.
-  if (expect !== undefined && c.rounded)
+  if (expect !== undefined && shown.rounded)
     throw new VictronError(
       'refused',
       'The GX shows this setpoint only rounded now, so Whombat can’t tell it wasn’t changed since and left it.',
     );
-  if (expect !== undefined && !sameValue(c.value, normalValue(c, expect)))
+  if (expect !== undefined && !sameValue(shown.value, normalValue(c, expect)))
     throw new VictronError(
       'refused',
-      `It was changed since: it is ${lowerFirst(controlValueWords(c, c.value))} now, so Whombat left it.`,
+      `It was changed since: it is ${lowerFirst(controlValueWords(c, shown.value))} now, so Whombat left it.`,
     );
-  const listed = PLACES.get(c);
-  if (!listed?.reg.writable) throw new VictronError('refused', 'The GX doesn’t take that change.');
   // The input limit register follows the input in use: asked again just before the write, so a switch since the
-  // controls were read doesn't move the change to the other input.
-  if (c.control === 'input_limit' && c.service === 'vebus') {
-    const active = (await readValues(link, c.unit, 'vebus', ['/Ac/ActiveIn/ActiveInput']))[
-      '/Ac/ActiveIn/ActiveInput'
-    ];
-    const now = active?.value === 0 || active?.value === 1 ? active.value + 1 : undefined;
+  // controls were read doesn't move the change to the other input, and once more after it.
+  const inputLimit = c.control === 'input_limit' && c.service === 'vebus';
+  if (inputLimit) {
+    const now = await activeInput(link, c.unit);
     if (now !== c.which)
       throw new VictronError(
         'refused',
@@ -798,9 +802,6 @@ export async function setControl(
           : NO_INPUT_TEXT,
       );
   }
-  const write = rawFor(c, listed, value);
-  const place: Place = { ...listed, reg: write.reg };
-  await beforeWrite?.({ unit: c.unit, service: c.service });
   const read = (words: readonly number[]) => {
     const raw = rawOf(write.reg, words);
     return typeof raw === 'number' ? raw : null;
@@ -813,16 +814,53 @@ export async function setControl(
           : valueFrom(place, read(now));
       return sameValue(v, value);
     },
+    // Rounded, it may already have read as asked: a read-back after a lost answer can't say the write arrived.
+    lostReadBack: !(shown.rounded && sameValue(shown.value, value)),
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
+  // Switched while it was written, the limit may be on either input.
+  if (inputLimit && (await activeInput(link, c.unit).catch(() => undefined)) !== c.which)
+    throw new ConnectionOutcomeUnknownError(
+      'The inverter/charger switched AC input while Whombat changed the limit, so it can’t say which input took it. Check both limits before trying again.',
+    );
   const after = check.now
     ? c.control === 'grid_setpoint' && write.reg.scale !== 1
       ? (read(check.now) ?? 0) / write.reg.scale
       : valueFrom(place, read(check.now))
     : null;
   // Read back from the coarse register (100 W steps), the setpoint is only known rounded.
-  const exact = !c.rounded && !(c.control === 'grid_setpoint' && write.reg.scale !== 1);
-  return { control: c, before: c.value, value, after, taken: check.taken, exact };
+  const exact = !shown.rounded && !(c.control === 'grid_setpoint' && write.reg.scale !== 1);
+  return { control: c, before: shown.value, value, after, taken: check.taken, exact };
+}
+
+/** The AC input a VE.Bus system uses now (1 or 2), or undefined. */
+async function activeInput(link: ModbusLink, unit: number): Promise<number | undefined> {
+  const active = (await readValues(link, unit, 'vebus', ['/Ac/ActiveIn/ActiveInput']))[
+    '/Ac/ActiveIn/ActiveInput'
+  ];
+  return active?.value === 0 || active?.value === 1 ? active.value + 1 : undefined;
+}
+
+/** A control's value as its registers show it now, and whether the GX only says it rounded. */
+async function shownNow(
+  link: ModbusLink,
+  place: Place & { high?: VictronRegister },
+): Promise<{ value: ControlValue | null; rounded: boolean }> {
+  const words = await readRegisters(
+    link,
+    place.unit,
+    place.service,
+    new Set([place.reg, ...(place.high ? [place.high] : [])]),
+  );
+  const raw = rawIn(place.reg, words);
+  if (place.control !== 'grid_setpoint') return { value: valueFrom(place, raw), rounded: false };
+  const high = place.high ? rawIn(place.high, words) : null;
+  return {
+    value: valueFrom(place, raw, {
+      setpointHigh: place.high && high !== null ? high / place.high.scale : null,
+    }),
+    rounded: raw !== null && Math.abs(raw) > SETPOINT_EXACT,
+  };
 }
 
 /* Any other register ---------------------------------------------------------------------------- */
@@ -976,8 +1014,12 @@ async function writeLock(
   if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path) && path !== P.hub4Mode) {
     const lock = gxEssLock(await settingNow(link, P.hub4Mode));
     if (lock) return lock;
-    if (path.startsWith('/Settings/DynamicEss/') && (await settingNow(link, P.dess)) === 4)
-      return NODE_RED_TEXT;
+    if (path.startsWith('/Settings/DynamicEss/')) {
+      const dess = await settingNow(link, P.dess);
+      if (dess === 4) return NODE_RED_TEXT;
+      if (dess === null)
+        return 'Whombat couldn’t read whether Node-RED runs Dynamic ESS just now, so it leaves Dynamic ESS alone.';
+    }
   }
   if ((service === 'multi' || service === 'acsystem') && path.startsWith('/Settings/Ess/')) {
     const values = await readValues(link, unit, service, ['/Settings/Ess/Mode']).catch(() => ({}));
@@ -1036,6 +1078,8 @@ export async function writeRegister(
   }
   const lock = await writeLock(link, unit, service, path);
   if (lock) throw new VictronError('refused', lock);
+  // The hardware is named before its value is read: what an Undo goes back to is the device that takes the write.
+  await beforeWrite?.({ unit, service });
   const before = (await readValues(link, unit, service, [path]))[path] ?? null;
   if (args.expect !== undefined) {
     const expected = reg.choices
@@ -1047,7 +1091,6 @@ export async function writeRegister(
         `It was changed since: it is ${before?.label ?? `${String(before?.value)}${before?.unit ? ` ${before.unit}` : ''}`} now, so Whombat left it.`,
       );
   }
-  await beforeWrite?.({ unit, service });
   const check = await writeAndCheck(
     link,
     unit,

@@ -423,6 +423,7 @@ export const PHRASES = splitPairs({
     'Whombat kon net geen ESS-modus lezen die het kent, dus laat het ESS met rust.',
   ],
   'phrase.victronNodeRed': ['Node-RED runs Dynamic ESS here.', 'Node-RED regelt Dynamic ESS hier.'],
+  'phrase.aboutWhat': ['About {what}', 'Ongeveer {what}'],
   'phrase.victronNoInput': [
     'No AC input is in use now: Whombat changes only the limit of the input in use.',
     'Er is nu geen AC-ingang in gebruik: Whombat wijzigt alleen de limiet van de ingang die in gebruik is.',

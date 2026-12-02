@@ -233,6 +233,12 @@ function confirmOf(c: Control, v: ControlValue, label: string): ThingPageButton[
 }
 
 /** One control as a tile: a switch, buttons or a stepper; none when it is locked. */
+/** A control's value as the page says it: “About …” for a setpoint the GX only says rounded. */
+function shownWords(c: Control): string {
+  const words = controlValueWords(c, c.value);
+  return c.rounded && c.value !== null ? `About ${words}` : words;
+}
+
 export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
   const target = controlTarget(c);
   const base: ThingControl = {
@@ -241,8 +247,8 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
     icon: ICONS[c.control] ?? 'sensor',
   };
   const btn = (spec: Omit<ThingPageButton, 'allowed' | 'reason'>) => button(ctx.buttons, spec);
-  if (c.locked) return { ...base, state: clip(`${controlValueWords(c, c.value)} · ${lockedState(c)}`, 60) };
-  const state = clip(controlValueWords(c, c.value), 60);
+  if (c.locked) return { ...base, state: clip(`${shownWords(c)} · ${lockedState(c)}`, 60) };
+  const state = clip(shownWords(c), 60);
 
   if (c.control === 'generator') {
     const running = ctx.devices?.find((d) => d.unit === c.unit && d.service === c.service)?.values['/State']
@@ -353,7 +359,7 @@ function limitAmountTile(c: Control, ctx: ControlsViewCtx): ThingControl | null 
     id: clip(`${target}-amount`, 200),
     label: clip(`${controlLabel(c)} amount`, 60),
     icon: ICONS[c.control] ?? 'sensor',
-    state: clip(controlValueWords(c, c.value), 60),
+    state: clip(shownWords(c), 60),
     stepper: {
       value: c.value,
       ...range,
@@ -564,13 +570,14 @@ export const victronSet: KindAction = async ({ services, row }: KindActionCtx, {
           const t = parseTarget(target);
           const asked = { gx: t?.gx, device: t?.device };
           await sameHardware(link, { ...asked, unit: c.unit, service: c.service });
-          if (expect === undefined && same(c.value, plan.value))
+          // Rounded, it may only read as asked: written anyway.
+          if (expect === undefined && !c.rounded && same(c.value, plan.value))
             return {
               message: `${controlLabel(c)} is already ${controlValueWords(c, plan.value).toLowerCase()}.`,
               title: clip(pastTense(changePhrase(c, plan.value)), 200),
               unchanged: true,
             };
-          const seen = seeHardware(link, asked);
+          const seen = seeHardware(link, asked, list.serial);
           const change = await setControl(
             link,
             list,
