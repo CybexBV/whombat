@@ -1,0 +1,257 @@
+/**
+ * Reports → VAT return (Whombat finance.md; the redesign's screen 4): the answer first, what to pay or get back and by
+ * when, beside the VAT on sales and the VAT to claim back. Then the lines the return waits on, each with its likely
+ * answer as a button (“No VAT on it” on a cost whose VAT is missing, on a box that takes it) and Open to see its
+ * booking. Then the boxes that hold an amount (5g always), the empty ones behind one link. All in whole euros.
+ */
+import { financeRefusal } from '@whombat/client/finance';
+import {
+  useFinanceChart,
+  useFinanceEntry,
+  useFinancePages,
+  useSetEntryVat,
+} from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
+import type { FinanceAccount, FinanceAdministration, VatReport } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { monthOf } from '@whombat/core/finance';
+import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { Info } from 'lucide-react';
+import { useState } from 'react';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import pg from './FinancePages.module.css';
+import type { FinanceFormat } from './format';
+import { vatCoverage, vatDueDate, vatLines } from './model';
+import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
+import { EmptyCard, fin, Refusal, TabLink, useRefusalWords } from './parts';
+
+/** A VAT return refused because the books aren't kept in euros: its own words say why, not “couldn't load”. */
+export function notEuro(error: Parameters<typeof financeRefusal>[0]): boolean {
+  return financeRefusal(error)?.code === 'vat_not_eur';
+}
+
+export function VatReturn({
+  burrow,
+  admin,
+  period,
+  fmt,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  period: string;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const refused = useRefusalWords();
+  const [empties, setEmpties] = useState(false);
+  // Answering a line from here is a newer box's (`finance.entriesSetVat`).
+  const answers = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
+  const chart = useFinanceChart(burrow, answers ? admin.id : null);
+  // The return with its first page of lines to review, and the pages after it Show more read: one chain, read again
+  // from the first page when the books change, so a line booked meanwhile never pushes one out between two pages.
+  const chain = useFinancePages(
+    api.finance.reportsVat,
+    { params: { burrow }, query: { administrationId: admin.id, period } },
+    (page) => page.toReviewNext,
+  );
+  if (chain.error && !chain.loaded)
+    return <EmptyCard title={notEuro(chain.error) ? refused(chain.error) : t('fin.loadFailed')} />;
+  const pages = chain.pages;
+  const report = pages[0];
+  if (!report) return null;
+  const lines = vatLines(report.rubrics);
+  const coverage = vatCoverage(lines);
+  const hero = vatHero(lines);
+  const boxes = shownBoxes(lines);
+  const review = pages.flatMap((p) => p.toReview);
+  // All of them, also those past this page (an older box gives only the page).
+  const reviewCount = report.toReviewCount ?? review.length;
+  const due = fmt.dayShort(vatDueDate(report.to));
+  const accounts = answers ? (chart.data?.accounts ?? []) : null;
+  return (
+    <>
+      <section className={cx(fin.card, pg.hero)} data-vat-hero={hero.toPay}>
+        <div>
+          <div className={fin.label}>{t(hero.toPay < 0 ? 'fin.rep.hero.claim' : 'fin.rep.hero.pay')}</div>
+          <div className={pg.big}>{fmt.whole(Math.abs(hero.toPay))}</div>
+          <div className={pg.heroSub}>
+            {admin.officialFiler === 'accountant'
+              ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
+              : t('fin.rep.hero.due', { date: due })}
+          </div>
+        </div>
+        <div>
+          <div className={fin.label}>{t('fin.rep.hero.sales')}</div>
+          <div className={pg.heroValue}>{fmt.whole(hero.sales)}</div>
+          <div className={pg.heroSub}>{t('fin.rep.hero.sold', { amount: fmt.whole(hero.sold) })}</div>
+        </div>
+        <div>
+          <div className={fin.label}>{t('fin.rep.hero.input')}</div>
+          <div className={pg.heroValue}>{fmt.whole(hero.input)}</div>
+        </div>
+      </section>
+      {reviewCount ? (
+        <section className={cx(fin.card, fin.qcard)} data-vat-review={reviewCount}>
+          <div className={fin.ch}>
+            <div>
+              <h3>{fmt.tp('fin.rep.decide', reviewCount)}</h3>
+              <small>{t('fin.rep.toReviewLine')}</small>
+            </div>
+          </div>
+          {review.map((r) => (
+            <DecideRow key={r.lineId} burrow={burrow} admin={admin} line={r} accounts={accounts} fmt={fmt} />
+          ))}
+          {chain.hasMore ? (
+            <div className={cx(fin.row, fin.center)}>
+              <button
+                type="button"
+                className={fin.linkish}
+                data-vat-review-more=""
+                disabled={chain.busy}
+                onClick={chain.more}
+              >
+                {t('fin.showMore')}
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+      {report.closed ? null : (
+        <p className={fin.shadow}>
+          <Icon icon={Info} size={16} />
+          <span>{t('fin.rep.notClosed')}</span>
+        </p>
+      )}
+      <section className={fin.card} data-vat-boxes={boxes.shown.length}>
+        <div className={fin.tableWrap}>
+          <table className={fin.tbl}>
+            <thead>
+              <tr>
+                <th>{t('fin.rep.col.box')}</th>
+                <th>{t('fin.rep.col.what')}</th>
+                <th className={fin.num}>{t('fin.rep.col.turnover')}</th>
+                <th className={fin.num}>{t('fin.rep.col.vat')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(empties ? lines : boxes.shown).map((l) => (
+                <tr key={l.rubric} data-rubric={l.rubric}>
+                  <td className={cx(fin.code, fin.codeInk)}>{l.rubric}</td>
+                  <td className={cx(l.zero && fin.mutd, l.strong && fin.strong)}>
+                    {t(`fin.rub.${l.rubric}`)}
+                  </td>
+                  <td className={cx(fin.num, l.zero && fin.mutd)}>
+                    {l.base === null ? '' : fmt.whole(l.base)}
+                  </td>
+                  <td className={cx(fin.num, l.zero && fin.mutd, l.strong && fin.strong)}>
+                    {l.vat === null ? '' : fmt.whole(l.vat)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {boxes.empty ? (
+          <div className={pg.fold}>
+            <button
+              type="button"
+              className={fin.linkish}
+              aria-expanded={empties}
+              data-vat-empties={boxes.empty}
+              onClick={() => setEmpties((v) => !v)}
+            >
+              {empties ? t('fin.rep.emptyHide') : fmt.tp('fin.rep.emptyShow', boxes.empty)}
+            </button>
+          </div>
+        ) : null}
+      </section>
+      <p className={fin.shadow}>
+        <Icon icon={Info} size={16} />
+        <span>{t('fin.rep.wholeEuros')}</span>
+      </p>
+      {coverage.notCovered.length ? (
+        <p className={fin.shadow} data-vat-coverage="not_covered">
+          <Icon icon={Info} size={16} />
+          <span>{t('fin.rep.notCovered', { boxes: coverage.notCovered.join(', ') })}</span>
+        </p>
+      ) : null}
+      {coverage.partial.length ? (
+        <p className={fin.shadow} data-vat-coverage="partial">
+          <Icon icon={Info} size={16} />
+          <span>{t('fin.rep.partial', { boxes: coverage.partial.join(', ') })}</span>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+const REVIEW_REASONS = ['review_code', 'no_code', 'unexpected_vat', 'vat_mismatch', 'estimate'] as const;
+
+/** The words for why a line waits: a reason this app doesn't know yet (a newer box) still gets plain words. */
+function reasonKey(reason: string) {
+  return (REVIEW_REASONS as readonly string[]).includes(reason)
+    ? (`fin.rep.review.${reason as (typeof REVIEW_REASONS)[number]}` as const)
+    : ('fin.rep.review.other' as const);
+}
+
+/**
+ * A line the VAT return waits on: its entry and amount once they are read, the reason under it, and its answers. “No
+ * VAT on it” corrects the booking on the box (a reversal and a copy with the line's VAT code `none`); Open shows the
+ * month of the entry in All bookings. `accounts` is null on a box that can't take the answer.
+ */
+function DecideRow({
+  burrow,
+  admin,
+  line: waiting,
+  accounts,
+  fmt,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  line: VatReport['toReview'][number];
+  accounts: readonly FinanceAccount[] | null;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const setVat = useSetEntryVat(burrow);
+  const entry = useFinanceEntry({ params: { burrow, entryId: waiting.entryId } }).data?.entry;
+  const line = entry?.lines.find((l) => l.id === waiting.lineId);
+  const type = line ? accounts?.find((a) => a.code === line.accountCode)?.type : undefined;
+  const noVat = !!accounts && !!line && canSayNoVat(waiting.reason, type);
+  const reason = t(reasonKey(waiting.reason));
+  return (
+    <div className={pg.decide} data-review-line={waiting.lineId}>
+      <div className={fin.tx}>
+        <b>{entry ? entry.description : reason}</b>
+        <small>{entry ? reason : t('fin.rep.reviewEntry')}</small>
+        <Refusal error={setVat.error} />
+      </div>
+      {line ? (
+        <span className={pg.decideAmount}>{fmt.money(line.debit || line.credit, admin.baseCurrency)}</span>
+      ) : null}
+      <div className={pg.decideActs}>
+        {noVat && line ? (
+          <button
+            type="button"
+            className={cx(fin.btn, fin.small)}
+            data-no-vat=""
+            disabled={setVat.isPending}
+            onClick={() => setVat.mutate({ entryId: waiting.entryId, lineId: line.id, vatCode: 'none' })}
+          >
+            {t('fin.rep.noVat')}
+          </button>
+        ) : null}
+        {entry ? (
+          <TabLink
+            tab="reports"
+            search={{ admin: admin.id, report: 'bookings', period: monthOf(entry.entryDate) }}
+            className={cx(fin.btn, fin.small)}
+          >
+            {t('fin.open')}
+          </TabLink>
+        ) : null}
+      </div>
+    </div>
+  );
+}
