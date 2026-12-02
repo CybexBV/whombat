@@ -1,27 +1,35 @@
 # Whombat Finance · design mocks
 
-`index.html` is the visual and copy reference for the pilot’s Finance screens on the web. It is one standalone file,
-like `../servers-connections/`: the tokens inlined as light and dark variables, a mock bar (screen, theme, width 1440 or
+`index.html` is the visual and copy reference for Finance on the web. It is one standalone file, like
+`../servers-connections/`: the tokens inlined as light and dark variables, a mock bar (screen, theme, width 1440 or
 390) and numbered notes under the frame. Open it in a browser; an address such as
 `index.html?screen=reports&report=vat&theme=dark&width=phone` opens one state directly (`&shot=1` hides the mock’s
-own chrome, which is how the pictures were taken).
+own chrome, which is how the pictures were taken). Short forms: `screen=reports-pl` (also `-vat`, `-open`,
+`-trial`, `-bookings`, `-compare`) and `screen=document-choose`; `&menu=add` or `&menu=picker` opens the header’s
+Add menu or business picker, `&from=documents` opens a document page as from Documents, `&boxes=1` unfolds the VAT
+return’s empty boxes.
 
 The shell is the final design’s (`../council-ui-2026-11/16-final/SHELL.md`), with Finance added. Everything in the
 frame uses `@whombat/tokens` colours, radii and type; the only fixed colours are the human avatar tone and the PDF
 page, which is drawn light in both themes because it stands for the document’s own picture.
 
-The world is made up: Voorbeeld Holding B.V. and Example Trading B.V., suppliers named Acme, Voorbeeld or Example,
-test IBANs, VAT ids in `NL0000999…` and addresses in “Voorbeeldstraat 1, 1234 AB Utrecht”. “Today” is Wednesday 14
-April 2027, two weeks after the first quarter. The assistant appears by its default name, Dusty; in the product it is
-`{assistant}`.
+The world is made up: Voorbeeld Holding B.V. (books since 1 Jan 2026) and Example Trading B.V. (books since 1 Jan
+2027, its first year), suppliers named Acme, Voorbeeld or Example, test IBANs, VAT ids in `NL0000999…` and addresses
+in “Voorbeeldstraat 1, 1234 AB Utrecht”. “Today” is Wednesday 14 April 2027, two weeks after the first quarter. The
+assistant appears by its default name, Dusty; in the product it is `{assistant}`.
 
 ## Pictures
 
-Each screen at 1440 × 900 in both themes: `<screen>-desktop-light.png`, `<screen>-desktop-dark.png`. Screens:
-`finance`, `questions`, `documents`, `document` (ready to approve), `document-choose` (which business?), `bank`,
-`journal`, `reports-trial`, `reports-open`, `reports-vat`, `reports-compare`, `import`, `settings`, `business`, `inbox`.
-Phone width (390 × 844), both themes: `finance`, `questions`, `document`, `document-choose`, `inbox`
-(`<screen>-phone-<theme>.png`). Taken with Playwright’s Chromium from `index.html?…&shot=1`.
+Taken with Playwright’s Chromium from `index.html?…&shot=1` at a 1440 × 900 viewport (390 × 844 for the phone). A
+screen longer than that is taken whole, so every picture shows the full screen.
+
+Desktop, both themes (`<screen>-desktop-light.png`, `<screen>-desktop-dark.png`): `finance` (Overview),
+`finance-add` (the Add menu open), `todo`, `todo-picker` (the business picker open on To do), `documents`,
+`document` (ready to approve, opened from To do), `document-choose` (which business?), `bank`, `reports-pl`,
+`reports-vat`, `reports-open`, `reports-trial` (Balances), `reports-bookings` (All bookings), `reports-compare`
+(With your accountant), `import`, `settings`, `business`, `inbox`.
+
+Phone width, both themes (`<screen>-phone-<theme>.png`): `finance`, `todo`, `document`, `document-choose`, `inbox`.
 
 ## Decisions taken in this mock
 
@@ -29,18 +37,27 @@ Phone width (390 × 844), both themes: `finance`, `questions`, `document`, `docu
 | --- | --- |
 | 1 | Finance sits in the sidebar after Automations, only when it is on. Files · Vault · Usage stay together and Settings stays last. Dutch place name: Financiën. |
 | 2 | The screens say “business” (bedrijf), the word an owner uses. Code, contracts and decisions keep “administration”. |
-| 3 | Finance is one place with tabs: Overview, Questions, Documents, Bank, Journal, Reports, Import. A document’s page (the dossier) opens under Documents with “‹ Documents”. |
-| 4 | “All businesses” in Finance’s header filters every tab; reports and imports pick one business in their own row instead. |
-| 5 | Shadow mode is one quiet line on Overview, said once. No banner and no colour. |
-| 6 | On the dossier, “Approve and book” is the one filled button, in the title row so it is always in view. Not an invoice and Same as another sit beside it; Choose another sits on the Business card. |
-| 7 | When Whombat can’t choose the business, the dossier’s Business card becomes the question, with the businesses as choices, and there is no booking yet. |
+| 3 | Finance is one place with five tabs: Overview, To do, Documents, Bank, Reports. Import is a page without a tab (header and tabs stay, no tab is current, “‹ Finance” leads back). A document’s page opens under To do (“‹ To do”) or Documents (“‹ Documents”), whichever it came from. |
+| 4 | One business picker, always in the header, filters every tab; no tab has a picker of its own. On Reports and Import it has no “All businesses” and always shows one business. “Waiting for a business” is one of its choices on To do and Documents only, when something waits for one. |
+| 5 | Shadow mode is one quiet line, last on Overview, said once. No banner and no colour. |
+| 6 | On the document page the title row ends with Not an invoice (a quiet button), ⋯ (Same as another… and the rest) and Approve and book, the one filled button, last, with “↵”: Enter approves when nothing editable has focus. Choose another sits on the Business card. |
+| 7 | When Whombat can’t choose the business, the document page’s Business card becomes the question, with the businesses as choices, and there is no booking yet. |
 | 8 | Each field read from a document carries one marker: UBL, PDF, You or the assistant’s name. Clicking a field lights up where it sits on the original. |
-| 9 | Amounts follow the page’s language (`formatLocaleCurrency`): €1,391.50 in English, €1.391,50 in Dutch, minus as “−” before the €. VAT return boxes are whole euros; everything else shows cents. |
-| 10 | Questions group by business, then by reason, each reason with one line of what to do. The Inbox gets one item per group. |
+| 9 | Amounts follow the page’s language (`formatLocaleCurrency`): €1,391.50 in English, €1.391,50 in Dutch, minus as “−” before the €. VAT return boxes, the VAT hero and the Overview tiles are whole euros, except “In the bank”, which keeps its cents; everything else shows cents. |
+| 10 | Everything that waits for the owner is one To do list, one row per thing, in three sections by effort: Ready to book, Your choice, Needs a look; inside a section the oldest first. A question about a document or bank line hides that thing’s own row and draft. The Inbox gets one item per business and reason, and its Open lands on To do. |
 | 11 | The Finance Inbox item is an ordinary needs-you row: title, one line, “Finance · Opened 09:12”, Open, and Settle under More. No amounts, suppliers or numbers, in the row or a push. |
 | 12 | The disk note lives on Settings → Finance only, as a grey info note. Nothing is refused or repeated elsewhere. |
 | 13 | Settings → Finance shows sections, not separate pages: Businesses (each opens its form), Accounts, Bank accounts, Mail, Months. |
-| 14 | Phone width works (rows instead of tables, the original above the fields, actions as Approve plus ⋯), but the phone app gets only the Inbox item; its Open lands on the web screen. |
+| 14 | Phone width works: the tabs become a segmented row of four, Overview · To do {n} · Bank · More (Documents, Reports, Import); the header is the title and Add. To do’s rows become cards (title and amount on one line, the sub line, buttons in two columns, 44 px high; one button takes the whole width). Tables become rows and the original sits above the fields. The phone app gets only the Inbox item; its Open lands on the web screen. |
+| 15 | Add is the header’s one filled button and opens a menu: Invoices or receipts (the file picker), A bank statement (Import with the bank statement chosen), Something else to import (Import). Add documents stays as the drop zone’s own button on Documents. |
+| 16 | Overview starts with one wait bar: how many things wait, a pill per non-empty section and how many documents are still being read, with Start opening To do. With nothing waiting it is a calm row, “Nothing waits for you.” |
+| 17 | Each business on Overview is a card of four tiles: In the bank, Result this year, VAT this period, Owed to you · you owe. Each tile opens what explains it (Bank; Reports on Profit and loss, the VAT return or Open invoices, for that business). A positive result is green with “+”; a loss stays in normal ink with “−”. The VAT tile is left out for books not in euros. The card ends with the last closed month and who files. |
+| 18 | Coming in sits on Overview below the businesses. Documents that wait for a business are rows in To do (and a choice in the picker), not a card on Overview. |
+| 19 | To do’s rows carry a kind on the left in mono capitals (INVOICE, CREDIT NOTE, RECEIPT, BANK, BOOKING, ACCOUNTANT, DOCUMENT), the amount right-aligned in cents, and the answer as buttons on the right. A business choice shows one button per business (up to three, else “Choose…”); the one Whombat thinks likely has an ink outline. A row’s title opens its page when it has one. |
+| 20 | The document page’s right column starts with What gets booked: the lines in plain words with their codes, the line to pay or receive under a rule, who proposed it, the payment it will be matched with (green dot) and the four checks as chips. From To do it shows “{i} of {n}” with ‹ › through To do’s documents, and Approve and book opens the next one. |
+| 21 | Reports has six views in one segmented row (a select at phone width), period and ⋯ (CSV) at its right: Profit and loss (first and the default), VAT return, Open invoices, Balances (the trial balance), All bookings (the journal, with its drafts and New entry), With your accountant. The business comes from the header. |
+| 22 | The VAT return starts with the answer: a hero of To pay or To claim back (large), VAT on sales and VAT to claim back. Then the lines to decide first, each with Open and, for a cost line without a VAT code, “No VAT on it”. Then only the boxes that hold something, plus 5g; the empty ones fold behind one link. |
+| 23 | A draft’s name tells an invoice from its payment: “Invoice from Acme Supplies B.V. · 2027-0412” and “Paid Acme Supplies B.V. · 2027-0412”. Bank and All bookings use the same names. On Bank, a line whose invoice still waits says “Probably invoice {number}, which waits for you” as a link to it. |
 
 ## Copy, English and Dutch
 
@@ -55,35 +72,52 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | --- | --- |
 | Finance | Financiën |
 | All businesses | Alle bedrijven |
-| Add documents | Documenten toevoegen |
+| Waiting for a business (picker, on To do and Documents) | Wacht op een bedrijf |
+| Add | Toevoegen |
+| Invoices or receipts | Facturen of bonnetjes |
+| A bank statement | Een bankafschrift |
+| Something else to import | Iets anders importeren |
 | Overview | Overzicht |
-| Questions | Vragen |
+| To do | Te doen |
 | Documents | Documenten |
 | Bank | Bank |
-| Journal | Boekingen |
 | Reports | Rapporten |
+| More (phone: Documents, Reports, Import) | Meer |
 | Import | Importeren |
 
 ### 1 · Finance (Overview)
 
 | English | Nederlands |
 | --- | --- |
-| Whombat keeps these books next to your accountant’s. It sends nothing to your bank, the tax office or anyone else. | Whombat houdt deze boekhouding bij naast die van je accountant. Er gaat niets naar je bank, de Belastingdienst of wie dan ook. |
+| {n} things wait for you (one: 1 thing waits for you) | Er wachten {n} dingen op je (één: Er wacht 1 ding op je) |
+| {n} ready to book | {n} klaar om te boeken |
+| {n} need a choice (one: 1 needs a choice) | {n} wachten op je keuze (één: 1 wacht op je keuze) |
+| {n} need a look (one: 1 needs a look) | {n} om even naar te kijken (één: 1 om even naar te kijken) |
+| {n} documents are still being read (one: 1 document is still being read) | {n} documenten worden nog gelezen (één: 1 document wordt nog gelezen) |
+| Start | Beginnen |
+| Nothing waits for you. | Er wacht niets op je. |
 | KVK {number} · VAT per quarter | KVK {number} · btw per kwartaal |
 | VAT per month · VAT per year | btw per maand · btw per jaar |
-| Questions for you | Vragen voor jou |
-| Documents to check | Documenten om te controleren |
-| Bank lines to book | Bankregels om te boeken |
-| Draft bookings | Conceptboekingen |
-| Differences to explain | Verschillen om uit te leggen |
-| Nothing waits. | Er wacht niets. |
-| Last closed month | Laatst afgesloten maand |
-| Files officially | Doet de officiële aangifte |
+| In the bank | Op de bank |
+| On {day} | Op {day} |
+| · {n} accounts | · {n} rekeningen |
+| From the books, no statement yet | Uit de boekhouding, nog geen afschrift |
+| {amount} unexplained: a statement may be missing | {amount} onverklaard: misschien mist er een afschrift |
+| No bank account yet (a link to Settings → Finance) | Nog geen bankrekening |
+| Result this year | Resultaat dit jaar |
+| {from} – {to} | {from} – {to} |
+| · {amount} more than last year | · {amount} meer dan vorig jaar |
+| · {amount} less than last year | · {amount} minder dan vorig jaar |
+| VAT this quarter · VAT this month · VAT this year | Btw dit kwartaal · Btw deze maand · Btw dit jaar |
+| To pay so far · due {day} | Tot nu toe te betalen · uiterlijk {day} |
+| To claim back so far · due {day} | Tot nu toe terug te vragen · uiterlijk {day} |
+| · {n} lines to decide (one: · 1 line to decide) | · {n} regels om over te beslissen (één: · 1 regel om over te beslissen) |
+| Owed to you · you owe | Te ontvangen · te betalen |
+| {n} customers · {m} suppliers (one: 1 customer · 1 supplier) | {n} klanten · {m} leveranciers (één: 1 klant · 1 leverancier) |
+| Last closed month: {month} | Laatst afgesloten maand: {month} |
+| No month closed yet | Nog geen maand afgesloten |
+| Files officially: {filer} | Doet de officiële aangifte: {filer} |
 | Your accountant | Je accountant |
-| Waiting for a business | Wacht op een bedrijf |
-| {n} documents (one: 1 document) | {n} documenten (één: 1 document) |
-| Whombat can’t tell which business these are for. Choose one for each and they carry on. | Whombat kan niet zien voor welk bedrijf deze zijn. Kies er voor elk een, dan gaan ze verder. |
-| Choose | Kiezen |
 | Coming in | Binnenkomend |
 | Read only: Whombat never sends, moves or marks mail | Alleen lezen: Whombat verstuurt, verplaatst of markeert nooit mail |
 | Label {label} · both businesses | Label {label} · beide bedrijven |
@@ -91,12 +125,70 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | Added by you | Door jou toegevoegd |
 | Upload or drop on Documents | Uploaden of neerzetten bij Documenten |
 | {n} today | {n} vandaag |
+| Whombat keeps these books next to your accountant’s. It sends nothing to your bank, the tax office or anyone else. | Whombat houdt deze boekhouding bij naast die van je accountant. Er gaat niets naar je bank, de Belastingdienst of wie dan ook. |
 
-### 2 · Documents
+### 2 · To do
+
+| English | Nederlands |
+| --- | --- |
+| Ready to book | Klaar om te boeken |
+| Checked and balanced. Book them one by one or all at once. | Gecontroleerd en in balans. Boek ze een voor een of allemaal tegelijk. |
+| Book all {n} | Alle {n} boeken |
+| Booked {k} of {n}. {name} couldn’t be booked: {reason} | {k} van {n} geboekt. {name} kon niet worden geboekt: {reason} |
+| Book | Boeken |
+| Paid {party} (bank line, money out) | Betaald aan {party} |
+| From {party} (bank line, money in) | Van {party} |
+| {day} · pays invoice {number} | {day} · betaalt factuur {number} |
+| {day} · booked like this every month | {day} · elke maand zo geboekt |
+| {day} · {description} | {day} · {description} |
+| {party} · {number} | {party} · {number} |
+| {account} · all checks pass · {business} | {account} · alle controles in orde · {business} |
+| {day} · made by you · made by {assistant} · made by Whombat | {day} · door jou gemaakt · door {assistant} gemaakt · door Whombat gemaakt |
+| Your choice | Jouw keuze |
+| One click each. | Eén klik per stuk. |
+| Which business is this for? | Voor welk bedrijf is dit? |
+| Probably {business}. | Waarschijnlijk {business}. |
+| Choose… | Kiezen… |
+| Same supplier, number and amount as one from {day}. A copy? | Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie? |
+| Yes, a copy | Ja, een kopie |
+| No, keep both | Nee, allebei houden |
+| Do the fields read from it look right? | Kloppen de velden die eruit gelezen zijn? |
+| Looks right | Klopt |
+| {day} · no match yet | {day} · nog niets gevonden |
+| Make a booking | Boeking maken |
+| Not to book | Niet boeken |
+| Needs a look | Even naar kijken |
+| Open these when you have a minute. | Open deze als je even tijd hebt. |
+| {day} · probably invoice {number}, which waits for you | {day} · waarschijnlijk factuur {number}, die op je wacht |
+| Can’t be booked yet: {problem} | Kan nog niet worden geboekt: {problem} |
+| {period} differs from your accountant’s | {period} wijkt af van die van je accountant |
+| {what}: {difference} | {what}: {difference} |
+| Open | Openen |
+| INVOICE · CREDIT NOTE · RECEIPT · BANK · BOOKING · ACCOUNTANT · DOCUMENT (kinds) | FACTUUR · CREDITNOTA · BONNETJE · BANK · BOEKING · ACCOUNTANT · DOCUMENT |
+| Show {n} more | Nog {n} tonen |
+| Nothing waits for you. | Er wacht niets op je. |
+| Show everything (when an Inbox item opened one reason) | Alles tonen |
+
+A question’s row in Needs a look says its reason in the words below (title, then the line), with the values that
+explain it (`lines {amount}, total {amount}` · `regels {amount}, totaal {amount}`; `like one from {date}` ·
+`net als die van {date}`):
+
+| English | Nederlands |
+| --- | --- |
+| Which business is this for? · Whombat can’t tell from the invoice. Choose the business and it carries on. | Voor welk bedrijf is dit? · Whombat kan het niet uit de factuur halen. Kies het bedrijf, dan gaat hij verder. |
+| The amounts don’t add up · The lines and the total on the invoice differ. Check the numbers and correct them. | De bedragen kloppen niet · De regels en het totaal op de factuur verschillen. Controleer de bedragen en verbeter ze. |
+| Is this a duplicate? · Same supplier, number and amount as an invoice that’s already here. | Is dit dubbel? · Zelfde leverancier, nummer en bedrag als een factuur die er al is. |
+| This document can’t be read · There’s no text in the PDF. Fill in the fields yourself, or ask {assistant}. | Dit document is niet te lezen · Er staat geen tekst in de pdf. Vul de velden zelf in, of vraag het {assistant}. |
+| Which VAT applies? · The invoice doesn’t say which VAT applies. Choose it. | Welke btw hoort hierbij? · De factuur zegt niet welke btw geldt. Kies die. |
+| Check these fields · Whombat isn’t sure it read these right. Check them. | Controleer deze velden · Whombat weet niet zeker of het deze goed las. Controleer ze. |
+| Paid by another business · {business} paid this. The invoice stays where it is. | Betaald door een ander bedrijf · {business} heeft dit betaald. De factuur blijft waar hij is. |
+
+### 3 · Documents
 
 | English | Nederlands |
 | --- | --- |
 | Drop invoices and receipts here | Zet facturen en bonnetjes hier neer |
+| Add documents (the drop zone’s button) | Documenten toevoegen |
 | PDF or e-invoice (UBL), up to 20 MB each. Whombat reads them and finds the business. | Pdf of e-factuur (UBL), tot 20 MB per stuk. Whombat leest ze en zoekt het bedrijf erbij. |
 | All · To do · Booked · Not an invoice | Alle · Te doen · Geboekt · Geen factuur |
 | Supplier, number or amount | Leverancier, nummer of bedrag |
@@ -112,20 +204,42 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | Not chosen yet | Nog niet gekozen |
 | Show {n} more | Nog {n} tonen |
 
-### 3 · Document (dossier)
+### 4 · Document (dossier)
 
 | English | Nederlands |
 | --- | --- |
+| To do (back, when opened from To do) | Te doen |
 | Documents (back) | Documenten |
-| Purchase invoice · e-invoice and PDF · came in by mail, {date} | Inkoopfactuur · e-factuur en pdf · per mail binnengekomen, {date} |
-| Purchase invoice · came in by mail, {date} | Inkoopfactuur · per mail binnengekomen, {date} |
-| Purchase invoice · added by you, {date} | Inkoopfactuur · door jou toegevoegd, {date} |
-| Approve and book | Goedkeuren en boeken |
+| {i} of {n} | {i} van {n} |
+| Previous in To do · Next in To do (button names) | Vorige in Te doen · Volgende in Te doen |
+| Purchase invoice · e-invoice and PDF · {business} · came in by mail, {date} | Inkoopfactuur · e-factuur en pdf · {business} · per mail binnengekomen, {date} |
+| Purchase invoice · came in by mail, {date} (no business yet) | Inkoopfactuur · per mail binnengekomen, {date} |
+| Purchase invoice · {business} · added by you, {date} | Inkoopfactuur · {business} · door jou toegevoegd, {date} |
+| Approve and book ↵ | Goedkeuren en boeken ↵ |
 | Not an invoice | Geen factuur |
-| Same as another… | Zelfde als een andere… |
-| More choices (button name on phones) | Meer keuzes |
+| Same as another… (under ⋯) | Zelfde als een andere… |
+| More choices (⋯ button name) | Meer keuzes |
 | {file} · page {n} of {m} | {file} · pagina {n} van {m} |
 | Open original | Origineel openen |
+| What gets booked | Wat er geboekt wordt |
+| Like {party}’s earlier invoices | Zoals de eerdere facturen van {party} |
+| Proposed by {assistant} | Voorgesteld door {assistant} |
+| Made by you | Door jou gemaakt |
+| Proposed by Whombat | Voorgesteld door Whombat |
+| Change | Wijzigen |
+| To pay {party} | Te betalen aan {party} |
+| To receive from {party} | Te ontvangen van {party} |
+| Whombat makes the booking once the fields look right. | Whombat maakt de boeking zodra de velden kloppen. |
+| Looks right | Klopt |
+| Whombat proposes the booking once you’ve chosen the business. | Whombat stelt de boeking voor zodra je het bedrijf hebt gekozen. |
+| Already paid on {day} | Al betaald op {day} |
+| Paid on {day} | Betaald op {day} |
+| {amount} from {iban} · matched when you approve | {amount} van {iban} · wordt gekoppeld als je goedkeurt |
+| {amount} from {iban} · booked | {amount} van {iban} · geboekt |
+| Totals add up | Totalen kloppen |
+| VAT per rate is right | Btw per tarief klopt |
+| Dates make sense | Datums kloppen |
+| Nothing missing | Er ontbreekt niets |
 | Business | Bedrijf |
 | Choose another | Ander kiezen |
 | Why: the VAT id it’s billed to, {vatId}, is {business}’s. | Waarom: het btw-id op de factuur, {vatId}, is van {business}. |
@@ -147,55 +261,15 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | Pay to | Betalen aan |
 | UBL · PDF · You · {assistant} (markers) | UBL · PDF · Jij · {assistant} |
 | Read from the e-invoice · Read from the PDF text · Filled in by you · Filled in by {assistant} (marker names) | Gelezen uit de e-factuur · Gelezen uit de tekst van de pdf · Door jou ingevuld · Door {assistant} ingevuld |
-| Checks | Controles |
-| {n} of {m} fine | {n} van {m} in orde |
-| The lines add up to {amount} | De regels tellen op tot {amount} |
-| VAT {rate} % of {base} is {vat} | {rate} % btw over {base} is {vat} |
-| The total matches: {amount} | Het totaal klopt: {amount} |
-| Pay-by date is {n} days after the invoice date | De betaaldatum ligt {n} dagen na de factuurdatum |
-| The PDF and the e-invoice say the same | De pdf en de e-factuur zeggen hetzelfde |
-| Not seen before from {supplier} | Nog niet eerder gezien van {supplier} |
-| Not seen before | Nog niet eerder gezien |
-| Booking | Boeking |
-| {date} · {month} is open | {date} · {month} is open |
-| Change | Wijzigen |
-| Account · Description · Debit · Credit · VAT | Rekening · Omschrijving · Debet · Credit · Btw |
-| High {rate} % (VAT code) | Hoog {rate} % |
-| Balanced | In balans |
-| Balanced: {amount} on each side (phone) | In balans: {amount} aan beide kanten |
-| debit · credit (phone) | debet · credit |
-| Whombat proposes the booking once you’ve chosen the business. | Whombat stelt de boeking voor zodra je het bedrijf hebt gekozen. |
+
+A failing check’s chip keeps the words the check uses today (`fin.dos.check.*` in the catalogs). Change opens
+today’s draft editor, with its own words (Account · Description · Debit · Credit · VAT, Balanced).
 
 Account names in the demo chart (template words, translated with the template): Office costs · Kantoorkosten; VAT to
 claim back · Te vorderen btw; Suppliers to pay · Te betalen aan leveranciers; Customers to receive · Te ontvangen van
 klanten; Bank · Bank; Bank costs · Bankkosten; Printing and paper · Drukwerk en papier; VAT to pay · Te betalen btw;
-Share capital · Aandelenkapitaal; Retained profit · Ingehouden winst; Turnover · Omzet; Shares in {business} · Aandelen
-in {business}; Current account {business} · Rekening-courant {business}.
-
-### 4 · Questions
-
-| English | Nederlands |
-| --- | --- |
-| Not chosen yet | Nog niet gekozen |
-| Which business is this for? | Voor welk bedrijf is dit? |
-| Whombat can’t tell from the invoice. Choose the business and it carries on. | Whombat kan het niet uit de factuur halen. Kies het bedrijf, dan gaat hij verder. |
-| The amounts don’t add up | De bedragen kloppen niet |
-| The lines and the total on the invoice differ. Check the numbers and correct them. | De regels en het totaal op de factuur verschillen. Controleer de bedragen en verbeter ze. |
-| lines {amount}, total {amount} | regels {amount}, totaal {amount} |
-| Is this a duplicate? | Is dit dubbel? |
-| Same supplier, number and amount as an invoice that’s already here. | Zelfde leverancier, nummer en bedrag als een factuur die er al is. |
-| like one from {date} | net als die van {date} |
-| This document can’t be read | Dit document is niet te lezen |
-| There’s no text in the PDF. Fill in the fields yourself, or ask {assistant}. | Er staat geen tekst in de pdf. Vul de velden zelf in, of vraag het {assistant}. |
-| Open | Openen |
-
-The other question reasons, in the same form (title, then the line):
-
-| English | Nederlands |
-| --- | --- |
-| Which VAT applies? · The invoice doesn’t say which VAT applies. Choose it. | Welke btw hoort hierbij? · De factuur zegt niet welke btw geldt. Kies die. |
-| Check these fields · Whombat isn’t sure it read these right. Check them. | Controleer deze velden · Whombat weet niet zeker of het deze goed las. Controleer ze. |
-| Paid by another business · {business} paid this. The invoice stays where it is. | Betaald door een ander bedrijf · {business} heeft dit betaald. De factuur blijft waar hij is. |
+Share capital · Aandelenkapitaal; Retained profit · Ingehouden winst; Turnover · Omzet; Food and drinks · Eten en
+drinken; Shares in {business} · Aandelen in {business}; Current account {business} · Rekening-courant {business}.
 
 ### 5 · Bank
 
@@ -211,56 +285,61 @@ The other question reasons, in the same form (title, then the line):
 | {n} to book | {n} te boeken |
 | Lines to book | Te boeken |
 | Date · From or to · Amount · Whombat proposes · Business | Datum · Van of naar · Bedrag · Whombat stelt voor · Bedrijf |
-| Invoice {number} from {supplier} | Factuur {number} van {supplier} |
-| Your invoice {number} | Jouw factuur {number} |
+| Paid {party} · {number} · From {party} · {number} (a bank line’s proposal) | Betaald aan {party} · {number} · Van {party} · {number} |
 | Same amount and invoice number | Zelfde bedrag en factuurnummer |
 | Bank costs ({account}) | Bankkosten ({account}) |
 | Booked like this every month | Elke maand zo geboekt |
 | Waits: that invoice has a question | Wacht: die factuur heeft een vraag |
 | Waits: that invoice can’t be read | Wacht: die factuur is niet te lezen |
 | No match yet | Nog niets gevonden |
+| Probably invoice {number}, which waits for you | Waarschijnlijk factuur {number}, die op je wacht |
 | Book · Choose… · Open | Boeken · Kiezen… · Openen |
 | Transfer · Bank costs (bank line words) | Overboeking · Bankkosten |
 
-### 6 · Journal
+### 6 · Reports
 
 | English | Nederlands |
 | --- | --- |
-| {n} entries · {n} draft waits | {n} boekingen · {n} concept wacht |
-| New entry | Nieuwe boeking |
-| No. · Date · Description and accounts · Debit · Credit | Nr. · Datum · Omschrijving en rekeningen · Debet · Credit |
-| {customer} paid {invoice} | {customer} betaalde {invoice} |
-| Bank costs {month} | Bankkosten {month} |
-| Reverses {n} | Draait {n} terug |
-| Reversed by {n} | Teruggedraaid door {n} |
-| Why: {reason} | Waarom: {reason} |
-| D · C (phone, after an amount) | D · C |
-
-### 7 · Reports
-
-| English | Nederlands |
-| --- | --- |
-| Trial balance | Saldibalans |
-| Open invoices | Openstaande facturen |
+| Profit and loss | Winst en verlies |
 | VAT return | Btw-aangifte |
-| Compared with accountant | Vergeleken met accountant |
-| {date} – {date} · Q{n} {year} · On {date} | {date} – {date} · K{n} {year} · Op {date} |
-| Account · Debit · Credit | Rekening · Debet · Credit |
-| Balanced | In balans |
-| Click an account to see its lines. Export as CSV from ⋯. | Klik op een rekening om de regels te zien. Exporteren als CSV via ⋯. |
-| Customers owe you | Klanten moeten jou betalen |
-| You owe | Jij moet betalen |
-| Due {date} | Vervalt {date} |
-| {n} days late | {n} dagen te laat |
-| Part paid · {amount} of {amount} | Deels betaald · {amount} van {amount} |
-| {n} lines to review | {n} regels om na te kijken |
+| Open invoices | Openstaande facturen |
+| Balances | Saldi |
+| All bookings | Alle boekingen |
+| With your accountant | Met je accountant |
+| {date} – {date} · Q{n} {year} · {month} {year} · On {date} | {date} – {date} · K{n} {year} · {month} {year} · Op {date} |
+| More (⋯: Export as CSV) | Meer |
+
+Profit and loss:
+
+| English | Nederlands |
+| --- | --- |
+| Account · Amount | Rekening · Bedrag |
+| Revenue | Opbrengsten |
+| Costs | Kosten |
+| Profit | Winst |
+| Loss | Verlies |
+| Not every month of this period is closed yet, so these figures can still change. | Nog niet elke maand van deze periode is afgesloten, dus deze cijfers kunnen nog veranderen. |
+
+VAT return:
+
+| English | Nederlands |
+| --- | --- |
+| To pay · To claim back | Te betalen · Terug te vragen |
+| Due {date} · your accountant files it | Uiterlijk {date} · je accountant doet de aangifte |
+| Due {date} (when Whombat or someone else files) | Uiterlijk {date} |
+| VAT on sales | Btw op verkopen |
+| {amount} sold | {amount} verkocht |
+| VAT to claim back | Terug te vragen btw |
+| {n} lines to decide first (one: 1 line to decide first) | Eerst {n} regels om over te beslissen (één: Eerst 1 regel om over te beslissen) |
 | The return isn’t complete until you’ve decided these | De aangifte is pas compleet als je hierover hebt beslist |
 | No VAT on the invoice. Is it exempt, or missing? | Geen btw op de factuur. Is die vrijgesteld, of ontbreekt hij? |
 | Car lease: part of it may be private use | Autolease: een deel kan privégebruik zijn |
-| Choose VAT | Btw kiezen |
-| VAT return, Q{n} {year} | Btw-aangifte, K{n} {year} |
-| Due {date} · your accountant files it | Uiterlijk {date} · je accountant doet de aangifte |
+| No VAT on it | Geen btw op |
+| Open | Openen |
 | Box · What · Turnover · VAT | Rubriek · Wat · Omzet · Btw |
+| Show the {n} empty boxes | De {n} lege rubrieken tonen |
+| Hide the empty boxes | Lege rubrieken verbergen |
+| Whole euros, as on the return: what you owe rounded down, what you claim back rounded up. | Hele euro’s, zoals op de aangifte: wat je betaalt naar beneden afgerond, wat je terugvraagt naar boven. |
 | 1a Sales at 21 % | 1a Verkopen tegen 21 % |
 | 1b Sales at 9 % | 1b Verkopen tegen 9 % |
 | 1c Sales at other rates | 1c Verkopen tegen andere tarieven |
@@ -279,8 +358,20 @@ The other question reasons, in the same form (title, then the line):
 | 5e Estimate from an earlier return | 5e Schatting eerdere aangifte |
 | 5f Estimate in this return | 5f Schatting deze aangifte |
 | 5g To pay | 5g Te betalen |
-| Whole euros, as on the return: what you owe rounded down, what you claim back rounded up. | Hele euro’s, zoals op de aangifte: wat je betaalt naar beneden afgerond, wat je terugvraagt naar boven. |
-| {n} differences to explain. The accountant’s figures came from {file}, imported {date}. | {n} verschillen om uit te leggen. De cijfers van je accountant komen uit {file}, geïmporteerd op {date}. |
+
+Open invoices, Balances and With your accountant:
+
+| English | Nederlands |
+| --- | --- |
+| Customers owe you | Klanten moeten jou betalen |
+| You owe | Jij moet betalen |
+| Due {date} | Vervalt {date} |
+| {n} days late | {n} dagen te laat |
+| Part paid · {amount} of {amount} | Deels betaald · {amount} van {amount} |
+| Account · Debit · Credit | Rekening · Debet · Credit |
+| Balanced | In balans |
+| Click an account to see its lines. Export as CSV from ⋯. | Klik op een rekening om de regels te zien. Exporteren als CSV via ⋯. |
+| {n} differences to explain (one: 1 difference to explain). The accountant’s figures came from {file}, imported {date}. | {n} verschillen om uit te leggen (één: 1 verschil om uit te leggen). De cijfers van je accountant komen uit {file}, geïmporteerd op {date}. |
 | Per box, whole euros | Per rubriek, hele euro’s |
 | Accounts · Balance on {date} | Rekeningen · Saldo op {date} |
 | Whombat · Accountant · Difference | Whombat · Accountant · Verschil |
@@ -288,10 +379,33 @@ The other question reasons, in the same form (title, then the line):
 | Follows from {box} | Volgt uit {box} |
 | Explained | Uitgelegd |
 
-### 8 · Import
+### 7 · All bookings (in Reports)
 
 | English | Nederlands |
 | --- | --- |
+| {n} entries · {n} drafts wait (one: 1 draft waits) | {n} boekingen · {n} concepten wachten (één: 1 concept wacht) |
+| New entry | Nieuwe boeking |
+| Drafts | Concepten |
+| Book · Change | Boeken · Wijzigen |
+| Invoice from {party} · {number} | Factuur van {party} · {number} |
+| Invoice to {party} · {number} | Factuur aan {party} · {number} |
+| Credit note from {party} · {number} | Creditnota van {party} · {number} |
+| Credit note to {party} · {number} | Creditnota aan {party} · {number} |
+| Paid {party} · {number} | Betaald aan {party} · {number} |
+| From {party} · {number} | Van {party} · {number} |
+| No. · Date · Description and accounts · Debit · Credit | Nr. · Datum · Omschrijving en rekeningen · Debet · Credit |
+| {customer} paid {invoice} | {customer} betaalde {invoice} |
+| Bank costs {month} | Bankkosten {month} |
+| Reverses {n} | Draait {n} terug |
+| Reversed by {n} | Teruggedraaid door {n} |
+| Why: {reason} | Waarom: {reason} |
+| D · C (phone, after an amount) | D · C |
+
+### 8 · Import (a page, not a tab)
+
+| English | Nederlands |
+| --- | --- |
+| Finance (back) | Financiën |
 | What are you bringing in? | Wat wil je importeren? |
 | Audit file | Auditfile |
 | Your accountant’s books: opening balance, open invoices and totals per month. | De boekhouding van je accountant: beginbalans, openstaande facturen en totalen per maand. |
@@ -390,7 +504,8 @@ The other question reasons, in the same form (title, then the line):
 ### 10 · Inbox
 
 One item per business (or “not chosen yet”) and reason. The body names the business when there is one; never an
-amount, supplier, invoice number or account number.
+amount, supplier, invoice number or account number. Open lands on To do showing only that reason, with “Show
+everything”.
 
 | English | Nederlands |
 | --- | --- |
