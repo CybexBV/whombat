@@ -479,7 +479,11 @@ Statements and lines are read through `finance.bankStatements` and `finance.bank
 says whether its opening plus its own lines gives its closing (`balanced`): the lines its file listed, kept when it was
 stored (`linesInFile`), so lines an earlier overlapping file brought still count; the sum of its stored lines is exact or
 refused (`too_large`). It also says how far it opens from where the account's statement before it closed (`gap`, with
-that statement's last day), exact or refused (`too_large`).
+that statement's last day), exact or refused (`too_large`). Statements come newest last day first; of an account's
+statements ending the same day, the one ending last comes first, by the bank's times, else their balances, weighed
+against every one of them ending that day; when that can't be told each says so (`orderUnknown`). Lines come newest
+booking day first; `open` takes only those not booked yet before the page is cut, and then the answer also counts the
+lines waiting per bank account over every page (`waiting`) and brings the page's drafts (`proposals`).
 
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
@@ -614,9 +618,12 @@ stay), so no month closes and the start date stays until that part is whole (Set
 **Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
 administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
 another currency is `other_currency`; an unknown currency, extra decimals, a missing direction, a first day after the
-last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. So is a day it
-gives but that can't be read (the statement's, a balance's, a line's booking or value day) and a line's status other
-than booked, pending, information or future: never made up from the rest, nor a line left out unseen. A statement is
+last or a line booked outside its days is `unreadable`; sums past what a number holds are `too_large`. So is a day or
+time it gives that doesn't read whole (the statement's, a balance's, a line's booking or value day: `2026-01-01broken`
+is no 1 January) and a line's status element that isn't booked, pending, information or future, a status in the bank's
+own words (`Prtry`) included: never made up from the rest, nor a line left out unseen. A line without a status element
+is booked. The statement's start and end times (`FrDtTm`, `ToDtTm`) are kept beside its days (`from_at`, `to_at`; a
+time without a zone is read as UTC). A statement is
 known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
 One already there (by bank account and reference) with the same fingerprint is the same statement: the lines it lacks go
 in and the rest are skipped, so a statement that stopped after its first chunk goes on after a restart. Another
@@ -629,19 +636,28 @@ statement brought already is skipped, so an overlapping export adds only what is
 would be new once per bank account, however many of the file's statements hold it (`bank/repeats.ts`). A line with a bank
 reference or an end-to-end id is the line stored under its hash. One without either says only its days, amount,
 counterparty and words, so two movements can say the same: it is the stored line only when its statement can't have
-left that one out, by the two statements' days and balances. On a day one of them holds whole, or where both start or
-both end, they overlap, and it is a repeat (an extract inside a longer statement). On a day where one ends and the other
-starts, the money between the one's closing and the other's opening is what moved in the hours both hold, if they
-overlap: when all the lines both hold make it, it is a repeat (overlapping exports); when no set of them can, it is a
-movement of its own (two €10 coffees, morning and afternoon, or morning and evening). When only some of them make it,
-or all do but the two also run on (straight or through the statements between), the line is `unclear_repeat`
-(blocking, `statement <ref> line <n>`). A
-statement's identical lines are taken in their count's order: as many as the statements that are the same hold are
-repeats. A movement of its own whose hash another statement's line has is stored under a hash of its own statement's
-(`ownLineHash`), which a re-import of that statement finds as its own. Each chunk decides again under the lock against
-the rows there then, one statement after the other, and takes the preview's answer for a day where one statement ends
-and the other starts (`besides` on its statement head, since a chunk holds only some of the lines); another statement
-it has no answer for there refuses the chunk (`unclear_repeat`), and the next run reads both anew. A statement the file holds twice (the same
+left that one out, by the two statements' days, times and balances. On a day one of them holds whole, or where both
+start or both end, they overlap, and it is a repeat (an extract inside a longer statement). On a day where one ends and
+the other starts, the bank's times tell first when both give them: hours that don't meet share no line, and hours that
+hold the other's hold its every line. Otherwise the money between the one's closing and the other's opening is what
+moved in the hours both hold, if they overlap. It is weighed against every line the other statement holds that day,
+also those another statement brought before it: a statement whose lines are all stored under it is read from its rows,
+another from its own file in the archive, read again while its fingerprint is still the one stored (one whose file
+can't be read so is told only by its times). When all the lines both hold make that money and no smaller set does, it
+is a repeat (overlapping exports); when no set of them can, it is a movement of its own (two €10 coffees, morning and
+afternoon, or morning and evening). When a smaller set makes it too (a debit and its refund left out), only some make
+it, or all do but the two also run on (straight or through the statements between), the line is `unclear_repeat`
+(blocking, `statement <ref> line <n>`). A statement's identical lines are taken in their count's order: as many as the
+statements that are the same brought are repeats, each stored movement once however many statements hold it; past
+those, as many as one of them holds, or another that can't be told brought, can't be told. A movement of its own whose
+hash another statement's line has is stored under a hash of its own statement's (`ownLineHash`), which a re-import of
+that statement finds as its own. The preview decides every line and the chunks carry its answers (`repeat` on a line)
+with what it weighed them against (`evidence` on the statement head, `evidenceOf`: the other statements over the
+statement's days, their figures, times and how many lines are stored under each, apart from the statements of the file
+itself). Under the lock each chunk takes those answers only while that is still so; a statement that came in since, or
+more lines of one, refuses the chunk (`unclear_repeat`), and the next run reads the file and the stored statements
+anew. A line it calls a repeat must find that movement stored, and a line with a bank reference it calls new must not.
+A statement the file holds twice (the same
 account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
 statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
 statements under one account and reference in one file are `duplicate` (blocking) on the preview. Each statement's own
@@ -650,10 +666,12 @@ are said before it is taken for a copy, for one stored before or for one the fil
 block the file as they would on their own; the same problem of two copies is said once. The preview says a line the
 file holds before as a repeat (`bankLinesRepeated`, by the same rule against the file's earlier statements), apart from
 the lines imported before, and counts the money in and out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat
-once. The preview checks
-that each statement balances and that it follows on from the closing of the statement before it: the one, of the file's
-and of those stored, that ends last before its first day, so an extract inside a longer statement follows on from
-nothing. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
+once. Its opening and closing are those of the statement that starts first and the one that ends last, statements of
+one day ordered by the bank's times, else by their balances (one opens where the other closed; `bank/order.ts`); when
+that still leaves statements with other figures it says so (`bank.unordered`: no opening or closing, nothing adds up).
+The preview checks that each statement balances and that it follows on from the closing of the statement before it:
+the one, of the file's and of those stored, that ends last before its first day, so an extract inside a longer
+statement follows on from nothing. Its totals add up only statements of one currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
 and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
 every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
 
@@ -1191,7 +1209,10 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   the draft. The booking says whether its month
   is open or closed by the business's fiscal year.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
-  lines add up and nothing is missing before it; a gap says how much is missing, from which day. A line whose draft
+  lines add up and nothing is missing before it; a gap says how much is missing, from which day. When which statement
+  of the last day ends last can't be told, the card says so instead of a balance. The lines are those not booked yet, a
+  page at a time with *Show more*; the counts (on each card and above the lines) are the box's, over every page, and
+  each line's draft comes with its page. A line whose draft
   waits has *Change the booking*, *Reject the booking* and *Not something to book* under *Choose…*; a ready line has
   *Book* alone, and the same *Choose…* beside it once *Book* was refused. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
@@ -1251,9 +1272,13 @@ imports and a mailbox, its dates following today.
 business changed before Run and between two chunks, two opening balances of one day (one failed, one stopped mid-run),
 the VAT return's periods, currency and the period and VAT id a file names, and a payroll run sent again changed.
 `bank/repeats.int.test.ts` checks two statements of one day that run on (both coffees stored, in two files and in one
-cut per line, and each file again adds nothing), a third one of the day imported before the second, an extract inside a longer statement and an export that overlaps on its
-first day (repeats), balances that can't tell (`unclear_repeat`, refused), and a chunk cut before the statement it runs
-on from came in (refused under the lock, then stored by the next run); `imports.int.test.ts` also checks an audit file
+cut per line, and each file again adds nothing), a third one of the day imported before the second (with times and
+days only), an extract inside a longer statement and an export that overlaps on its first day (repeats), three exports
+of a day from the same start each adding only what is new (with times and days only), balances that can't tell
+(`unclear_repeat`, refused), a smaller set of shared lines that makes the money too (refused), a chunk cut before the
+statement it runs on from came in, and one cut before a statement in between came in (both refused under the lock), a
+file with the afternoon first (its opening and closing, and the Bank card's order), a day that can't be ordered, and
+the lines still to book behind 200 booked ones (paged, counted, with their drafts); `imports.int.test.ts` also checks an audit file
 whose opening date can't be read, refused for both targets in the preview and when it runs.
 `imports-identity.int.test.ts` checks a statement that stops after its first chunk and goes on, another statement under
 the same reference and totals refused under the lock, a bank account's ledger account or currency or another opening
