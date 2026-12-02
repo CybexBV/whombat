@@ -42,7 +42,8 @@ import { PrincipalAvatar, WhombatAvatar } from '../avatars/Avatars';
 import { ThingPicture } from '../avatars/ThingPicture';
 import { canSend } from '../data/attachments';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
-import { composerMaxHeight, plusLabel } from '../data/chatInbox';
+import { composerMaxHeight } from '../data/chatInbox';
+import { largeEmojiSize } from '../data/emojiText';
 import {
   type CardSummary,
   lastReplyFollowsClock,
@@ -61,18 +62,17 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { useComposerVoice, type VoiceSource } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar } from '../voice/VoiceBar';
-import { type AddChoice, AddSheet, UploadChips } from './attachments';
+import { type AddChoice, UploadChips } from './attachments';
 import { SummaryFrame } from './cardFrame';
+import { EmojiButton, PlusButton } from './composerButtons';
 import { HandoffMinutesText, T3Tile } from './handoff';
 import { haptic } from './haptics';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, GitBranch, Plus } from './icons';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, GitBranch } from './icons';
 import { ABOVE_KEYBOARD, type BelowComposer, composerBottomPadding } from './insets';
 import { useKeyboardPadding } from './keyboard';
-import { hasNativeMenu, NativeMenu } from './nativeMenu';
 import { Button, toneColor } from './primitives';
 import { RichText } from './rich';
 import { useBelowScreen } from './screenBottom';
-import { useAfterSheet } from './sheet';
 import { Touchable } from './Touchable';
 import { hitSlopFor } from './touchTarget';
 import { useWorkLineSpoken, WorkLineRow } from './workLine';
@@ -81,7 +81,7 @@ import { useWorkLineSpoken, WorkLineRow } from './workLine';
  * A message's text and what hangs under it (receipts, cards, quick replies): a flat row the width of the list, no
  * bubble, everyone's alike — the web's message row (AP-706). Not sent yet: in `mut`, still readable (never faded, so it
  * keeps 4.5:1; docs/decisions/chat-threads-cards.md). `selectable`: on iPhone its words are selected with a hold, as in
- * iOS's own apps (ios-native.md).
+ * iOS's own apps (ios-native.md). Only one to three emoji are drawn large, as chat apps do.
  */
 export function MessageBody({
   text,
@@ -106,6 +106,7 @@ export function MessageBody({
             accentColor={theme.colors.brand}
             codeBackground={theme.colors.sf2}
             selectable={selectable && !sending}
+            {...largeEmojiSize(text)}
           />
         </View>
       ) : null}
@@ -1856,82 +1857,6 @@ const NO_TARGETS: readonly MentionTarget[] = [];
 const NO_ADDS: readonly AddChoice[] = [];
 
 /**
- * The box's “+”: what can go in a message, in one place. iPhone: iOS's own menu from the button; elsewhere a sheet,
- * whose pick waits until it is down on iOS (a screen it opens can't show under it).
- */
-function PlusButton({
-  choices,
-  onPick,
-  disabled,
-}: {
-  choices: readonly AddChoice[];
-  onPick: ((id: string) => void) | undefined;
-  disabled: boolean | undefined;
-}) {
-  const { rawLocale } = useI18n();
-  const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  const after = useAfterSheet();
-  const label = plusLabel(
-    choices.map((c) => c.id),
-    rawLocale,
-  );
-  const face = <Plus size={20} color={theme.colors.ink2} strokeWidth={1.75} />;
-  const round = {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  } as const;
-  if (hasNativeMenu && !disabled)
-    return (
-      <NativeMenu
-        spec={{
-          title: null,
-          reactions: null,
-          more: null,
-          sections: [choices.map((c) => ({ id: c.id, title: c.label, icon: c.symbol }))],
-        }}
-        onPick={(id) => onPick?.(id)}
-        trigger="tap"
-        label={label}
-        style={round}
-      >
-        <View style={round}>{face}</View>
-      </NativeMenu>
-    );
-  return (
-    <>
-      <Touchable
-        onPress={() => setOpen(true)}
-        disabled={disabled}
-        accessibilityLabel={label}
-        accessibilityState={{ expanded: open }}
-        feedback="wash"
-        ringRadius={16}
-        hitSlop={hitSlopFor(32)}
-        style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}
-      >
-        {face}
-      </Touchable>
-      <AddSheet
-        visible={open}
-        choices={choices}
-        label={label}
-        onClose={() => setOpen(false)}
-        onDismissed={after.onDismissed}
-        onPick={(id) => {
-          setOpen(false);
-          if (Platform.OS === 'ios') after.later(() => onPick?.(id));
-          else onPick?.(id);
-        }}
-      />
-    </>
-  );
-}
-
-/**
  * After a correction replaced the text (same length), the caret goes back where it was: the field may otherwise move
  * it to the end when the new text arrives.
  */
@@ -1942,12 +1867,12 @@ export function keepCaret(field: { current: TextInput | null }, caret: number): 
 /**
  * Pill composer: "Ask Dusty anything", 46dp, radius 23, send button on the right. With `adds`, one “+” on the left opens
  * what can go in (a photo or a file, the saved prompts: iOS's own menu on iPhone, a sheet elsewhere); files' chips sit
- * above the pill, and Send works with files alone once they are up. Return
- * types a new line (lists, code blocks, paragraphs) and the button sends (MX-02). What is typed is handed to
- * `onTextChange` (the kept draft) and `keptDraft` comes back into an empty composer. With `voice`, the mic of voice
- * typing before Send (docs/decisions/dictation.md DT-01): while it records the pill is the recording bar, and the words
- * go in at the cursor, never sent by themselves; a failure shows under the pill for a moment. `above` draws over the pill
- * from the text (the prompts a `/` word matches).
+ * above the pill, and Send works with files alone once they are up. Return types a new line (lists, code blocks,
+ * paragraphs) and the button sends (MX-02). What is typed is handed to `onTextChange` (the kept draft) and `keptDraft`
+ * comes back into an empty composer. With `voice`, the mic of voice typing before Send (docs/decisions/dictation.md
+ * DT-01): while it records the pill is the recording bar, and the words go in at the cursor, never sent by themselves; a
+ * failure shows under the pill for a moment. The smiley before the mic puts an emoji in at the cursor. `above` draws
+ * over the pill from the text (the prompts a `/` word matches).
  */
 export function Composer({
   placeholder,
@@ -2035,18 +1960,19 @@ export function Composer({
   useEffect(() => {
     textChanged.current?.(text);
   }, [text]);
-  // Where the cursor is, for the words voice typing puts in.
+  // Where the cursor is, for the words voice typing or a picked emoji put in, and how they go in.
   const selection = useRef({ start: keptDraft.length, end: keptDraft.length });
+  const commit = (next: string, at: { start: number; end: number }) => {
+    draft.current = next;
+    selection.current = at;
+    setText(next);
+    keepCaret(field, at.start);
+  };
   const voice = useComposerVoice(voiceSource, {
     ownerKey: voiceKey ?? placeholder,
     text,
     selection: () => selection.current,
-    commit: (next, at) => {
-      draft.current = next;
-      selection.current = at;
-      setText(next);
-      keepCaret(field, at.start);
-    },
+    commit,
   });
   const listening = voice.active;
   const sendable = canSend(text, attachments);
@@ -2134,6 +2060,13 @@ export function Composer({
         />
         {listening ? null : (
           <>
+            <EmojiButton
+              draft={draft}
+              selection={selection}
+              field={field}
+              commit={commit}
+              disabled={disabled}
+            />
             <MicButton voice={voice} disabled={disabled} />
             <Touchable
               onPress={send}

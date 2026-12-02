@@ -20,6 +20,8 @@ const FLOW_FILES = [
   'screens/ChatView.tsx',
   'screens/MessageRow.tsx',
   'ui/chat.tsx',
+  // The composer's “+” and smiley.
+  'ui/composerButtons.tsx',
   'ui/guide.tsx',
   // A feature request's card in a thread.
   'ui/featureRequestCard.tsx',
