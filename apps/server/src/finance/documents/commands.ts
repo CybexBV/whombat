@@ -37,7 +37,7 @@ import { financeCommand, financeError, publishFinanceChanged, staleError } from 
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { keptInOldDecimals } from './currency';
 import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
-import { meantForDossier } from './intake';
+import { dossierSources, invoiceFacts, meantForDossier } from './intake';
 import {
   counterpartyFor,
   creditedInvoice,
@@ -49,7 +49,7 @@ import {
 } from './plan';
 import { closeQuestions, openQuestionsOf } from './questions';
 import { saveDossier } from './save';
-import { type DossierRow, toFinanceDossier } from './views';
+import { type DossierRow, isSetAside, toFinanceDossier } from './views';
 
 /** The dossier, locked for this change, or not found. */
 async function lockDossier(tx: Tx, ctx: Pick<ApplyContext, 'burrow'>, id: string): Promise<DossierRow> {
@@ -444,6 +444,16 @@ export const financeActOnDossier = financeCommand({
       }
       case 'not_duplicate':
       case 'reopen': {
+        if (input.action === 'reopen' && isSetAside(row)) {
+          // Finance put it aside by itself and the owner says it is an invoice: it is read as one now, as it would
+          // have been on arrival, and its sender is one Finance knows from here on.
+          const facts = await invoiceFacts(tx, ctx, row.fields, await dossierSources(tx, row.id));
+          let next: DossierRow = { ...bumped, ...facts, status: 'new', duplicateOf: null, setAsideAt: null };
+          next = { ...next, relatedDossierId: await creditedInvoice(tx, next) };
+          const saved = await save(next, { promote: true, duplicates: 'keep' }, null);
+          await linkWaitingCreditNotes(tx, ctx, saved.row);
+          return toFinanceDossier(tx, saved.row);
+        }
         await letDraftGo(tx, ctx, row, ownerId);
         const twin = row.status === 'duplicate' ? await liveTwin(tx, row) : null;
         if (twin)

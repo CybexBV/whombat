@@ -462,13 +462,19 @@ export function mailFolderName(
   return folder.name;
 }
 
-/** The inbox and all received mail first, then the person's own labels or folders as the provider lists them. */
+/**
+ * All received mail first (the choice we suggest: Whombat keeps only what reads like an invoice from it), then the
+ * inbox, then the person's own labels or folders as the provider lists them.
+ */
 function inShownOrder(
   provider: FinanceMailSource['provider'] | undefined,
   folders: readonly FolderChoice[],
 ): FolderChoice[] {
-  const special = (f: FolderChoice) => (provider && mailFolderKind(provider, f.id) ? 0 : 1);
-  return [...folders].sort((a, b) => special(a) - special(b));
+  const rank = (f: FolderChoice) => {
+    const kind = provider ? mailFolderKind(provider, f.id) : null;
+    return kind === 'received' ? 0 : kind === 'inbox' ? 1 : 2;
+  };
+  return [...folders].sort((a, b) => rank(a) - rank(b));
 }
 
 export function MailSourceModal({
@@ -631,6 +637,12 @@ export function MailSourceModal({
                       }
                     />
                     {mailFolderName(t, provider, x)}
+                    {!already && provider && mailFolderKind(provider, x.id) === 'received' ? (
+                      <>
+                        {' '}
+                        <small className={fin.muted}>{t('fin.mail.suggested')}</small>
+                      </>
+                    ) : null}
                     {already ? (
                       <>
                         {' '}
@@ -641,6 +653,7 @@ export function MailSourceModal({
                 );
               })}
             </div>
+            <p className={fin.hint}>{t('fin.mail.onlyInvoices')}</p>
           </fieldset>
         )}
         <fieldset className={cx(fin.fld, fin.plainSet)}>

@@ -86,6 +86,7 @@ export type ChipKey =
   | 'fin.st.ready'
   | 'fin.st.booked'
   | 'fin.st.not'
+  | 'fin.st.aside'
   | 'fin.st.duplicate';
 
 const REASON_CHIP: Record<QuestionReason, ChipKey> = {
@@ -104,10 +105,11 @@ const REASON_CHIP: Record<QuestionReason, ChipKey> = {
  * done, an outline is set aside).
  */
 export function dossierChip(
-  d: { status: DossierStatus; administrationId: string | null },
+  d: { status: DossierStatus; administrationId: string | null; setAside?: boolean | undefined },
   reason?: QuestionReason | null,
 ): { tone: ChipTone; key: ChipKey } {
   if (reason) return { tone: 'warn', key: REASON_CHIP[reason] };
+  if (d.setAside) return { tone: 'off', key: 'fin.st.aside' };
   switch (d.status) {
     case 'booked':
       return { tone: 'ok', key: 'fin.st.booked' };
@@ -136,8 +138,9 @@ export function isToDo(d: { status: DossierStatus }): boolean {
  * What the box filters on for a chip, before it cuts the list into pages: To do is several statuses (`isToDo`), so an
  * old document still to do is found however many newer ones were booked.
  */
-export function documentQuery(filter: DocumentFilter): { status?: DossierStatus; todo?: true } {
+export function documentQuery(filter: DocumentFilter): { status?: DossierStatus; todo?: true; aside?: true } {
   if (filter === 'todo') return { todo: true };
+  if (filter === 'aside') return { aside: true };
   if (filter === 'booked') return { status: 'booked' };
   if (filter === 'not') return { status: 'not_invoice' };
   return {};

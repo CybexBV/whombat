@@ -122,6 +122,7 @@ export const NL_FINANCE = {
   'fin.docs.filter.todo': 'Te doen',
   'fin.docs.filter.booked': 'Geboekt',
   'fin.docs.filter.not': 'Geen factuur',
+  'fin.docs.filter.aside': 'Apart gelegd',
   'fin.docs.search': 'Leverancier, nummer of bedrag',
   'fin.docs.col.party': 'Leverancier of klant',
   'fin.docs.col.number': 'Nummer',
@@ -133,6 +134,9 @@ export const NL_FINANCE = {
   'fin.docs.emptyLine':
     'Zet hierboven een factuur neer, of laat Whombat een mailbox lezen: Instellingen → Financiën → Mail.',
   'fin.docs.noMatch': 'Niets past bij “{q}”.',
+  'fin.docs.asideLine':
+    'Whombat heeft deze apart gelegd: ze kwamen met je mail mee maar lijken geen factuur. Open er een en kies “Het is een factuur” om hem te houden.',
+  'fin.docs.asideEmpty': 'Niets apart gelegd',
   'fin.docs.unnamed': 'Nog niet gelezen',
   'fin.kind.purchase_invoice': 'Inkoopfactuur',
   'fin.kind.sales_invoice': 'Verkoopfactuur',
@@ -151,6 +155,7 @@ export const NL_FINANCE = {
   'fin.st.ready': 'Klaar om te boeken',
   'fin.st.booked': 'Geboekt',
   'fin.st.not': 'Geen factuur',
+  'fin.st.aside': 'Apart gelegd',
   'fin.st.duplicate': 'Dubbel',
   'fin.up.sending': '{name} toevoegen… {pct} %',
   'fin.up.done': '{name} staat erin. Whombat leest het nu.',
@@ -170,6 +175,9 @@ export const NL_FINANCE = {
   'fin.dos.notDuplicate': 'Niet dubbel',
   'fin.dos.ready': 'De velden kloppen',
   'fin.dos.reopen': 'Heropenen',
+  'fin.dos.isInvoice': 'Het is een factuur',
+  'fin.dos.asideNotice':
+    'Whombat heeft dit apart gelegd: het kwam met je mail mee maar lijkt geen factuur. Is het er wel een, houd het dan; mail van deze afzender houdt Whombat vanaf nu.',
   'fin.dos.reject': 'Boeking afwijzen',
   'fin.dos.moreChoices': 'Meer keuzes',
   'fin.dos.page': '{file} · pagina {n} van {m}',
@@ -805,6 +813,9 @@ export const NL_FINANCE = {
   'fin.mail.folders': 'Labels of mappen',
   'fin.mail.inbox': 'Inbox',
   'fin.mail.received': 'Alle ontvangen mail (inbox en archief)',
+  'fin.mail.suggested': 'aangeraden',
+  'fin.mail.onlyInvoices':
+    'Uit alle ontvangen mail of de inbox houdt Whombat alleen wat op een factuur lijkt; de rest van je mail laat het met rust. Een eigen label of map wordt helemaal gelezen.',
   'fin.mail.alreadyRead': 'Wordt al gelezen',
   'fin.mail.businesses': 'De facturen kunnen zijn voor',
   'fin.mail.from': 'Mail lezen vanaf',

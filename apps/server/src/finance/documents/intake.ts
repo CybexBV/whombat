@@ -11,11 +11,18 @@ import {
   DossierProblem,
   FieldEvidence,
   FinanceDocumentId,
+  type FinanceMailSource,
   type InvoiceFields,
   InvoiceFields as InvoiceFieldsSchema,
   type JsonObject,
 } from '@whombat/core';
-import { emptyInvoiceFields, normalizeInvoiceNumber, routedAdministration } from '@whombat/core/finance';
+import {
+  emptyInvoiceFields,
+  mailFolderKind,
+  normalizeInvoiceNumber,
+  readsLikeInvoice,
+  routedAdministration,
+} from '@whombat/core/finance';
 import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -29,6 +36,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
+import { findCounterparty } from '../counterparties';
 import { dayIn } from '../dates';
 import { financeCommand } from '../module';
 import { dossierKindFor, routeFor, routingAdministrations, sourceHints } from '../routing/facts';
@@ -116,13 +124,28 @@ export const financeStoreExtraction = financeCommand({
     }
 
     const fields = input.fields;
-    const admins = await routingAdministrations(tx, ctx.burrow.id);
-    const hints = sourceHints(sources);
-    const kind = dossierKindFor(fields, admins, hints);
-    const routing = routeFor(kind, fields, admins, hints);
-    const adminId = routedAdministration(routing);
-    const counterpartyId = await counterpartyFor(tx, ctx, kind, fields);
-    const invoiceNumberNorm = normalizeInvoiceNumber(fields.invoiceNumber);
+    // From the inbox or all received mail, a document that doesn't read like an invoice is put aside by itself: no
+    // business, supplier, question or booking; the owner's reopen brings it in.
+    if (await putsAside(tx, ctx.burrow.id, sources, fields, input.pages)) {
+      const next = newDossierRow(ctx, {
+        kind: 'other',
+        status: 'not_invoice',
+        fields,
+        evidence: input.evidence,
+        extractorVersion: input.extractor,
+        setAsideAt: ctx.now,
+      });
+      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
+      await attach(tx, ctx, saved.row.id, document.id, role);
+      return { dossierId: saved.row.id, joined: false, skipped: false };
+    }
+
+    const { kind, routing, adminId, counterpartyId, invoiceNumberNorm } = await invoiceFacts(
+      tx,
+      ctx,
+      fields,
+      sources,
+    );
     const evidence = input.evidence;
 
     if (role !== 'original') {
@@ -193,6 +216,111 @@ export const financeStoreExtraction = financeCommand({
     return { dossierId: saved.row.id, joined: false, skipped: false };
   },
 });
+
+/**
+ * What a document's fields make of it as an invoice: its kind, its business (routing over the businesses its sources
+ * allow), its supplier or customer (found or made) and its number as compared.
+ */
+export async function invoiceFacts(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  fields: InvoiceFields,
+  sources: readonly SourceRow[],
+) {
+  const admins = await routingAdministrations(tx, ctx.burrow.id);
+  const hints = sourceHints(sources);
+  const kind = dossierKindFor(fields, admins, hints);
+  const routing = routeFor(kind, fields, admins, hints);
+  return {
+    kind,
+    routing,
+    adminId: routedAdministration(routing),
+    counterpartyId: await counterpartyFor(tx, ctx, kind, fields),
+    invoiceNumberNorm: normalizeInvoiceNumber(fields.invoiceNumber),
+  };
+}
+
+/** Where a dossier's documents came from that meant them for a dossier. */
+export async function dossierSources(tx: Tx, dossierId: string): Promise<SourceRow[]> {
+  const rows = await tx
+    .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
+    .from(financeDossierDocuments)
+    .innerJoin(
+      financeDocumentSources,
+      eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
+    )
+    .where(eq(financeDossierDocuments.dossierId, dossierId));
+  return rows.filter(meantForDossier);
+}
+
+/** A source that is mail from the inbox or all received mail, where invoices come mixed with everything else. */
+function fromAllMail(s: SourceRow): boolean {
+  const { provider, folderId } = s.sourceRef;
+  return (
+    s.source === 'mail' &&
+    typeof provider === 'string' &&
+    typeof folderId === 'string' &&
+    mailFolderKind(provider as FinanceMailSource['provider'], folderId) !== null
+  );
+}
+
+/** The mail senders a document's sources name (lower case). */
+export function sendersOf(sources: readonly SourceRow[]): string[] {
+  const out = new Set<string>();
+  for (const s of sources)
+    if (s.source === 'mail' && typeof s.sourceRef.sender === 'string' && s.sourceRef.sender)
+      out.add(s.sourceRef.sender.toLowerCase());
+  return [...out];
+}
+
+/**
+ * Whether a document is put aside rather than read as an invoice: it came only from the inbox or all received mail
+ * (an upload, or mail the owner sorted into a label, is meant for Finance), it doesn't read like an invoice, its
+ * supplier isn't one the books know (by VAT id, KVK number or IBAN), and nothing from its sender was kept before.
+ */
+async function putsAside(
+  tx: Tx,
+  burrowId: string,
+  sources: readonly SourceRow[],
+  fields: InvoiceFields,
+  pages: readonly string[],
+): Promise<boolean> {
+  if (sources.length === 0 || !sources.every(fromAllMail)) return false;
+  if (readsLikeInvoice(fields, pages)) return false;
+  const { vatId, registrationId, iban } = fields.supplier;
+  if (
+    (vatId || registrationId || iban) &&
+    (await findCounterparty(tx, burrowId, { name: '', vatId, registrationId, iban, country: null }))
+  )
+    return false;
+  return !(await knownSender(tx, burrowId, sendersOf(sources)));
+}
+
+/**
+ * Whether Finance kept a document from one of these senders before: one in a dossier that isn't “not an invoice”
+ * (the owner's reopen of a document put aside makes its sender one).
+ */
+async function knownSender(tx: Tx, burrowId: string, senders: readonly string[]): Promise<boolean> {
+  if (senders.length === 0) return false;
+  const [hit] = await tx
+    .select({ one: sql`1` })
+    .from(financeDocumentSources)
+    .innerJoin(
+      financeDossierDocuments,
+      eq(financeDossierDocuments.documentId, financeDocumentSources.documentId),
+    )
+    .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+    .where(
+      and(
+        eq(financeDocumentSources.burrowId, burrowId),
+        eq(financeDocumentSources.source, 'mail'),
+        inArray(sql<string>`lower(${financeDocumentSources.sourceRef}->>'sender')`, [...senders]),
+        ne(financeDossiers.status, 'not_invoice'),
+      ),
+    )
+    .limit(1);
+  return hit !== undefined;
+}
 
 /**
  * Whether the dossier's only live proposal is a draft booking made by itself (`rule`); when it is, that draft is

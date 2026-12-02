@@ -1,6 +1,7 @@
 /**
  * Which inbox mail Looks ahead leaves to Finance: all of a Finance label or folder; with the inbox or all received mail
- * as a source, what Finance's record of each message says (no invoice: Looks ahead's; stored, waiting, lost or not
+ * as a source, what Finance's record of each message says (no invoice, or every document put aside: Looks ahead's;
+ * stored, waiting, lost or not
  * taken: Finance's; not read yet: held back, unless it came before the source's day).
  */
 import { describe, expect, it } from 'vitest';
@@ -23,6 +24,7 @@ const records: FinanceMailRecords = new Map([
     'fml_inbox',
     new Map([
       ['m-plain', 'no_documents'],
+      ['m-aside', 'set_aside'],
       ['m-stored', 'stored'],
       ['m-retry', 'retry'],
       ['m-gone', 'gone'],
@@ -41,8 +43,9 @@ describe('mail Finance takes from Looks ahead', () => {
     expect(takenByFinance(narrow, none, 'con_2', mail('m3', undefined, ['Invoices']))).toBe(false);
   });
 
-  it('gives Looks ahead inbox mail Finance found no invoice in', () => {
+  it('gives Looks ahead inbox mail Finance found no invoice in, or put every document of aside', () => {
     expect(takenByFinance(broad, records, 'con_1', mail('m-plain'))).toBe(false);
+    expect(takenByFinance(broad, records, 'con_1', mail('m-aside'))).toBe(false);
   });
 
   it('keeps inbox mail Finance stored, will try again, lost or couldn’t take', () => {

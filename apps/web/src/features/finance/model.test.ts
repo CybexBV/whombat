@@ -131,6 +131,14 @@ describe('a document’s status', () => {
     expect(dossierChip({ status: 'new', administrationId: null }).tone).toBe('plain');
   });
 
+  it('says what Whombat put aside by itself apart from what the owner marked', () => {
+    expect(dossierChip({ status: 'not_invoice', administrationId: null, setAside: true })).toEqual({
+      tone: 'off',
+      key: 'fin.st.aside',
+    });
+    expect(dossierChip({ status: 'not_invoice', administrationId: null }).key).toBe('fin.st.not');
+  });
+
   it('counts what isn’t booked or set aside as to do', () => {
     expect(isToDo({ status: 'needs_review' })).toBe(true);
     expect(isToDo({ status: 'proposed' })).toBe(true);
@@ -144,6 +152,7 @@ describe('the Documents filter', () => {
     expect(documentQuery('todo')).toEqual({ todo: true });
     expect(documentQuery('booked')).toEqual({ status: 'booked' });
     expect(documentQuery('not')).toEqual({ status: 'not_invoice' });
+    expect(documentQuery('aside')).toEqual({ aside: true });
     expect(documentQuery('all')).toEqual({});
   });
 });

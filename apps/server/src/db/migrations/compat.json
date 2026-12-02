@@ -441,6 +441,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): finance_bank_statements.from_at and to_at, the statement's own start and end times when its file gives them, so statements of one day are ordered by the bank's times; and approvals.decided_at_desk, whether a yes or no was given at the desk screen, so the turn it wakes stays a desk turn however late its action runs. All nullable. The release before it never reads them and its inserts leave them null, read as not given. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0072_finance_set_aside": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_dossiers.set_aside_at, nullable, when Finance put a document from the inbox or all received mail aside by itself because it doesn't read like an invoice. It counts only while the dossier is not_invoice. The release before it never reads it and its inserts leave it null; a reopen there leaves it set, which this release ignores once the status moved on. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

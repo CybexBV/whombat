@@ -10,7 +10,7 @@ import { FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 
 type Raw = Record<string, unknown>;
 
-export const DOCUMENT_FILTERS = ['all', 'todo', 'booked', 'not'] as const;
+export const DOCUMENT_FILTERS = ['all', 'todo', 'booked', 'not', 'aside'] as const;
 export type DocumentFilter = (typeof DOCUMENT_FILTERS)[number];
 
 export const FINANCE_REPORTS = ['trial', 'open', 'vat', 'compare'] as const;
@@ -50,7 +50,8 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   if (admin) out.admin = admin;
   const reason = QuestionReason.safeParse(raw.reason);
   if (reason.success) out.reason = reason.data;
-  if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not') out.filter = raw.filter;
+  if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not' || raw.filter === 'aside')
+    out.filter = raw.filter;
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, FINANCE_SEARCH_MAX);
   if (raw.report === 'open' || raw.report === 'vat' || raw.report === 'compare') out.report = raw.report;
   if (PeriodKey.safeParse(raw.period).success) out.period = raw.period as string;
