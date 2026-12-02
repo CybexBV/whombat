@@ -10,6 +10,7 @@ import {
   FINANCE_ADDRESS_MINOR,
   FINANCE_FILES_MINOR,
   FINANCE_MINOR,
+  FINANCE_PRIVATE_MINOR,
   FINANCE_TODO_MINOR,
   SESSION_PROTOCOL,
 } from './version.js';
@@ -17,7 +18,7 @@ import {
 const finance = [...API_OPERATIONS.values()].filter((spec) => financeOp(spec.op));
 const safety = OPERATION_SAFETY as Record<string, OperationSafety>;
 
-describe('Whombat Finance over the session (minor 30, its address look-up 31, its documents in Files 32)', () => {
+describe('Whombat Finance over the session (minor 30, its address look-up 31, its documents in Files 32, To do 33, private 34)', () => {
   it('is one op per Finance endpoint, at the current minor', () => {
     expect(finance.map((s) => s.op).sort()).toEqual(
       Object.keys(api.finance)
@@ -26,10 +27,11 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     );
     expect(FINANCE_MINOR).toBe(30);
     // Looking up an address came one minor later, the documents in Files one after that, To do, the figures and the
-    // VAT answer one more.
+    // VAT answer one more, a private invoice one more.
     expect(FINANCE_ADDRESS_MINOR).toBe(31);
     expect(FINANCE_FILES_MINOR).toBe(32);
-    expect(FINANCE_TODO_MINOR).toBe(SESSION_PROTOCOL.minor);
+    expect(FINANCE_TODO_MINOR).toBe(33);
+    expect(FINANCE_PRIVATE_MINOR).toBe(SESSION_PROTOCOL.minor);
   });
 
   it('keeps every change out of receipts and never resends one by itself', () => {
