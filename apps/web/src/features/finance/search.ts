@@ -13,7 +13,8 @@ type Raw = Record<string, unknown>;
 export const DOCUMENT_FILTERS = ['all', 'todo', 'booked', 'not', 'aside'] as const;
 export type DocumentFilter = (typeof DOCUMENT_FILTERS)[number];
 
-export const FINANCE_REPORTS = ['trial', 'open', 'vat', 'compare'] as const;
+/** Reports' segments, in their order; without `report` the address shows the first, Profit and loss. */
+export const FINANCE_REPORTS = ['profit_loss', 'vat', 'open', 'trial', 'bookings', 'compare'] as const;
 export type FinanceReport = (typeof FINANCE_REPORTS)[number];
 
 /** Staging: the documents nobody could place yet. */
@@ -28,14 +29,16 @@ export interface FinanceSearch {
   filter?: Exclude<DocumentFilter, 'all'>;
   /** Documents: what was typed in the search box. */
   q?: string;
-  /** Reports: which one (the trial balance without). */
-  report?: Exclude<FinanceReport, 'trial'>;
+  /** Reports: which one (Profit and loss without). */
+  report?: FinanceReport;
   /** Reports: a month, a quarter or a year. */
   period?: string;
   /** Reports: the account opened in the trial balance. */
   account?: string;
   /** Import: the kind chosen. */
   kind?: ImportKind;
+  /** A document's page opened from To do: its back link and stepper go through To do. */
+  from?: 'todo';
 }
 
 /** A business's id or `staging`, as `?admin=` takes it. */
@@ -53,11 +56,12 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not' || raw.filter === 'aside')
     out.filter = raw.filter;
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, FINANCE_SEARCH_MAX);
-  if (raw.report === 'open' || raw.report === 'vat' || raw.report === 'compare') out.report = raw.report;
+  if ((FINANCE_REPORTS as readonly unknown[]).includes(raw.report)) out.report = raw.report as FinanceReport;
   if (PeriodKey.safeParse(raw.period).success) out.period = raw.period as string;
   if (AccountCode.safeParse(raw.account).success) out.account = raw.account as string;
   const kind = ImportKind.safeParse(raw.kind);
   if (kind.success) out.kind = kind.data;
+  if (raw.from === 'todo') out.from = 'todo';
   return out;
 }
 
