@@ -861,6 +861,65 @@ describe('the accountant’s balances from two exports of one year', () => {
     expect(await rowsByImport(adminId)).toEqual(kept);
   });
 
+  it('refuses an export whose opening balance is dated after its first day, before it replaces anything', async () => {
+    const adminId = await administration('Later opening', '2026-01-01', FIXTURE_COMPANY);
+    const text = fixture('xaf32-opening-two-journals.xaf').toString('utf8');
+    const good = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-opening-january.xaf', Buffer.from(text)),
+      target: 'reference',
+    });
+    expect((await run(good.id)).status).toBe('done');
+    const figures = async () =>
+      (
+        await t.services.db
+          .select({
+            periodEnd: financeReferenceBalances.periodEnd,
+            accountCode: financeReferenceBalances.accountCode,
+            balance: financeReferenceBalances.balance,
+            importId: financeReferenceBalances.importId,
+          })
+          .from(financeReferenceBalances)
+          .where(eq(financeReferenceBalances.adminId, adminId))
+      ).sort((a, b) => `${a.periodEnd} ${a.accountCode}`.localeCompare(`${b.periodEnd} ${b.accountCode}`));
+    const before = await figures();
+    expect(before.length).toBeGreaterThan(0);
+
+    // The same export with its opening balance dated 1 March: January and February would start from it.
+    const later = Buffer.from(text.replace('<opBalDate>2026-01-01', '<opBalDate>2026-03-01'));
+    const refused = { code: 'opening_date', at: 'opening 2026-03-01 after 2026-01-01', blocking: true };
+    const bad = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-opening-march.xaf', later),
+      target: 'reference',
+    });
+    expect(bad.preview.problems).toContainEqual(refused);
+    expect((await call('POST', `/imports/${bad.id}/run`)).statusCode).toBe(409);
+    // A preview kept from before the check: running it reads the file again and refuses before the first chunk clears.
+    await t.services.db
+      .update(financeImports)
+      .set({ preview: { ...bad.preview, problems: [] } })
+      .where(eq(financeImports.id, bad.id));
+    const ran = await run(bad.id);
+    expect(ran.status).toBe('failed');
+    expect(ran.error).toMatchObject({ code: 'import_problems' });
+    expect(ran.error.problems).toContainEqual(refused);
+    expect(await figures()).toEqual(before);
+
+    // Into the books of a business that starts on its opening day, it is refused all the same.
+    const march = await administration('Later opening books', '2026-03-01', FIXTURE_COMPANY);
+    const books = await preview({
+      administrationId: march,
+      kind: 'xaf',
+      documentId: await upload('auditfile-opening-march-books.xaf', later, march),
+    });
+    expect(books.preview.problems).toContainEqual(refused);
+    expect((await call('POST', `/imports/${books.id}/run`)).statusCode).toBe(409);
+    expect(await entriesOf(march)).toBe(0);
+  });
+
   it('refuses a stopped import that goes on after the other replaced its year', async () => {
     const { adminId, a, b } = await aHalfway('Two exports stopped');
     const replaced = await run(b);
