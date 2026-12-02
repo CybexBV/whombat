@@ -1066,14 +1066,20 @@ The desk never runs Finance: a turn from the desk is not the owner's own turn (`
 served no Finance tools and carries on no Finance session. Where a turn came from is stored on its dispatch when it is
 made (`dispatches.from_desk`, `newTurnFromDesk` in `desk/origin.ts`): from the desk when its request is a question asked
 at the desk screen (its client id `desk:…`, which `postMessage` hands to the queue), when the person decided a card
-there (`atTheDesk` around that commit in `desk/service.ts`), or when it carries on a turn from the desk: the turn the
-agent acts in, the turn it tries again or requeues after a usage limit (`runtime/failure.ts`), the turn that started its
-run or asked for its card (`domain/dispatch.ts`, `domain/wake.ts`, `commands/run-recovery.ts`). The check reads that,
-never the question, so deleting the question while the turn runs changes nothing; a dispatch made before it was stored
-(null) is told by its question while that is there and gets no Finance once it is gone (`turnFromDesk`). A request from
-the desk and one from anywhere else never share a turn: the queue, a wake a queued turn would take over and a running
-turn's live follow-ups (`runtime/steering.ts`, which also carries only the person's messages from the turn's own side)
-match on it, and one whose origin can't be told joins none. A Finance answer or card that still reaches a desk
+there (`atTheDesk` around that commit in `desk/service.ts`), when the card it carries on after was decided there, or
+when it carries on a turn from the desk: the turn the agent acts in, the turn it tries again or requeues after a usage
+limit (`runtime/failure.ts`), the turn that started its run, the turn that asked for the card it carries on after (a yes
+or a no: `carriesOnApprovalId` on the decline's reply and its wake), or the turn that posted the card its request is (a
+Vault card the person answered) (`domain/dispatch.ts`, `domain/wake.ts`, `commands/run-recovery.ts`). Where a card was
+decided is kept on it (`approvals.decided_at_desk`, set with every decision and cleared by Undo), and the approval
+engine carries out an answer from the desk, or a desk turn's card, inside `atTheDesk` (`approvals/engine.ts`), so what
+the action wakes is the desk's whenever and in whichever process it runs. The check reads that, never the question, so
+deleting the question while the turn runs changes nothing; a dispatch made before it was stored (null) is told by its
+question while that is there and gets no Finance once it is gone (`turnFromDesk`), and a new turn whose origin can't be
+told is stored as from the desk (`storedOrigin`), never as that null. A request from the desk and one from anywhere else
+never share a turn: the queue, a wake a queued turn would take over and a running turn's live follow-ups
+(`runtime/steering.ts`, which also carries only the person's messages from the turn's own side) match on it, and one
+whose origin can't be told joins none. A Finance answer or card that still reaches a desk
 conversation (a phone turn in the desk thread) is shown, said and listed there as the fixed line in the owner's
 language, with nothing of its own. A turn answering a desk question (a follow-up included)
 reads it as the line in its prompt and its `read_conversation`, and gets none of its files (`financeReader`), and the screen shows no step of a turn with Finance

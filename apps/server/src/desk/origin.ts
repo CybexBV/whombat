@@ -4,10 +4,15 @@
  * made, and stored on it: a question deleted from Chat while its turn runs, a retry, a run the turn started or a card
  * it asked all keep what the turn was, and nothing reads the question again to decide it.
  *
- * A turn came from the desk when the person acted at the desk (asked there, or said yes there), when its request is a
- * question asked there (its client id), or when it carries on a turn that came from the desk: the turn it is queued in,
- * the turn it tries again, the turn that started its run or asked for its card. Null when that can't be told: a turn it
- * carries on that was made before this was stored and whose question is gone. Such a turn gets no Finance.
+ * A turn came from the desk when the person acted at the desk (asked there, or said yes or no there), when its request
+ * is a question asked there (its client id), or when it carries on a turn that came from the desk: the turn it is
+ * queued in, the turn it tries again, the turn that started its run, asked for its card or posted the card its request
+ * is (a Vault card). A card answered at the desk keeps that on the approval (`approvals.decided_at_desk`), so what its
+ * answer wakes is a turn from the desk whenever and in whichever process the answer is carried out.
+ *
+ * When that can't be told (a turn it carries on was made before this was stored and its question is gone), the new turn
+ * is stored as from the desk: it gets no Finance, and it never reads like such an older turn, whose stored null its
+ * question decides while it is there.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { eq, inArray } from 'drizzle-orm';
@@ -24,8 +29,9 @@ export type DeskOrigin = boolean | null;
 const deskActs = new AsyncLocalStorage<true>();
 
 /**
- * Runs what the person does at the desk screen (asking, deciding a card): every turn it wakes came from the desk, also
- * one that would carry on a turn from the phone.
+ * Runs what the person does at the desk screen (asking, deciding a card), or what carries out an answer that came from
+ * the desk (an approved action): every turn it wakes came from the desk, also one that would carry on a turn from the
+ * phone.
  */
 export function atTheDesk<T>(fn: () => Promise<T>): Promise<T> {
   return deskActs.run(true, fn);
@@ -57,9 +63,12 @@ export async function turnFromDesk(
   return question ? isDeskQuestion(question) : null;
 }
 
-async function questionOf(db: Queryable, messageId: string): Promise<{ clientId: string | null } | null> {
+async function questionOf(
+  db: Queryable,
+  messageId: string,
+): Promise<{ clientId: string | null; dispatchId: string | null } | null> {
   const [row] = await db
-    .select({ clientId: messages.clientId })
+    .select({ clientId: messages.clientId, dispatchId: messages.dispatchId })
     .from(messages)
     .where(eq(messages.id, messageId));
   return row ?? null;
@@ -67,13 +76,19 @@ async function questionOf(db: Queryable, messageId: string): Promise<{ clientId:
 
 /** What a new turn carries on, for `newTurnFromDesk`. */
 export interface OriginSources {
-  /** The message the new turn answers (its request). */
+  /**
+   * The message the new turn answers (its request). When a turn posted it (a card the person answered), the new turn
+   * carries on that turn too.
+   */
   messageId?: string | null;
-  /** That message's client id, when the caller has its row (it was just posted): not read again. */
+  /**
+   * That message's client id, when the caller has its row (it was just posted, by the person or in the turn the agent
+   * acts in now): not read again.
+   */
   request?: { clientId: string | null };
   /** Turns it carries on: the one it tries again, a run's or a card's turn the caller read already. */
   dispatchIds?: readonly (string | null | undefined)[];
-  /** The card it carries on after: the turn that asked for it. */
+  /** The card it carries on after (a yes or a no to it): the turn that asked for it, and where it was answered. */
   approvalId?: string | null;
   /** The run it carries on: the turn that started it. */
   runId?: string | null;
@@ -81,8 +96,9 @@ export interface OriginSources {
 
 /**
  * Where a new turn comes from (see the file comment): from the desk when the person acts there now, when its request is
- * a desk question, or when anything it carries on came from the desk (including the turn the agent acts in now); null
- * when one of those can't be told; otherwise not.
+ * a desk question, when the card it carries on after was answered at the desk, or when anything it carries on came
+ * from the desk (including the turn the agent acts in now); null when one of those can't be told; otherwise not. A new
+ * turn stores it as `storedOrigin` says.
  */
 export async function newTurnFromDesk(db: Queryable, from: OriginSources): Promise<DeskOrigin> {
   if (actingAtDesk()) return true;
@@ -92,9 +108,11 @@ export async function newTurnFromDesk(db: Queryable, from: OriginSources): Promi
   if (scope?.dispatchId) ids.add(scope.dispatchId);
   if (from.approvalId) {
     const [row] = await db
-      .select({ id: approvals.createdByDispatchId })
+      .select({ id: approvals.createdByDispatchId, atDesk: approvals.decidedAtDesk })
       .from(approvals)
       .where(eq(approvals.id, from.approvalId));
+    // Answered at the desk: what the answer wakes is the desk's, also when it is carried out later or elsewhere.
+    if (row?.atDesk === true) return true;
     if (row?.id) ids.add(row.id);
   }
   if (from.runId) {
@@ -103,8 +121,11 @@ export async function newTurnFromDesk(db: Queryable, from: OriginSources): Promi
   }
   let unknown = false;
   if (from.messageId) {
-    const question = from.request ?? (await questionOf(db, from.messageId));
+    const question: { clientId: string | null; dispatchId?: string | null } | null =
+      from.request ?? (await questionOf(db, from.messageId));
     if (question && isDeskQuestion(question)) return true;
+    // A card a turn posted (a Vault card the person answered): the new turn carries on the turn that asked.
+    if (question?.dispatchId) ids.add(question.dispatchId);
     // The request is gone before its turn is made: nothing tells where it came from.
     if (!question) unknown = true;
   }
@@ -120,4 +141,13 @@ export async function newTurnFromDesk(db: Queryable, from: OriginSources): Promi
     }
   }
   return unknown ? null : false;
+}
+
+/**
+ * What a new turn stores of where it came from (`dispatches.from_desk`): an origin that can't be told is stored as the
+ * desk's, so the turn gets no Finance for good. Stored as null it would read like a turn made before origins were kept,
+ * which its question decides while it is there: a message that survives would then give it Finance.
+ */
+export function storedOrigin(origin: DeskOrigin): boolean {
+  return origin !== false;
 }

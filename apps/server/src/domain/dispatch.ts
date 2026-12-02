@@ -18,7 +18,7 @@
  *
  * Each dispatch also records whether it came from the desk screen (`fromDesk`, `desk/origin.ts`), decided when it is
  * made: a request from the desk and one from anywhere else never share a turn, and one whose origin can't be told
- * shares none.
+ * shares none (and is stored as the desk's, with no Finance).
  * */
 import {
   conversationLabel,
@@ -33,7 +33,7 @@ import { loadBurrowRow } from '../commit/pipeline';
 import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type DispatchSearch, dispatches, principals, runs } from '../db/schema/index';
-import { newTurnFromDesk } from '../desk/origin';
+import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { publishDispatch } from '../runtime/activity';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
@@ -83,6 +83,11 @@ export interface EnqueueArgs {
    * The request, the run and the turn the agent acts in count by themselves.
    */
   carriesOnDispatchId?: string | null;
+  /**
+   * A card the turn carries on after (a no to it): a card a turn from the desk asked for, or one answered at the desk,
+   * makes it a turn from the desk too.
+   */
+  carriesOnApprovalId?: string | null;
 }
 
 /**
@@ -243,11 +248,13 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
   const runOrigin = args.runId ? await originOfRun(tx, args.runId) : null;
   const asked = askedOf(args, runOrigin);
   // Whether the request came from the desk screen, decided now and kept on the dispatch (desk/origin.ts).
-  const fromDesk = await newTurnFromDesk(tx, {
+  const origin = await newTurnFromDesk(tx, {
     messageId: args.messageId,
     ...(args.request ? { request: args.request } : {}),
     dispatchIds: [runOrigin?.dispatchId, args.carriesOnDispatchId],
+    approvalId: args.carriesOnApprovalId ?? null,
   });
+  const fromDesk = storedOrigin(origin);
   for (const req of args.requests) {
     if (seen.has(req.agentId)) continue;
     seen.add(req.agentId);
@@ -277,7 +284,7 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
               asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
               // A request from the desk never joins a turn from the phone, nor the other way round: the desk's turn
               // never gets Finance, the phone's does. One whose origin can't be told joins none.
-              fromDesk === null ? sql`false` : eq(dispatches.fromDesk, fromDesk),
+              origin === null ? sql`false` : eq(dispatches.fromDesk, origin),
               // A turn carries at most one plan step (WS-04): another step gets its own turn.
               step && step.agentId === req.agentId
                 ? or(isNull(dispatches.planStepId), eq(dispatches.planStepId, step.stepId))

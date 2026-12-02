@@ -44,6 +44,7 @@ import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { deleteDeclinedDraft } from '../connectors/executors';
 import { approvals, dispatches, events, principals, runs } from '../db/schema/index';
+import { actingAtDesk } from '../desk/origin';
 import { linkOfConversation } from '../domain/links';
 import { postMessage } from '../domain/messages';
 import { ownerOnlyError } from '../domain/people-on-whombat';
@@ -111,6 +112,9 @@ async function store(ctx: ApplyContext, approval: Approval): Promise<void> {
       state: approval.state,
       decidedById: approval.decidedById,
       decidedAt: approval.decidedAt ? new Date(approval.decidedAt) : null,
+      // Where the answer was given goes with it: what it wakes, now or when the action runs later, maybe in another
+      // process, is a turn from the desk when the answer came from there (desk/origin.ts).
+      decidedAtDesk: approval.state === 'pending' ? null : actingAtDesk(),
       conditions: approval.conditions,
       execution: approval.execution,
       updatedAt: ctx.now,
@@ -289,6 +293,8 @@ export const decideApproval = defineCommand({
         ),
         dispatchTrigger: 'approval_declined',
         wakeAs: origin,
+        // The turn the no wakes carries on the card: a card a desk turn asked for wakes a desk turn, wherever the no.
+        carriesOnApprovalId: approval.id,
         ...(runId ? { dispatch: false } : {}),
       });
       if (runId) {
@@ -305,6 +311,7 @@ export const decideApproval = defineCommand({
             messageId: posted.id,
             runId,
             asked: origin,
+            carriesOnApprovalId: approval.id,
           });
       }
     }

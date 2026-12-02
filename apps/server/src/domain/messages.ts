@@ -112,6 +112,11 @@ export interface PostMessageArgs {
    * the member who asked. Joined with what the author's own standing gives.
    */
   wakeAs?: Asked;
+  /**
+   * The card the turns this message queues carry on after (a no to it): a card a turn from the desk asked for, or one
+   * answered at the desk, makes them turns from the desk (`desk/origin.ts`), whoever wrote this and wherever.
+   */
+  carriesOnApprovalId?: string | null;
 }
 
 export interface PostedMessage {
@@ -326,6 +331,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   const opensThread = authorKind === 'person' && !rootId && threadedRoom(conv);
   const behalf =
     args.onBehalfOfAccountId !== undefined ? { onBehalfOfAccountId: args.onBehalfOfAccountId } : {};
+  const carriesOn = args.carriesOnApprovalId ? { carriesOnApprovalId: args.carriesOnApprovalId } : {};
 
   ctx.after(async () => {
     await indexMessage(services.db, id);
@@ -409,6 +415,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
           request: { clientId: args.clientId ?? null },
           ...behalf,
           ...asked,
+          ...carriesOn,
         });
         posted.dispatches.push(...woken.map((q) => ({ dispatchId: q.dispatchId, agentId: q.agentId })));
       }
@@ -427,6 +434,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       request: { clientId: args.clientId ?? null },
       ...behalf,
       ...asked,
+      ...carriesOn,
       ...(args.planStep ? { planStep: args.planStep } : {}),
     });
     posted.dispatches.push(...queued.map((q) => ({ dispatchId: q.dispatchId, agentId: q.agentId })));

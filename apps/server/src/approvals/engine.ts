@@ -48,6 +48,7 @@ import {
   prReviewers,
   runs,
 } from '../db/schema/index';
+import { atTheDesk, newTurnFromDesk } from '../desk/origin';
 import { clearDecidedApproval } from '../domain/notify';
 import { followPlanWork } from '../domain/plan-follow';
 import { indexApproval } from '../domain/search-index';
@@ -743,6 +744,12 @@ export class ApprovalEngine {
         capped: asked.capped,
         askedById: asked.askedById,
       };
+      // An answer given at the desk, or a card a turn from the desk asked for, is carried out as from the desk, whenever
+      // and in whichever process it runs: every turn it wakes gets no Finance (desk/origin.ts). Read from the rows, so a
+      // restart in between changes nothing.
+      const desk = (await newTurnFromDesk(this.services.db, { approvalId: approval.id })) !== false;
+      const asWoken = <T>(fn: () => Promise<T>): Promise<T> =>
+        runInDispatchScope(scope, () => (desk ? atTheDesk(fn) : fn()));
       try {
         if (row?.command && !pipeline.has(row.command.name)) {
           // A command this Whombat no longer has (a pack tool's call, skill-store.md SST-12): an old approval still
@@ -751,7 +758,7 @@ export class ApprovalEngine {
         } else if (row?.command) {
           ranCommand = true;
           const command = row.command;
-          const res = await runInDispatchScope(scope, () =>
+          const res = await asWoken(() =>
             pipeline.commit(command.name, command.input, { ...base, approvalId: approval.id }),
           );
           outcome =
@@ -763,7 +770,7 @@ export class ApprovalEngine {
           // Nothing here carries it out (a refund, an outside message, a deploy without a workflow): it fails and
           // says nothing happened, never “done” (EA-03).
           outcome = executor
-            ? await runInDispatchScope(scope, () => executor(running, this.services))
+            ? await asWoken(() => executor(running, this.services))
             : { ok: false, error: nothingHappened(running.action) };
           if (!('deferred' in outcome) && outcome.ok && outcome.logged) ranCommand = true;
         }
