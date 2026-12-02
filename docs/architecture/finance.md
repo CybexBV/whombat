@@ -222,7 +222,9 @@ upload meant for an import.
   has every amount turned round. Amounts are read only in the document's currency, to that currency's decimals: an
   amount in another currency leaves all of them unread, and so do a currency whose decimals core doesn't know and an
   amount with more decimals than its currency has (zeros past them are fine). The VAT is the tax total in the
-  document's currency, or the only one when it names none; one in the accounting currency is left alone.
+  document's currency, or the only one when it names none; one in the accounting currency is left alone. A date is
+  read whole (`ublDay`): a day with at most a time zone, or a date-time on that day; one with anything else after it,
+  or that isn't a calendar day, is left unread.
 - A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` guesses the fields from it, each
   with its page and words. Its currency is a euro, dollar or pound mark, else the first currency code core knows, and
   its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
@@ -513,9 +515,10 @@ what an exact cent count holds is `unreadable`, and an XML file of more than 2,0
 one, it says so (below). An audit file must be the business's own (`imports/company.ts`), on the preview and again when it
 runs:
 
-- its currency is the business's (`other_currency` otherwise), and one Whombat doesn't know is refused. A file that
-  names no currency is read as euros, so books kept in another currency refuse it (`currency EUR`); one that names a
-  currency it can't read is `unreadable` (`header currency`). Its amounts are read exactly in the currency's decimals:
+- its currency is the business's (`other_currency` otherwise), and one Whombat doesn't know is refused. A file without
+  a currency element is read as euros, so books kept in another currency refuse it (`currency EUR`); one that gives the
+  element empty (`<curCode/>`) or names a currency it can't read is `unreadable` (`header currency`), for the books and
+  the accountant's figures alike, and has no currency to compare. Its amounts are read exactly in the currency's decimals:
   one with more is `unreadable`, and a declared total or line count that can't be read is a mismatch;
 - a value the file gives but that can't be read is refused (`unreadable`, blocking), never taken for one it left out:
   a day (the header's, the opening's, a transaction's, a line's), a debit or credit side, an account's kind (balance
@@ -892,8 +895,11 @@ the list. One entry comes with its trail:
   rubric; the base beside a VAT column is keyed `<rubric>.base`. A column the accountant's figures leave out (a return
   of the VAT only, a blank cell) isn't compared. Per account, the balance at the period's last day against the
   accountant's (`finance_reference_balances`); an account one side lacks counts as zero there. A row's difference is
-  exact or refused (`too_large`). An explained row carries the owner's explanation and when it was given. Beside the
-  rows, how many lines the books' return still waits on (`vatToReview`): while any stay, its figures can still change.
+  exact or refused (`too_large`). An explained row carries the owner's explanation and when it was given; a row whose
+  figure the accountant's leave out is `no_reference`, not compared. Beside the rows, how many lines the books' return
+  still waits on (`vatToReview`): while any stay, its figures can still change. And for each side, the import that
+  stored all of the period's figures there, with its file and when (`sources`): none for figures typed in, or stored by
+  more than one import, so a preview or another period's import is never named.
   An audit file of the accountant's balances replaces the months it covers in chunks, the first clearing them. While
   one that covers the period's last day runs, or stopped or failed with rows of its own written, and no other import's
   rows are on that day (they would have come after its first chunk cleared the month), the comparison waits: `waiting`
@@ -1273,9 +1279,11 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   those past the first 500, and a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
   figures differ by cents), with Explain, the explanation given, and a CSV of each. Its header counts the differences
-  left to explain and those explained, names the accountant's figures that weren't supplied, and shows the VAT
-  return's lines to review beside a VAT match; it says everything matches, in green, only when both sides were
-  compared, nothing differs and nothing waits for review (`comparisonState`). While the accountant's figures are
+  left to explain and those explained, names the file or two files the period's figures came from when every side
+  compared has one (`comparisonSources`), names the accountant's figures that weren't supplied and each figure they
+  leave out on a side they did supply (`1a · Turnover`), and shows the VAT return's lines to review beside a VAT
+  match; it says everything matches, in green, only when both sides were supplied, every row was compared, nothing
+  differs and nothing waits for review (`comparisonState`). While the accountant's figures are
   half imported, the comparison says they are still coming in, or that their import stopped halfway.
   The screens shown a page at a time (the Bank's lines to book, an account's ledger, the VAT return's lines to review)
   keep their pages as one chain from the first (`useFinancePages`): when the books change it is read again from its
