@@ -1,10 +1,11 @@
 /**
  * The Victron connections' changes in plain words (docs/decisions/victron.md): what an approval asks (“turn the
- * inverter/charger off”), what Done recently says it did (“Turned the inverter/charger off”), and the call that puts it
- * back, made from the value read just before the change.
+ * inverter/charger off”) and what Done recently says it did (“Turned the inverter/charger off”). The Undo comes from the
+ * write's own answer (`adapter.ts`), made from what the GX showed before and after it.
  */
 import type { CallWords } from '../connections/adapters/index';
-import type { PreparedChange, ReadTool } from '../connections/changes';
+import type { PreparedChange } from '../connections/changes';
+import { boolValue, controlWord } from './controls';
 
 type Args = Readonly<Record<string, unknown>>;
 
@@ -16,6 +17,8 @@ const MODE_WORDS: Readonly<Record<string, string>> = {
   eco: 'to eco',
   standby: 'to standby',
 };
+
+const EV_MODES: ReadonlySet<string> = new Set(['manual', 'auto', 'scheduled']);
 
 const ESS_WORDS: Readonly<Record<string, string>> = {
   optimized_batterylife: 'Optimized with BatteryLife',
@@ -39,9 +42,24 @@ const DEVICE_NOUN: Readonly<Record<string, string>> = {
 /** Kinds whose Off cuts the AC power what they feed. */
 const FEEDS_AC = new Set(['vebus', 'multi', 'acsystem', 'inverter']);
 
-const yes = (v: unknown) => v === true || v === 'true' || v === 'on' || v === 'start' || v === 1;
 const none = (v: unknown) => v === 'none' || v === -1 || v === null;
-const amount = (v: unknown, unit: string) => `${String(v).slice(0, 12)} ${unit}`;
+/** A number from a call's value (16, "16"), or null. */
+const num = (v: unknown): number | null => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+const amount = (n: number, unit: string) => `${String(n).slice(0, 12)} ${unit}`;
+/** A limit's phrase: removed (none), else limited to an amount; null for a value that is neither. */
+const limit = (v: unknown, unit: string, removed: string, to: string) => {
+  if (none(controlWord(v))) return removed;
+  const n = num(v);
+  return n === null ? null : `${to} ${amount(n, unit)}`;
+};
+/** A switch's phrase from its value, null when the value isn't a switch's. */
+const onOff = (v: unknown, on: string, off: string) => {
+  const b = boolValue(v);
+  return b === null ? null : b ? on : off;
+};
 
 /**
  * A phrase for a control's change, present tense: “turn the inverter/charger off”. `service` names the device a mode
@@ -53,52 +71,51 @@ export function controlPhrase(
   which?: unknown,
   service?: unknown,
 ): string | null {
-  const relay = typeof which === 'number' ? which : 1;
+  const word = controlWord(value);
+  const n = num(value);
   switch (control) {
     case 'mode': {
       const noun = (typeof service === 'string' && DEVICE_NOUN[service]) || 'the device';
-      const words = typeof value === 'string' ? MODE_WORDS[value] : undefined;
+      const words = typeof word === 'string' ? MODE_WORDS[word] : undefined;
       if (!words) return null;
       return words.startsWith('to ') ? `switch ${noun} ${words}` : `turn ${noun} ${words}`;
     }
     case 'input_limit':
-      return `set the AC input limit${typeof which === 'number' ? ` of input ${which}` : ''} to ${amount(value, 'A')}`;
+      return n === null
+        ? null
+        : `set the AC input limit${typeof which === 'number' ? ` of input ${which}` : ''} to ${amount(n, 'A')}`;
     case 'ess_mode':
-      return typeof value === 'string' && ESS_WORDS[value] ? `set ESS to ${ESS_WORDS[value]}` : null;
+      return typeof word === 'string' && ESS_WORDS[word] ? `set ESS to ${ESS_WORDS[word]}` : null;
     case 'minimum_soc':
-      return `set the battery’s minimum charge to ${String(value).slice(0, 6)}%`;
+      return n === null ? null : `set the battery’s minimum charge to ${String(n).slice(0, 6)}%`;
     case 'grid_setpoint':
-      return `set the grid setpoint to ${amount(value, 'W')}`;
+      return n === null ? null : `set the grid setpoint to ${amount(n, 'W')}`;
     case 'max_charge_current':
-      return none(value)
-        ? 'remove the battery charge current limit'
-        : `limit battery charging to ${amount(value, 'A')}`;
+      return limit(value, 'A', 'remove the battery charge current limit', 'limit battery charging to');
     case 'max_discharge_power':
-      return none(value)
-        ? 'remove the inverter’s power limit'
-        : `limit the inverter’s power to ${amount(value, 'W')}`;
+      return limit(value, 'W', 'remove the inverter’s power limit', 'limit the inverter’s power to');
     case 'max_feed_in':
-      return none(value)
-        ? 'remove the grid feed-in limit'
-        : `limit feeding into the grid to ${amount(value, 'W')}`;
+      return limit(value, 'W', 'remove the grid feed-in limit', 'limit feeding into the grid to');
     case 'feed_in_dc':
-      return yes(value) ? 'feed excess DC solar into the grid' : 'stop feeding excess DC solar into the grid';
+      return onOff(value, 'feed excess DC solar into the grid', 'stop feeding excess DC solar into the grid');
     case 'feed_in_ac':
-      return yes(value) ? 'feed excess AC solar into the grid' : 'stop feeding excess AC solar into the grid';
+      return onOff(value, 'feed excess AC solar into the grid', 'stop feeding excess AC solar into the grid');
     case 'dynamic_ess':
-      return value === 'auto' ? 'turn Dynamic ESS on' : 'turn Dynamic ESS off';
-    case 'relay':
-      return `switch relay ${relay} ${yes(value) ? 'on' : 'off'}`;
+      return word === 'auto' ? 'turn Dynamic ESS on' : word === 'off' ? 'turn Dynamic ESS off' : null;
+    case 'relay': {
+      const relay = typeof which === 'number' ? which : 1;
+      return onOff(value, `switch relay ${relay} on`, `switch relay ${relay} off`);
+    }
     case 'generator':
-      return yes(value) ? 'start the generator' : 'stop the generator';
+      return onOff(value, 'start the generator', 'stop the generator');
     case 'generator_autostart':
-      return `turn the generator’s autostart ${yes(value) ? 'on' : 'off'}`;
+      return onOff(value, 'turn the generator’s autostart on', 'turn the generator’s autostart off');
     case 'ev_charging':
-      return yes(value) ? 'start charging the car' : 'stop charging the car';
+      return onOff(value, 'start charging the car', 'stop charging the car');
     case 'ev_mode':
-      return typeof value === 'string' ? `set the EV charger to ${value}` : null;
+      return typeof word === 'string' && EV_MODES.has(word) ? `set the EV charger to ${word}` : null;
     case 'ev_current':
-      return `set the car’s charging current to ${amount(value, 'A')}`;
+      return n === null ? null : `set the car’s charging current to ${amount(n, 'A')}`;
     default:
       return null;
   }
@@ -106,15 +123,22 @@ export function controlPhrase(
 
 /** A charging station setting's change: “start charging the car”. */
 export function evcsPhrase(setting: string, value: unknown): string | null {
+  const word = controlWord(value);
   switch (setting) {
     case 'charging':
-      return yes(value) ? 'start charging the car' : 'stop charging the car';
+      return onOff(value, 'start charging the car', 'stop charging the car');
     case 'mode':
-      return typeof value === 'string' ? `set the charging station to ${value}` : null;
-    case 'current':
-      return `set the car’s charging current to ${amount(value, 'A')}`;
+      return typeof word === 'string' && EV_MODES.has(word) ? `set the charging station to ${word}` : null;
+    case 'current': {
+      const n = num(value);
+      return n === null ? null : `set the car’s charging current to ${amount(n, 'A')}`;
+    }
     case 'autostart':
-      return `turn the charging station’s autostart ${yes(value) ? 'on' : 'off'}`;
+      return onOff(
+        value,
+        'turn the charging station’s autostart on',
+        'turn the charging station’s autostart off',
+      );
     default:
       return null;
   }
@@ -148,16 +172,17 @@ export const VICTRON_CALL_WORDS: CallWords = {
     return null;
   },
   note(tool, args) {
+    const word = controlWord(args.value);
     if (
       tool === 'victron_set' &&
       args.control === 'mode' &&
-      (args.value === 'off' || args.value === 'charger_only') &&
+      (word === 'off' || word === 'charger_only') &&
       (typeof args.service !== 'string' || FEEDS_AC.has(args.service))
     )
       return 'Whatever it powers loses power until it is switched back on.';
     if (tool === 'victron_set' && args.control === 'relay')
       return 'Whatever is wired to that relay switches with it.';
-    if (tool === 'victron_set' && args.control === 'generator' && yes(args.value))
+    if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
       return 'It runs until it is stopped or its own conditions stop it.';
     if (tool === 'victron_write') return 'This writes straight to the GX. Undo puts the old value back.';
     return null;
@@ -170,112 +195,23 @@ export const EVCS_CALL_WORDS: CallWords = {
   },
 };
 
-/* Done recently and Undo --------------------------------------------------------------------------- */
-
-const objectOf = (v: unknown): Record<string, unknown> | null =>
-  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-
-const same = (a: unknown, b: unknown) =>
-  a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-6);
-
-/** A control's value as the tool takes it, from what the person or agent passed (“Off” → off). */
-function controlWord(v: unknown): unknown {
-  return typeof v === 'string'
-    ? v
-        .trim()
-        .toLowerCase()
-        .replace(/[\s-]+/g, '_')
-    : v;
-}
+/* Done recently ------------------------------------------------------------------------------------ */
 
 /**
- * A Victron change's title and Undo: the value is read before the change through the connection's own read tool, and
- * Undo sets it back while the change is still there (`expect`). Null when there is nothing to say better than the
- * generic words.
+ * A Victron change's title before the call, from its arguments. The write's own answer replaces it with the device it
+ * changed and the Undo (`fromAnswer`), made from what the GX showed before and after: only a change that was taken gets
+ * one.
  */
-export async function victronChange(
-  connectionId: string,
-  tool: string,
-  args: Args,
-  read: ReadTool,
-): Promise<PreparedChange | null> {
-  if (tool === 'victron_set') {
-    if (!controlPhrase(text(args.control), controlWord(args.value), args.which, args.service)) return null;
-    const res = await read('victron_controls', {});
-    const controls = objectOf(res.structured)?.controls;
-    const hits = (Array.isArray(controls) ? controls : [])
-      .map(objectOf)
-      .filter((c): c is Record<string, unknown> => c !== null)
-      .filter(
-        (c) =>
-          c.control === args.control &&
-          (args.unit === undefined || c.unit === args.unit) &&
-          (args.service === undefined || c.service === args.service) &&
-          (args.which === undefined || c.which === args.which),
-      );
-    const c = hits.length === 1 ? hits[0] : null;
-    const title = pastTense(
-      controlPhrase(text(args.control), controlWord(args.value), args.which, c?.service ?? args.service) ??
-        '',
-    );
-    if (!c || c.locked || c.value === null || c.value === undefined || same(c.value, controlWord(args.value)))
-      return { title, undo: null };
-    return {
-      title,
-      detail: String(c.value),
-      undo: {
-        connectionId,
-        tool: 'victron_set',
-        args: {
-          control: c.control,
-          unit: c.unit,
-          service: c.service,
-          ...(typeof c.which === 'number' ? { which: c.which } : {}),
-          value: c.value,
-          expect: controlWord(args.value),
-        },
-      },
-    };
-  }
-  if (tool === 'victron_write') {
-    const path = text(args.path);
-    const title = `Changed ${path} on the Victron system`;
-    const res = await read('victron_device', { unit: args.unit, service: args.service, paths: [args.path] });
-    const values = objectOf(objectOf(res.structured)?.values);
-    const before = objectOf(values?.[path])?.value;
-    if (res.isError || before === undefined || before === null || typeof before === 'string')
-      return { title, undo: null };
-    return {
-      title,
-      detail: String(before),
-      undo: {
-        connectionId,
-        tool: 'victron_write',
-        args: { unit: args.unit, service: args.service, path: args.path, value: before, expect: args.value },
-      },
-    };
-  }
-  if (tool === 'evcs_set') {
-    const phrase = evcsPhrase(text(args.setting), controlWord(args.value));
-    if (!phrase) return null;
-    const title = pastTense(phrase);
-    const res = await read('evcs_status', {});
-    const s = objectOf(res.structured);
-    const key = { charging: 'charging', mode: 'mode', current: 'set_current_a', autostart: 'autostart' }[
-      text(args.setting)
-    ];
-    const before = key && s ? s[key] : undefined;
-    if (res.isError || before === undefined || before === null || same(before, controlWord(args.value)))
-      return { title, undo: null };
-    return {
-      title,
-      detail: String(before),
-      undo: {
-        connectionId,
-        tool: 'evcs_set',
-        args: { setting: args.setting, value: before, expect: controlWord(args.value) },
-      },
-    };
-  }
-  return null;
+export function victronChange(tool: string, args: Args): PreparedChange | null {
+  let phrase: string | null;
+  if (tool === 'victron_set')
+    phrase = controlPhrase(text(args.control), args.value, args.which, args.service);
+  else if (tool === 'evcs_set') phrase = evcsPhrase(text(args.setting), args.value);
+  else if (tool === 'victron_write') phrase = `change ${text(args.path)} on the Victron system`;
+  else return null;
+  return {
+    title: pastTense(phrase ?? 'change a setting on the Victron system'),
+    undo: null,
+    fromAnswer: true,
+  };
 }

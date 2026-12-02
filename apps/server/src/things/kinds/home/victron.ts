@@ -14,7 +14,7 @@ import { type Control, listControls } from '../../../victron/controls';
 import type { DeviceReading, GxOverview, VictronAlarm } from '../../../victron/overview';
 import { readOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
-import { devicesOn, keptDevices } from '../../../victron/scan';
+import { devicesOn, mayScan, noteMissing } from '../../../victron/scan';
 import { VictronError, withModbus } from '../../../victron/session';
 import { readPoints } from '../../points';
 import type { KindCheck, KindNotice } from '../../quiet/types';
@@ -90,7 +90,7 @@ export async function loadVictron(
   row: CatalogConnectionRow,
   now: Date,
 ): Promise<VictronRead> {
-  const scanning = keptDevices(services, row) === null;
+  const scanning = mayScan(services, row);
   return withModbus(
     services,
     row,
@@ -98,6 +98,9 @@ export async function loadVictron(
     async (link) => {
       const list = await devicesOn(services, row, link);
       const overview = await readOverview(link, list);
+      // A device that stopped answering makes the list again soon, to find it if it moved to another unit id.
+      const gone = overview.devices.filter((d) => d.missing);
+      if (gone.length) noteMissing(services, row, gone);
       const controls = await listControls(link, list);
       return { overview, controls, readAt: now };
     },

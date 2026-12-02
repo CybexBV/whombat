@@ -391,12 +391,21 @@ describe('the Victron controls', () => {
     const done = setResult(
       { control: mode, before: 'on', value: 'off', after: 'off', taken: true },
       'mode@227/vebus',
+      'c0619ab1d2e3',
     );
+    // Undo goes back only to this GX: its target names it.
     expect(done).toMatchObject({
       title: 'Turned the inverter/charger off',
       detail: 'On',
-      undo: { target: 'mode@227/vebus', value: 'on', expect: 'off' },
+      undo: { target: 'mode@227/vebus~c0619ab1d2e3', value: 'on', expect: 'off' },
     });
+    expect(parseTarget('mode@227/vebus~c0619ab1d2e3')).toEqual({
+      control: 'mode',
+      unit: 227,
+      service: 'vebus',
+      gx: 'c0619ab1d2e3',
+    });
+    expect(planSet(CONTROLS, 'mode@227/vebus~c0619ab1d2e3', 'on').control).toBe(mode);
     const unsure = setResult(
       { control: mode, before: 'on', value: 'off', after: 'on', taken: false },
       'mode@227/vebus',

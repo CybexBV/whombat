@@ -10,6 +10,7 @@ import { GX_UNIT } from './devices';
 import { EVCS_MODELS, EVCS_UNIT, evcsFirmware, isEvcsProduct } from './evcs';
 import { rawOf, registersFor } from './map';
 import { isException } from './read';
+import { GX_SERIAL } from './scan';
 import { modbusPort, NOT_THERE, victronErrorOf } from './session';
 
 export type ModbusCheck =
@@ -53,7 +54,10 @@ export async function modbusCheck(
     try {
       const words = await client.readHoldingRegisters(serial.address, serial.size);
       const id = rawOf(serial, words);
-      return { ok: true, line: null, json: typeof id === 'string' && id ? { serial: id } : {} };
+      // A GX always says its serial (its VRM portal id): a device that answers there without one isn't a GX.
+      if (typeof id !== 'string' || !GX_SERIAL.test(id))
+        return { ok: false, message: 'That answers Modbus TCP, but not as a Victron GX device.' };
+      return { ok: true, line: null, json: { serial: id.toLowerCase() } };
     } catch (err) {
       if (isException(err, NOT_THERE))
         return { ok: false, message: 'That answers Modbus TCP, but not as a Victron GX device.' };
@@ -88,9 +92,7 @@ export async function probeVictron(
   if (!serial) return null;
   try {
     const id = rawOf(serial, await client.readHoldingRegistersOf(GX_UNIT, serial.address, serial.size));
-    return typeof id === 'string' && /^[0-9a-f]{12}$/i.test(id)
-      ? { catalogId: 'victron', version: null }
-      : null;
+    return typeof id === 'string' && GX_SERIAL.test(id) ? { catalogId: 'victron', version: null } : null;
   } catch {
     return null;
   }

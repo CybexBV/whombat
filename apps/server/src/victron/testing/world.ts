@@ -4,11 +4,11 @@
  * 40, the generator start/stop, and ESS on the GX. Values are made up.
  */
 import { ModbusTcpClient } from '../../devices/modbus';
-import { registersFor, type VictronRegister, wordsFor } from '../map';
+import { rawOf, registersFor, serviceRegisters, type VictronRegister, wordsFor } from '../map';
 import type { ModbusLink } from '../session';
 import { type FakeDevice, type FakeGx, gxText, startFakeGx } from './fake-gx';
 
-/** Words for a value as the GX keeps it: scaled and rounded, the coarse twin saturating. */
+/** Words for a value as the GX shows it: scaled and rounded, held within the register's range less one at the top. */
 function wordsOf(r: VictronRegister, value: number | string): number[] {
   if (typeof value === 'string') return gxText(value, r.size);
   const raw = Math.round(value * r.scale);
@@ -18,7 +18,7 @@ function wordsOf(r: VictronRegister, value: number | string): number[] {
   } catch {
     return wordsFor(
       plain,
-      raw < 0 ? (r.type === 'int16' ? -0x8000 : 0) : r.type === 'int16' ? 0x7fff : 0xffff,
+      raw < 0 ? (r.type === 'int16' ? -0x8000 : 0) : r.type === 'int16' ? 0x7ffe : 0xfffe,
     );
   }
 }
@@ -39,8 +39,23 @@ export function device(gx: FakeGx, unit: number, service: string, values: Record
 /** The units the world's devices are at, for a short scan. */
 export const WORLD_UNITS = [100, 1, 32, 40, 227];
 
+/**
+ * Keeps a setting listed at two registers in step, as the GX does (they are one value on the GX): the grid setpoint at
+ * 2700 and 2703, the inverter power limit at 2704 and 2720, the feed-in limit at 2706 and 2722.
+ */
+function twins(d: FakeDevice, address: number): void {
+  const reg = serviceRegisters(d.service).find((r) => r.address === address);
+  if (!reg?.path || registersFor(d.service, reg.path).length < 2) return;
+  const raw = rawOf(
+    reg,
+    Array.from({ length: reg.size }, (_, i) => d.words.get(address + i) ?? 0),
+  );
+  if (typeof raw === 'number') put(d, reg.path, raw / reg.scale);
+}
+
 export async function startWorld(): Promise<FakeGx> {
   const gx = await startFakeGx();
+  gx.knobs.onWrite = twins;
   device(gx, 100, 'system', {
     '/Serial': 'c0619ab1d2e3',
     '/Ac/ActiveIn/Source': 1,

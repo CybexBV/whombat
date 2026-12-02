@@ -15,14 +15,22 @@ import {
 import type { z } from 'zod';
 import type { Adapter, AdapterContext } from '../connections/adapters/types';
 import { type CallOutput, ConnectionArgumentError, renderBody } from '../connections/request';
-import { type ControlChange, listControls, type RegisterChange, setControl, writeRegister } from './controls';
+import {
+  type ControlChange,
+  listControls,
+  normalValue,
+  type RegisterChange,
+  setControl,
+  writeRegister,
+} from './controls';
 import { GX_UNIT, victronKind } from './devices';
 import { type EvcsChange, readEvcs, setEvcs } from './evcs';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
 import { overviewForAgent, readOverview } from './overview';
 import { readValues } from './read';
-import { devicesOn, type GxDevices, keptDevices } from './scan';
+import { devicesOn, type GxDevices, gxSerial, mayScan, noteMissing } from './scan';
 import { type ModbusLink, VictronError } from './session';
+import { controlPhrase, evcsPhrase, pastTense } from './words';
 
 function parse<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value ?? {});
@@ -57,32 +65,116 @@ function modbusOf(ctx: AdapterContext): Modbus {
   return ctx.modbus;
 }
 
-/** A session on the GX with its device list (scanned first when there is none or it is old). */
+/** A session on the GX with its device list (scanned first when it is due, `scan.ts`). */
 async function onGx<T>(
   ctx: AdapterContext,
   writes: boolean,
-  work: (link: ModbusLink, list: GxDevices) => Promise<T>,
+  work: (
+    link: ModbusLink,
+    list: GxDevices,
+    noteGone: (d: { unit: number; service: string }[]) => void,
+  ) => Promise<T>,
   { fresh = false }: { fresh?: boolean } = {},
 ): Promise<T> {
   const m = modbusOf(ctx);
   const row = { id: m.connectionId, baseUrl: ctx.baseUrl };
-  // A first scan reads every unit id: it gets its own, longer deadline.
-  const scanning = fresh || keptDevices(m.services, row) === null;
+  // A scan reads every unit id: a session that may scan gets its own, longer deadline.
+  const scanning = fresh || mayScan(m.services, row);
+  const noteGone = (devices: { unit: number; service: string }[]) => noteMissing(m.services, row, devices);
   return m.session(
     writes,
     async (link) => {
       const list = await devicesOn(m.services, row, link, { fresh });
       try {
-        return await work(link, list);
+        return await work(link, list, noteGone);
       } catch (err) {
-        // A device it knew is gone: look again (at most every 30 minutes) so the next call finds what is there.
-        if (err instanceof VictronError && err.reason === 'missing' && !fresh)
-          await devicesOn(m.services, row, link, { missing: true }).catch(() => undefined);
+        // A device it knew didn't answer: the list is made again soon, to find what is there now.
+        if (err instanceof VictronError && err.reason === 'missing') noteGone([]);
         throw err;
       }
     },
     { deadlineMs: scanning ? 90_000 : 20_000 },
   );
+}
+
+/** Refuses a change asked for one GX (an Undo) when another answers at the address now. */
+async function sameGx(link: ModbusLink, gx: string | undefined): Promise<void> {
+  if (gx === undefined) return;
+  const now = await gxSerial(link);
+  if (now !== gx.toLowerCase())
+    throw new VictronError(
+      'refused',
+      now
+        ? 'That change was made on another GX than the one at this address now, so Whombat left this one alone.'
+        : 'This GX didn’t say which one it is just now, so Whombat left it alone.',
+    );
+}
+
+const sameNumber = (a: unknown, b: unknown) =>
+  a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-6);
+
+/**
+ * What a control's change did and its Undo: the value the GX showed before, put back only while it still shows what the
+ * change left (`expect`), and only on this GX. None for a change the GX didn't show, or a value the control can't take.
+ */
+function controlChange(connectionId: string, c: ControlChange, serial: string | null): CallOutput['change'] {
+  const ctl = c.control;
+  const title = pastTense(
+    controlPhrase(ctl.control, c.value, ctl.which, ctl.service) ?? 'change a setting on the Victron system',
+  );
+  let back = c.before !== null && c.after !== null && c.taken && !sameNumber(c.before, c.after);
+  if (back)
+    try {
+      normalValue(ctl, c.before);
+    } catch {
+      back = false;
+    }
+  return {
+    title,
+    undo: back
+      ? {
+          connectionId,
+          tool: 'victron_set',
+          args: {
+            control: ctl.control,
+            unit: ctl.unit,
+            service: ctl.service,
+            ...(ctl.which ? { which: ctl.which } : {}),
+            value: c.before,
+            expect: c.after,
+            ...(serial ? { gx: serial } : {}),
+          },
+        }
+      : null,
+  };
+}
+
+function registerChange(
+  connectionId: string,
+  c: RegisterChange,
+  serial: string | null,
+): CallOutput['change'] {
+  const before = c.before?.value;
+  const after = c.after?.value;
+  const back =
+    c.taken && typeof before === 'number' && typeof after === 'number' && !sameNumber(before, after);
+  return {
+    title: `Changed ${c.path} on the Victron system`,
+    undo: back
+      ? {
+          connectionId,
+          tool: 'victron_write',
+          args: {
+            unit: c.unit,
+            service: c.service,
+            path: c.path,
+            value: before,
+            expect: after,
+            ...(serial ? { gx: serial } : {}),
+          },
+        }
+      : null,
+  };
 }
 
 function changeWords(c: ControlChange): Record<string, unknown> {
@@ -115,7 +207,12 @@ export const VICTRON_ADAPTER: Adapter = {
   victron_overview: async (ctx, args) => {
     parse(VictronNoArgs, args, 'victron_overview');
     return output(
-      await onGx(ctx, false, async (link, list) => overviewForAgent(await readOverview(link, list))),
+      await onGx(ctx, false, async (link, list, noteGone) => {
+        const o = await readOverview(link, list);
+        const gone = o.devices.filter((d) => d.missing);
+        if (gone.length) noteGone(gone);
+        return overviewForAgent(o);
+      }),
     );
   },
 
@@ -211,8 +308,9 @@ export const VICTRON_ADAPTER: Adapter = {
 
   victron_set: async (ctx, args) => {
     const a = parse(VictronSetArgs, args, 'victron_set');
-    const change = await onGx(ctx, true, (link, list) =>
-      setControl(
+    const { change, serial } = await onGx(ctx, true, async (link, list) => {
+      await sameGx(link, a.gx);
+      const change = await setControl(
         link,
         list,
         {
@@ -223,23 +321,32 @@ export const VICTRON_ADAPTER: Adapter = {
         },
         a.value,
         a.expect !== undefined ? { expect: a.expect } : {},
-      ),
-    );
-    return output(changeWords(change));
+      );
+      return { change, serial: list.serial };
+    });
+    return {
+      ...output(changeWords(change)),
+      change: controlChange(modbusOf(ctx).connectionId, change, serial),
+    };
   },
 
   victron_write: async (ctx, args) => {
     const a = parse(VictronWriteArgs, args, 'victron_write');
-    const change = await onGx(ctx, true, (link, list) =>
-      writeRegister(link, list, {
+    const { change, serial } = await onGx(ctx, true, async (link, list) => {
+      await sameGx(link, a.gx);
+      const change = await writeRegister(link, list, {
         unit: a.unit,
         service: a.service,
         path: a.path,
         value: a.value,
         ...(a.expect !== undefined ? { expect: a.expect } : {}),
-      }),
-    );
-    return output(registerWords(change));
+      });
+      return { change, serial: list.serial };
+    });
+    return {
+      ...output(registerWords(change)),
+      change: registerChange(modbusOf(ctx).connectionId, change, serial),
+    };
   },
 };
 
@@ -263,6 +370,7 @@ export const EVCS_ADAPTER: Adapter = {
     const r = await modbusOf(ctx).session(false, (link) => readEvcs(link), STATION);
     return output({
       model: r.model,
+      serial: r.serial || null,
       name: r.name || null,
       firmware: r.firmware,
       status: r.statusText,
@@ -286,11 +394,38 @@ export const EVCS_ADAPTER: Adapter = {
 
   evcs_set: async (ctx, args) => {
     const a = parse(EvcsSetArgs, args, 'evcs_set');
-    const change = await modbusOf(ctx).session(
+    const m = modbusOf(ctx);
+    const change = await m.session(
       true,
-      (link) => setEvcs(link, a.setting, a.value, a.expect !== undefined ? { expect: a.expect } : {}),
+      (link) =>
+        setEvcs(link, a.setting, a.value, {
+          ...(a.expect !== undefined ? { expect: a.expect } : {}),
+          ...(a.station !== undefined ? { station: a.station } : {}),
+        }),
       STATION,
     );
-    return output(evcsWords(change));
+    const back =
+      change.taken &&
+      change.before !== null &&
+      change.after !== null &&
+      !sameNumber(change.before, change.after);
+    return {
+      ...output(evcsWords(change)),
+      change: {
+        title: pastTense(evcsPhrase(change.setting, change.value) ?? 'change the charging station'),
+        undo: back
+          ? {
+              connectionId: m.connectionId,
+              tool: 'evcs_set',
+              args: {
+                setting: change.setting,
+                value: change.before,
+                expect: change.after,
+                ...(change.serial ? { station: change.serial } : {}),
+              },
+            }
+          : null,
+      },
+    };
   },
 };

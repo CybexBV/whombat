@@ -47,6 +47,15 @@ export interface CallOutput {
    * content beside the text, as `browser_preview` does. Never logged or stored.
    */
   image?: { data: string; mimeType: 'image/png' | 'image/jpeg' };
+  /**
+   * What a write did, told by the tool itself from what the device showed after it (Victron): its title and the call
+   * that undoes it. It replaces the change prepared before the call when that one waits for it (`PreparedChange.fromAnswer`),
+   * and never reaches the agent.
+   */
+  change?: {
+    title: string;
+    undo: { connectionId: string; tool: string; args: Record<string, unknown> } | null;
+  };
 }
 
 /** Why a call's arguments can't be used (`invalid_arguments`), in words the agent can act on. */

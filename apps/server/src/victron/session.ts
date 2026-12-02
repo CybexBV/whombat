@@ -143,6 +143,8 @@ export async function withModbus<T>(
       async () => {
         let client: ModbusTcpClient | null = null;
         let timer: NodeJS.Timeout | undefined;
+        // Once a write went out, a lost connection or the deadline leaves its outcome unknown, never “unreachable”.
+        let wrote = false;
         try {
           client = await ModbusTcpClient.connect({
             host: address,
@@ -154,10 +156,12 @@ export async function withModbus<T>(
           const c = client;
           const link: ModbusLink = {
             read: (unit, at, count) => c.readHoldingRegistersOf(unit, at, count),
-            write: (unit, at, words) =>
-              words.length === 1
+            write: (unit, at, words) => {
+              wrote = true;
+              return words.length === 1
                 ? c.writeSingleRegisterOf(unit, at, words[0] as number)
-                : c.writeMultipleRegistersOf(unit, at, words),
+                : c.writeMultipleRegistersOf(unit, at, words);
+            },
           };
           const late = new Promise<never>((_, reject) => {
             timer = setTimeout(
@@ -168,6 +172,10 @@ export async function withModbus<T>(
           });
           return await Promise.race([work(link), late]);
         } catch (err) {
+          if (wrote && isLostAnswer(err))
+            throw new ConnectionOutcomeUnknownError(
+              `${what} may have taken the change, but the connection ended before it said so. Check the value before trying again.`,
+            );
           throw victronErrorOf(err, what);
         } finally {
           clearTimeout(timer);
@@ -177,6 +185,12 @@ export async function withModbus<T>(
       { idempotent: !options.writes },
     ),
   );
+}
+
+/** A connection that ended or went quiet: not an answer the device gave. */
+function isLostAnswer(err: unknown): boolean {
+  if (err instanceof ModbusError) return err.reason !== 'exception';
+  return err instanceof VictronError && (err.reason === 'timeout' || err.reason === 'unreachable');
 }
 
 export const READ_ONLY_TEXT =
@@ -192,8 +206,9 @@ export interface WriteCheck {
 /**
  * Writes `words` at `address` of `unit`, then reads them back until `taken` says they show the change or `settleMs`
  * passed: a VE.Bus device takes a moment, and some values move on by themselves (ESS's “Restart” becomes its next
- * state). A refusal says why in plain words (read-only Modbus TCP is the usual one); a lost answer is read back once,
- * and stays uncertain (`ConnectionOutcomeUnknownError`) only when that read doesn't show it either.
+ * state). A refusal says why in plain words (read-only Modbus TCP is the usual one); a lost answer (no reply, or the
+ * connection ended) is read back once, and stays uncertain (`ConnectionOutcomeUnknownError`) only when that read
+ * doesn't show it either.
  */
 export async function writeAndCheck(
   link: ModbusLink,
@@ -222,7 +237,8 @@ export async function writeAndCheck(
           ? READ_ONLY_TEXT
           : `${what} refused the change. Check that its Modbus TCP settings allow writes.`,
       );
-    if (err instanceof ModbusError && err.reason === 'timeout') {
+    // No answer, or the connection ended: the write may have arrived. One read back says; otherwise it stays unknown.
+    if (isLostAnswer(err)) {
       const now = await link.read(unit, address, words.length).catch(() => null);
       if (now && taken(now)) return { now, taken: true };
       throw new ConnectionOutcomeUnknownError(

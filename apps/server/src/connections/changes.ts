@@ -10,6 +10,8 @@
  * - **The title** (docs/decisions/home-redesign.md HR-02, `changeTitle`): Whombat's own words when they come with an
  *   Undo, else the agent's `change` (“Removed 14 old Zonneplan entities”), else Whombat's words without an Undo, else
  *   the generic title, which names the connection without its address (“Changed something in Home Assistant”).
+ * - **From the answer** (`answeredChange`): a tool that tells what it changed from what the device showed after the write
+ *   (Victron) replaces the prepared change when that one waits for it (`fromAnswer`), with the Undo it made.
  * - **After it worked** the change is recorded in `finish_connection_tool`'s commit, sealed (`recordChange`).
  * - **Undo** (`connection.call`, `undoConnectionChange`): the inverse is a new `call_connection_tool` by the Whombat that
  *   made the change, for the person who pressed Undo, so the keys, the tool's tier and approvals apply again. Its call id
@@ -46,6 +48,8 @@ export interface PreparedChange {
   title: string;
   detail?: string;
   undo: ConnectionUndo | null;
+  /** The tool's answer says what it changed and how to undo it (`CallOutput.change`): its words win. */
+  fromAnswer?: boolean;
 }
 
 /** Reads a tool of the connection the same way the call would (a read: the old state). */
@@ -77,18 +81,35 @@ export function genericChangeTitle(tool: string, name: string): string {
 }
 
 /**
- * A write's change from what each side says (HR-02): Whombat's own words with their Undo first, then the agent's words
- * (`change`, one line), then Whombat's words without an Undo, then the generic title.
+ * A write's change from what each side says (HR-02): Whombat's own words with their Undo (or with the tool's answer to
+ * come, `fromAnswer`) first, then the agent's words (`change`, one line), then Whombat's words without an Undo, then the
+ * generic title.
  */
 export function changeTitle(
   known: PreparedChange | null,
   agentWords: string | null | undefined,
   generic: string,
 ): PreparedChange {
-  if (known?.undo) return known;
+  if (known?.undo || known?.fromAnswer) return known;
   const said = agentWords?.replace(/\s+/g, ' ').trim().slice(0, 200);
   if (said) return { title: said, undo: null };
   return known ?? { title: generic, undo: null };
+}
+
+/**
+ * The change a write recorded, once its tool answered: a tool that tells what it changed (from what the device showed
+ * after the write) has the last word when the prepared change waits for it, its Undo bound to where the call went. The
+ * answer's own record is taken off the output, so the agent never sees it.
+ */
+export function answeredChange(
+  prepared: PreparedChange | null,
+  output: CallOutput,
+  destination: string,
+): PreparedChange | null {
+  const told = output.change;
+  delete output.change;
+  if (!told || !prepared?.fromAnswer) return prepared;
+  return { title: told.title, undo: told.undo ? { ...told.undo, destination } : null };
 }
 
 /** What a Home Assistant MCP target is called in the arguments (“the hallway light”, “the kitchen”). */
@@ -288,7 +309,7 @@ export async function prepareConnectionChange(
     else if (entry.id === 'todoist' && tool.origin === 'adapter')
       known = await todoistChange(tool, args, row.id, read);
     else if ((entry.id === 'victron' || entry.id === 'victron_evcs') && tool.origin === 'adapter')
-      known = await victronChange(row.id, tool.name, args, read);
+      known = victronChange(tool.name, args);
   } catch {
     known = null;
   }

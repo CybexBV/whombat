@@ -1,15 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { ModbusTcpClient } from '../devices/modbus';
+import type { Services } from '../services';
 import { probeVictron } from './check';
-import { findControl, listControls, neverWrites, setControl, writeRegister } from './controls';
+import {
+  COARSE_TEXT,
+  findControl,
+  listControls,
+  NO_INPUT_TEXT,
+  NODE_RED_TEXT,
+  neverWrites,
+  setControl,
+  writeRegister,
+} from './controls';
 import { registersFor } from './map';
 import { readOverview } from './overview';
 import { readValues } from './read';
-import { type GxDevices, scanGx } from './scan';
+import {
+  type GxDevices,
+  keepDevices,
+  keptDevices,
+  mayScan,
+  noteMissing,
+  SCAN_AFTER_MISSING_MS,
+  SCAN_MAX_AGE_MS,
+  scanDue,
+  scanGx,
+} from './scan';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
-import type { FakeGx } from './testing/fake-gx';
-import { linkTo, put, startWorld, WORLD_UNITS } from './testing/world';
+import type { FakeDevice, FakeGx } from './testing/fake-gx';
+import { device, linkTo, put, startWorld, WORLD_UNITS } from './testing/world';
 
 let gx: FakeGx;
 let link: ModbusLink;
@@ -18,6 +38,13 @@ let list: GxDevices;
 
 const addressOf = (service: string, path: string, scale1 = false) =>
   (registersFor(service, path).find((r) => !scale1 || r.scale === 1)?.address ?? -1) as number;
+
+/** The world's device of a kind (at `unit` when given). */
+const deviceOf = (service: string, unit?: number) =>
+  gx.devices.find((d) => d.service === service && (unit === undefined || d.unit === unit)) as FakeDevice;
+
+const controlOf = async (control: string, unit?: number, l: GxDevices = list) =>
+  (await listControls(link, l)).find((c) => c.control === control && (unit === undefined || c.unit === unit));
 
 beforeEach(async () => {
   gx = await startWorld();
@@ -63,6 +90,32 @@ describe('scanning a GX', () => {
     gx.knobs.missing.add(first);
     const again = await scanGx(link, { units: [227] });
     expect(again.devices.map((d) => d.service)).toEqual(['vebus']);
+  });
+});
+
+describe('when the list is made again', () => {
+  it('scans when there is no list, after a day, and half an hour after a device stopped answering', () => {
+    const l = { ...list, scannedAt: 0 };
+    expect(scanDue(null)).toBe(true);
+    expect(scanDue(l, 60_000)).toBe(false);
+    expect(scanDue(l, SCAN_MAX_AGE_MS + 1)).toBe(true);
+    expect(scanDue({ ...l, missingAt: 10 }, 60_000)).toBe(false);
+    expect(scanDue({ ...l, missingAt: 10 }, SCAN_AFTER_MISSING_MS + 1)).toBe(true);
+  });
+
+  it('notes a device that stopped answering, but not one already known to be gone', () => {
+    const services = {} as Services;
+    const row = { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' };
+    expect(mayScan(services, row)).toBe(true);
+    keepDevices(services, row, { ...list, scannedAt: 0, lost: ['battery:1'] });
+    expect(mayScan(services, row, 60_000)).toBe(false);
+    noteMissing(services, row, [{ unit: 1, service: 'battery' }], 5);
+    expect(keptDevices(services, row)?.missingAt).toBeUndefined();
+    noteMissing(services, row, [{ unit: 227, service: 'vebus' }], 5);
+    expect(keptDevices(services, row)?.missingAt).toBe(5);
+    expect(mayScan(services, row, SCAN_AFTER_MISSING_MS + 1)).toBe(true);
+    // Another address is another GX: its list isn't this one.
+    expect(mayScan(services, { ...row, baseUrl: 'http://192.168.1.51:502' }, 60_000)).toBe(true);
   });
 });
 
@@ -137,7 +190,7 @@ describe('controls', () => {
     expect(controls.filter((c) => c.control === 'relay').map((c) => c.value)).toEqual([false, true]);
     expect(get('generator')?.value).toBe(false);
     expect(get('generator_autostart')?.value).toBe(true);
-    expect(get('ev_current')).toMatchObject({ value: 10, max: 16 });
+    expect(get('ev_current')).toMatchObject({ value: 10, min: 6, max: 16 });
   });
 
   it('switches the inverter/charger off and reads it back', async () => {
@@ -198,6 +251,10 @@ describe('controls', () => {
     await expect(setControl(link, list, { control: 'ev_current' }, 20)).rejects.toThrow(
       ConnectionArgumentError,
     );
+    // A car charges at 6 A at least.
+    await expect(setControl(link, list, { control: 'ev_current' }, 5)).rejects.toThrow(
+      ConnectionArgumentError,
+    );
     await expect(
       setControl(link, list, { control: 'minimum_soc' }, 30, { expect: 25, settleMs: 0 }),
     ).rejects.toThrow('it is 20 % now');
@@ -218,7 +275,7 @@ describe('controls', () => {
     expect(change).toMatchObject({ taken: false, after: true });
   });
 
-  it('leaves relay 1 to the generator when it starts one', async () => {
+  it('leaves relay 1 to the generator, as the GX says in the write’s own session', async () => {
     const relays = (await listControls(link, list)).filter((c) => c.control === 'relay');
     expect(relays.map((c) => [c.which, !!c.locked])).toEqual([
       [1, true],
@@ -230,9 +287,74 @@ describe('controls', () => {
     await expect(
       writeRegister(link, list, { unit: 100, service: 'system', path: '/Relay/0/State', value: 1 }),
     ).rejects.toMatchObject({ reason: 'refused' });
-    const noGenerator = { ...list, devices: list.devices.filter((d) => d.service !== 'generator') };
-    await setControl(link, noGenerator, { control: 'relay', which: 1 }, true, { settleMs: 0 });
+    // A list made before the generator was set up doesn't open relay 1 either.
+    const before = { ...list, devices: list.devices.filter((d) => d.service !== 'generator') };
+    await expect(setControl(link, before, { control: 'relay', which: 1 }, true)).rejects.toMatchObject({
+      reason: 'refused',
+    });
+    // Without a generator start/stop on the GX, relay 1 is the person's; “closed” is on.
+    gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
+    await setControl(link, list, { control: 'relay', which: 1 }, 'closed', { settleMs: 0 });
     expect(gx.word(100, 'system', 806)).toBe(1);
+  });
+
+  it('changes the inverter/charger’s input limit only for the input in use', async () => {
+    await expect(setControl(link, list, { control: 'input_limit', unit: 227 }, 20)).rejects.toThrow(
+      /which: 1/,
+    );
+    await setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, 20, { settleMs: 0 });
+    expect(gx.word(227, 'vebus', addressOf('vebus', '/Ac/ActiveIn/CurrentLimit'))).toBe(200);
+    // It switched to input 2 since: the limit asked for input 1 is left alone.
+    put(deviceOf('vebus'), '/Ac/ActiveIn/ActiveInput', 1);
+    await expect(
+      setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, 25),
+    ).rejects.toMatchObject({ reason: 'refused' });
+    put(deviceOf('vebus'), '/Ac/ActiveIn/ActiveInput', 240);
+    expect((await controlOf('input_limit', 227))?.locked).toBe(NO_INPUT_TEXT);
+  });
+
+  it('shows and writes a grid setpoint past what the exact register holds', async () => {
+    const settings = deviceOf('settings');
+    const path = '/Settings/CGwacs/AcPowerSetPoint';
+    for (const w of [40000, 32766, -40000, -32000]) {
+      put(settings, path, w);
+      expect((await controlOf('grid_setpoint'))?.value).toBe(w);
+    }
+    await setControl(link, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 });
+    expect((await controlOf('grid_setpoint'))?.value).toBe(40000);
+    await setControl(link, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 });
+    expect(gx.word(100, 'settings', addressOf('settings', path, true))).toBe(1234);
+    expect((await controlOf('grid_setpoint'))?.value).toBe(1234);
+    await expect(setControl(link, list, { control: 'grid_setpoint' }, 32767)).rejects.toThrow(/steps of 100/);
+  });
+
+  it('locks a limit an older GX can’t say is off', async () => {
+    for (const a of [2720, 2721]) gx.knobs.missing.add(a);
+    expect((await controlOf('max_discharge_power'))?.locked).toBe(COARSE_TEXT);
+    expect((await controlOf('max_feed_in'))?.locked).toBeUndefined();
+  });
+
+  it('knows an inverter/charger on the inverter service by its mode, and remembers it while off', async () => {
+    device(gx, 50, 'inverter', { '/Mode': 3 });
+    device(gx, 51, 'inverter', { '/Mode': 5 });
+    const more = await scanGx(link, { units: [...WORLD_UNITS, 50, 51], now: 1 });
+    expect(await controlOf('mode', 50, more)).toMatchObject({
+      value: 'on',
+      values: ['on', 'off', 'charger_only', 'inverter_only'],
+    });
+    expect(await controlOf('mode', 51, more)).toMatchObject({ value: 'eco', values: ['on', 'off', 'eco'] });
+    await setControl(link, more, { control: 'mode', unit: 50 }, 'off', { settleMs: 0 });
+    expect(await controlOf('mode', 50, more)).toMatchObject({
+      value: 'off',
+      values: expect.arrayContaining(['charger_only']),
+    });
+    await setControl(link, more, { control: 'mode', unit: 50 }, 'on', { settleMs: 0 });
+    expect(gx.word(50, 'inverter', addressOf('inverter', '/Mode'))).toBe(3);
+  });
+
+  it('leaves Dynamic ESS to Node-RED when Node-RED runs it', async () => {
+    put(deviceOf('settings'), '/Settings/DynamicEss/Mode', 4);
+    expect(await controlOf('dynamic_ess')).toMatchObject({ value: 'node_red', locked: NODE_RED_TEXT });
   });
 });
 
@@ -274,6 +396,31 @@ describe('other registers', () => {
     expect(gx.requests.filter((r) => r.fc === 6 || r.fc === 16)).toEqual([]);
   });
 
+  it('refuses raw writes that would go round external control or Node-RED', async () => {
+    const settings = deviceOf('settings');
+    put(settings, '/Settings/CGwacs/Hub4Mode', 3);
+    await expect(
+      writeRegister(link, list, {
+        unit: 100,
+        service: 'settings',
+        path: '/Settings/CGwacs/BatteryLife/MinimumSocLimit',
+        value: 30,
+      }),
+    ).rejects.toMatchObject({ reason: 'refused' });
+    put(settings, '/Settings/CGwacs/Hub4Mode', 1);
+    put(settings, '/Settings/DynamicEss/Mode', 4);
+    await expect(
+      writeRegister(link, list, {
+        unit: 100,
+        service: 'settings',
+        path: '/Settings/DynamicEss/BatteryCapacity',
+        value: 10,
+      }),
+    ).rejects.toMatchObject({ reason: 'refused' });
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    expect(neverWrites('generator', '/ServiceCounterReset')).toMatch(/service counter/);
+  });
+
   it('takes a coded value by its words', async () => {
     const c = await writeRegister(
       link,
@@ -304,6 +451,27 @@ describe('a write whose answer is lost', () => {
   });
 });
 
+describe('a connection that ends after a write', () => {
+  it('says the outcome is unknown and never sends it twice', async () => {
+    gx.knobs.dropAfterWrite = true;
+    await expect(
+      setControl(link, list, { control: 'generator_autostart' }, false, { settleMs: 0 }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
+    expect(gx.word(100, 'generator', addressOf('generator', '/AutoStartEnabled'))).toBe(0);
+    expect(gx.requests.filter((r) => r.fc === 6 || r.fc === 16)).toHaveLength(1);
+  });
+});
+
+describe('an EV charger’s fault', () => {
+  it('is an alarm', async () => {
+    put(deviceOf('evcharger'), '/Status', 8);
+    const o = await readOverview(link, list);
+    expect(o.alarms).toContainEqual(
+      expect.objectContaining({ unit: 40, service: 'evcharger', name: 'Ground fault', level: 'alarm' }),
+    );
+  });
+});
+
 describe('found on the network', () => {
   it('knows a GX by its serial at unit 100', async () => {
     const client = await ModbusTcpClient.connect({
@@ -314,6 +482,9 @@ describe('found on the network', () => {
     });
     try {
       expect(await probeVictron(client)).toEqual({ catalogId: 'victron', version: null });
+      // A device that answers there without a GX's serial isn't one.
+      put(deviceOf('system'), '/Serial', '');
+      expect(await probeVictron(client)).toBeNull();
     } finally {
       client.close();
     }

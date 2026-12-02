@@ -166,8 +166,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   on the person's network, a GX device with every device behind it (`victron`) and an EV Charging Station on its own
   (`victron_evcs`). Registers come from Victron's own list, pinned and generated (`registers.gen.ts`); a scan finds the
   devices by unit id and is kept per connection, and a device that stops answering stays listed as missing. Typed
-  controls (modes, limits, ESS, relays, generator, EV charging) and raw writes are read back, ask first and undo while
-  the change is still there; external control is never set, and relay 1 goes through the generator when it starts one.
+  controls (modes, limits, ESS, relays, generator, EV charging) and raw writes are read back and ask first; the write's
+  own answer makes the Undo from what the GX showed before and after (`CallOutput.change`), which runs only on the same
+  GX while the change is still there. External control is never set, and relay 1 goes through the generator when it
+  starts one.
   One Modbus session per GX at a time ([victron.md](../decisions/victron.md)).
 - **PlayStation 5** (`connections/adapters/ps5.ts`, `things/kinds/ps5.ts`): the catalog connection reads Payload Manager
   and optional ShadowMountPlus on the same console through the connection's destination policy. Adding it and checking

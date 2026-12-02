@@ -11,7 +11,7 @@ import { ConnectionArgumentError } from '../connections/request';
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
 import { readRegisters, readValues, type VictronValue } from './read';
-import type { GxDevices } from './scan';
+import { answersAs, type GxDevices } from './scan';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
 export const CONTROL_IDS = [
@@ -61,11 +61,16 @@ export interface Control {
   locked?: string;
 }
 
+type ModeTable = Readonly<Record<string, number>>;
+
+const INVERTER_CHARGER: ModeTable = { on: 3, off: 4, charger_only: 1, inverter_only: 2 };
+const PLAIN_INVERTER: ModeTable = { on: 2, off: 4, eco: 5 };
+
 /** Inverter and charger modes by service: the words Whombat uses and the GX's numbers. */
-export const MODES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  vebus: { on: 3, off: 4, charger_only: 1, inverter_only: 2 },
-  multi: { on: 3, off: 4, charger_only: 1, inverter_only: 2 },
-  inverter: { on: 2, off: 4, eco: 5 },
+export const MODES: Readonly<Record<string, ModeTable>> = {
+  vebus: INVERTER_CHARGER,
+  multi: INVERTER_CHARGER,
+  inverter: PLAIN_INVERTER,
   charger: { on: 1, off: 0 },
   solarcharger: { on: 1, off: 4 },
   alternator: { on: 1, off: 4 },
@@ -73,13 +78,23 @@ export const MODES: Readonly<Record<string, Readonly<Record<string, number>>>> =
   battery: { on: 3, standby: 252 },
 };
 
-/** The words of a mode number (an inverter that says 3 is on too). */
-function modeWord(service: string, raw: number): string | null {
-  const table = MODES[service] ?? {};
-  const hit = Object.entries(table).find(([, n]) => n === raw)?.[0];
-  if (hit) return hit;
-  return service === 'inverter' && raw === 3 ? 'on' : null;
+/**
+ * What an `inverter` device has shown itself to be, by GX and unit. The service holds plain inverters (on is 2) and
+ * inverter/chargers (on is 3, and 2 is inverter only); only the mode tells them apart: 1 or 3 is an inverter/charger,
+ * eco (5) a plain inverter. Remembered so that switching an inverter/charger off and on again gives it back its charger.
+ */
+const inverterKinds = new Map<string, ModeTable>();
+
+/** The mode table of a device, from its mode now. */
+function modesOf(service: string, raw: number | null, key: string): ModeTable | undefined {
+  if (service !== 'inverter') return MODES[service];
+  if (raw === 1 || raw === 3) inverterKinds.set(key, INVERTER_CHARGER);
+  else if (raw === 5) inverterKinds.set(key, PLAIN_INVERTER);
+  return inverterKinds.get(key) ?? PLAIN_INVERTER;
 }
+
+const modeWord = (table: ModeTable | undefined, raw: number): string | null =>
+  Object.entries(table ?? {}).find(([, n]) => n === raw)?.[0] ?? null;
 
 /** ESS on the GX: the BatteryLife state's numbers as Victron's own screens write and read them. */
 const ESS_WRITE = { optimized_batterylife: 1, optimized: 10, keep_charged: 9 } as const;
@@ -96,6 +111,14 @@ const DEVICE_ESS: Readonly<Record<string, number>> = {
 };
 const EXTERNAL = 'external_control';
 const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
+
+export const RELAY_UNKNOWN_TEXT =
+  'Whombat can’t tell whether relay 1 starts a generator here, so it leaves that relay alone.';
+export const ESS_UNKNOWN_TEXT = 'Whombat couldn’t read the ESS mode just now, so it leaves ESS alone.';
+export const NODE_RED_TEXT = 'Node-RED runs Dynamic ESS here.';
+export const NO_INPUT_TEXT = 'No AC input is in use now: Whombat changes only the limit of the input in use.';
+export const COARSE_TEXT =
+  'This GX’s firmware can’t say over Modbus whether this limit is off or 0: update the GX to change it from Whombat.';
 
 export const RELAY_GENERATOR_TEXT =
   'Relay 1 starts the generator on this system: use the generator control instead.';
@@ -184,12 +207,19 @@ interface Place {
   which?: number;
   path: string;
   reg: VictronRegister;
+  /** A mode control's words and numbers. */
+  modes?: ModeTable;
 }
+
+/**
+ * How each listed control is written: the register that answered (an older GX lacks the wider twin), a mode's table,
+ * and the grid setpoint's coarse register. Kept beside the control, not in what the agent reads.
+ */
+const PLACES = new WeakMap<Control, Place & { high?: VictronRegister }>();
 
 /* Reading every control -------------------------------------------------------------------------- */
 
 const bool = (raw: number) => raw === 1;
-const amps = (v: number) => Math.round(v * 10) / 10;
 
 function regOf(
   service: string,
@@ -216,23 +246,25 @@ function valueFrom(
   const scaled = raw / reg.scale;
   switch (place.control) {
     case 'mode':
-      return modeWord(place.service, raw);
+      return modeWord(place.modes, raw);
     case 'input_limit':
-      return amps(scaled);
+      return scaled;
     case 'ess_mode':
       return place.service === SETTINGS
         ? essWord(raw)
         : (Object.entries(DEVICE_ESS).find(([, n]) => n === raw)?.[0] ?? (raw === 3 ? EXTERNAL : null));
     case 'minimum_soc':
-      return Math.round(scaled);
-    case 'grid_setpoint':
-      // The 16-bit register is exact up to ±32 kW; past that its wider twin says it, in steps of 100 W.
-      if ((raw >= 32767 || raw <= -32768) && extra.setpointHigh != null) return extra.setpointHigh;
       return scaled;
+    case 'grid_setpoint': {
+      // The exact register holds up to ±32 766 W; past that it overflows and its coarse twin says it, in hundreds.
+      const high = extra.setpointHigh;
+      if (high == null) return scaled;
+      return Math.abs(scaled) <= SETPOINT_EXACT && Math.abs(scaled - high) < 100 ? scaled : high;
+    }
     case 'max_charge_current':
     case 'max_discharge_power':
     case 'max_feed_in':
-      return raw < 0 ? 'none' : Math.round(scaled);
+      return raw < 0 ? 'none' : scaled;
     case 'feed_in_ac':
       return raw === 0;
     case 'dynamic_ess':
@@ -240,20 +272,31 @@ function valueFrom(
     case 'ev_mode':
       return raw === 0 ? 'manual' : raw === 1 ? 'auto' : raw === 2 ? 'scheduled' : null;
     case 'ev_current':
-      return Math.round(scaled);
+      return scaled;
     default:
       return bool(raw);
   }
 }
 
+/** The largest grid setpoint the exact register says and takes; past it, the coarse one in steps of 100 W. */
+const SETPOINT_EXACT = 32_766;
+/** The lowest current an EV charger takes (IEC 61851). */
+const EV_MIN_A = 6;
+
 /**
  * Every control this system has now, with its value. Reads the GX's ESS settings at unit 100 when ESS runs, and each
- * device's own controls; a device that doesn't answer is left out.
+ * device's own controls; a device that doesn't answer is left out. What can't safely be changed now is listed locked,
+ * with the reason: external control, an ESS mode Whombat couldn't read, relay 1 while it starts a generator.
  */
 export async function listControls(link: ModbusLink, list: GxDevices): Promise<Control[]> {
   const out: Control[] = [];
-  const add = (place: Place, raw: number | null, more: Partial<Control> = {}, extra = {}) => {
-    out.push({
+  const add = (
+    place: Place & { high?: VictronRegister },
+    raw: number | null,
+    more: Partial<Control> = {},
+    extra = {},
+  ) => {
+    const c: Control = {
       control: place.control,
       unit: place.unit,
       service: place.service,
@@ -262,7 +305,9 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       path: place.path,
       value: valueFrom(place, raw, extra),
       ...more,
-    });
+    };
+    PLACES.set(c, place);
+    out.push(c);
   };
 
   for (const d of list.devices) {
@@ -294,12 +339,28 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
           }
         : null;
     };
-    const modes = MODES[d.service];
-    const mode = modes ? at('mode', '/Mode') : null;
+    const mode = MODES[d.service] ? at('mode', '/Mode') : null;
     // A device without modes reads 0 there (most batteries): only a mode it knows makes it a control.
     const modeRaw = mode ? rawIn(mode.reg, words) : null;
-    if (mode && modeRaw !== null && modeWord(d.service, modeRaw) !== null)
-      add(mode, modeRaw, { values: Object.keys(modes ?? {}) });
+    const modes = modesOf(d.service, modeRaw, `${list.serial ?? ''}:${d.unit}`);
+    if (mode && modes && modeRaw !== null && modeWord(modes, modeRaw) !== null)
+      add({ ...mode, modes }, modeRaw, { values: Object.keys(modes) });
+    if (d.service === 'vebus') {
+      // A VE.Bus system has one limit, the input in use's: the control names that input, so a change meant for the
+      // grid's limit never lands on the generator's after the system switched.
+      const limit = at('input_limit', '/Ac/ActiveIn/CurrentLimit');
+      const activeReg = regOf(d.service, '/Ac/ActiveIn/ActiveInput', words);
+      const active = activeReg ? rawIn(activeReg, words) : null;
+      const which = active === 0 || active === 1 ? active + 1 : undefined;
+      if (limit)
+        add({ ...limit, ...(which ? { which } : {}) }, rawIn(limit.reg, words), {
+          min: 0,
+          max: 1000,
+          step: 0.1,
+          unit_label: 'A',
+          ...(which ? {} : { locked: NO_INPUT_TEXT }),
+        });
+    }
     for (const [path, which] of inputPaths(d.service)) {
       // A Multi RS input that isn't used has no limit to set.
       if (which && d.service !== 'acsystem') {
@@ -313,10 +374,8 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       const ess = at('ess_mode', '/Settings/Ess/Mode');
       if (ess) {
         const raw = rawIn(ess.reg, words);
-        add(ess, raw, {
-          values: Object.keys(DEVICE_ESS),
-          ...(raw === 3 ? { locked: EXTERNAL_TEXT } : {}),
-        });
+        const lock = raw === 3 ? EXTERNAL_TEXT : raw === null ? ESS_UNKNOWN_TEXT : null;
+        add(ess, raw, { values: Object.keys(DEVICE_ESS), ...(lock ? { locked: lock } : {}) });
         const soc = at('minimum_soc', '/Settings/Ess/MinimumSocLimit');
         if (soc)
           add(soc, rawIn(soc.reg, words), {
@@ -324,7 +383,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
             max: 100,
             step: 1,
             unit_label: '%',
-            ...(raw === 3 ? { locked: EXTERNAL_TEXT } : {}),
+            ...(lock ? { locked: lock } : {}),
           });
       }
     }
@@ -341,14 +400,10 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       if (go) add(go, rawIn(go.reg, words));
       const evMode = at('ev_mode', '/Mode');
       if (evMode) add(evMode, rawIn(evMode.reg, words), { values: ['manual', 'auto'] });
+      // Without the charger's own maximum Whombat can't know what it takes, so it doesn't offer the current.
       const current = at('ev_current', '/SetCurrent');
-      if (current)
-        add(current, rawIn(current.reg, words), {
-          min: 0,
-          max: maxA && maxA > 0 ? maxA : 32,
-          step: 1,
-          unit_label: 'A',
-        });
+      if (current && maxA !== null && maxA >= EV_MIN_A)
+        add(current, rawIn(current.reg, words), { min: EV_MIN_A, max: maxA, step: 1, unit_label: 'A' });
     }
   }
 
@@ -359,17 +414,17 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       'system',
       new Set([...registersFor('system', '/Relay/0/State'), ...registersFor('system', '/Relay/1/State')]),
     ).catch(() => new Map<VictronRegister, number[]>());
-    // The GX's own generator start/stop (unit 100) exists only while relay 1 is set to start the generator: switching
-    // that relay by hand would start or stop it, so it goes through the generator control instead.
-    const relayStartsGenerator = list.devices.some((d) => d.service === 'generator' && d.unit === GX_UNIT);
-    for (const which of [1, 2]) {
+    const relays = [1, 2].filter((which) => regOf('system', `/Relay/${which - 1}/State`, words));
+    // Asked now, not from the kept list: relay 1 may have been given to the generator since the last scan.
+    const relayOne = relays.includes(1) ? await relayOneLock(link) : null;
+    for (const which of relays) {
       const path = `/Relay/${which - 1}/State`;
       const reg = regOf('system', path, words);
       if (reg)
         add(
           { control: 'relay', unit: GX_UNIT, service: 'system', device: `Relay ${which}`, which, path, reg },
           rawIn(reg, words),
-          which === 1 && relayStartsGenerator ? { locked: RELAY_GENERATOR_TEXT } : {},
+          which === 1 && relayOne ? { locked: relayOne } : {},
         );
     }
   }
@@ -383,8 +438,10 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       new Set(GX_SETTINGS_PATHS.flatMap((p) => registersFor(SETTINGS, p))),
     );
     const mode = regOf(SETTINGS, P.hub4Mode, words);
-    const external = mode ? rawIn(mode, words) === 3 : false;
-    const locked = external ? { locked: EXTERNAL_TEXT } : {};
+    const modeRaw = mode ? rawIn(mode, words) : null;
+    const external = modeRaw === 3;
+    const lock = external ? EXTERNAL_TEXT : modeRaw === null ? ESS_UNKNOWN_TEXT : null;
+    const locked = lock ? { locked: lock } : {};
     const at = (control: ControlId, path: string, prefer?: VictronRegister['type']): Place | null => {
       const regs = registersFor(SETTINGS, path).filter((r) => words.has(r));
       const reg = (prefer ? regs.find((r) => r.type === prefer) : null) ?? regs[0];
@@ -394,48 +451,64 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     if (state)
       add(state, rawIn(state.reg, words), {
         values: Object.keys(ESS_WRITE),
-        ...(external ? { value: EXTERNAL, ...locked } : {}),
+        ...(external ? { value: EXTERNAL } : {}),
+        ...locked,
       });
     const soc = at('minimum_soc', P.minSoc);
     if (soc) add(soc, rawIn(soc.reg, words), { min: 0, max: 100, step: 1, unit_label: '%', ...locked });
-    // The exact 16-bit register is read and written up to ±32 kW.
-    const setpoint = at('grid_setpoint', P.setpoint, 'int16');
-    const low = setpoint
-      ? registersFor(SETTINGS, P.setpoint).find((r) => r.scale === 1 && words.has(r))
-      : null;
+    // The exact register up to ±32 766 W, the coarse one (hundreds of watts) past it.
+    const low = registersFor(SETTINGS, P.setpoint).find((r) => r.scale === 1 && words.has(r));
     const high = registersFor(SETTINGS, P.setpoint).find((r) => r.scale !== 1 && words.has(r));
-    if (setpoint && low) {
+    if (low) {
       const highRaw = high ? rawIn(high, words) : null;
       add(
-        { ...setpoint, reg: low },
+        {
+          control: 'grid_setpoint',
+          unit: GX_UNIT,
+          service: SETTINGS,
+          device: 'ESS',
+          path: P.setpoint,
+          reg: low,
+          ...(high ? { high } : {}),
+        },
         rawIn(low, words),
-        { min: -1_000_000, max: 1_000_000, step: 1, unit_label: 'W', ...locked },
-        { setpointHigh: highRaw === null || !high ? null : highRaw / high.scale },
+        {
+          min: high ? -1_000_000 : -SETPOINT_EXACT,
+          max: high ? 1_000_000 : SETPOINT_EXACT,
+          step: 1,
+          unit_label: 'W',
+          ...locked,
+        },
+        { setpointHigh: high && highRaw !== null ? highRaw / high.scale : null },
       );
     }
     const charge = at('max_charge_current', P.maxCharge);
     if (charge)
-      add(charge, rawIn(charge.reg, words), { min: 0, max: 10_000, step: 1, unit_label: 'A', none: true });
-    const discharge = at('max_discharge_power', P.maxDischarge, 'int32');
-    if (discharge)
-      add(discharge, rawIn(discharge.reg, words), {
+      add(charge, rawIn(charge.reg, words), {
+        min: 0,
+        max: 10_000,
+        step: 1,
+        unit_label: 'A',
+        none: true,
+        ...(charge.reg.scale === 1 ? {} : { locked: COARSE_TEXT }),
+      });
+    // An older GX has only the coarse registers, where “no limit” (−1) reads as 0: Whombat can't tell them apart there.
+    for (const [control, path] of [
+      ['max_discharge_power', P.maxDischarge],
+      ['max_feed_in', P.maxFeedIn],
+    ] as const) {
+      const limit = at(control, path, 'int32');
+      if (!limit) continue;
+      const exact = limit.reg.scale === 1;
+      add(limit, rawIn(limit.reg, words), {
         min: 0,
         max: 1_000_000,
-        step: discharge.reg.type === 'int32' ? 1 : 10,
+        step: 1,
         unit_label: 'W',
         none: true,
-        ...locked,
+        ...(lock ? locked : exact ? {} : { locked: COARSE_TEXT }),
       });
-    const feedIn = at('max_feed_in', P.maxFeedIn, 'int32');
-    if (feedIn)
-      add(feedIn, rawIn(feedIn.reg, words), {
-        min: 0,
-        max: 1_000_000,
-        step: feedIn.reg.type === 'int32' ? 1 : 100,
-        unit_label: 'W',
-        none: true,
-        ...locked,
-      });
+    }
     const dc = at('feed_in_dc', P.feedDc);
     if (dc) add(dc, rawIn(dc.reg, words), locked);
     const ac = at('feed_in_ac', P.preventAc);
@@ -445,17 +518,27 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       const raw = rawIn(dess.reg, words);
       add(dess, raw, {
         values: ['off', 'auto'],
-        ...(raw === 4 ? { locked: 'Node-RED runs Dynamic ESS here.' } : locked),
+        ...(raw === 4 ? { locked: NODE_RED_TEXT } : locked),
       });
     }
   }
   return out;
 }
 
+/** Why relay 1 can't be switched by hand now, asked of the GX, or null. */
+async function relayOneLock(link: ModbusLink): Promise<string | null> {
+  // The GX's own generator start/stop (unit 100) exists only while relay 1 is set to start the generator: switching
+  // that relay by hand would start or stop it, so it goes through the generator control instead.
+  const generator = await answersAs(link, GX_UNIT, 'generator').catch(() => null);
+  if (generator === false) return null;
+  return generator ? RELAY_GENERATOR_TEXT : RELAY_UNKNOWN_TEXT;
+}
+
 /** The paths a device's controls read. */
 function devicePaths(service: string): string[] {
   const paths: string[] = [];
   if (MODES[service]) paths.push('/Mode');
+  if (service === 'vebus') paths.push('/Ac/ActiveIn/CurrentLimit', '/Ac/ActiveIn/ActiveInput');
   for (const [path, which] of inputPaths(service)) {
     paths.push(path);
     if (which) paths.push(`/Ac/In/${which}/Type`);
@@ -469,8 +552,6 @@ function devicePaths(service: string): string[] {
 
 function inputPaths(service: string): [string, number | undefined][] {
   switch (service) {
-    case 'vebus':
-      return [['/Ac/ActiveIn/CurrentLimit', undefined]];
     case 'multi':
     case 'acsystem':
       return [
@@ -506,7 +587,22 @@ export function findControl(controls: readonly Control[], target: ControlTarget)
       (target.service === undefined || c.service === target.service) &&
       (target.which === undefined || c.which === target.which),
   );
-  if (hits.length === 1) return hits[0] as Control;
+  const only = hits.length === 1 ? (hits[0] as Control) : null;
+  if (only?.control === 'input_limit' && only.service === 'vebus' && only.which && target.which === undefined)
+    throw new ConnectionArgumentError(
+      `Say which input: the inverter/charger uses AC input ${only.which} now, and its limit is that input’s (pass which: ${only.which}).`,
+    );
+  if (only) return only;
+  const vebus = named.find(
+    (c) => c.service === 'vebus' && (target.unit === undefined || c.unit === target.unit),
+  );
+  if (target.control === 'input_limit' && target.which !== undefined && vebus)
+    throw new VictronError(
+      'refused',
+      vebus.which
+        ? `The inverter/charger uses AC input ${vebus.which} now, not input ${target.which}, so Whombat left the limit alone.`
+        : NO_INPUT_TEXT,
+    );
   if (hits.length === 0)
     throw new ConnectionArgumentError(
       `No ${target.control.replace(/_/g, ' ')} there. It is on: ${named.map(where).join('; ')}.`,
@@ -520,13 +616,29 @@ function where(c: Control): string {
   return `${c.device} (unit ${c.unit}, ${c.service}${c.which ? `, ${c.service === 'system' ? 'relay' : 'input'} ${c.which}` : ''})`;
 }
 
-function asBool(value: unknown): boolean {
+/** A switch's value from what a call or a person passed (true, "on", "closed", 1), or null when it isn't one. */
+export function boolValue(value: unknown): boolean | null {
   if (typeof value === 'boolean') return value;
-  if (value === 'on' || value === 'true' || value === 1 || value === 'start' || value === 'closed')
-    return true;
-  if (value === 'off' || value === 'false' || value === 0 || value === 'stop' || value === 'open')
-    return false;
-  throw new ConnectionArgumentError('value: true or false.');
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : value;
+  if (v === 'on' || v === 'true' || v === 1 || v === 'start' || v === 'closed' || v === 'yes') return true;
+  if (v === 'off' || v === 'false' || v === 0 || v === 'stop' || v === 'open' || v === 'no') return false;
+  return null;
+}
+
+/** A coded control's word from what a call passed: “Charger only” → charger_only. */
+export function controlWord(value: unknown): unknown {
+  return typeof value === 'string'
+    ? value
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, '_')
+    : value;
+}
+
+function asBool(value: unknown): boolean {
+  const b = boolValue(value);
+  if (b === null) throw new ConnectionArgumentError('value: true or false.');
+  return b;
 }
 
 function asNumber(value: unknown, c: Control): number | 'none' {
@@ -546,13 +658,8 @@ function asNumber(value: unknown, c: Control): number | 'none' {
 /** The control's value in its own words, checked against what it takes. */
 export function normalValue(c: Control, value: unknown): ControlValue {
   if (c.values) {
-    const word =
-      typeof value === 'string'
-        ? value
-            .trim()
-            .toLowerCase()
-            .replace(/[\s-]+/g, '_')
-        : '';
+    const w = controlWord(value);
+    const word = typeof w === 'string' ? w : '';
     if (!c.values.includes(word)) throw new ConnectionArgumentError(`value: one of ${c.values.join(', ')}.`);
     return word;
   }
@@ -560,12 +667,13 @@ export function normalValue(c: Control, value: unknown): ControlValue {
   return asBool(value);
 }
 
-/** The register and raw number for a value (already `normalValue`). */
+/** The register and raw number for a value (already `normalValue`), on the register that answered. */
 function rawFor(
   c: Control,
-  reg: VictronRegister,
+  place: Place & { high?: VictronRegister },
   value: ControlValue,
 ): { reg: VictronRegister; words: number[] } {
+  const reg = place.reg;
   const w = (r: VictronRegister, v: number) => {
     try {
       return { reg: r, words: wordsFor(r, v) };
@@ -575,8 +683,11 @@ function rawFor(
     }
   };
   switch (c.control) {
-    case 'mode':
-      return w(reg, MODES[c.service]?.[value as string] as number);
+    case 'mode': {
+      const n = place.modes?.[value as string];
+      if (n === undefined) throw new ConnectionArgumentError(`value: one of ${c.values?.join(', ')}.`);
+      return w(reg, n);
+    }
     case 'ess_mode':
       return w(
         reg,
@@ -586,16 +697,19 @@ function rawFor(
       );
     case 'grid_setpoint': {
       const v = value as number;
-      if (Math.abs(v) <= 32767) return w(reg, v);
-      const high = registersFor(SETTINGS, P.setpoint).find((r) => r.scale !== 1);
-      if (!high) throw new ConnectionArgumentError('value: this GX takes at most 32767 W.');
-      return w(high, v);
+      if (Math.abs(v) <= SETPOINT_EXACT) return w(reg, v);
+      if (!place.high)
+        throw new ConnectionArgumentError(`value: this GX takes ${SETPOINT_EXACT} W at most either way.`);
+      return w(place.high, v);
     }
     case 'max_charge_current':
     case 'max_discharge_power':
     case 'max_feed_in':
-      // No limit is -1 on the GX, whatever the register's scale.
-      return value === 'none' ? { reg, words: wordsFor({ ...reg, scale: 1 }, -1) } : w(reg, value as number);
+      // No limit is −1 on the GX: only a register in whole units can say it.
+      if (value !== 'none') return w(reg, value as number);
+      if (reg.scale !== 1)
+        throw new ConnectionArgumentError('value: this GX can’t remove that limit over Modbus.');
+      return w(reg, -1);
     case 'feed_in_ac':
       return w(reg, value ? 0 : 1);
     case 'dynamic_ess':
@@ -647,21 +761,10 @@ export async function setControl(
       'refused',
       `It was changed since: it is ${lowerFirst(controlValueWords(c, c.value))} now, so Whombat left it.`,
     );
-  if (c.control === 'ev_current' && typeof value === 'number' && c.max !== undefined && value > c.max)
-    throw new ConnectionArgumentError(`value: this charger takes at most ${c.max} A.`);
-  const reg = registersFor(c.service, c.path).find(
-    (r) => r.writable && (c.control !== 'grid_setpoint' || r.scale === 1),
-  );
-  if (!reg) throw new VictronError('refused', 'The GX doesn’t take that change.');
-  const write = rawFor(c, reg, value);
-  const place: Place = {
-    control: c.control,
-    unit: c.unit,
-    service: c.service,
-    device: c.device,
-    path: c.path,
-    reg: write.reg,
-  };
+  const listed = PLACES.get(c);
+  if (!listed?.reg.writable) throw new VictronError('refused', 'The GX doesn’t take that change.');
+  const write = rawFor(c, listed, value);
+  const place: Place = { ...listed, reg: write.reg };
   const read = (words: readonly number[]) => {
     const raw = rawOf(write.reg, words);
     return typeof raw === 'number' ? raw : null;
@@ -724,6 +827,7 @@ const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
     why: 'Dynamic ESS writes its own schedule',
   },
   { service: 'platform', path: /.*/, why: 'it restores the inverter/charger’s settings' },
+  { service: 'generator', path: /^\/ServiceCounterReset$/, why: 'it clears the generator’s service counter' },
 ];
 
 /** Values Whombat never writes to a register it otherwise may. */
@@ -768,6 +872,42 @@ function codedNumber(reg: VictronRegister, value: unknown): number {
   );
 }
 
+/** A number setting at unit 100, read now; null when the GX didn't say. */
+async function settingNow(link: ModbusLink, path: string): Promise<number | null> {
+  const v = (
+    (await readValues(link, GX_UNIT, SETTINGS, [path]).catch(() => ({}))) as Record<string, VictronValue>
+  )[path];
+  return typeof v?.value === 'number' ? v.value : null;
+}
+
+/**
+ * Why a register can't be written on this system now, asked of the GX in the write's own session, or null: the same
+ * locks as the typed controls (external control, an ESS mode Whombat can't read, Node-RED's Dynamic ESS, relay 1 while
+ * it starts a generator), so a raw write never goes round them.
+ */
+async function writeLock(
+  link: ModbusLink,
+  unit: number,
+  service: string,
+  path: string,
+): Promise<string | null> {
+  if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path)) {
+    const mode = await settingNow(link, P.hub4Mode);
+    if (mode === null) return ESS_UNKNOWN_TEXT;
+    if (mode === 3) return EXTERNAL_TEXT;
+    if (path.startsWith('/Settings/DynamicEss/') && (await settingNow(link, P.dess)) === 4)
+      return NODE_RED_TEXT;
+  }
+  if ((service === 'multi' || service === 'acsystem') && path.startsWith('/Settings/Ess/')) {
+    const values = await readValues(link, unit, service, ['/Settings/Ess/Mode']).catch(() => ({}));
+    const mode = (values as Record<string, VictronValue>)['/Settings/Ess/Mode']?.value;
+    if (typeof mode !== 'number') return ESS_UNKNOWN_TEXT;
+    if (mode === 3) return EXTERNAL_TEXT;
+  }
+  if (service === 'system' && path === '/Relay/0/State') return relayOneLock(link);
+  return null;
+}
+
 /**
  * Writes any register the GX lets Modbus write, by device and path, in the register's own unit (`16` for 16 A). Refuses
  * Whombat's never list, strings, a device the GX doesn't have, and (`expect`) a value changed since.
@@ -799,12 +939,6 @@ export async function writeRegister(
   const raw = Math.round(number * reg.scale);
   const never = neverWrites(service, path, raw);
   if (never) throw new VictronError('refused', never);
-  if (
-    service === 'system' &&
-    path === '/Relay/0/State' &&
-    list.devices.some((d) => d.service === 'generator' && d.unit === GX_UNIT)
-  )
-    throw new VictronError('refused', RELAY_GENERATOR_TEXT);
   if (reg.choices && !reg.choices.some((c) => c.value === number))
     throw new ConnectionArgumentError(
       `value: one of ${reg.choices.map((c) => `${c.value} (${c.label})`).join(', ')}.`,
@@ -816,6 +950,8 @@ export async function writeRegister(
     if (err instanceof VictronValueError) throw new ConnectionArgumentError(`value: ${err.message}`);
     throw err;
   }
+  const lock = await writeLock(link, unit, service, path);
+  if (lock) throw new VictronError('refused', lock);
   const before = (await readValues(link, unit, service, [path]))[path] ?? null;
   if (args.expect !== undefined) {
     const expected = reg.choices

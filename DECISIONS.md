@@ -270,7 +270,7 @@ decision gets a row in the section it belongs to.
 | VT-10…VT-13 | A Vault entry connects only to public hosts over https or to home networks the person listed. (`vault.md`) |
 | FW-01…FW-15, FW-22 | Freshdesk and Freshservice are two connections with shared code: the API key as basic auth username, pages in slots, calm checks. (`freshworks.md`) |
 | VIC-01…VIC-09, VIC-13…VIC-19 | Victron is two connections over local Modbus TCP: a GX with its devices, and an EV Charging Station alone; Victron's own register list, calm checks. (`victron.md`) |
-| VIC-10…VIC-12 | Victron writes are read back, ask first and undo; never external control; relay 1 goes through the generator when it starts one. (`victron.md`) |
+| VIC-10…VIC-12 | Victron writes are read back, ask first, and undo only on the same GX; never external control; relay 1 goes through the generator when it starts one. (`victron.md`) |
 
 ## Automations and Feedback
 

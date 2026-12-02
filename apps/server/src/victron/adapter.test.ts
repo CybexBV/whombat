@@ -6,7 +6,7 @@ import { EVCS_ADAPTER, VICTRON_ADAPTER } from './adapter';
 import { keptDevices } from './scan';
 import type { ModbusLink } from './session';
 import type { FakeGx } from './testing/fake-gx';
-import { linkTo, startWorld } from './testing/world';
+import { linkTo, put, startWorld } from './testing/world';
 import { victronChange } from './words';
 
 let gx: FakeGx;
@@ -92,49 +92,73 @@ describe('the Victron tools', () => {
     );
   });
 
-  it('makes the change’s title and its Undo from the value before', async () => {
+  it('tells the change and its Undo from what the GX showed before and after', async () => {
     const ctx = ctxFor();
-    const read = async (tool: string, args: Record<string, unknown>) => {
-      const run = VICTRON_ADAPTER[tool];
-      if (!run) throw new Error(tool);
-      return run(ctx, args);
-    };
-    const prepared = await victronChange(
-      'con_victron',
-      'victron_set',
-      { control: 'mode', unit: 227, value: 'off' },
-      read,
-    );
-    expect(prepared).toMatchObject({
+    // Before the call only the title is known; the write's answer brings the Undo.
+    expect(victronChange('victron_set', { control: 'mode', unit: 227, value: 'off' })).toMatchObject({
+      title: 'Turned the device off',
+      undo: null,
+      fromAnswer: true,
+    });
+    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'Off' });
+    expect(off?.change).toEqual({
       title: 'Turned the inverter/charger off',
       undo: {
         connectionId: 'con_victron',
         tool: 'victron_set',
-        args: { control: 'mode', unit: 227, service: 'vebus', value: 'on', expect: 'off' },
+        args: {
+          control: 'mode',
+          unit: 227,
+          service: 'vebus',
+          value: 'on',
+          expect: 'off',
+          gx: 'c0619ab1d2e3',
+        },
       },
     });
-    const write = await victronChange(
-      'con_victron',
-      'victron_write',
-      { unit: 100, service: 'settings', path: '/Settings/CGwacs/AlwaysPeakShave', value: 1 },
-      read,
-    );
-    expect(write?.undo?.args).toMatchObject({ value: 0, expect: 1 });
-    // A mode names the device it switches, read from the controls when the call didn't say.
-    const solar = await victronChange(
-      'con_victron',
-      'victron_set',
-      { control: 'mode', unit: 1, value: 'off' },
-      read,
-    );
-    expect(solar?.title).toBe('Turned the solar charger off');
-    // The undo puts it back only while the change is still there.
-    await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' });
-    await VICTRON_ADAPTER.victron_set?.(ctx, prepared?.undo?.args ?? {});
+    const solar = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 1, value: 'off' });
+    expect(solar?.change?.title).toBe('Turned the solar charger off');
+    // The Undo puts it back once, only while the change is still there.
+    const undo = off?.change?.undo?.args ?? {};
+    await VICTRON_ADAPTER.victron_set?.(ctx, undo);
     expect(gx.word(227, 'vebus', 33)).toBe(3);
-    await expect(VICTRON_ADAPTER.victron_set?.(ctx, prepared?.undo?.args ?? {})).rejects.toMatchObject({
-      reason: 'refused',
+    await expect(VICTRON_ADAPTER.victron_set?.(ctx, undo)).rejects.toMatchObject({ reason: 'refused' });
+    // A raw write's Undo too.
+    const write = await VICTRON_ADAPTER.victron_write?.(ctx, {
+      unit: 100,
+      service: 'settings',
+      path: '/Settings/CGwacs/AlwaysPeakShave',
+      value: 1,
     });
+    expect(write?.change?.undo?.args).toMatchObject({ value: 0, expect: 1, gx: 'c0619ab1d2e3' });
+  });
+
+  it('puts back the exact value, and nothing when the change didn’t happen', async () => {
+    const ctx = ctxFor();
+    const settings = gx.devices.find((d) => d.service === 'settings');
+    if (settings) put(settings, '/Settings/CGwacs/BatteryLife/MinimumSocLimit', 30.1);
+    const set = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'minimum_soc', value: 40 });
+    expect(set?.change?.undo?.args).toMatchObject({ value: 30.1, expect: 40 });
+    await VICTRON_ADAPTER.victron_set?.(ctx, set?.change?.undo?.args ?? {});
+    expect(gx.word(100, 'settings', 2901)).toBe(301);
+    // Already so: no Undo.
+    const same = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'minimum_soc', value: 30.1 });
+    expect(same?.change?.undo).toBeNull();
+  });
+
+  it('leaves another GX at the same address alone', async () => {
+    const ctx = ctxFor();
+    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
+    const system = gx.devices.find((d) => d.service === 'system');
+    if (system) put(system, '/Serial', 'c0619ab1ffff');
+    await expect(VICTRON_ADAPTER.victron_set?.(ctx, off?.change?.undo?.args ?? {})).rejects.toMatchObject({
+      reason: 'refused',
+      message: expect.stringContaining('another GX'),
+    });
+    // The list was made anew for the GX there now.
+    expect(keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.serial).toBe(
+      'c0619ab1ffff',
+    );
   });
 });
 
@@ -216,6 +240,20 @@ describe('the charging station on its own', () => {
     expect(words.get(5010)).toBe(0);
     await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'mode', value: 'auto' });
     expect(words.get(5009)).toBe(1);
+  });
+
+  it('undoes a change only on the same station', async () => {
+    const { link, words } = station();
+    const out = await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'current', value: 10 });
+    expect(out?.change).toMatchObject({
+      title: 'Set the car’s charging current to 10 A',
+      undo: { tool: 'evcs_set', args: { setting: 'current', value: 16, expect: 10, station: 'HQ2101ABCDE' } },
+    });
+    words.set(5001, 'X'.charCodeAt(0) + ('Q'.charCodeAt(0) << 8));
+    await expect(EVCS_ADAPTER.evcs_set?.(ctx(link), out?.change?.undo?.args ?? {})).rejects.toMatchObject({
+      reason: 'refused',
+    });
+    expect(words.get(5016)).toBe(10);
   });
 
   it('names a release without a build number', async () => {

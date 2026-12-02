@@ -3,7 +3,7 @@
  * the GX lets Whombat change, built from `listControls`, and the one `set` action every one of them sends.
  *
  * A button's target names the control as `<control>@<unit>/<service>`, with `#<which>` for an AC input or a relay
- * (`mode@227/vebus`, `relay@100/system#1`). The action reads the controls again in its own write session, checks the
+ * (`mode@227/vebus`, `relay@100/system#1`); an Undo's adds `~<serial>`, the GX it was made on. The action reads the controls again in its own write session, checks the
  * target and value against them in plain words, then sets it through `setControl`, which writes and reads it back.
  * Whombat never takes the system over: a control under external control shows without buttons, with the reason.
  */
@@ -23,7 +23,7 @@ import {
   setControl,
 } from '../../../victron/controls';
 import type { DeviceReading } from '../../../victron/overview';
-import { devicesOn, keptDevices } from '../../../victron/scan';
+import { devicesOn, gxSerial, mayScan } from '../../../victron/scan';
 import { VictronError, withModbus } from '../../../victron/session';
 import { controlPhrase, pastTense } from '../../../victron/words';
 import { cap, clip } from '../../words';
@@ -41,12 +41,12 @@ export function controlTarget(c: Pick<Control, 'control' | 'unit' | 'service' | 
   return `${c.control}@${c.unit}/${c.service}${c.which ? `#${c.which}` : ''}`;
 }
 
-const TARGET = /^([a-z_]+)@(\d{1,3})\/([a-z0-9_]{1,40})(?:#(\d))?$/;
+const TARGET = /^([a-z_]+)@(\d{1,3})\/([a-z0-9_]{1,40})(?:#(\d))?(?:~([0-9a-f]{12}))?$/;
 
 /** The control a target names, or null when it isn't one. */
 export function parseTarget(
   target: unknown,
-): { control: string; unit: number; service: string; which?: number } | null {
+): { control: string; unit: number; service: string; which?: number; gx?: string } | null {
   if (typeof target !== 'string') return null;
   const m = TARGET.exec(target);
   if (!m) return null;
@@ -55,6 +55,7 @@ export function parseTarget(
     unit: Number(m[2]),
     service: m[3] as string,
     ...(m[4] ? { which: Number(m[4]) } : {}),
+    ...(m[5] ? { gx: m[5] } : {}),
   };
 }
 
@@ -501,8 +502,8 @@ export function victronApiError(err: unknown, what = 'the GX'): Error {
   return new ApiError('unavailable', `Whombat couldn’t reach ${what} just now.`);
 }
 
-/** What a set says and how it is put back. */
-export function setResult(change: ControlChange, target: string) {
+/** What a set says and how it is put back: only on this GX (`serial`), while it still shows what the change left. */
+export function setResult(change: ControlChange, target: string, serial: string | null = null) {
   const c = change.control;
   const phrase = changePhrase(c, change.value);
   const title = clip(pastTense(phrase), 200);
@@ -520,14 +521,15 @@ export function setResult(change: ControlChange, target: string) {
   // A value Whombat never sets (external control, Node-RED) can't be put back.
   const undoable =
     change.before !== null &&
-    !same(change.before, change.value) &&
+    change.after !== null &&
+    !same(change.before, change.after) &&
     change.before !== 'external_control' &&
     change.before !== 'node_red';
   const undo = undoable
     ? {
-        target,
+        target: serial ? `${target}~${serial}` : target,
         value: change.before as ThingButtonValue,
-        expect: (change.after ?? change.value) as ThingButtonValue,
+        expect: change.after as ThingButtonValue,
       }
     : undefined;
   return { message: `${title}.`, title, ...(detail ? { detail } : {}), ...(undo ? { undo } : {}) };
@@ -536,7 +538,7 @@ export function setResult(change: ControlChange, target: string) {
 /** The `set` action: one control, in a write session of its own, read back. */
 export const victronSet: KindAction = async ({ services, row }: KindActionCtx, { target, value, expect }) => {
   if (value === undefined) throw badRequest('Say what to set it to.');
-  const scanning = keptDevices(services, row) === null;
+  const scanning = mayScan(services, row);
   let out: Awaited<ReturnType<KindAction>>;
   try {
     out = await withModbus(
@@ -545,6 +547,13 @@ export const victronSet: KindAction = async ({ services, row }: KindActionCtx, {
       { effect: 'things.action', writes: true, deadlineMs: scanning ? 90_000 : 30_000 },
       async (link) => {
         const list = await devicesOn(services, row, link);
+        // An Undo names the GX it was made on: another one at the address now is left alone.
+        const gx = parseTarget(target)?.gx;
+        if (gx !== undefined && (await gxSerial(link)) !== gx)
+          throw new VictronError(
+            'refused',
+            'That change was made on another GX than the one at this address now, so Whombat left this one alone.',
+          );
         const plan = planSet(await listControls(link, list), target, value);
         const c = plan.control;
         if (expect === undefined && same(c.value, plan.value))
@@ -560,7 +569,7 @@ export const victronSet: KindAction = async ({ services, row }: KindActionCtx, {
           plan.value,
           expect !== undefined ? { expect } : {},
         );
-        return setResult(change, controlTarget(c));
+        return setResult(change, controlTarget(c), list.serial);
       },
     );
   } catch (err) {

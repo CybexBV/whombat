@@ -7,6 +7,7 @@
  * most 50 registers at once, so the main block is 5000–5049 and the newer values are asked one by one.
  */
 import { ConnectionArgumentError } from '../connections/request';
+import { boolValue } from './controls';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
 export const EVCS_UNIT = 1;
@@ -210,10 +211,9 @@ export function evcsInput(r: EvcsReading, setting: EvcsSetting, value: unknown):
       throw new ConnectionArgumentError(`value: from ${min} to ${r.maxCurrent} A on this station.`);
     return n;
   }
-  if (typeof value === 'boolean') return value;
-  if (value === 'on' || value === 'start' || value === 'true' || value === 1) return true;
-  if (value === 'off' || value === 'stop' || value === 'false' || value === 0) return false;
-  throw new ConnectionArgumentError('value: true or false.');
+  const b = boolValue(value);
+  if (b === null) throw new ConnectionArgumentError('value: true or false.');
+  return b;
 }
 
 function wordOf(setting: EvcsSetting, value: EvcsValue): number {
@@ -224,20 +224,30 @@ function wordOf(setting: EvcsSetting, value: EvcsValue): number {
 
 export interface EvcsChange {
   setting: EvcsSetting;
+  /** The station's serial, as it said before the change. */
+  serial: string;
   before: EvcsValue | null;
   value: EvcsValue;
   after: EvcsValue | null;
   taken: boolean;
 }
 
-/** Sets one of the station's settings and reads it back; `expect` (Undo) must still be its value. */
+/**
+ * Sets one of the station's settings and reads it back. An Undo names the value it must still have (`expect`) and the
+ * station it was made on (`station`): another one at the address is left alone.
+ */
 export async function setEvcs(
   link: ModbusLink,
   setting: EvcsSetting,
   raw: unknown,
-  { expect, settleMs }: { expect?: unknown; settleMs?: number } = {},
+  { expect, station, settleMs }: { expect?: unknown; station?: string; settleMs?: number } = {},
 ): Promise<EvcsChange> {
   const before = await readEvcs(link);
+  if (station !== undefined && station !== before.serial)
+    throw new VictronError(
+      'refused',
+      'That change was made on another charging station than the one at this address now, so Whombat left this one alone.',
+    );
   const value = evcsInput(before, setting, raw);
   const now = evcsValue(before, setting);
   if (
@@ -262,5 +272,5 @@ export async function setEvcs(
         : setting === 'current'
           ? afterWord
           : afterWord === 1;
-  return { setting, before: now, value, after, taken: check.taken };
+  return { setting, serial: before.serial, before: now, value, after, taken: check.taken };
 }

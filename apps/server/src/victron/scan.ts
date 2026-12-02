@@ -2,8 +2,8 @@
  * Which devices a Victron GX has (docs/decisions/victron.md). The GX has no list of them over Modbus: each device answers
  * at its own unit id for its own kind, and the GX says “nothing there” (exception 10) for any other pair. So Whombat asks
  * every unit id once for every kind — about 7 000 small reads, some 8 seconds on a Cerbo GX, over one connection — and
- * keeps the list in memory for the connection. It asks again once a day, when someone asks, and when a device it knew
- * isn't there any more (at most every 30 minutes).
+ * keeps the list in memory for the connection. It asks again once a day, when someone asks, when another GX answers at
+ * the address, and when a device it knew isn't there any more (30 minutes after the last scan, once per device).
  */
 import type { Services } from '../services';
 import { GX_UNIT, kindRank, VICTRON_KINDS, victronKind } from './devices';
@@ -26,7 +26,17 @@ export interface GxDevices {
   /** The GX's serial (its VRM portal id), when it says. */
   serial: string | null;
   scannedAt: number;
+  /** Devices kept from an earlier scan that didn't answer the last one (`service:unit`). */
+  lost?: string[];
+  /** When a device that answered before stopped answering since the last scan: the list is made again soon. */
+  missingAt?: number;
 }
+
+/** A device's key in `lost`. */
+export const deviceKey = (d: { unit: number; service: string }) => `${d.service}:${d.unit}`;
+
+/** A GX serial (its VRM portal id): twelve hex digits. */
+export const GX_SERIAL = /^[0-9a-f]{12}$/i;
 
 /** Every kind the register list has, the known ones first. */
 const SERVICES: readonly string[] = [
@@ -40,8 +50,11 @@ export const SCAN_UNITS: readonly number[] = [
   ...Array.from({ length: 247 }, (_, i) => i + 1),
 ].filter((u, i) => u !== GX_UNIT || i === 0);
 
-/** Whether `unit` has a device of `service`: the first registers that this GX's firmware knows decide. */
-async function has(link: ModbusLink, unit: number, service: string): Promise<boolean> {
+/**
+ * Whether `unit` has a device of `service`: the first registers that this GX's firmware knows decide. Null when this
+ * firmware knows none of them, so it can't say.
+ */
+export async function answersAs(link: ModbusLink, unit: number, service: string): Promise<boolean | null> {
   const regs = serviceRegisters(service)
     .filter((r) => r.type !== 'reserved')
     .slice(0, 3);
@@ -56,7 +69,17 @@ async function has(link: ModbusLink, unit: number, service: string): Promise<boo
       throw err;
     }
   }
-  return false;
+  return null;
+}
+
+const has = async (link: ModbusLink, unit: number, service: string) =>
+  (await answersAs(link, unit, service)) === true;
+
+/** The serial of the GX answering on `link` now, or null when it doesn't say one. */
+export async function gxSerial(link: ModbusLink): Promise<string | null> {
+  const values = await readValues(link, GX_UNIT, 'system', ['/Serial']).catch(() => ({}));
+  const serial = text(values, '/Serial');
+  return serial && GX_SERIAL.test(serial) ? serial.toLowerCase() : null;
 }
 
 function numbered(found: { unit: number; service: string; own: string | null }[]): VictronDevice[] {
@@ -112,13 +135,14 @@ export async function scanGx(
         : {};
       found.push({ unit, service, own: text(values, '/CustomName') });
     }
+  const lost: string[] = [];
   for (const d of keep)
-    if (!found.some((f) => f.unit === d.unit && f.service === d.service))
+    if (!found.some((f) => f.unit === d.unit && f.service === d.service)) {
       found.push({ unit: d.unit, service: d.service, own: givenName(d) ? null : d.name });
-  const serial = gx.includes('system')
-    ? text(await readValues(link, GX_UNIT, 'system', ['/Serial']).catch(() => ({})), '/Serial')
-    : null;
-  return { devices: numbered(found), gx, serial, scannedAt: now };
+      lost.push(deviceKey(d));
+    }
+  const serial = gx.includes('system') ? await gxSerial(link) : null;
+  return { devices: numbered(found), gx, serial, scannedAt: now, ...(lost.length ? { lost } : {}) };
 }
 
 /* The list kept per connection ------------------------------------------------------------------ */
@@ -161,28 +185,59 @@ export function forgetDevices(services: Services, connectionId?: string): void {
   else keptOf(services).delete(connectionId);
 }
 
+/** Whether the list is due to be made again: none yet, a day old, or a device stopped answering 30 minutes after it. */
+export function scanDue(list: GxDevices | null, now = Date.now()): boolean {
+  return (
+    !list ||
+    now - list.scannedAt > SCAN_MAX_AGE_MS ||
+    (list.missingAt !== undefined && now - list.scannedAt > SCAN_AFTER_MISSING_MS)
+  );
+}
+
+/** Whether a session on this connection may scan: it gets a scan's longer deadline. */
+export function mayScan(services: Services, row: { id: string; baseUrl: string }, now = Date.now()): boolean {
+  return scanDue(keptDevices(services, row), now);
+}
+
 /**
- * The connection's devices, scanning on `link` when there is no list yet, it is a day old, `fresh` asks, or (`missing`)
- * a device it knew wasn't there and the last scan is over 30 minutes old. Only `fresh` forgets devices that are gone.
+ * Notes devices that didn't answer a read (none named: one did, Whombat doesn't know which). One that answered before
+ * makes the list again soon, to find it at another unit id; one already kept as lost doesn't, so a device that stays
+ * gone doesn't make every half hour a scan.
+ */
+export function noteMissing(
+  services: Services,
+  row: { id: string; baseUrl: string },
+  devices: readonly { unit: number; service: string }[],
+  now = Date.now(),
+): void {
+  const list = keptDevices(services, row);
+  if (!list || list.missingAt !== undefined) return;
+  const lost = new Set(list.lost ?? []);
+  if (devices.length === 0 || devices.some((d) => !lost.has(deviceKey(d)))) list.missingAt = now;
+}
+
+/**
+ * The connection's devices, scanning on `link` when the list is due (`scanDue`) or `fresh` asks. A GX that answers with
+ * another serial than the kept list's is another system at the same address (a replacement): its list is made anew.
+ * Only `fresh` and a new GX forget devices that are gone.
  */
 export async function devicesOn(
   services: Services,
   row: { id: string; baseUrl: string },
   link: ModbusLink,
-  {
-    fresh = false,
-    missing = false,
-    now = Date.now(),
-  }: { fresh?: boolean; missing?: boolean; now?: number } = {},
+  { fresh = false, now = Date.now() }: { fresh?: boolean; now?: number } = {},
 ): Promise<GxDevices> {
-  const list = keptDevices(services, row);
-  const stale =
-    !list ||
-    fresh ||
-    now - list.scannedAt > SCAN_MAX_AGE_MS ||
-    (missing && now - list.scannedAt > SCAN_AFTER_MISSING_MS);
-  if (!stale) return list;
-  const scanned = await scanGx(link, { now, keep: fresh ? [] : (list?.devices ?? []) });
+  let list = keptDevices(services, row);
+  if (list && !fresh && list.serial) {
+    const serial = await gxSerial(link);
+    if (serial && serial !== list.serial) {
+      // Another GX: none of the old list is kept, even if the scan doesn't finish.
+      forgetDevices(services, row.id);
+      list = null;
+    }
+  }
+  if (list && !fresh && !scanDue(list, now)) return list;
+  const scanned = await scanGx(link, { now, keep: fresh || !list ? [] : list.devices });
   keepDevices(services, row, scanned);
   return scanned;
 }

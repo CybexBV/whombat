@@ -72,7 +72,7 @@ import {
   changedWhileAskedText,
 } from './call-target';
 import { isCallableEntry } from './callable';
-import { type PreparedChange, prepareConnectionChange } from './changes';
+import { answeredChange, type PreparedChange, prepareConnectionChange } from './changes';
 import { keyTierOf } from './context';
 import { type CallOutcome, finishConnectionTool, toolCalledFields } from './events';
 import {
@@ -661,8 +661,8 @@ export async function executeConnectionCall(
           output: await runTool(services, row, entry, tool, call.args, { ...call, others: kept }),
         };
       });
-      prepared = value.change;
       const output = value.output;
+      prepared = answeredChange(value.change, output, callTarget(row));
       // A write's HTTP response confirms completion only in the 2xx range, including for typed adapters.
       const status = output.httpStatus;
       if (

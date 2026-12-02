@@ -56,6 +56,10 @@ export interface FakeGx {
     dropWrites: boolean;
     /** What a written word becomes (ESS's Restart moving on): by address. */
     after: Map<number, (word: number) => number>;
+    /** Ends the connection after a write took effect, without answering it. */
+    dropAfterWrite: boolean;
+    /** Called after a write took effect (the world keeps a setting's twin registers in step). */
+    onWrite: ((device: FakeDevice, address: number) => void) | null;
   };
   /** Adds a device and returns it; `values` by address. */
   add(unit: number, service: string, values?: Record<number, number>): FakeDevice;
@@ -72,6 +76,8 @@ export async function startFakeGx(): Promise<FakeGx> {
     silentWrites: false,
     dropWrites: false,
     after: new Map(),
+    dropAfterWrite: false,
+    onWrite: null,
   };
   const sockets = new Set<Socket>();
 
@@ -125,11 +131,17 @@ export async function startFakeGx(): Promise<FakeGx> {
       if (typeof d === 'number') return exception(d);
       const owner = OWNERS.get(address);
       if (knobs.readOnly || !owner?.writable || owner.start !== address) return exception(2);
-      if (!knobs.dropWrites)
+      if (!knobs.dropWrites) {
         values.forEach((v, i) => {
           const f = knobs.after.get(address + i);
           d.words.set(address + i, f ? f(v) : v);
         });
+        knobs.onWrite?.(d, address);
+      }
+      if (knobs.dropAfterWrite) {
+        socket.destroy();
+        return;
+      }
       if (knobs.silentWrites) return;
       return reply(fc === 6 ? pdu.subarray(0, 5) : pdu.subarray(0, 5));
     }

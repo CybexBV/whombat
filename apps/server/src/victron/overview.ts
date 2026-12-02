@@ -3,6 +3,7 @@
  * each device's key values and its alarms. One read of the GX's own system values, then a few per device.
  */
 import { GX_UNIT, victronKind } from './devices';
+import { EVCS_FAULTS, EVCS_STATUS } from './evcs';
 import { serviceRegisters } from './map';
 import { num, readValues, type VictronValue } from './read';
 import type { GxDevices, VictronDevice } from './scan';
@@ -115,9 +116,22 @@ export function alarmName(path: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-/** The alarms a device's values raise (1 a warning or pre-alarm, 2 an alarm). */
+/**
+ * The alarms a device's values raise (1 a warning or pre-alarm, 2 an alarm). An EV charger has no alarm registers: a
+ * fault status (a ground fault, welded contacts, too hot) is its alarm.
+ */
 export function alarmsOf(d: DeviceReading): VictronAlarm[] {
   const out: VictronAlarm[] = [];
+  const status = d.service === 'evcharger' ? d.values['/Status']?.value : undefined;
+  if (typeof status === 'number' && EVCS_FAULTS.has(status))
+    out.push({
+      unit: d.unit,
+      service: d.service,
+      device: d.name,
+      path: '/Status',
+      name: EVCS_STATUS[status] ?? `Status ${status}`,
+      level: 'alarm',
+    });
   for (const [path, v] of Object.entries(d.values)) {
     if (!path.startsWith('/Alarms/') || (v.value !== 1 && v.value !== 2)) continue;
     out.push({

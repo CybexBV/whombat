@@ -251,14 +251,21 @@ export function evcsUnavailableView(message: string): KindView {
 /* The action -------------------------------------------------------------------------------------------------------- */
 
 /** The setting a press means and its value, checked against the station's limits in plain words. */
+/** An Undo's target names the station it was made on: `current~HQ2207ABCDE`. */
+function evcsTarget(target: unknown): { setting: string; station?: string } | null {
+  if (typeof target !== 'string') return null;
+  const at = target.indexOf('~');
+  return at < 0 ? { setting: target } : { setting: target.slice(0, at), station: target.slice(at + 1) };
+}
+
 export function planEvcs(
   r: EvcsReading,
   target: unknown,
   value: unknown,
 ): { setting: EvcsSetting; value: EvcsValue } {
-  if (typeof target !== 'string' || !(EVCS_SETTINGS as readonly string[]).includes(target))
-    throw badRequest('Say which setting.');
-  const setting = target as EvcsSetting;
+  const t = evcsTarget(target);
+  if (!t || !(EVCS_SETTINGS as readonly string[]).includes(t.setting)) throw badRequest('Say which setting.');
+  const setting = t.setting as EvcsSetting;
   if (setting === 'mode') {
     if (typeof value !== 'string' || !(EVCS_MODES as readonly string[]).includes(value))
       throw badRequest('Choose manual, auto or scheduled.');
@@ -288,9 +295,14 @@ export function evcsResult(change: EvcsChange) {
       uncertain: true as const,
       ...(detail ? { detail } : {}),
     };
+  // Undo puts it back only on this station, while it still shows what the change left.
   const undo =
-    change.before !== null && change.before !== change.value
-      ? { target: change.setting, value: change.before, expect: change.after ?? change.value }
+    change.before !== null && change.after !== null && change.before !== change.after
+      ? {
+          target: change.serial ? `${change.setting}~${change.serial}` : change.setting,
+          value: change.before,
+          expect: change.after,
+        }
       : undefined;
   return { message: `${title}.`, title, ...(detail ? { detail } : {}), ...(undo ? { undo } : {}) };
 }
@@ -311,8 +323,12 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
             title: clip(pastTense(evcsPhrase(plan.setting, plan.value) ?? 'change it'), 200),
             unchanged: true,
           };
+        const station = evcsTarget(target)?.station;
         return evcsResult(
-          await setEvcs(link, plan.setting, plan.value, expect !== undefined ? { expect } : {}),
+          await setEvcs(link, plan.setting, plan.value, {
+            ...(expect !== undefined ? { expect } : {}),
+            ...(station !== undefined ? { station } : {}),
+          }),
         );
       },
     );
@@ -324,8 +340,9 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
 };
 
 export function describeEvcs(input: KindActionInput): KindActionWords | null {
-  if (typeof input.target !== 'string' || input.value === undefined) return null;
-  const phrase = evcsPhrase(input.target, input.value);
+  const t = evcsTarget(input.target);
+  if (!t || input.value === undefined) return null;
+  const phrase = evcsPhrase(t.setting, input.value);
   return phrase ? { title: clip(cap(phrase), 120), lines: [] } : null;
 }
 
