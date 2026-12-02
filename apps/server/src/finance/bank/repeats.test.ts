@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { type Held, type Line, relation, type Span, sharedLines, verdicts } from './repeats';
+import {
+  byHours,
+  type Held,
+  isReferenced,
+  type Line,
+  refConflicts,
+  relation,
+  type Span,
+  sharedLines,
+  verdicts,
+} from './repeats';
 
 const DAY = '2026-01-05';
 const span = (ref: string, days: [string, string], opening: number, closing: number): Span => ({
@@ -105,6 +115,17 @@ describe('how two statements stand on a day both have a line on', () => {
     );
   });
 
+  it('takes one statement’s end before the other’s start as apart, whatever times are left out', () => {
+    const at = (h: number) => Date.UTC(2026, 0, 5, h);
+    // The morning gives only its end, the afternoon only its start: those two say the hours don't meet.
+    const morning: Span = { ...span('AM', [DAY, DAY], 10000, 9000), toAt: at(11) };
+    const afternoon: Span = { ...span('PM', [DAY, DAY], 10000, 9000), fromAt: at(12) };
+    expect(byHours(afternoon, morning)).toBe('apart');
+    expect(relation(afternoon, morning, DAY, sharedLines([coffee], [coffee]))).toBe('apart');
+    // Hours that may meet say nothing without all four.
+    expect(byHours({ ...afternoon, fromAt: at(10) }, morning)).toBeNull();
+  });
+
   it('can’t weigh the balances without every line the other statement holds that day', () => {
     const first = span('A', ['2026-01-01', DAY], 10000, 8000);
     const second = span('B', [DAY, '2026-01-20'], 9000, 7000);
@@ -161,5 +182,38 @@ describe('a statement’s lines against the lines other statements brought', () 
     expect(
       verdicts([line(0)], [held('A')], (statement) => (statement === 'B' ? 'same' : 'apart'), members),
     ).toEqual(['unclear']);
+  });
+});
+
+describe('the bank’s own reference', () => {
+  const ref = (bankRef: string, key: string): Line => ({
+    day: DAY,
+    key,
+    occurrence: 0,
+    amount: -1000,
+    referenced: true,
+    bankRef,
+  });
+
+  it('is a reference; a payer’s end-to-end id alone or a placeholder isn’t', () => {
+    expect(isReferenced({ bankRef: 'BANK-1' })).toBe(true);
+    expect(isReferenced({ bankRef: null })).toBe(false);
+    expect(isReferenced({ bankRef: 'NONREF' })).toBe(false);
+  });
+
+  it('conflicts only where another statement holds it with none of this line’s figures', () => {
+    const other = (bankRef: string, key: string): Held => ({
+      statement: 'A',
+      day: DAY,
+      key,
+      amount: -1000,
+      bankRef,
+    });
+    expect(
+      refConflicts(
+        [ref('R-1', 'r1-10'), ref('R-2', 'r2-10'), ref('R-3', 'r3-10')],
+        [other('R-1', 'r1-12'), other('R-2', 'r2-10'), other('R-2', 'r2-20')],
+      ),
+    ).toEqual([true, false, false]);
   });
 });

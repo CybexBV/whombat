@@ -10,14 +10,17 @@
  * time or a status the file gives but that can't be read whole (`2026-01-01broken`, a status in words of the bank's own):
  * it is never taken for one the file left out, nor for the part of it that reads.
  *
- * A statement's start and end times (`FrDtTm`, `ToDtTm`) are kept beside its days: they order statements of one day.
- * A time without a zone is read as UTC; one bank writes its times one way, so their order holds.
+ * A statement's start and end times (`FrDtTm`, `ToDtTm`, else the date-times of its opening and closing balance when
+ * those give its days) are kept beside its days: they order statements of one day and tell them apart. A time without
+ * a zone is read as UTC; one bank writes its times one way, so their order holds. A zone is at most 14 hours from UTC.
+ * A date element that is there but empty (`<Dt></Dt>`, `<ValDt/>`) is unreadable, never taken for one left out.
  *
  * Every line gets a hash from what it says (not from the statement it came in), so the same line in an overlapping
  * statement, in this file or a later one, can be recognised as one already imported. Identical lines within one
- * statement (two coffees of the same price on one day) get a count in their hash, so they stay two. Whether a line
- * with the hash of one stored before is that line again is the importer's to decide (`../bank/repeats.ts`): a line
- * without a bank reference or end-to-end id says too little to tell two movements apart on its own.
+ * statement (two coffees of the same price on one day) get a count in their hash, so they stay two. Which movement a
+ * line is (`movementKey`): one with the bank's own reference is known by it, its day and its amount, whatever text
+ * the export adds; any other by all it says. Whether a line is a movement stored before is the importer's to decide
+ * (`../bank/repeats.ts`): a line without the bank's reference says too little to tell two movements apart on its own.
  */
 
 import { createHash } from 'node:crypto';
@@ -58,6 +61,8 @@ export interface CamtEntry {
   lineHash: string;
   /** Its count among the statement's identical lines before it, from 0: the count in its hash. */
   occurrence: number;
+  /** Its count among the statement's lines of the same movement before it (`movementKey`), from 0. */
+  movementOccurrence: number;
   /** Where the entry sits in the file. */
   path: string;
   /** Its place among the statement's entries, from 1, as problems name it. */
@@ -84,7 +89,10 @@ export interface CamtStatement {
   currency: string | null;
   fromDate: FinanceDate | null;
   toDate: FinanceDate | null;
-  /** The statement's own start and end times as ISO instants, when its file gives them (`FrDtTm`, `ToDtTm`). */
+  /**
+   * The statement's own start and end times as ISO instants, when its file gives them: `FrDtTm` and `ToDtTm`, else the
+   * date-time of the balance that gives that end's day.
+   */
   fromAt: string | null;
   toAt: string | null;
   /** From the opening (OPBD, else PRCD) and closing (CLBD) booked balances. */
@@ -113,18 +121,24 @@ function dateIn(element: XmlElement | null): FinanceDate | null {
   return day === 'unreadable' ? null : day;
 }
 
-/**
- * The day a `Dt` or `DtTm` element gives (or the element's own text, as older versions write it): null when there is
- * none, `unreadable` when what it gives isn't a whole date or date-time.
- */
+/** The day `momentIn` reads. */
 function dayIn(element: XmlElement | null): FinanceDate | null | 'unreadable' {
-  const date = textAt(element, 'Dt');
-  const dateTime = date === null ? textAt(element, 'DtTm') : null;
-  const own = date === null && dateTime === null ? textOf(element) : null;
-  const text = date ?? dateTime ?? own;
-  if (text === null) return null;
-  const read = momentOf(text, date !== null ? 'date' : dateTime !== null ? 'time' : 'either');
-  return read === null ? 'unreadable' : read.day;
+  const read = momentIn(element);
+  return read === null || read === 'unreadable' ? read : read.day;
+}
+
+/**
+ * The date or date-time an element gives in its `Dt` or `DtTm` (or in its own text, as older versions write it): null
+ * when the element isn't there, `unreadable` when it is but gives no whole date or date-time. An empty one is there:
+ * a bank that writes the element and leaves it empty hasn't left the day out.
+ */
+function momentIn(element: XmlElement | null): Moment | null | 'unreadable' {
+  if (!element) return null;
+  const date = kid(element, 'Dt');
+  const dateTime = date ? null : kid(element, 'DtTm');
+  const text = textOf(date ?? dateTime ?? element);
+  if (text === null) return 'unreadable';
+  return momentOf(text, date ? 'date' : dateTime ? 'time' : 'either') ?? 'unreadable';
 }
 
 const DATE_TEXT = /^(\d{4}-\d{2}-\d{2})(Z|[+-]\d{2}:\d{2})?$/;
@@ -154,7 +168,7 @@ export function momentOf(text: string, as: 'date' | 'time' | 'either'): Moment |
   if (!m) return null;
   const [, day, hh, mm, ss, fraction, zone, zh, zm] = m;
   if (!isCalendarDate(day) || Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 59) return null;
-  if (zone && zone !== 'Z' && (Number(zh) > 14 || Number(zm) > 59)) return null;
+  if (zone && zone !== 'Z' && !zoneFits(zone)) return null;
   const [y, mo, d] = (day as string).split('-').map(Number) as [number, number, number];
   const millis = Number(`${(fraction ?? '.0').slice(1)}00`.slice(0, 3));
   const offset = !zone || zone === 'Z' ? 0 : (zone.startsWith('-') ? -1 : 1) * (Number(zh) * 60 + Number(zm));
@@ -162,9 +176,10 @@ export function momentOf(text: string, as: 'date' | 'time' | 'either'): Moment |
   return { day, at: new Date(utc).toISOString() };
 }
 
+/** A zone's offset is at most 14 hours from UTC (`+14:00`, `-12:00`); `+14:59` is no zone a clock keeps. */
 function zoneFits(zone: string): boolean {
   const [h, m] = zone.slice(1).split(':').map(Number) as [number, number];
-  return h <= 14 && m <= 59;
+  return m <= 59 && h * 60 + m <= 14 * 60;
 }
 
 /** The statuses of an entry the bank hasn't booked yet: left out. Any other but `BOOK` can't be read. */
@@ -254,7 +269,7 @@ function statement(element: XmlElement, index: number): CamtStatement {
 
   let skipped = 0;
   const entries: CamtEntry[] = [];
-  const seen = new Map<string, number>();
+  const seen = { lines: new Map<string, number>(), movements: new Map<string, number>() };
   for (const [n, ntry] of kids(element, 'Ntry').entries()) {
     // Older versions write the status as text, newer ones in a code element. A status element without either (one in
     // the bank's own words, `Prtry`) gives a status Whombat can't read: never taken for booked.
@@ -280,23 +295,32 @@ function statement(element: XmlElement, index: number): CamtStatement {
 
   const range = kid(element, 'FrToDt');
   // The statement's days and times as it gives them; one it gives that can't be read whole is never made up from its
-  // balances or lines.
+  // balances or lines. A `FrToDt` with neither end is one given empty.
   const given = [rangeEnd(range, 'Fr'), rangeEnd(range, 'To')];
+  const opened = momentIn(kid(opening, 'Dt'));
+  const closed = momentIn(kid(closing, 'Dt'));
   if (
     given.some((read) => read === 'unreadable') ||
-    dayIn(kid(opening, 'Dt')) === 'unreadable' ||
-    dayIn(kid(closing, 'Dt')) === 'unreadable'
+    (range && given.every((read) => read === null)) ||
+    opened === 'unreadable' ||
+    closed === 'unreadable'
   )
     problem('unreadable', placeAt`statement ${name} dates`);
   const [start, end] = given.map((read) => (read === 'unreadable' ? null : read));
+  // An end `FrToDt` doesn't give is the balance's there: its day, and its time when it gives one (two exports of one
+  // day told apart only by the times on their balances stay two).
+  const [first, last] = [
+    given[0] === null && opened !== 'unreadable' ? opened : null,
+    given[1] === null && closed !== 'unreadable' ? closed : null,
+  ];
   const bookingDates = entries
     .map((e) => e.bookingDate)
     .filter((d): d is string => !!d)
     .sort();
-  const fromDate = start?.day ?? dateIn(kid(opening, 'Dt')) ?? bookingDates[0] ?? null;
-  const toDate = end?.day ?? dateIn(kid(closing, 'Dt')) ?? bookingDates[bookingDates.length - 1] ?? null;
-  const fromAt = start?.at ?? null;
-  const toAt = end?.at ?? null;
+  const fromDate = start?.day ?? first?.day ?? bookingDates[0] ?? null;
+  const toDate = end?.day ?? last?.day ?? bookingDates[bookingDates.length - 1] ?? null;
+  const fromAt = start?.at ?? first?.at ?? null;
+  const toAt = end?.at ?? last?.at ?? null;
   if (fromAt && toAt && fromAt > toAt) problem('unreadable', placeAt`statement ${name} dates`);
   if (fromDate && toDate && fromDate > toDate) problem('unreadable', placeAt`statement ${name} dates`);
   // A line booked outside the statement's days isn't part of what its balances say.
@@ -314,7 +338,8 @@ function statement(element: XmlElement, index: number): CamtStatement {
   }
   return {
     statementRef:
-      ownRef ?? contentRef(iban, currency, fromDate, toDate, openingBalance, closingBalance, entries),
+      ownRef ??
+      contentRef(iban, currency, [fromDate, toDate, fromAt, toAt], openingBalance, closingBalance, entries),
     sequence: clip(textAt(element, 'ElctrncSeqNb') ?? textAt(element, 'LglSeqNb'), 40),
     iban: iban && isValidIban(iban) ? iban : null,
     currency,
@@ -332,35 +357,37 @@ function statement(element: XmlElement, index: number): CamtStatement {
 }
 
 /**
- * The reference of a statement whose bank gave it none: made from what it says, so the same statement exported again
- * gets the same one, and another statement never does (a fixed `statement-1` would make every later one look imported).
+ * The reference of a statement whose bank gave it none: made from what it says, its times included when it gives them,
+ * so the same statement exported again gets the same one, and another statement never does (a fixed `statement-1`
+ * would make every later one look imported; a morning and an afternoon export that say the same are two). One without
+ * times gets the reference it always had.
  */
 function contentRef(
   iban: string | null,
   currency: string | null,
-  fromDate: FinanceDate | null,
-  toDate: FinanceDate | null,
+  [fromDate, toDate, fromAt, toAt]: [FinanceDate | null, FinanceDate | null, string | null, string | null],
   opening: number | null,
   closing: number | null,
   entries: readonly CamtEntry[],
 ): string {
+  const said = [iban, currency, fromDate, toDate, opening, closing, entries.map((e) => e.lineHash)];
   const digest = createHash('sha256')
-    .update(
-      JSON.stringify([iban, currency, fromDate, toDate, opening, closing, entries.map((e) => e.lineHash)]),
-    )
+    .update(JSON.stringify(fromAt === null && toAt === null ? said : [...said, fromAt, toAt]))
     .digest('hex');
   return `auto-${digest.slice(0, 32)}`;
 }
 
 /**
  * One end of `FrToDt`: its date-time (`FrDtTm`, `ToDtTm`), else its date (`FrDt`, `ToDt`); null when it gives none,
- * `unreadable` when the one it gives doesn't read whole.
+ * `unreadable` when the one it gives doesn't read whole, an empty one included.
  */
 function rangeEnd(range: XmlElement | null, end: 'Fr' | 'To'): Moment | null | 'unreadable' {
-  const time = textAt(range, `${end}DtTm`);
-  const text = time ?? textAt(range, `${end}Dt`);
-  if (text === null) return null;
-  return momentOf(text, time !== null ? 'time' : 'date') ?? 'unreadable';
+  const time = kid(range, `${end}DtTm`);
+  const element = time ?? kid(range, `${end}Dt`);
+  if (!element) return null;
+  const text = textOf(element);
+  if (text === null) return 'unreadable';
+  return momentOf(text, time ? 'time' : 'date') ?? 'unreadable';
 }
 
 function entryOf(
@@ -368,7 +395,7 @@ function entryOf(
   amount: number,
   iban: string | null,
   currency: string,
-  seen: Map<string, number>,
+  seen: { lines: Map<string, number>; movements: Map<string, number> },
   position: number,
 ): CamtEntry {
   const details = kidsAt(ntry, 'NtryDtls', 'TxDtls');
@@ -398,17 +425,15 @@ function entryOf(
   const bankReference = clip(textAt(ntry, 'AcctSvcrRef') ?? textAt(single, 'Refs', 'AcctSvcrRef'), 80);
   const bookingDate = dateIn(kid(ntry, 'BookgDt'));
   const valueDate = dateIn(kid(ntry, 'ValDt'));
-  const key = lineKey(iban, currency, {
-    bookingDate,
-    valueDate,
-    amount,
-    bankReference,
-    endToEndId,
-    counterpartyIban,
-    description,
-  });
-  const occurrence = seen.get(key) ?? 0;
-  seen.set(key, occurrence + 1);
+  const said = { bookingDate, valueDate, amount, bankReference, endToEndId, counterpartyIban, description };
+  const count = (counts: Map<string, number>, key: string) => {
+    const n = counts.get(key) ?? 0;
+    counts.set(key, n + 1);
+    return n;
+  };
+  const key = lineKey(iban, currency, said);
+  const occurrence = count(seen.lines, key);
+  const movementOccurrence = count(seen.movements, movementKey(iban, currency, said));
   return {
     amount,
     currency,
@@ -421,6 +446,7 @@ function entryOf(
     bankReference,
     lineHash: lineHashOf(key, occurrence),
     occurrence,
+    movementOccurrence,
     path: pathOf(ntry),
     position,
   };
@@ -451,6 +477,36 @@ export function lineKey(
     line.counterpartyIban,
     line.description,
   ]);
+}
+
+/**
+ * What some banks write where they have no reference of their own (`NONREF` from the older MT940 exports,
+ * `NOTPROVIDED`): no reference, so it never makes two movements one.
+ */
+const NO_REFERENCE = new Set(['NONREF', 'NOTPROVIDED']);
+
+/** The bank's own reference of a line as it identifies the movement: null when there is none, or a placeholder. */
+export function ownReference(bankReference: string | null): string | null {
+  return bankReference !== null && !NO_REFERENCE.has(bankReference.trim().toUpperCase())
+    ? bankReference
+    : null;
+}
+
+/**
+ * Which movement a line is, as it is matched with the lines of other statements. The bank's own reference names one
+ * movement: a line with it is that movement on its day for its amount, whatever optional text (the remittance words,
+ * the counterparty, the payer's end-to-end id) an export adds or leaves out. Any other line is what it says, all of it
+ * (`lineKey`); a payer's end-to-end id is part of that, never enough to make two lines one.
+ */
+export function movementKey(
+  iban: string | null,
+  currency: string,
+  line: Parameters<typeof lineKey>[2],
+): string {
+  const ref = ownReference(line.bankReference);
+  return ref === null
+    ? lineKey(iban, currency, line)
+    : JSON.stringify([iban, currency, 'bank', ref, line.bookingDate, line.amount]);
 }
 
 /** The hash of a line from what it says and its count among the statement's identical lines. */

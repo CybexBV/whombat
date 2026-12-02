@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CamtError, momentOf, parseCamt053 } from './camt053';
+import { CamtError, lineKey, momentOf, movementKey, ownReference, parseCamt053 } from './camt053';
 
 const fixture = readFileSync(new URL('./fixtures/camt053-two-statements.xml', import.meta.url), 'utf8');
 
@@ -314,5 +315,175 @@ describe('a statement’s times', () => {
       expect(momentOf(text, 'either'), text).toBeNull();
     expect(momentOf('2026-01-01T10:00:00', 'date')).toBeNull();
     expect(momentOf('2026-01-01', 'time')).toBeNull();
+  });
+});
+
+describe('a statement’s day given empty, or with a zone no clock keeps', () => {
+  const said = (xml: string) =>
+    parseCamt053(xml)
+      .statements[0]?.problems.filter((p) => p.code === 'unreadable')
+      .map((p) => p.at);
+  const range = '<Acct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></Acct>';
+  const withRange = (inner: string) =>
+    v02('111.00', received).replace(range, `<FrToDt>${inner}</FrToDt>${range}`);
+
+  it('refuses a value or booking day given empty, never storing the line without one', () => {
+    for (const empty of [
+      '<ValDt><Dt></Dt></ValDt>',
+      '<ValDt><Dt> </Dt></ValDt>',
+      '<ValDt/>',
+      '<ValDt><DtTm/></ValDt>',
+    ]) {
+      const file = parseCamt053(v02('111.00', received.replace('<ValDt><Dt>2026-12-01</Dt></ValDt>', empty)));
+      expect(file.statements[0]?.problems, empty).toEqual([
+        { code: 'unreadable', at: 'statement S-1 line 1' },
+      ]);
+      expect(file.statements[0]?.entries, empty).toEqual([]);
+    }
+    const noBooking = received.replace('<BookgDt><Dt>2026-12-01</Dt></BookgDt>', '<BookgDt></BookgDt>');
+    expect(said(v02('111.00', noBooking))).toEqual(['statement S-1 line 1']);
+    // Left out, it is a day the file doesn't give: the line stays, without it.
+    const [none] = parseCamt053(
+      v02('111.00', received.replace('<ValDt><Dt>2026-12-01</Dt></ValDt>', '')),
+    ).statements;
+    expect(none).toMatchObject({ problems: [] });
+    expect(none?.entries[0]?.valueDate).toBeNull();
+  });
+
+  it('refuses the statement’s days given empty, in its range or on a balance', () => {
+    expect(said(withRange('<FrDtTm></FrDtTm><ToDtTm>2026-12-01T23:59:59</ToDtTm>'))).toEqual([
+      'statement S-1 dates',
+    ]);
+    expect(said(withRange('<FrDt>2026-11-30</FrDt><ToDt/>'))).toEqual(['statement S-1 dates']);
+    expect(said(withRange(''))).toEqual(['statement S-1 dates']);
+    expect(
+      said(v02('111.00', received).replace('<Dt><Dt>2026-11-30</Dt></Dt>', '<Dt><Dt></Dt></Dt>')),
+    ).toEqual(['statement S-1 dates']);
+  });
+
+  it('reads a zone up to 14 hours from UTC and no further', () => {
+    expect(momentOf('2026-01-01T10:00:00+14:00', 'time')?.at).toBe('2025-12-31T20:00:00.000Z');
+    expect(momentOf('2026-01-01T10:00:00-12:00', 'time')?.at).toBe('2026-01-01T22:00:00.000Z');
+    expect(momentOf('2026-01-01-14:00', 'date')).toEqual({ day: '2026-01-01', at: null });
+    for (const text of [
+      '2026-01-01T10:00:00+14:59',
+      '2026-01-01T10:00:00-14:01',
+      '2026-01-01T10:00:00+15:00',
+    ])
+      expect(momentOf(text, 'time'), text).toBeNull();
+    expect(momentOf('2026-01-01+14:30', 'date')).toBeNull();
+    expect(
+      said(withRange('<FrDtTm>2026-11-30T00:00:00+14:59</FrDtTm><ToDtTm>2026-12-01T23:59:59</ToDtTm>')),
+    ).toEqual(['statement S-1 dates']);
+  });
+});
+
+describe('a statement’s times on its balances', () => {
+  const balanceTimes = (open: string, close: string) =>
+    v02('111.00', received)
+      .replace('<Dt><Dt>2026-11-30</Dt></Dt>', `<Dt><DtTm>${open}</DtTm></Dt>`)
+      .replace('<Dt><Dt>2026-12-01</Dt></Dt>', `<Dt><DtTm>${close}</DtTm></Dt>`);
+
+  it('keeps the times of the balances that give the statement’s days', () => {
+    const [statement] = parseCamt053(balanceTimes('2026-12-01T00:00:00', '2026-12-01T11:59:59')).statements;
+    expect(statement).toMatchObject({
+      fromDate: '2026-12-01',
+      toDate: '2026-12-01',
+      fromAt: '2026-12-01T00:00:00.000Z',
+      toAt: '2026-12-01T11:59:59.000Z',
+      problems: [],
+    });
+  });
+
+  it('takes no balance’s time for an end its range gives', () => {
+    const range = '<Acct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></Acct>';
+    const xml = balanceTimes('2026-12-01T00:00:00', '2026-12-01T11:59:59').replace(
+      range,
+      `<FrToDt><FrDt>2026-12-01</FrDt><ToDt>2026-12-01</ToDt></FrToDt>${range}`,
+    );
+    expect(parseCamt053(xml).statements[0]).toMatchObject({ fromAt: null, toAt: null, problems: [] });
+  });
+
+  it('refuses balance times that run backwards', () => {
+    const [statement] = parseCamt053(balanceTimes('2026-12-01T12:00:00', '2026-12-01T08:00:00')).statements;
+    expect(statement?.problems).toEqual([{ code: 'unreadable', at: 'statement S-1 dates' }]);
+  });
+});
+
+describe('a statement without the bank’s id', () => {
+  const range = '<Acct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></Acct>';
+  const anonymous = (times: string) =>
+    v02('111.00', received).replace('<Id>S-1</Id>', '').replace(range, `${times}${range}`);
+
+  it('is told apart by its times, and keeps the reference it always had without them', () => {
+    const ref = (xml: string) => parseCamt053(xml).statements[0]?.statementRef;
+    const morning = anonymous(
+      '<FrToDt><FrDtTm>2026-11-30T00:00:00</FrDtTm><ToDtTm>2026-12-01T11:59:59</ToDtTm></FrToDt>',
+    );
+    const afternoon = anonymous(
+      '<FrToDt><FrDtTm>2026-11-30T12:00:00</FrDtTm><ToDtTm>2026-12-01T23:59:59</ToDtTm></FrToDt>',
+    );
+    expect(ref(morning)).not.toBe(ref(afternoon));
+    expect(ref(morning)).toBe(ref(morning));
+    // Days only: the reference a statement stored before the times counted gets again.
+    const [days] = parseCamt053(anonymous('')).statements;
+    const legacy = createHash('sha256')
+      .update(
+        JSON.stringify([
+          days?.iban,
+          days?.currency,
+          days?.fromDate,
+          days?.toDate,
+          days?.openingBalance,
+          days?.closingBalance,
+          days?.entries.map((e) => e.lineHash),
+        ]),
+      )
+      .digest('hex');
+    expect(days?.statementRef).toBe(`auto-${legacy.slice(0, 32)}`);
+  });
+});
+
+describe('which movement a line is', () => {
+  const line = (ref: string | null, e2e: string | null, words: string) => ({
+    bookingDate: '2026-12-01' as const,
+    valueDate: '2026-12-01' as const,
+    amount: -1000,
+    bankReference: ref,
+    endToEndId: e2e,
+    counterpartyIban: null,
+    description: words,
+  });
+  const iban = 'NL91ABNA0417164300';
+
+  it('is the bank’s reference with its day and amount, whatever text an export adds', () => {
+    const short = line('BANK-7', null, 'Huur');
+    const long = line('BANK-7', 'E2E-1', 'Huur december, kenmerk 42');
+    expect(movementKey(iban, 'EUR', short)).toBe(movementKey(iban, 'EUR', long));
+    expect(lineKey(iban, 'EUR', short)).not.toBe(lineKey(iban, 'EUR', long));
+    expect(movementKey(iban, 'EUR', short)).not.toBe(movementKey(iban, 'EUR', { ...short, amount: -1200 }));
+  });
+
+  it('is all a line says without the bank’s reference: a payer’s id or a placeholder is no reference', () => {
+    const payer = line(null, 'E2E-1', 'Huur');
+    expect(movementKey(iban, 'EUR', payer)).toBe(lineKey(iban, 'EUR', payer));
+    for (const placeholder of ['NONREF', 'notprovided']) {
+      const l = line(placeholder, null, 'Huur');
+      expect(ownReference(placeholder), placeholder).toBeNull();
+      expect(movementKey(iban, 'EUR', l), placeholder).toBe(lineKey(iban, 'EUR', l));
+    }
+  });
+
+  it('counts a statement’s lines of one movement, whatever their words', () => {
+    const entry = (words: string) =>
+      received
+        .replace('<AcctSvcrRef>', '')
+        .replace('<Sts>BOOK</Sts>', '<Sts>BOOK</Sts><AcctSvcrRef>BANK-7</AcctSvcrRef>')
+        .replace('INV-2026-0100', words);
+    const [statement] = parseCamt053(v02('232.00', entry('Eerste') + entry('Tweede'))).statements;
+    expect(statement?.entries.map((e) => [e.occurrence, e.movementOccurrence])).toEqual([
+      [0, 0],
+      [0, 1],
+    ]);
   });
 });

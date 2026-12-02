@@ -103,6 +103,11 @@ export const BankLineIn = z.object({
   lineHash: z.string().regex(/^[0-9a-f]{64}$/),
   /** Its count among the statement's identical lines before it (the count in its hash). */
   occurrence: z.number().int().min(0),
+  /**
+   * Its count among the statement's lines of the same movement before it (`movementKey`: one bank reference, day and
+   * amount). Absent on a chunk cut before it was kept: its `occurrence`.
+   */
+  movementOccurrence: z.number().int().min(0).optional(),
   /** Its place among the statement's entries, from 1, as a problem names it. */
   position: z.number().int().min(1).optional(),
   /** The preview found another statement brought this movement already: it is skipped, never stored twice. */
@@ -219,6 +224,12 @@ export const ImportDepends = z.object({
     .optional(),
   /** The opening of the books' first day as the preview compared the file with (`openingRevision`). */
   opening: z.object({ date: Day, revision: z.number().int().min(0) }).optional(),
+  /**
+   * The order a bank statement file's statements are cut into chunks in (`StatementOrder`): `times`, by their days and
+   * then the bank's times. Absent on a preview made before it was kept, whose run an earlier release may have started:
+   * by their days only, so it goes on at the chunk it stopped at.
+   */
+  statementOrder: z.literal('times').optional(),
   /**
    * The payroll runs, by their full references, whose warning that they were imported before with another period or
    * other lines the preview's list shows (one each): a chunk leaves exactly these as they were. A run found changed

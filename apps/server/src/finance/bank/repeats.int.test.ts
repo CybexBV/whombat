@@ -604,3 +604,321 @@ describe('the bank lines still to book', () => {
     expect(second.lines.map((l: { bookingDate: string }) => l.bookingDate)).toEqual(['2026-01-02']);
   });
 });
+
+/** A booked line with the bank's own reference, the payer's end-to-end id, or both. */
+const referenced = (
+  amount: string,
+  side: 'CRDT' | 'DBIT',
+  day: string,
+  info: string,
+  refs: { bank?: string; payer?: string },
+) => `
+      <Ntry>
+        <Amt Ccy="EUR">${amount}</Amt><CdtDbtInd>${side}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>${day}</Dt></BookgDt><ValDt><Dt>${day}</Dt></ValDt>
+        ${refs.bank ? `<AcctSvcrRef>${refs.bank}</AcctSvcrRef>` : ''}
+        <NtryDtls><TxDtls>${refs.payer ? `<Refs><EndToEndId>${refs.payer}</EndToEndId></Refs>` : ''}
+          <RmtInf><Ustrd>${info}</Ustrd></RmtInf></TxDtls></NtryDtls>
+      </Ntry>`;
+
+/** The statement without the bank's id: the importer makes its reference from what it says. */
+const withoutId = (bytes: Buffer, id: string) =>
+  Buffer.from(bytes.toString('utf8').replace(`<Id>${id}</Id>`, ''));
+
+/** The statement with its times on its opening and closing balance instead of in `FrToDt`. */
+const timesOnBalances = (bytes: Buffer) => {
+  const xml = bytes.toString('utf8');
+  const [, from, to] = /<FrToDt><FrDtTm>([^<]*)<\/FrDtTm><ToDtTm>([^<]*)<\/ToDtTm><\/FrToDt>/.exec(xml) ?? [];
+  return Buffer.from(
+    xml
+      .replace(/<FrToDt>.*?<\/FrToDt>/, '')
+      .replace(
+        '<CdtDbtInd>CRDT</CdtDbtInd></Bal>',
+        `<CdtDbtInd>CRDT</CdtDbtInd><Dt><DtTm>${from}</DtTm></Dt></Bal>`,
+      )
+      .replace(
+        /(<Cd>CLBD<\/Cd><\/CdOrPrtry><\/Tp><Amt Ccy="EUR">[^<]*<\/Amt><CdtDbtInd>CRDT<\/CdtDbtInd>)<\/Bal>/,
+        `$1<Dt><DtTm>${to}</DtTm></Dt></Bal>`,
+      ),
+  );
+};
+
+/** Commits a chunk by hand, as a runner that cut it earlier would; the refusal's code, or `ok`. */
+async function commitChunk(importId: string, index: number, chunk: { rows: number; work: unknown }) {
+  try {
+    await t.services.pipeline.commit(
+      financeImportChunk,
+      { importId, chunk: index, total: chunk.rows, rows: chunk.rows, work: chunk.work as never },
+      AS,
+    );
+    return 'ok';
+  } catch (error) {
+    return (error as { extra?: { details?: { code?: string } } }).extra?.details?.code ?? 'error';
+  }
+}
+
+const DAY5: [string, string] = ['2026-01-05T00:00:00', '2026-01-05T23:59:59'];
+const AM: [string, string] = ['2026-01-05T00:00:00', '2026-01-05T11:59:59'];
+const PM: [string, string] = ['2026-01-05T12:00:00', '2026-01-05T23:59:59'];
+
+describe('a bank line with the bank’s own reference', () => {
+  it('is the movement that reference names, whatever words a re-export adds', async () => {
+    const adminId = await administration('Re-exported reference');
+    const iban = 'NL51RABO0123456760';
+    await bankAccount(adminId, iban);
+    const rent = (info: string, payer?: string) =>
+      referenced('10.00', 'DBIT', '2026-01-05', info, { bank: 'BANK-77', ...(payer ? { payer } : {}) });
+    const first = statement(iban, 'REF-1', DAY5, ['100.00', '90.00'], rent('Huur'));
+    expect((await run((await preview(adminId, 'ref-1.xml', first)).id)).import.status).toBe('done');
+    // Another statement id, the payer's id and a longer text: the same movement.
+    const again = statement(
+      iban,
+      'REF-2',
+      DAY5,
+      ['100.00', '90.00'],
+      rent('Huur januari, kenmerk 42', 'E2E-9'),
+    );
+    const imp = await preview(adminId, 'ref-2.xml', again);
+    expect(imp.preview.problems).toEqual([]);
+    expect(imp.preview.counts).toMatchObject({ bankLines: 1, bankLinesNew: 0 });
+    expect((await run(imp.id)).import.summary).toMatchObject({ bankLines: 0, bankLinesSkipped: 1 });
+    expect(await stored(adminId)).toEqual({ statements: 2, lines: 1 });
+  });
+
+  it('is refused under another day or amount, stored before, in the same file, or under the lock', async () => {
+    const adminId = await administration('Reference with other figures');
+    const iban = 'NL24RABO0123456761';
+    await bankAccount(adminId, iban);
+    const day = (id: string, date: string, amount: string, ref: string) =>
+      statement(
+        iban,
+        id,
+        [`${date}T00:00:00`, `${date}T23:59:59`],
+        ['100.00', (100 - Number(amount)).toFixed(2)],
+        referenced(amount, 'DBIT', date, 'Huur', { bank: ref }),
+      );
+    expect(
+      (await run((await preview(adminId, 'c-1.xml', day('C-1', '2026-01-05', '10.00', 'BANK-1'))).id)).import
+        .status,
+    ).toBe('done');
+    const other = await preview(adminId, 'c-2.xml', day('C-2', '2026-01-06', '12.00', 'BANK-1'));
+    expect(blocking(other)).toEqual([{ code: 'duplicate', at: 'statement C-2 line 1', blocking: true }]);
+    const inFile = await preview(
+      adminId,
+      'c-3.xml',
+      together(day('C-3', '2026-01-07', '10.00', 'BANK-3'), day('C-4', '2026-01-08', '15.00', 'BANK-3')),
+    );
+    expect(blocking(inFile)).toEqual([{ code: 'duplicate', at: 'statement C-4 line 1', blocking: true }]);
+
+    // Cut before a file with the same reference on another day came in: refused when its chunk is stored.
+    const late = day('C-5', '2026-01-09', '10.00', 'BANK-5');
+    const imp = await preview(adminId, 'c-5.xml', late);
+    expect(blocking(imp)).toEqual([]);
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, start: false }, AS);
+    const decided = await previewCamt(t.services.db, TEST_BURROW_ID, adminId, imp.documentId, late);
+    const { file } = readCamt(late);
+    const [chunk] = file ? camtChunks(file, 2000, decided.decided) : [];
+    if (!chunk) throw new Error('no chunk');
+    expect(
+      (await run((await preview(adminId, 'c-6.xml', day('C-6', '2026-01-12', '20.00', 'BANK-5'))).id)).import
+        .status,
+    ).toBe('done');
+    expect(await commitChunk(imp.id, 0, chunk)).toBe('import_problems');
+    expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
+  });
+});
+
+describe('two statements of one day told apart by their times', () => {
+  it('keeps two movements the payer gave one end-to-end id', async () => {
+    const adminId = await administration('One payer id, twice');
+    const iban = 'NL94RABO0123456762';
+    await bankAccount(adminId, iban);
+    const fee = referenced('10.00', 'DBIT', '2026-01-05', 'Contributie', { payer: 'LID-2026' });
+    // The balances alone would take the afternoon for the morning again: both open at €100 and close at €90.
+    const morning = statement(iban, 'PAY-AM', AM, ['100.00', '90.00'], fee);
+    const afternoon = statement(iban, 'PAY-PM', PM, ['100.00', '90.00'], fee);
+    const both = await preview(adminId, 'both.xml', together(morning, afternoon));
+    expect(both.preview.counts).toMatchObject({ bankLines: 2, bankLinesNew: 2, bankLinesRepeated: 0 });
+    expect((await run((await preview(adminId, 'am.xml', morning)).id)).import.status).toBe('done');
+    const second = await preview(adminId, 'pm.xml', afternoon);
+    expect(second.preview.problems).toEqual([]);
+    expect(second.preview.counts.bankLinesNew).toBe(1);
+    expect((await run(second.id)).import.summary).toMatchObject({ bankLines: 1 });
+    expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
+  });
+
+  it('keeps two exports without the bank’s ids apart, and an exact re-export adds nothing', async () => {
+    // A €10 debit and its refund in the same words, morning and afternoon, each €100 to €100.
+    const pair =
+      plain('10.00', 'DBIT', '2026-01-05', 'Parkeren') + plain('10.00', 'CRDT', '2026-01-05', 'Parkeren');
+    for (const [name, iban, oneFile] of [
+      ['No ids, one file', 'NL67RABO0123456763', true],
+      ['No ids, two files', 'NL40RABO0123456764', false],
+    ] as const) {
+      const adminId = await administration(name);
+      await bankAccount(adminId, iban);
+      const morning = withoutId(statement(iban, 'NOID-AM', AM, ['100.00', '100.00'], pair), 'NOID-AM');
+      const afternoon = withoutId(statement(iban, 'NOID-PM', PM, ['100.00', '100.00'], pair), 'NOID-PM');
+      if (oneFile) {
+        const imp = await preview(adminId, 'day.xml', together(morning, afternoon));
+        expect(imp.preview.problems, name).toEqual([]);
+        expect(imp.preview.counts, name).toMatchObject({
+          statements: 2,
+          bankLinesNew: 4,
+          bankLinesRepeated: 0,
+        });
+        expect((await run(imp.id)).import.status, name).toBe('done');
+      } else
+        for (const [file, bytes] of [
+          ['am.xml', morning],
+          ['pm.xml', afternoon],
+        ] as const) {
+          const imp = await preview(adminId, file, bytes);
+          expect(imp.preview.problems, `${name} ${file}`).toEqual([]);
+          expect(imp.preview.counts.bankLinesNew, `${name} ${file}`).toBe(2);
+          expect((await run(imp.id)).import.status, `${name} ${file}`).toBe('done');
+        }
+      expect(await stored(adminId), name).toEqual({ statements: 2, lines: 4 });
+      const again = await preview(adminId, 'again.xml', reexported(morning));
+      expect(blocking(again), name).toEqual([]);
+      expect(again.preview.counts.bankLinesNew, name).toBe(0);
+    }
+  });
+
+  it('reads the times on the balances, and two exports told apart by them stay two', async () => {
+    const adminId = await administration('Times on balances');
+    const iban = 'NL13RABO0123456765';
+    await bankAccount(adminId, iban);
+    const coffee = plain('10.00', 'DBIT', '2026-01-05', 'Koffie');
+    const morning = timesOnBalances(statement(iban, 'BAL-AM', AM, ['100.00', '90.00'], coffee));
+    const afternoon = timesOnBalances(statement(iban, 'BAL-PM', PM, ['100.00', '90.00'], coffee));
+    expect((await run((await preview(adminId, 'am.xml', morning)).id)).import.status).toBe('done');
+    const second = await preview(adminId, 'pm.xml', afternoon);
+    expect(second.preview.problems).toEqual([]);
+    expect(second.preview.counts.bankLinesNew).toBe(1);
+    expect((await run(second.id)).import.status).toBe('done');
+    expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
+    const times = (await t.services.sql`
+      select statement_ref as ref, from_at is not null and to_at is not null as timed
+      from finance_bank_statements where admin_id = ${adminId} order by statement_ref
+    `) as unknown as { ref: string; timed: boolean }[];
+    expect(times).toEqual([
+      { ref: 'BAL-AM', timed: true },
+      { ref: 'BAL-PM', timed: true },
+    ]);
+  });
+
+  it('refuses a reused bank id whose times differ from the statement stored under it', async () => {
+    const adminId = await administration('Reused statement id');
+    const iban = 'NL83RABO0123456766';
+    await bankAccount(adminId, iban);
+    const coffee = plain('10.00', 'DBIT', '2026-01-05', 'Koffie');
+    expect(
+      (
+        await run(
+          (
+            await preview(adminId, 'am.xml', statement(iban, 'SAME', AM, ['100.00', '90.00'], coffee))
+          ).id,
+        )
+      ).import.status,
+    ).toBe('done');
+    const imp = await preview(adminId, 'pm.xml', statement(iban, 'SAME', PM, ['100.00', '90.00'], coffee));
+    expect(blocking(imp)).toEqual([{ code: 'duplicate', at: 'statement SAME', blocking: true }]);
+  });
+});
+
+describe('the statement before a file', () => {
+  it('is the day’s last statement by times or balances, whichever came in first', async () => {
+    for (const [name, iban, shape] of [
+      ['Before by times', 'NL56RABO0123456767', (b: Buffer) => b],
+      ['Before by balances', 'NL29RABO0123456768', daysOnly],
+    ] as const) {
+      const adminId = await administration(name);
+      await bankAccount(adminId, iban);
+      const { morning, afternoon } = morningAndAfternoon(iban);
+      // The afternoon came in first: the morning is the newest stored, but the afternoon ends the day.
+      for (const [file, bytes] of [
+        ['pm.xml', shape(afternoon)],
+        ['am.xml', shape(morning)],
+      ] as const)
+        expect((await run((await preview(adminId, file, bytes)).id)).import.status, `${name} ${file}`).toBe(
+          'done',
+        );
+      const next = shape(
+        statement(
+          iban,
+          'NEXT',
+          ['2026-01-06T00:00:00', '2026-01-06T23:59:59'],
+          ['80.00', '70.00'],
+          plain('10.00', 'DBIT', '2026-01-06', 'Koffie'),
+        ),
+      );
+      const imp = await preview(adminId, 'next.xml', next);
+      expect(imp.preview.problems, name).toEqual([]);
+      expect(imp.preview.bank, name).toMatchObject({ followsOn: true });
+      expect(imp.preview.bank?.beforeUnknown, name).toBeUndefined();
+    }
+  });
+
+  it('says it can’t be told when the day’s statements close elsewhere in no known order, and says no gap', async () => {
+    const adminId = await administration('Before unknown');
+    const iban = 'NL02RABO0123456769';
+    await bankAccount(adminId, iban);
+    const day = (id: string, closing: string, entries: string) =>
+      daysOnly(statement(iban, id, DAY5, ['100.00', closing], entries));
+    for (const [file, bytes] of [
+      ['a.xml', day('UNB-A', '90.00', plain('10.00', 'DBIT', '2026-01-05', 'Koffie'))],
+      ['b.xml', day('UNB-B', '70.00', plain('30.00', 'DBIT', '2026-01-05', 'Lunch'))],
+    ] as const)
+      expect((await run((await preview(adminId, file, bytes)).id)).import.status, file).toBe('done');
+    const next = daysOnly(
+      statement(
+        iban,
+        'UNB-NEXT',
+        ['2026-01-06T00:00:00', '2026-01-06T23:59:59'],
+        ['90.00', '80.00'],
+        plain('10.00', 'DBIT', '2026-01-06', 'Koffie'),
+      ),
+    );
+    const imp = await preview(adminId, 'next.xml', next);
+    expect(imp.preview.problems).toEqual([]);
+    expect(imp.preview.bank).toMatchObject({ followsOn: null, beforeUnknown: true });
+  });
+});
+
+describe('a statement file whose run an earlier release started', () => {
+  it('goes on in the order that release cut its chunks in', async () => {
+    const adminId = await administration('Run before the times');
+    const iban = 'NL72RABO0123456770';
+    await bankAccount(adminId, iban);
+    const { morning, afternoon } = morningAndAfternoon(iban);
+    // The afternoon first in the file: by days only it was cut first; by times the morning comes first.
+    const bytes = together(afternoon, morning);
+    const imp = await preview(adminId, 'day.xml', bytes);
+    expect(imp.preview.problems).toEqual([]);
+    // A preview made before the order was kept says none.
+    await t.services.sql`
+      update finance_imports
+      set progress = jsonb_set(progress, '{next,depends}', (progress #> '{next,depends}') - 'statementOrder')
+      where id = ${imp.id}
+    `;
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 1, start: false }, AS);
+    // That release committed its first chunk and stopped: by days only, the afternoon's head and line, then the
+    // morning's head. Made here from the chunks cut by times (morning first), as that release had them.
+    const decided = await previewCamt(t.services.db, TEST_BURROW_ID, adminId, imp.documentId, bytes);
+    const { file } = readCamt(bytes);
+    type Bank = { statements: object[]; lines: object[] };
+    const timed = file ? camtChunks(file, 1, decided.decided).map((c) => c.work as unknown as Bank) : [];
+    const [amHead, pmHead] = timed[0]?.statements ?? [];
+    const pmLine = timed[1]?.lines[0];
+    if (!amHead || !pmHead || !pmLine) throw new Error('no chunk');
+    const first = {
+      rows: 1,
+      work: { type: 'bank', statements: [pmHead, amHead], lines: [{ ...pmLine, statement: 0 }] },
+    };
+    expect(await commitChunk(imp.id, 0, first)).toBe('ok');
+    expect(await stored(adminId)).toEqual({ statements: 2, lines: 1 });
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('done');
+    expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
+  });
+});

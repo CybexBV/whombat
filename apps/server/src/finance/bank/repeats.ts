@@ -2,14 +2,18 @@
  * Whether a bank line that says what a line stored before says is that line again or a movement of its own
  * (docs/architecture/finance.md, Imports).
  *
- * A line with a bank reference or an end-to-end id is the line stored under the same hash: the bank gives each movement
- * its own. A line without either says only its days, amount, counterparty and words, and two movements can say the same
- * (a €10 coffee in the morning and another in the afternoon). Such a line counts as one stored before only when its
- * statement can't have left that one out: the same statement (an exact re-import, an import that stopped going on), or
- * one whose part of the day holds this line's (an extract inside a longer statement, two exports that overlap).
+ * A line with the bank's own reference is the movement stored under that reference for its day and amount, whatever
+ * text either export adds (`movementKey`): the bank gives each movement its own. The same reference stored with another
+ * day or amount is a conflict, which keeps the import from running (`refConflicts`). A line without it says only its
+ * days, amount, counterparty, words and perhaps the payer's end-to-end id (which a payer may use twice), and two
+ * movements can say the same (a €10 coffee in the morning and another in the afternoon). Such a line counts as one
+ * stored before only when its statement can't have left that one out: the same statement (an exact re-import, an
+ * import that stopped going on), or one whose part of the day holds this line's (an extract inside a longer statement,
+ * two exports that overlap).
  *
- * On a day where one statement ends and the other starts, their times tell first when both give them: hours that don't
- * meet share no line, and one statement whose hours hold the other's holds its every line. Otherwise the balances tell:
+ * On a day where one statement ends and the other starts, their times tell first: hours that don't meet share no line
+ * (one's end before the other's start says so on its own), and one statement whose hours hold the other's holds its
+ * every line. Otherwise the balances tell:
  * the money between the one's closing and the other's opening is what moved in the hours both hold, if they overlap.
  * Weighed against every line the other statement holds that day (also those another statement brought before it), the
  * two overlap there only when all the lines both hold make that money and no smaller set of them does; they share no
@@ -21,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeBankLines, financeBankStatements } from '../../db/schema/index';
-import { lineKey } from '../formats/camt053';
+import { movementKey, ownReference } from '../formats/camt053';
 
 /** A statement's days, times and balances, under its reference (one account's statements never share one). */
 export interface Span {
@@ -38,13 +42,15 @@ export interface Span {
 /** A line of the statement being imported, as deciding needs it. */
 export interface Line {
   day: string;
-  /** What it says (`lineKey`). */
+  /** Which movement it is (`movementKey`). */
   key: string;
-  /** Its count among the statement's identical lines before it. */
+  /** Its count among the statement's lines of the same movement before it. */
   occurrence: number;
   amount: number;
-  /** It has a bank reference or an end-to-end id. */
+  /** It has the bank's own reference. */
   referenced: boolean;
+  /** That reference (`ownReference`), for the conflicts under it. */
+  bankRef?: string | null;
 }
 
 /**
@@ -57,6 +63,8 @@ export interface Held {
   day: string;
   key: string;
   amount: number;
+  /** The bank's own reference of the line (`ownReference`), when it has one. */
+  bankRef?: string | null;
 }
 
 export type Relation = 'same' | 'apart' | 'unclear';
@@ -66,8 +74,29 @@ export type Verdict = 'repeat' | 'new' | 'unclear';
 export const ownLineHash = (lineHash: string, statementRef: string): string =>
   createHash('sha256').update(`${lineHash}@${statementRef}`).digest('hex');
 
-export const isReferenced = (line: { bankRef: string | null; endToEndId: string | null }): boolean =>
-  line.bankRef !== null || line.endToEndId !== null;
+/** Whether a line has the bank's own reference, which names its movement (a payer's end-to-end id doesn't). */
+export const isReferenced = (line: { bankRef: string | null }): boolean =>
+  ownReference(line.bankRef) !== null;
+
+/**
+ * Per line, whether the bank's reference it has is stored under another statement (or brought by one earlier in the
+ * file) only with another day or amount: one reference, two movements' figures. `others` are the lines of the other
+ * statements with any of these references. A reference that is there with this line's figures too is no conflict (a
+ * bank that reuses one in a statement keeps each line's figures).
+ */
+export function refConflicts(lines: readonly Line[], others: readonly Held[]): boolean[] {
+  const byRef = new Map<string, Set<string>>();
+  for (const o of others) {
+    if (!o.bankRef) continue;
+    const keys = byRef.get(o.bankRef) ?? new Set<string>();
+    keys.add(o.key);
+    byRef.set(o.bankRef, keys);
+  }
+  return lines.map((l) => {
+    const keys = l.bankRef ? byRef.get(l.bankRef) : undefined;
+    return keys !== undefined && !keys.has(l.key);
+  });
+}
 
 /** Whether on `day` one of the two statements ends and the other starts: only then the balances must tell. */
 export function meets(n: Span, q: Span, day: string): boolean {
@@ -119,11 +148,14 @@ export function relation(
   return could.has('all') || could.has('some') ? 'unclear' : 'apart';
 }
 
-/** What the two statements' times say, when both give them: apart, one inside the other, or nothing (they cross). */
-function byHours(n: Span, q: Span): Relation | null {
+/**
+ * What the two statements' times say: apart when one ends before the other starts (those two times alone say it), one
+ * inside the other when both give all four, else nothing (they cross, or too few are given).
+ */
+export function byHours(n: Span, q: Span): Relation | null {
   const [nf, nt, qf, qt] = [n.fromAt, n.toAt, q.fromAt, q.toAt];
+  if ((nf != null && qt != null && nf > qt) || (qf != null && nt != null && qf > nt)) return 'apart';
   if (nf == null || nt == null || qf == null || qt == null) return null;
-  if (nf > qt || qf > nt) return 'apart';
   if ((nf <= qf && qt <= nt) || (qf <= nf && nt <= qt)) return 'same';
   return null;
 }
@@ -245,6 +277,59 @@ export interface StoredLine extends Held {
   lineHash: string;
 }
 
+/** A stored line as the movement it is (`movementKey`), with its bank reference. */
+function movementOfRow(
+  iban: string,
+  r: {
+    bookingDate: string;
+    valueDate: string | null;
+    amount: number;
+    currency: string;
+    bankRef: string | null;
+    endToEndId: string | null;
+    counterpartyIban: string | null;
+    description: string;
+  },
+): { key: string; bankRef: string | null } {
+  return {
+    key: movementKey(iban, r.currency, { ...r, bankReference: r.bankRef }),
+    bankRef: ownReference(r.bankRef),
+  };
+}
+
+/** The lines stored for a bank account under some of the bank's references, on any day, with their statements' ids. */
+export async function storedWithRefs(
+  db: Db | Tx,
+  account: { id: string; iban: string },
+  refs: readonly string[],
+): Promise<(Held & { statementId: string })[]> {
+  if (refs.length === 0) return [];
+  const l = financeBankLines;
+  const rows = await db
+    .select({
+      statementId: l.statementId,
+      ref: financeBankStatements.statementRef,
+      bookingDate: l.bookingDate,
+      valueDate: l.valueDate,
+      amount: l.amount,
+      currency: l.currency,
+      bankRef: l.bankRef,
+      endToEndId: l.endToEndId,
+      counterpartyIban: l.counterpartyIban,
+      description: l.description,
+    })
+    .from(l)
+    .innerJoin(financeBankStatements, eq(financeBankStatements.id, l.statementId))
+    .where(and(eq(l.bankAccountId, account.id), inArray(l.bankRef, [...new Set(refs)])));
+  return rows.map((r) => ({
+    statementId: r.statementId,
+    statement: r.ref,
+    day: r.bookingDate,
+    amount: r.amount,
+    ...movementOfRow(account.iban, r),
+  }));
+}
+
 /** The lines stored for a bank account on some days, each with its statement's reference and span. */
 export async function storedOn(
   db: Db | Tx,
@@ -286,15 +371,7 @@ export async function storedOn(
       day: r.bookingDate,
       amount: r.amount,
       lineHash: r.lineHash,
-      key: lineKey(account.iban, r.currency, {
-        bookingDate: r.bookingDate,
-        valueDate: r.valueDate,
-        amount: r.amount,
-        bankReference: r.bankRef,
-        endToEndId: r.endToEndId,
-        counterpartyIban: r.counterpartyIban,
-        description: r.description,
-      }),
+      ...movementOfRow(account.iban, r),
     };
   });
   return { lines, spans };
