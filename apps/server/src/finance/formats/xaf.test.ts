@@ -360,6 +360,49 @@ describe('a value an audit file gives but that can’t be read', () => {
     }
   });
 
+  it('refuses an empty day it gives where a day is used, never reading it as one left out', () => {
+    for (const empty of ['<opBalDate></opBalDate>', '<opBalDate/>', '<opBalDate> </opBalDate>']) {
+      const { file, said } = unreadable('<opBalDate>2026-01-01</opBalDate>', empty);
+      expect(said, empty).toEqual(['opening date']);
+      expect(file.opening?.date, empty).toBeNull();
+    }
+    expect(unreadable('<startDate>2026-01-01</startDate>', '<startDate/>').said).toEqual([
+      'header start date',
+    ]);
+    expect(unreadable('<trDt>2026-01-15</trDt>', '<trDt></trDt>').said).toEqual([
+      'journal 70 transaction 2026001 date',
+    ]);
+    // An empty line day isn't the transaction's.
+    const { file, said } = unreadable(
+      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>',
+      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate></effDate>',
+    );
+    expect(said).toEqual(['journal 70 transaction 2026001 line 1 date']);
+    expect(file.journals.flatMap((j) => j.transactions)[0]?.lines[0]?.date).toBeNull();
+  });
+
+  it('takes a time zone of at most ±14:00', () => {
+    for (const text of ['2026-01-01+14:00', '2026-01-01-14:00', '2026-01-01T23:59:59+13:59']) {
+      const read = parseXaf(changed('<opBalDate>2026-01-01</opBalDate>', `<opBalDate>${text}</opBalDate>`));
+      expect(read.problems, text).toEqual([]);
+      expect(read.opening?.date, text).toBe('2026-01-01');
+    }
+    for (const text of ['2026-01-01+14:59', '2026-01-01-14:01', '2026-01-01T00:00:00+15:00']) {
+      const { file, said } = unreadable(
+        '<opBalDate>2026-01-01</opBalDate>',
+        `<opBalDate>${text}</opBalDate>`,
+      );
+      expect(said, text).toEqual(['opening date']);
+      expect(file.opening?.date, text).toBeNull();
+    }
+    // A day nothing reads stays unread, never refused.
+    const created = parseXaf(
+      changed('<dateCreated>2026-03-01</dateCreated>', '<dateCreated>2026-03-01+14:59</dateCreated>'),
+    );
+    expect(created.problems).toEqual([]);
+    expect(created.header.created).toBeNull();
+  });
+
   it('refuses header days that run backwards, whichever import reads the file', () => {
     const file = parseXaf(changed('<endDate>2026-12-31</endDate>', '<endDate>2025-12-31</endDate>'));
     expect(codes(file)).toContain('unreadable @ header dates');
