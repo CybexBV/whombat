@@ -111,13 +111,13 @@ describe('diggerSwitch', () => {
 describe('diggerSwitchText', () => {
   it('fills the assistant name in English and Dutch', () => {
     const en = diggerSwitchText('Dusty', 'en-GB');
-    expect(en.label).toBe('Use Whombat Engine');
+    expect(en.label).toBe('Use Digger');
     expect(en.hint).toContain('Dusty');
     expect(en.hint).toContain('Whombat’s');
     expect(en.hint).toContain('Beta');
 
     const nl = diggerSwitchText('Dusty', 'nl-NL');
-    expect(nl.label).toBe('Whombat Engine gebruiken');
+    expect(nl.label).toBe('Digger gebruiken');
     expect(nl.hint).toContain('Dusty');
     expect(nl.hint).toContain('Whombats');
     expect(nl.hint).toContain('Beta');

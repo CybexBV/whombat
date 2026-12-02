@@ -38,7 +38,7 @@ export function forgetDiggerSessionOverSocket(
     };
     const onAbort = () => finish(new Error('aborted'));
     const timer = setTimeout(
-      () => finish(new Error('Whombat Engine didn’t answer session.forget in time')),
+      () => finish(new Error('Digger didn’t answer session.forget in time')),
       timeoutMs,
     );
     timer.unref?.();
@@ -51,7 +51,7 @@ export function forgetDiggerSessionOverSocket(
         const msg = parsed.message;
         if (!handshaken) {
           if (msg.type !== 'ready')
-            return finish(new Error(`Unexpected Whombat Engine handshake reply: ${msg.type}`));
+            return finish(new Error(`Unexpected Digger handshake reply: ${msg.type}`));
           handshaken = true;
           sendDiggerClientMessage(socket, { type: 'session.forget', sessionId: normalized });
           return;
@@ -59,9 +59,8 @@ export function forgetDiggerSessionOverSocket(
         if (msg.type === 'session.forgotten') return finish(null, msg.dropped);
         if (msg.type === 'protocol.error') return finish(new Error(msg.message));
       },
-      onOversized: (limit) => finish(new Error(`Whombat Engine line exceeded ${limit} bytes`)),
-      onClose: () =>
-        finish(new Error('Whombat Engine closed the connection before answering session.forget')),
+      onOversized: (limit) => finish(new Error(`Digger line exceeded ${limit} bytes`)),
+      onClose: () => finish(new Error('Digger closed the connection before answering session.forget')),
     });
     sendDiggerClientMessage(socket, { type: 'hello', v: DIGGER_PROTOCOL_VERSION });
   });

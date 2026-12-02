@@ -22,7 +22,7 @@ export interface PodStatus {
 
 /** Raised by `podDiggerConnect(..., { ifRunning: true })` when the pod has not started Digger yet. */
 export class PodDiggerNotRunningError extends Error {
-  constructor(message = 'Whombat Engine is not running in this pod') {
+  constructor(message = 'Digger is not running in this pod') {
     super(message);
     this.name = 'PodDiggerNotRunningError';
   }
@@ -196,7 +196,7 @@ export async function podDiggerConnect(
     }
     if (!answer.ok) {
       if (answer.notRunning) throw new PodDiggerNotRunningError(answer.error);
-      throw new Error(answer.error ?? 'the pod refused the Whombat Engine connection');
+      throw new Error(answer.error ?? 'the pod refused the Digger connection');
     }
     if (rest.length) socket.unshift(rest);
     return { socket, pid: answer.pid ?? null };

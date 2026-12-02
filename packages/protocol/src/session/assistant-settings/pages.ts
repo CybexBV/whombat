@@ -143,7 +143,7 @@ export const SETTINGS_PAGES = {
     where: 'Settings → AI and model → AI on this Whombat',
     path: 'settings?tab=advanced&part=ai',
     about:
-      'the AI programs, Whombat Engine (on Beta), the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network)',
+      'the AI programs, Digger (on Beta), the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network)',
   },
   'advanced.spend': {
     where: 'Usage',
@@ -319,7 +319,7 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
   'advanced.ai': {
     where: 'Instellingen → AI en model → AI op deze Whombat',
     about:
-      'de AI-programma’s, Whombat Engine (op Beta), de AI-gateway en een eigen AI-model (OpenAI-compatibel over https of lokaal op je netwerk)',
+      'de AI-programma’s, Digger (op Beta), de AI-gateway en een eigen AI-model (OpenAI-compatibel over https of lokaal op je netwerk)',
   },
   'advanced.spend': {
     where: 'Verbruik',

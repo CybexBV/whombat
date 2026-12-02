@@ -196,7 +196,7 @@ const diggerConns = new Set();
 
 function startDigger() {
   if (!config.digger || stopping) {
-    return Promise.reject(new Error('Whombat Engine isn’t configured in this pod'));
+    return Promise.reject(new Error('Digger isn’t configured in this pod'));
   }
   if (digger.child && alive(digger.child) && digger.readyPromise) return digger.readyPromise;
   if (digger.timer) {
@@ -243,27 +243,26 @@ function startDigger() {
         reject(err);
       } else resolve();
     };
-    const timer = setTimeout(() => finish(new Error('Whombat Engine didn’t become ready in time')), startMs);
+    const timer = setTimeout(() => finish(new Error('Digger didn’t become ready in time')), startMs);
     timer.unref();
     const onData = (chunk) => {
       buf += chunk.toString('utf8');
       const nl = buf.indexOf('\n');
       if (nl < 0) {
-        if (buf.length > LINE_MAX) finish(new Error('Whombat Engine’s startup line was too long'));
+        if (buf.length > LINE_MAX) finish(new Error('Digger’s startup line was too long'));
         return;
       }
       const line = buf.slice(0, nl);
       if (!line.startsWith('{"ready":true')) {
-        finish(new Error(`Whombat Engine said ${line.slice(0, 200)}`));
+        finish(new Error(`Digger said ${line.slice(0, 200)}`));
         return;
       }
       digger.ready = true;
       relay(child.stdout, `digger ${child.pid ?? '?'}`);
       finish(null);
     };
-    const onExit = (code, signal) =>
-      finish(new Error(`Whombat Engine exited before ready (${code ?? signal})`));
-    const onError = (err) => finish(new Error(`Whombat Engine couldn’t start (${err.code ?? err.message})`));
+    const onExit = (code, signal) => finish(new Error(`Digger exited before ready (${code ?? signal})`));
+    const onError = (err) => finish(new Error(`Digger couldn’t start (${err.code ?? err.message})`));
     child.stdout.on('data', onData);
     child.once('exit', onExit);
     child.once('error', onError);
@@ -367,7 +366,7 @@ function handOver(conn, cwd, rest) {
 
 async function handOverDigger(conn, request, rest) {
   if (!config.digger) {
-    conn.end(`${JSON.stringify({ ok: false, error: 'Whombat Engine isn’t configured in this pod' })}\n`);
+    conn.end(`${JSON.stringify({ ok: false, error: 'Digger isn’t configured in this pod' })}\n`);
     return;
   }
   if (request.cwd !== undefined) {
@@ -379,7 +378,7 @@ async function handOverDigger(conn, request, rest) {
   }
   if (request.ifRunning && !(digger.child && alive(digger.child) && digger.ready)) {
     conn.end(
-      `${JSON.stringify({ ok: false, notRunning: true, error: 'Whombat Engine is not running in this pod' })}\n`,
+      `${JSON.stringify({ ok: false, notRunning: true, error: 'Digger is not running in this pod' })}\n`,
     );
     return;
   }
@@ -413,7 +412,7 @@ async function handOverDigger(conn, request, rest) {
     upstream.destroy();
     if (!conn.destroyed) {
       conn.end(
-        `${JSON.stringify({ ok: false, error: `couldn’t reach Whombat Engine (${connected.error ?? 'closed'})` })}\n`,
+        `${JSON.stringify({ ok: false, error: `couldn’t reach Digger (${connected.error ?? 'closed'})` })}\n`,
       );
     }
     return;

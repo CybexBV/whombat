@@ -185,7 +185,7 @@ export function rejectedWindowReset(
 }
 
 export class QueriedTurnMismatch extends Error {
-  constructor(message = 'Native request does not uniquely match Whombat Engine tool results') {
+  constructor(message = 'Native request does not uniquely match Digger tool results') {
     super(message);
     this.name = 'QueriedTurnMismatch';
   }

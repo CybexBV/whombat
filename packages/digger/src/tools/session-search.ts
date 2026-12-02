@@ -375,7 +375,7 @@ export function createSessionSearchTool(options: SessionSearchToolOptions = {}):
   return {
     name: SESSION_SEARCH_TOOL_NAME,
     description:
-      'Search or read past conversations across Whombat Engine and Hermes session history, or scroll inside one. ' +
+      'Search or read past conversations across Digger and Hermes session history, or scroll inside one. ' +
       'Five shapes, picked by args: `query` = discovery (top-N matching sessions, top result fully hydrated); ' +
       '`session_id` + `around_message_id` = scroll (window of messages around an anchor); ' +
       '`query` + `session_id` = search inside that session (matching messages with ids to scroll around); ' +
