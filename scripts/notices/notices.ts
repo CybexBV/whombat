@@ -125,6 +125,15 @@ Chat Completions conversion (\`packages/digger/src/routes/shared/transforms.ts\`
 (<https://github.com/openclaw/openclaw>, \`packages/ai\`), licensed as follows:`,
     licence: mitLicence('Copyright (c) 2026 OpenClaw Foundation'),
   },
+  {
+    file: 'scripts/victron/attributes.csv',
+    title:
+      'Victron Energy’s Modbus TCP register list (`scripts/victron/attributes.csv`, `apps/server/src/victron/registers.gen.ts`)',
+    body: `The Victron connections read and write a GX device's registers by the list its Modbus TCP server loads: a copy of
+\`attributes.csv\` from Victron Energy's dbus_modbustcp (<https://github.com/victronenergy/dbus_modbustcp>, commit
+205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d), unchanged, and the table written from it. Licensed as follows:`,
+    licence: mitLicence('Copyright (c) 2014 Victron Energy BV'),
+  },
 ];
 
 /** Every file in `patches/` (pnpm-workspace.yaml `patchedDependencies`) must be listed. */

@@ -119,6 +119,36 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### Victron Energy’s Modbus TCP register list (`scripts/victron/attributes.csv`, `apps/server/src/victron/registers.gen.ts`)
+
+The Victron connections read and write a GX device's registers by the list its Modbus TCP server loads: a copy of
+`attributes.csv` from Victron Energy's dbus_modbustcp (<https://github.com/victronenergy/dbus_modbustcp>, commit
+205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d), unchanged, and the table written from it. Licensed as follows:
+
+```text
+MIT License
+
+Copyright (c) 2014 Victron Energy BV
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### Patches to dependencies (`patches/`)
 
 Changes to these packages, applied by pnpm at install (`pnpm-workspace.yaml`, `patchedDependencies`); the packages
@@ -212,6 +242,8 @@ CC0 1.0 Universal. The others:
 | Report tracker | Lucide `inbox` (a tracker connection shows its driver's own logo instead) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Website or address | Lucide `activity` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Vertex AI | LobeHub Icons `vertexai` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
+| Victron Energy | Lucide `battery-charging` (Victron Energy publishes no openly licensed mark; Simple Icons has none) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Victron EV Charging Station | Lucide `ev-charger` (as Victron Energy’s) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 
 The marks and the names are trademarks of their owners; showing them names the service or system and implies no
