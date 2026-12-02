@@ -225,11 +225,17 @@ function AccountCard({
             </div>
             {last.gap ? (
               <p className={cx(fin.txt, fin.small13)} data-bank-gap={last.gap.amount}>
-                {t('fin.bank.missing', {
-                  amount: fmt.money(Math.abs(last.gap.amount), last.currency),
-                  from: fmt.dayShort(last.gap.after),
-                  to: fmt.dayShort(last.fromDate),
-                })}
+                {/* The statement before it may be an earlier one of its own first day, by the bank's times. */}
+                {last.gap.after === last.fromDate
+                  ? t('fin.bank.missingSameDay', {
+                      amount: fmt.money(Math.abs(last.gap.amount), last.currency),
+                      day: fmt.dayShort(last.fromDate),
+                    })
+                  : t('fin.bank.missing', {
+                      amount: fmt.money(Math.abs(last.gap.amount), last.currency),
+                      from: fmt.dayShort(last.gap.after),
+                      to: fmt.dayShort(last.fromDate),
+                    })}
               </p>
             ) : last.balanced ? null : (
               <p className={cx(fin.txt, fin.small13)}>{t('fin.bank.gap')}</p>

@@ -55,6 +55,10 @@ export const OpeningItemsWork = z.object({
     .max(2000),
 });
 
+/** The most statement heads and lines one bank chunk's command takes: a file is cut on both (`camtChunks`). */
+export const BANK_CHUNK_STATEMENTS = 500;
+export const BANK_CHUNK_LINES = 2000;
+
 export const StatementHead = z.object({
   /** Whether this is the statement's first chunk (it is counted once). */
   first: z.boolean(),
@@ -191,8 +195,8 @@ export const ChunkWork = z.discriminatedUnion('type', [
   /** Bank statements and their lines. */
   z.object({
     type: z.literal('bank'),
-    statements: z.array(StatementHead).max(500),
-    lines: z.array(BankLineIn).max(2000),
+    statements: z.array(StatementHead).max(BANK_CHUNK_STATEMENTS),
+    lines: z.array(BankLineIn).max(BANK_CHUNK_LINES),
   }),
   /** Payroll runs, each stored once with one draft proposal. */
   z.object({ type: z.literal('payroll'), runs: z.array(PayrollRunIn).max(200) }),

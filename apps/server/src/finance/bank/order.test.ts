@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Bounds, firstOf, lastBefore, lastOf, rowBounds } from './order';
+import { type Bounds, endsBefore, firstOf, lastBefore, lastOf, rowBounds } from './order';
 
 const DAY = '2026-01-05';
 const at = (h: number) => Date.UTC(2026, 0, 5, h);
@@ -40,8 +40,8 @@ describe('which statement of a day starts first and which ends last', () => {
   });
 });
 
-describe('the statement before a day', () => {
-  const next = '2026-01-06';
+describe('the statement before another', () => {
+  const next = { fromDate: '2026-01-06', fromAt: null };
 
   it('is the one of the day before that ends last, by times or balances, whatever came in first', () => {
     const afternoon = st(9000, 8000, [12, 23]);
@@ -55,9 +55,31 @@ describe('the statement before a day', () => {
   });
 
   it('leaves out the day itself and later ones, and is none when nothing ends before', () => {
-    const later = { ...st(8000, 7000), fromDate: next, toDate: next };
+    const later = { ...st(8000, 7000), fromDate: next.fromDate, toDate: next.fromDate };
     expect(lastBefore([later, st(10000, 9000)], next).item?.closing).toBe(9000);
     expect(lastBefore([later], next)).toEqual({ item: undefined, known: true });
+  });
+
+  it('is the same day’s statement that ends by the bank’s times before it starts, over the day before', () => {
+    const yesterday = { ...st(10000, 10000, [0, 23]), fromDate: '2026-01-04', toDate: '2026-01-04' };
+    const morning = st(10000, 9000, [0, 11]);
+    const afternoon = { ...st(9000, 8000, [12, 23]) };
+    const from = { fromDate: DAY, fromAt: afternoon.fromAt };
+    expect(endsBefore(morning, from)).toBe(true);
+    expect(lastBefore([yesterday, morning], from)).toEqual({ item: morning, known: true });
+    // The first of the day follows the day before; one that ends after the start overlaps and isn't before it.
+    expect(lastBefore([yesterday, morning, afternoon], { fromDate: DAY, fromAt: morning.fromAt })).toEqual({
+      item: yesterday,
+      known: true,
+    });
+    expect(endsBefore(st(10000, 9000, [0, 13]), from)).toBe(false);
+  });
+
+  it('keeps the day before when either of the two gives no times', () => {
+    const yesterday = { ...st(10000, 10000), fromDate: '2026-01-04', toDate: '2026-01-04' };
+    const morning = st(10000, 9000, [0, 11]);
+    expect(lastBefore([yesterday, morning], { fromDate: DAY, fromAt: null }).item).toBe(yesterday);
+    expect(lastBefore([yesterday, st(10000, 9000)], { fromDate: DAY, fromAt: at(12) }).item).toBe(yesterday);
   });
 });
 

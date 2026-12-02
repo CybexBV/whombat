@@ -3,7 +3,8 @@
  * statements come newest last day first, and of an account's statements ending the same day the one that ends last
  * first, by the bank's times, else their balances (`../bank/order.ts`); each says when that can't be told. `latest`
  * gives each account's latest statement alone, chosen among all of its statements before any paging, as the Bank card
- * shows it. A statement's gap is weighed against the statement before it chosen the same way.
+ * shows it. A statement's gap is weighed against the statement before it chosen the same way, a statement of its first
+ * day that ends by the bank's times before it starts included.
  * Statements and lines come in through imports (`../bank/camt.ts`). What the owner does with a line (`bank.act`: set
  * aside, bring back, ask for a draft) is booking's (`../commands/booking`).
  */
@@ -18,7 +19,7 @@ import {
 } from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import { type Bounds, lastOf } from '../bank/order';
+import { type Bounds, lastBefore, lastOf } from '../bank/order';
 import { type StatementRow, toFinanceBankLine, toFinanceBankStatement } from '../bank/views';
 import { proposalView, withProblems } from '../booking/proposals';
 import { financeBankAct } from '../commands/booking';
@@ -45,27 +46,38 @@ const boundsOf = (row: StatementRow): Bounds & { id: string } => ({
 type Before = { row: StatementRow } | { unknown: true };
 
 /**
- * For each statement, the statement of the same bank account before it: of those ending on the last day before its
- * first day, the one that ends last by the bank's times, else their balances, as the import's preview weighs them
- * (`lastOf`). When that can't be told it says so; which was stored last never decides. A statement that overlaps it
- * isn't the one before it.
+ * For each statement, the statement of the same bank account before it, by the rule the import's preview uses
+ * (`lastBefore`): of those that end before it starts (on an earlier day, or on its first day by the bank's times), the
+ * one that ends last by those times, else their balances. When that can't be told it says so; which was stored last
+ * never decides. A statement that overlaps it isn't the one before it.
  */
 async function statementsBefore(db: Db, page: readonly StatementRow[]): Promise<Map<string, Before>> {
   const pairs = [...new Map(page.map((r) => [`${r.bankAccountId} ${r.fromDate}`, r])).values()];
   if (pairs.length === 0) return new Map();
-  // The statements ending on each account's last day before each first day the page holds.
+  // The statements ending on each account's last day before each first day the page holds, and on that first day.
   const dayBefore = (r: StatementRow) =>
     sql`(select max(o.to_date) from finance_bank_statements o where o.bank_account_id = ${r.bankAccountId} and o.to_date < ${r.fromDate})`;
   const found = await db
     .select()
     .from(s)
     .where(
-      or(...pairs.map((r) => and(eq(s.bankAccountId, r.bankAccountId), eq(s.toDate, dayBefore(r))) as SQL)),
+      or(
+        ...pairs.map(
+          (r) =>
+            and(
+              eq(s.bankAccountId, r.bankAccountId),
+              or(eq(s.toDate, dayBefore(r)), eq(s.toDate, r.fromDate)),
+            ) as SQL,
+        ),
+      ),
     );
   const out = new Map<string, Before>();
   for (const r of page) {
-    const earlier = found.filter((o) => o.bankAccountId === r.bankAccountId && o.toDate < r.fromDate);
-    const { item, known } = lastOf(earlier.map((o) => ({ ...boundsOf(o), row: o })));
+    const others = found.filter((o) => o.bankAccountId === r.bankAccountId && o.id !== r.id);
+    const { item, known } = lastBefore(
+      others.map((o) => ({ ...boundsOf(o), row: o })),
+      boundsOf(r),
+    );
     if (item) out.set(r.id, known ? { row: item.row } : { unknown: true });
   }
   return out;

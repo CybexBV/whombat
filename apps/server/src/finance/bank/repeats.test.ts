@@ -4,9 +4,11 @@ import {
   type Held,
   isReferenced,
   type Line,
+  otherWords,
   refConflicts,
   relation,
   type Span,
+  sharedInOtherWords,
   sharedLines,
   verdicts,
 } from './repeats';
@@ -215,5 +217,63 @@ describe('the bank’s own reference', () => {
         [other('R-1', 'r1-12'), other('R-2', 'r2-10'), other('R-2', 'r2-20')],
       ),
     ).toEqual([true, false, false]);
+  });
+});
+
+describe('a line another statement may hold in other words', () => {
+  const said = (key: string, amount: number, occurrence = 0, bankRef: string | null = null): Line => ({
+    day: DAY,
+    key,
+    occurrence,
+    amount,
+    referenced: bankRef !== null,
+    bankRef,
+  });
+  const held = (key: string, amount: number, bankRef: string | null = null): Held => ({
+    statement: 'A',
+    day: DAY,
+    key,
+    amount,
+    bankRef,
+  });
+
+  it('pairs lines of one day and amount past those said word for word, but never two bank references', () => {
+    const mine = [said('parking', -1000), said('parking, ticket 42', -1000), said('refund 42', 1000)];
+    const theirs = [held('parking', -1000), held('parking, other', -1000), held('refund', 1000)];
+    expect(sharedInOtherWords(mine, theirs).sort()).toEqual([-1000, -1000, 1000].sort());
+    expect(sharedLines(mine, theirs)).toEqual([-1000]);
+    expect(sharedInOtherWords([said('r1', -1000, 0, 'BANK-1')], [held('r2', -1000, 'BANK-2')])).toEqual([]);
+    // One with the bank's reference and one without may be one movement exported twice.
+    expect(sharedInOtherWords([said('r1', -1000, 0, 'BANK-1')], [held('plain', -1000)])).toEqual([-1000]);
+  });
+
+  it('can’t tell a line called new where the other statement holds its day and amount in other words', () => {
+    const lines = [said('parking, ticket 42', -1000), said('refund 42', 1000)];
+    const others = new Map([['A', [held('parking', -1000), held('refund', 1000)]]]);
+    expect(otherWords(lines, ['new', 'new'], lines, others, () => 'same')).toEqual(['unclear', 'unclear']);
+    expect(otherWords(lines, ['new', 'new'], lines, others, () => 'unclear')).toEqual(['unclear', 'unclear']);
+    // Statements that can't share a line keep it a movement of its own.
+    expect(otherWords(lines, ['new', 'new'], lines, others, () => 'apart')).toEqual(['new', 'new']);
+  });
+
+  it('keeps a line new where the other statement’s line of that amount is said word for word by another', () => {
+    // The other holds one €10 tea; this statement holds that tea and a €10 coffee of its own.
+    const lines = [said('tea', -1000), said('coffee', -1000)];
+    const others = new Map([['A', [held('tea', -1000)]]]);
+    expect(otherWords(lines, ['repeat', 'new'], lines, others, () => 'same')).toEqual(['repeat', 'new']);
+    // Two bank references that differ are two movements.
+    const referenced = [said('r2', -1000, 0, 'BANK-2')];
+    const byRef = new Map([['A', [held('r1', -1000, 'BANK-1')]]]);
+    expect(otherWords(referenced, ['new'], referenced, byRef, () => 'same')).toEqual(['new']);
+  });
+
+  it('weighs the balances with such lines taken as one', () => {
+    // A re-export of a day with days only and other words: the money between the balances is that of both lines.
+    const first = span('A', [DAY, DAY], 10000, 9000);
+    const again = span('B', [DAY, DAY], 10000, 9000);
+    const mine = [said('coffee at the bakery', -1000)];
+    const theirs = [held('coffee', -1000)];
+    expect(relation(again, first, DAY, sharedLines(mine, theirs))).toBe('apart');
+    expect(relation(again, first, DAY, sharedInOtherWords(mine, theirs))).toBe('same');
   });
 });
