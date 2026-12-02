@@ -27,7 +27,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
-import { EntryTrail } from './JournalTab';
+import { EntryTrail, JournalTab } from './JournalTab';
 import {
   comparisonSources,
   comparisonState,
@@ -73,7 +73,18 @@ export function trialRange(period: string, fiscalYearStartMonth: number): { from
   return { from: from < start ? start : from, to };
 }
 
-export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
+/**
+ * Lane P's bridge until lane Q's Reports lands (take Q's ReportsTab at the merge): All bookings shows the Journal as it
+ * was, and Profit and loss, which this Reports doesn't have yet, the trial balance.
+ */
+export function ReportsTab(props: Props) {
+  if (props.search.report === 'bookings') return <JournalTab {...props} />;
+  if (props.search.report === 'profit_loss')
+    return <ReportsBody {...props} search={{ ...props.search, report: undefined }} />;
+  return <ReportsBody {...props} />;
+}
+
+function ReportsBody({ burrow, admins, search, onSearch }: Props) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
   const admin = admins.find((a) => a.id === search.admin && search.admin !== STAGING) ?? admins[0] ?? null;
@@ -105,7 +116,14 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
   const exportCsv = async () => {
     setMenu(false);
     setCsvFailed(false);
-    const name = { trial: 'trial_balance', open: 'open_items', vat: 'vat', compare: 'comparison' } as const;
+    const name = {
+      trial: 'trial_balance',
+      open: 'open_items',
+      vat: 'vat',
+      compare: 'comparison',
+      profit_loss: 'profit_loss',
+      bookings: 'journal',
+    } as const;
     try {
       const text = await csv({
         administrationId: admin.id,
