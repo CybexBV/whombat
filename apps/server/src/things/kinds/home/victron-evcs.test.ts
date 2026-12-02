@@ -90,6 +90,20 @@ describe('the charging station’s page', () => {
     expect(localizePhrase(welded?.detail ?? '', 'nl')).toMatch(/installateur/);
   });
 
+  it('says a fault at the top of the page even when nobody watches it', () => {
+    const page = (status: number, statusText: string) =>
+      evcsView(
+        { reading: reading({ status, statusText, charging: false }), readAt: new Date(0) },
+        { row: ROW },
+      );
+    const welded = page(9, 'Welded contacts').verdict ?? '';
+    expect(welded).toMatch(/Don’t use it/);
+    expect(welded).not.toMatch(/fine/);
+    expect(localizePhrase(welded, 'nl')).toMatch(/Gebruik hem niet/);
+    expect(page(14, 'Overheating').verdict).toMatch(/reports a fault: overheating/);
+    expect(page(1, 'Connected').verdict).toMatch(/fine/);
+  });
+
   it('offers no current to a station that doesn’t say its lowest one now', () => {
     const current = evcsControls(reading({ minUnknown: true }), { row: ROW }).find((c) => c.id === 'current');
     expect(current?.stepper).toBeUndefined();

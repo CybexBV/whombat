@@ -91,7 +91,8 @@ for (const [service, path, address, type, size, scale, writable, words] of VICTR
     scale,
     writable: writable === 1,
     unit: unitOf(words),
-    choices: parseChoices(words),
+    // A relay's state is on or off: its contacts are open or closed by how it is set (normally open or closed).
+    choices: /^\/Relay\/\d+\/State$/.test(path) ? parseChoices('0=Off;1=On') : parseChoices(words),
   });
   BY_SERVICE.set(service, list);
 }

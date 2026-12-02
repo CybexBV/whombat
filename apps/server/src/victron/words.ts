@@ -98,11 +98,12 @@ export function controlPhrase(
     case 'max_discharge_power':
       return limit(value, 'W', 'remove the inverter’s power limit', 'limit the inverter’s power to');
     case 'max_feed_in':
-      return limit(value, 'W', 'remove the grid feed-in limit', 'limit feeding into the grid to');
+      return limit(value, 'W', 'remove ESS’s grid feed-in limit', 'set ESS’s grid feed-in limit to');
+    // Each names the ESS setting changed: whether the solar inverters follow it is the GX's to do.
     case 'feed_in_dc':
-      return onOff(value, 'feed excess DC solar into the grid', 'stop feeding excess DC solar into the grid');
+      return onOff(value, 'turn ESS’s DC solar feed-in on', 'turn ESS’s DC solar feed-in off');
     case 'feed_in_ac':
-      return onOff(value, 'feed excess AC solar into the grid', 'stop feeding excess AC solar into the grid');
+      return onOff(value, 'turn ESS’s AC solar feed-in on', 'turn ESS’s AC solar feed-in off');
     case 'dynamic_ess':
       return word === 'auto' ? 'turn Dynamic ESS on' : word === 'off' ? 'turn Dynamic ESS off' : null;
     case 'relay': {

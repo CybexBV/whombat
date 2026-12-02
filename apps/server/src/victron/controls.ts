@@ -648,12 +648,15 @@ function where(c: Control): string {
   return `${c.device} (unit ${c.unit}, ${c.service}${c.which ? `, ${c.service === 'system' ? 'relay' : 'input'} ${c.which}` : ''})`;
 }
 
-/** A switch's value from what a call or a person passed (true, "on", "closed", 1), or null when it isn't one. */
+/**
+ * A switch's value from what a call or a person passed (true, "on", 1), or null when it isn't one. “Open” and “closed”
+ * aren't taken: a relay's on is its contacts closed only when it is set normally open.
+ */
 export function boolValue(value: unknown): boolean | null {
   if (typeof value === 'boolean') return value;
   const v = typeof value === 'string' ? value.trim().toLowerCase() : value;
-  if (v === 'on' || v === 'true' || v === 1 || v === 'start' || v === 'closed' || v === 'yes') return true;
-  if (v === 'off' || v === 'false' || v === 0 || v === 'stop' || v === 'open' || v === 'no') return false;
+  if (v === 'on' || v === 'true' || v === 1 || v === 'start' || v === 'yes') return true;
+  if (v === 'off' || v === 'false' || v === 0 || v === 'stop' || v === 'no') return false;
   return null;
 }
 
@@ -842,6 +845,8 @@ export async function setControl(
   const shown = await shownNow(link, listed);
   if (inputLimit) await sameInput();
   // A value the GX only says rounded can't show it is still what a change left: it is never put back from.
+  // ESS in a BatteryLife state Whombat can't name now (read fresh, not from the listing) is left alone.
+  if (c.control === 'ess_mode' && shown.value === null) throw new VictronError('refused', ESS_UNKNOWN_TEXT);
   if (expect !== undefined && shown.rounded)
     throw new VictronError(
       'refused',

@@ -229,10 +229,15 @@ export function evcsView(read: EvcsRead, buttons: ButtonCtx): KindView {
       line(`**${clip(r.statusText, 60)}**`),
     ],
     ...(notices.length ? {} : { status: { status: 'ok' as const, badge: clip(r.statusText, 40) } }),
+    // A fault is said whether or not its notice is watched; welded contacts with what to do.
     verdict:
-      r.charging && r.power > 0
-        ? `Charging the car at ${watts(r.power)}: ${kwh(r.sessionEnergy)} so far.`
-        : `The charging station is fine: ${r.statusText.toLowerCase()}.`,
+      r.status === WELDED
+        ? 'The charging station reports welded contacts. Don’t use it and call your installer.'
+        : EVCS_FAULTS.has(r.status)
+          ? `The charging station reports a fault: ${r.statusText.toLowerCase()}.`
+          : r.charging && r.power > 0
+            ? `Charging the car at ${watts(r.power)}: ${kwh(r.sessionEnergy)} so far.`
+            : `The charging station is fine: ${r.statusText.toLowerCase()}.`,
     actions: [],
     readAt: read.readAt,
     refreshS: 15,

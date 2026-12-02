@@ -394,6 +394,14 @@ export const PHRASES = splitPairs({
     'Its power contacts may be stuck closed, so it may not have stopped and its cable may still carry power. Don’t use it and call your installer.',
     'De stroomcontacten zitten misschien vast, dus misschien is hij niet gestopt en staat er nog stroom op de kabel. Gebruik hem niet en bel je installateur.',
   ],
+  'phrase.stationWeldedVerdict': [
+    'The charging station reports welded contacts. Don’t use it and call your installer.',
+    'Het laadstation meldt vastgelaste contacten. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.stationFaultVerdict': [
+    'The charging station reports a fault: {what}.',
+    'Het laadstation meldt een storing: {what}.',
+  ],
   'phrase.lowestCurrentUnknown': [
     '{current} A · Lowest current not known',
     '{current} A · Laagste stroom onbekend',

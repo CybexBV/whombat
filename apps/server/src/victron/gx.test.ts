@@ -299,9 +299,13 @@ describe('controls', () => {
     await expect(setControl(link, before, { control: 'relay', which: 1 }, true)).rejects.toMatchObject({
       reason: 'refused',
     });
-    // Without a generator start/stop on the GX, relay 1 is the person's; “closed” is on.
+    // Without a generator start/stop on the GX, relay 1 is the person's. “Closed” isn't on: that depends on how the
+    // relay is set.
     gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
-    await setControl(link, list, { control: 'relay', which: 1 }, 'closed', { settleMs: 0 });
+    await expect(setControl(link, list, { control: 'relay', which: 1 }, 'closed')).rejects.toBeInstanceOf(
+      ConnectionArgumentError,
+    );
+    await setControl(link, list, { control: 'relay', which: 1 }, 'on', { settleMs: 0 });
     expect(gx.word(100, 'system', 806)).toBe(1);
     // A genset at unit 1 that doesn't answer at all may be there: relay 1 is left alone.
     const silent: ModbusLink = {
@@ -370,6 +374,13 @@ describe('controls', () => {
   });
 
   it('leaves ESS alone in a BatteryLife state it can’t name', async () => {
+    // Gone to such a state after the controls were read: the fresh read leaves it, nothing written.
+    await expect(
+      setControl(link, list, { control: 'ess_mode' }, 'keep_charged', {
+        beforeWrite: async () => put(deviceOf('settings'), '/Settings/CGwacs/BatteryLife/State', 0),
+      }),
+    ).rejects.toThrow(ESS_UNKNOWN_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     put(deviceOf('settings'), '/Settings/CGwacs/BatteryLife/State', 0);
     expect(await controlOf('ess_mode')).toMatchObject({ value: null, locked: ESS_UNKNOWN_TEXT });
     await expect(setControl(link, list, { control: 'ess_mode' }, 'optimized')).rejects.toMatchObject({
