@@ -15,6 +15,8 @@ them once they have been tried on Beta.
   typed in the form’s fields stay.
 - Adding a business in Finance needs only its legal name: the short name is optional and comes from the legal name
   when you leave it empty.
+- Finance can read your inbox, and on Gmail all mail you received, and you can pick several folders at once when you
+  add a mailbox.
 - Fusebox’s page lists an Antigravity subscription Fusebox only watches as “Watch only”, and no longer counts it as
   working.
 - On Android, Chat no longer stops halfway down the screen with the new chat button floating in the middle after the
