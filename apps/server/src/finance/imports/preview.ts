@@ -10,7 +10,6 @@ import type { Db, Tx } from '../../db/client';
 import { previewCamt } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
-import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import type { AdministrationRow } from '../views';
 import { payrollChanges } from './apply';
@@ -26,8 +25,7 @@ import {
   knownCounterparties,
   payrollCompanyProblems,
   readOpening,
-  readXaf,
-  xafCompanyProblems,
+  readXafReference,
 } from './read';
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import { CHUNK_ROWS } from './sizes';
@@ -173,31 +171,20 @@ async function previewOpening(
   return { preview, depends: { opening } };
 }
 
+/** The accountant's balances an audit file gives: its rows and problems are the very ones running it keeps or refuses. */
 async function previewXafReference(
   db: Db,
   admin: AdministrationRow,
   bytes: Uint8Array,
 ): Promise<ImportPreview> {
-  const read = readXaf(bytes);
-  if (!read.file) return previewOf({ problems: read.problems });
-  const company = await xafCompanyProblems(db, admin, read.file);
-  const months = xafMonthEndBalances(read.file);
+  const read = await readXafReference(db, admin, bytes);
+  if (!('reference' in read)) return previewOf({ problems: read.problems });
   return previewOf({
     from: read.file.header.startDate,
     to: read.file.header.endDate,
-    counts: {
-      accounts: read.file.accounts.length,
-      lines: months.reduce((n, m) => n + Object.keys(m.balances).length, 0),
-    },
+    counts: { accounts: read.file.accounts.length, lines: read.reference.rows.length },
     totals: { debit: read.file.totals.debit, credit: read.file.totals.credit },
-    problems: [
-      ...company,
-      ...read.file.problems,
-      ...xafDateProblems(read.file),
-      ...(months.length === 0
-        ? [{ code: 'missing_field' as const, at: 'header dates', blocking: true }]
-        : []),
-    ],
+    problems: read.problems,
   });
 }
 

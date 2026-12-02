@@ -12,6 +12,7 @@ import {
   VatRubric,
 } from '@whombat/core';
 import { z } from 'zod';
+import { REFERENCE_CODE_MAX } from './reference-balances';
 
 const Code = z.string().min(1).max(20);
 const Day = FinanceDate;
@@ -143,7 +144,8 @@ export const ChunkWork = z.discriminatedUnion('type', [
       .array(
         z.object({
           periodEnd: Day,
-          accountCode: Code,
+          /** As the accountant's file writes it: compared only by this exact code, so wider than Whombat's own. */
+          accountCode: z.string().min(1).max(REFERENCE_CODE_MAX),
           accountName: z.string().max(200).nullable(),
           rgsCode: z.string().max(40).nullable(),
           balance: MinorAmount,

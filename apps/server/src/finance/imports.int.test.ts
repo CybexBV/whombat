@@ -471,6 +471,97 @@ describe('an audit file that isn’t the business’s own', () => {
   });
 });
 
+describe('an audit file with account codes Whombat’s own chart can’t take', () => {
+  /** The fixture with its sales account under another code, as some packages write theirs. */
+  const recoded = (from: string, to: string) =>
+    Buffer.from(
+      fixture('xaf32-opening-two-journals.xaf')
+        .toString('utf8')
+        .replaceAll(`<accID>${from}</accID>`, `<accID>${to}</accID>`),
+    );
+  const blockingOf = (imp: { preview: { problems: { blocking: boolean }[] } }) =>
+    imp.preview.problems.filter((p) => p.blocking);
+  const referenceRows = async (adminId: string, periodEnd?: string) =>
+    t.services.db
+      .select()
+      .from(financeReferenceBalances)
+      .where(
+        and(
+          eq(financeReferenceBalances.adminId, adminId),
+          periodEnd ? eq(financeReferenceBalances.periodEnd, periodEnd) : undefined,
+        ),
+      );
+
+  it('keeps every balance it previews as the accountant’s figures, and the comparison shows each account', async () => {
+    const adminId = await administration('Slashed sales', '2026-01-01', FIXTURE_COMPANY);
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-slashed.xaf', recoded('8000', '80/00')),
+      target: 'reference',
+    });
+    expect(imp.preview.problems).toEqual([]);
+    const done = await run(imp.id);
+    expect(done).toMatchObject({ status: 'done', summary: { referenceRows: imp.preview.counts.lines } });
+    expect((await referenceRows(adminId)).length).toBe(imp.preview.counts.lines);
+    const january = await referenceRows(adminId, '2026-01-31');
+    expect(january.find((r) => r.accountCode === '80/00')?.balance).toBe(-50000);
+    // The books are empty: the accountant's sales balance stands beside nothing, not left out.
+    const compared = (
+      await call('GET', `/reports/comparison?administrationId=${adminId}&period=2026-01`)
+    ).json();
+    expect(compared.rows.find((r: { key: string }) => r.key === '80/00')).toMatchObject({
+      ours: 0,
+      theirs: -50000,
+      status: 'open',
+    });
+    expect(compared.rows.find((r: { key: string }) => r.key === '1100')).toMatchObject({ ours: 0 });
+  });
+
+  it('refuses at the preview a code the comparison can’t hold, and leaves the accountant’s figures as they were', async () => {
+    const adminId = await administration('Overlong code', '2026-01-01', FIXTURE_COMPANY);
+    const first = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-before.xaf', fixture('xaf32-opening-two-journals.xaf')),
+      target: 'reference',
+    });
+    expect((await run(first.id)).status).toBe('done');
+    const before = await referenceRows(adminId);
+    const code = `8000-${'A'.repeat(40)}`;
+    const refused = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-overlong.xaf', recoded('8000', code)),
+      target: 'reference',
+    });
+    expect(blockingOf(refused)).toEqual([
+      { code: 'unreadable', at: `account ${code}`.slice(0, 80), blocking: true },
+    ]);
+    expect((await call('POST', `/imports/${refused.id}/run`)).statusCode).toBe(409);
+    expect(await referenceRows(adminId)).toEqual(before);
+  });
+
+  it('says into the books each account of its chart it can’t add, and refuses one that holds a balance', async () => {
+    const adminId = await administration('Slashed chart', '2026-01-01', FIXTURE_COMPANY);
+    const said = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-slashed-books.xaf', recoded('8000', '80/00')),
+    });
+    expect(said.preview.problems).toEqual([
+      { code: 'unknown_account', at: 'account 80/00', blocking: false },
+    ]);
+    const held = await preview({
+      administrationId: adminId,
+      kind: 'xaf',
+      documentId: await upload('auditfile-slashed-opening.xaf', recoded('0100', '01/00')),
+    });
+    expect(blockingOf(held)).toEqual([{ code: 'unknown_account', at: 'account 01/00', blocking: true }]);
+    expect(held.preview.problems).not.toContainEqual(expect.objectContaining({ blocking: false }));
+  });
+});
+
 describe('the accountant’s balances from two exports of one year', () => {
   const as = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
   const statusOf = async (id: string) =>
