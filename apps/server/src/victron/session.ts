@@ -9,7 +9,7 @@
  * call says so (`ConnectionOutcomeUnknownError`) and is never sent again by itself.
  */
 import { externalEffect } from '../commit/scope';
-import { connectionDialAddress } from '../connections/http';
+import { connectionDialAddress, keepSendingTo } from '../connections/http';
 import { ConnectionOutcomeUnknownError } from '../connections/request';
 import type { CatalogConnectionRow } from '../connections/types';
 import { DeviceDestinationError } from '../devices/destination';
@@ -146,6 +146,8 @@ export async function withModbus<T>(
         // Once a write went out, a lost connection or the deadline leaves its outcome unknown, never “unreachable”.
         let wrote = false;
         try {
+          // Waiting for the lock may have taken a scan's time: the connection must still be where it was checked.
+          await keepSendingTo(services, row, options.target);
           client = await ModbusTcpClient.connect({
             host: address,
             port,
@@ -156,7 +158,9 @@ export async function withModbus<T>(
           const c = client;
           const link: ModbusLink = {
             read: (unit, at, count) => c.readHoldingRegistersOf(unit, at, count),
-            write: (unit, at, words) => {
+            write: async (unit, at, words) => {
+              // Checked again just before each write: nothing goes to a connection repointed since.
+              await keepSendingTo(services, row, options.target);
               wrote = true;
               return words.length === 1
                 ? c.writeSingleRegisterOf(unit, at, words[0] as number)
@@ -249,8 +253,14 @@ export async function writeAndCheck(
   }
   const until = Date.now() + settleMs;
   for (;;) {
-    const now = await link.read(unit, address, words.length).catch(() => null);
+    let closed = false;
+    const now = await link.read(unit, address, words.length).catch((err: unknown) => {
+      // The connection ended after the write's answer: asking again can't say more.
+      closed = err instanceof ModbusError && (err.reason === 'closed' || err.reason === 'unreachable');
+      return null;
+    });
     if (now && taken(now)) return { now, taken: true };
+    if (closed) return { now: null, taken: false };
     if (Date.now() + stepMs > until) return { now, taken: false };
     await new Promise((resolve) => setTimeout(resolve, stepMs));
   }

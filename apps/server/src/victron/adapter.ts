@@ -14,7 +14,12 @@ import {
 } from '@whombat/core';
 import type { z } from 'zod';
 import type { Adapter, AdapterContext } from '../connections/adapters/types';
-import { type CallOutput, ConnectionArgumentError, renderBody } from '../connections/request';
+import {
+  type CallOutput,
+  ConnectionArgumentError,
+  ConnectionOutcomeUnknownError,
+  renderBody,
+} from '../connections/request';
 import {
   type ControlChange,
   listControls,
@@ -28,7 +33,15 @@ import { type EvcsChange, readEvcs, setEvcs } from './evcs';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
 import { overviewForAgent, readOverview } from './overview';
 import { readValues } from './read';
-import { devicesOn, type GxDevices, gxSerial, mayScan, noteMissing } from './scan';
+import {
+  deviceIdentity,
+  devicesOn,
+  type GxDevices,
+  noteMissing,
+  sameHardware,
+  undoPlace,
+  withScanTime,
+} from './scan';
 import { type ModbusLink, VictronError } from './session';
 import { controlPhrase, evcsPhrase, pastTense } from './words';
 
@@ -65,7 +78,7 @@ function modbusOf(ctx: AdapterContext): Modbus {
   return ctx.modbus;
 }
 
-/** A session on the GX with its device list (scanned first when it is due, `scan.ts`). */
+/** A session on the GX with its device list (scanned first when it is due, with a scan's time: `scan.ts`). */
 async function onGx<T>(
   ctx: AdapterContext,
   writes: boolean,
@@ -78,36 +91,35 @@ async function onGx<T>(
 ): Promise<T> {
   const m = modbusOf(ctx);
   const row = { id: m.connectionId, baseUrl: ctx.baseUrl };
-  // A scan reads every unit id: a session that may scan gets its own, longer deadline.
-  const scanning = fresh || mayScan(m.services, row);
   const noteGone = (devices: { unit: number; service: string }[]) => noteMissing(m.services, row, devices);
-  return m.session(
-    writes,
-    async (link) => {
-      const list = await devicesOn(m.services, row, link, { fresh });
-      try {
-        return await work(link, list, noteGone);
-      } catch (err) {
-        // A device it knew didn't answer: the list is made again soon, to find what is there now.
-        if (err instanceof VictronError && err.reason === 'missing') noteGone([]);
-        throw err;
-      }
-    },
-    { deadlineMs: scanning ? 90_000 : 20_000 },
+  return withScanTime(
+    m.services,
+    row,
+    (scan) =>
+      m.session(
+        writes,
+        async (link) => {
+          const list = await devicesOn(m.services, row, link, { fresh, scan });
+          try {
+            return await work(link, list, noteGone);
+          } catch (err) {
+            // A device it knew didn't answer: the list is made again soon, to find what is there now.
+            if (err instanceof VictronError && err.reason === 'missing') noteGone([]);
+            throw err;
+          }
+        },
+        // A scan reads every unit id: a session that may scan gets its own, longer deadline.
+        { deadlineMs: scan ? 90_000 : 20_000 },
+      ),
+    fresh,
   );
 }
 
-/** Refuses a change asked for one GX (an Undo) when another answers at the address now. */
-async function sameGx(link: ModbusLink, gx: string | undefined): Promise<void> {
-  if (gx === undefined) return;
-  const now = await gxSerial(link);
-  if (now !== gx.toLowerCase())
-    throw new VictronError(
-      'refused',
-      now
-        ? 'That change was made on another GX than the one at this address now, so Whombat left this one alone.'
-        : 'This GX didn’t say which one it is just now, so Whombat left it alone.',
-    );
+/** A write the GX answered but doesn't show (yet): it may still happen, so it is never reported as done. */
+function unconfirmed(what: string): ConnectionOutcomeUnknownError {
+  return new ConnectionOutcomeUnknownError(
+    `${what} took the change but doesn’t show it yet, so Whombat can’t say whether it happened. Check it before trying again.`,
+  );
 }
 
 const sameNumber = (a: unknown, b: unknown) =>
@@ -115,14 +127,20 @@ const sameNumber = (a: unknown, b: unknown) =>
 
 /**
  * What a control's change did and its Undo: the value the GX showed before, put back only while it still shows what the
- * change left (`expect`), and only on this GX. None for a change the GX didn't show, or a value the control can't take.
+ * change left (`expect`), and only on this GX and device (`place`). None for a value the GX only says rounded, or one
+ * the control can't take.
  */
-function controlChange(connectionId: string, c: ControlChange, serial: string | null): CallOutput['change'] {
+function controlChange(
+  connectionId: string,
+  c: ControlChange,
+  place: Record<string, string> | null,
+): CallOutput['change'] {
   const ctl = c.control;
   const title = pastTense(
     controlPhrase(ctl.control, c.value, ctl.which, ctl.service) ?? 'change a setting on the Victron system',
   );
-  let back = c.before !== null && c.after !== null && c.taken && !sameNumber(c.before, c.after);
+  let back =
+    place !== null && c.before !== null && c.after !== null && !ctl.rounded && !sameNumber(c.before, c.after);
   if (back)
     try {
       normalValue(ctl, c.before);
@@ -142,7 +160,7 @@ function controlChange(connectionId: string, c: ControlChange, serial: string | 
             ...(ctl.which ? { which: ctl.which } : {}),
             value: c.before,
             expect: c.after,
-            ...(serial ? { gx: serial } : {}),
+            ...place,
           },
         }
       : null,
@@ -152,26 +170,19 @@ function controlChange(connectionId: string, c: ControlChange, serial: string | 
 function registerChange(
   connectionId: string,
   c: RegisterChange,
-  serial: string | null,
+  place: Record<string, string> | null,
 ): CallOutput['change'] {
   const before = c.before?.value;
   const after = c.after?.value;
   const back =
-    c.taken && typeof before === 'number' && typeof after === 'number' && !sameNumber(before, after);
+    place !== null && typeof before === 'number' && typeof after === 'number' && !sameNumber(before, after);
   return {
     title: `Changed ${c.path} on the Victron system`,
     undo: back
       ? {
           connectionId,
           tool: 'victron_write',
-          args: {
-            unit: c.unit,
-            service: c.service,
-            path: c.path,
-            value: before,
-            expect: after,
-            ...(serial ? { gx: serial } : {}),
-          },
+          args: { unit: c.unit, service: c.service, path: c.path, value: before, expect: after, ...place },
         }
       : null,
   };
@@ -185,8 +196,7 @@ function changeWords(c: ControlChange): Record<string, unknown> {
     ...(c.control.which ? { which: c.control.which } : {}),
     before: c.before,
     now: c.after,
-    confirmed: c.taken,
-    ...(c.taken ? {} : { note: 'The GX hasn’t shown the change yet. Check it before trying again.' }),
+    confirmed: true,
   };
 }
 
@@ -198,8 +208,7 @@ function registerWords(c: RegisterChange): Record<string, unknown> {
     path: c.path,
     before: said(c.before),
     now: said(c.after),
-    confirmed: c.taken,
-    ...(c.taken ? {} : { note: 'The GX hasn’t shown the change yet. Check it before trying again.' }),
+    confirmed: true,
   };
 }
 
@@ -308,8 +317,8 @@ export const VICTRON_ADAPTER: Adapter = {
 
   victron_set: async (ctx, args) => {
     const a = parse(VictronSetArgs, args, 'victron_set');
-    const { change, serial } = await onGx(ctx, true, async (link, list) => {
-      await sameGx(link, a.gx);
+    const { change, place } = await onGx(ctx, true, async (link, list) => {
+      await sameHardware(link, a);
       const change = await setControl(
         link,
         list,
@@ -322,18 +331,20 @@ export const VICTRON_ADAPTER: Adapter = {
         a.value,
         a.expect !== undefined ? { expect: a.expect } : {},
       );
-      return { change, serial: list.serial };
+      if (!change.taken) throw unconfirmed('The GX');
+      const device = await deviceIdentity(link, change.control.unit, change.control.service);
+      return { change, place: undoPlace(list.serial, device) };
     });
     return {
       ...output(changeWords(change)),
-      change: controlChange(modbusOf(ctx).connectionId, change, serial),
+      change: controlChange(modbusOf(ctx).connectionId, change, place),
     };
   },
 
   victron_write: async (ctx, args) => {
     const a = parse(VictronWriteArgs, args, 'victron_write');
-    const { change, serial } = await onGx(ctx, true, async (link, list) => {
-      await sameGx(link, a.gx);
+    const { change, place } = await onGx(ctx, true, async (link, list) => {
+      await sameHardware(link, a);
       const change = await writeRegister(link, list, {
         unit: a.unit,
         service: a.service,
@@ -341,11 +352,13 @@ export const VICTRON_ADAPTER: Adapter = {
         value: a.value,
         ...(a.expect !== undefined ? { expect: a.expect } : {}),
       });
-      return { change, serial: list.serial };
+      if (!change.taken) throw unconfirmed('The GX');
+      const device = await deviceIdentity(link, change.unit, change.service);
+      return { change, place: undoPlace(list.serial, device) };
     });
     return {
       ...output(registerWords(change)),
-      change: registerChange(modbusOf(ctx).connectionId, change, serial),
+      change: registerChange(modbusOf(ctx).connectionId, change, place),
     };
   },
 };
@@ -359,8 +372,7 @@ function evcsWords(c: EvcsChange): Record<string, unknown> {
     setting: c.setting,
     before: c.before,
     now: c.after,
-    confirmed: c.taken,
-    ...(c.taken ? {} : { note: 'The station hasn’t shown the change yet. Check it before trying again.' }),
+    confirmed: true,
   };
 }
 
@@ -404,8 +416,10 @@ export const EVCS_ADAPTER: Adapter = {
         }),
       STATION,
     );
+    if (!change.taken) throw unconfirmed('The charging station');
+    // Undo only on this station, known by its serial.
     const back =
-      change.taken &&
+      change.serial !== '' &&
       change.before !== null &&
       change.after !== null &&
       !sameNumber(change.before, change.after);
@@ -421,7 +435,7 @@ export const EVCS_ADAPTER: Adapter = {
                 setting: change.setting,
                 value: change.before,
                 expect: change.after,
-                ...(change.serial ? { station: change.serial } : {}),
+                station: change.serial,
               },
             }
           : null,

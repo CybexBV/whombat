@@ -102,7 +102,7 @@ export async function connectionCertificate(services: Services, url: string): Pr
  * the connection went (`bound-targets.ts`) still finds it there, and the stored connection still has `target` when one
  * is given (a connection call's). Throws `ConnectionChangedError` otherwise: nothing is sent.
  */
-async function keepSendingTo(
+export async function keepSendingTo(
   services: Services,
   row: CallTargetRow,
   target: string | undefined,

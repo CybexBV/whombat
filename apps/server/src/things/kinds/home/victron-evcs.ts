@@ -295,11 +295,11 @@ export function evcsResult(change: EvcsChange) {
       uncertain: true as const,
       ...(detail ? { detail } : {}),
     };
-  // Undo puts it back only on this station, while it still shows what the change left.
+  // Undo puts it back only on this station (known by its serial), while it still shows what the change left.
   const undo =
-    change.before !== null && change.after !== null && change.before !== change.after
+    change.serial !== '' && change.before !== null && change.after !== null && change.before !== change.after
       ? {
-          target: change.serial ? `${change.setting}~${change.serial}` : change.setting,
+          target: `${change.setting}~${change.serial}`,
           value: change.before,
           expect: change.after,
         }

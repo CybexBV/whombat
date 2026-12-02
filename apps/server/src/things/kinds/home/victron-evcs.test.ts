@@ -1,6 +1,8 @@
 import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
+import { localizePhrase } from '../../../i18n/phrases';
+import { RELAY_GENERATOR_TEXT } from '../../../victron/controls';
 import type { EvcsReading } from '../../../victron/evcs';
 import { slotProblems } from '../slots';
 import {
@@ -77,6 +79,10 @@ describe('the charging station’s page', () => {
     expect(fault.map((n) => [n.check, n.tone])).toEqual([['victron_evcs.fault', 'bad']]);
     for (const n of fault) ThingPageNotice.parse(n);
     expect(EVCS_CHECKS.map((c) => [c.check, c.startsOn])).toEqual([['victron_evcs.fault', true]]);
+    // A Dutch reader gets it in Dutch, the fault's own name too.
+    expect(localizePhrase(fault[0]?.title ?? '', 'nl')).toBe('Het laadstation meldt: Aardlek');
+    expect(localizePhrase(fault[0]?.detail ?? '', 'nl')).toMatch(/^Het is gestopt met laden/);
+    expect(localizePhrase(RELAY_GENERATOR_TEXT, 'nl')).toMatch(/^Relais 1 start het aggregaat/);
   });
 
   it('checks a press against the station in plain words', () => {

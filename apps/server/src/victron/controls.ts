@@ -59,39 +59,29 @@ export interface Control {
   none?: boolean;
   /** Why it can't be changed now (external control), or absent. */
   locked?: string;
+  /** The value is the nearest the GX can say (the grid setpoint past 32 765 W, to 100 W): Undo can't put it back. */
+  rounded?: boolean;
 }
 
 type ModeTable = Readonly<Record<string, number>>;
 
 const INVERTER_CHARGER: ModeTable = { on: 3, off: 4, charger_only: 1, inverter_only: 2 };
-const PLAIN_INVERTER: ModeTable = { on: 2, off: 4, eco: 5 };
 
-/** Inverter and charger modes by service: the words Whombat uses and the GX's numbers. */
+/**
+ * Inverter and charger modes by service: the words Whombat uses and the GX's numbers. The `inverter` service is
+ * Victron's VE.Direct inverters (Phoenix, Inverter RS), which have no AC input in Victron's list: on is 2, eco 5. A
+ * mode only an inverter/charger shows there (1, 3) isn't one Whombat knows, so that device's mode isn't offered.
+ */
 export const MODES: Readonly<Record<string, ModeTable>> = {
   vebus: INVERTER_CHARGER,
   multi: INVERTER_CHARGER,
-  inverter: PLAIN_INVERTER,
+  inverter: { on: 2, off: 4, eco: 5 },
   charger: { on: 1, off: 0 },
   solarcharger: { on: 1, off: 4 },
   alternator: { on: 1, off: 4 },
   dcdc: { on: 1, off: 4 },
   battery: { on: 3, standby: 252 },
 };
-
-/**
- * What an `inverter` device has shown itself to be, by GX and unit. The service holds plain inverters (on is 2) and
- * inverter/chargers (on is 3, and 2 is inverter only); only the mode tells them apart: 1 or 3 is an inverter/charger,
- * eco (5) a plain inverter. Remembered so that switching an inverter/charger off and on again gives it back its charger.
- */
-const inverterKinds = new Map<string, ModeTable>();
-
-/** The mode table of a device, from its mode now. */
-function modesOf(service: string, raw: number | null, key: string): ModeTable | undefined {
-  if (service !== 'inverter') return MODES[service];
-  if (raw === 1 || raw === 3) inverterKinds.set(key, INVERTER_CHARGER);
-  else if (raw === 5) inverterKinds.set(key, PLAIN_INVERTER);
-  return inverterKinds.get(key) ?? PLAIN_INVERTER;
-}
 
 const modeWord = (table: ModeTable | undefined, raw: number): string | null =>
   Object.entries(table ?? {}).find(([, n]) => n === raw)?.[0] ?? null;
@@ -114,7 +104,8 @@ const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 
 export const RELAY_UNKNOWN_TEXT =
   'Whombat can’t tell whether relay 1 starts a generator here, so it leaves that relay alone.';
-export const ESS_UNKNOWN_TEXT = 'Whombat couldn’t read the ESS mode just now, so it leaves ESS alone.';
+export const ESS_UNKNOWN_TEXT =
+  'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.';
 export const NODE_RED_TEXT = 'Node-RED runs Dynamic ESS here.';
 export const NO_INPUT_TEXT = 'No AC input is in use now: Whombat changes only the limit of the input in use.';
 export const COARSE_TEXT =
@@ -256,10 +247,10 @@ function valueFrom(
     case 'minimum_soc':
       return scaled;
     case 'grid_setpoint': {
-      // The exact register holds up to ±32 766 W; past that it overflows and its coarse twin says it, in hundreds.
+      // The exact register says up to ±32 765 W; at its ends the GX clips the value, and its coarse twin says it to the
+      // nearest 100 W.
       const high = extra.setpointHigh;
-      if (high == null) return scaled;
-      return Math.abs(scaled) <= SETPOINT_EXACT && Math.abs(scaled - high) < 100 ? scaled : high;
+      return high == null || Math.abs(scaled) <= SETPOINT_EXACT ? scaled : high;
     }
     case 'max_charge_current':
     case 'max_discharge_power':
@@ -278,8 +269,11 @@ function valueFrom(
   }
 }
 
-/** The largest grid setpoint the exact register says and takes; past it, the coarse one in steps of 100 W. */
-const SETPOINT_EXACT = 32_766;
+/**
+ * The largest grid setpoint the exact register says and takes: the GX holds an int16 within −32 768…32 766, so either
+ * end may be a larger value clipped. Past it, the coarse register in steps of 100 W.
+ */
+const SETPOINT_EXACT = 32_765;
 /** The lowest current an EV charger takes (IEC 61851). */
 const EV_MIN_A = 6;
 
@@ -342,7 +336,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     const mode = MODES[d.service] ? at('mode', '/Mode') : null;
     // A device without modes reads 0 there (most batteries): only a mode it knows makes it a control.
     const modeRaw = mode ? rawIn(mode.reg, words) : null;
-    const modes = modesOf(d.service, modeRaw, `${list.serial ?? ''}:${d.unit}`);
+    const modes = MODES[d.service];
     if (mode && modes && modeRaw !== null && modeWord(modes, modeRaw) !== null)
       add({ ...mode, modes }, modeRaw, { values: Object.keys(modes) });
     if (d.service === 'vebus') {
@@ -374,7 +368,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       const ess = at('ess_mode', '/Settings/Ess/Mode');
       if (ess) {
         const raw = rawIn(ess.reg, words);
-        const lock = raw === 3 ? EXTERNAL_TEXT : raw === null ? ESS_UNKNOWN_TEXT : null;
+        const lock = deviceEssLock(raw);
         add(ess, raw, { values: Object.keys(DEVICE_ESS), ...(lock ? { locked: lock } : {}) });
         const soc = at('minimum_soc', '/Settings/Ess/MinimumSocLimit');
         if (soc)
@@ -440,7 +434,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     const mode = regOf(SETTINGS, P.hub4Mode, words);
     const modeRaw = mode ? rawIn(mode, words) : null;
     const external = modeRaw === 3;
-    const lock = external ? EXTERNAL_TEXT : modeRaw === null ? ESS_UNKNOWN_TEXT : null;
+    const lock = gxEssLock(modeRaw);
     const locked = lock ? { locked: lock } : {};
     const at = (control: ControlId, path: string, prefer?: VictronRegister['type']): Place | null => {
       const regs = registersFor(SETTINGS, path).filter((r) => words.has(r));
@@ -461,6 +455,8 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     const high = registersFor(SETTINGS, P.setpoint).find((r) => r.scale !== 1 && words.has(r));
     if (low) {
       const highRaw = high ? rawIn(high, words) : null;
+      const lowRaw = rawIn(low, words);
+      const rounded = lowRaw !== null && Math.abs(lowRaw) > SETPOINT_EXACT;
       add(
         {
           control: 'grid_setpoint',
@@ -471,12 +467,13 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
           reg: low,
           ...(high ? { high } : {}),
         },
-        rawIn(low, words),
+        lowRaw,
         {
           min: high ? -1_000_000 : -SETPOINT_EXACT,
           max: high ? 1_000_000 : SETPOINT_EXACT,
           step: 1,
           unit_label: 'W',
+          ...(rounded ? { rounded: true } : {}),
           ...locked,
         },
         { setpointHigh: high && highRaw !== null ? highRaw / high.scale : null },
@@ -523,6 +520,18 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     }
   }
   return out;
+}
+
+/** Why ESS on the GX can't be changed: external control (Hub4 mode 3), or a mode Whombat doesn't know (only 1 and 2). */
+function gxEssLock(hub4Mode: number | null): string | null {
+  if (hub4Mode === 3) return EXTERNAL_TEXT;
+  return hub4Mode === 1 || hub4Mode === 2 ? null : ESS_UNKNOWN_TEXT;
+}
+
+/** The same for a Multi RS's own ESS mode. */
+function deviceEssLock(mode: number | null): string | null {
+  if (mode === 3) return EXTERNAL_TEXT;
+  return mode !== null && Object.values(DEVICE_ESS).includes(mode) ? null : ESS_UNKNOWN_TEXT;
 }
 
 /** Why relay 1 can't be switched by hand now, asked of the GX, or null. */
@@ -642,7 +651,7 @@ function asBool(value: unknown): boolean {
 }
 
 function asNumber(value: unknown, c: Control): number | 'none' {
-  if (c.none && (value === 'none' || value === null || value === -1)) return 'none';
+  if (c.none && (controlWord(value) === 'none' || value === null || value === -1)) return 'none';
   const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
   if (typeof n !== 'number' || !Number.isFinite(n))
     throw new ConnectionArgumentError(
@@ -763,6 +772,21 @@ export async function setControl(
     );
   const listed = PLACES.get(c);
   if (!listed?.reg.writable) throw new VictronError('refused', 'The GX doesn’t take that change.');
+  // The input limit register follows the input in use: asked again just before the write, so a switch since the
+  // controls were read doesn't move the change to the other input.
+  if (c.control === 'input_limit' && c.service === 'vebus') {
+    const active = (await readValues(link, c.unit, 'vebus', ['/Ac/ActiveIn/ActiveInput']))[
+      '/Ac/ActiveIn/ActiveInput'
+    ];
+    const now = active?.value === 0 || active?.value === 1 ? active.value + 1 : undefined;
+    if (now !== c.which)
+      throw new VictronError(
+        'refused',
+        now
+          ? `The inverter/charger switched to AC input ${now} just now, so Whombat left the limit alone.`
+          : NO_INPUT_TEXT,
+      );
+  }
   const write = rawFor(c, listed, value);
   const place: Place = { ...listed, reg: write.reg };
   const read = (words: readonly number[]) => {
@@ -828,6 +852,12 @@ const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
   },
   { service: 'platform', path: /.*/, why: 'it restores the inverter/charger’s settings' },
   { service: 'generator', path: /^\/ServiceCounterReset$/, why: 'it clears the generator’s service counter' },
+  {
+    service: 'evcharger',
+    path: /^\/(MaxCurrent|Position)$/,
+    why: 'it is how the charger was installed (its wiring’s limit, where it is connected)',
+  },
+  { service: 'evcharger', path: /^\/Current$/, why: 'it is what the charger measures' },
 ];
 
 /** Values Whombat never writes to a register it otherwise may. */
@@ -837,6 +867,43 @@ const NEVER_VALUE: readonly { service: string; path: string; value: number; why:
   { service: 'acsystem', path: '/Settings/Ess/Mode', value: 3, why: 'it hands ESS to external control' },
   { service: 'settings', path: P.dess, value: 4, why: 'it hands Dynamic ESS to Node-RED' },
 ];
+
+/**
+ * The typed control a register belongs to, or null: a raw write there goes through that control instead, which checks
+ * what the system allows now (the input in use, the charger's maximum, relay 1, ESS's mode).
+ */
+export function typedControlOf(service: string, path: string): ControlId | null {
+  if (path === '/Mode' && MODES[service]) return 'mode';
+  if (service === 'vebus' && path === '/Ac/ActiveIn/CurrentLimit') return 'input_limit';
+  if (inputPaths(service).some(([p]) => p === path)) return 'input_limit';
+  if (service === 'multi' || service === 'acsystem') {
+    if (path === '/Settings/Ess/Mode') return 'ess_mode';
+    if (path === '/Settings/Ess/MinimumSocLimit') return 'minimum_soc';
+  }
+  if (service === 'generator' && path === '/ManualStart') return 'generator';
+  if (service === 'generator' && path === '/AutoStartEnabled') return 'generator_autostart';
+  if (service === 'evcharger') {
+    if (path === '/StartStop') return 'ev_charging';
+    if (path === '/Mode') return 'ev_mode';
+    if (path === '/SetCurrent') return 'ev_current';
+  }
+  if (service === 'system' && /^\/Relay\/[01]\/State$/.test(path)) return 'relay';
+  if (service === SETTINGS) {
+    const typed: Readonly<Record<string, ControlId>> = {
+      [P.essState]: 'ess_mode',
+      [P.minSoc]: 'minimum_soc',
+      [P.setpoint]: 'grid_setpoint',
+      [P.maxCharge]: 'max_charge_current',
+      [P.maxDischarge]: 'max_discharge_power',
+      [P.maxFeedIn]: 'max_feed_in',
+      [P.feedDc]: 'feed_in_dc',
+      [P.preventAc]: 'feed_in_ac',
+      [P.dess]: 'dynamic_ess',
+    };
+    return Object.hasOwn(typed, path) ? (typed[path] as ControlId) : null;
+  }
+  return null;
+}
 
 /** Why Whombat never writes this register (or this value to it), or null. */
 export function neverWrites(service: string, path: string, raw?: number): string | null {
@@ -882,8 +949,8 @@ async function settingNow(link: ModbusLink, path: string): Promise<number | null
 
 /**
  * Why a register can't be written on this system now, asked of the GX in the write's own session, or null: the same
- * locks as the typed controls (external control, an ESS mode Whombat can't read, Node-RED's Dynamic ESS, relay 1 while
- * it starts a generator), so a raw write never goes round them.
+ * locks as the typed controls (external control, an ESS mode Whombat doesn't know, Node-RED's Dynamic ESS), so a raw
+ * write to another ESS setting never goes round them.
  */
 async function writeLock(
   link: ModbusLink,
@@ -891,20 +958,18 @@ async function writeLock(
   service: string,
   path: string,
 ): Promise<string | null> {
-  if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path)) {
-    const mode = await settingNow(link, P.hub4Mode);
-    if (mode === null) return ESS_UNKNOWN_TEXT;
-    if (mode === 3) return EXTERNAL_TEXT;
+  // Hub4 mode itself is what a person changes to leave external control or switch phase compensation.
+  if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path) && path !== P.hub4Mode) {
+    const lock = gxEssLock(await settingNow(link, P.hub4Mode));
+    if (lock) return lock;
     if (path.startsWith('/Settings/DynamicEss/') && (await settingNow(link, P.dess)) === 4)
       return NODE_RED_TEXT;
   }
   if ((service === 'multi' || service === 'acsystem') && path.startsWith('/Settings/Ess/')) {
     const values = await readValues(link, unit, service, ['/Settings/Ess/Mode']).catch(() => ({}));
     const mode = (values as Record<string, VictronValue>)['/Settings/Ess/Mode']?.value;
-    if (typeof mode !== 'number') return ESS_UNKNOWN_TEXT;
-    if (mode === 3) return EXTERNAL_TEXT;
+    return deviceEssLock(typeof mode === 'number' ? mode : null);
   }
-  if (service === 'system' && path === '/Relay/0/State') return relayOneLock(link);
   return null;
 }
 
@@ -926,6 +991,11 @@ export async function writeRegister(
     throw new ConnectionArgumentError(`${service} has no ${path}. victron_registers lists its paths.`);
   }
   if (reg.type === 'string') throw new ConnectionArgumentError('Whombat doesn’t write names or other text.');
+  const typed = typedControlOf(service, path);
+  if (typed)
+    throw new ConnectionArgumentError(
+      `${path} is the ${typed.replace(/_/g, ' ')} control: change it with victron_set, which checks what the system allows now.`,
+    );
   const isGx = victronKind(service).gxOnly === true;
   if (isGx ? unit !== GX_UNIT : !list.devices.some((d) => d.unit === unit && d.service === service))
     throw new ConnectionArgumentError(

@@ -391,30 +391,38 @@ describe('the Victron controls', () => {
     const done = setResult(
       { control: mode, before: 'on', value: 'off', after: 'off', taken: true },
       'mode@227/vebus',
-      'c0619ab1d2e3',
+      { gx: 'c0619ab1d2e3' },
     );
-    // Undo goes back only to this GX: its target names it.
+    // Undo goes back only to this GX (and device, where its kind says one): its target names them.
     expect(done).toMatchObject({
       title: 'Turned the inverter/charger off',
       detail: 'On',
       undo: { target: 'mode@227/vebus~c0619ab1d2e3', value: 'on', expect: 'off' },
     });
-    expect(parseTarget('mode@227/vebus~c0619ab1d2e3')).toEqual({
-      control: 'mode',
-      unit: 227,
-      service: 'vebus',
+    expect(parseTarget('ev_charging@40/evcharger~c0619ab1d2e3~HQ2245XMD2Q')).toEqual({
+      control: 'ev_charging',
+      unit: 40,
+      service: 'evcharger',
       gx: 'c0619ab1d2e3',
+      device: 'HQ2245XMD2Q',
     });
     expect(planSet(CONTROLS, 'mode@227/vebus~c0619ab1d2e3', 'on').control).toBe(mode);
+    // Without a GX it can name, or for a value the GX only says rounded, there is no Undo.
+    const change = { control: mode, before: 'on', value: 'off', after: 'off', taken: true } as const;
+    expect('undo' in setResult(change, 'mode@227/vebus', null)).toBe(false);
+    expect(
+      'undo' in setResult({ ...change, control: { ...mode, rounded: true } }, 't', { gx: 'c0619ab1d2e3' }),
+    ).toBe(false);
     const unsure = setResult(
       { control: mode, before: 'on', value: 'off', after: 'on', taken: false },
       'mode@227/vebus',
+      { gx: 'c0619ab1d2e3' },
     );
     expect(unsure).toMatchObject({ uncertain: true });
     expect('undo' in unsure).toBe(false);
     const solar = { ...mode, service: 'solarcharger', device: 'Solar charger' };
     expect(
-      setResult({ control: solar, before: 'on', value: 'off', after: 'off', taken: true }, 't').title,
+      setResult({ control: solar, before: 'on', value: 'off', after: 'off', taken: true }, 't', null).title,
     ).toBe('Turned the solar charger off');
   });
 

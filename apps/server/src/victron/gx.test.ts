@@ -5,6 +5,7 @@ import type { Services } from '../services';
 import { probeVictron } from './check';
 import {
   COARSE_TEXT,
+  ESS_UNKNOWN_TEXT,
   findControl,
   listControls,
   NO_INPUT_TEXT,
@@ -99,8 +100,9 @@ describe('when the list is made again', () => {
     expect(scanDue(null)).toBe(true);
     expect(scanDue(l, 60_000)).toBe(false);
     expect(scanDue(l, SCAN_MAX_AGE_MS + 1)).toBe(true);
-    expect(scanDue({ ...l, missingAt: 10 }, 60_000)).toBe(false);
-    expect(scanDue({ ...l, missingAt: 10 }, SCAN_AFTER_MISSING_MS + 1)).toBe(true);
+    // Half an hour after it went missing, not after the last scan: a short blip comes back by itself.
+    expect(scanDue({ ...l, missingAt: 600_000 }, SCAN_AFTER_MISSING_MS + 1)).toBe(false);
+    expect(scanDue({ ...l, missingAt: 600_000 }, 600_000 + SCAN_AFTER_MISSING_MS + 1)).toBe(true);
   });
 
   it('notes a device that stopped answering, but not one already known to be gone', () => {
@@ -113,7 +115,8 @@ describe('when the list is made again', () => {
     expect(keptDevices(services, row)?.missingAt).toBeUndefined();
     noteMissing(services, row, [{ unit: 227, service: 'vebus' }], 5);
     expect(keptDevices(services, row)?.missingAt).toBe(5);
-    expect(mayScan(services, row, SCAN_AFTER_MISSING_MS + 1)).toBe(true);
+    expect(mayScan(services, row, SCAN_AFTER_MISSING_MS)).toBe(false);
+    expect(mayScan(services, row, 5 + SCAN_AFTER_MISSING_MS + 1)).toBe(true);
     // Another address is another GX: its list isn't this one.
     expect(mayScan(services, { ...row, baseUrl: 'http://192.168.1.51:502' }, 60_000)).toBe(true);
   });
@@ -284,9 +287,10 @@ describe('controls', () => {
     await expect(setControl(link, list, { control: 'relay', which: 1 }, true)).rejects.toMatchObject({
       reason: 'refused',
     });
+    // A raw write goes through the relay control too.
     await expect(
       writeRegister(link, list, { unit: 100, service: 'system', path: '/Relay/0/State', value: 1 }),
-    ).rejects.toMatchObject({ reason: 'refused' });
+    ).rejects.toThrow(/victron_set/);
     // A list made before the generator was set up doesn't open relay 1 either.
     const before = { ...list, devices: list.devices.filter((d) => d.service !== 'generator') };
     await expect(setControl(link, before, { control: 'relay', which: 1 }, true)).rejects.toMatchObject({
@@ -313,19 +317,28 @@ describe('controls', () => {
     expect((await controlOf('input_limit', 227))?.locked).toBe(NO_INPUT_TEXT);
   });
 
-  it('shows and writes a grid setpoint past what the exact register holds', async () => {
+  it('shows and writes a grid setpoint past what the exact register holds, rounded there', async () => {
     const settings = deviceOf('settings');
     const path = '/Settings/CGwacs/AcPowerSetPoint';
-    for (const w of [40000, 32766, -40000, -32000]) {
+    // At the exact register's ends the GX clips: the coarse one says it, to 100 W, and Undo can't put that back.
+    for (const [w, shown, rounded] of [
+      [32765, 32765, false],
+      [-32000, -32000, false],
+      [32766, 32800, true],
+      [40000, 40000, true],
+      [-40000, -40000, true],
+    ] as const) {
       put(settings, path, w);
-      expect((await controlOf('grid_setpoint'))?.value).toBe(w);
+      const c = await controlOf('grid_setpoint');
+      expect([c?.value, !!c?.rounded]).toEqual([shown, rounded]);
     }
     await setControl(link, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 });
     expect((await controlOf('grid_setpoint'))?.value).toBe(40000);
     await setControl(link, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 });
     expect(gx.word(100, 'settings', addressOf('settings', path, true))).toBe(1234);
-    expect((await controlOf('grid_setpoint'))?.value).toBe(1234);
-    await expect(setControl(link, list, { control: 'grid_setpoint' }, 32767)).rejects.toThrow(/steps of 100/);
+    const exact = await controlOf('grid_setpoint');
+    expect([exact?.value, exact?.rounded]).toEqual([1234, undefined]);
+    await expect(setControl(link, list, { control: 'grid_setpoint' }, 32766)).rejects.toThrow(/steps of 100/);
   });
 
   it('locks a limit an older GX can’t say is off', async () => {
@@ -334,22 +347,51 @@ describe('controls', () => {
     expect((await controlOf('max_feed_in'))?.locked).toBeUndefined();
   });
 
-  it('knows an inverter/charger on the inverter service by its mode, and remembers it while off', async () => {
-    device(gx, 50, 'inverter', { '/Mode': 3 });
-    device(gx, 51, 'inverter', { '/Mode': 5 });
+  it('switches a VE.Direct inverter on, off and to eco, and leaves a mode it doesn’t know alone', async () => {
+    device(gx, 50, 'inverter', { '/Mode': 4 });
+    device(gx, 51, 'inverter', { '/Mode': 3 });
     const more = await scanGx(link, { units: [...WORLD_UNITS, 50, 51], now: 1 });
-    expect(await controlOf('mode', 50, more)).toMatchObject({
-      value: 'on',
-      values: ['on', 'off', 'charger_only', 'inverter_only'],
-    });
-    expect(await controlOf('mode', 51, more)).toMatchObject({ value: 'eco', values: ['on', 'off', 'eco'] });
-    await setControl(link, more, { control: 'mode', unit: 50 }, 'off', { settleMs: 0 });
-    expect(await controlOf('mode', 50, more)).toMatchObject({
-      value: 'off',
-      values: expect.arrayContaining(['charger_only']),
-    });
+    expect(await controlOf('mode', 50, more)).toMatchObject({ value: 'off', values: ['on', 'off', 'eco'] });
     await setControl(link, more, { control: 'mode', unit: 50 }, 'on', { settleMs: 0 });
-    expect(gx.word(50, 'inverter', addressOf('inverter', '/Mode'))).toBe(3);
+    expect(gx.word(50, 'inverter', addressOf('inverter', '/Mode'))).toBe(2);
+    // 3 is only an inverter/charger's: not a device Whombat knows the modes of.
+    expect(await controlOf('mode', 51, more)).toBeUndefined();
+  });
+
+  it('leaves ESS alone when its mode isn’t one Whombat knows', async () => {
+    put(deviceOf('settings'), '/Settings/CGwacs/Hub4Mode', 0);
+    // The charge current limit is the system's (DVCC), not ESS's: it stays.
+    const ess = (await listControls(link, list)).filter(
+      (c) => c.service === 'settings' && c.control !== 'max_charge_current',
+    );
+    expect(ess.length).toBeGreaterThan(0);
+    expect(ess.every((c) => c.locked === ESS_UNKNOWN_TEXT)).toBe(true);
+    await expect(
+      writeRegister(link, list, {
+        unit: 100,
+        service: 'settings',
+        path: '/Settings/CGwacs/AlwaysPeakShave',
+        value: 1,
+      }),
+    ).rejects.toMatchObject({ reason: 'refused' });
+  });
+
+  it('checks the input in use again just before writing its limit', async () => {
+    const vebus = deviceOf('vebus');
+    // The system switches to input 2 between reading the controls and the write.
+    let reads = 0;
+    const switching: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (unit === 227 && address === addressOf('vebus', '/Ac/ActiveIn/ActiveInput') && ++reads === 2)
+          put(vebus, '/Ac/ActiveIn/ActiveInput', 1);
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(
+      setControl(switching, list, { control: 'input_limit', unit: 227, which: 1 }, 25),
+    ).rejects.toThrow(/AC input 2/);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
   it('leaves Dynamic ESS to Node-RED when Node-RED runs it', async () => {
@@ -396,27 +438,27 @@ describe('other registers', () => {
     expect(gx.requests.filter((r) => r.fc === 6 || r.fc === 16)).toEqual([]);
   });
 
-  it('refuses raw writes that would go round external control or Node-RED', async () => {
+  it('refuses raw writes that would go round a control’s checks, external control or Node-RED', async () => {
     const settings = deviceOf('settings');
+    const raw = (unit: number, service: string, path: string, value: number) =>
+      writeRegister(link, list, { unit, service, path, value });
+    // A typed control's register goes through that control, which checks the input in use, the maximum, relay 1.
+    await expect(raw(227, 'vebus', '/Ac/ActiveIn/CurrentLimit', 20)).rejects.toThrow(/input limit control/);
+    await expect(raw(40, 'evcharger', '/SetCurrent', 30)).rejects.toThrow(/ev current control/);
+    await expect(raw(100, 'settings', '/Settings/CGwacs/BatteryLife/MinimumSocLimit', 30)).rejects.toThrow(
+      ConnectionArgumentError,
+    );
+    // How the charger was installed is never Whombat's to change.
+    await expect(raw(40, 'evcharger', '/MaxCurrent', 32)).rejects.toMatchObject({ reason: 'refused' });
     put(settings, '/Settings/CGwacs/Hub4Mode', 3);
-    await expect(
-      writeRegister(link, list, {
-        unit: 100,
-        service: 'settings',
-        path: '/Settings/CGwacs/BatteryLife/MinimumSocLimit',
-        value: 30,
-      }),
-    ).rejects.toMatchObject({ reason: 'refused' });
+    await expect(raw(100, 'settings', '/Settings/CGwacs/AlwaysPeakShave', 1)).rejects.toMatchObject({
+      reason: 'refused',
+    });
     put(settings, '/Settings/CGwacs/Hub4Mode', 1);
     put(settings, '/Settings/DynamicEss/Mode', 4);
-    await expect(
-      writeRegister(link, list, {
-        unit: 100,
-        service: 'settings',
-        path: '/Settings/DynamicEss/BatteryCapacity',
-        value: 10,
-      }),
-    ).rejects.toMatchObject({ reason: 'refused' });
+    await expect(raw(100, 'settings', '/Settings/DynamicEss/BatteryCapacity', 10)).rejects.toMatchObject({
+      reason: 'refused',
+    });
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     expect(neverWrites('generator', '/ServiceCounterReset')).toMatch(/service counter/);
   });
@@ -425,11 +467,11 @@ describe('other registers', () => {
     const c = await writeRegister(
       link,
       list,
-      { unit: 1, service: 'solarcharger', path: '/Mode', value: 'Off' },
+      { unit: 100, service: 'settings', path: '/Settings/CGwacs/AlwaysPeakShave', value: 'Always' },
       { settleMs: 0 },
     );
-    expect(c.after?.label).toBe('Off');
-    expect(gx.word(1, 'solarcharger', 774)).toBe(4);
+    expect(c.after?.label).toBe('Always');
+    expect(gx.word(100, 'settings', 2715)).toBe(1);
   });
 });
 

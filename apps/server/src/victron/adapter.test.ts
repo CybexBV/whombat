@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AdapterContext } from '../connections/adapters/types';
-import { ConnectionArgumentError } from '../connections/request';
+import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import type { Services } from '../services';
 import { EVCS_ADAPTER, VICTRON_ADAPTER } from './adapter';
 import { keptDevices } from './scan';
@@ -146,9 +146,18 @@ describe('the Victron tools', () => {
     expect(same?.change?.undo).toBeNull();
   });
 
-  it('leaves another GX at the same address alone', async () => {
+  it('leaves another GX, or another device at the same unit, alone', async () => {
     const ctx = ctxFor();
     const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
+    // The EV charger is known by its own serial too.
+    expect(off?.change?.undo?.args).toMatchObject({ gx: 'c0619ab1d2e3', device: 'HQ2101ABCDE' });
+    const charger = gx.devices.find((d) => d.service === 'evcharger');
+    if (charger) put(charger, '/Serial', 'HQ2299ZZZZZ');
+    await expect(VICTRON_ADAPTER.victron_set?.(ctx, off?.change?.undo?.args ?? {})).rejects.toMatchObject({
+      reason: 'refused',
+      message: expect.stringContaining('another device'),
+    });
+    if (charger) put(charger, '/Serial', 'HQ2101ABCDE');
     const system = gx.devices.find((d) => d.service === 'system');
     if (system) put(system, '/Serial', 'c0619ab1ffff');
     await expect(VICTRON_ADAPTER.victron_set?.(ctx, off?.change?.undo?.args ?? {})).rejects.toMatchObject({
@@ -159,6 +168,19 @@ describe('the Victron tools', () => {
     expect(keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.serial).toBe(
       'c0619ab1ffff',
     );
+  });
+
+  it('gives no Undo when the device can’t be told apart, and says an unshown change is unknown', async () => {
+    const ctx = ctxFor();
+    const charger = gx.devices.find((d) => d.service === 'evcharger');
+    if (charger) put(charger, '/Serial', '');
+    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
+    expect(off?.change).toMatchObject({ title: 'Stopped charging the car', undo: null });
+    // The GX answers the write and the connection ends before it shows: never reported as done.
+    gx.knobs.closeAfterWrite = true;
+    await expect(
+      VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: true }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
   });
 });
 

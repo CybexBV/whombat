@@ -385,4 +385,54 @@ export const PHRASES = splitPairs({
   'phrase.inTotal': ['In total', 'In totaal'],
   'phrase.gxNotAnswering': ['The GX isn’t answering', 'De GX reageert niet'],
   'phrase.stationNotAnswering': ['The charging station isn’t answering', 'Het laadstation reageert niet'],
+  'phrase.stationReports': ['The charging station reports: {what}', 'Het laadstation meldt: {what}'],
+  'phrase.stationFaultDetail': [
+    'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
+    'Het is gestopt met laden door een storing. Controleer de kabel en de auto, en bel een installateur als het zo blijft.',
+  ],
+  'phrase.evGroundFault': ['Ground fault', 'Aardfout'],
+  'phrase.evWeldedContacts': ['Welded contacts', 'Vastgelaste contacten'],
+  'phrase.evPilotShorted': ['Control pilot shorted', 'Kortsluiting in de control pilot'],
+  'phrase.evEarthLeakage': ['Earth leakage', 'Aardlek'],
+  'phrase.undervoltage': ['Undervoltage', 'Onderspanning'],
+  'phrase.overvoltage': ['Overvoltage', 'Overspanning'],
+  'phrase.tooHot': ['Too hot', 'Te warm'],
+  'phrase.gxAlarmOn': [
+    'The GX raises an alarm on {name}. Whombat can read its values and tell you what to do.',
+    'De GX geeft een alarm voor {name}. Whombat kan de waarden lezen en je vertellen wat je moet doen.',
+  ],
+  'phrase.gxDeviceWarns': [
+    '{name} warns about it. Nothing has stopped yet.',
+    '{name} waarschuwt ervoor. Er is nog niets gestopt.',
+  ],
+  'phrase.gxDeviceGone': [
+    'The GX knew it, but it doesn’t answer any more. Check its cable and that it has power. Took it away? Ask your assistant to look for devices again.',
+    'De GX kende het, maar het reageert niet meer. Controleer de kabel en of het stroom heeft. Weggehaald? Vraag je assistent om opnieuw naar apparaten te zoeken.',
+  ],
+  // Why a Victron control can't be changed now.
+  'phrase.victronRelayGenerator': [
+    'Relay 1 starts the generator on this system: use the generator control instead.',
+    'Relais 1 start het aggregaat op dit systeem: gebruik daarvoor de bediening van het aggregaat.',
+  ],
+  'phrase.victronRelayUnknown': [
+    'Whombat can’t tell whether relay 1 starts a generator here, so it leaves that relay alone.',
+    'Whombat kan niet zien of relais 1 hier een aggregaat start, dus laat het dat relais met rust.',
+  ],
+  'phrase.victronEssUnknown': [
+    'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.',
+    'Whombat kon net geen ESS-modus lezen die het kent, dus laat het ESS met rust.',
+  ],
+  'phrase.victronNodeRed': ['Node-RED runs Dynamic ESS here.', 'Node-RED regelt Dynamic ESS hier.'],
+  'phrase.victronNoInput': [
+    'No AC input is in use now: Whombat changes only the limit of the input in use.',
+    'Er is nu geen AC-ingang in gebruik: Whombat wijzigt alleen de limiet van de ingang die in gebruik is.',
+  ],
+  'phrase.victronCoarse': [
+    'This GX’s firmware can’t say over Modbus whether this limit is off or 0: update the GX to change it from Whombat.',
+    'De firmware van deze GX kan via Modbus niet zeggen of deze limiet uit staat of op 0: werk de GX bij om hem vanuit Whombat te wijzigen.',
+  ],
+  'phrase.victronExternal': [
+    'This system is under external control (ESS mode 3): something else sets its ESS, so Whombat leaves it alone.',
+    'Dit systeem staat onder externe besturing (ESS-modus 3): iets anders stelt de ESS in, dus Whombat laat die met rust.',
+  ],
 });

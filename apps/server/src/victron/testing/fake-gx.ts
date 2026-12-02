@@ -58,6 +58,8 @@ export interface FakeGx {
     after: Map<number, (word: number) => number>;
     /** Ends the connection after a write took effect, without answering it. */
     dropAfterWrite: boolean;
+    /** Answers a write, then ends the connection before anything else is asked. */
+    closeAfterWrite: boolean;
     /** Called after a write took effect (the world keeps a setting's twin registers in step). */
     onWrite: ((device: FakeDevice, address: number) => void) | null;
   };
@@ -77,6 +79,7 @@ export async function startFakeGx(): Promise<FakeGx> {
     dropWrites: false,
     after: new Map(),
     dropAfterWrite: false,
+    closeAfterWrite: false,
     onWrite: null,
   };
   const sockets = new Set<Socket>();
@@ -143,7 +146,9 @@ export async function startFakeGx(): Promise<FakeGx> {
         return;
       }
       if (knobs.silentWrites) return;
-      return reply(fc === 6 ? pdu.subarray(0, 5) : pdu.subarray(0, 5));
+      reply(pdu.subarray(0, 5));
+      if (knobs.closeAfterWrite) socket.end();
+      return;
     }
     return exception(1);
   };

@@ -92,6 +92,7 @@ export async function startWorld(): Promise<FakeGx> {
   device(gx, 1, 'solarcharger', { '/Yield/Power': 400, '/Mode': 1, '/State': 5 });
   device(gx, 32, 'grid', { '/Ac/L1/Power': 1200 });
   device(gx, 40, 'evcharger', {
+    '/Serial': 'HQ2101ABCDE',
     '/Status': 2,
     '/Mode': 0,
     '/StartStop': 1,

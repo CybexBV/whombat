@@ -50,6 +50,11 @@ const GxSerial = z
   .string()
   .regex(/^[0-9a-f]{12}$/i)
   .describe('Change it only on this GX: its serial, as victron_overview shows');
+/** The device behind the GX a change was made on (its serial or product): Undo changes it back only on that one. */
+const DeviceIdentity = z
+  .string()
+  .regex(/^[A-Za-z0-9-]{1,40}$/)
+  .describe('Change it only on this device: its serial or product, as an Undo names it');
 
 export const VictronNoArgs = z.object({}).strict();
 
@@ -80,6 +85,7 @@ export const VictronSetArgs = z
     which: z.number().int().min(1).max(2).optional().describe('The AC input or relay, 1 or 2'),
     expect: Value.optional().describe('Change it only while it still has this value'),
     gx: GxSerial.optional(),
+    device: DeviceIdentity.optional(),
   })
   .strict();
 
@@ -91,6 +97,7 @@ export const VictronWriteArgs = z
     value: Value.describe('In the register’s own unit (16 for 16 A), or a coded value’s number or words'),
     expect: Value.optional().describe('Change it only while it still has this value'),
     gx: GxSerial.optional(),
+    device: DeviceIdentity.optional(),
   })
   .strict();
 

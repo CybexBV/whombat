@@ -43,7 +43,7 @@ export const entry = {
   ],
   request: null,
   guide:
-    'A Victron EV Charging Station over its own Modbus TCP. evcs_status first. In manual mode charging starts and stops with evcs_set charging; in auto mode the station follows the solar surplus, and charging false pauses it; scheduled follows the station’s own schedule. current is whole amps between the station’s minimum (usually 6) and its maximum. A change not shown yet hasn’t been confirmed: check before trying again. Changes ask first.',
+    'A Victron EV Charging Station over its own Modbus TCP. evcs_status first. In manual mode charging starts and stops with evcs_set charging; in auto mode the station follows the solar surplus, and charging false pauses it; scheduled follows the station’s own schedule. current is whole amps between the station’s minimum (usually 6) and its maximum. A change the station doesn’t show yet comes back as unknown: check before trying again. Changes ask first.',
   sensitive: [],
   docsUrl: 'https://www.victronenergy.com/media/pg/EV_Charging_Station/en/index-en.html',
   tokenUrl: null,

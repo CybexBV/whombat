@@ -3,13 +3,14 @@
  * at its own unit id for its own kind, and the GX says “nothing there” (exception 10) for any other pair. So Whombat asks
  * every unit id once for every kind — about 7 000 small reads, some 8 seconds on a Cerbo GX, over one connection — and
  * keeps the list in memory for the connection. It asks again once a day, when someone asks, when another GX answers at
- * the address, and when a device it knew isn't there any more (30 minutes after the last scan, once per device).
+ * the address, and half an hour after a device it knew stopped answering.
  */
+import { ConnectionArgumentError } from '../connections/request';
 import type { Services } from '../services';
 import { GX_UNIT, kindRank, VICTRON_KINDS, victronKind } from './devices';
 import { serviceRegisters, VICTRON_SERVICES } from './map';
 import { isException, readValues, text } from './read';
-import { type ModbusLink, NO_ADDRESS, NOT_THERE } from './session';
+import { type ModbusLink, NO_ADDRESS, NOT_THERE, VictronError } from './session';
 
 export interface VictronDevice {
   unit: number;
@@ -185,12 +186,15 @@ export function forgetDevices(services: Services, connectionId?: string): void {
   else keptOf(services).delete(connectionId);
 }
 
-/** Whether the list is due to be made again: none yet, a day old, or a device stopped answering 30 minutes after it. */
+/**
+ * Whether the list is due to be made again: none yet, a day old, or half an hour after a device stopped answering (a
+ * short blip comes back by itself; one that moved to another unit id is found then).
+ */
 export function scanDue(list: GxDevices | null, now = Date.now()): boolean {
   return (
     !list ||
     now - list.scannedAt > SCAN_MAX_AGE_MS ||
-    (list.missingAt !== undefined && now - list.scannedAt > SCAN_AFTER_MISSING_MS)
+    (list.missingAt !== undefined && now - list.missingAt > SCAN_AFTER_MISSING_MS)
   );
 }
 
@@ -216,16 +220,25 @@ export function noteMissing(
   if (devices.length === 0 || devices.some((d) => !lost.has(deviceKey(d)))) list.missingAt = now;
 }
 
+/** A scan is due, but this session doesn't have a scan's time: the caller opens one that has (`withScanTime`). */
+export class ScanNeededError extends Error {
+  constructor() {
+    super('The GX’s devices need looking up first.');
+    this.name = 'ScanNeededError';
+  }
+}
+
 /**
- * The connection's devices, scanning on `link` when the list is due (`scanDue`) or `fresh` asks. A GX that answers with
- * another serial than the kept list's is another system at the same address (a replacement): its list is made anew.
- * Only `fresh` and a new GX forget devices that are gone.
+ * The connection's devices, scanning on `link` when the list is due (`scanDue`) or `fresh` asks; a session without a
+ * scan's time (`scan: false`) throws `ScanNeededError` instead. A GX that answers with another serial than the kept
+ * list's is another system at the same address (a replacement): its list is made anew. Only `fresh` and a new GX forget
+ * devices that are gone.
  */
 export async function devicesOn(
   services: Services,
   row: { id: string; baseUrl: string },
   link: ModbusLink,
-  { fresh = false, now = Date.now() }: { fresh?: boolean; now?: number } = {},
+  { fresh = false, now = Date.now(), scan = true }: { fresh?: boolean; now?: number; scan?: boolean } = {},
 ): Promise<GxDevices> {
   let list = keptDevices(services, row);
   if (list && !fresh && list.serial) {
@@ -237,9 +250,111 @@ export async function devicesOn(
     }
   }
   if (list && !fresh && !scanDue(list, now)) return list;
+  if (!scan) throw new ScanNeededError();
   const scanned = await scanGx(link, { now, keep: fresh || !list ? [] : list.devices });
   keepDevices(services, row, scanned);
   return scanned;
+}
+
+/**
+ * Runs one session on the GX with a scan's longer time when the list is due (`mayScan`), and once more with it when the
+ * session found it needs one after all (another GX answers: `ScanNeededError`, thrown before anything is written).
+ */
+export async function withScanTime<T>(
+  services: Services,
+  row: { id: string; baseUrl: string },
+  run: (scan: boolean) => Promise<T>,
+  fresh = false,
+): Promise<T> {
+  const scan = fresh || mayScan(services, row);
+  try {
+    return await run(scan);
+  } catch (err) {
+    if (!scan && err instanceof ScanNeededError) return run(true);
+    throw err;
+  }
+}
+
+/** What tells one device from another of its kind at the same unit id, as an Undo carries it. */
+export interface DeviceIdentity {
+  /** Its serial, else its product (`product-41504`); null when the GX doesn't say it now. */
+  id: string | null;
+  /** Victron's list has a serial or product for this kind: without one read now, the device can't be told apart. */
+  required: boolean;
+}
+
+/** Characters an identity may have, so it fits in a page's target. */
+const IDENTITY = /^[A-Za-z0-9-]{1,40}$/;
+
+/**
+ * A device's identity, read now: its serial where Victron's list has one (an EV charger, a meter), else its product id.
+ * The GX's own services are known by the GX's serial, and kinds with neither (a VE.Bus system, a battery) by the GX, the
+ * unit id and the kind: Victron's list gives nothing more.
+ */
+export async function deviceIdentity(
+  link: ModbusLink,
+  unit: number,
+  service: string,
+): Promise<DeviceIdentity> {
+  if (victronKind(service).gxOnly) return { id: null, required: false };
+  const has = (path: string) => serviceRegisters(service).some((r) => r.path === path);
+  const path = has('/Serial') ? '/Serial' : has('/ProductId') ? '/ProductId' : null;
+  if (!path) return { id: null, required: false };
+  const values = await readValues(link, unit, service, [path]).catch(() => ({}));
+  const v = (values as Record<string, { value: unknown }>)[path]?.value;
+  const id =
+    path === '/Serial'
+      ? typeof v === 'string'
+        ? v.trim()
+        : ''
+      : typeof v === 'number' && v > 0
+        ? `product-${v}`
+        : '';
+  return { id: IDENTITY.test(id) ? id : null, required: true };
+}
+
+const OTHER_GX =
+  'That change was made on another GX than the one at this address now, so Whombat left this one alone.';
+
+/**
+ * Refuses a change asked for one GX and device (an Undo) when another answers now, or when it can't be told: the GX by
+ * its serial, the device behind it by its own (`deviceIdentity`).
+ */
+export async function sameHardware(
+  link: ModbusLink,
+  a: {
+    gx?: string | undefined;
+    device?: string | undefined;
+    unit?: number | undefined;
+    service?: string | undefined;
+  },
+): Promise<void> {
+  if (a.gx !== undefined) {
+    const now = await gxSerial(link);
+    if (now !== a.gx.toLowerCase())
+      throw new VictronError(
+        'refused',
+        now ? OTHER_GX : 'This GX didn’t say which one it is just now, so Whombat left it alone.',
+      );
+  }
+  if (a.device !== undefined) {
+    if (a.unit === undefined || a.service === undefined)
+      throw new ConnectionArgumentError('device: pass unit and service with it.');
+    const now = await deviceIdentity(link, a.unit, a.service);
+    if (now.id !== a.device)
+      throw new VictronError(
+        'refused',
+        now.id
+          ? 'That change was made on another device than the one there now, so Whombat left this one alone.'
+          : 'That device didn’t say which one it is just now, so Whombat left it alone.',
+      );
+  }
+}
+
+/** Where an Undo may run: this GX, and this device when its kind can be told apart. Null when either can't be told. */
+export function undoPlace(serial: string | null, device: DeviceIdentity): Record<string, string> | null {
+  if (!serial || (device.required && !device.id)) return null;
+  return { gx: serial, ...(device.id ? { device: device.id } : {}) };
 }
 
 /** The device at `unit` of `service` in a list, or null. */

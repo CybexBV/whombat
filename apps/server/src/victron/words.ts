@@ -42,6 +42,9 @@ const DEVICE_NOUN: Readonly<Record<string, string>> = {
 /** Kinds whose Off cuts the AC power what they feed. */
 const FEEDS_AC = new Set(['vebus', 'multi', 'acsystem', 'inverter']);
 
+/** A table's own entry for a key, never one from the object's prototype (“constructor”). */
+const own = (table: Readonly<Record<string, string>>, key: unknown): string | undefined =>
+  typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined;
 const none = (v: unknown) => v === 'none' || v === -1 || v === null;
 /** A number from a call's value (16, "16"), or null. */
 const num = (v: unknown): number | null => {
@@ -75,8 +78,8 @@ export function controlPhrase(
   const n = num(value);
   switch (control) {
     case 'mode': {
-      const noun = (typeof service === 'string' && DEVICE_NOUN[service]) || 'the device';
-      const words = typeof word === 'string' ? MODE_WORDS[word] : undefined;
+      const noun = own(DEVICE_NOUN, service) ?? 'the device';
+      const words = own(MODE_WORDS, word);
       if (!words) return null;
       return words.startsWith('to ') ? `switch ${noun} ${words}` : `turn ${noun} ${words}`;
     }
@@ -85,7 +88,7 @@ export function controlPhrase(
         ? null
         : `set the AC input limit${typeof which === 'number' ? ` of input ${which}` : ''} to ${amount(n, 'A')}`;
     case 'ess_mode':
-      return typeof word === 'string' && ESS_WORDS[word] ? `set ESS to ${ESS_WORDS[word]}` : null;
+      return own(ESS_WORDS, word) ? `set ESS to ${own(ESS_WORDS, word)}` : null;
     case 'minimum_soc':
       return n === null ? null : `set the battery’s minimum charge to ${String(n).slice(0, 6)}%`;
     case 'grid_setpoint':
