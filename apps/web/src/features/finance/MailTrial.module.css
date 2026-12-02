@@ -1,0 +1,171 @@
+/* A mailbox's test run inside the Mailbox dialog: progress while it reads, then what Finance would do with each file. */
+
+.panel {
+  display: grid;
+  gap: 14px;
+}
+
+.testButton {
+  margin-right: auto;
+}
+
+.lead {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.runLine {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.runLine span {
+  color: var(--mut);
+  font: 400 12.5px var(--font-mono);
+}
+
+.track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
+
+.track i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--ink2);
+  transition: width 0.3s ease;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.group {
+  display: grid;
+}
+
+.group h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.group h3 span {
+  color: var(--mut);
+  font: 400 12px var(--font-mono);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 14px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.name {
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.why {
+  grid-column: 1;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.meta {
+  grid-column: 1;
+  overflow: hidden;
+  color: var(--mut);
+  font: 400 12px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side {
+  display: grid;
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  justify-items: end;
+  gap: 4px;
+}
+
+.amount {
+  font: 500 14px var(--font-mono);
+  white-space: nowrap;
+}
+
+.to {
+  color: var(--ok-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.asks {
+  color: var(--warn-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.more {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--mut);
+  font: 600 13px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+
+.more:hover {
+  color: var(--ink);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track i {
+    transition: none;
+  }
+}

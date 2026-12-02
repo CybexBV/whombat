@@ -6,8 +6,13 @@
  * refusal says why in its own words.
  */
 import { ApiError } from '@whombat/client';
-import { useFinanceChange, useFinanceChart, useFinanceMailFolders } from '@whombat/client/finance/react';
-import { useConnectors } from '@whombat/client/react';
+import {
+  useFinanceChange,
+  useFinanceChart,
+  useFinanceMailFolders,
+  useFinanceMailTrialCall,
+} from '@whombat/client/finance/react';
+import { useConnectors, useSessionProtocol } from '@whombat/client/react';
 import type {
   AccountRole,
   AccountType,
@@ -20,17 +25,31 @@ import type {
 import { AccountRole as Roles, AccountType as Types } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, isValidIban, mailFolderKind, normalizeIban } from '@whombat/core/finance';
-import { type FormEvent, useState } from 'react';
+import { FINANCE_MAIL_TRIAL_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { MailTrialButton, MailTrialHint, MailTrialPanel } from './MailTrial';
 import { ChartCut, FinanceModal, fin, Notice, Refusal, today } from './parts';
 
 const f = api.finance;
 
-function Actions({ pending, label, onCancel }: { pending: boolean; label?: string; onCancel: () => void }) {
+function Actions({
+  pending,
+  label,
+  onCancel,
+  before,
+}: {
+  pending: boolean;
+  label?: string;
+  onCancel: () => void;
+  /** A button of the dialog's own, first in the row (a mailbox's Test run). */
+  before?: ReactNode;
+}) {
   const { t } = useFinanceFormat();
   return (
     <div className={fin.modalActions}>
+      {before}
       <button type="button" className={fin.btn} onClick={onCancel}>
         {t('fin.cancel')}
       </button>
@@ -521,6 +540,36 @@ export function MailSourceModal({
   const older = useFinanceChange(burrow, f.mailSourcesBackfill);
   const nameOf = (id: string) =>
     choices.find((x) => x.id === id)?.name ?? (id === source?.folderId ? source.folderName : id);
+  // A test run reads the folders as they are set here, saved or not, and keeps nothing.
+  const trialOn = protocolAtLeast(useSessionProtocol(), FINANCE_MAIL_TRIAL_MINOR);
+  const [trialId, setTrialId] = useState<string | null>(null);
+  const startTrial = useFinanceMailTrialCall(burrow, f.mailSourcesTrial);
+  const stopTrial = useFinanceMailTrialCall(burrow, f.mailSourcesTrialStop);
+  const trialFolders = source
+    ? folder
+      ? [folder]
+      : []
+    : choices.filter((x) => picked.includes(x.id) && !taken.has(x.id)).map((x) => x.id);
+  const testRun = () =>
+    startTrial.mutate(
+      {
+        body: {
+          connectionId: connection,
+          folders: trialFolders.map((folderId) => ({ folderId, administrationIds: ids })),
+        },
+      },
+      { onSuccess: (answer) => setTrialId(answer.trialId) },
+    );
+  // The summary names the inbox and all received mail in a few words: their dialog names are long.
+  const trialFolderName = (id: string) => {
+    const kind = provider ? mailFolderKind(provider, id) : null;
+    if (kind === 'received') return t('fin.trial.allMail');
+    if (kind === 'inbox') return t('fin.trial.inbox');
+    return nameOf(id);
+  };
+  const stopRun = () => {
+    if (trialId) stopTrial.mutate({ params: { trialId } });
+  };
 
   /** One source per folder ticked, in the order shown; the first refusal stops there and keeps the dialog open. */
   const addPicked = async () => {
@@ -550,7 +599,7 @@ export function MailSourceModal({
   };
 
   return (
-    <FinanceModal onClose={onClose} title={t('fin.mail.title')}>
+    <FinanceModal onClose={onClose} title={trialId ? t('fin.trial.title') : t('fin.mail.title')}>
       <form
         className={fin.modalBody}
         onSubmit={(e) => {
@@ -577,173 +626,215 @@ export function MailSourceModal({
           );
         }}
       >
-        {mailboxes.length === 0 && connectors.data ? (
-          <p className={fin.txt}>{t('fin.mail.noConnection')}</p>
-        ) : null}
-        <div className={fin.fld}>
-          <label htmlFor="fin-mail-connection">{t('fin.mail.connection')}</label>
-          <select
-            id="fin-mail-connection"
-            className={fin.inp}
-            value={connection}
-            disabled={!!source}
-            onChange={(e) => {
-              setConnectionId(e.target.value);
-              setFolderId('');
-              setPicked([]);
-            }}
-          >
-            {mailboxes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.email}
-              </option>
-            ))}
-          </select>
-        </div>
-        {source ? (
-          <div className={fin.fld}>
-            <label htmlFor="fin-mail-folder">{t('fin.mail.folder')}</label>
-            <select
-              id="fin-mail-folder"
-              className={fin.inp}
-              value={folder}
-              onChange={(e) => setFolderId(e.target.value)}
-            >
-              {folders.isLoading ? <option value="">{t('fin.mail.loadingFolders')}</option> : null}
-              {choices.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {mailFolderName(t, provider, x)}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <fieldset className={cx(fin.fld, fin.plainSet)}>
-            <legend className={fin.fldLabel}>{t('fin.mail.folders')}</legend>
-            {folders.isLoading ? <p className={fin.hint}>{t('fin.mail.loadingFolders')}</p> : null}
-            <div className={fin.folderList}>
-              {choices.map((x) => {
-                const already = taken.has(x.id);
-                return (
-                  <label key={x.id} className={fin.checkLine} data-mail-folder={x.id}>
-                    <input
-                      type="checkbox"
-                      checked={already || picked.includes(x.id)}
-                      disabled={already}
-                      onChange={(e) =>
-                        setPicked((list) =>
-                          e.target.checked ? [...list, x.id] : list.filter((id) => id !== x.id),
-                        )
-                      }
-                    />
-                    {mailFolderName(t, provider, x)}
-                    {!already && provider && mailFolderKind(provider, x.id) === 'received' ? (
-                      <>
-                        {' '}
-                        <small className={fin.muted}>{t('fin.mail.suggested')}</small>
-                      </>
-                    ) : null}
-                    {already ? (
-                      <>
-                        {' '}
-                        <small className={fin.muted}>{t('fin.mail.alreadyRead')}</small>
-                      </>
-                    ) : null}
-                  </label>
-                );
-              })}
-            </div>
-            <p className={fin.hint}>{t('fin.mail.onlyInvoices')}</p>
-          </fieldset>
-        )}
-        <fieldset className={cx(fin.fld, fin.plainSet)}>
-          <legend className={fin.fldLabel}>{t('fin.mail.businesses')}</legend>
-          {admins.map((a) => (
-            <label key={a.id} className={fin.checkLine}>
-              <input
-                type="checkbox"
-                checked={ids.includes(a.id)}
-                onChange={(e) =>
-                  setIds((list) => (e.target.checked ? [...list, a.id] : list.filter((x) => x !== a.id)))
-                }
-              />
-              {a.legalName}
-            </label>
-          ))}
-        </fieldset>
-        <div className={fin.fld}>
-          <label htmlFor="fin-mail-from">{t('fin.mail.from')}</label>
-          <input
-            id="fin-mail-from"
-            className={fin.inp}
-            type="date"
-            value={from}
-            required
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </div>
-        <label className={fin.checkLine}>
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-          {t('fin.mail.enabled')}
-        </label>
-        {source?.counts.gone && !forget.isSuccess ? (
-          <div className={fin.inline} data-mail-gone={source.counts.gone}>
-            <Notice warn>{tp('fin.mail.goneLine', source.counts.gone)}</Notice>
-            <button
-              type="button"
-              className={cx(fin.btn, fin.small)}
-              disabled={forget.isPending}
-              onClick={() =>
-                // The source as it is saved, so edits not saved yet stay the person's to save or cancel.
-                forget.mutate({
-                  body: {
-                    id: source.id,
-                    connectionId: source.connectionId,
-                    folderId: source.folderId,
-                    folderName: source.folderName,
-                    administrationIds: source.administrationIds,
-                    activeFrom: source.activeFrom,
-                    enabled: source.enabled,
-                    forgetGone: true,
-                  },
-                })
-              }
-            >
-              {t('fin.mail.goneDone')}
-            </button>
-          </div>
-        ) : null}
-        {source ? (
-          <div className={fin.inline}>
-            <input
-              className={cx(fin.inp, fin.dateNarrow)}
-              type="date"
-              aria-label={t('fin.mail.backfillFrom')}
-              value={backfill}
-              max={from}
-              onChange={(e) => setBackfill(e.target.value)}
+        {trialId ? (
+          <>
+            <Refusal error={upsert.error} />
+            <MailTrialPanel
+              burrow={burrow}
+              trialId={trialId}
+              admins={admins}
+              folderNames={trialFolders.map((id) => trialFolderName(id))}
+              from={from}
+              adding={!source}
+              pending={upsert.isPending || adding}
+              onStop={stopRun}
+              onBack={() => {
+                stopRun();
+                setTrialId(null);
+              }}
             />
-            <button
-              type="button"
-              className={cx(fin.btn, fin.small)}
-              disabled={!backfill || older.isPending}
-              onClick={() => older.mutate({ params: { mailSourceId: source.id }, body: { from: backfill } })}
-            >
-              {t('fin.mail.backfill')}
-            </button>
-            <button
-              type="button"
-              className={cx(fin.linkish, fin.push)}
-              title={t('fin.mail.removeLine')}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate({ params: { mailSourceId: source.id } }, { onSuccess: onClose })}
-            >
-              {t('fin.mail.remove')}
-            </button>
-          </div>
-        ) : null}
-        <Refusal error={upsert.error ?? remove.error ?? older.error ?? forget.error} />
-        <Actions pending={upsert.isPending || adding} onCancel={onClose} />
+          </>
+        ) : (
+          <>
+            {mailboxes.length === 0 && connectors.data ? (
+              <p className={fin.txt}>{t('fin.mail.noConnection')}</p>
+            ) : null}
+            <div className={fin.fld}>
+              <label htmlFor="fin-mail-connection">{t('fin.mail.connection')}</label>
+              <select
+                id="fin-mail-connection"
+                className={fin.inp}
+                value={connection}
+                disabled={!!source}
+                onChange={(e) => {
+                  setConnectionId(e.target.value);
+                  setFolderId('');
+                  setPicked([]);
+                }}
+              >
+                {mailboxes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.email}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {source ? (
+              <div className={fin.fld}>
+                <label htmlFor="fin-mail-folder">{t('fin.mail.folder')}</label>
+                <select
+                  id="fin-mail-folder"
+                  className={fin.inp}
+                  value={folder}
+                  onChange={(e) => setFolderId(e.target.value)}
+                >
+                  {folders.isLoading ? <option value="">{t('fin.mail.loadingFolders')}</option> : null}
+                  {choices.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {mailFolderName(t, provider, x)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <fieldset className={cx(fin.fld, fin.plainSet)}>
+                <legend className={fin.fldLabel}>{t('fin.mail.folders')}</legend>
+                {folders.isLoading ? <p className={fin.hint}>{t('fin.mail.loadingFolders')}</p> : null}
+                <div className={fin.folderList}>
+                  {choices.map((x) => {
+                    const already = taken.has(x.id);
+                    return (
+                      <label key={x.id} className={fin.checkLine} data-mail-folder={x.id}>
+                        <input
+                          type="checkbox"
+                          checked={already || picked.includes(x.id)}
+                          disabled={already}
+                          onChange={(e) =>
+                            setPicked((list) =>
+                              e.target.checked ? [...list, x.id] : list.filter((id) => id !== x.id),
+                            )
+                          }
+                        />
+                        {mailFolderName(t, provider, x)}
+                        {!already && provider && mailFolderKind(provider, x.id) === 'received' ? (
+                          <>
+                            {' '}
+                            <small className={fin.muted}>{t('fin.mail.suggested')}</small>
+                          </>
+                        ) : null}
+                        {already ? (
+                          <>
+                            {' '}
+                            <small className={fin.muted}>{t('fin.mail.alreadyRead')}</small>
+                          </>
+                        ) : null}
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className={fin.hint}>{t('fin.mail.onlyInvoices')}</p>
+              </fieldset>
+            )}
+            <fieldset className={cx(fin.fld, fin.plainSet)}>
+              <legend className={fin.fldLabel}>{t('fin.mail.businesses')}</legend>
+              {admins.map((a) => (
+                <label key={a.id} className={fin.checkLine}>
+                  <input
+                    type="checkbox"
+                    checked={ids.includes(a.id)}
+                    onChange={(e) =>
+                      setIds((list) => (e.target.checked ? [...list, a.id] : list.filter((x) => x !== a.id)))
+                    }
+                  />
+                  {a.legalName}
+                </label>
+              ))}
+            </fieldset>
+            <div className={fin.fld}>
+              <label htmlFor="fin-mail-from">{t('fin.mail.from')}</label>
+              <input
+                id="fin-mail-from"
+                className={fin.inp}
+                type="date"
+                value={from}
+                required
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </div>
+            <label className={fin.checkLine}>
+              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+              {t('fin.mail.enabled')}
+            </label>
+            {source?.counts.gone && !forget.isSuccess ? (
+              <div className={fin.inline} data-mail-gone={source.counts.gone}>
+                <Notice warn>{tp('fin.mail.goneLine', source.counts.gone)}</Notice>
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.small)}
+                  disabled={forget.isPending}
+                  onClick={() =>
+                    // The source as it is saved, so edits not saved yet stay the person's to save or cancel.
+                    forget.mutate({
+                      body: {
+                        id: source.id,
+                        connectionId: source.connectionId,
+                        folderId: source.folderId,
+                        folderName: source.folderName,
+                        administrationIds: source.administrationIds,
+                        activeFrom: source.activeFrom,
+                        enabled: source.enabled,
+                        forgetGone: true,
+                      },
+                    })
+                  }
+                >
+                  {t('fin.mail.goneDone')}
+                </button>
+              </div>
+            ) : null}
+            {source ? (
+              <div className={fin.inline}>
+                <input
+                  className={cx(fin.inp, fin.dateNarrow)}
+                  type="date"
+                  aria-label={t('fin.mail.backfillFrom')}
+                  value={backfill}
+                  max={from}
+                  onChange={(e) => setBackfill(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.small)}
+                  disabled={!backfill || older.isPending}
+                  onClick={() =>
+                    older.mutate({ params: { mailSourceId: source.id }, body: { from: backfill } })
+                  }
+                >
+                  {t('fin.mail.backfill')}
+                </button>
+                <button
+                  type="button"
+                  className={cx(fin.linkish, fin.push)}
+                  title={t('fin.mail.removeLine')}
+                  disabled={remove.isPending}
+                  onClick={() =>
+                    remove.mutate({ params: { mailSourceId: source.id } }, { onSuccess: onClose })
+                  }
+                >
+                  {t('fin.mail.remove')}
+                </button>
+              </div>
+            ) : null}
+            <Refusal
+              error={upsert.error ?? remove.error ?? older.error ?? forget.error ?? startTrial.error}
+            />
+            <Actions
+              pending={upsert.isPending || adding}
+              onCancel={onClose}
+              before={
+                trialOn ? (
+                  <MailTrialButton
+                    disabled={
+                      !connection || ids.length === 0 || trialFolders.length === 0 || startTrial.isPending
+                    }
+                    onClick={testRun}
+                  />
+                ) : null
+              }
+            />
+            {trialOn ? <MailTrialHint /> : null}
+          </>
+        )}
       </form>
     </FinanceModal>
   );

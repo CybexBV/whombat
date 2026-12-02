@@ -34,6 +34,7 @@ import {
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
+import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, todoAnswer } from './financeFixtureTodo';
 import {
   addDocument,
@@ -108,7 +109,8 @@ const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
 
 export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?: number } = {}) {
   const kind = financeFixtureKind(options.kind);
-  const world = seedWorld(options.now ?? Date.now(), kind);
+  const startedAt = options.now ?? Date.now();
+  const world = seedWorld(startedAt, kind);
   const today = () => new Date().toISOString().slice(0, 10);
 
   async function body<T>(req: Request): Promise<T> {
@@ -1160,6 +1162,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const m = world.mail.find((x) => x.id === params.mailSourceId);
         return m ? json({ source: m }) : notFound();
       }
+      case f.mailSourcesTrial.id:
+        return json({ trialId: `fmt_fx${world.next++}` });
+      case f.mailSourcesTrialGet.id:
+        return json({ trial: fixtureMailTrial(params.trialId as string, startedAt) });
+      case f.mailSourcesTrialStop.id:
+        return json({ ok: true });
       default:
         return refuse(501, 'not_implemented', 'not_built');
     }
