@@ -76,7 +76,7 @@ export function DossierScreen({
   const { words } = useTheAgent(burrow);
   const search = useSearch({ strict: false }) as FinanceSearch;
   const fromTodo = search.from === 'todo';
-  const step = useTodoSteps(burrow, dossierId, fromTodo);
+  const step = useTodoSteps(burrow, dossierId, search);
   const openFromTodo = useOpenFromTodo(search);
   const query = useFinanceDossier({ params: { burrow, dossierId } });
   const dossier = query.data?.dossier;
@@ -103,16 +103,23 @@ export function DossierScreen({
     proposal.problems.length === 0 &&
     checksOk &&
     !!totals?.balanced;
+  // Until the page reads the booked draft again, the one just approved still shows: a second press would only be refused
+  // as changed elsewhere.
+  const approved =
+    approve.isSuccess &&
+    approve.variables?.id === proposal?.id &&
+    approve.variables?.version === proposal?.version;
+  const approving = approve.isPending || approved;
   // From To do, approving moves on to the next document there (worked out before the list changes), or back to To do.
   const approveNow = () => {
-    if (!canApprove || !proposal || approve.isPending) return;
+    if (!canApprove || !proposal || approving) return;
     const after = step?.after ?? null;
     approve.mutate(
       { id: proposal.id, version: proposal.version },
       { onSuccess: () => (fromTodo ? openFromTodo(after) : undefined) },
     );
   };
-  useEnterApproves(canApprove && !approve.isPending, approveNow);
+  useEnterApproves(canApprove && !approving, approveNow);
 
   if (query.error && !dossier)
     return (
@@ -199,13 +206,13 @@ export function DossierScreen({
                 <button
                   type="button"
                   className={cx(fin.btn, fin.primary, fin.growNarrow, pg.firstNarrow)}
-                  disabled={approve.isPending}
+                  disabled={approving}
                   data-approve=""
                   aria-keyshortcuts="Enter"
                   onClick={approveNow}
                 >
                   <Icon icon={Check} size={16} />
-                  {approve.isPending ? t('fin.dos.approving') : t('fin.dos.approve')}
+                  {approving ? t('fin.dos.approving') : t('fin.dos.approve')}
                   {/* The Enter key's sign: the mono font has no ↵ of its own. */}
                   <span className={pg.kbd} aria-hidden="true">
                     <Icon icon={CornerDownLeft} size={11} />

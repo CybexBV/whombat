@@ -7,6 +7,7 @@
  * leaves as the list is read again; a refusal says why in the row.
  */
 import { useQueryClient } from '@tanstack/react-query';
+import { useSearch } from '@tanstack/react-router';
 import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
 import { useTheAgent, useWhombat } from '@whombat/client/react';
@@ -56,7 +57,12 @@ export function TodoTab({
   const [stopped, setStopped] = useState<string | null>(null);
   const query = (group: TodoGroup) => ({
     params: { burrow },
-    query: { limit: PAGE, group, ...todoFilter(search.admin) },
+    query: {
+      limit: PAGE,
+      group,
+      ...todoFilter(search.admin),
+      ...(search.reason ? { reason: search.reason } : {}),
+    },
   });
   const sections = {
     ready: useFinancePages(f.todo, query('ready'), (p) => p.nextCursor),
@@ -66,7 +72,8 @@ export function TodoTab({
   const all = Object.values(sections);
   const loaded = all.every((s) => s.loaded);
   const counts = sections.ready.pages[0]?.counts ?? sections.choice.pages[0]?.counts ?? null;
-  // An Inbox item's group: only the questions for its reason.
+  // An Inbox item's group: only the questions for its reason. The box filters them (an older one gives everything, so
+  // the rows are filtered here too).
   const shows = (i: FinanceTodoItem) => !search.reason || i.question?.reason === search.reason;
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
 
@@ -265,7 +272,10 @@ function BookAll({
   );
 }
 
-/** A link to where a row leads: a document's page (saying it came from To do), or a tab. */
+/**
+ * A link to where a row leads: a document's page (saying it came from To do, and keeping the business To do shows, so
+ * its steps and way back stay in that business), or a tab.
+ */
 function TargetLink({
   target,
   className,
@@ -275,9 +285,14 @@ function TargetLink({
   className?: string;
   children: ReactNode;
 }) {
+  const { admin } = useSearch({ strict: false }) as FinanceSearch;
   if ('dossierId' in target)
     return (
-      <DossierLink id={target.dossierId} search={{ from: 'todo' }} className={className}>
+      <DossierLink
+        id={target.dossierId}
+        search={{ ...(admin ? { admin } : {}), from: 'todo' }}
+        className={className}
+      >
         {children}
       </DossierLink>
     );

@@ -210,7 +210,7 @@ function FiguresCard({
           {figures.vat && admin ? (
             <TabLink
               tab="reports"
-              search={{ ...search, report: 'vat' }}
+              search={{ ...search, report: 'vat', period: figures.vat.period }}
               className={fin.tile}
               data-finance-tile="vat"
             >

@@ -179,7 +179,10 @@ describe('the overview', () => {
     await waitFor(() => expect(hold.querySelectorAll('[data-finance-tile]').length).toBe(4));
     expect(within(hold).getByText('€4,434.40')).toBeTruthy();
     const vat = hold.querySelector('[data-finance-tile="vat"]') as HTMLAnchorElement;
-    expect(vat.getAttribute('href')).toBe(`/finance/reports?admin=${HOLD}&report=vat`);
+    // The tile's own period, so the return shows the figures the tile does.
+    expect(vat.getAttribute('href')).toMatch(
+      new RegExp(`^/finance/reports\\?admin=${HOLD}&report=vat&period=\\d{4}-`),
+    );
     const trade = document.querySelector(`[data-finance-business="${TRADE}"]`) as HTMLElement;
     await waitFor(() => expect(within(trade).getByText(/€45\.00/)).toBeTruthy());
   });

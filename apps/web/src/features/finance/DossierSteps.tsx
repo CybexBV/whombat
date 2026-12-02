@@ -18,12 +18,18 @@ import { useFinanceFormat } from './format';
 import { enterIsThePages, type Step, stepOf, todoDocuments } from './pageModel';
 import { fin } from './parts';
 import type { FinanceSearch } from './search';
+import { todoFilter } from './TodoTab';
 
-/** Where this document is in To do's documents, read from To do's first page in its own order. */
-export function useTodoSteps(burrow: string, dossierId: string, fromTodo: boolean): Step | null {
+/**
+ * Where this document is in To do's documents, read from To do's first page in its own order, for the business To do
+ * showed (the address keeps it).
+ */
+export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
-  const on = fromTodo && protocolAtLeast(protocol, FINANCE_TODO_MINOR);
-  const todo = useFinanceTodo(on ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX } } : null);
+  const on = search.from === 'todo' && protocolAtLeast(protocol, FINANCE_TODO_MINOR);
+  const todo = useFinanceTodo(
+    on ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX, ...todoFilter(search.admin) } } : null,
+  );
   if (!on || !todo.data) return null;
   return stepOf(todoDocuments(todo.data.items), dossierId);
 }
