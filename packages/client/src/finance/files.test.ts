@@ -7,9 +7,12 @@ import {
   parseFinanceFilesPath,
   shelfBusiness,
   shelfBusinessName,
+  shelfFolders,
+  shelfHasRow,
   shelfTotals,
   shelfUploadBusiness,
   shelfUploadPurpose,
+  shelfYears,
 } from './files';
 
 const at = (minor: number) => ({ major: 5, minor });
@@ -81,5 +84,58 @@ describe('Finance’s documents in Files', () => {
     expect(financeFolderName('purchases', 'nl')).toBe('Inkoopfacturen');
     expect(shelfTotals(tree)).toEqual({ count: 4, bytes: 350, lastAddedAt: '2026-12-02T09:00:00.000Z' });
     expect(shelfTotals(undefined)).toEqual({ count: 0, bytes: 0, lastAddedAt: null });
+  });
+});
+
+describe('the levels of the Finance folder', () => {
+  const holding = {
+    administrationId: 'fad_holding',
+    name: 'Holding',
+    count: 2,
+    bytes: 200,
+    lastAddedAt: '2025-03-01T10:00:00.000Z',
+    years: [
+      {
+        year: 2025,
+        count: 2,
+        bytes: 200,
+        lastAddedAt: '2025-03-01T10:00:00.000Z',
+        folders: [
+          { folder: 'imports' as const, count: 1, bytes: 100, lastAddedAt: '2025-03-01T10:00:00.000Z' },
+          { folder: 'purchases' as const, count: 1, bytes: 100, lastAddedAt: '2025-02-01T10:00:00.000Z' },
+        ],
+      },
+    ],
+  };
+  const staging = { ...holding, administrationId: null, name: null };
+
+  it('shows this year in a business before it holds a document, newest first', () => {
+    expect(shelfYears(holding, 2026).map((y) => [y.year, y.count])).toEqual([
+      [2026, 0],
+      [2025, 2],
+    ]);
+    expect(shelfYears(staging, 2026).map((y) => y.year)).toEqual([2025]);
+  });
+
+  it('offers the four folders a document goes into, and imported files only when it has some', () => {
+    expect(shelfFolders(holding, 2025).map((f) => [f.folder, f.count])).toEqual([
+      ['purchases', 1],
+      ['sales', 0],
+      ['receipts', 0],
+      ['other', 0],
+      ['imports', 1],
+    ]);
+    expect(shelfFolders(holding, 2026).map((f) => f.folder)).toEqual([
+      'purchases',
+      'sales',
+      'receipts',
+      'other',
+    ]);
+    expect(shelfFolders(staging, 2025).map((f) => f.folder)).toEqual(['purchases', 'imports']);
+  });
+
+  it('shows the Finance row once there is a business, with or without documents', () => {
+    expect(shelfHasRow({ businesses: [] })).toBe(false);
+    expect(shelfHasRow({ businesses: [{ ...holding, count: 0, years: [], lastAddedAt: null }] })).toBe(true);
   });
 });

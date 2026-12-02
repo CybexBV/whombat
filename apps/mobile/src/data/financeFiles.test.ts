@@ -1,0 +1,217 @@
+import type { ChunkSource } from '@whombat/client/session';
+import type { FinanceArchiveEntry, FinanceArchiveTree } from '@whombat/core/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  addToFinance,
+  financeAddFor,
+  financeEntryPath,
+  financeEntryRow,
+  financeFilesRow,
+  financeShelfView,
+} from './financeFiles';
+
+const AT = '2026-12-01T10:00:00.000Z';
+const counts = (count: number) => ({ count, bytes: count * 1000, lastAddedAt: AT });
+
+const THIS_YEAR = 2026;
+
+const tree: FinanceArchiveTree = {
+  businesses: [
+    {
+      administrationId: null,
+      name: null,
+      ...counts(1),
+      years: [{ year: 2026, ...counts(1), folders: [{ folder: 'receipts', ...counts(1) }] }],
+    },
+    {
+      administrationId: 'fad_holding',
+      name: 'Holding',
+      ...counts(5),
+      years: [
+        { year: 2025, ...counts(1), folders: [{ folder: 'sales', ...counts(1) }] },
+        {
+          year: 2026,
+          ...counts(4),
+          folders: [
+            { folder: 'imports', ...counts(1) },
+            { folder: 'other', ...counts(1) },
+            { folder: 'purchases', ...counts(2) },
+          ],
+        },
+      ],
+    },
+    { administrationId: 'fad_new', name: 'New', count: 0, bytes: 0, lastAddedAt: null, years: [] },
+  ],
+};
+
+const empty: FinanceArchiveTree = {
+  businesses: [
+    { administrationId: 'fad_new', name: 'New', count: 0, bytes: 0, lastAddedAt: null, years: [] },
+  ],
+};
+
+const source: ChunkSource = {
+  name: 'contract.pdf',
+  type: 'application/pdf',
+  size: 10,
+  read: async () => new Uint8Array(),
+};
+const stored = { uploadId: 'upl_1', documentId: 'fdc_1', duplicate: false };
+
+describe('the Finance row in Files', () => {
+  it('shows only where Finance may show in Files and it has a business', () => {
+    expect(financeFilesRow(false, tree, 'en')).toBeNull();
+    expect(financeFilesRow(true, undefined, 'en')).toBeNull();
+    expect(financeFilesRow(true, { businesses: [] }, 'en')).toBeNull();
+    const row = financeFilesRow(true, tree, 'en');
+    expect(row?.title).toBe('Finance');
+    expect(row?.line).toContain('6');
+    expect(financeFilesRow(true, tree, 'nl')?.title).toBe('Financiën');
+  });
+
+  it('shows for a business without documents, its line saying none', () => {
+    const row = financeFilesRow(true, empty, 'en');
+    expect(row?.line).toContain('0');
+    expect(row?.line).not.toContain('·');
+  });
+});
+
+describe('the Finance folder’s levels', () => {
+  it('lists the businesses with staging last, years newest first and folders in their order', () => {
+    const top = financeShelfView(tree, {}, THIS_YEAR, 'en');
+    expect(top.kind === 'rows' && top.rows.map((r) => r.place)).toEqual([
+      { business: 'fad_holding' },
+      { business: 'fad_new' },
+      { business: 'staging' },
+    ]);
+    const years = financeShelfView(tree, { business: 'fad_holding' }, THIS_YEAR, 'en');
+    expect(years.kind === 'rows' && years.rows.map((r) => r.title)).toEqual(['2026', '2025']);
+    const folders = financeShelfView(tree, { business: 'fad_holding', year: 2026 }, THIS_YEAR, 'en');
+    expect(folders.kind === 'rows' && folders.rows.map((r) => r.place.folder)).toEqual([
+      'purchases',
+      'sales',
+      'receipts',
+      'other',
+      'imports',
+    ]);
+  });
+
+  it('opens a business without documents at this year, its empty Other documents folder included', () => {
+    const years = financeShelfView(tree, { business: 'fad_new' }, THIS_YEAR, 'en');
+    expect(years.kind === 'rows' && years.rows.map((r) => r.place)).toEqual([
+      { business: 'fad_new', year: THIS_YEAR },
+    ]);
+    const folders = financeShelfView(tree, { business: 'fad_new', year: THIS_YEAR }, THIS_YEAR, 'en');
+    expect(folders.kind === 'rows' && folders.rows.map((r) => r.place.folder)).toEqual([
+      'purchases',
+      'sales',
+      'receipts',
+      'other',
+    ]);
+    const other = financeShelfView(
+      tree,
+      { business: 'fad_new', year: THIS_YEAR, folder: 'other' },
+      THIS_YEAR,
+      'en',
+    );
+    expect(other.kind === 'documents' && other.at).toEqual({
+      administrationId: 'fad_new',
+      year: THIS_YEAR,
+      folder: 'other',
+    });
+  });
+
+  it('reads a folder of staging without a business, and says when a place is gone', () => {
+    const staged = financeShelfView(
+      tree,
+      { business: 'staging', year: 2026, folder: 'receipts' },
+      THIS_YEAR,
+      'en',
+    );
+    expect(staged.kind === 'documents' && staged.at).toEqual({
+      administrationId: null,
+      year: 2026,
+      folder: 'receipts',
+    });
+    expect(financeShelfView(tree, { business: 'fad_gone' }, THIS_YEAR, 'en').kind).toBe('missing');
+    expect(financeShelfView(tree, { business: 'fad_holding', year: 2019 }, THIS_YEAR, 'en').kind).toBe(
+      'missing',
+    );
+    // Staging has only the folders with documents; Imported files only where it holds some.
+    expect(
+      financeShelfView(tree, { business: 'staging', year: 2026, folder: 'other' }, THIS_YEAR, 'en').kind,
+    ).toBe('missing');
+    expect(
+      financeShelfView(tree, { business: 'fad_holding', year: 2025, folder: 'imports' }, THIS_YEAR, 'en')
+        .kind,
+    ).toBe('missing');
+  });
+});
+
+describe('adding to the Finance folder', () => {
+  it('keeps a first document added in an empty Other documents folder, in its business', async () => {
+    const upload = vi.fn(async () => stored);
+    const place = { business: 'fad_new', year: THIS_YEAR, folder: 'other' as const };
+    expect(financeShelfView(empty, place, THIS_YEAR, 'en').kind).toBe('documents');
+    await addToFinance(upload, source, place);
+    expect(upload).toHaveBeenCalledWith(source, { purpose: 'keep', administrationId: 'fad_new' });
+  });
+
+  it('keeps a file added in Other documents, in the business it was added in', async () => {
+    const upload = vi.fn(async () => stored);
+    const place = { business: 'fad_holding', year: 2026, folder: 'other' as const };
+    expect(financeAddFor(place, 'en')?.purpose).toBe('keep');
+    await addToFinance(upload, source, place);
+    expect(upload).toHaveBeenCalledWith(source, { purpose: 'keep', administrationId: 'fad_holding' });
+  });
+
+  it('lets Finance read a file added anywhere else, with no business from staging', async () => {
+    const upload = vi.fn(async () => stored);
+    await addToFinance(upload, source, { business: 'staging', year: 2026, folder: 'receipts' });
+    expect(upload).toHaveBeenCalledWith(source, { purpose: 'dossier', administrationId: undefined });
+    expect(financeAddFor({}, 'en')?.purpose).toBe('dossier');
+  });
+
+  it('offers no add in Imported files', async () => {
+    const place = { business: 'fad_holding', year: 2026, folder: 'imports' as const };
+    expect(financeAddFor(place, 'en')).toBeNull();
+    expect(financeShelfView(tree, place, THIS_YEAR, 'en').kind).toBe('documents');
+    const upload = vi.fn(async () => stored);
+    await expect(addToFinance(upload, source, place)).rejects.toThrow();
+    expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe('a document’s row', () => {
+  const entry = {
+    document: {
+      id: 'fdc_AbCdEfGhIjKlMnOp',
+      sha256: 'a'.repeat(64),
+      size: 2048,
+      mediaType: 'application/pdf',
+      name: 'invoice-104.pdf',
+      source: 'upload',
+      receivedAt: AT,
+      pageCount: 1,
+    },
+    day: '2026-12-01',
+    dossierId: 'fds_AbCdEfGhIjKlMnOp',
+    importId: null,
+    counterpartyName: 'Acme B.V.',
+    invoiceNumber: '2026-104',
+  } as FinanceArchiveEntry;
+
+  it('names who it is from, its number and its day', () => {
+    const row = financeEntryRow(entry, 'en');
+    expect(row.name).toBe('invoice-104.pdf');
+    expect(row.line).toContain('Acme B.V.');
+    expect(row.line).toContain('2026-104');
+    expect(row.line).toContain('2026');
+    expect(row.picture).toBe(false);
+  });
+
+  it('opens in Finance at its dossier, Import for an import’s file', () => {
+    expect(financeEntryPath(entry)).toBe('/finance/documents/fds_AbCdEfGhIjKlMnOp');
+    expect(financeEntryPath({ dossierId: null, importId: 'fim_1' })).toBe('/finance/import');
+  });
+});

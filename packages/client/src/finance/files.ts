@@ -139,10 +139,62 @@ export function shelfTotals(tree: FinanceArchiveTree | undefined): {
     count: all.reduce((n, b) => n + b.count, 0),
     bytes: all.reduce((n, b) => n + b.bytes, 0),
     lastAddedAt: all.reduce<string | null>(
-      (at, b) => (at === null || b.lastAddedAt > at ? b.lastAddedAt : at),
+      (at, b) => (b.lastAddedAt && (at === null || b.lastAddedAt > at) ? b.lastAddedAt : at),
       null,
     ),
   };
+}
+
+/**
+ * Whether Files shows the Finance row: once Finance has a business (or a document waiting for one), so the owner can
+ * add a first document from Files too.
+ */
+export function shelfHasRow(tree: FinanceArchiveTree | undefined): boolean {
+  return (tree?.businesses.length ?? 0) > 0;
+}
+
+/** A year of a business as a level shows it: its documents' years, and this year always (where a first one goes). */
+export interface ShelfYear {
+  year: number;
+  count: number;
+  bytes: number;
+  lastAddedAt: string | null;
+}
+
+/** A business's years, newest first, with `thisYear` among them even before it holds a document. */
+export function shelfYears(business: FinanceArchiveBusiness, thisYear: number): ShelfYear[] {
+  const years: ShelfYear[] = business.years.map((y) => ({
+    year: y.year,
+    count: y.count,
+    bytes: y.bytes,
+    lastAddedAt: y.lastAddedAt,
+  }));
+  if (business.administrationId && !years.some((y) => y.year === thisYear))
+    years.push({ year: thisYear, count: 0, bytes: 0, lastAddedAt: null });
+  return years.sort((a, b) => b.year - a.year);
+}
+
+/** A folder of a year as a level shows it. */
+export interface ShelfFolder {
+  folder: FinanceArchiveFolder;
+  count: number;
+  bytes: number;
+  lastAddedAt: string | null;
+}
+
+/**
+ * A year's folders in their order: the four a document can be added to always (an empty one says so), imported files
+ * only when it holds some. Staging has no folders of its own to add to: only those with documents.
+ */
+export function shelfFolders(business: FinanceArchiveBusiness, year: number): ShelfFolder[] {
+  const held = business.years.find((y) => y.year === year)?.folders ?? [];
+  const always: readonly FinanceArchiveFolder[] = business.administrationId
+    ? FOLDERS.filter((f) => f !== 'imports')
+    : [];
+  return FOLDERS.filter((f) => always.includes(f) || held.some((h) => h.folder === f)).map((folder) => {
+    const h = held.find((x) => x.folder === folder);
+    return { folder, count: h?.count ?? 0, bytes: h?.bytes ?? 0, lastAddedAt: h?.lastAddedAt ?? null };
+  });
 }
 
 /**
@@ -160,10 +212,13 @@ export function shelfUploadBusiness(place: FinanceShelfPlace): string | undefine
   return place.business && place.business !== 'staging' ? place.business : undefined;
 }
 
-/** An entry's line under its name: who it is from or to, its number and its day (“Acme B.V. · 2026-104 · 1 Dec 2026”). */
+/**
+ * An entry's line under its name: who it is from or to and its number, then its day when the row shows no column of its
+ * own for it (“Acme B.V. · 2026-104 · 1 Dec 2026”).
+ */
 export function shelfEntryLine(
   entry: Pick<FinanceArchiveEntry, 'counterpartyName' | 'invoiceNumber'>,
-  day: string,
+  day?: string,
 ): string {
   return [entry.counterpartyName, entry.invoiceNumber, day].filter(Boolean).join(' · ');
 }

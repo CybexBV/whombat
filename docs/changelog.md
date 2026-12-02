@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- Files has a Finance folder for your businesses’ invoices and documents, sorted per business, year and kind, on the
+  web and on your phone. Add contracts and letters to Other documents to keep them, or take a photo of a receipt with
+  your phone.
 - Finance reads all the mail in your invoices label back to the day you chose, however much there is: it no longer
   stops after 500 messages and leaves the oldest out. While it reads, Finance shows how far back it got.
 - Android phones get notifications again: since 30 November none arrived, while iPhones still got theirs.

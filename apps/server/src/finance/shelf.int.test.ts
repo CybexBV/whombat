@@ -1,9 +1,9 @@
 /**
- * Finance's documents in Files (`shelf.ts`): an invoice sits in its business's year under its kind, a second copy of it
- * stays out, a document uploaded to keep becomes an other document of the business it was added in (asking nothing, in
- * no Inbox item) or waits in staging without one, a dossier moved to another business goes with it, folders page newest day
- * first, and only the owner reads any of it. Needs Postgres: where a document sits is worked out by one query over the
- * dossiers, imports and documents, grouped and paged there.
+ * Finance's documents in Files (`shelf.ts`): every business shows (one without documents too), an invoice sits in its
+ * business's year under its kind, a second copy of it stays out, a document uploaded to keep becomes an other document
+ * of the business it was added in (asking nothing, in no Inbox item) or waits in staging without one, a dossier moved to
+ * another business goes with it, folders page newest day first, and only the owner reads any of it. Needs Postgres:
+ * where a document sits is worked out by one query over the dossiers, imports and documents, grouped and paged there.
  */
 import { writeFile } from 'node:fs/promises';
 import type { FinanceArchiveTree } from '@whombat/core';
@@ -171,6 +171,12 @@ describe('Finance’s documents in Files', () => {
     expect(countIn(got, holding, invoiceYear, 'purchases')).toBe(1);
     const business = got.businesses.find((b) => b.administrationId === holding);
     expect(business?.name).toBe('Holding');
+    // A business without documents shows too, so a first one can be added there.
+    expect(got.businesses.find((b) => b.administrationId === trading)).toMatchObject({
+      count: 0,
+      lastAddedAt: null,
+      years: [],
+    });
 
     const page = await list(`administrationId=${holding}&year=${invoiceYear}&folder=purchases`);
     expect(page.statusCode, page.body).toBe(200);

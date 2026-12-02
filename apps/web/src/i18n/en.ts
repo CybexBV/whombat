@@ -2561,6 +2561,7 @@ export const EN = {
   'feedbackField.handoffAgentId': 'Your agent can’t build fixes for these reports.',
   'feedbackText.emailVerifiedLabel': 'Email verified: the visitor signed in with this address',
   'files.inFolder': 'Files in {folder}',
+  'files.foldersCount': { one: '{n} FOLDER', other: '{n} FOLDERS' },
   'files.yours': 'Your files',
   'files.truncated': 'Showing the newest 10,000 files. Search finds the rest.',
   'home.doneFailed': 'This list couldn’t load. Try again.',

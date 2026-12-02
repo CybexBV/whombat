@@ -13,8 +13,8 @@ import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import { toFinanceDossier } from '../documents/views';
 import { financeRoute } from '../module';
-import { archiveList, archiveTree } from '../shelf';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
+import { archiveList, archiveTree } from '../shelf';
 
 const F = api.finance;
 

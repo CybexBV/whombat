@@ -125,6 +125,8 @@ const FILES: Record<string, number> = {
   'src/screens/FileSheets.tsx': 2,
   'src/screens/FilesScreen.tsx': 0,
   'src/screens/FilesParts.tsx': 0,
+  // Files → Finance: a document's row and its 44dp Open in Finance, and a file being added's 44dp ×.
+  'src/screens/FinanceFilesScreen.tsx': 3,
   // Parity screens (mobile-parity.md MQ-01…MQ-06): an audit row (44dp min, opens its signed detail) and a picker row
   // (64dp checkbox); everything else is Button, ListRow, Chip, the segmented control and the key rows' switch.
   // What the agent runs on your Whombat, with Open and Stop (one-person-android.md AP-5760): Buttons only.

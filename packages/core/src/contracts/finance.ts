@@ -447,13 +447,19 @@ export const FinanceArchiveBusiness = z.object({
   administrationId: FinanceAdministrationId.nullable(),
   /** The business's short name; null for staging. */
   name: z.string().max(60).nullable(),
-  ...ArchiveCounts,
+  count: Count,
+  bytes: Count,
+  /** Null for a business without documents yet. */
+  lastAddedAt: z.string().nullable(),
   /** Newest year first. */
   years: z.array(FinanceArchiveYear).max(200),
 });
 export type FinanceArchiveBusiness = z.infer<typeof FinanceArchiveBusiness>;
 
-/** Files → Finance: every business with documents (staging last), by year and folder. Documents counted, not listed. */
+/**
+ * Files → Finance: every business (one without documents too, so a first one can be added there) and staging when it
+ * holds any, last; each by year and folder. Documents counted, not listed.
+ */
 export const FinanceArchiveTree = z.object({
   businesses: z.array(FinanceArchiveBusiness).max(FINANCE_ADMINISTRATIONS_MAX + 1),
 });

@@ -70,7 +70,7 @@ interface TreeRow extends Record<string, unknown> {
 
 const iso = (v: Date | string): string => (v instanceof Date ? v : new Date(v)).toISOString();
 
-/** Every business with documents, staging last, each by year (newest first) and folder. */
+/** Every business (one without documents too), staging last when it holds any, each by year (newest first) and folder. */
 export async function archiveTree(db: Db, burrowId: string, timeZone: string): Promise<FinanceArchiveTree> {
   const rows = await db.execute<TreeRow>(sql`
     ${placed(burrowId, timeZone)}
@@ -78,24 +78,24 @@ export async function archiveTree(db: Db, burrowId: string, timeZone: string): P
       coalesce(sum(size), 0)::bigint as bytes, max(received_at) as last
     from filed
     group by admin_id, substr(day, 1, 4), folder`);
-  const adminIds = [...new Set(rows.map((r) => r.admin_id).filter((id): id is string => !!id))];
-  const admins = adminIds.length
-    ? await db
-        .select({ id: financeAdministrations.id, name: financeAdministrations.name })
-        .from(financeAdministrations)
-        .where(
-          and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, adminIds)),
-        )
-    : [];
+  // Every business shows, one without documents too, so a first document can be kept there from Files.
+  const admins = await db
+    .select({ id: financeAdministrations.id, name: financeAdministrations.name })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId));
   const names = new Map(admins.map((a) => [a.id, a.name]));
 
-  const byAdmin = new Map<string | null, TreeRow[]>();
+  const byAdmin = new Map<string | null, TreeRow[]>(admins.map((a) => [a.id, []]));
   for (const r of rows) byAdmin.set(r.admin_id, [...(byAdmin.get(r.admin_id) ?? []), r]);
   const sum = (list: { count: number; bytes: number; lastAddedAt: string }[]) => ({
     count: list.reduce((n, x) => n + x.count, 0),
     bytes: list.reduce((n, x) => n + x.bytes, 0),
     lastAddedAt: list.reduce((at, x) => (x.lastAddedAt > at ? x.lastAddedAt : at), ''),
   });
+  const business = (list: FinanceArchiveYear[]) => {
+    const total = sum(list);
+    return { ...total, lastAddedAt: total.lastAddedAt || null };
+  };
   const businesses = [...byAdmin.entries()].map(([adminId, list]) => {
     const years = [...new Set(list.map((r) => Number(r.year)))]
       .sort((a, b) => b - a)
@@ -116,7 +116,7 @@ export async function archiveTree(db: Db, burrowId: string, timeZone: string): P
     return {
       administrationId: adminId,
       name: adminId ? (names.get(adminId) ?? null) : null,
-      ...sum(years),
+      ...business(years),
       years,
     };
   });
