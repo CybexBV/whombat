@@ -60,6 +60,9 @@ describe('a draft’s title', () => {
     const received = draft('bank', [line('1100', 302500, { bankLineId: 'fbn_2' }), line('1300', -302500)]);
     expect(draftTitle(received).key).toBe('fin.title.from');
     expect(draftTitle(received, { amount: -5 }).key).toBe('fin.title.paid');
+    const unnamed = draft('bank', [line('1600', 1240), line('1100', -1240)]);
+    expect(draftTitle(unnamed).key).toBeNull();
+    expect(draftTitle(unnamed, { bankCodes: new Set(['1100']) }).key).toBe('fin.title.paid');
     expect(draftTitle(received, { party: 'Example Customer B.V.' })).toMatchObject({
       party: 'Example Customer B.V.',
     });
@@ -110,10 +113,10 @@ describe('what gets booked', () => {
 describe('the checks as chips', () => {
   it('shows the four always and any other only when it fails', () => {
     const chips = checkChips([
+      { id: 'required', ok: true },
       { id: 'sums', ok: true },
       { id: 'vat_per_rate', ok: false },
       { id: 'dates', ok: true },
-      { id: 'required', ok: true },
       { id: 'iban', ok: true },
       { id: 'vat_id', ok: false },
     ]);

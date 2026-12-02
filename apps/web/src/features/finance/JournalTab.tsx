@@ -447,6 +447,7 @@ function Drafts({
   const reject = useFinanceChange(burrow, api.finance.proposalsReject);
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const names = new Map(accounts.map((a) => [a.code, a.name]));
+  const bankCodes = new Set(accounts.filter((a) => a.role === 'bank').map((a) => a.code));
   return (
     <section className={cx(fin.card, fin.qcard)} data-finance-drafts="">
       <div className={fin.ch}>
@@ -463,7 +464,7 @@ function Drafts({
           <div key={p.id} className={fin.row} data-draft={p.id}>
             <div className={fin.tx}>
               {/* An invoice and the bank line that pays it share a description: the title tells them apart. */}
-              <b data-draft-title="">{titleWords(draftTitle(p), t)}</b>
+              <b data-draft-title="">{titleWords(draftTitle(p, { bankCodes }), t)}</b>
               <small>
                 {[
                   fmt.day(p.entryDate),

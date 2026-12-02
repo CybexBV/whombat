@@ -34,10 +34,13 @@
 
 /* The key that approves, shown in the button. */
 .kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
   margin-left: 2px;
-  padding: 0 4px;
+  padding: 0 3px;
   border: 1px solid currentColor;
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-tag);
   font: 500 11px var(--font-mono);
   opacity: 0.6;
 }
@@ -294,6 +297,11 @@
 
   .kbd {
     display: none;
+  }
+
+  /* On a phone the main button leads the row and ⋯ keeps to the right edge, so its menu opens on the screen. */
+  .firstNarrow {
+    order: -1;
   }
 }
 

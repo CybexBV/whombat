@@ -46,11 +46,16 @@ export function draftParty(p: Pick<FinanceProposal, 'description' | 'invoiceNumb
 
 /**
  * Money in or out on a bank draft: its line on the bank (the one that names the bank line) is debited when money came
- * in. `amount` is the bank line's own amount when the caller has it.
+ * in. `amount` is the bank line's own amount when the caller has it; `bankCodes`, the bank accounts' codes, find that
+ * line when none names its bank line.
  */
-function bankDirection(lines: readonly ProposalLine[], amount?: number): 'in' | 'out' | null {
+function bankDirection(
+  lines: readonly ProposalLine[],
+  amount?: number,
+  bankCodes?: ReadonlySet<string>,
+): 'in' | 'out' | null {
   if (amount !== undefined && amount !== 0) return amount > 0 ? 'in' : 'out';
-  const onBank = lines.find((l) => l.bankLineId);
+  const onBank = lines.find((l) => l.bankLineId) ?? lines.find((l) => bankCodes?.has(l.accountCode));
   if (!onBank) return null;
   return onBank.debit > 0 ? 'in' : onBank.credit > 0 ? 'out' : null;
 }
@@ -62,13 +67,13 @@ function bankDirection(lines: readonly ProposalLine[], amount?: number): 'in' | 
  */
 export function draftTitle(
   p: DraftLike,
-  options: { party?: string | null; amount?: number } = {},
+  options: { party?: string | null; amount?: number; bankCodes?: ReadonlySet<string> } = {},
 ): DraftTitle {
   const party = options.party?.trim() || draftParty(p);
   const number = p.invoiceNumber?.trim() || null;
   if (!party) return { key: null, text: p.description };
   if (p.kind === 'bank') {
-    const way = bankDirection(p.lines, options.amount);
+    const way = bankDirection(p.lines, options.amount, options.bankCodes);
     if (!way) return { key: null, text: p.description };
     return { key: way === 'in' ? 'fin.title.from' : 'fin.title.paid', party, number };
   }
@@ -177,12 +182,17 @@ const CHIP_OFF = {
 } as const;
 
 /**
- * The checks as short chips: the four the page always shows (totals, VAT per rate, dates, nothing missing), passing
- * or not, and any other check only when it fails, in its own failing words.
+ * The checks as short chips: the four the page always shows (totals, VAT per rate, dates, nothing missing, in that
+ * order), passing or not, and any other check only when it fails, in its own failing words.
  */
 export function checkChips(checks: readonly { id: string; ok: boolean }[]): CheckChip[] {
   const out: CheckChip[] = [];
-  for (const c of checks) {
+  // The four in the page's own order, whatever order the box checked them in; the others after them.
+  const place = (id: string) => {
+    const i = Object.keys(CHIP_OK).indexOf(id);
+    return i === -1 ? Object.keys(CHIP_OK).length : i;
+  };
+  for (const c of [...checks].sort((a, b) => place(a.id) - place(b.id))) {
     if (c.ok) {
       const key = CHIP_OK[c.id as keyof typeof CHIP_OK];
       if (key) out.push({ id: c.id, ok: true, key });

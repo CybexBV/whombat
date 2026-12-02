@@ -26,7 +26,7 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
-import { Building2, Check, Ellipsis, Search } from 'lucide-react';
+import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -166,7 +166,7 @@ export function DossierScreen({
               {dossier.setAside ? (
                 <button
                   type="button"
-                  className={cx(fin.btn, fin.primary, fin.growNarrow)}
+                  className={cx(fin.btn, fin.primary, fin.growNarrow, pg.firstNarrow)}
                   disabled={act.isPending}
                   data-keep-invoice=""
                   onClick={() => doAct({ action: 'reopen', expectedVersion: dossier.version })}
@@ -198,7 +198,7 @@ export function DossierScreen({
               {canApprove && proposal ? (
                 <button
                   type="button"
-                  className={cx(fin.btn, fin.primary, fin.growNarrow)}
+                  className={cx(fin.btn, fin.primary, fin.growNarrow, pg.firstNarrow)}
                   disabled={approve.isPending}
                   data-approve=""
                   aria-keyshortcuts="Enter"
@@ -206,8 +206,9 @@ export function DossierScreen({
                 >
                   <Icon icon={Check} size={16} />
                   {approve.isPending ? t('fin.dos.approving') : t('fin.dos.approve')}
+                  {/* The Enter key's sign: the mono font has no ↵ of its own. */}
                   <span className={pg.kbd} aria-hidden="true">
-                    ↵
+                    <Icon icon={CornerDownLeft} size={11} />
                   </span>
                 </button>
               ) : null}
