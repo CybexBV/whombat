@@ -18,23 +18,23 @@ import { ApiError } from '../http/errors';
 export const FINANCE_PATH = '/finance';
 
 /** Finance's tabs, in the place's order: the overview is the place's own address. */
-export const FINANCE_TABS = [
-  'overview',
-  'questions',
-  'documents',
-  'bank',
-  'journal',
-  'reports',
-  'import',
-] as const;
+export const FINANCE_TABS = ['overview', 'todo', 'documents', 'bank', 'reports'] as const;
 export type FinanceTab = (typeof FINANCE_TABS)[number];
+
+/** Finance's pages: its tabs, and Import, a page of its own reached from the header's Add menu and the Bank cards. */
+export const FINANCE_VIEWS = [...FINANCE_TABS, 'import'] as const;
+export type FinanceView = (typeof FINANCE_VIEWS)[number];
 
 export function isFinanceTab(value: unknown): value is FinanceTab {
   return typeof value === 'string' && (FINANCE_TABS as readonly string[]).includes(value);
 }
 
-/** A tab's address: the overview is `/finance`, every other tab `/finance/<tab>`. */
-export function financeTabPath(tab: FinanceTab): string {
+export function isFinanceView(value: unknown): value is FinanceView {
+  return typeof value === 'string' && (FINANCE_VIEWS as readonly string[]).includes(value);
+}
+
+/** A page's address: the overview is `/finance`, every other page `/finance/<page>`. */
+export function financeTabPath(tab: FinanceView): string {
   return tab === 'overview' ? FINANCE_PATH : `${FINANCE_PATH}/${tab}`;
 }
 
@@ -81,16 +81,19 @@ export function financeSettingsShown(input: Pick<FinanceShownInput, 'protocol' |
 export type FinanceAdminFilter = string | 'staging' | null;
 
 /**
- * The questions tab's address for a group, as the Inbox item opens it: `/finance/questions?admin=<id|staging>` with the
- * reason when there is one.
+ * To do's address for a group, as the Inbox item opens it: `/finance/todo?admin=<id|staging>` with the reason when
+ * there is one (only that reason's questions show, with a way to see everything).
  */
-export function financeQuestionsHref(admin: FinanceAdminFilter, reason?: QuestionReason | null): string {
+export function financeTodoHref(admin: FinanceAdminFilter, reason?: QuestionReason | null): string {
   const query = new URLSearchParams();
   if (admin) query.set('admin', admin);
   if (reason) query.set('reason', reason);
   const q = query.toString();
-  return `${FINANCE_PATH}/questions${q ? `?${q}` : ''}`;
+  return `${FINANCE_PATH}/todo${q ? `?${q}` : ''}`;
 }
+
+/** The old name of `financeTodoHref`: questions are in To do now (`/finance/questions` still opens it). */
+export const financeQuestionsHref = financeTodoHref;
 
 /** A dossier's page. */
 export function financeDossierHref(dossierId: string): string {

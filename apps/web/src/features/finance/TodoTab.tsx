@@ -1,0 +1,493 @@
+/**
+ * Finance → To do (`/finance/todo?admin=<id|staging>&reason=<reason>`; Whombat finance.md, docs/design-handoff/finance):
+ * everything that waits for the owner in one list, one row per subject, in three sections by the effort it asks.
+ * Ready to book (checked and balanced: Book, or Book all), Your choice (one button in the row answers it) and Needs a
+ * look (Open). Each section comes a page at a time from the box (`finance.todo` with its group) with Show more, and
+ * hides when empty. An Inbox item's reason in the address shows only that reason's questions. After an answer the row
+ * leaves as the list is read again; a refusal says why in the row.
+ */
+import { useQueryClient } from '@tanstack/react-query';
+import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
+import { invalidateFinance } from '@whombat/client/query';
+import { useTheAgent, useWhombat } from '@whombat/client/react';
+import type { FinanceAdministration, FinanceTodoItem, TodoGroup } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { type ReactNode, useState } from 'react';
+import { cx } from '../../components/cx';
+import { type FinanceFormat, useFinanceFormat } from './format';
+import { DossierLink, EmptyCard, fin, TabLink, useRefusalWords } from './parts';
+import { type FinanceSearch, STAGING } from './search';
+import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
+
+const f = api.finance;
+
+/** Items a page holds; Show more reads the next page of that section. */
+const PAGE = 50;
+
+/** Most businesses answered with a button each; more get one Choose… menu. */
+const BUTTONS_MAX = 3;
+
+const GROUPS: readonly { group: TodoGroup; title: string; line: string }[] = [
+  { group: 'ready', title: 'fin.todo.ready', line: 'fin.todo.readyLine' },
+  { group: 'choice', title: 'fin.todo.choice', line: 'fin.todo.choiceLine' },
+  { group: 'look', title: 'fin.todo.look', line: 'fin.todo.lookLine' },
+];
+
+/** The address's business as To do's query: one business, what waits for one, or all. */
+export function todoFilter(admin: string | undefined): { administrationId?: string; staging?: true } {
+  if (admin === STAGING) return { staging: true };
+  return admin ? { administrationId: admin } : {};
+}
+
+export function TodoTab({
+  burrow,
+  admins,
+  search,
+  onSearch,
+}: {
+  burrow: string;
+  admins: FinanceAdministration[];
+  search: FinanceSearch;
+  onSearch: (next: FinanceSearch) => void;
+}) {
+  const fmt = useFinanceFormat();
+  const { t } = fmt;
+  // Where Book all stopped, kept here so it stays said while the rows it booked leave.
+  const [stopped, setStopped] = useState<string | null>(null);
+  const query = (group: TodoGroup) => ({
+    params: { burrow },
+    query: { limit: PAGE, group, ...todoFilter(search.admin) },
+  });
+  const sections = {
+    ready: useFinancePages(f.todo, query('ready'), (p) => p.nextCursor),
+    choice: useFinancePages(f.todo, query('choice'), (p) => p.nextCursor),
+    look: useFinancePages(f.todo, query('look'), (p) => p.nextCursor),
+  };
+  const all = Object.values(sections);
+  const loaded = all.every((s) => s.loaded);
+  const counts = sections.ready.pages[0]?.counts ?? sections.choice.pages[0]?.counts ?? null;
+  // An Inbox item's group: only the questions for its reason.
+  const shows = (i: FinanceTodoItem) => !search.reason || i.question?.reason === search.reason;
+  const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
+
+  if (all.some((s) => s.error) && !loaded)
+    return (
+      <div className={fin.body}>
+        <EmptyCard title={t('fin.loadFailed')} />
+      </div>
+    );
+  const empty = loaded && GROUPS.every(({ group }) => items(group).length === 0);
+
+  return (
+    <div className={fin.body} data-finance-todo="">
+      {search.reason ? (
+        <p className={fin.only} data-todo-only={search.reason}>
+          <span>{t('fin.todo.only', { reason: t(`fin.q.${search.reason}`) })}</span>
+          <button
+            type="button"
+            className={fin.linkish}
+            onClick={() => onSearch({ ...search, reason: undefined })}
+          >
+            {t('fin.todo.everything')}
+          </button>
+        </p>
+      ) : null}
+      {empty ? (
+        <EmptyCard title={t('fin.ov.nothing')} />
+      ) : (
+        GROUPS.map(({ group, title, line }) => {
+          const shown = items(group);
+          if (shown.length === 0) return null;
+          const pages = sections[group];
+          const total = counts?.[group] ?? shown.length;
+          return (
+            <TodoSection
+              key={group}
+              burrow={burrow}
+              group={group}
+              title={t(title as never)}
+              line={t(line as never)}
+              items={shown}
+              admins={admins}
+              stopped={group === 'ready' ? stopped : null}
+              onStopped={setStopped}
+              more={
+                pages.hasMore ? (
+                  <div className={cx(fin.row, fin.center)}>
+                    <button
+                      type="button"
+                      className={fin.linkish}
+                      data-todo-more={group}
+                      disabled={pages.busy}
+                      onClick={pages.more}
+                    >
+                      {/* With a reason shown, the box's count is of every item, not of those shown. */}
+                      {search.reason
+                        ? t('fin.showMore')
+                        : fmt.tp('fin.todo.showMore', Math.max(1, Math.min(PAGE, total - shown.length)))}
+                    </button>
+                  </div>
+                ) : null
+              }
+              fmt={fmt}
+            />
+          );
+        })
+      )}
+      {counts?.reading ? <p className={fin.quiet}>{fmt.tp('fin.ov.reading', counts.reading)}</p> : null}
+    </div>
+  );
+}
+
+function TodoSection({
+  burrow,
+  group,
+  title,
+  line,
+  items,
+  admins,
+  stopped,
+  onStopped,
+  more,
+  fmt,
+}: {
+  burrow: string;
+  group: TodoGroup;
+  title: string;
+  line: string;
+  items: FinanceTodoItem[];
+  admins: FinanceAdministration[];
+  /** Where Book all stopped, and why. */
+  stopped: string | null;
+  onStopped: (words: string | null) => void;
+  more: ReactNode;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const { words } = useTheAgent(burrow);
+  const charts = useCharts(burrow, items);
+  const ctx: TodoContext = {
+    t: (key, values) => t(key as never, values),
+    dayShort: fmt.dayShort,
+    money: fmt.money,
+    period: fmt.period,
+    admins,
+    assistant: words.name,
+    account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
+  };
+  const rows = items.map((i) => todoRow(i, ctx));
+  return (
+    <section aria-label={title} data-todo-group={group} className={fin.group}>
+      <div className={fin.sec}>
+        <h2>{title}</h2>
+        <span>{line}</span>
+        {group === 'ready' && rows.length > 1 ? (
+          <BookAll burrow={burrow} rows={rows} onStopped={onStopped} fmt={fmt} />
+        ) : null}
+        {stopped ? (
+          <p className={cx(fin.rowError, fin.secNote)} role="alert" data-book-all-stopped="">
+            {stopped}
+          </p>
+        ) : null}
+      </div>
+      <div className={cx(fin.card, fin.todoCard)}>
+        {rows.map((r) => (
+          <TodoRowView key={r.key} burrow={burrow} row={r} fmt={fmt} />
+        ))}
+        {more}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The charts of the businesses the ready drafts book for, to name the cost or revenue account of each invoice; read
+ * once per business and kept as every other Finance read.
+ */
+function useCharts(burrow: string, items: readonly FinanceTodoItem[]) {
+  const ids = [
+    ...new Set(items.flatMap((i) => (i.proposal && i.dossier ? [i.proposal.administrationId] : []))),
+  ];
+  // At most the businesses there are; hooks need a fixed count, so a few slots are kept and the rest left empty.
+  const a = useFinanceChart(burrow, ids[0]);
+  const b = useFinanceChart(burrow, ids[1]);
+  const c = useFinanceChart(burrow, ids[2]);
+  const read = [a, b, c];
+  return (admin: string) => {
+    const at = ids.indexOf(admin);
+    return at >= 0 && at < read.length ? read[at]?.data?.accounts : undefined;
+  };
+}
+
+/** Book every ready draft shown, in order, stopping at the first the box refuses and saying which and why. */
+function BookAll({
+  burrow,
+  rows,
+  onStopped,
+  fmt,
+}: {
+  burrow: string;
+  rows: TodoRow[];
+  onStopped: (words: string | null) => void;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const approve = useApproveProposal(burrow);
+  const words = useRefusalWords();
+  const [busy, setBusy] = useState(false);
+  const setStopped = onStopped;
+  const books = rows.flatMap((r) => r.actions.flatMap((a) => (a.kind === 'book' ? [{ row: r, a }] : [])));
+  const run = async () => {
+    setBusy(true);
+    setStopped(null);
+    let k = 0;
+    for (const { row, a } of books) {
+      try {
+        await approve.mutateAsync(a.proposal);
+        k += 1;
+      } catch (error) {
+        setStopped(t('fin.todo.bookedSome', { k, n: books.length, name: row.title, reason: words(error) }));
+        break;
+      }
+    }
+    setBusy(false);
+  };
+  return (
+    <button
+      type="button"
+      className={cx(fin.btn, fin.small, fin.primary, fin.secAct)}
+      disabled={busy || books.length === 0}
+      data-book-all={books.length}
+      onClick={() => void run()}
+    >
+      {t('fin.todo.bookAll', { n: books.length })}
+    </button>
+  );
+}
+
+/** A link to where a row leads: a document's page (saying it came from To do), or a tab. */
+function TargetLink({
+  target,
+  className,
+  children,
+}: {
+  target: TodoTarget;
+  className?: string;
+  children: ReactNode;
+}) {
+  if ('dossierId' in target)
+    return (
+      <DossierLink id={target.dossierId} search={{ from: 'todo' }} className={className}>
+        {children}
+      </DossierLink>
+    );
+  return (
+    <TabLink tab={target.tab} search={target.search} className={className}>
+      {children}
+    </TabLink>
+  );
+}
+
+/** The answers a row gives in place: a booking, a business, a copy or not, fields that look right, a bank line. */
+function useTodoAnswer(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const approve = useApproveProposal(burrow);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const ok = <T,>(result: { status: string; data?: T }): T => {
+    if (result.status !== 'ok') throw new Error('That needs an approval first.');
+    return result.data as T;
+  };
+  // A dossier's change goes against its version, which a To do row doesn't carry: read it first.
+  const version = async (dossierId: string) =>
+    ok(await client.request(f.dossiersGet, { params: { burrow, dossierId } })).dossier.version;
+  const send = async (a: TodoAction) => {
+    switch (a.kind) {
+      case 'book':
+        await approve.mutateAsync(a.proposal);
+        return;
+      case 'route':
+        ok(
+          await client.request(f.dossiersRoute, {
+            params: { burrow, dossierId: a.dossierId },
+            body: { expectedVersion: await version(a.dossierId), administrationId: a.administrationId },
+          }),
+        );
+        return;
+      case 'duplicate':
+      case 'not_duplicate':
+      case 'ready': {
+        const expectedVersion = await version(a.dossierId);
+        const body =
+          a.kind === 'duplicate'
+            ? { action: 'duplicate' as const, expectedVersion, of: a.of }
+            : { action: a.kind, expectedVersion };
+        ok(await client.request(f.dossiersAct, { params: { burrow, dossierId: a.dossierId }, body }));
+        return;
+      }
+      case 'propose':
+      case 'ignore':
+        ok(
+          await client.request(f.bankAct, {
+            params: { burrow, bankLineId: a.bankLineId },
+            body: { action: a.kind },
+          }),
+        );
+        return;
+      case 'open':
+        return;
+    }
+  };
+  return {
+    pending,
+    error,
+    answer: async (a: TodoAction) => {
+      setPending(true);
+      setError(null);
+      try {
+        await send(a);
+      } catch (e) {
+        setError(e);
+      } finally {
+        setPending(false);
+        invalidateFinance(qc);
+      }
+    },
+  };
+}
+
+function TodoRowView({ burrow, row, fmt }: { burrow: string; row: TodoRow; fmt: FinanceFormat }) {
+  const { t } = fmt;
+  const { answer, pending, error } = useTodoAnswer(burrow);
+  const words = useRefusalWords();
+  const routes = row.actions.filter((a) => a.kind === 'route');
+  const label = (a: TodoAction): string => {
+    switch (a.kind) {
+      case 'book':
+        return t('fin.todo.book');
+      case 'route':
+        return a.label;
+      case 'duplicate':
+        return t('fin.todo.dupYes');
+      case 'not_duplicate':
+        return t('fin.todo.dupNo');
+      case 'ready':
+        return t('fin.todo.looksRight');
+      case 'propose':
+        return t('fin.todo.makeBooking');
+      case 'ignore':
+        return t('fin.todo.notToBook');
+      case 'open':
+        return t('fin.open');
+    }
+  };
+  const button = (a: TodoAction, i: number) =>
+    a.kind === 'open' ? (
+      <TargetLink key={`open-${i}`} target={a.target} className={cx(fin.btn, fin.small)}>
+        {label(a)}
+      </TargetLink>
+    ) : (
+      <button
+        key={`${a.kind}-${i}`}
+        type="button"
+        className={cx(fin.btn, fin.small, a.kind === 'route' && a.suggested && fin.suggested)}
+        disabled={pending}
+        data-todo-action={a.kind}
+        {...(a.kind === 'route'
+          ? { 'data-business': a.administrationId, ...(a.suggested ? { 'data-suggested': '' } : {}) }
+          : {})}
+        onClick={() => void answer(a)}
+      >
+        {label(a)}
+      </button>
+    );
+  const many = routes.length > BUTTONS_MAX;
+  return (
+    <div className={cx(fin.todoRow, error ? fin.todoRowWrap : undefined)} data-todo-row={row.key}>
+      <span className={fin.kindChip}>{t(`fin.todo.chip.${row.chip}`)}</span>
+      <div className={fin.todoMain}>
+        {row.target ? (
+          <TargetLink target={row.target} className={fin.todoTitle}>
+            {row.title}
+          </TargetLink>
+        ) : (
+          <b className={fin.todoTitle}>{row.title}</b>
+        )}
+        {row.line ? <small className={fin.todoLine}>{row.line}</small> : null}
+      </div>
+      {row.amount ? (
+        <span className={fin.todoAmt}>{fmt.money(row.amount.cents, row.amount.currency)}</span>
+      ) : null}
+      <div className={fin.todoActs}>
+        {many ? (
+          <ChooseMenu
+            routes={routes}
+            pending={pending}
+            label={t('fin.todo.chooseMenu')}
+            onChoose={(a) => void answer(a)}
+          />
+        ) : (
+          row.actions.map(button)
+        )}
+      </div>
+      {error ? (
+        <p className={fin.rowError} role="alert" data-todo-error="">
+          {words(error)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** More businesses than buttons fit: one Choose… with each business, the suggested one first. */
+function ChooseMenu({
+  routes,
+  pending,
+  label,
+  onChoose,
+}: {
+  routes: TodoAction[];
+  pending: boolean;
+  label: string;
+  onChoose: (a: TodoAction) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const sorted = [...routes].sort(
+    (a, b) => Number(b.kind === 'route' && b.suggested) - Number(a.kind === 'route' && a.suggested),
+  );
+  return (
+    <span className={fin.menuWrap}>
+      <button
+        type="button"
+        className={cx(fin.btn, fin.small)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        disabled={pending}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {label}
+      </button>
+      {open ? (
+        <span className={fin.menu} role="menu">
+          {sorted.map((a) =>
+            a.kind === 'route' ? (
+              <button
+                key={a.administrationId}
+                type="button"
+                role="menuitem"
+                data-business={a.administrationId}
+                onClick={() => {
+                  setOpen(false);
+                  onChoose(a);
+                }}
+              >
+                {a.label}
+              </button>
+            ) : null,
+          )}
+        </span>
+      ) : null}
+    </span>
+  );
+}

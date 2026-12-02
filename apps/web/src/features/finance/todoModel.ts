@@ -1,0 +1,249 @@
+/**
+ * What a To do row says and offers (Whombat finance.md, docs/design-handoff/finance): its kind chip, title, line, amount,
+ * the buttons that answer it in the row, and the page its title and Open lead to. Worked out from one `finance.todo`
+ * item, apart from the screen so it is tested on its own. Pure: the words come from the formatter it is given.
+ */
+import type {
+  FinanceAdministration,
+  FinanceBankLine,
+  FinanceDossierSummary,
+  FinanceProposal,
+  FinanceTodoItem,
+} from '@whombat/core';
+import type { FinanceReport, FinanceSearch } from './search';
+
+/** The kind chip at a row's left. */
+export type TodoChip = 'invoice' | 'credit' | 'receipt' | 'bank' | 'booking' | 'accountant' | 'document';
+
+/** Where a row's title and Open lead: a document's page, or a tab with its address. */
+export type TodoTarget =
+  | { dossierId: string }
+  | { tab: 'bank' | 'reports'; search: FinanceSearch & { report?: FinanceReport } };
+
+/** A button in the row; each answers the item with one call, or opens its page. */
+export type TodoAction =
+  | { kind: 'book'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
+  | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
+  | { kind: 'duplicate'; dossierId: string; of: string }
+  | { kind: 'not_duplicate'; dossierId: string }
+  | { kind: 'ready'; dossierId: string }
+  | { kind: 'propose'; bankLineId: string }
+  | { kind: 'ignore'; bankLineId: string }
+  | { kind: 'open'; target: TodoTarget };
+
+export interface TodoRow {
+  key: string;
+  group: FinanceTodoItem['group'];
+  chip: TodoChip;
+  title: string;
+  line: string;
+  /** Cents in `currency`, signed as the money moved (a bank line out is negative). */
+  amount: { cents: number; currency: string | null } | null;
+  actions: TodoAction[];
+  /** Where the title leads; null when the row has no page of its own. */
+  target: TodoTarget | null;
+}
+
+/** What the rows need from the screen: words, dates and amounts in the page's language, the businesses, a chart. */
+export interface TodoContext {
+  t: (key: string, values?: Record<string, string | number>) => string;
+  dayShort: (date: string) => string;
+  money: (cents: number, currency?: string | null) => string;
+  period: (key: string) => string;
+  admins: readonly Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'>[];
+  /** The assistant's name, for a draft it made. */
+  assistant: string;
+  /** An account of a business's chart by its code, once the chart is read. */
+  account?: (administrationId: string, code: string) => { name: string; type: string } | null;
+}
+
+const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
+  purchase_invoice: 'invoice',
+  sales_invoice: 'invoice',
+  purchase_credit_note: 'credit',
+  sales_credit_note: 'credit',
+  receipt: 'receipt',
+  other: 'document',
+};
+
+export function todoChip(item: FinanceTodoItem): TodoChip {
+  if (item.difference) return 'accountant';
+  if (item.dossier) return KIND_CHIP[item.dossier.kind] ?? 'document';
+  if (item.bankLine) return 'bank';
+  return 'booking';
+}
+
+/** The invoice number a draft's lines settle: the draft's own, else the open item one of its lines names. */
+function paidInvoice(p: FinanceProposal | null): string | null {
+  if (!p) return null;
+  if (p.invoiceNumber) return p.invoiceNumber;
+  const ref = p.lines.find((l) => l.itemRef)?.itemRef;
+  return ref ? ref.slice(ref.indexOf(':') + 1) || null : null;
+}
+
+function target(item: FinanceTodoItem): TodoTarget | null {
+  if (item.dossier) return { dossierId: item.dossier.id };
+  if (item.related?.dossier && item.kind === 'bank_line') return { dossierId: item.related.dossier.id };
+  if (item.bankLine) return { tab: 'bank', search: { admin: item.bankLine.administrationId } };
+  if (item.difference)
+    return {
+      tab: 'reports',
+      search: { admin: item.difference.administrationId, report: 'compare', period: item.difference.period },
+    };
+  if (item.proposal)
+    return { tab: 'reports', search: { admin: item.proposal.administrationId, report: 'bookings' } };
+  return null;
+}
+
+function amountOf(item: FinanceTodoItem): TodoRow['amount'] {
+  if (item.difference) return { cents: item.difference.ours - item.difference.theirs, currency: 'EUR' };
+  if (item.dossier && item.dossier.totalGross !== null)
+    return { cents: item.dossier.totalGross, currency: item.dossier.currency };
+  if (item.bankLine) return { cents: item.bankLine.amount, currency: item.bankLine.currency };
+  if (item.proposal) return { cents: item.proposal.lines.reduce((n, l) => n + l.debit, 0), currency: null };
+  return null;
+}
+
+/** A row of To do for one item. */
+export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
+  const { t } = ctx;
+  const admin = (id: string | null | undefined) => ctx.admins.find((a) => a.id === id);
+  const party = (line: FinanceBankLine) => line.counterpartyName ?? t('fin.bank.unknownWho');
+  const lineTitle = (line: FinanceBankLine) =>
+    t(line.amount < 0 ? 'fin.todo.paid' : 'fin.todo.from', { party: party(line) });
+  const dossierTitle = (d: FinanceDossierSummary) =>
+    [d.counterpartyName ?? t('fin.docs.unnamed'), d.invoiceNumber].filter(Boolean).join(' · ');
+  const day = (date: string | null | undefined) => (date ? ctx.dayShort(date) : '');
+  const open = target(item);
+  const openAction: TodoAction[] = open ? [{ kind: 'open', target: open }] : [];
+  const p = item.proposal;
+  const title = item.dossier
+    ? dossierTitle(item.dossier)
+    : item.bankLine
+      ? lineTitle(item.bankLine)
+      : item.difference
+        ? t('fin.todo.differs', { period: ctx.period(item.difference.period) })
+        : (p?.description ?? '');
+  const row = (line: string, actions: TodoAction[]): TodoRow => ({
+    key: item.key,
+    group: item.group,
+    chip: todoChip(item),
+    title,
+    line,
+    amount: amountOf(item),
+    actions,
+    target: open,
+  });
+
+  // A draft: ready to book in one press, or held by its problems.
+  if (item.kind === 'draft' && p) {
+    if (item.group === 'look') {
+      const problem = p.problems[0];
+      return row(
+        problem ? t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) }) : t('fin.todo.checkFails'),
+        openAction,
+      );
+    }
+    let line: string;
+    if (item.bankLine) {
+      const number = paidInvoice(p);
+      line = number
+        ? t('fin.todo.paysInvoice', { day: day(item.bankLine.bookingDate), number })
+        : p.madeBy === 'rule'
+          ? t('fin.todo.everyMonth', { day: day(item.bankLine.bookingDate) })
+          : `${day(item.bankLine.bookingDate)} · ${item.bankLine.description}`;
+    } else if (item.dossier) {
+      const account = p.lines
+        .map((l) => ctx.account?.(p.administrationId, l.accountCode))
+        .find((a) => a && (a.type === 'expense' || a.type === 'revenue'));
+      line = [account?.name, t('fin.todo.checksPass'), admin(p.administrationId)?.name]
+        .filter(Boolean)
+        .join(' · ');
+    } else {
+      const by =
+        p.madeBy === 'person'
+          ? t('fin.todo.madeBy.person')
+          : p.madeBy === 'assistant'
+            ? t('fin.todo.madeBy.assistant', { assistant: ctx.assistant })
+            : t('fin.todo.madeBy.whombat');
+      line = `${day(p.entryDate)} · ${by}`;
+    }
+    return row(line, [{ kind: 'book', proposal: { id: p.id, version: p.version } }]);
+  }
+
+  const q = item.question;
+  if (q && item.group === 'choice' && item.dossier) {
+    const d = item.dossier;
+    if (q.reason === 'choose_administration') {
+      const suggested = admin(item.suggestedAdministrationId);
+      const line = suggested
+        ? `${t('fin.q.choose_administration')} ${t('fin.todo.probably', { business: suggested.name })}`
+        : t('fin.q.choose_administration');
+      return row(
+        line,
+        [...ctx.admins]
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((a) => ({
+            kind: 'route' as const,
+            dossierId: d.id,
+            administrationId: a.id,
+            label: a.name,
+            suggested: a.id === suggested?.id,
+          })),
+      );
+    }
+    if (q.reason === 'possible_duplicate' && item.duplicateOf) {
+      const of = item.duplicateOf;
+      return row(t('fin.todo.dupLine', { day: day(of.issueDate ?? of.createdAt) }), [
+        { kind: 'duplicate', dossierId: d.id, of: of.id },
+        { kind: 'not_duplicate', dossierId: d.id },
+      ]);
+    }
+  }
+  if (q) {
+    // A question that needs its page: its reason's words, and the payment that waits for it.
+    const payer = admin(item.bankLine?.administrationId);
+    let line =
+      q.reason === 'paid_by_other' && payer
+        ? t('fin.q.paid_by_other.lineFrom', { business: payer.legalName })
+        : t(`fin.q.${q.reason}`);
+    const paidOn = item.related?.bankLine?.bookingDate;
+    if (paidOn) line = `${line} · ${t('fin.todo.paymentWaits', { day: day(paidOn) })}`;
+    return row(line, openAction);
+  }
+  if (item.kind === 'dossier' && item.dossier) {
+    if (item.group === 'choice')
+      return row(t('fin.todo.fieldsLine'), [{ kind: 'ready', dossierId: item.dossier.id }, ...openAction]);
+    return row(item.dossier.status === 'error' ? t('fin.todo.unread') : t('fin.todo.checkFails'), openAction);
+  }
+  if (item.kind === 'bank_line' && item.bankLine) {
+    const line = item.bankLine;
+    const invoice = item.related?.dossier;
+    if (invoice)
+      return row(
+        t('fin.todo.probablyInvoice', {
+          day: day(line.bookingDate),
+          number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
+        }),
+        openAction,
+      );
+    // A line in another currency than the books' is booked at a rate, which the Bank tab asks for.
+    const foreign = admin(line.administrationId)?.baseCurrency !== line.currency;
+    return row(t('fin.todo.noMatch', { day: day(line.bookingDate) }), [
+      ...(foreign ? openAction : [{ kind: 'propose' as const, bankLineId: line.id }]),
+      { kind: 'ignore', bankLineId: line.id },
+    ]);
+  }
+  if (item.difference) {
+    const d = item.difference;
+    const what = t(`fin.todo.diff.${d.scope}`, { key: d.key });
+    const line = [
+      t('fin.todo.diffLine', { what, difference: ctx.money(d.ours - d.theirs, 'EUR') }),
+      admin(d.administrationId)?.name,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return row(line, openAction);
+  }
+  return row('', openAction);
+}

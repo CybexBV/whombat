@@ -6,13 +6,16 @@ import { ApiError } from '../http/errors';
 import {
   attemptKeys,
   FINANCE_OPEN_ITEMS_PAGES_MAX,
+  FINANCE_TABS,
   financeDossierHref,
   financeQuestionsHref,
   financeRefusal,
   financeSettingsShown,
   financeShown,
   financeTabPath,
+  financeTodoHref,
   isFinanceTab,
+  isFinanceView,
   loadFinanceOpenItems,
   newIdempotencyKey,
 } from './index';
@@ -61,13 +64,19 @@ describe('an import’s preview', () => {
 describe('Finance addresses', () => {
   it('names the tabs, a question group and a dossier', () => {
     expect(financeTabPath('overview')).toBe('/finance');
-    expect(financeTabPath('questions')).toBe('/finance/questions');
-    expect(isFinanceTab('journal')).toBe(true);
+    expect(financeTabPath('todo')).toBe('/finance/todo');
+    expect(financeTabPath('import')).toBe('/finance/import');
+    expect(FINANCE_TABS).toEqual(['overview', 'todo', 'documents', 'bank', 'reports']);
+    expect(isFinanceTab('import')).toBe(false);
+    expect(isFinanceView('import')).toBe(true);
+    expect(isFinanceTab('journal')).toBe(false);
     expect(isFinanceTab('payroll')).toBe(false);
-    expect(financeQuestionsHref('staging', 'choose_administration')).toBe(
-      '/finance/questions?admin=staging&reason=choose_administration',
+    expect(financeTodoHref('staging', 'choose_administration')).toBe(
+      '/finance/todo?admin=staging&reason=choose_administration',
     );
-    expect(financeQuestionsHref(null)).toBe('/finance/questions');
+    expect(financeTodoHref(null)).toBe('/finance/todo');
+    // The old name keeps working for whoever still calls it.
+    expect(financeQuestionsHref).toBe(financeTodoHref);
     expect(financeDossierHref('fds_1')).toBe('/finance/documents/fds_1');
   });
 });

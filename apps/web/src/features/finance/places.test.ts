@@ -16,7 +16,7 @@ import { validateSettingsSearch } from '../../app/routing/search';
 import { buildAssistantSidebarModel } from '../../app/shell/assistantSidebarModel';
 import { parseShellLocation } from '../../app/shell/location';
 import { changedFields, changeFieldKeys, draftOf, newBusinessDraft } from './BusinessForm';
-import { isFinanceTabParam, validateFinanceSearch } from './search';
+import { financeAlias, isFinanceTabParam, validateFinanceSearch } from './search';
 
 const speaks = { major: SESSION_PROTOCOL.major, minor: FINANCE_MINOR };
 const older = { major: SESSION_PROTOCOL.major, minor: FINANCE_MINOR - 1 };
@@ -88,6 +88,10 @@ describe('Finance’s addresses', () => {
       account: '1100',
     });
     expect(validateFinanceSearch({ kind: 'camt053' })).toEqual({ kind: 'camt053' });
+    // Every report has its own name, the trial balance too; a document's page knows it was opened from To do.
+    for (const report of ['profit_loss', 'vat', 'open', 'trial', 'bookings', 'compare'])
+      expect(validateFinanceSearch({ report }).report).toBe(report);
+    expect(validateFinanceSearch({ from: 'todo' })).toEqual({ from: 'todo' });
   });
 
   it('drops what isn’t one of its values, so a stale link still opens the page', () => {
@@ -96,18 +100,33 @@ describe('Finance’s addresses', () => {
         admin: 'someone',
         reason: 'why',
         filter: 'x',
-        report: 'trial',
+        report: 'journal',
         period: 'Q5',
         kind: 'pdf',
+        from: 'inbox',
       }),
     ).toEqual({});
   });
 
-  it('has a tab of its own for each tab but the overview', () => {
-    expect(isFinanceTabParam('questions')).toBe(true);
+  it('has an address of its own for each page but the overview, Import among them', () => {
+    expect(isFinanceTabParam('todo')).toBe(true);
     expect(isFinanceTabParam('reports')).toBe(true);
+    expect(isFinanceTabParam('import')).toBe(true);
     expect(isFinanceTabParam('overview')).toBe(false);
+    expect(isFinanceTabParam('questions')).toBe(false);
     expect(isFinanceTabParam('settings')).toBe(false);
+  });
+
+  it('sends the old tabs’ addresses to what took their place, with what they carried', () => {
+    expect(financeAlias('questions', { admin: 'staging', reason: 'choose_administration' })).toEqual({
+      tab: 'todo',
+      search: { admin: 'staging', reason: 'choose_administration' },
+    });
+    expect(financeAlias('journal', { admin: 'fad_hold', period: '2027-04' })).toEqual({
+      tab: 'reports',
+      search: { admin: 'fad_hold', period: '2027-04', report: 'bookings' },
+    });
+    expect(financeAlias('bank', {})).toBeNull();
   });
 
   it('opens a business’s form in Settings → Finance, and only there', () => {
