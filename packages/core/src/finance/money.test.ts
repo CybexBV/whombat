@@ -13,6 +13,7 @@ import {
   parseDecimalText,
   percentOf,
   sameFxRate,
+  searchedAmount,
   splitEvenly,
   splitMinor,
   sumMinor,
@@ -219,5 +220,26 @@ describe('splitting', () => {
         expect(parts.reduce((a, b) => a + b, 0)).toBe(total);
       }
     }
+  });
+});
+
+describe('an amount typed to find an invoice', () => {
+  it('reads either language’s way, in the currency’s decimals', () => {
+    expect(searchedAmount('1391,50')).toBe(139150);
+    expect(searchedAmount('1,391.50')).toBe(139150);
+    expect(searchedAmount('1.391,50')).toBe(139150);
+    expect(searchedAmount('€ 3,025.00')).toBe(302500);
+    expect(searchedAmount('1.391')).toBe(139100);
+    expect(searchedAmount('12')).toBe(1200);
+    expect(searchedAmount('acme')).toBeNull();
+    expect(searchedAmount('')).toBeNull();
+  });
+
+  it('fits the amount to currencies with no or three decimals, or says it isn’t one of theirs', () => {
+    expect(searchedAmount('1391', 0)).toBe(1391);
+    expect(searchedAmount('1391,00', 0)).toBe(1391);
+    expect(searchedAmount('1391,50', 0)).toBeNull();
+    expect(searchedAmount('12,5', 3)).toBe(12500);
+    expect(searchedAmount('99999999999999999999')).toBeNull();
   });
 });

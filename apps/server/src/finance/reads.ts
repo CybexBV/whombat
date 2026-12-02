@@ -11,9 +11,29 @@ import {
   type FinanceDocumentContent,
   type FinanceDossierSummary,
   type FinancePeriod,
+  type FinanceQuestion,
   type OpenItem,
 } from '@whombat/core';
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, not, or, type SQL } from 'drizzle-orm';
+import type { FinanceDossierCounts } from '@whombat/core/contracts';
+import { CURRENCY_EXPONENTS, searchedAmount } from '@whombat/core/finance';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  not,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { Db } from '../db/client';
 import {
   financeAccounts,
@@ -25,6 +45,7 @@ import {
   financeDocuments,
   financeDossiers,
   financePeriods,
+  financeProposals,
   financeQuestions,
 } from '../db/schema/index';
 import { badRequest, notFound } from '../lib/errors';
@@ -32,7 +53,7 @@ import { toFinanceBankLine } from './bank/views';
 import { dossiersOfEntries } from './booking/entries';
 import { openItems, toOpenItem } from './booking/facts';
 import { fiscalYearMonths, fiscalYearOf } from './dates';
-import { toFinanceDossierSummary } from './documents/views';
+import { SALES_KINDS, toFinanceDossierSummary, toFinanceQuestion } from './documents/views';
 import { afterPage, encodePage } from './imports/paging';
 import { generalLedger, inSnapshot } from './reports/balances';
 import { type AdministrationRow, toFinanceAccount, toFinanceBankAccount, toFinancePeriod } from './views';
@@ -129,40 +150,118 @@ export function olderThan(
   return or(lt(at, after.at), and(eq(at, after.at), lt(id, after.id))) as SQL;
 }
 
-/** Open questions per dossier. */
-async function openCounts(db: Db, ids: string[]): Promise<Map<string, number>> {
+/** Per dossier, how many questions are open and what the newest of them is about. */
+async function openCounts(db: Db, ids: string[]): Promise<Map<string, { n: number; reason: string | null }>> {
   if (ids.length === 0) return new Map();
   const rows = await db
-    .select({ dossierId: financeQuestions.dossierId, n: count() })
+    .select({
+      dossierId: financeQuestions.dossierId,
+      n: count(),
+      reason: sql<
+        string | null
+      >`(array_agg(${financeQuestions.reason} order by ${financeQuestions.createdAt} desc, ${financeQuestions.id} desc))[1]`,
+    })
     .from(financeQuestions)
     .where(and(inArray(financeQuestions.dossierId, ids), eq(financeQuestions.status, 'open')))
     .groupBy(financeQuestions.dossierId);
-  return new Map(rows.map((r) => [r.dossierId ?? '', Number(r.n)]));
+  return new Map(rows.map((r) => [r.dossierId ?? '', { n: Number(r.n), reason: r.reason }]));
 }
 
-/** Dossiers, newest first: staging only, one administration's, or all. */
+const summaryOf = (
+  r: { dossier: typeof financeDossiers.$inferSelect; counterparty: string | null },
+  open: Map<string, { n: number; reason: string | null }>,
+) => {
+  const o = open.get(r.dossier.id);
+  return toFinanceDossierSummary(r.dossier, r.counterparty, o?.n ?? 0, o?.reason ?? null);
+};
+
+/** Where dossiers or questions are: staging only, one administration's, or all of the burrow's. */
+interface FinanceScope {
+  staging?: boolean | undefined;
+  administrationId?: string | undefined;
+}
+
+const dossiersIn = (burrowId: string, scope: FinanceScope): SQL[] => [
+  eq(financeDossiers.burrowId, burrowId),
+  ...(scope.staging
+    ? [isNull(financeDossiers.adminId)]
+    : scope.administrationId
+      ? [eq(financeDossiers.adminId, scope.administrationId)]
+      : []),
+];
+
+/** A dossier that asks nothing more of the owner: booked, not an invoice, or a copy of another. */
+const SETTLED_DOSSIER = ['booked', 'not_invoice', 'duplicate'];
+
+/** The like-pattern for text as typed: its own `%`, `_` and `\` are matched as themselves. */
+function containing(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** Currencies by the decimals of their minor unit, other than two. */
+const CURRENCIES_WITH = (decimals: number) =>
+  Object.entries(CURRENCY_EXPONENTS)
+    .filter(([, e]) => e === decimals)
+    .map(([code]) => code);
+const NO_DECIMALS = CURRENCIES_WITH(0);
+const THREE_DECIMALS = CURRENCIES_WITH(3);
+
+/**
+ * What the owner typed, as the Documents list matches it: the supplier's or customer's name (as the list shows it) or
+ * the invoice number holds it, or the total is that amount in the dossier's own currency.
+ */
+function dossierMatches(text: string): SQL {
+  const f = financeDossiers.fields;
+  const shownName = sql`coalesce(${financeCounterparties.name}, case when ${financeDossiers.kind} in (${sql.join(
+    [...SALES_KINDS].map((k) => sql`${k}`),
+    sql`, `,
+  )}) then ${f}->'buyer'->>'name' else ${f}->'supplier'->>'name' end)`;
+  const like = containing(text);
+  const total = sql`abs(coalesce((${f}->>'totalGross')::bigint, (${f}->>'amountDue')::bigint))`;
+  const currency = sql`upper(coalesce(${f}->>'currency', ''))`;
+  const list = (codes: string[]) =>
+    sql.join(
+      codes.map((c) => sql`${c}`),
+      sql`, `,
+    );
+  const amounts: SQL[] = [];
+  const two = searchedAmount(text, 2);
+  if (two !== null)
+    amounts.push(
+      sql`(${currency} not in (${list([...NO_DECIMALS, ...THREE_DECIMALS])}) and ${total} = ${two})`,
+    );
+  const none = searchedAmount(text, 0);
+  if (none !== null) amounts.push(sql`(${currency} in (${list(NO_DECIMALS)}) and ${total} = ${none})`);
+  const three = searchedAmount(text, 3);
+  if (three !== null) amounts.push(sql`(${currency} in (${list(THREE_DECIMALS)}) and ${total} = ${three})`);
+  return or(sql`${shownName} ilike ${like}`, sql`${f}->>'invoiceNumber' ilike ${like}`, ...amounts) as SQL;
+}
+
+/**
+ * Dossiers, newest first: staging only, one administration's, or all. `todo` and `q` (what the owner typed) are taken
+ * before the page is cut, so an old dossier still to do, or the one searched for, is on a page however many newer ones
+ * there are.
+ */
 export async function listDossiers(
   db: Db,
   burrowId: string,
-  query: {
-    staging?: boolean | undefined;
-    administrationId?: string | undefined;
+  query: FinanceScope & {
     status?: string | undefined;
     kind?: string | undefined;
+    todo?: boolean | undefined;
+    q?: string | undefined;
     cursor?: string | undefined;
     limit: number;
   },
 ): Promise<{ dossiers: FinanceDossierSummary[]; nextCursor: string | null }> {
   const after = pageAfter(query.cursor);
+  const typed = query.q?.trim();
   const where = and(
-    eq(financeDossiers.burrowId, burrowId),
-    ...(query.staging
-      ? [isNull(financeDossiers.adminId)]
-      : query.administrationId
-        ? [eq(financeDossiers.adminId, query.administrationId)]
-        : []),
+    ...dossiersIn(burrowId, query),
     ...(query.status ? [eq(financeDossiers.status, query.status)] : []),
     ...(query.kind ? [eq(financeDossiers.kind, query.kind)] : []),
+    ...(query.todo ? [notInArray(financeDossiers.status, SETTLED_DOSSIER)] : []),
+    ...(typed ? [dossierMatches(typed)] : []),
     ...(after ? [olderThan(financeDossiers.createdAt, financeDossiers.id, after)] : []),
   );
   const rows = await db
@@ -177,11 +276,151 @@ export async function listDossiers(
     db,
     page.map((r) => r.dossier.id),
   );
-  const dossiers = page.map((r) =>
-    toFinanceDossierSummary(r.dossier, r.counterparty, open.get(r.dossier.id) ?? 0),
-  );
+  const dossiers = page.map((r) => summaryOf(r, open));
   const last = page.at(-1)?.dossier;
   return { dossiers, nextCursor: rows.length > query.limit && last ? cursorOf(last) : null };
+}
+
+/** How many dossiers each Documents filter holds in a scope, over all of them (`isToDo` on the web is the same rule). */
+export async function dossierCounts(
+  db: Db,
+  burrowId: string,
+  scope: FinanceScope,
+): Promise<FinanceDossierCounts> {
+  const rows = await db
+    .select({ status: financeDossiers.status, n: count() })
+    .from(financeDossiers)
+    .where(and(...dossiersIn(burrowId, scope)))
+    .groupBy(financeDossiers.status);
+  const out: FinanceDossierCounts = { all: 0, todo: 0, booked: 0, not: 0 };
+  for (const r of rows) {
+    const n = Number(r.n);
+    out.all += n;
+    if (!SETTLED_DOSSIER.includes(r.status)) out.todo += n;
+    if (r.status === 'booked') out.booked += n;
+    if (r.status === 'not_invoice') out.not += n;
+  }
+  return out;
+}
+
+/** Dossiers by id, as a list shows them (with what each still asks). */
+async function dossierSummaries(db: Db, burrowId: string, ids: string[]): Promise<FinanceDossierSummary[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select({ dossier: financeDossiers, counterparty: financeCounterparties.name })
+    .from(financeDossiers)
+    .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+    .where(and(eq(financeDossiers.burrowId, burrowId), inArray(financeDossiers.id, ids)));
+  const open = await openCounts(
+    db,
+    rows.map((r) => r.dossier.id),
+  );
+  return rows.map((r) => summaryOf(r, open));
+}
+
+/* Questions -------------------------------------------------------------------------------------------------------- */
+
+interface QuestionsQuery extends FinanceScope {
+  status: 'open' | 'answered' | 'withdrawn';
+  reason?: string | undefined;
+}
+
+const questionsIn = (burrowId: string, query: QuestionsQuery): SQL[] => [
+  eq(financeQuestions.burrowId, burrowId),
+  eq(financeQuestions.status, query.status),
+  ...(query.staging
+    ? [isNull(financeQuestions.adminId)]
+    : query.administrationId
+      ? [eq(financeQuestions.adminId, query.administrationId)]
+      : []),
+  ...(query.reason ? [eq(financeQuestions.reason, query.reason)] : []),
+];
+
+/**
+ * Finance's questions, newest first, a page at a time, each page with the dossiers and bank lines its questions are
+ * about (so a list names every one of them, whatever page it is on); the first page also says how many match per
+ * business, over every page.
+ */
+export async function listQuestions(
+  db: Db,
+  burrowId: string,
+  query: QuestionsQuery & { cursor?: string | undefined; limit: number },
+): Promise<{
+  questions: FinanceQuestion[];
+  nextCursor: string | null;
+  bankLines: FinanceBankLine[];
+  dossiers: FinanceDossierSummary[];
+  counts?: { administrationId: string | null; count: number }[];
+}> {
+  const after = pageAfter(query.cursor);
+  const rows = await db
+    .select()
+    .from(financeQuestions)
+    .where(
+      and(
+        ...questionsIn(burrowId, query),
+        ...(after ? [olderThan(financeQuestions.createdAt, financeQuestions.id, after)] : []),
+      ),
+    )
+    .orderBy(desc(financeQuestions.createdAt), desc(financeQuestions.id))
+    .limit(query.limit + 1);
+  const page = rows.slice(0, query.limit);
+  const last = page.at(-1);
+  const lineIds = [...new Set(page.flatMap((q) => (q.bankLineId ? [q.bankLineId] : [])))];
+  const dossierIds = [...new Set(page.flatMap((q) => (q.dossierId ? [q.dossierId] : [])))];
+  const [lines, dossiers, counts] = await Promise.all([
+    lineIds.length === 0
+      ? []
+      : db
+          .select()
+          .from(financeBankLines)
+          .where(and(eq(financeBankLines.burrowId, burrowId), inArray(financeBankLines.id, lineIds))),
+    dossierSummaries(db, burrowId, dossierIds),
+    query.cursor
+      ? null
+      : db
+          .select({ administrationId: financeQuestions.adminId, count: count() })
+          .from(financeQuestions)
+          .where(and(...questionsIn(burrowId, query)))
+          .groupBy(financeQuestions.adminId)
+          .orderBy(asc(financeQuestions.adminId))
+          .limit(FINANCE_LIST_MAX),
+  ]);
+  return {
+    questions: page.map(toFinanceQuestion),
+    nextCursor: rows.length > query.limit && last ? cursorOf(last) : null,
+    bankLines: lines.map(toFinanceBankLine),
+    dossiers,
+    ...(counts ? { counts: counts.map((c) => ({ ...c, count: Number(c.count) })) } : {}),
+  };
+}
+
+/* Drafts ----------------------------------------------------------------------------------------------------------- */
+
+/** How many proposals `listProposals` finds for a query, over every page. */
+export async function countProposals(
+  db: Db,
+  burrowId: string,
+  query: {
+    administrationId?: string | undefined;
+    status?: string | undefined;
+    dossierId?: string | undefined;
+    bankLineId?: string | undefined;
+  },
+): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(financeProposals)
+    .where(
+      and(
+        eq(financeProposals.burrowId, burrowId),
+        ...(query.administrationId ? [eq(financeProposals.adminId, query.administrationId)] : []),
+        ...(query.status ? [eq(financeProposals.status, query.status as 'draft')] : []),
+        ...(query.dossierId ? [eq(financeProposals.dossierId, query.dossierId)] : []),
+        ...(query.bankLineId ? [eq(financeProposals.bankLineId, query.bankLineId)] : []),
+      ),
+    );
+  return Number(row?.n ?? 0);
 }
 
 /** A dossier of the burrow, or `not_found`. */

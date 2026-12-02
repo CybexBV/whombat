@@ -4,31 +4,16 @@
  * included) with what the owner does with them, and Finance's questions.
  */
 import { api } from '@whombat/core';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import {
-  financeBankLines,
-  financeDocumentSources,
-  financeDossierDocuments,
-  financeQuestions,
-  sessionUploads,
-} from '../../db/schema/index';
+import { asc, desc, eq } from 'drizzle-orm';
+import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { toFinanceDocument } from '../archive';
-import { toFinanceBankLine } from '../bank/views';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
-import { toFinanceDossier, toFinanceQuestion } from '../documents/views';
+import { toFinanceDossier } from '../documents/views';
 import { financeRoute } from '../module';
-import {
-  cursorOf,
-  documentContent,
-  documentOf,
-  dossierOf,
-  listDossiers,
-  olderThan,
-  pageAfter,
-} from '../reads';
+import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 
 const F = api.finance;
 
@@ -89,9 +74,13 @@ export const financeDocumentRoutes: RouteDef[] = [
     documentContent(services.db, access.burrow.id, params.documentId, query, DOCUMENT_TEXT_MAX_CHARS),
   ),
 
-  financeRoute(F.dossiersList, async ({ access, services, query }) =>
-    listDossiers(services.db, access.burrow.id, query),
-  ),
+  financeRoute(F.dossiersList, async ({ access, services, query }) => {
+    const list = await listDossiers(services.db, access.burrow.id, query);
+    // The first page says what each filter holds over every page, so the chips never count only what was read.
+    return query.cursor
+      ? list
+      : { ...list, counts: await dossierCounts(services.db, access.burrow.id, query) };
+  }),
 
   financeRoute(F.dossiersGet, async ({ access, services, params }) => ({
     dossier: await toFinanceDossier(
@@ -115,43 +104,7 @@ export const financeDocumentRoutes: RouteDef[] = [
     dossier: await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
   })),
 
-  financeRoute(F.questionsList, async ({ access, services, query }) => {
-    const after = pageAfter(query.cursor);
-    const rows = await services.db
-      .select()
-      .from(financeQuestions)
-      .where(
-        and(
-          eq(financeQuestions.burrowId, access.burrow.id),
-          eq(financeQuestions.status, query.status),
-          ...(query.staging
-            ? [isNull(financeQuestions.adminId)]
-            : query.administrationId
-              ? [eq(financeQuestions.adminId, query.administrationId)]
-              : []),
-          ...(query.reason ? [eq(financeQuestions.reason, query.reason)] : []),
-          ...(after ? [olderThan(financeQuestions.createdAt, financeQuestions.id, after)] : []),
-        ),
-      )
-      .orderBy(desc(financeQuestions.createdAt), desc(financeQuestions.id))
-      .limit(query.limit + 1);
-    const page = rows.slice(0, query.limit);
-    const last = page.at(-1);
-    // The payments the page's questions name, read once for the whole page.
-    const lineIds = [...new Set(page.flatMap((q) => (q.bankLineId ? [q.bankLineId] : [])))];
-    const lines =
-      lineIds.length === 0
-        ? []
-        : await services.db
-            .select()
-            .from(financeBankLines)
-            .where(
-              and(eq(financeBankLines.burrowId, access.burrow.id), inArray(financeBankLines.id, lineIds)),
-            );
-    return {
-      questions: page.map(toFinanceQuestion),
-      nextCursor: rows.length > query.limit && last ? cursorOf(last) : null,
-      bankLines: lines.map(toFinanceBankLine),
-    };
-  }),
+  financeRoute(F.questionsList, async ({ access, services, query }) =>
+    listQuestions(services.db, access.burrow.id, query),
+  ),
 ];

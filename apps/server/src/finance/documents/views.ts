@@ -98,13 +98,14 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
 }
 
 /** Dossier kinds where the other side is the buyer. */
-const SALES_KINDS = new Set(['sales_invoice', 'sales_credit_note']);
+export const SALES_KINDS = new Set(['sales_invoice', 'sales_credit_note']);
 
 /** A dossier in a list: what its row shows. */
 export function toFinanceDossierSummary(
   row: DossierRow,
   counterpartyName: string | null,
   openQuestions: number,
+  openReason: string | null = null,
 ): FinanceDossierSummary {
   const f = row.fields;
   return {
@@ -120,6 +121,7 @@ export function toFinanceDossierSummary(
     totalGross: f.totalGross ?? f.amountDue,
     currency: f.currency,
     openQuestions,
+    openReason: openReason as QuestionReason | null,
     createdAt: row.createdAt.toISOString(),
   };
 }
