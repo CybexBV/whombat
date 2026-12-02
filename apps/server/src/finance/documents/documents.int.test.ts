@@ -12,7 +12,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { JsonObject, NeedsYouItem } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
-import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -419,7 +419,7 @@ describe('a document Whombat can’t place', () => {
     const items = (await inbox()).filter((i) => i.id === 'finance:staging:choose_administration');
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
-      href: '/finance/questions?admin=staging&reason=choose_administration',
+      href: '/finance/todo?admin=staging&reason=choose_administration',
       actions: [{ id: 'open', kind: 'open' }],
     });
     expect(items[0]?.title).toContain('2');
@@ -429,7 +429,7 @@ describe('a document Whombat can’t place', () => {
     expect(questions.json().questions).toHaveLength(2);
   });
 
-  it('can’t be ignored, and an app from before Finance gets an item it understands', async () => {
+  it('can’t be ignored, and an app from before Finance or To do gets an item it understands', async () => {
     await expect(
       t.services.pipeline.commit(
         ignoreNeedsYou,
@@ -449,9 +449,21 @@ describe('a document Whombat can’t place', () => {
     const item = older.needsYou.find((i) => i.ref.kind === 'finance');
     expect(item?.actions).toEqual([]);
     expect(item?.href).toBeUndefined();
-    expect(await financeAnswerFor(t.services, 'home.overview', { needsYou: items }, FINANCE_MINOR)).toEqual({
-      needsYou: items,
-    });
+    // An app from before To do opens its Questions page with the same business and reason.
+    const before = (await financeAnswerFor(
+      t.services,
+      'home.overview',
+      { needsYou: items },
+      FINANCE_MINOR,
+    )) as {
+      needsYou: NeedsYouItem[];
+    };
+    const questions = before.needsYou.find((i) => i.id === 'finance:staging:choose_administration');
+    expect(questions?.href).toBe('/finance/questions?admin=staging&reason=choose_administration');
+    expect(questions?.actions).toEqual([expect.objectContaining({ id: 'open', href: questions?.href })]);
+    expect(
+      await financeAnswerFor(t.services, 'home.overview', { needsYou: items }, FINANCE_TODO_MINOR),
+    ).toEqual({ needsYou: items });
   });
 
   it('moves on once the owner says which business it is for, and tells the next part it is ready', async () => {

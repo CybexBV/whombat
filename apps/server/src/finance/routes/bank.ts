@@ -133,7 +133,7 @@ async function lastFirst(
  * weighed against all of them whatever a page would hold. When that can't be told the statement says so. Accounts in
  * the bank accounts list's order (by name), as many as that list holds.
  */
-async function latestStatements(
+export async function latestStatements(
   db: Db,
   burrowId: string,
   query: { administrationId?: string; bankAccountId?: string },
@@ -161,7 +161,7 @@ async function latestStatements(
 }
 
 /** Statements as the apps see them: each with its lines' count and sum, and the statement before it. */
-async function statementViews(
+export async function statementViews(
   db: Db,
   shown: readonly { row: StatementRow; orderUnknown: boolean }[],
 ): Promise<FinanceBankStatement[]> {

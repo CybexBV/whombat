@@ -1,0 +1,232 @@
+/**
+ * Finance's document page and reports (Whombat finance.md): what gets booked in plain words with the payment and the
+ * checks, To do's stepper and Enter approving and moving on, profit and loss first, the VAT return's answer with its
+ * empty boxes folded and “No VAT on it” only where a box takes it, and drafts that tell an invoice from its payment.
+ */
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { FinanceBankLine, FinanceDossierSummary, FinanceTodoItem } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { FINANCE_TODO_MINOR } from '@whombat/protocol/session';
+import { describe, expect, it, vi } from 'vitest';
+import type { AppServices } from '../../app/services';
+import { pinMockDate } from '../../test/clock';
+import { recordingWorld } from '../../test/recordingWorld';
+import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
+
+const f = api.finance;
+const BURROW = 'burrow-hq';
+const HOLD = 'fad_fxholding';
+
+pinMockDate();
+
+type Session = AppServices['client']['session'];
+
+/** Answers the endpoints `answers` names from the test, and the rest from the fixture world. */
+function answer(services: AppServices, answers: Record<string, (query: Record<string, unknown>) => unknown>) {
+  const session: Session = services.client.session;
+  const call = session.call.bind(session);
+  return vi.spyOn(session, 'call').mockImplementation(async (ep, input, options) => {
+    const reply = answers[ep.id];
+    if (!reply) return call(ep, input, options);
+    return {
+      status: 200,
+      body: reply((input.query ?? {}) as Record<string, unknown>),
+      requestId: 'req_test',
+    };
+  });
+}
+
+async function read<T>(services: AppServices, ep: (typeof f)[keyof typeof f], query: object): Promise<T> {
+  const result = await services.client.request(ep, { params: { burrow: BURROW }, query } as never);
+  if (result.status !== 'ok') throw new Error(ep.id);
+  return result.data as T;
+}
+
+const item = (over: Partial<FinanceTodoItem>): FinanceTodoItem => ({
+  key: 'd:x',
+  group: 'look',
+  kind: 'dossier',
+  administrationId: HOLD,
+  date: null,
+  question: null,
+  dossier: null,
+  bankLine: null,
+  proposal: null,
+  difference: null,
+  checksOk: null,
+  suggestedAdministrationId: null,
+  duplicateOf: null,
+  related: null,
+  ...over,
+});
+
+const todo = (items: FinanceTodoItem[]) => () => ({
+  items,
+  nextCursor: null,
+  counts: { ready: 0, choice: 0, look: items.length, reading: 0 },
+});
+
+/** To do with these documents in this order. */
+async function todoOf(services: AppServices, ids: string[]) {
+  const { dossiers } = await read<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {
+    limit: 200,
+  });
+  return todo(
+    ids.map((id) => {
+      const dossier = dossiers.find((d) => d.id === id);
+      if (!dossier) throw new Error(id);
+      return item({ key: `d:${id}`, dossier });
+    }),
+  );
+}
+
+describe('a document', () => {
+  it('says what gets booked, the payment that waits for it and its checks, and names the business', async () => {
+    renderApp('/finance/documents/fds_fxacme', fixtureServices({ finance: 'seeded' }));
+    // The chart names the lines and tells the open item by its account.
+    await waitFor(() => expect(document.querySelector('[data-booked-line][data-item="pay"]')).not.toBeNull());
+    const booked = [...document.querySelectorAll<HTMLElement>('[data-booked-line]')];
+    // The costs and the VAT first, the amount to pay last, named after the supplier.
+    expect(booked.map((l) => l.dataset.bookedLine)).toEqual(['4120', '1520', '1600']);
+    expect(booked[2]?.dataset.item).toBe('pay');
+    expect(booked[2]?.textContent).toContain('Acme Supplies B.V.');
+    const payment = document.querySelector('[data-payment]') as HTMLElement;
+    expect(payment.textContent).toContain('NL91');
+    expect([...document.querySelectorAll<HTMLElement>('[data-check]')].map((c) => c.dataset.checkId)).toEqual(
+      ['sums', 'vat_per_rate', 'dates', 'required'],
+    );
+    expect(screen.getByText(/Purchase invoice · Voorbeeld Holding B\.V\./)).toBeTruthy();
+    expect(document.querySelector('[data-back="documents"]')).not.toBeNull();
+    expect(document.querySelector('[data-step-at]')).toBeNull();
+    // Approve comes last in the title row, with Enter as its key.
+    const approve = document.querySelector('[data-approve]') as HTMLElement;
+    expect(approve.getAttribute('aria-keyshortcuts')).toBe('Enter');
+    expect(approve.parentElement?.lastElementChild).toBe(approve);
+  });
+
+  it('steps through To do’s documents, and Enter approves and opens the next', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    answer(services, { [f.todo.id]: await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']) });
+    const approve = vi.spyOn(services.client.session, 'call');
+    const { location } = renderApp('/finance/documents/fds_fxacme?from=todo', services);
+    await waitFor(() =>
+      expect(document.querySelector('[data-step-at="2"][data-step-total="3"]')).not.toBeNull(),
+    );
+    expect(document.querySelector('[data-back="todo"]')).not.toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-approve]:not([disabled])')).not.toBeNull());
+    // Nothing that takes Enter itself has the focus, so Enter is the page's.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+    expect(location()).toContain('from=todo');
+    expect(approve.mock.calls.some(([ep]) => ep.id === f.proposalsApprove.id)).toBe(true);
+    await user.click(await waitForStep('prev'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+  });
+});
+
+async function waitForStep(way: 'prev' | 'next') {
+  let button: HTMLElement | null = null;
+  await waitFor(() => {
+    button = document.querySelector<HTMLElement>(`[data-step="${way}"]:not([disabled])`);
+    expect(button).not.toBeNull();
+  });
+  return button as unknown as HTMLElement;
+}
+
+describe('the reports', () => {
+  it('open on profit and loss: revenue, then costs, each headed by its total, then the result', async () => {
+    renderApp(`/finance/reports?admin=${HOLD}`, fixtureServices({ finance: 'seeded' }));
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-profit-loss]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    const rows = [...card.querySelectorAll<HTMLElement>('tbody tr, tfoot tr')];
+    const kinds = rows.map(
+      (r) => r.dataset.pl ?? (r.dataset.plTotal ? `total ${r.dataset.plTotal}` : r.dataset.plResult),
+    );
+    expect(kinds[0]).toBe('total revenue');
+    const costs = kinds.indexOf('total costs');
+    expect(kinds.lastIndexOf('revenue')).toBeLessThan(costs);
+    expect(costs).toBeLessThan(kinds.indexOf('expense'));
+    expect(['profit', 'loss']).toContain(kinds.at(-1));
+  });
+
+  it('answer the VAT return first and fold its empty boxes away', async () => {
+    const user = userEvent.setup();
+    renderApp(`/finance/reports?report=vat&admin=${HOLD}`, fixtureServices({ finance: 'seeded' }));
+    await waitFor(() => expect(document.querySelector('[data-vat-hero]')).not.toBeNull());
+    const rubrics = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-rubric]')].map((r) => r.dataset.rubric);
+    expect(rubrics()).toContain('5g');
+    const toggle = document.querySelector('[data-vat-empties]') as HTMLElement;
+    const folded = rubrics().length;
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(rubrics().length).toBe(folded + Number(toggle.dataset.vatEmpties));
+  });
+
+  it('book a line of the return without VAT in one press', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const calls = vi.spyOn(services.client.session, 'call');
+    renderApp(`/finance/reports?report=vat&admin=${HOLD}`, services);
+    const button = await screen.findByRole('button', { name: 'No VAT on it' });
+    const line = button.closest<HTMLElement>('[data-review-line]')?.dataset.reviewLine;
+    await user.click(button);
+    expect(calls.mock.calls.some(([ep]) => ep.id === f.entriesSetVat.id)).toBe(true);
+    await waitFor(() => expect(document.querySelector(`[data-review-line="${line}"]`)).toBeNull());
+  });
+
+  it('leave the answer out on a box that can’t take it', async () => {
+    const { fetch, calls } = recordingWorld({ finance: 'seeded' });
+    renderApp(
+      `/finance/reports?report=vat&admin=${HOLD}`,
+      mockedServices(fetch, { protocolMinor: FINANCE_TODO_MINOR - 1 }),
+    );
+    await waitFor(() => expect(document.querySelector('[data-review-line]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-review-line] a')).not.toBeNull());
+    expect(document.querySelector('[data-no-vat]')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('a draft’s title', () => {
+  it('tells an invoice from the payment in All bookings', async () => {
+    renderApp(`/finance/reports?report=bookings&admin=${HOLD}`, fixtureServices({ finance: 'seeded' }));
+    await waitFor(() => expect(document.querySelector('[data-draft-title]')).not.toBeNull());
+    const titles = [...document.querySelectorAll('[data-draft-title]')].map((t) => t.textContent ?? '');
+    expect(titles).toContain('Invoice from Acme Supplies B.V. · 2026-0412');
+    expect(titles.some((t) => t.startsWith('Paid Acme Supplies B.V.'))).toBe(true);
+  });
+
+  it('points a bank line without a draft at the invoice that waits for the owner', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    const { lines } = await read<{ lines: FinanceBankLine[] }>(services, f.bankLines, { limit: 200 });
+    const { dossiers } = await read<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {
+      limit: 200,
+    });
+    const line = lines.find((l) => !l.proposalId) as FinanceBankLine;
+    const invoice = dossiers.find((d) => d.id === 'fds_fxacme') as FinanceDossierSummary;
+    answer(services, {
+      [f.todo.id]: todo([
+        item({
+          key: `b:${line.id}`,
+          kind: 'bank_line',
+          bankLine: line,
+          related: { dossier: invoice, bankLine: null },
+        }),
+      ]),
+    });
+    renderApp('/finance/bank', services);
+    const probably = await waitFor(() => {
+      const el = document.querySelector(`[data-bank-line="${line.id}"] [data-probably="fds_fxacme"]`);
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(probably.textContent).toContain('2026-0412');
+  });
+});

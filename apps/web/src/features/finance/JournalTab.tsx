@@ -1,11 +1,12 @@
 /**
- * Finance → Journal (Whombat finance.md): one business's entries, newest number first, each with its accounts, debit
- * and credit; a reversal and the entry it undoes point at each other (“Reverses 141”, “Reversed by 144”), and a posted
- * entry is never changed: Reverse books a new entry that undoes it, and the reversal says why. “Where it came from” opens
- * an entry's trail: its draft and who made it, the approval, its document, bank line, files and import. Draft bookings
- * wait above, to change, approve (one key per attempt) or reject; New entry makes a draft of the person's own. Entries
- * and drafts each come a page at a time with Show more and the box's count of all of them, and the months to choose
- * reach back to the books' first day. Amounts are in the business's own currency.
+ * Reports → All bookings (Whombat finance.md): the entries of the business the header picked, newest number first, each
+ * with its accounts, debit and credit; a reversal and the entry it undoes point at each other (“Reverses 141”, “Reversed
+ * by 144”), and a posted entry is never changed: Reverse books a new entry that undoes it, and the reversal says why.
+ * “Where it came from” opens an entry's trail: its draft and who made it, the approval, its document, bank line, files
+ * and import. Draft bookings wait above, each named so an invoice and the bank line that pays it read apart, to change,
+ * approve (one key per attempt) or reject; New entry makes a draft of the person's own. Entries and drafts each come a
+ * page at a time with Show more and the box's count of all of them, and the months to choose reach back to the books'
+ * first day. Amounts are in the business's own currency.
  */
 import type { FinanceChart } from '@whombat/client/finance';
 import {
@@ -35,10 +36,11 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { EditDraft } from './EditDraft';
+import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { bookingTotals, lineAmount, periodsSince, rateFor, VAT_CHOICES } from './model';
+import { draftTitle, titleWords } from './pageModel';
 import {
-  BusinessSelect,
   ChartCut,
   DossierLink,
   Dot,
@@ -55,17 +57,27 @@ import { type FinanceSearch, STAGING } from './search';
 export function JournalTab({
   burrow,
   admins,
+  admin: chosen,
   search,
   onSearch,
+  inside = false,
 }: {
   burrow: string;
   admins: FinanceAdministration[];
+  /** The business the header picked; without it, the address's or the first. */
+  admin?: string;
   search: FinanceSearch;
   onSearch: (next: FinanceSearch) => void;
+  /** Shown inside Reports, under its switcher: no page body of its own. */
+  inside?: boolean;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  const admin = admins.find((a) => a.id === search.admin && search.admin !== STAGING) ?? admins[0] ?? null;
+  const admin =
+    admins.find((a) => a.id === chosen) ??
+    admins.find((a) => a.id === search.admin && search.admin !== STAGING) ??
+    admins[0] ??
+    null;
   const month = search.period && /^\d{4}-\d{2}$/.test(search.period) ? search.period : undefined;
   const range = month ? periodRange(month) : null;
   // Entries and drafts are two lists, each a page at a time with its own Show more and the box's count of all of it.
@@ -106,14 +118,8 @@ export function JournalTab({
   if (!admin) return <div className={fin.body} />;
 
   return (
-    <div className={fin.body} data-finance-journal={admin.id}>
+    <div className={inside ? pg.inside : fin.body} data-finance-journal={admin.id}>
       <div className={fin.filters}>
-        <BusinessSelect
-          admins={admins}
-          value={admin.id}
-          label={t('fin.businessFilter')}
-          onChange={(next) => onSearch({ ...search, admin: next })}
-        />
         <PlainSelect
           label={t('fin.rep.period')}
           value={month ?? ''}
@@ -441,6 +447,7 @@ function Drafts({
   const reject = useFinanceChange(burrow, api.finance.proposalsReject);
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const names = new Map(accounts.map((a) => [a.code, a.name]));
+  const bankCodes = new Set(accounts.filter((a) => a.role === 'bank').map((a) => a.code));
   return (
     <section className={cx(fin.card, fin.qcard)} data-finance-drafts="">
       <div className={fin.ch}>
@@ -456,7 +463,8 @@ function Drafts({
         return (
           <div key={p.id} className={fin.row} data-draft={p.id}>
             <div className={fin.tx}>
-              <b>{p.description}</b>
+              {/* An invoice and the bank line that pays it share a description: the title tells them apart. */}
+              <b data-draft-title="">{titleWords(draftTitle(p, { bankCodes }), t)}</b>
               <small>
                 {[
                   fmt.day(p.entryDate),

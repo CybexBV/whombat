@@ -1,6 +1,6 @@
 /**
- * Every Finance work list reaches its oldest item (Whombat finance.md): Documents, Questions and the Journal's entries
- * and drafts page through all of it with Show more, To do and a typed search are the box's (taken before it cuts the
+ * Every Finance work list reaches its oldest item (Whombat finance.md): Documents, an older box's Questions and the
+ * Journal's entries and drafts page through all of it with Show more, To do and a typed search are the box's (taken before it cuts the
  * pages), the counts are the box's, and the names beside questions come with them; Show more waits while the pages
  * shown are read again. The same-as picker searches the box (also for a document still waiting for a business), New
  * entry refuses a negative amount and books the account its choice shows, and the period pickers reach the books' first
@@ -16,10 +16,12 @@ import type {
   FinanceQuestion,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
-import { fixtureServices, renderApp } from '../../test/renderApp';
+import { recordingWorld } from '../../test/recordingWorld';
+import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
 
 const f = api.finance;
 const BURROW = 'burrow-hq';
@@ -222,10 +224,12 @@ describe('Documents', () => {
   });
 });
 
-describe('Questions', () => {
+describe('Questions, on a box from before To do', () => {
   it('counts what the box counts, names each document from its own page, and reaches the oldest', async () => {
     const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
+    const services = mockedServices(recordingWorld({ finance: 'seeded' }).fetch, {
+      protocolMinor: FINANCE_TODO_MINOR - 1,
+    });
     const open = await first<{ questions: FinanceQuestion[] }>(services, f.questionsList, { status: 'open' });
     const { dossiers } = await first<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {});
     const q0 = open.questions.find((q) => q.dossierId && q.administrationId) as FinanceQuestion;
@@ -250,7 +254,7 @@ describe('Questions', () => {
         ...(page.start === 0 ? { counts: [{ administrationId: q0.administrationId, count: 250 }] } : {}),
       };
     });
-    renderApp('/finance/questions', services);
+    renderApp('/finance/todo', services);
     const shown = () => document.querySelectorAll('[data-finance-question]').length;
     await waitFor(() => expect(shown()).toBe(200));
     const group = document.querySelector('[data-finance-questions] section') as HTMLElement;
@@ -326,7 +330,7 @@ describe('the Journal', () => {
 
     await user.click(document.querySelector('[data-journal-more="drafts"]') as HTMLElement);
     await waitFor(() => expect(document.querySelectorAll('[data-draft]').length).toBe(250));
-    expect(screen.getByText('Oldest draft')).toBeTruthy();
+    expect(screen.getByText(/Oldest draft/)).toBeTruthy();
     // The entries kept their own page.
     expect(document.querySelectorAll('tr[data-entry]').length).toBe(200);
     await user.click(document.querySelector('[data-journal-more="entries"]') as HTMLElement);
@@ -347,7 +351,9 @@ describe('Same as another…', () => {
     });
     renderApp('/finance/documents/fds_fxcloud', services);
     await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    // Same as another… is under ⋯ beside Approve and book.
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getAllByRole('radio').length).toBeGreaterThan(0));
     expect(asked.at(-1)?.administrationId).toBeUndefined();
@@ -368,7 +374,9 @@ describe('Same as another…, searched with a long paste', () => {
     const asked = answer(services, f.dossiersList, () => ({ dossiers: [], nextCursor: null }));
     renderApp('/finance/documents/fds_fxcloud', services);
     await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    // Same as another… is under ⋯ beside Approve and book.
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('searchbox'));
     await user.paste('x'.repeat(150));
@@ -387,7 +395,9 @@ describe('Same as another…, searched with a long paste', () => {
     );
     renderApp('/finance/documents/fds_fxcloud', services);
     await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
-    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    // Same as another… is under ⋯ beside Approve and book.
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Same as another…' }));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getByText(/couldn’t/i)).toBeTruthy());
   });

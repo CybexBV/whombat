@@ -1,0 +1,230 @@
+/**
+ * To do's rows worked out from the box's items (Whombat finance.md): the kind chip, where the title leads and the
+ * buttons each row offers, and the header picker's rules. Facts (kinds, targets, ids), not sentences.
+ */
+import type { FinanceAdministration, FinanceBankLine, FinanceProposal, FinanceTodoItem } from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import { keptSearch, pickerRules, shownBusiness } from './FinanceHeader';
+import { type TodoContext, todoRow } from './todoModel';
+
+const admins = [
+  { id: 'fad_hold', name: 'Voorbeeld Holding', legalName: 'Voorbeeld Holding B.V.', baseCurrency: 'EUR' },
+  { id: 'fad_trade', name: 'Example Trading', legalName: 'Example Trading B.V.', baseCurrency: 'EUR' },
+];
+
+const ctx: TodoContext = {
+  t: (key, values) => (values ? `${key} ${JSON.stringify(values)}` : key),
+  dayShort: (d) => d,
+  money: (c) => String(c),
+  period: (p) => p,
+  admins,
+  assistant: 'Dusty',
+};
+
+function item(fields: Partial<FinanceTodoItem>): FinanceTodoItem {
+  return {
+    key: 'k',
+    group: 'look',
+    kind: 'question',
+    administrationId: 'fad_hold',
+    date: '2027-04-09',
+    question: null,
+    dossier: null,
+    bankLine: null,
+    proposal: null,
+    difference: null,
+    checksOk: null,
+    suggestedAdministrationId: null,
+    duplicateOf: null,
+    related: null,
+    ...fields,
+  };
+}
+
+const dossier = {
+  id: 'fds_1',
+  administrationId: null,
+  kind: 'purchase_invoice' as const,
+  status: 'needs_review' as const,
+  counterpartyName: 'Acme Supplies B.V.',
+  invoiceNumber: '2027-0412',
+  issueDate: '2027-04-09',
+  totalGross: 139150,
+  currency: 'EUR',
+  openQuestions: 1,
+  createdAt: '2027-04-09T09:00:00Z',
+};
+
+const line = (over: Partial<FinanceBankLine> = {}): FinanceBankLine => ({
+  id: 'fbn_1',
+  administrationId: 'fad_hold',
+  bankAccountId: 'fbk_1',
+  statementId: 'fsm_1',
+  bookingDate: '2027-04-10',
+  valueDate: null,
+  amount: -139150,
+  currency: 'EUR',
+  counterpartyName: 'Acme Supplies B.V.',
+  counterpartyIban: null,
+  description: 'Transfer',
+  endToEndId: null,
+  status: 'new',
+  proposalId: null,
+  ...over,
+});
+
+const question = (reason: 'choose_administration' | 'possible_duplicate' | 'amounts_mismatch') => ({
+  id: 'fqs_1',
+  dossierId: 'fds_1',
+  administrationId: null,
+  bankLineId: null,
+  reason,
+  status: 'open' as const,
+  dossierVersion: 1,
+  createdAt: '2027-04-09T09:00:00Z',
+  answeredAt: null,
+});
+
+describe('a To do row', () => {
+  it('answers which business with a button per business, the suggested one marked', () => {
+    const row = todoRow(
+      item({
+        group: 'choice',
+        question: question('choose_administration'),
+        dossier,
+        suggestedAdministrationId: 'fad_trade',
+      }),
+      ctx,
+    );
+    expect(row.chip).toBe('invoice');
+    expect(row.target).toEqual({ dossierId: 'fds_1' });
+    expect(row.actions.map((a) => (a.kind === 'route' ? [a.administrationId, a.suggested] : a.kind))).toEqual(
+      [
+        ['fad_trade', true],
+        ['fad_hold', false],
+      ],
+    );
+  });
+
+  it('answers a possible copy with the dossier it may copy, or opens it when none is named', () => {
+    const copy = todoRow(
+      item({
+        group: 'choice',
+        question: question('possible_duplicate'),
+        dossier,
+        duplicateOf: { ...dossier, id: 'fds_0' },
+      }),
+      ctx,
+    );
+    expect(copy.actions).toEqual([
+      { kind: 'duplicate', dossierId: 'fds_1', of: 'fds_0' },
+      { kind: 'not_duplicate', dossierId: 'fds_1' },
+    ]);
+    const unnamed = todoRow(
+      item({ group: 'choice', question: question('possible_duplicate'), dossier }),
+      ctx,
+    );
+    expect(unnamed.actions.map((a) => a.kind)).toEqual(['open']);
+  });
+
+  it('offers a bank line without a match a booking or not, and one whose invoice waits only that invoice', () => {
+    const plain = todoRow(item({ group: 'choice', kind: 'bank_line', bankLine: line() }), ctx);
+    expect(plain.chip).toBe('bank');
+    expect(plain.actions.map((a) => a.kind)).toEqual(['propose', 'ignore']);
+    expect(plain.amount).toEqual({ cents: -139150, currency: 'EUR' });
+    const waiting = todoRow(
+      item({ kind: 'bank_line', bankLine: line(), related: { dossier, bankLine: null } }),
+      ctx,
+    );
+    expect(waiting.target).toEqual({ dossierId: 'fds_1' });
+    expect(waiting.actions).toEqual([{ kind: 'open', target: { dossierId: 'fds_1' } }]);
+    // A line in another currency is booked at a rate, which the Bank tab asks for.
+    const foreign = todoRow(
+      item({ group: 'choice', kind: 'bank_line', bankLine: line({ currency: 'USD' }) }),
+      ctx,
+    );
+    expect(foreign.actions.map((a) => a.kind)).toEqual(['open', 'ignore']);
+  });
+
+  it('books a ready draft in one press, and says which invoice a payment settles', () => {
+    const proposal = {
+      id: 'fpp_1',
+      version: 3,
+      administrationId: 'fad_hold',
+      invoiceNumber: '2027-0412',
+      madeBy: 'rule',
+      lines: [],
+      problems: [],
+      entryDate: '2027-04-10',
+      description: 'Acme',
+    } as unknown as FinanceProposal;
+    const row = todoRow(item({ group: 'ready', kind: 'draft', bankLine: line(), proposal }), ctx);
+    expect(row.actions).toEqual([{ kind: 'book', proposal: { id: 'fpp_1', version: 3 } }]);
+    expect(row.line).toContain('fin.todo.paysInvoice');
+    expect(row.line).toContain('2027-0412');
+    const held = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        proposal: { ...proposal, problems: ['unbalanced'], invoiceNumber: null },
+      }),
+      ctx,
+    );
+    expect(held.chip).toBe('booking');
+    expect(held.target).toEqual({ tab: 'reports', search: { admin: 'fad_hold', report: 'bookings' } });
+    expect(held.line).toContain('fin.problem.unbalanced');
+  });
+
+  it('opens a difference beside the accountant’s figures for its period', () => {
+    const row = todoRow(
+      item({
+        kind: 'difference',
+        difference: {
+          id: 'fdf_1',
+          administrationId: 'fad_hold',
+          period: '2027-Q1',
+          scope: 'vat_rubric',
+          key: '5b',
+          ours: 132300,
+          theirs: 136800,
+          status: 'open',
+          explanation: null,
+          explainedAt: null,
+        },
+      }),
+      ctx,
+    );
+    expect(row.chip).toBe('accountant');
+    expect(row.amount?.cents).toBe(-4500);
+    expect(row.target).toEqual({
+      tab: 'reports',
+      search: { admin: 'fad_hold', report: 'compare', period: '2027-Q1' },
+    });
+  });
+});
+
+describe('the header’s picker', () => {
+  const list = admins as unknown as FinanceAdministration[];
+
+  it('offers every business together except where one is always shown, and staging only on To do and Documents', () => {
+    expect(pickerRules('overview')).toEqual({ all: true, staging: false });
+    expect(pickerRules('todo')).toEqual({ all: true, staging: true });
+    expect(pickerRules('documents')).toEqual({ all: true, staging: true });
+    expect(pickerRules('bank')).toEqual({ all: true, staging: false });
+    expect(pickerRules('reports')).toEqual({ all: false, staging: false });
+    expect(pickerRules('import')).toEqual({ all: false, staging: false });
+  });
+
+  it('shows the chosen business on Reports, else the list’s first', () => {
+    expect(shownBusiness(list, 'fad_hold')?.id).toBe('fad_hold');
+    expect(shownBusiness(list, undefined)?.id).toBe(list[0]?.id);
+    expect(shownBusiness(list, 'staging')?.id).toBe(list[0]?.id);
+    expect(shownBusiness([], undefined)).toBeNull();
+  });
+
+  it('keeps the business across tabs, and what waits for one only where it is offered', () => {
+    expect(keptSearch('bank', { admin: 'fad_hold', reason: 'unreadable' })).toEqual({ admin: 'fad_hold' });
+    expect(keptSearch('documents', { admin: 'staging' })).toEqual({ admin: 'staging' });
+    expect(keptSearch('overview', { admin: 'staging' })).toEqual({});
+  });
+});

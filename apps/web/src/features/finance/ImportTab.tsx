@@ -1,8 +1,10 @@
 /**
- * Finance → Import (Whombat finance.md): pick the kind (an audit file, an opening balance, a bank statement, a payroll
- * journal or the accountant's VAT figures) and the business, drop the file, read what it would do (the period, counts,
- * totals and anything to know) before anything changes, then Import and follow its progress and what it brought. Earlier
- * imports, each with what it brought, and the pay runs a payroll journal brought in are listed below.
+ * Finance → Import (`/finance/import`, a page of its own reached from the header's Add menu and the Bank cards; Whombat
+ * finance.md): for the business the header picked, pick the kind (an audit file, an opening balance, a bank statement,
+ * a payroll journal or the accountant's VAT figures; `?kind=` picks it first), drop the file, read what it would do (the
+ * period, counts, totals and anything to know) before anything changes, then Import and follow its progress and what it
+ * brought. Earlier imports, each with what it brought, and the pay runs a payroll journal brought in are listed below.
+ * Another business starts the page afresh.
  */
 import { blobChunkSource } from '@whombat/client';
 import { financeRefusal } from '@whombat/client/finance';
@@ -24,13 +26,14 @@ import {
   type ImportPreview,
 } from '@whombat/core';
 import { api, FINANCE_ERROR_CODES } from '@whombat/core/contracts';
-import { Copy, FileText, Landmark, Upload } from 'lucide-react';
+import { ChevronLeft, Copy, FileText, Landmark, Upload } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { importSummaryParts, periodsSince } from './model';
-import { BusinessSelect, Dot, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
+import { Dot, fin, PlainSelect, Refusal, TabLink, today, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 
 const KINDS: readonly { kind: ImportKind; format: string }[] = [
@@ -63,17 +66,59 @@ export function filedPeriods(
 export function ImportTab({
   burrow,
   admins,
+  admin: chosen,
   search,
   onSearch,
 }: {
   burrow: string;
   admins: FinanceAdministration[];
+  /** The business the header picked; without it, the address's or the first. */
+  admin?: string;
+  search: FinanceSearch;
+  onSearch: (next: FinanceSearch) => void;
+}) {
+  const { t } = useFinanceFormat();
+  const admin =
+    admins.find((a) => a.id === chosen) ??
+    admins.find((a) => a.id === search.admin && search.admin !== STAGING) ??
+    admins[0] ??
+    null;
+  return (
+    <div className={fin.body}>
+      <TabLink tab="overview" search={admin ? { admin: admin.id } : {}} className={fin.back}>
+        <Icon icon={ChevronLeft} size={16} />
+        {t('fin.place')}
+      </TabLink>
+      {/* Another business starts with nothing chosen: what was dropped for one is never imported into another. */}
+      {admin ? (
+        <ImportPage
+          key={admin.id}
+          burrow={burrow}
+          admins={admins}
+          admin={admin}
+          search={search}
+          onSearch={onSearch}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ImportPage({
+  burrow,
+  admins,
+  admin,
+  search,
+  onSearch,
+}: {
+  burrow: string;
+  admins: FinanceAdministration[];
+  admin: FinanceAdministration;
   search: FinanceSearch;
   onSearch: (next: FinanceSearch) => void;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  const admin = admins.find((a) => a.id === search.admin && search.admin !== STAGING) ?? admins[0] ?? null;
   const kind: ImportKind = search.kind ?? 'camt053';
   const { upload } = useFinanceUpload(burrow);
   const refusal = useRefusalWords();
@@ -90,10 +135,9 @@ export function ImportTab({
   // A statement's figures are in its bank account's currency.
   const banks = useFinanceBankAccounts({
     params: { burrow },
-    query: admin ? { administrationId: admin.id } : {},
+    query: { administrationId: admin.id },
   });
   const input = useRef<HTMLInputElement>(null);
-  if (!admin) return <div className={fin.body} />;
   const periods = filedPeriods(admin, today());
   // Without a choice: the last period that is over, as the accountant last filed it.
   const period =
@@ -184,21 +228,10 @@ export function ImportTab({
   const imp = current.data?.import ?? preview.data?.import ?? null;
 
   return (
-    <div className={fin.body} data-finance-import={kind}>
+    <div className={pg.inside} data-finance-import={kind}>
       <section className={fin.card}>
         <div className={fin.ch}>
           <h3>{t('fin.imp.what')}</h3>
-          <div className={fin.chRight}>
-            <BusinessSelect
-              admins={admins}
-              value={admin.id}
-              label={t('fin.imp.for')}
-              onChange={(next) => {
-                reset();
-                onSearch({ ...search, admin: next });
-              }}
-            />
-          </div>
         </div>
         <div className={fin.kinds}>
           {KINDS.map((k) => (

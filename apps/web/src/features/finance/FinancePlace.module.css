@@ -1,0 +1,496 @@
+/*
+ * Finance's place (docs/design-handoff/finance, the redesign's mock): the header's Add menu and the phone's tabs, the
+ * overview's wait bar and figure tiles, and To do's sections and rows. Beside Finance.module.css, whose cards, buttons
+ * and tabs these build on. Tokens only.
+ */
+
+/* The header. */
+.addWrap {
+  position: relative;
+  display: inline-block;
+}
+
+.addMenu {
+  right: 0;
+  left: auto;
+}
+
+.addNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 10px 0 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+/* The phone's tabs: a segmented row of four, More opening the rest. */
+.phoneTabs {
+  display: flex;
+  gap: 4px;
+  margin: 16px 0 0;
+  padding: 3px;
+  border-radius: var(--radius-segmented);
+  background: var(--sf2);
+}
+
+.phoneTabs > a,
+.phoneTabs > span > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--ink2);
+  font: 400 14px var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.phoneTabs > span {
+  display: flex;
+  position: relative;
+  flex: 1;
+}
+
+.phoneTabs > span > button {
+  width: 100%;
+}
+
+.phoneTabs [aria-current="page"] {
+  background: var(--sf);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-segment-lift);
+}
+
+.phoneTabs > a:focus-visible,
+.phoneTabs > span > button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.phonePick {
+  display: block;
+  margin-top: 12px;
+}
+
+.phonePick > span {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Overview: the bar of what waits. */
+.wait {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.wait b {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.waitText {
+  flex: 1;
+  min-width: 0;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pill {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 12.5px;
+}
+
+.reading {
+  display: block;
+  margin-top: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.calmBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  color: var(--ink2);
+  font-size: 15px;
+}
+
+/* A business's figures: a 2×2 grid of tiles. */
+.bizHead {
+  border-bottom: 1px solid var(--line);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.tile {
+  display: block;
+  min-width: 0;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.tile:nth-child(odd) {
+  border-right: 1px solid var(--line);
+}
+
+.tile:hover {
+  background: var(--sel);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.tileV {
+  display: block;
+  margin: 6px 0 3px;
+  font: 500 22px var(--font-mono);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tileV small {
+  color: var(--mut);
+  font-size: 15px;
+}
+
+.up {
+  color: var(--ok-text);
+}
+
+.tileS {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.tileWarn {
+  color: var(--warn-text);
+}
+
+.tileLink {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 12px 20px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.quiet {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 0 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.quiet svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* To do: a heading row per section, then a card of rows. */
+.sec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 10px 0 -6px;
+}
+
+.sec:first-child {
+  margin-top: 0;
+}
+
+.sec h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sec > span {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.secAct {
+  margin-left: auto;
+  align-self: center;
+}
+
+.secNote {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+}
+
+.only {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.todoRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.todoRow:first-child {
+  border-top: 0;
+}
+
+.kindChip {
+  flex: none;
+  width: 92px;
+  box-sizing: border-box;
+  padding: 3px 0;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-tag);
+  color: var(--mut);
+  font: 500 10px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.todoMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.todoTitle {
+  display: block;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+a.todoTitle:hover {
+  text-decoration: underline;
+}
+
+a.todoTitle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.todoLine {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.todoAmt {
+  flex: none;
+  width: 104px;
+  font: 400 14px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.todoActs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  /* One width for every row, so the amounts line up in a column whatever the buttons are. */
+  width: 286px;
+}
+
+.suggested {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.rowError {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.todoRowWrap {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .wait {
+    flex-wrap: wrap;
+  }
+
+  .wait > .startBtn {
+    width: 100%;
+  }
+
+  .tileV {
+    font-size: 17px;
+    white-space: normal;
+  }
+
+  .tile {
+    padding: 14px 16px;
+  }
+
+  /* To do's rows become cards: title and amount on one line, the line below, the buttons two to a row. */
+  .todoCard {
+    border: 0;
+    background: none;
+  }
+
+  .todoRow,
+  .todoRow:first-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main amt"
+      "acts acts";
+    gap: 0 12px;
+    margin-bottom: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--sf);
+  }
+
+  .kindChip {
+    display: none;
+  }
+
+  .todoMain {
+    grid-area: main;
+  }
+
+  .todoAmt {
+    grid-area: amt;
+    align-self: start;
+    width: auto;
+    font-size: 14px;
+  }
+
+  .todoActs {
+    grid-area: acts;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: auto;
+    margin-top: 12px;
+  }
+
+  .todoActs:empty {
+    display: none;
+  }
+
+  .todoActs > * {
+    width: 100%;
+    height: 44px;
+  }
+
+  .todoActs > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  /* A section's heading keeps its title and action on one line, its line on the next. */
+  .sec > span {
+    order: 3;
+    flex-basis: 100%;
+    font-size: 13px;
+  }
+
+  .rowError {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+  }
+
+  .secAct {
+    margin-left: auto;
+  }
+}
+
+/* A link in a menu, drawn as the menu's buttons. */
+.menuLink {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-small);
+  color: var(--ink);
+  font: 400 14px var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.menuLink:hover,
+.menuLink:focus-visible {
+  background: var(--sel);
+  outline: none;
+}
+
+@media (max-width: 720px) {
+  /* The title keeps Add beside it; the picker has a row of its own under the tabs. */
+  .headActs.headActs {
+    width: auto;
+    margin-left: auto;
+  }
+
+  .addMenu {
+    min-width: 240px;
+  }
+}

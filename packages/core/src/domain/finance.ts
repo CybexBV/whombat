@@ -1118,6 +1118,115 @@ export const FinanceComparison = z.object({
 export type FinanceComparison = z.infer<typeof FinanceComparison>;
 
 // ---------------------------------------------------------------------------------------------------------------
+// To do and the overview's figures
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Where a To do item goes, by the effort it asks: `ready` is checked and balanced, one press books it; `choice` is
+ * answered with one of two or three buttons in its row; `look` needs its page opened.
+ */
+export const TodoGroup = z.enum(['ready', 'choice', 'look']);
+export type TodoGroup = z.infer<typeof TodoGroup>;
+
+/** What a To do item is about. One item per subject: a question about a dossier hides the dossier's own item. */
+export const TodoKind = z.enum(['question', 'dossier', 'bank_line', 'draft', 'difference']);
+export type TodoKind = z.infer<typeof TodoKind>;
+
+export const FinanceTodoItem = z.object({
+  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`). */
+  key: Text(80),
+  group: TodoGroup,
+  kind: TodoKind,
+  administrationId: FinanceAdministrationId.nullable(),
+  /** The day it is about (the invoice's, the bank line's, the draft's), for its order and its row. */
+  date: FinanceDate.nullable(),
+  question: FinanceQuestion.nullable(),
+  dossier: FinanceDossierSummary.nullable(),
+  bankLine: FinanceBankLine.nullable(),
+  /** The draft one press books (`ready`), or the draft that waits on a problem (`look`). */
+  proposal: FinanceProposal.nullable(),
+  difference: FinanceDifference.nullable(),
+  /** A dossier's: whether every check of its fields passes. Null for anything else. */
+  checksOk: z.boolean().nullable(),
+  /** `choose_administration`: the business the evidence leans to, a hint only; null when it leans to none. */
+  suggestedAdministrationId: FinanceAdministrationId.nullable(),
+  /** `possible_duplicate`: the dossier it may be a copy of. */
+  duplicateOf: FinanceDossierSummary.nullable(),
+  /**
+   * The other half Whombat sees, when there is exactly one: for a bank line, the invoice it pays that isn't booked yet
+   * (it has a question, or waits to be checked); for a dossier, the payment that waits for it.
+   */
+  related: z
+    .object({ dossier: FinanceDossierSummary.nullable(), bankLine: FinanceBankLine.nullable() })
+    .nullable(),
+});
+export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
+
+/** How many To do items each group holds, and the documents still being read (not To do yet). */
+export const FinanceTodoCounts = z.object({
+  ready: z.number().int().min(0),
+  choice: z.number().int().min(0),
+  look: z.number().int().min(0),
+  reading: z.number().int().min(0),
+});
+export type FinanceTodoCounts = z.infer<typeof FinanceTodoCounts>;
+
+/** Money owed on a day: the open amount, how many invoices and how many parties. */
+export const FinanceOwed = z.object({
+  amount: MinorAmount,
+  invoices: z.number().int().min(0),
+  counterparties: z.number().int().min(0),
+});
+export type FinanceOwed = z.infer<typeof FinanceOwed>;
+
+/**
+ * How one business is doing, from its own books: the money in the bank, the result so far this year, the VAT of the
+ * current period and what is owed both ways. Amounts in the books' currency.
+ */
+export const FinanceBusinessFigures = z.object({
+  administrationId: FinanceAdministrationId,
+  currency: CurrencyCode,
+  /** Null: the business has no bank account yet. */
+  bank: z
+    .object({
+      /** Each bank account's latest closing balance added up, or the books' balance for one without a statement. */
+      amount: MinorAmount,
+      /** The earliest of those statements' last days; null when no statement is in yet (the books' balance today). */
+      at: FinanceDate.nullable(),
+      /** The bank accounts added up (only those in the books' currency). */
+      accounts: z.number().int().min(0),
+      /** What the latest statements leave unexplained after the one before (a statement is missing); null if none. */
+      unexplained: MinorAmount.nullable(),
+    })
+    .nullable(),
+  /** Revenue minus expenses from the fiscal year's first day through today (or through the books' last entry). */
+  result: z.object({
+    from: FinanceDate,
+    to: FinanceDate,
+    amount: MinorAmount,
+    /** The same days a year earlier; null when the books don't go back that far. */
+    lastYear: MinorAmount.nullable(),
+  }),
+  /** The VAT period that holds today. Null for books not kept in euros. */
+  vat: z
+    .object({
+      period: PeriodKey,
+      /** VAT to pay so far (box 5g, in cents); negative is VAT to claim back. */
+      amount: MinorAmount,
+      /** The last day to file and pay. */
+      due: FinanceDate,
+      /** Lines the return still waits on. */
+      toReview: z.number().int().min(0),
+    })
+    .nullable(),
+  /** Owed to the business (receivables) today. */
+  receivable: FinanceOwed,
+  /** The business owes (payables) today. */
+  payable: FinanceOwed,
+});
+export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;
+
+// ---------------------------------------------------------------------------------------------------------------
 // Limits
 // ---------------------------------------------------------------------------------------------------------------
 

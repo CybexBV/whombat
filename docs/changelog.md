@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- Finance is easier to work through. The overview shows each business’s bank balance, its result this year, its VAT
+  this period and what is still owed. Everything waiting for you sits in one To do list, where you book, choose and
+  answer right in place.
+- In Finance, a document shows what gets booked and whether it was already paid, and from To do you step through
+  documents and approve each with Enter. Reports open on profit and loss, and the VAT return gives its answer first.
 - Files has a Finance folder for your businesses’ invoices and documents, sorted per business, year and kind, on the
   web and on your phone. Add contracts and letters to Other documents to keep them, or take a photo of a receipt with
   your phone.

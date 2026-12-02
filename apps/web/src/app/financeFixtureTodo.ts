@@ -1,0 +1,255 @@
+/**
+ * To do and the overview's figures in fixture mode (Whombat finance.md), read from the fixture world
+ * (`financeFixtureWorld.ts`), placed by the same rules the box uses (core's `finance/todo.ts`).
+ *
+ * i18n-ignore-file: the fixture world's own made-up documents, like packages/fixtures.
+ */
+import type {
+  FinanceBankLine,
+  FinanceBusinessFigures,
+  FinanceDossier,
+  FinanceDossierSummary,
+  FinanceTodoCounts,
+  FinanceTodoItem,
+  OpenItem,
+  TodoGroup,
+} from '@whombat/core';
+import {
+  fiscalYearOf,
+  fiscalYearRange,
+  placeTodo,
+  profitAndLoss,
+  vatDueDate,
+  vatPeriodOf,
+} from '@whombat/core/finance';
+import {
+  comparisonRows,
+  openQuestions,
+  summary,
+  TRADE,
+  trialBalance,
+  type World,
+} from './financeFixtureWorld';
+
+function item(group: TodoGroup, key: string, fields: Partial<FinanceTodoItem>): FinanceTodoItem {
+  return {
+    key,
+    group,
+    kind: 'question',
+    administrationId: null,
+    date: null,
+    question: null,
+    dossier: null,
+    bankLine: null,
+    proposal: null,
+    difference: null,
+    checksOk: null,
+    suggestedAdministrationId: null,
+    duplicateOf: null,
+    related: null,
+    ...fields,
+  };
+}
+
+const settled = (d: FinanceDossier) =>
+  ['booked', 'not_invoice', 'duplicate'].includes(d.status) || d.setAside === true;
+
+/** The dossier a bank line pays: the same business and amount, its number in the line's words or its supplier's name. */
+function dossierFor(world: World, line: FinanceBankLine): FinanceDossier | null {
+  const found = world.dossiers.filter(
+    (d) =>
+      d.administrationId === line.administrationId &&
+      !settled(d) &&
+      d.fields.totalGross === Math.abs(line.amount) &&
+      ((d.fields.invoiceNumber && line.description.includes(d.fields.invoiceNumber)) ||
+        (line.counterpartyName !== null && d.fields.supplier.name === line.counterpartyName)),
+  );
+  return found.length === 1 ? (found[0] as FinanceDossier) : null;
+}
+
+/** The bank line that would pay a dossier, by the same rule from the other side. */
+function lineFor(world: World, d: FinanceDossier): FinanceBankLine | null {
+  const found = world.lines.filter((l) => l.status === 'new' && dossierFor(world, l)?.id === d.id);
+  return found.length === 1 ? (found[0] as FinanceBankLine) : null;
+}
+
+/**
+ * Everything that waits, one item per subject, in To do's order: the box's own placing (core's `placeTodo`) over the
+ * fixture world, with each item's objects filled in as the box fills them.
+ */
+export function todoItems(world: World): FinanceTodoItem[] {
+  const questions = openQuestions(world);
+  const differences = world.admins.flatMap((a) =>
+    comparisonRows(world, a.id).flatMap((row) =>
+      row.status === 'open' && row.differenceId
+        ? [
+            {
+              id: row.differenceId,
+              administrationId: a.id,
+              period: vatPeriodOf(new Date().toISOString().slice(0, 10), 'quarter'),
+              scope: row.scope,
+              key: row.key,
+              ours: row.ours ?? 0,
+              theirs: row.theirs ?? 0,
+              status: 'open' as const,
+              explanation: null,
+              explainedAt: null,
+            },
+          ]
+        : [],
+    ),
+  );
+  const relatedDossierOf = new Map(
+    world.lines.flatMap((l) => {
+      const d = l.status === 'new' && !l.proposalId ? dossierFor(world, l) : null;
+      return d ? [[l.id, d.id] as const] : [];
+    }),
+  );
+  const placed = placeTodo({
+    questions,
+    dossiers: world.dossiers.map((d) => ({
+      id: d.id,
+      administrationId: d.administrationId,
+      status: d.status,
+      issueDate: d.fields.issueDate,
+      createdAt: d.createdAt,
+      checksOk: d.checks.every((c) => c.ok),
+      problem: !!d.problem,
+      setAside: d.setAside,
+    })),
+    drafts: world.proposals,
+    bankLines: world.lines,
+    differences,
+    relatedDossierOf,
+  });
+  return placed.items.map((place) => {
+    const q = questions.find((x) => x.id === place.questionId) ?? null;
+    const d = world.dossiers.find((x) => x.id === place.dossierId);
+    const line = world.lines.find((l) => l.id === place.bankLineId) ?? null;
+    const p = world.proposals.find((x) => x.id === place.proposalId) ?? null;
+    const relatedDossier = place.relatedDossierId
+      ? world.dossiers.find((x) => x.id === place.relatedDossierId)
+      : undefined;
+    const paidBy = d && place.kind === 'question' ? lineFor(world, d) : null;
+    // A payment of an invoice says which: the fixtures read it from the line's words, as the box reads its lines.
+    const paid =
+      p && line && !p.invoiceNumber
+        ? world.dossiers.find((x) => x.fields.invoiceNumber === line.description)
+        : undefined;
+    return item(place.group, place.key, {
+      kind: place.kind,
+      administrationId: place.administrationId,
+      date: place.date,
+      question: q,
+      dossier: d ? summary(d) : null,
+      bankLine: line,
+      proposal: p && paid ? { ...p, invoiceNumber: paid.fields.invoiceNumber } : p,
+      difference: differences.find((x) => x.id === place.differenceId) ?? null,
+      checksOk: d ? d.checks.every((c) => c.ok) : null,
+      // The fixture's lean: Example Print's invoices went to Trading before.
+      suggestedAdministrationId:
+        q?.reason === 'choose_administration' && d?.fields.supplier.name === 'Example Print B.V.'
+          ? TRADE
+          : null,
+      // The copy it may be: the one booked before it (a made-up dossier in the fixtures).
+      duplicateOf:
+        q?.reason === 'possible_duplicate' && d
+          ? ({
+              ...summary(d),
+              id: `${d.id}first`,
+              status: 'booked',
+              openQuestions: 0,
+              openReason: null,
+            } satisfies FinanceDossierSummary)
+          : null,
+      related: relatedDossier
+        ? { dossier: summary(relatedDossier), bankLine: null }
+        : paidBy
+          ? { dossier: null, bankLine: paidBy }
+          : null,
+    });
+  });
+}
+
+/** To do's answer for a query: one business or staging, one group, a page after the cursor (`p<n>`). */
+export function todoAnswer(world: World, query: URLSearchParams) {
+  const only = query.get('administrationId');
+  const staging = query.get('staging') === 'true' || query.get('staging') === '1';
+  const group = query.get('group');
+  const scoped = todoItems(world).filter(
+    (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
+  );
+  const counts: FinanceTodoCounts = {
+    ready: scoped.filter((i) => i.group === 'ready').length,
+    choice: scoped.filter((i) => i.group === 'choice').length,
+    look: scoped.filter((i) => i.group === 'look').length,
+    reading: world.dossiers.filter(
+      (d) =>
+        d.status === 'new' &&
+        d.problem === null &&
+        (!only || d.administrationId === only) &&
+        (!staging || d.administrationId === null),
+    ).length,
+  };
+  const rows = scoped.filter((i) => !group || i.group === group);
+  const limit = Number(query.get('limit') ?? 50);
+  const start = Number(query.get('cursor')?.replace('p', '') ?? 0);
+  return {
+    items: rows.slice(start, start + limit),
+    nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
+    counts,
+  };
+}
+
+/**
+ * One business's figures from the fixture world: the bank from its latest statements, the result from its journal
+ * this fiscal year, the VAT and what is owed from the fixtures' own VAT return and open items (`vat5g`, `items`).
+ */
+export function businessFigures(
+  world: World,
+  adminId: string,
+  today: string,
+  answers: { vat5g: number; toReview: number; items: readonly OpenItem[] },
+): FinanceBusinessFigures | null {
+  const a = world.admins.find((x) => x.id === adminId);
+  if (!a) return null;
+  const banks = world.banks.filter((b) => b.administrationId === a.id && b.currency === a.baseCurrency);
+  const latest = banks.flatMap((b) => {
+    const s = world.statements
+      .filter((x) => x.bankAccountId === b.id)
+      .sort((x, y) => y.toDate.localeCompare(x.toDate))[0];
+    return s ? [s] : [];
+  });
+  const gaps = latest.filter((s) => s.gap);
+  const year = fiscalYearRange(fiscalYearOf(today, a.fiscalYearStartMonth), a.fiscalYearStartMonth);
+  const from = year.from < a.startDate ? a.startDate : year.from;
+  const result = profitAndLoss(trialBalance(world, a.id, from, today)).result;
+  const period = vatPeriodOf(today, a.vatPeriod);
+  const side = (s: OpenItem['side']) => {
+    const items = answers.items.filter((i) => i.side === s);
+    return {
+      amount: items.reduce((n, i) => n + i.open, 0),
+      invoices: items.length,
+      counterparties: new Set(items.map((i) => i.counterpartyId ?? i.counterpartyName)).size,
+    };
+  };
+  return {
+    administrationId: a.id,
+    currency: a.baseCurrency,
+    bank: banks.length
+      ? {
+          amount: latest.reduce((n, s) => n + s.closingBalance, 0),
+          at: latest.length ? (latest.map((s) => s.toDate).sort()[0] as string) : null,
+          accounts: banks.length,
+          unexplained: gaps.length ? gaps.reduce((n, s) => n + (s.gap?.amount ?? 0), 0) : null,
+        }
+      : null,
+    result: { from, to: today, amount: result, lastYear: null },
+    vat:
+      a.baseCurrency === 'EUR'
+        ? { period, amount: answers.vat5g, due: vatDueDate(period), toReview: answers.toReview }
+        : null,
+    receivable: side('receivable'),
+    payable: side('payable'),
+  };
+}

@@ -36,9 +36,10 @@
  *   /log                            ?actor=&kind=&who=&open=
  *   /search                         ?q=&type=
  *   /automations                    /automations/:id
- *   /finance  /finance/:tab         Finance (Whombat finance.md), the owner's only: the overview, then questions,
- *                                   documents, bank, journal, reports, import · ?admin=<fad_…|staging> &reason= (the
- *                                   Inbox's questions) &filter= &q= &report= &period= &account= &kind=
+ *   /finance  /finance/:tab         Finance (Whombat finance.md), the owner's only: the overview, then to do,
+ *                                   documents, bank, reports, and import (a page without a tab) · ?admin=<fad_…|staging>
+ *                                   &reason= (the Inbox's questions) &filter= &q= &report= &period= &account= &kind=
+ *                                   &from=todo; /finance/questions opens To do, /finance/journal Reports' All bookings
  *   /finance/documents/:dossierId   one document's dossier
  *   /vault                          ?entry=<vlt_…> (an open entry; AP-671, was /settings?tab=vault)
  *   /files                          the conversations with files (files-space.md AP-773)
@@ -102,11 +103,11 @@ import {
   splitBurrowPath,
   workPath,
 } from '@whombat/client';
-import type { FinanceTab } from '@whombat/client/finance';
+import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
 import type { ReactNode } from 'react';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
-import { type FinanceSearch, isFinanceTabParam, validateFinanceSearch } from '../features/finance/search';
+import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
 import {
   isTeamReportId,
   validateTeamReportFormSearch,
@@ -1275,7 +1276,7 @@ const automationRunRoute = createRoute({
 
 // Finance (Whombat finance.md): the overview, a tab, one document's dossier. Only the owner gets anything from the box;
 // the screen says so to anyone else.
-function FinancePage({ tab, dossierId }: { tab: FinanceTab; dossierId?: string }) {
+function FinancePage({ tab, dossierId }: { tab: FinanceView; dossierId?: string }) {
   const burrow = useOpenBurrow();
   const search = useSearch({ strict: false }) as FinanceSearch;
   const updateSearch = useSearchUpdate();
@@ -1303,12 +1304,10 @@ const financeTabRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'finance/$tab',
   validateSearch: validateFinanceSearch,
-  beforeLoad: ({ params }) => {
-    if (!isFinanceTabParam(params.tab)) throw notFound();
-  },
+  beforeLoad: ({ params, search }) => guardFinanceTab(params.tab, search as FinanceSearch),
   component: withScreens([FinanceScreen], function FinanceTabRoute() {
     const { tab } = financeTabRoute.useParams();
-    return <FinancePage tab={tab as FinanceTab} />;
+    return <FinancePage tab={tab as FinanceView} />;
   }),
 });
 

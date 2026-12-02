@@ -18,8 +18,9 @@ the web app.
 ## Where it lives
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits) and `packages/core/src/contracts/finance.ts`
-  (`api.finance`, one endpoint per operation, and `FINANCE_ERROR_CODES`). Pure helpers are in
-  `packages/core/src/finance/`, including the chart template `chart-template.ts`. The assistant's tools are in
+  (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, and
+  `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the chart template
+  `chart-template.ts`. The assistant's tools are in
   `packages/core/src/contracts/mcp-finance.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
@@ -33,13 +34,15 @@ the web app.
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
+  - `todo.ts` and `overview.ts`: To do and each business's figures (served by `routes/todo.ts`);
   - `start.ts`: what starts with the server (`startFinance`), and `principal.ts`, Finance's own signer for the work it
     does by itself (reading documents, routing, drafts);
   - `ledger/`;
   - `imports/` (reading, cutting and running an import) and `bank/` (bank statements and their lines);
   - `counterparties.ts` and `status.ts`;
   - `hooks.ts`: the hand-offs between Finance's parts;
-  - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads;
+  - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads, and the payment a
+    document's page names (`payment.ts`);
   - `reports/`: balances, the VAT return, the comparison and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
@@ -362,12 +365,14 @@ staging) and reason with open questions, staging first. Each item:
 
 - is an `alert` with fixed words: how many and why, and the business's short name;
 - never shows an amount, a supplier or a number;
-- has one action, *Open*, to `/finance/questions?admin=<administration id or staging>&reason=<reason>`.
+- has one action, *Open*, to `/finance/todo?admin=<administration id or staging>&reason=<reason>`
+  (`financeTodoHref`).
 
 The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). The item
 goes when its questions are answered. The server refuses *Ignore* on the `finance` ref kind
 (`registerAnswerOnly`). An app below `FINANCE_MINOR` gets the item without *Open*, with words saying to update the app
-or use a browser (adapted in `managed/dispatcher.ts`). Finance sends no push of its own.
+or use a browser (adapted in `managed/dispatcher.ts`). An app from `FINANCE_MINOR` up to before `FINANCE_TODO_MINOR`
+gets the same item opening `/finance/questions?…`, the page it has. Finance sends no push of its own.
 
 ## Mail intake
 
@@ -959,6 +964,59 @@ the list. One entry comes with its trail:
 - its bank lines;
 - who approved it, when, at which version and through which card.
 
+**A booked line's VAT code** (`finance.entriesSetVat`, `ledger/correct.ts`, the pure part in `ledger/set-vat.ts`). The
+owner picks a line of a posted entry and a code (`review` can't be chosen). A posted entry never changes, so one command
+reverses the entry on its own day, with the reason “VAT code changed” in the box's language, and posts a corrected copy
+beside it: the same day, kind, description, links and lines, with the new code on the line and on the VAT lines beside
+it (a line on a VAT account, or one still to review, with the same base and rate). A code without VAT (`none`, exempt,
+0%) drops the VAT lines beside the line and moves their amount onto it, so the invoice's total stays what it was and
+what was VAT becomes cost or turnover. A code at another rate than the VAT booked beside the line is refused as
+`proposal_problems` (`vat_review`): the owner books that one again by hand. A fold that leaves nothing on the line, or
+has no line to fold into, is refused as `unbalanced`; a change that changes nothing is a conflict, and so are a reversal
+and an entry already reversed. The entry's month must be open (`closed_period`). The copy is a proposal of the owner's
+(`person`), posted at once under the key `<key>.copy` (a key the apps can't send) and keeping the entry's import; the
+reversal posts under the key itself, so the same key again answers the first correction and writes nothing. The
+dossier and the bank line stay booked, the bank line now by the copy, so the trail and the document's payment lead to
+it. The event is `finance.proposal_posted` with `corrects`. It has no assistant form: an agent is refused as for
+`entriesReverse`.
+
+## To do and the overview
+
+**To do** (`finance.todo`, `todo.ts`, the pure rules in core's `finance/todo.ts`) is one list of everything that waits on
+the owner, read in one snapshot. It gathers open questions, dossiers still to finish, drafts (with their problems),
+bank lines `new` or `proposed`, and open differences, each kind at most 5,000 rows, oldest first. Core's `placeTodo`
+places them in groups, in this order:
+
+- `ready`: a draft with no problems whose dossier, if any, passed its checks;
+- `choice`: a question the owner answers by picking (which business, a possible duplicate), a dossier to check whose
+  checks passed, a bank line with no draft and nothing to link it to;
+- `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
+  draft with problems, a bank line that a document fits, a difference (dated at its period's end).
+
+A question hides its dossier and that dossier's draft; a `paid_by_other` question hides its bank line and its draft too.
+A `new` dossier without a problem is still being read: it only counts as `reading`. Within a group items go by date,
+undated last, then by key. The whole box is placed first and then cut to the scope (`staging` or one business), so a
+question in one business hides its bank line in the other too. The counts are of the scope; the group and `reason`
+filters apply after counting, then a page by the cursor `group|date|key`. Only the page's items are filled in: the
+dossier's summary, the business routing leans to (`suggestedAdministrationId`: a routing that asks with one candidate
+it had evidence for), the dossier a possible duplicate copies, and what is related. A bank line and a document relate
+when core's `scoreBankMatch` finds the exact amount and one more sign (an invoice number, payment reference, IBAN or
+name) in the same business, and exactly one fits.
+
+**The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
+
+- the result from the fiscal year's start (or the books' first day, when later) to today, from the trial balance's
+  revenue and expenses, and last year's over the same days when the books go back that far;
+- for books in euros, the VAT of the current period (rubric 5g), its due day and how many lines wait to be placed;
+- the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
+  of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
+  and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
+- what is owed to the business and what it owes (open items today), with how many items and parties.
+
+**A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
+proposed or booked line settles on the document's item (draft or posted), with that proposal; else a `new` bank line
+without a draft that is the document's one fit (as To do relates them), with no proposal; else none.
+
 ## Reports
 
 `reports/` reads the journal of one administration. Balances are signed, debit positive.
@@ -992,7 +1050,7 @@ the list. One entry comes with its trail:
   (core's `dutchVatMisfits`: a sale as posting checks it, and a purchase's input VAT against its base, input VAT without
   a code counted with it) counts as booked and is listed as `vat_mismatch`, its first base line; only entries that
   don't fit by their own lines have their invoice's lines read (`entryInvoiceLines`). A reversal and the entry it undoes
-  cancel each other out, and neither is listed, only when the return holds both (`reversalPairs`); a return that holds
+  cancel each other out, and neither is listed, to review or as a mismatch, only when the return holds both (`reversalPairs`); a return that holds
   one of them judges it on its own, a reversal measured by the invoice of the entry it undoes, whose lines it copies.
   Lines are read in the journal's order, so the list follows it. An account a bank account books on is the bank, whatever role the
   chart gives it: its lines count nowhere, and one with a VAT code is listed to review. Settings change which accounts
@@ -1034,7 +1092,8 @@ While the comparison waits, the differences stay as they are and explaining one 
 `finance.differencesExplain` carries the amounts the owner saw; when the figures moved since, it is refused as `stale`
 with the difference as it is now. `finance.referenceSetVat` replaces the accountant's return for a period as typed.
 
-**CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
+**CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, profit and loss (each revenue and expense
+account, then the totals and the result), open items, the VAT return and the comparison.
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
@@ -1346,21 +1405,51 @@ PDOK's Locatieserver over the BAG, on the open-data path, each answer kept a day
 the box) and the form shows the address it found. *Type the address yourself* gives the three fields for any other
 address, and an older box always shows them.
 
-Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
-that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
+Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place
+(`FinanceScreen`, `FinanceHeader`) with a title, one business picker, *Add* and five tabs, each at `/finance/<tab>`
+(`FINANCE_TABS`): Overview, To do, Documents, Bank and Reports. The picker offers all businesses together except on
+Reports and Import, which always show one business (the address's, else the list's first, which the box orders by short name, given to them as
+`admin`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
+tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
+header sends the files and says how it went), a bank statement and something else to import, both on Import
+(`/finance/import`, a page without a tab). To do's tab shows the box's count of what waits for the business shown.
+The old tabs' addresses still open what took their place (`financeAlias`): `/finance/questions?…` is To do with the
+same search and `/finance/journal?…` is Reports' All bookings (`report=bookings`); `financeQuestionsHref` is
+`financeTodoHref`'s other name.
 
-- **Overview**: what waits in each business and in staging, each business's last closed month and who files, and
-  where documents come in from, with any messages a mailbox lost before they were read.
-- **Questions**: open questions by business and reason, filtered by the server, a page at a time with *Show more*,
-  each document named from its own page; a business's count is the box's. The Inbox links here with
-  `?admin=<id|staging>&reason=…`. A payment another business made shows its bank line, linked to Bank.
-- **Documents**: the list with a filter and search, and uploads by drag and drop. The list comes a page at a time with
+- **Overview** (`Overview.tsx`): one bar of what waits in To do, by group, with *Start* (or a calm “Nothing waits for
+  you.”), and the documents still being read; then a card per business (only the one chosen in the header) with four
+  tiles from `finance.overview`: in the bank (the latest statements' balances, or the books' without one, and what a
+  missing statement leaves unexplained), the result this fiscal year beside last year's, this period's VAT to pay or
+  claim back with its due day and lines to decide (not for books outside euros), and what is owed both ways. Each tile
+  opens Bank or the report behind it. The card's foot names the last closed month and who files. Below the cards is
+  where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
+  these books sit next to the accountant's.
+- **To do** (`TodoTab.tsx`, rows from `todoModel.ts`): everything that waits, one row per subject, in three sections
+  each read from `finance.todo` with its group a page at a time (*Show {n} more*) and hidden when empty: *Ready to
+  book* (each with *Book*, and *Book all*, which books the drafts shown in order and stops at the first refusal,
+  saying which and why), *Your choice* (the business as a button per business, the suggested one outlined, or a
+  *Choose…* menu past three; a possible copy; fields to confirm; a bank line to book or not) and *Needs a look*
+  (*Open*). A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the document's
+  page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version first; a
+  refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
+  `?admin=<id|staging>&reason=…`: only that reason's questions show, with *Show everything*.
+- **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
+  The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. A
   document's page
-  (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
-  business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
+  (`/finance/documents/<dossier>`) leads back to Documents, or to To do when it was opened from there
+  (`?from=todo`); then it says where it is in To do's documents (“3 of 12”, ‹ ›) and approving opens the next one, or
+  To do when none is left. Its title row reads title, status, *Not an invoice*, ⋯ and *Approve and book* last, which
+  Enter also presses while no field, button, link, row or dialog has the focus; the line under it names the kind and
+  the business. Beside the original it shows the business choice first while it is asked, then *What gets booked*:
+  who made the draft and when, whether its month is open, each line by its account's name and the open item last as
+  “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
+  document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid
+  on …”, from or into which IBAN, matched when approved or booked after it. Then the checks as chips (totals, VAT per
+  rate, dates, nothing missing; another only when it fails), the fields with where each was read, and the business. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
-  rejection or a reversal, or an invoice in another currency than the books'). *Same as another…* lists the business's
+  rejection or a reversal, or an invoice in another currency than the books'). *Same as another…*, under ⋯, lists the business's
   documents (every business's while it waits in staging), searched on the box and read a page at a time. For such an
   invoice *Propose a booking*
   asks the exchange rate first and sends it with *Ready* (`fxRate`). A line whose VAT is `review` has *Choose VAT*,
@@ -1395,16 +1484,28 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   *Book* alone, and the same *Choose…* beside it once *Book* was refused. In the form, a bank draft's line on the bank
   account (the one on a bank account that names the statement line, else the first on one of the business's bank
   accounts) is shown but can't be changed or taken out. *Propose a booking* on a line in another currency than the
-  business's asks the exchange rate first and sends it (`fxRate`). Settings' bank account form shows and keeps the
+  business's asks the exchange rate first and sends it (`fxRate`). A line's draft is named so it reads apart from the
+  invoice it pays (“Paid {party} · {number}”, “From {party}”; `draftTitle`); a line without one whose invoice waits in
+  To do says “Probably invoice {number}, which waits for you”, linked to it. Settings' bank account form shows and keeps the
   account's currency (a new one starts in the business's own).
-- **Journal**: entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
+- **Reports → All bookings** (`report=bookings`, `JournalTab` inside Reports, without a picker of its own):
+  entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
   Entries and drafts each come a page at a time with their own *Show more* and the box's count of all of them; the
   months to choose reach back to the business's first day. *Where it came from* opens an entry's trail: who approved
   it and when, its document, its bank lines, its import and its files to save. *New entry* takes a VAT code per line,
   so a VAT settlement marks its VAT-account lines `none`; it refuses a negative amount as the draft's form does, and a
-  line made before the chart came books the account its choice shows. Amounts are in the business's own currency.
-- **Reports**: the periods to choose are every VAT period and fiscal year from the business's first day to today.
-  Trial balance (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  line made before the chart came books the account its choice shows. Amounts are in the business's own currency. A
+  draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
+- **Reports**: one business's (the header's, passed as `admin`), in six segments (`report=`): Profit and loss (the
+  default), VAT return, Open invoices, Balances, All bookings, With your accountant; at phone width a select. The periods
+  to choose are every VAT period and fiscal year from the business's first day to today; Profit and loss starts on the
+  fiscal year, the others on the last VAT period, and moving into or out of All bookings clears the period. Profit and
+  loss (`ProfitLoss.tsx`) shows revenue, then costs, each with its total, then the profit or loss, from the balances
+  (core's `profitAndLoss`), each account opening its ledger. The VAT return (`VatReturn.tsx`) answers first: what to
+  pay or get back and by when, the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
+  decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
+  asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
+  behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
   its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
   from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
@@ -1419,22 +1520,31 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   match; it says everything matches, in green, only when both sides were supplied, every row was compared, nothing
   differs and nothing waits for review (`comparisonState`). While the accountant's figures are
   half imported, the comparison says they are still coming in, or that their import stopped halfway.
-  The screens shown a page at a time (Documents, Questions, the Journal's entries and drafts, the same-as picker, the
-  Bank's lines to book, an account's ledger, the VAT return's lines to review) keep their pages as one chain from the
+  The screens shown a page at a time (Documents, each To do section, an older box's questions, All bookings' entries
+  and drafts, the same-as picker, the Bank's lines to book, an account's ledger, the VAT return's lines to review)
+  keep their pages as one chain from the
   first (`useFinancePages`): when the books change it is read again from its first page, each page from the cursor
   the page before it gives now, and shown at once, so a line booked or backdated near the top is never shown twice or
   skipped; another business, account, period or search starts its own chain. *Show more* waits while any page of the
   chain is being read (`busy`) and never cancels that read (`more` asks for the next page with `cancelRefetch: false`),
   so it can't add a page from a cursor the new chain no longer holds.
-- **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
+- **Import** (`/finance/import`, `?kind=` to start on a kind, “‹ Finance” back; the business the header picks, its
+  page started again when that changes): where an audit file goes (the opening balance or the
+  accountant's figures) and which VAT period the
   accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
   account's currency; other files' totals in the business's), then its run and progress, earlier imports with what
   each brought, and payroll runs. A failed import shows why (the file's problems when they were the cause) and *Import
   again*.
 
-At phone width (720 px and less) a document's page starts at its back link with *Approve and book* across the row and
-its other actions under ⋯, tables scroll inside their cards, the report switcher scrolls sideways, and no page is
-wider than the screen.
+At phone width (720 px and less) the header is the title with *Add*, the tabs are a segmented row of four (Overview,
+To do, Bank, and More with Documents, Reports and Import) and the picker has its own row under them. To do's rows are
+cards with 44 px buttons two to a row. A document's page starts at its back link with *Approve and book* first in the
+row (without its ↵) and its other actions under ⋯, tables scroll inside their cards, Reports' segments are a select,
+and no page is wider than the screen.
+
+A box below session minor 33 (`FINANCE_TODO_MINOR`) has no `finance.todo` or `finance.overview`: To do shows its open
+questions by business and reason (`QuestionsTab.tsx`, a page at a time, each business's count the box's), and the
+Overview each business's rows of what waits, each opening its page, without the bar or the figures.
 
 Every read and change goes through `@whombat/client/finance`. A screen that offers accounts reads the whole chart
 (`useFinanceChart`, every page of `accountsList`, at most 50 pages of 200); past that, the forms where an account is
@@ -1445,7 +1555,8 @@ opens the web app in the browser.
 
 In fixture mode Finance answers from a world of its own when asked (`VITE_FIXTURE_FINANCE=seeded|new`, or
 `whombat:fixture-finance` in the browser's storage): two made-up businesses with documents, a journal, bank lines,
-imports and a mailbox, its dates following today.
+imports and a mailbox, its dates following today. Its To do and figures come from `financeFixtureTodo.ts`, a small
+stand-in for the box's grouping.
 
 ## Tests
 

@@ -1,7 +1,8 @@
 /**
  * Finance's document routes (docs/architecture/finance.md): reserving an upload (its bytes come over the session,
  * `finance/uploads.ts`), an archived document with its sources, and the text Whombat read from it; the archive as Files
- * shows it (`../shelf`); dossiers (staging included) with what the owner does with them, and Finance's questions.
+ * shows it (`../shelf`); dossiers (staging included) with what the owner does with them and the payment Whombat sees for
+ * one, and Finance's questions.
  */
 import { api } from '@whombat/core';
 import { asc, desc, eq } from 'drizzle-orm';
@@ -9,6 +10,7 @@ import { financeDocumentSources, financeDossierDocuments, sessionUploads } from 
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { toFinanceDocument } from '../archive';
+import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import { toFinanceDossier } from '../documents/views';
@@ -91,12 +93,13 @@ export const financeDocumentRoutes: RouteDef[] = [
       : { ...list, counts: await dossierCounts(services.db, access.burrow.id, query) };
   }),
 
-  financeRoute(F.dossiersGet, async ({ access, services, params }) => ({
-    dossier: await toFinanceDossier(
-      services.db,
-      await dossierOf(services.db, access.burrow.id, params.dossierId),
-    ),
-  })),
+  financeRoute(F.dossiersGet, async ({ access, services, params }) => {
+    const row = await dossierOf(services.db, access.burrow.id, params.dossierId);
+    return {
+      dossier: await toFinanceDossier(services.db, row),
+      payment: await dossierPayment(services.db, row),
+    };
+  }),
 
   financeRoute(F.dossiersUpdateFields, async (ctx) => ({
     dossier: await commitAs(ctx, financeUpdateDossierFields, {

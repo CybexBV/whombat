@@ -46,7 +46,7 @@ import {
   vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
-import type { DocumentFilter } from './search';
+import type { DocumentFilter, FinanceReport } from './search';
 
 /* What waits ------------------------------------------------------------------------------------------------------ */
 
@@ -54,18 +54,29 @@ export interface WaitingRow {
   key: 'fin.ov.questions' | 'fin.ov.documents' | 'fin.ov.bank' | 'fin.ov.drafts' | 'fin.ov.differences';
   count: number;
   tab: FinanceTab;
+  /** The report it opens on Reports (drafts wait in All bookings, differences beside the accountant's). */
+  report?: FinanceReport;
   /** A question waits for the person: its count in the warning colour. */
   warn: boolean;
 }
 
-/** A business's rows of what waits, each opening its tab; rows with nothing are left out. */
+/**
+ * A business's rows of what waits, each opening the page it is on, on a box without To do's own list (session minor
+ * below 32); rows with nothing are left out. Questions are on To do, which shows the questions list there.
+ */
 export function waitingRows(counts: FinanceCounts): WaitingRow[] {
   const rows: WaitingRow[] = [
-    { key: 'fin.ov.questions', count: counts.openQuestions, tab: 'questions', warn: true },
+    { key: 'fin.ov.questions', count: counts.openQuestions, tab: 'todo', warn: true },
     { key: 'fin.ov.documents', count: counts.dossiersToReview, tab: 'documents', warn: false },
     { key: 'fin.ov.bank', count: counts.bankLinesToBook, tab: 'bank', warn: false },
-    { key: 'fin.ov.drafts', count: counts.draftProposals, tab: 'journal', warn: false },
-    { key: 'fin.ov.differences', count: counts.openDifferences, tab: 'reports', warn: false },
+    { key: 'fin.ov.drafts', count: counts.draftProposals, tab: 'reports', report: 'bookings', warn: false },
+    {
+      key: 'fin.ov.differences',
+      count: counts.openDifferences,
+      tab: 'reports',
+      report: 'compare',
+      warn: false,
+    },
   ];
   return rows.filter((r) => r.count > 0);
 }
