@@ -96,7 +96,7 @@ describe('Finance’s addresses', () => {
         admin: 'someone',
         reason: 'why',
         filter: 'x',
-        report: 'trial',
+        report: 'journal',
         period: 'Q5',
         kind: 'pdf',
       }),

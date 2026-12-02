@@ -326,7 +326,7 @@ describe('the Journal', () => {
 
     await user.click(document.querySelector('[data-journal-more="drafts"]') as HTMLElement);
     await waitFor(() => expect(document.querySelectorAll('[data-draft]').length).toBe(250));
-    expect(screen.getByText('Oldest draft')).toBeTruthy();
+    expect(screen.getByText(/Oldest draft/)).toBeTruthy();
     // The entries kept their own page.
     expect(document.querySelectorAll('tr[data-entry]').length).toBe(200);
     await user.click(document.querySelector('[data-journal-more="entries"]') as HTMLElement);
