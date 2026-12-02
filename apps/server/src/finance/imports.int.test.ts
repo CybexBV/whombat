@@ -1417,12 +1417,41 @@ describe('the accountant’s VAT return', () => {
           .where(eq(financeReferenceVat.adminId, adminId))
       ).map((r) => r.period);
     expect(new Set(await periodsOf())).toEqual(new Set(['2026-Q1']));
+    // The comparison names the import that stored the period's figures, not the newer preview of another quarter.
+    const sourceOf = async (period: string) => {
+      const res = await call('GET', `/reports/comparison?administrationId=${adminId}&period=${period}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().sources;
+    };
+    expect(await sourceOf('2026-Q1')).toEqual({
+      vat: { importId: q1.id, documentId: doc, importedAt: expect.any(String) },
+      balances: null,
+    });
+    expect(await sourceOf('2026-Q2')).toEqual({ vat: null, balances: null });
     // The done Q1 import doesn't stand in for Q2.
     const again = await forPeriod('2026-Q2');
     expect(again).toMatchObject({ id: q2.id, status: 'previewed' });
     expect(await run(q2.id)).toMatchObject({ status: 'done' });
     expect(new Set(await periodsOf())).toEqual(new Set(['2026-Q1', '2026-Q2']));
     expect(await forPeriod('2026-Q1')).toMatchObject({ id: q1.id, status: 'done' });
+    expect((await sourceOf('2026-Q1')).vat.importId).toBe(q1.id);
+    expect((await sourceOf('2026-Q2')).vat.importId).toBe(q2.id);
+    // A figure typed in beside the imported ones: no one file holds them all.
+    const typed = await t.services.db
+      .select()
+      .from(financeReferenceVat)
+      .where(and(eq(financeReferenceVat.adminId, adminId), eq(financeReferenceVat.periodKey, '2026-Q1')));
+    await t.services.db
+      .update(financeReferenceVat)
+      .set({ source: 'manual', importId: null })
+      .where(
+        and(
+          eq(financeReferenceVat.adminId, adminId),
+          eq(financeReferenceVat.periodKey, '2026-Q1'),
+          eq(financeReferenceVat.rubric, typed[0]?.rubric ?? ''),
+        ),
+      );
+    expect((await sourceOf('2026-Q1')).vat).toBeNull();
   });
 });
 

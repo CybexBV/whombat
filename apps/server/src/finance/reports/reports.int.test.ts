@@ -3,7 +3,8 @@
  * return per rubric as worked out by hand (cents added up, what is owed rounded down and what is claimed back rounded
  * up), the trial balance and an account's ledger with its running balance, and a new year starting its result
  * accounts at zero. The comparison with the accountant's figures keeps each difference until it is explained, opens
- * it again when an amount changes and drops an open one that went away. The accountant's return can be typed in, and
+ * it again when an amount changes and drops an open one that went away, and leaves a figure the accountant's leave out
+ * not compared, never matched. The accountant's return can be typed in, and
  * every report comes out as CSV. Only the owner gets in, and events carry no amounts. Needs Postgres: reports add up
  * journal lines in SQL, and differences are rows kept through the commit pipeline.
  */
@@ -733,6 +734,88 @@ describe('the comparison with a return of the VAT only', () => {
       .from(financeDifferences)
       .where(and(eq(financeDifferences.adminId, admin), eq(financeDifferences.periodKey, '2027-Q1')));
     expect(kept.filter((d) => d.key.endsWith('.base') || d.key === '3b')).toEqual([]);
+  });
+});
+
+describe('the comparison of a sale with a return of the VAT only', () => {
+  it('leaves the turnover not compared rather than matched, and names no import for figures typed in', async () => {
+    const made = await call('POST', '/administrations', {
+      name: 'Turnover',
+      legalName: 'Example Trading B.V.',
+      legalForm: 'B.V.',
+      country: 'NL',
+      registrationId: null,
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2027-01-01',
+      vatPeriod: 'quarter',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = made.json().administration.id as string;
+    // A €100 sale with €21 VAT.
+    const sale = await call('POST', '/proposals', {
+      administrationId: id,
+      kind: 'memorial',
+      entryDate: '2027-02-01',
+      description: 'Test',
+      lines: [
+        line('1300', 12100, 0),
+        line('8000', 0, 10000, vat('nl_high', 10000)),
+        line('1500', 0, 2100, vat('nl_high', 10000)),
+      ],
+    });
+    expect(sale.statusCode, sale.body).toBeLessThan(300);
+    const posted = await call('POST', `/proposals/${sale.json().proposal.id}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `approve-${sale.json().proposal.id}`,
+    });
+    expect(posted.statusCode, posted.body).toBe(200);
+    // The accountant's balances alike, and their return with the VAT and its totals only.
+    await t.services.db.insert(financeReferenceBalances).values(
+      (
+        [
+          ['1300', 12100],
+          ['8000', -10000],
+          ['1500', -2100],
+        ] as const
+      ).map(([accountCode, balance]) => ({
+        burrowId: TEST_BURROW_ID,
+        adminId: id,
+        periodEnd: '2027-03-31',
+        accountCode,
+        balance,
+        createdAt: new Date(),
+      })),
+    );
+    const typed = await call('PUT', '/reference/vat', {
+      administrationId: id,
+      period: '2027-Q1',
+      rubrics: ['1a', '5a', '5c', '5g'].map((rubric) => ({ rubric, base: null, vat: 2100 })),
+    });
+    expect(typed.statusCode, typed.body).toBe(200);
+    const view = (await call('GET', `/reports/comparison?administrationId=${id}&period=2027-Q1`)).json();
+    expect(view.hasReference).toEqual({ balances: true, vat: true });
+    expect(view.vatToReview).toBe(0);
+    const statuses = Object.fromEntries(
+      view.rows.map((r: { scope: string; key: string; status: string }) => [`${r.scope} ${r.key}`, r.status]),
+    );
+    // Everything given agrees; the turnover the return leaves out is no match.
+    expect(statuses['vat_rubric 1a.base']).toBe('no_reference');
+    expect(Object.values(statuses).filter((s) => s !== 'same')).toEqual(['no_reference']);
+    expect(view.rows.find((r: { key: string }) => r.key === '1a.base')).toMatchObject({
+      ours: 10000,
+      theirs: null,
+      differenceId: null,
+    });
+    // The return was typed in and the balances stored by no import: no file to name.
+    expect(view.sources).toEqual({ vat: null, balances: null });
   });
 });
 

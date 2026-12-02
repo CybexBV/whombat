@@ -8,6 +8,7 @@
 import type { FinanceRefusal, FinanceTab } from '@whombat/client/finance';
 import type {
   ComparisonRow,
+  ComparisonSource,
   DossierStatus,
   FieldEvidence,
   FinanceAccount,
@@ -919,11 +920,18 @@ export interface ComparisonState {
   explained: number;
   /** The accountant's figures that weren't supplied for the period, so that side isn't compared. */
   missing: ('vat' | 'balances')[];
+  /**
+   * Figures of a side that was supplied which the accountant's leave out (the turnover of a return of the VAT only, a
+   * blank cell): not compared, so no match either. A side not supplied at all is in `missing` instead.
+   */
+  notCompared: ComparisonRow[];
   /** Lines the books' VAT return still waits on, said when the accountant's VAT figures are compared. */
   vatToReview: number;
   /** Only when every figure of both sides was compared, none differs and the VAT return waits on nothing. */
   allSame: boolean;
 }
+
+const sideOf = (row: Pick<ComparisonRow, 'scope'>) => (row.scope === 'vat_rubric' ? 'vat' : 'balances');
 
 export function comparisonState(
   cmp: Pick<FinanceComparison, 'rows' | 'hasReference' | 'vatToReview'>,
@@ -931,14 +939,36 @@ export function comparisonState(
   const open = openDifferences(cmp.rows);
   const explained = cmp.rows.filter((r) => r.status === 'explained').length;
   const missing = (['vat', 'balances'] as const).filter((side) => !cmp.hasReference[side]);
+  const notCompared = cmp.rows.filter((r) => r.status === 'no_reference' && cmp.hasReference[sideOf(r)]);
   const vatToReview = cmp.hasReference.vat ? (cmp.vatToReview ?? 0) : 0;
   return {
     open,
     explained,
     missing,
+    notCompared,
     vatToReview,
-    allSame: open === 0 && explained === 0 && missing.length === 0 && vatToReview === 0,
+    allSame:
+      open === 0 && explained === 0 && missing.length === 0 && notCompared.length === 0 && vatToReview === 0,
   };
+}
+
+/**
+ * The files the accountant's figures for the period came from, each once, to name in the header: the import that
+ * stored each side that was supplied. None when a supplied side has no one import behind it (typed in, or stored by
+ * more than one) or the box doesn't say: a file named then would be said to hold figures it doesn't.
+ */
+export function comparisonSources(
+  cmp: Pick<FinanceComparison, 'hasReference' | 'sources'>,
+): ComparisonSource[] | null {
+  if (!cmp.sources) return null;
+  const found: ComparisonSource[] = [];
+  for (const side of ['vat', 'balances'] as const) {
+    if (!cmp.hasReference[side]) continue;
+    const source = cmp.sources[side];
+    if (!source) return null;
+    if (!found.some((s) => s.importId === source.importId)) found.push(source);
+  }
+  return found.length > 0 ? found : null;
 }
 
 /** The last day VAT for a period is due: the end of the month after it. */

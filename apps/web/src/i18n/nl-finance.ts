@@ -483,6 +483,11 @@ export const NL_FINANCE = {
     other:
       '{n} verschillen om uit te leggen. De cijfers van je accountant komen uit {file}, geïmporteerd op {date}.',
   },
+  'fin.cmp.stateTwoFiles': {
+    one: '1 verschil om uit te leggen. De cijfers van je accountant komen uit {file}, geïmporteerd op {date}, en {file2}, geïmporteerd op {date2}.',
+    other:
+      '{n} verschillen om uit te leggen. De cijfers van je accountant komen uit {file}, geïmporteerd op {date}, en {file2}, geïmporteerd op {date2}.',
+  },
   'fin.cmp.stateNoFile': {
     one: '1 verschil om uit te leggen.',
     other: '{n} verschillen om uit te leggen.',
@@ -501,6 +506,7 @@ export const NL_FINANCE = {
     'De btw-aangifte van je accountant voor deze periode is er niet, dus de btw wordt niet vergeleken.',
   'fin.cmp.noBalanceFigures':
     'De saldi van je accountant voor deze periode zijn er niet, dus de rekeningen worden niet vergeleken.',
+  'fin.cmp.notCompared': '{figures}: niet in de cijfers van je accountant, dus niet vergeleken.',
   'fin.cmp.vatToReview': {
     one: 'Deze btw-aangifte heeft nog 1 regel om na te kijken, dus de cijfers kunnen nog veranderen.',
     other: 'Deze btw-aangifte heeft nog {n} regels om na te kijken, dus de cijfers kunnen nog veranderen.',
