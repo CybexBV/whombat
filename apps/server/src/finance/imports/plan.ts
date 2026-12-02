@@ -63,11 +63,12 @@ export async function planImport(
   const upload = await uploadProblems(db, imp.kind as ImportKind, imp.documentId, admin.id);
   if (upload.length > 0) refuse(upload);
   if (imp.kind === 'camt053') {
-    const { preview } = await previewCamt(db, imp.burrowId, admin.id, imp.documentId, bytes);
+    const { preview, besides } = await previewCamt(db, imp.burrowId, admin.id, imp.documentId, bytes);
     if (preview.problems.some((p) => p.blocking)) refuse(preview.problems);
     const { file } = readCamt(bytes);
     if (!file) refuse([{ code: 'unreadable', at: null, blocking: true }]);
-    return { total: preview.counts.bankLines, chunks: fixed(camtChunks(file, sizes.bank)) };
+    // Each chunk takes what the preview found of how its statements stand to others: it holds only some of their lines.
+    return { total: preview.counts.bankLines, chunks: fixed(camtChunks(file, sizes.bank, besides)) };
   }
   if (imp.kind === 'payroll_csv') {
     const parsed = parsePayrollCsv(bytes, admin.baseCurrency);

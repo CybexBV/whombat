@@ -296,3 +296,81 @@ describe('an audit file’s amounts, currency and references, exactly', () => {
     expect(xafDateProblems(parseXaf(fixture.replaceAll('2026-02-10', '2025-12-10')))).toEqual([]);
   });
 });
+
+describe('a value an audit file gives but that can’t be read', () => {
+  const unreadable = (from: string, to: string) => {
+    const file = parseXaf(changed(from, to));
+    return {
+      file,
+      said: file.problems.filter((p) => p.code === 'unreadable' && p.blocking).map((p) => p.at),
+    };
+  };
+
+  it('refuses an opening date it can’t read, never taking the first day for it', () => {
+    const { file, said } = unreadable(
+      '<opBalDate>2026-01-01</opBalDate>',
+      '<opBalDate>2026-03-1</opBalDate>',
+    );
+    expect(said).toEqual(['opening date']);
+    expect(file.opening?.date).toBeNull();
+    // Left out, the opening is on the first day, as before.
+    expect(parseXaf(changed('<opBalDate>2026-01-01</opBalDate>', '')).problems).toEqual([]);
+  });
+
+  it('refuses a currency it can’t read, never reading the file in euros', () => {
+    const { file, said } = unreadable('<curCode>EUR</curCode>', '<curCode>EURO</curCode>');
+    expect(said).toEqual(['header currency']);
+    expect(file.header.currency).toBeNull();
+  });
+
+  it('refuses a header day it can’t read', () => {
+    expect(unreadable('<startDate>2026-01-01</startDate>', '<startDate>2026-1-1</startDate>').said).toEqual([
+      'header start date',
+    ]);
+  });
+
+  it('refuses a line’s day it can’t read, never taking its transaction’s day for it', () => {
+    const { file, said } = unreadable(
+      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>',
+      '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>15-01-2026</effDate>',
+    );
+    expect(said).toEqual(['journal 70 transaction 2026001 line 1 date']);
+    expect(file.journals.flatMap((j) => j.transactions)[0]?.lines[0]?.date).toBeNull();
+  });
+
+  it('refuses a transaction’s day it can’t read', () => {
+    expect(unreadable('<trDt>2026-01-15</trDt>', '<trDt>2026-01-32</trDt>').said).toEqual([
+      'journal 70 transaction 2026001 date',
+    ]);
+  });
+
+  it('refuses a debit or credit side it can’t read, never reading the amount’s sign for it', () => {
+    const { said } = unreadable(
+      '<desc>Advies januari</desc><amnt>500.00</amnt><amntTp>C</amntTp>',
+      '<desc>Advies januari</desc><amnt>500.00</amnt><amntTp>K</amntTp>',
+    );
+    expect(said).toEqual(['journal 70 transaction 2026001']);
+  });
+
+  it('refuses an account kind it can’t read, never guessing it from the balance', () => {
+    expect(
+      unreadable('<accDesc>Omzet</accDesc><accTp>P</accTp>', '<accDesc>Omzet</accDesc><accTp>X</accTp>').said,
+    ).toEqual(['account 8000 type']);
+  });
+
+  it('refuses an open item’s kind it can’t read, never guessing who owes whom', () => {
+    const subledger = `<obSubledgers><obSubledger><sbType>CS</sbType>
+      <sbLine><nr>1</nr><obLineNr>3</obLineNr><amnt>1210.00</amnt><amntTp>D</amntTp><custSupID>D1001</custSupID>
+        <invRef>INV-2025-0099</invRef><invPurSalTp>V</invPurSalTp></sbLine>
+    </obSubledger></obSubledgers>
+    </openingBalance>`;
+    const { file, said } = unreadable('    </openingBalance>', subledger);
+    expect(said).toEqual(['open item 1 side']);
+    expect(file.opening?.items).toEqual([]);
+  });
+
+  it('counts a declared line count it can’t read as differing', () => {
+    const file = parseXaf(changed('<linesCount>8</linesCount>', '<linesCount>8 lines</linesCount>'));
+    expect(codes(file)).toEqual(['balance_mismatch @ transactions line count']);
+  });
+});

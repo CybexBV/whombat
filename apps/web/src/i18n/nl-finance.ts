@@ -566,6 +566,8 @@ export const NL_FINANCE = {
   'fin.imp.problem.unbalanced': 'De bedragen zijn niet in balans',
   'fin.imp.problem.unknown_account': 'Een rekening staat niet in het rekeningschema',
   'fin.imp.problem.duplicate': 'Al eerder geïmporteerd: wordt overgeslagen',
+  'fin.imp.problem.unclear_repeat':
+    'Deze regel is misschien al eerder geïmporteerd, en Whombat kan dat niet zien',
   'fin.imp.problem.other_administration': 'Het hoort bij een ander bedrijf',
   'fin.imp.problem.other_currency': 'Het is in een andere valuta',
   'fin.imp.problem.before_start': 'Het ligt voor het begin van de boekhouding',
