@@ -1,6 +1,6 @@
 /**
- * Adding a mailbox in Settings → Finance (Whombat finance.md, "Mail intake"): the inbox and all received mail come
- * first in the person's words; ticking several folders saves one source per folder with the same businesses, day and
+ * Adding a mailbox in Settings → Finance (Whombat finance.md, "Mail intake"): all received mail (suggested) and the
+ * inbox come first in the person's words, with a line saying Whombat keeps only invoices from them; ticking several folders saves one source per folder with the same businesses, day and
  * switch, in the order shown; a folder already read on that mailbox shows ticked and can't be picked, so adding never
  * changes a source there is; a refusal keeps the dialog open and the folders saved before it stay.
  */
@@ -69,10 +69,11 @@ describe('adding a mailbox', () => {
     const folders = [...dialog.querySelectorAll('[data-mail-folder]')].map((el) =>
       el.getAttribute('data-mail-folder'),
     );
-    expect(folders.slice(0, 2)).toEqual([MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED]);
+    expect(folders.slice(0, 2)).toEqual([MAIL_FOLDER_RECEIVED, MAIL_FOLDER_INBOX]);
     expect(
-      within(dialog).getByRole('checkbox', { name: 'All received mail (inbox and archive)' }),
+      within(dialog).getByRole('checkbox', { name: 'All received mail (inbox and archive) suggested' }),
     ).toBeTruthy();
+    expect(within(dialog).getByText(/keeps only what looks like an invoice/)).toBeTruthy();
 
     const invoices = within(dialog).getByRole('checkbox', {
       name: 'Invoices Already read',

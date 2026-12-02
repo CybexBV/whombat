@@ -430,6 +430,11 @@ export const FinanceDossiersQuery = z.object({
    */
   todo: QueryBool.optional(),
   /**
+   * Only what Finance put aside by itself (from the inbox or all received mail, not reading like an invoice). Without
+   * it, those are left out of every other list, “Not an invoice” too.
+   */
+  aside: QueryBool.optional(),
+  /**
    * What the owner typed: only dossiers whose supplier or customer or invoice number holds it, or whose total is that
    * amount (`1391,50`, `1.391,50`, `1391.50`), taken before the page is cut.
    */
@@ -437,7 +442,14 @@ export const FinanceDossiersQuery = z.object({
   ...Page,
 });
 /** How many dossiers each Documents filter holds, over every page. */
-export const FinanceDossierCounts = z.object({ all: Count, todo: Count, booked: Count, not: Count });
+export const FinanceDossierCounts = z.object({
+  all: Count,
+  todo: Count,
+  booked: Count,
+  not: Count,
+  /** What Finance put aside by itself; absent on an older box, which keeps no such list. */
+  aside: Count.optional(),
+});
 export type FinanceDossierCounts = z.infer<typeof FinanceDossierCounts>;
 export const FinanceDossiersList = z.object({
   dossiers: z.array(FinanceDossierSummary).max(FINANCE_LIST_MAX),

@@ -5,8 +5,9 @@
  * - A source on one of the person's own labels or folders takes every message that carries the label or sits in the
  *   folder.
  * - A source on the inbox, or on all received mail, would take the whole inbox that way. It decides per message by
- *   Finance's own record of it instead: mail Finance found no invoice in is Looks ahead's to read; mail it stored, will
- *   try again, lost or couldn't take stays out; mail it hasn't read yet waits for a later sweep (Finance reads within
+ *   Finance's own record of it instead: mail Finance found no invoice in is Looks ahead's to read, and so is mail
+ *   whose every document Finance put aside as not an invoice; mail it stored (or is still reading), will try again,
+ *   lost or couldn't take stays out; mail it hasn't read yet waits for a later sweep (Finance reads within
  *   minutes), unless it came before the day the source reads from, which Finance never reads.
  *
  * Looks ahead and Finance name a message alike (Gmail's message id; an IMAP folder, its UIDVALIDITY and the UID), so a
@@ -14,10 +15,17 @@
  */
 import type { MailSummary } from '@whombat/core';
 import { mailFolderKind } from '@whombat/core/finance';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { receivedAtOrAfter } from '../../connectors/types';
 import type { Db, Tx } from '../../db/client';
-import { burrows, financeMailItems, financeMailSources, financeModule } from '../../db/schema/index';
+import {
+  burrows,
+  financeDossierDocuments,
+  financeDossiers,
+  financeMailItems,
+  financeMailSources,
+  financeModule,
+} from '../../db/schema/index';
 import { dayStart } from '../../read/search';
 import { readCursor } from './cursor';
 
@@ -34,7 +42,8 @@ export interface FinanceMailExclusion {
   broad: ReadonlyMap<string, readonly BroadMailSource[]>;
 }
 
-export type FinanceMailStatus = (typeof financeMailItems.$inferSelect)['status'];
+/** Finance's record of a message, and `set_aside` for a stored one whose every document it put aside. */
+export type FinanceMailStatus = (typeof financeMailItems.$inferSelect)['status'] | 'set_aside';
 
 /** Per source, Finance's record of each message asked about, by message id. */
 export type FinanceMailRecords = ReadonlyMap<string, ReadonlyMap<string, FinanceMailStatus>>;
@@ -98,6 +107,7 @@ export async function financeMailRecords(
       sourceId: financeMailItems.sourceId,
       messageId: financeMailItems.messageId,
       status: financeMailItems.status,
+      documentIds: financeMailItems.documentIds,
     })
     .from(financeMailItems)
     .where(
@@ -109,11 +119,37 @@ export async function financeMailRecords(
         inArray(financeMailItems.messageId, [...new Set(messageIds)]),
       ),
     );
+  const aside = await putAsideDocuments(
+    db,
+    rows.filter((r) => r.status === 'stored').flatMap((r) => r.documentIds),
+  );
   for (const r of rows) {
     const bySource = out.get(r.sourceId) ?? new Map<string, FinanceMailStatus>();
-    bySource.set(r.messageId, r.status);
+    const allAside =
+      r.status === 'stored' && r.documentIds.length > 0 && r.documentIds.every((id) => aside.has(id));
+    bySource.set(r.messageId, allAside ? 'set_aside' : r.status);
     out.set(r.sourceId, bySource);
   }
+  return out;
+}
+
+/**
+ * The documents among `ids` that Finance read and put aside, and kept nowhere: each is in a dossier, and every dossier
+ * it is in is one Finance put aside. A document still being read is in none yet, so its mail stays out until it is.
+ */
+async function putAsideDocuments(db: Db | Tx, ids: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (ids.length === 0) return out;
+  const rows = await db
+    .select({
+      documentId: financeDossierDocuments.documentId,
+      aside: sql<boolean>`(${financeDossiers.status} = 'not_invoice' and ${financeDossiers.setAsideAt} is not null)`,
+    })
+    .from(financeDossierDocuments)
+    .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+    .where(inArray(financeDossierDocuments.documentId, [...new Set(ids)]));
+  const kept = new Set(rows.filter((r) => !r.aside).map((r) => r.documentId));
+  for (const r of rows) if (r.aside && !kept.has(r.documentId)) out.add(r.documentId);
   return out;
 }
 
@@ -123,7 +159,7 @@ function broadTakes(
   status: FinanceMailStatus | undefined,
   message: Pick<MailSummary, 'date'>,
 ): boolean {
-  if (status === 'no_documents') return false;
+  if (status === 'no_documents' || status === 'set_aside') return false;
   if (status) return true;
   // Not read yet: Finance will read it when it came on or after the source's day. A date that can't be read waits too.
   return receivedAtOrAfter(message.date, new Date(source.fromMs));

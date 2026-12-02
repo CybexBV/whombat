@@ -25,9 +25,11 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
+  ne,
   not,
   notInArray,
   or,
@@ -42,7 +44,9 @@ import {
   financeBankLines,
   financeCounterparties,
   financeDocumentPages,
+  financeDocumentSources,
   financeDocuments,
+  financeDossierDocuments,
   financeDossiers,
   financePeriods,
   financeProposals,
@@ -170,10 +174,71 @@ async function openCounts(db: Db, ids: string[]): Promise<Map<string, { n: numbe
 const summaryOf = (
   r: { dossier: typeof financeDossiers.$inferSelect; counterparty: string | null },
   open: Map<string, { n: number; reason: string | null }>,
+  aside: Map<string, AsideDetails> = new Map(),
 ) => {
   const o = open.get(r.dossier.id);
-  return toFinanceDossierSummary(r.dossier, r.counterparty, o?.n ?? 0, o?.reason ?? null);
+  return toFinanceDossierSummary(
+    r.dossier,
+    r.counterparty,
+    o?.n ?? 0,
+    o?.reason ?? null,
+    aside.get(r.dossier.id),
+  );
 };
+
+/** A dossier Finance put aside by itself: one it read as “not an invoice” that the owner hasn't reopened. */
+const PUT_ASIDE = and(
+  eq(financeDossiers.status, 'not_invoice'),
+  isNotNull(financeDossiers.setAsideAt),
+) as SQL;
+const NOT_PUT_ASIDE = or(
+  ne(financeDossiers.status, 'not_invoice'),
+  isNull(financeDossiers.setAsideAt),
+) as SQL;
+
+/** What a list says of a dossier put aside: its mail's sender and its file's name. */
+export interface AsideDetails {
+  sender: string | null;
+  fileName: string | null;
+}
+
+/** The sender and file name of each put-aside dossier among `rows`, from its first document. */
+async function asideDetails(
+  db: Pick<Db, 'select'>,
+  rows: readonly { dossier: typeof financeDossiers.$inferSelect }[],
+): Promise<Map<string, AsideDetails>> {
+  const ids = rows
+    .filter((r) => r.dossier.status === 'not_invoice' && r.dossier.setAsideAt)
+    .map((r) => r.dossier.id);
+  const out = new Map<string, AsideDetails>();
+  if (ids.length === 0) return out;
+  const found = await db
+    .select({
+      dossierId: financeDossierDocuments.dossierId,
+      fileName: financeDocuments.originalName,
+      sender: sql<string | null>`${financeDocumentSources.sourceRef}->>'sender'`,
+    })
+    .from(financeDossierDocuments)
+    .innerJoin(financeDocuments, eq(financeDocuments.id, financeDossierDocuments.documentId))
+    .leftJoin(
+      financeDocumentSources,
+      and(
+        eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
+        eq(financeDocumentSources.source, 'mail'),
+      ),
+    )
+    .where(inArray(financeDossierDocuments.dossierId, ids))
+    .orderBy(asc(financeDossierDocuments.createdAt), asc(financeDocumentSources.seenAt));
+  for (const f of found) {
+    const had = out.get(f.dossierId);
+    if (had?.sender) continue;
+    out.set(f.dossierId, {
+      sender: had?.sender ?? (typeof f.sender === 'string' && f.sender ? f.sender.slice(0, 320) : null),
+      fileName: had?.fileName ?? (f.fileName ? f.fileName.slice(0, 255) : null),
+    });
+  }
+  return out;
+}
 
 /** Where dossiers or questions are: staging only, one administration's, or all of the burrow's. */
 interface FinanceScope {
@@ -249,6 +314,7 @@ export async function listDossiers(
     status?: string | undefined;
     kind?: string | undefined;
     todo?: boolean | undefined;
+    aside?: boolean | undefined;
     q?: string | undefined;
     cursor?: string | undefined;
     limit: number;
@@ -261,6 +327,7 @@ export async function listDossiers(
     ...(query.status ? [eq(financeDossiers.status, query.status)] : []),
     ...(query.kind ? [eq(financeDossiers.kind, query.kind)] : []),
     ...(query.todo ? [notInArray(financeDossiers.status, SETTLED_DOSSIER)] : []),
+    query.aside ? PUT_ASIDE : NOT_PUT_ASIDE,
     ...(typed ? [dossierMatches(typed)] : []),
     ...(after ? [olderThan(financeDossiers.createdAt, financeDossiers.id, after)] : []),
   );
@@ -276,7 +343,8 @@ export async function listDossiers(
     db,
     page.map((r) => r.dossier.id),
   );
-  const dossiers = page.map((r) => summaryOf(r, open));
+  const aside = await asideDetails(db, page);
+  const dossiers = page.map((r) => summaryOf(r, open, aside));
   const last = page.at(-1)?.dossier;
   return { dossiers, nextCursor: rows.length > query.limit && last ? cursorOf(last) : null };
 }
@@ -287,14 +355,21 @@ export async function dossierCounts(
   burrowId: string,
   scope: FinanceScope,
 ): Promise<FinanceDossierCounts> {
+  // Grouped by a plain column test (no bound value), so Postgres sees the select and the group as one expression.
+  const marked = sql<boolean>`(${financeDossiers.setAsideAt} is not null)`;
   const rows = await db
-    .select({ status: financeDossiers.status, n: count() })
+    .select({ status: financeDossiers.status, marked, n: count() })
     .from(financeDossiers)
     .where(and(...dossiersIn(burrowId, scope)))
-    .groupBy(financeDossiers.status);
-  const out: FinanceDossierCounts = { all: 0, todo: 0, booked: 0, not: 0 };
+    .groupBy(financeDossiers.status, marked);
+  const out: FinanceDossierCounts = { all: 0, todo: 0, booked: 0, not: 0, aside: 0 };
   for (const r of rows) {
     const n = Number(r.n);
+    // What Finance put aside is counted on its own, in none of the other filters.
+    if (r.status === 'not_invoice' && r.marked) {
+      out.aside = (out.aside ?? 0) + n;
+      continue;
+    }
     out.all += n;
     if (!SETTLED_DOSSIER.includes(r.status)) out.todo += n;
     if (r.status === 'booked') out.booked += n;

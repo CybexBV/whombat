@@ -128,6 +128,47 @@ describe('Documents', () => {
     expect(within(row).getByText(/VAT/)).toBeTruthy();
   });
 
+  it('shows Put aside only when the box set something aside, with each mail’s sender and file', async () => {
+    const user = userEvent.setup();
+    async function open(aside: number | undefined) {
+      const services = fixtureServices({ finance: 'seeded' });
+      const { dossiers } = await first<{ dossiers: FinanceDossierSummary[] }>(services, f.dossiersList, {});
+      const template = dossiers[0] as FinanceDossierSummary;
+      const letter: FinanceDossierSummary = {
+        ...template,
+        id: 'fds_letter',
+        status: 'not_invoice',
+        kind: 'other',
+        counterpartyName: null,
+        setAside: true,
+        sender: 'office@school.example.com',
+        fileName: 'newsletter.pdf',
+      };
+      const asked = answer(services, f.dossiersList, (query) => ({
+        dossiers: query.aside ? [letter] : [template],
+        nextCursor: null,
+        counts: { all: 1, todo: 1, booked: 0, not: 0, ...(aside === undefined ? {} : { aside }) },
+      }));
+      const view = renderApp('/finance/documents', services);
+      await waitFor(() => expect(rows()).toBe(1));
+      return { asked, view };
+    }
+    // Nothing set aside, or a box that keeps no such list: no chip.
+    for (const none of [0, undefined]) {
+      const { view } = await open(none);
+      expect(chip('aside')).toBeUndefined();
+      view.unmount();
+    }
+
+    const { asked } = await open(1);
+    expect(chip('aside')).toContain('1');
+    await user.click(screen.getByRole('button', { name: /^Put aside/ }));
+    await waitFor(() => expect(screen.getByText('office@school.example.com')).toBeTruthy());
+    expect(asked.at(-1)?.aside).toBe(true);
+    const row = document.querySelector('[data-dossier="fds_letter"]') as HTMLElement;
+    expect(within(row).getByText('newsletter.pdf')).toBeTruthy();
+  });
+
   it('pages through all of them with Show more, and asks the box for what was typed', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });

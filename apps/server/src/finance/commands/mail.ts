@@ -269,6 +269,8 @@ export const financeMailRecord = financeCommand({
     sourceId: FinanceMailSourceId,
     messageId: z.string().min(1).max(400),
     rfcMessageId: z.string().min(1).max(998).nullable(),
+    /** The address the message came from (lower case), kept with its documents to tell a sender Finance knows. */
+    sender: z.string().min(1).max(320).nullable().optional(),
     status: z.enum(['stored', 'retry', 'gone', 'no_documents', 'skipped']),
     attempts: z.number().int().nonnegative(),
     nextAttemptAt: z.string().datetime().nullable(),
@@ -320,6 +322,7 @@ export const financeMailRecord = financeCommand({
               folderId: source.folderId,
               messageId: input.messageId,
               rfcMessageId: input.rfcMessageId,
+              sender: input.sender ?? null,
               attachmentId: doc.attachmentId,
               adminIds: source.adminIds,
             },

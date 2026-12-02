@@ -230,6 +230,14 @@ upload meant for an import.
   its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
   amount, never the end of a date), three in dinars.
 - A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
+- A document that came only from the inbox or all received mail is **put aside** when it doesn't read like an
+  invoice (core's `readsLikeInvoice`: it names itself a bill, has an amount and carries an invoice's mark), its
+  supplier isn't one the books know by VAT id, KVK number or IBAN, and nothing from its sender (`sender` in the mail
+  source's ref) was kept before. It becomes a `not_invoice` dossier with `set_aside_at`, kind `other`, without
+  business, supplier or questions, before any routing (`finance_store_extraction`). An upload, mail in the owner's own
+  label or folder, a UBL file and a document without text are never put aside. Lists leave these out except with
+  `aside` (`counts.aside`, each with its mail's `sender` and `fileName`); the owner's reopen clears the mark and works
+  the dossier out as below, and from then on that sender is known.
 - Whatever goes wrong becomes a fixed `problem` on the dossier: `pdf_broken`, `pdf_password`, `pdf_too_slow`,
   `xml_malformed`, `not_ubl`, `unsupported_type`, `no_text`, `too_large` or `missing_file`.
 - A value that doesn't fit the contract is left empty.
@@ -369,7 +377,8 @@ It never sends, marks, moves or labels anything.
   provider, empty, without an id, or gone from a message that is still in the folder). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
   logged with counts) are downloaded and staged outside any transaction. They are stored with the record in one
   commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
-  folder, message, Message-ID and attachment, and carries the source's administrations (`adminIds`) for routing. The
+  folder, message, Message-ID, the sender's address (`sender`, lower case) and attachment, and carries the source's
+  administrations (`adminIds`) for routing. The
   record names the connection and folder the message was read from (`readFrom`) and the source as the run saw it
   (`basedOn`, its `updated_at`, which the run follows as it moves the source on); when the owner changed the source by
   then (another folder, even moved away and back, other businesses, another start day, switched off), nothing is
@@ -394,7 +403,8 @@ Looks ahead leaves out mail Finance takes when it sweeps the inbox, before any t
 (`mail/exclusion.ts`). Mail in a Finance source's own label or folder is left out whole. With the inbox or all
 received mail as an enabled source, that would be the whole inbox, so Looks ahead reads the source's record of each
 message (`finance_mail_items`, by the message id both use: Gmail's message id, or the IMAP folder, UIDVALIDITY and
-UID): mail Finance found no invoice in (`no_documents`) is Looks ahead's; any other record keeps it out; mail without a
+UID): mail Finance found no invoice in (`no_documents`) is Looks ahead's, and so is stored mail whose every document
+Finance put aside (read as `set_aside`); any other record keeps it out, a document still being read too; mail without a
 record yet stays out of this sweep when it came on or after the source's day (or the earlier day of a look still
 going), and is Looks ahead's when it came before, since Finance never reads it. A Gmail account connected as plain
 IMAP is the exception: Looks ahead reads its inbox through All Mail, under other ids, so that inbox's mail from the
@@ -402,8 +412,9 @@ source's day stays out.
 
 The web's dialog (Settings → Finance → Mail) adds a mailbox with several folders at once: one source per folder ticked,
 saved one after the other in the order shown, with the same businesses, day and switch. A folder already read on that
-mailbox shows ticked and can't be picked; changing a source keeps its one folder. The inbox and all received mail are
-named in the person's language by their ids, and come first.
+mailbox shows ticked and can't be picked; changing a source keeps its one folder. All received mail (marked
+“suggested”) and then the inbox are named in the person's language by their ids and come first, with a line saying
+Whombat keeps only what looks like an invoice from them.
 
 ## The ledger
 

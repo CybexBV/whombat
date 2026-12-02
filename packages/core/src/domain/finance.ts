@@ -516,6 +516,8 @@ export const FinanceDossier = z.object({
   /** The current draft or the posted proposal, if any. */
   proposalId: FinanceProposalId.nullable(),
   /** Why its document couldn't be read, while that holds (status `error`, or `needs_review` for `no_text`). */
+  /** Finance put it aside by itself (see `FinanceDossierSummary.setAside`); the owner's reopen reads it as an invoice. */
+  setAside: z.boolean().optional(),
   problem: DossierProblem.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -535,6 +537,13 @@ export const FinanceDossierSummary = z.object({
   openQuestions: z.number().int().min(0),
   /** What its newest open question is about, so a list says what it waits on without reading every question. */
   openReason: QuestionReason.nullable().optional(),
+  /**
+   * Finance put it aside by itself: it came from the inbox or all received mail and doesn't read like an invoice. Its
+   * mail's sender and its file's name come with it, so the list says what it is. Absent on an older box.
+   */
+  setAside: z.boolean().optional(),
+  sender: Text(320).nullable().optional(),
+  fileName: Text(255).nullable().optional(),
   createdAt: z.string(),
 });
 export type FinanceDossierSummary = z.infer<typeof FinanceDossierSummary>;
