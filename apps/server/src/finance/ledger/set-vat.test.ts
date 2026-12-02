@@ -45,6 +45,25 @@ describe('linesWithVat', () => {
     expect(out.ok && out.lines[0]?.documentId).toBe('fdc_1');
   });
 
+  it('takes only its own VAT line when another cost has the same base and rate', () => {
+    const two = [
+      line('4220', 10_000, 0, { vatCode: 'nl_high', vatRate: '21', vatBase: 10_000 }),
+      line('4300', 10_000, 0, { vatCode: 'nl_high', vatRate: '21', vatBase: 10_000 }),
+      line('1520', 2_100, 0, { vatCode: 'nl_high', vatRate: '21', vatBase: 10_000 }),
+      line('1520', 2_100, 0, { vatCode: 'nl_high', vatRate: '21', vatBase: 10_000 }),
+      line('1600', 0, 24_200),
+    ];
+    const out = linesWithVat(two, 1, 'none', onVat);
+    expect(out.ok && brief(out.lines)).toEqual([
+      ['4220', 10_000, 0, 'nl_high'],
+      ['4300', 12_100, 0, 'none'],
+      ['1520', 2_100, 0, 'nl_high'],
+      ['1600', 0, 24_200, null],
+    ]);
+    // When the VAT lines don't pair up with the costs one to one, it can't tell which is whose.
+    expect(linesWithVat(two.slice(0, 3), 0, 'none', onVat)).toEqual({ ok: false, refusal: 'ambiguous' });
+  });
+
   it('folds a sale’s VAT into its turnover the same way', () => {
     const sale = [
       line('1300', 12_100, 0),

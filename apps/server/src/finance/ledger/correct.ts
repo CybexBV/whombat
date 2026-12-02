@@ -60,6 +60,11 @@ const REFUSED: Record<Exclude<VatChangeRefusal, 'unchanged'>, { problem: string;
     problem: 'unbalanced',
     message: 'Without VAT this booking wouldn’t add up. Book it again by hand.',
   },
+  ambiguous: {
+    problem: 'vat_review',
+    message:
+      'This booking has more lines like this one, so its VAT can’t be told apart. Book it again by hand.',
+  },
 };
 
 async function postingByKey(tx: Tx, burrowId: string, key: string) {
