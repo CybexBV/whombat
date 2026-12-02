@@ -359,6 +359,7 @@ What happens today: [docs/architecture/finance.md](../architecture/finance.md).
 | FIN-934 | **A bank account shows and keeps its currency** in the bank account form (a list of the currencies Whombat knows, the business's own first). | Changing a dollar account saved it as euros. |
 | FIN-935 | ***Propose a booking* on a bank line in another currency asks the rate first,** as the invoice page does, and sends it with the request. | Without it a foreign line had no way to a draft. |
 | FIN-936 | **Amounts are written from their exact digits, and the web's totals add up exactly** or show “—”. | Dividing a large amount as a float lost its last cent, and a rounded total could say the books balance. |
+| FIN-1235 | **A business's form saves a cleared first address by leaving that one out; its other addresses stay as they were.** The cleared address stays in the form while it is open, so its fields don't fill with the next. | Clearing the first of two saved addresses saved none. |
 
 ## The assistant
 

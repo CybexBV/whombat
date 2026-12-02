@@ -1162,7 +1162,8 @@ each business's months, closed and reopened with a reason, a fiscal year at a ti
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten. A business's form opens on the same page
-(`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts.
+(`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts. It shows the business's first
+address; one cleared is left out when saved and the others stay (`savedDraft`).
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
 that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
