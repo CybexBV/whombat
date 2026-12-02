@@ -343,6 +343,8 @@ export const NL_FINANCE = {
   'fin.bank.add': 'Afschrift toevoegen',
   'fin.bank.missing':
     'Tussen {from} en {to} ontbreekt {amount}. Misschien mist er een afschrift: importeer het om dit op te lossen.',
+  'fin.bank.missingSameDay':
+    'Eerder op {day} ontbreekt {amount}. Misschien mist er een afschrift: importeer het om dit op te lossen.',
   'fin.bank.beforeUnknown':
     'Welk afschrift hiervoor komt is niet te zien, dus of er een tussen mist, wordt niet gecontroleerd.',
   'fin.bank.toBook': '{n} te boeken',

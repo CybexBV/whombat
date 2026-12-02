@@ -340,6 +340,8 @@ export const EN_FINANCE = {
   'fin.bank.add': 'Add a statement',
   'fin.bank.missing':
     '{amount} is missing between {from} and {to}. A statement may be missing: import it to fix this.',
+  'fin.bank.missingSameDay':
+    'Earlier on {day}, {amount} is missing. A statement may be missing: import it to fix this.',
   'fin.bank.beforeUnknown':
     'Which statement comes before this one can’t be told, so whether one is missing in between isn’t checked.',
   'fin.bank.toBook': '{n} to book',

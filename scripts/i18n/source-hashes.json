@@ -16024,6 +16024,7 @@
   "web:fin.bank.last": "237c06a32c4f37e9",
   "web:fin.bank.lines": "b1926a7781ab6510",
   "web:fin.bank.missing": "29ac3fb68c676599",
+  "web:fin.bank.missingSameDay": "36b5b5668e52e5b8",
   "web:fin.bank.noAccounts": "0d649a873a54af36",
   "web:fin.bank.noMatch": "9c2b561c0d02c115",
   "web:fin.bank.noStatement": "a2f683a93c43bb85",
