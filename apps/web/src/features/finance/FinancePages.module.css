@@ -1,0 +1,303 @@
+/*
+ * Finance's document page and reports beyond what Finance.module.css says (docs/design-handoff/finance, the redesign's
+ * screens 3 and 4): To do's stepper above a document, what gets booked in plain lines, the payment it is matched with,
+ * the checks as chips, the VAT return's answer first and its empty boxes folded, and profit and loss. Tokens only.
+ */
+
+/* The back link with To do's place and its arrows on the right. */
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.crumb > a {
+  margin: 0;
+}
+
+.stepAt {
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 14px;
+}
+
+.step {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.step button {
+  width: 32px;
+  padding: 0;
+}
+
+/* The key that approves, shown in the button. */
+.kbd {
+  margin-left: 2px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-small);
+  font: 500 11px var(--font-mono);
+  opacity: 0.6;
+}
+
+/* A quiet button: words only until hovered. */
+.ghost {
+  border-color: transparent;
+  color: var(--mut);
+  font-weight: 500;
+}
+
+/* What gets booked. */
+.book {
+  padding: 2px 0 6px;
+}
+
+.bl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 4px 20px;
+  font-size: 14.5px;
+}
+
+.blItem {
+  border-top: 1px solid var(--line);
+}
+
+.blCode {
+  flex: none;
+  width: 42px;
+  color: var(--mut);
+  font: 400 12px var(--font-mono);
+}
+
+.blName {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.blAmount {
+  font: 400 14px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.waits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px 14px;
+}
+
+.waits p {
+  flex: 1;
+  min-width: 200px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14.5px;
+}
+
+/* The payment it is matched with. */
+.pay {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--sf2);
+}
+
+.pay > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.pay b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pay small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* The checks as chips. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 20px 16px;
+  list-style: none;
+}
+
+.chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 12.5px;
+}
+
+.chips li[data-check="warn"] {
+  color: var(--warn-text);
+}
+
+/* The VAT return's answer: what to pay or get back, then the VAT on sales and on costs. */
+.hero {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+}
+
+.hero > div {
+  min-width: 0;
+  padding: 20px 22px;
+}
+
+.hero > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.big {
+  margin: 8px 0 4px;
+  font: 500 34px var(--font-mono);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroValue {
+  margin: 8px 0 4px;
+  font: 500 20px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.heroSub {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+/* A line the return waits on, with its answers as buttons. */
+.decide {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.decideAmount {
+  width: 110px;
+  font: 400 14px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.decideActs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.fold {
+  display: flex;
+  justify-content: center;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+
+/* Profit and loss: a section's head, its total and the result. */
+.plHead td {
+  padding-top: 18px;
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.plTotal td {
+  font-weight: 600;
+}
+
+.plResult td {
+  border-top: 1px solid var(--line2);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.plProfit {
+  color: var(--ok-text);
+}
+
+/* Reports' switcher at phone width: one select in place of the segments. */
+.reportSelect {
+  flex: 1;
+}
+
+.reportSelect > span {
+  width: 100%;
+}
+
+.reportSelect select {
+  flex: 1;
+}
+
+@media (max-width: 720px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+
+  .hero > div + div {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .decide {
+    flex-wrap: wrap;
+  }
+
+  .decide .decideAmount {
+    width: auto;
+  }
+
+  .decideActs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  .decideActs button {
+    height: 44px;
+  }
+
+  .step button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .kbd {
+    display: none;
+  }
+}
+
+/* All bookings inside Reports: its rows sit in Reports' own column. */
+.inside {
+  display: contents;
+}
