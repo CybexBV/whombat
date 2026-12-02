@@ -264,6 +264,46 @@ describe('a bank statement known by what it says whole', () => {
     expect(await stored(adminId)).toEqual({ statements: 1, lines: 3 });
   });
 
+  it('counts a line a second statement of the file repeats once, in a chunk of its own', async () => {
+    const adminId = await administration('Statement repeated line', '2026-01-01');
+    await bankAccount(adminId, 'NL20INGB0001234567', '1100');
+    const first = camt(
+      'NL20INGB0001234567',
+      'TWICE-1',
+      '2026-12-02',
+      '100.00',
+      '70.00',
+      entry('10.00', 'DBIT', '2026-12-02', 'T-1', 'Koffie') +
+        entry('10.00', 'DBIT', '2026-12-02', 'T-2', 'Thee') +
+        entry('10.00', 'DBIT', '2026-12-02', 'T-3', 'Water'),
+    ).toString('utf8');
+    // A second statement of the same day in the same file that repeats the first one's last line.
+    const second = camt(
+      'NL20INGB0001234567',
+      'TWICE-2',
+      '2026-12-02',
+      '70.00',
+      '60.00',
+      entry('10.00', 'DBIT', '2026-12-02', 'T-3', 'Water'),
+    ).toString('utf8');
+    const stmt = (xml: string) => xml.slice(xml.indexOf('<Stmt>'), xml.indexOf('</Stmt>') + '</Stmt>'.length);
+    const file = Buffer.from(first.replace('</Stmt>', `</Stmt>\n  ${stmt(second)}`));
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('twice.xml', file),
+    });
+    expect(imp.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 3, start: false }, AS);
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('done');
+    expect(await stored(adminId)).toEqual({ statements: 2, lines: 3 });
+    expect((await statusOf(imp.id))?.summary).toMatchObject({
+      statements: 2,
+      bankLines: 3,
+      bankLinesSkipped: 1,
+    });
+  });
+
   it('refuses under the lock another statement with the same reference and figures but other lines', async () => {
     const adminId = await administration('Statement twin', '2026-01-01');
     await bankAccount(adminId, 'NL29INGB0001234502', '1100');

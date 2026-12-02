@@ -622,8 +622,9 @@ lock: a repeat is skipped, and a changed run the stored preview's list shows is 
 (`payrollRunsChanged`, “changed pay runs left as they were”); any other changed run (its original came in after the
 preview, or a preview kept before names it without showing it) refuses the chunk as `stale`, naming the run
 (`duplicate`, blocking), and a new preview of the file says it. A run the same import stored before it stopped and was
-previewed again counts as made, with its draft, not as a repeat; so do a bank file's statement and lines stored under
-its own document by an earlier run of the same import.
+previewed again counts as made, with its draft, not as a repeat; so do a bank file's statement stored under its own
+document by an earlier run of the same import, and its lines already under that same statement (a line another statement
+of the file repeats stays a repeat).
 
 
 **The accountant's figures.** An audit file as reference replaces the month-end balances of its year. Until it is
