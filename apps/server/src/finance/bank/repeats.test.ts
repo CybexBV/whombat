@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   byHours,
+  disagreements,
   type Held,
   isReferenced,
   type Line,
   otherWords,
+  partHolds,
   refConflicts,
   relation,
   type Span,
@@ -275,5 +277,107 @@ describe('a line another statement may hold in other words', () => {
     const theirs = [held('coffee', -1000)];
     expect(relation(again, first, DAY, sharedLines(mine, theirs))).toBe('apart');
     expect(relation(again, first, DAY, sharedInOtherWords(mine, theirs))).toBe('same');
+  });
+});
+
+describe('two statements whose days and times say one holds the other’s hours', () => {
+  const at = (time: string) => Date.parse(`${DAY}T${time}Z`);
+  const timed = (ref: string, hours: [string, string], opening: number, closing: number): Span => ({
+    ...span(ref, [DAY, DAY], opening, closing),
+    fromAt: at(hours[0]),
+    toAt: at(hours[1]),
+  });
+  const line = (key: string, amount: number, day = DAY, occurrence = 0): Line => ({
+    day,
+    key,
+    occurrence,
+    amount,
+    referenced: false,
+  });
+  const held = (statement: string, key: string, amount: number, day = DAY): Held => ({
+    statement,
+    day,
+    key,
+    amount,
+  });
+  const weigh = (n: Span, own: Line[], q: Span, theirs: Held[], partial: string[] = []) =>
+    disagreements(n, own, new Map([[q.ref, q]]), new Map([[q.ref, theirs]]), new Set(partial));
+  const fine = { lines: new Set(), statement: false };
+
+  it('holds the hours by the days where one runs past the day, else by the bank’s times', () => {
+    const month = span('M', ['2026-01-01', '2026-01-10'], 10000, 9000);
+    const morning = timed('AM', ['08:00:00', '12:00:00'], 10000, 9000);
+    const fromNine = timed('N', ['09:00:00', '12:00:00'], 10000, 9000);
+    const dayOnly = span('D', [DAY, DAY], 10000, 9000);
+    expect(partHolds(month, morning, DAY)).toBe(true);
+    expect(partHolds(morning, month, DAY)).toBe(false);
+    expect(partHolds(morning, fromNine, DAY)).toBe(true);
+    expect(partHolds(fromNine, morning, DAY)).toBe(false);
+    // Days only on both sides of a day both start and end on: which holds which can't be told.
+    expect(partHolds(dayOnly, morning, DAY)).toBe(false);
+    expect(partHolds(morning, dayOnly, DAY)).toBe(false);
+  });
+
+  it('agree where they hold the same lines and balances: a re-export, and an extract of a longer statement', () => {
+    const a = timed('A', ['08:00:00', '12:00:00'], 10000, 10000);
+    const again = timed('B', ['08:00:00', '12:00:00'], 10000, 10000);
+    const lines = [line('parking', -1000), line('refund', 1000)];
+    const theirs = [held('A', 'parking', -1000), held('A', 'refund', 1000)];
+    expect(weigh(again, lines, a, theirs)).toEqual(fine);
+    // An extract of the first two hours holds the parking alone; the longer statement holds more.
+    const extract = timed('X', ['08:00:00', '10:00:00'], 10000, 9000);
+    expect(weigh(extract, [line('parking', -1000)], a, theirs)).toEqual(fine);
+    // Statements that run on, one after the other, needn't hold the same lines.
+    const later = timed('L', ['12:00:00', '16:00:00'], 10000, 10000);
+    expect(weigh(later, [line('other', -1200), line('other back', 1200)], a, theirs)).toEqual(fine);
+  });
+
+  it('disagree at the lines of the hours held that the other doesn’t hold', () => {
+    const a = timed('A', ['08:00:00', '12:00:00'], 10000, 10000);
+    const corrected = timed('B', ['08:00:00', '12:00:00'], 10000, 10000);
+    const theirs = [held('A', 'parking', -1000), held('A', 'refund', 1000)];
+    expect(weigh(corrected, [line('parking 12', -1200), line('refund 12', 1200)], a, theirs)).toEqual({
+      lines: new Set([0, 1]),
+      statement: false,
+    });
+    // One that holds the other's hours lacks a line of them: the statement disagrees.
+    const longer = timed('L', ['07:00:00', '13:00:00'], 10000, 10000);
+    expect(weigh(longer, [line('parking', -1000)], a, theirs)).toEqual({ lines: new Set(), statement: true });
+    // The same lines with another balance where both start: the statement disagrees.
+    const richer = timed('R', ['08:00:00', '12:00:00'], 11000, 11000);
+    expect(weigh(richer, [line('parking', -1000), line('refund', 1000)], a, theirs)).toEqual({
+      lines: new Set(),
+      statement: true,
+    });
+  });
+
+  it('on a day both start or both end with days only, disagree only when neither holds all the other’s lines', () => {
+    const month = span('M', ['2026-01-05', '2026-01-10'], 10000, 9000);
+    const week = span('W', ['2026-01-05', '2026-01-08'], 10000, 9500);
+    const theirs = [held('M', 'tea', -500)];
+    // Either may start first: one holding the other's lines is enough.
+    expect(weigh(week, [line('tea', -500), line('lunch', -2000)], month, theirs)).toEqual(fine);
+    expect(weigh(week, [line('lunch', -2000)], month, theirs)).toEqual({
+      lines: new Set([0]),
+      statement: false,
+    });
+    // A day both hold whole: the same lines.
+    const sixth = '2026-01-06';
+    expect(weigh(week, [line('taxi', -500, sixth)], month, [held('M', 'tea', -500, sixth)])).toEqual({
+      lines: new Set([0]),
+      statement: false,
+    });
+  });
+
+  it('weighs one whose file can’t be read by the lines stored under it, which may be fewer than it holds', () => {
+    const month = span('M', ['2026-01-01', '2026-01-10'], 10000, 9000);
+    const day = span('D', [DAY, DAY], 10000, 9000);
+    // The day may hold a line the month brought under another statement: it can't be told.
+    expect(weigh(day, [line('tea', -500)], month, [], ['M'])).toEqual(fine);
+    // The month holds the whole day: a line stored under it that the day lacks disagrees.
+    expect(weigh(month, [], day, [held('D', 'tea', -500)], ['D'])).toEqual({
+      lines: new Set(),
+      statement: true,
+    });
   });
 });

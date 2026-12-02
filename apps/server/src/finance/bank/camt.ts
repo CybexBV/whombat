@@ -7,12 +7,13 @@
  *   currency's decimals, its lines are booked on its own days, the opening balance plus the lines gives the closing
  *   balance, and it follows on from the statement before it, the one that ends last before it starts by the same order
  *   as below (on an earlier day, or on its first day by the bank's times: `order.ts`; a gap is only said; when that one
- *   can't be told, that is said instead).
+ *   can't be told, that is said instead). That is weighed once every statement of the file is known with the times all
+ *   its copies give, against all of them wherever the file has them (`continuity`).
  * - The preview's figures for one account are those of its statements together: the opening of the one that starts
  *   first, the closing of the one that ends last (by days, then the bank's times, then their balances: `order.ts`), and
- *   the money in and out between them with each repeat once. They add up only when those reconcile. When statements of
- *   one day can't be ordered, it says so and nothing adds up. Totals are in the statements' one currency; statements in
- *   several have none.
+ *   the money in and out between them with each repeat once. They add up only when those reconcile and no statement but
+ *   the first opens in a gap. When statements of one day can't be ordered, it says so and nothing adds up. Totals are in
+ *   the statements' one currency; statements in several have none.
  * - A statement is known by what it says whole (`statementFingerprint`: its days, currency, balances and every line).
  *   One stored before under the same account and reference with the same fingerprint, and no time both give that
  *   differs, is the same statement: the lines of it still missing go in (an import stopped after its first chunk goes
@@ -23,7 +24,8 @@
  *   import from running); any other only when the two statements' days, times and balances say they overlap there,
  *   weighed against every line the other statement holds (its file says them, also those another statement brought
  *   before it), and the line keeps the import from running when they can't say (`repeats.ts`); so does a line another
- *   statement there may hold in other words (`otherWords`). Importing the same statements again stores nothing.
+ *   statement there may hold in other words (`otherWords`), and so does a statement that says other lines or balances
+ *   than another of the same hours (`disagreements`). Importing the same statements again stores nothing.
  * - The preview decides each line, and keeps with its answers what it weighed (`evidenceOf`): the other statements over
  *   the statement's days. A chunk writes the preview's answers only while that is still so under the lock; a statement
  *   that came in since, or more lines of one, refuses the chunk, and the next run reads everything anew.
@@ -69,6 +71,7 @@ import { financeError } from '../module';
 import { type Bounds, firstOf, lastBefore, lastOf, rowBounds } from './order';
 import {
   byDay,
+  disagreements,
   evidenceOf,
   type Held,
   isReferenced,
@@ -484,12 +487,12 @@ export async function previewCamt(
   let lines = 0;
   let fresh = 0;
   let repeated = 0;
-  // Per bank account, the days, times and balances of each of the file's statements checked so far.
-  const endedInFile = new Map<string, Bounds[]>();
-  // Whether the file's first statement follows on from the one stored before it (null: none before, or not known).
-  let followsOn: boolean | null = null;
-  // Whether the statement before one of the file's can't be told: statements of its last day whose order isn't known.
-  let beforeUnknown = false;
+  // Lines an earlier file brought in already, as far as the preview can tell: one it can't tell is in no count.
+  let importedBefore = 0;
+  // Per bank account (by id), each of the file's statements stored in it, with the times its copies and a statement
+  // stored under its reference give together; `check` when it comes in now, so whether it follows on is said. Weighed
+  // once all are known, never only against those checked before it (`continuity`).
+  const distinct = new Map<string, Distinct[]>();
   // Per account (by IBAN), the movements the file's statements checked so far brought, every line each holds, and their
   // spans: a line two of its statements hold (a statement it holds twice, an overlapping export) is one movement of the
   // account, said as a repeat and counted new at most once.
@@ -610,17 +613,19 @@ export async function previewCamt(
     // against every statement over its days, each with every line it holds.
     const pending = toStore.get(account.id) ?? seen();
     toStore.set(account.id, pending);
-    const days = own.map((l) => l.day);
-    const onItsDays = await storedOn(db, account, days);
+    // Every line stored on the statement's days: those of another statement over its days that it may hold, and those it
+    // must hold or must not lack where the two hold the same hours (`disagreements`).
+    const onItsDays = await storedOn(
+      db,
+      account,
+      s.fromDate && s.toDate ? { from: s.fromDate, to: s.toDate } : own.map((l) => l.day),
+    );
     const over = s.fromDate && s.toDate ? await statementsOver(db, account.id, s.fromDate, s.toDate) : [];
     const others = over.filter((o) => o.ref !== s.statementRef);
-    const stored = await storedMembers(
-      others,
-      onItsDays.lines.filter((l) => days.includes(l.day)),
-      account.iban,
-      files,
-      { documentId, file: whole },
-    );
+    const stored = await storedMembers(others, onItsDays.lines, account.iban, files, {
+      documentId,
+      file: whole,
+    });
     // Its own lines, stored by an earlier run of an import of it: under the hash it says, or the one it was given.
     const mine = new Set(onItsDays.lines.filter((l) => l.statementId === known?.id).map((l) => l.lineHash));
     const held = [...onItsDays.lines.filter((l) => l.statementId !== known?.id), ...pending.held];
@@ -636,46 +641,46 @@ export async function previewCamt(
       members,
       relating(span, own, members, spans, stored.unknown),
     );
+    // A statement whose file can't be read again is weighed by the lines stored under it, which are fewer than it holds.
+    const partial = new Set([...stored.unknown].filter((ref) => !pending.members.has(ref)));
+    const weighed = new Map(members);
+    for (const ref of partial)
+      weighed.set(
+        ref,
+        onItsDays.lines.filter((l) => l.statement === ref),
+      );
+    const differs = span
+      ? disagreements(span, own, spans, weighed, partial)
+      : { lines: new Set<number>(), statement: false };
+    if (differs.statement && (!known || left.length > 0)) say({ code: 'unclear_repeat', at, blocking: true });
     const repeats = s.entries.map(() => false);
     for (const [n, i] of left.entries()) {
       const e = s.entries[i] as CamtEntry;
-      if (said[n] === 'unclear') say({ code: 'unclear_repeat', at: lineAt(e), blocking: true });
-      if (said[n] === 'repeat') repeats[i] = true;
-      if (said[n] !== 'new') continue;
+      const verdict = differs.lines.has(i) ? 'unclear' : said[n];
+      if (verdict === 'unclear') say({ code: 'unclear_repeat', at: lineAt(e), blocking: true });
+      if (verdict === 'repeat') {
+        repeats[i] = true;
+        if (inFileVerdicts[i] === 'new') importedBefore++;
+      }
+      if (verdict !== 'new') continue;
       fresh++;
       pending.held.push({ ...(own[i] as Line), statement: s.statementRef });
     }
+    // Its lines stored under it before (from another file, or by an earlier run of this one) are there already too.
+    const goesIn = new Set(left);
+    importedBefore += s.entries.filter((_, i) => inFileVerdicts[i] === 'new' && !goesIn.has(i)).length;
     decided[index] = { evidence: evidenceOf(over, { ref: s.statementRef, documentId }), repeats };
     if (span) pending.spans.set(s.statementRef, span);
     pending.members.set(s.statementRef, linesOf(s));
-    if (known) continue;
-    // The statement before it is the one that ends last before it starts (on an earlier day, or on its first day by
-    // the bank's times), of the file's and of those stored for the account, of one day by the bank's times, else their
-    // balances (`order.ts`), whichever came in first: a statement it overlaps isn't before it, wherever the file has it
-    // (an overlapping export that starts on a day another statement covers follows on from the one before both). When
-    // that one can't be told, no gap is said.
-    const before = s.fromDate
-      ? lastBefore([...(endedInFile.get(account.id) ?? []), ...(await endingBefore(db, account.id, s))], {
-          fromDate: s.fromDate,
-          fromAt: millis(s.fromAt),
-        })
-      : { item: undefined, known: true };
-    if (!before.known) beforeUnknown = true;
-    const closedAt = before.known ? before.item?.closing : undefined;
-    if (index === 0 && closedAt != null && s.openingBalance !== null)
-      followsOn = closedAt === s.openingBalance;
-    if (closedAt != null && s.openingBalance !== null && closedAt !== s.openingBalance)
-      problems.push({
-        code: 'balance_mismatch',
-        at: placeAt`statement ${s.statementRef} opening`,
-        blocking: false,
-      });
-    if (s.fromDate && s.toDate)
-      endedInFile.set(account.id, [
-        ...(endedInFile.get(account.id) ?? []),
-        boundsOf(s, s.fromDate, s.toDate),
-      ]);
+    if (s.fromDate && s.toDate) {
+      // One stored before keeps the times it was stored with where its file gives none.
+      const times = (known && joinTimes(known, s)) || { fromAt: millis(s.fromAt), toAt: millis(s.toAt) };
+      const list = distinct.get(account.id) ?? [];
+      distinct.set(account.id, list);
+      list.push({ s, bounds: { ...boundsOf(s, s.fromDate, s.toDate), ...times }, check: !known });
+    }
   }
+  const { followsOn: followsOnBy, beforeUnknown, gapInside } = await continuity(db, distinct, problems);
   // Money in and out over the file's lines, each repeat once, added up exactly, in the statements' one currency: a
   // file in several currencies has no one total to show, so it shows none.
   const currencies = new Set(statements.map((s) => s.currency));
@@ -710,11 +715,12 @@ export async function previewCamt(
           iban: account.iban,
           linesIn,
           linesOut: movements.length - linesIn,
-          followsOn,
+          followsOn: followsOnBy.get(account.id) ?? null,
           ...(beforeUnknown ? { beforeUnknown } : {}),
         })
       : null;
-  if (bank && unsure) bank.addsUp = false;
+  // Gaps between the file's own statements that cancel out would leave its figures adding up: they don't.
+  if (bank && (unsure || gapInside)) bank.addsUp = false;
   return {
     preview: previewOf({
       from: days[0] ?? null,
@@ -724,6 +730,7 @@ export async function previewCamt(
         bankLines: lines,
         bankLinesNew: fresh,
         bankLinesRepeated: repeated,
+        bankLinesImportedBefore: importedBefore,
       },
       totals,
       problems,
@@ -754,11 +761,12 @@ function boundsOf(s: CamtStatement, fromDate: string, toDate: string): Bounds {
  * those the statement before it is chosen from (`lastBefore`). Those of its first day that end by the bank's times at
  * or before its start, when there are any; else those of the last day before its first day.
  */
-async function endingBefore(db: Db, bankAccountId: string, s: CamtStatement): Promise<Bounds[]> {
+async function endingBefore(db: Db, bankAccountId: string, s: CamtStatement) {
   if (!s.fromDate) return [];
   const t = financeBankStatements;
   const others = and(eq(t.bankAccountId, bankAccountId), ne(t.statementRef, s.statementRef));
   const columns = {
+    statementRef: t.statementRef,
     fromDate: t.fromDate,
     toDate: t.toDate,
     fromAt: t.fromAt,
@@ -785,6 +793,66 @@ async function endingBefore(db: Db, bankAccountId: string, s: CamtStatement): Pr
     .from(t)
     .where(and(others, eq(t.toDate, last.toDate)));
   return rows.map(rowBounds);
+}
+
+/** One of a file's statements stored in an account, as `continuity` weighs it. */
+type Distinct = { s: CamtStatement; bounds: Bounds; check: boolean };
+
+/**
+ * Whether each of the file's statements that comes in now follows on from the statement before it: the one that ends
+ * last before it starts (on an earlier day, or on its first day by the bank's times), of all the file's statements in
+ * its account and of those stored there, of one day by the bank's times, else their balances (`order.ts`), wherever the
+ * file has it. A statement it overlaps isn't before it (an overlapping export that starts on a day another statement
+ * covers follows on from the one before both). Each is weighed with the times all its copies give, once they are all
+ * gathered: a copy with days only that comes first in the file hides no statement before it. A gap is said, not
+ * blocking; when the statement before can't be told, that is said instead (`beforeUnknown`) and no gap.
+ *
+ * Per account, whether the statement that opens the file follows on (absent: none before it, not known, or it was
+ * stored before); `gapInside` when another of them opens elsewhere than where the one before it closed.
+ */
+async function continuity(
+  db: Db,
+  distinct: ReadonlyMap<string, readonly Distinct[]>,
+  problems: ImportProblem[],
+): Promise<{ followsOn: Map<string, boolean>; beforeUnknown: boolean; gapInside: boolean }> {
+  const followsOn = new Map<string, boolean>();
+  let beforeUnknown = false;
+  let gapInside = false;
+  for (const [accountId, list] of distinct) {
+    // In the order of their days and times, so the gaps are said in the order they are in.
+    const at = (ms: number | null) => ms ?? Number.NEGATIVE_INFINITY;
+    const items = list
+      .map((d) => ({ ...d.bounds, d }))
+      .sort(
+        (a, b) =>
+          a.fromDate.localeCompare(b.fromDate) ||
+          at(a.fromAt) - at(b.fromAt) ||
+          a.toDate.localeCompare(b.toDate) ||
+          at(a.toAt) - at(b.toAt),
+      );
+    const opens = firstOf(items);
+    // A statement the file holds is weighed as the file says it, with every time known of it, not as stored before.
+    const inFile = new Set(list.map((d) => d.s.statementRef));
+    for (const item of items) {
+      const { s, check } = item.d;
+      if (!check) continue;
+      const stored = (await endingBefore(db, accountId, s)).filter((r) => !inFile.has(r.row.statementRef));
+      const before = lastBefore<Bounds>([...items.filter((o) => o !== item), ...stored], item);
+      if (!before.known) beforeUnknown = true;
+      const closedAt = before.known ? before.item?.closing : undefined;
+      if (closedAt == null || s.openingBalance === null) continue;
+      const first = opens.known && opens.item === item;
+      if (first) followsOn.set(accountId, closedAt === s.openingBalance);
+      if (closedAt === s.openingBalance) continue;
+      problems.push({
+        code: 'balance_mismatch',
+        at: placeAt`statement ${s.statementRef} opening`,
+        blocking: false,
+      });
+      if (!first) gapInside = true;
+    }
+  }
+  return { followsOn, beforeUnknown, gapInside };
 }
 
 /**

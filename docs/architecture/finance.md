@@ -565,7 +565,8 @@ A statement file for one of the
 administration's accounts also gives its figures (`bank`): the account, the opening balance of the statement that starts
 first and the closing balance of the one that ends last, the lines in and out, whether it opens where the statement
 stored before it closed, and whether it adds up: each statement on its own, and the opening plus the money in less the
-money out is the closing (`accountFigures`; the card checks that sum again, also for an older preview). A bank file's
+money out is the closing (`accountFigures`; the card checks that sum again, also for an older preview), and no
+statement but the one that opens the file opens in a gap (gaps that cancel out don't add up either). A bank file's
 totals say their currency (`totals.currency`): the statements' one currency, or null for several, which have no total.
 The card for several accounts shows the counts, the lines imported before, the repeats and the money in and out in
 that currency, and no total when there is none or for such a preview made before it was said. The command
@@ -695,6 +696,14 @@ the same day and amount none of this one's lines says word for word, is `unclear
 can overlap there with such lines taken as one (`otherWords`, `sharedInOtherWords`; two different bank references are
 never one): in one file, across files and, through the evidence each chunk carries, under the lock. A preview with
 such a line says nothing adds up.
+Two statements whose days and times say one holds the other's part of a day (one has the whole day, the bank's times
+put one inside the other, or both start or both end on it, so one of the two holds the other's) hold the same
+movements there, word for word, and two that start or end at the same moment by the bank's times have the same balance
+there (`disagreements`, `partHolds`). A statement that doesn't, such as a corrected export of the same hours with other
+lines, is `unclear_repeat` (blocking): at each of its lines the other should hold and doesn't, else at the statement.
+A stored statement whose file can't be read again is weighed by the lines stored under it, so only a line it has that
+the other lacks tells. The preview reads the stored lines over the statement's whole days for it; under the lock the
+evidence each chunk carries keeps it, and the next run weighs it anew.
 A statement the file holds twice (the same
 account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
 statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
@@ -707,14 +716,19 @@ problems (a line its reader couldn't read, which it leaves out of the lines, a l
 are said before it is taken for a copy, for one stored before or for one the file's earlier run stored part of, and
 block the file as they would on their own; the same problem of two copies is said once. The preview says a line the
 file holds before as a repeat (`bankLinesRepeated`, by the same rule against the file's earlier statements), apart from
-the lines imported before, and counts the money in and out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat
+the lines imported before (`bankLinesImportedBefore`: those it calls another statement's, and those stored under the
+statement already; a line it can't tell is in no count, and the card says only this count, or for a preview made
+before it none when such a line is there), and counts the money in and out (`totals`, `bank.linesIn`, `bank.linesOut`) with each repeat
 once. Its opening and closing are those of the statement that starts first and the one that ends last, statements of
 one day ordered by the bank's times, else by their balances (one opens where the other closed; `bank/order.ts`); when
 that still leaves statements with other figures it says so (`bank.unordered`: no opening or closing, nothing adds up).
 The preview checks that each statement balances and that it follows on from the closing of the statement before it:
 the one, of the file's and of those stored, that ends last before it starts (on an earlier day, or on its first day by
 the bank's times, both given), of one day by the bank's times, else their balances (`order.ts`, `lastBefore`, which the
-Bank route uses too), never by which came in first, so an extract inside a longer statement follows on from nothing. When that one can't be told, the preview and
+Bank route uses too), never by which came in first, so an extract inside a longer statement follows on from nothing.
+It is weighed once all the file's statements are gathered, each with every time its copies give and those stored under
+its reference, against all of them wherever the file has them (`continuity`), and the gaps are said in the order of
+their days and times; `followsOn` is that of the statement that opens the file. When that one can't be told, the preview and
 its card say so (`bank.beforeUnknown`) and say no gap. A file's chunks are cut in the order its preview read the
 statements (`depends.statementOrder`: by days, then the bank's times); a preview kept before that order runs by days
 only, so a run an earlier release started resumes at the chunk it stopped at. A chunk holds at most as many statement

@@ -26,6 +26,10 @@
  * where that statement holds a line of the same day and amount that none of this one's says word for word either, may
  * be that line: when the two statements can overlap there, weighing such lines as one (`otherWords`), it can't be told
  * and keeps the import from running too. Two lines with different bank references are never one.
+ *
+ * Two statements whose days and times say one holds the other's part of a day hold the same movements there, and two
+ * that start or end at one moment have one balance there (`disagreements`): a corrected export of the same hours with
+ * other lines, or other balances, keeps the import from running as well, whatever amounts its lines have.
  */
 import { createHash } from 'node:crypto';
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
@@ -282,7 +286,7 @@ function countKeys(list: readonly Said[]): Map<string, number> {
 }
 
 /** The lines of `list` that no line of `other` says word for word, each as often as `list` holds it past those. */
-function unmatched(list: readonly Said[], other: readonly Said[]): Said[] {
+function unmatched<T extends Said>(list: readonly T[], other: readonly Said[]): T[] {
   const theirs = countKeys(other);
   const taken = new Map<string, number>();
   return list.filter((l) => {
@@ -360,6 +364,78 @@ export function otherWords(
   });
 }
 
+/**
+ * The part of `day` a statement holds, as its start and end in milliseconds: the whole day's side where it runs on past
+ * the day (-Infinity, Infinity), null where it starts or ends that day and its file gave no time.
+ */
+function partOf(s: Span, day: string): [number | null, number | null] {
+  return [s.fromDate < day ? -Infinity : (s.fromAt ?? null), s.toDate > day ? Infinity : (s.toAt ?? null)];
+}
+
+/** Whether `a` is surely at or before `b`, of two ends of a day's parts (`partOf`). */
+const atOrBefore = (a: number | null, b: number | null): boolean =>
+  a === -Infinity || b === Infinity || (a !== null && b !== null && a <= b);
+
+/** Whether `a`'s part of `day` surely holds `b`'s, by their days and the bank's times. */
+export function partHolds(a: Span, b: Span, day: string): boolean {
+  const [af, at] = partOf(a, day);
+  const [bf, bt] = partOf(b, day);
+  return atOrBefore(af, bf) && atOrBefore(bt, at);
+}
+
+/**
+ * Where statement `n` can't be what other statements say of the same hours. Two statements of one account whose days
+ * and times say one holds the other's part of a day (one has the whole day, or the bank's times put one inside the
+ * other, or both start or both end on it so one of the two holds the other's) hold the same movements there: every line
+ * of the part held is a line of the other, word for word (`movementKey`). Two that start, or end, at the same moment by
+ * the bank's times have the same balance there. A corrected export of the same hours with other lines, or other
+ * balances, is neither a repeat nor a movement of its own, so Whombat can't tell which to keep.
+ *
+ * `own` are all of `n`'s lines, `spans` the other statements, `members` every line each holds. Those in `partial` are
+ * known only by the lines stored under them (their file can't be read again): their lines are fewer than they hold, so
+ * only lines they have that `n` lacks tell. Gives the indexes of `n`'s lines that the other statement should hold and
+ * doesn't, and whether it disagrees otherwise (balances, or lines the other holds that it should and doesn't).
+ */
+export function disagreements(
+  n: Span,
+  own: readonly Line[],
+  spans: ReadonlyMap<string, Span>,
+  members: ReadonlyMap<string, readonly Held[]>,
+  partial: ReadonlySet<string> = new Set(),
+): { lines: Set<number>; statement: boolean } {
+  const lines = new Set<number>();
+  let statement = false;
+  const mine = byDay(own.map((l, i) => ({ ...l, i })));
+  for (const [ref, q] of spans) {
+    if (ref === n.ref) continue;
+    let flagged = false;
+    let differs =
+      (n.fromAt != null && n.fromAt === q.fromAt && n.opening !== q.opening) ||
+      (n.toAt != null && n.toAt === q.toAt && n.closing !== q.closing);
+    const theirs = byDay(members.get(ref) ?? []);
+    for (const day of new Set([...mine.keys(), ...theirs.keys()])) {
+      if (day < n.fromDate || day > n.toDate || day < q.fromDate || day > q.toDate) continue;
+      const nHolds = partHolds(n, q, day);
+      const qHolds = partHolds(q, n, day);
+      const either = !nHolds && !qHolds && !meets(n, q, day);
+      if (!nHolds && !qHolds && !either) continue;
+      const a = mine.get(day) ?? [];
+      const b = theirs.get(day) ?? [];
+      // Lines of n the other doesn't hold: told only where every line it holds is known.
+      const extraMine = partial.has(ref) ? [] : unmatched(a, b);
+      const extraTheirs = unmatched(b, a);
+      if ((qHolds || either) && extraMine.length > 0 && (qHolds || extraTheirs.length > 0)) {
+        for (const l of extraMine) lines.add(l.i);
+        flagged = true;
+      }
+      if (nHolds && extraTheirs.length > 0) differs = true;
+    }
+    // Said once: at the lines of n that disagree, else at the statement.
+    if (differs && !flagged) statement = true;
+  }
+  return { lines, statement };
+}
+
 /** Lines grouped by day, as `sharedLines` compares them. */
 export function byDay<T extends { day: string }>(lines: readonly T[]): Map<string, T[]> {
   const out = new Map<string, T[]>();
@@ -425,15 +501,22 @@ export async function storedWithRefs(
   }));
 }
 
-/** The lines stored for a bank account on some days, each with its statement's reference and span. */
+/**
+ * The lines stored for a bank account on some days, or on every day from one to another, each with its statement's
+ * reference and span.
+ */
 export async function storedOn(
   db: Db | Tx,
   account: { id: string; iban: string },
-  days: readonly string[],
+  days: readonly string[] | { from: string; to: string },
 ): Promise<{ lines: StoredLine[]; spans: Map<string, Span> }> {
-  if (days.length === 0) return { lines: [], spans: new Map() };
+  if ('length' in days && days.length === 0) return { lines: [], spans: new Map() };
   const l = financeBankLines;
   const s = financeBankStatements;
+  const on =
+    'from' in days
+      ? and(gte(l.bookingDate, days.from), lte(l.bookingDate, days.to))
+      : inArray(l.bookingDate, [...new Set(days)]);
   const rows = await db
     .select({
       statementId: l.statementId,
@@ -456,7 +539,7 @@ export async function storedOn(
     })
     .from(l)
     .innerJoin(s, eq(s.id, l.statementId))
-    .where(and(eq(l.bankAccountId, account.id), inArray(l.bookingDate, [...new Set(days)])));
+    .where(and(eq(l.bankAccountId, account.id), on));
   const spans = new Map<string, Span>();
   const lines = rows.map((r) => {
     spans.set(r.ref, spanOfRow(r));

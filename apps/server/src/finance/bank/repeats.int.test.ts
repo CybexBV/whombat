@@ -1167,3 +1167,136 @@ describe('a statement file with more statements than one chunk’s command takes
     expect((await run(imp.id)).import).toMatchObject({ status: 'done', summary: { statements: 501 } });
   }, 60_000);
 });
+
+describe('two statements of the same hours', () => {
+  // From 08:00 to 12:00 on 5 January, €100 to €100: a debit and its refund, without the bank's references.
+  const HOURS: [string, string] = ['2026-01-05T08:00:00', '2026-01-05T12:00:00'];
+  const pair = (amount: string) =>
+    plain(amount, 'DBIT', '2026-01-05', 'Parkeren') + plain(amount, 'CRDT', '2026-01-05', 'Parkeren terug');
+  const first = (iban: string) => statement(iban, 'SAME-A', HOURS, ['100.00', '100.00'], pair('10.00'));
+  // A corrected export of those hours under a new id: €12 both ways.
+  const corrected = (iban: string) => statement(iban, 'SAME-B', HOURS, ['100.00', '100.00'], pair('12.00'));
+  const conflict = ['unclear_repeat statement SAME-B line 1', 'unclear_repeat statement SAME-B line 2'];
+
+  it('keeps a corrected export with other lines from going in, across files, and an exact re-export adds nothing', async () => {
+    const adminId = await administration('Corrected export');
+    const iban = 'NL04ABNA0417164314';
+    await bankAccount(adminId, iban);
+    expect((await run((await preview(adminId, 'a.xml', first(iban))).id)).import.status).toBe('done');
+    const imp = await preview(adminId, 'b.xml', corrected(iban));
+    expect(codes(imp)).toEqual(conflict);
+    expect(imp.preview.bank?.addsUp).toBe(false);
+    expect(imp.preview.counts).toMatchObject({ bankLinesNew: 0, bankLinesImportedBefore: 0 });
+    expect((await run(imp.id)).status).toBe(409);
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 2 });
+
+    // The same lines with another balance at the same moments: the statement disagrees, not a line.
+    const otherBalance = statement(iban, 'SAME-C', HOURS, ['110.00', '110.00'], pair('10.00'));
+    expect(codes(await preview(adminId, 'c.xml', otherBalance))).toEqual(['unclear_repeat statement SAME-C']);
+
+    const again = await preview(adminId, 'a-again.xml', reexported(first(iban)));
+    expect(blocking(again)).toEqual([]);
+    expect(again.preview.counts).toMatchObject({ bankLinesNew: 0, bankLinesImportedBefore: 2 });
+  });
+
+  it('keeps both from going in when one file holds them', async () => {
+    const adminId = await administration('Corrected export, one file');
+    const iban = 'NL74ABNA0417164315';
+    await bankAccount(adminId, iban);
+    const imp = await preview(adminId, 'both.xml', together(first(iban), corrected(iban)));
+    expect(codes(imp)).toEqual(conflict);
+    expect(imp.preview.bank?.addsUp).toBe(false);
+    expect((await run(imp.id)).status).toBe(409);
+    expect(await stored(adminId)).toEqual({ statements: 0, lines: 0 });
+  });
+
+  it('is refused under the lock when the first export came in after the chunk was cut', async () => {
+    const adminId = await administration('Corrected export under the lock');
+    const iban = 'NL47ABNA0417164316';
+    await bankAccount(adminId, iban);
+    const late = await preview(adminId, 'b.xml', corrected(iban));
+    expect(late.preview.problems).toEqual([]);
+    await t.services.pipeline.commit(financeRunImport, { importId: late.id, start: false }, AS);
+    const chunk = await chunkOf(adminId, late.documentId, corrected(iban));
+    expect((await run((await preview(adminId, 'a.xml', first(iban))).id)).import.status).toBe('done');
+    expect(await commitChunk(late.id, 0, chunk)).toBe('import_problems');
+    // Run again, it reads both anew and finds they disagree.
+    expect(await runImport(t.services, TEST_BURROW_ID, late.id)).toBe('failed');
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 2 });
+  });
+
+  it('keeps an extract that holds a line the longer statement doesn’t from going in', async () => {
+    for (const [name, iban, shape] of [
+      ['Extract with more, timed', 'NL20ABNA0417164317', (b: Buffer) => b],
+      ['Extract with more, days only', 'NL90ABNA0417164318', daysOnly],
+    ] as const) {
+      const adminId = await administration(name);
+      await bankAccount(adminId, iban);
+      const month = statement(
+        iban,
+        'LONG-M',
+        ['2026-01-01T00:00:00', '2026-01-10T23:59:59'],
+        ['100.00', '90.00'],
+        plain('10.00', 'DBIT', '2026-01-07', 'Thee'),
+      );
+      // The 7th whole, as the longer statement has it too, with a lunch that one doesn't hold.
+      const extract = statement(
+        iban,
+        'LONG-X',
+        ['2026-01-06T00:00:00', '2026-01-08T23:59:59'],
+        ['100.00', '70.00'],
+        plain('10.00', 'DBIT', '2026-01-07', 'Thee') + plain('20.00', 'DBIT', '2026-01-07', 'Lunch'),
+      );
+      expect((await run((await preview(adminId, 'month.xml', shape(month))).id)).import.status, name).toBe(
+        'done',
+      );
+      const imp = await preview(adminId, 'extract.xml', shape(extract));
+      expect(codes(imp), name).toEqual(['unclear_repeat statement LONG-X line 2']);
+    }
+  });
+});
+
+describe('a file whose copies with days only come first', () => {
+  it('says each gap between its statements, by their times, and nothing adds up', async () => {
+    const adminId = await administration('Gaps behind copies');
+    const iban = 'NL63ABNA0417164319';
+    await bankAccount(adminId, iban);
+    const part = (id: string, hours: [string, string], balances: [string, string], entry: string) =>
+      statement(iban, id, [`2026-01-05T${hours[0]}`, `2026-01-05T${hours[1]}`], balances, entry);
+    // By the bank's times €100 → €90, then €80 → €60, then €70 → €40: two gaps of €10 that cancel out.
+    const early = part(
+      'GAP-A',
+      ['08:00:00', '10:00:00'],
+      ['100.00', '90.00'],
+      plain('10.00', 'DBIT', '2026-01-05', 'Koffie'),
+    );
+    const middle = part(
+      'GAP-B',
+      ['10:00:00', '14:00:00'],
+      ['80.00', '60.00'],
+      plain('20.00', 'DBIT', '2026-01-05', 'Lunch'),
+    );
+    const late = part(
+      'GAP-C',
+      ['14:00:00', '18:00:00'],
+      ['70.00', '40.00'],
+      plain('30.00', 'DBIT', '2026-01-05', 'Taxi'),
+    );
+    const bytes = together(daysOnly(late), daysOnly(middle), early, middle, late);
+    const imp = await preview(adminId, 'gaps.xml', bytes);
+    expect(imp.preview.problems).toEqual([
+      { code: 'balance_mismatch', at: 'statement GAP-B opening', blocking: false },
+      { code: 'balance_mismatch', at: 'statement GAP-C opening', blocking: false },
+    ]);
+    expect(imp.preview.counts).toMatchObject({
+      statements: 5,
+      bankLines: 5,
+      bankLinesNew: 3,
+      bankLinesRepeated: 2,
+    });
+    expect(imp.preview.bank).toMatchObject({ opening: 10000, closing: 4000, addsUp: false });
+    // Its run stores each statement once, in the order its chunks are cut.
+    expect((await run(imp.id)).import.summary).toMatchObject({ statements: 3, bankLines: 3 });
+    expect(await stored(adminId)).toEqual({ statements: 3, lines: 3 });
+  });
+});
