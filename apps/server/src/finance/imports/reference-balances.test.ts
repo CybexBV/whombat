@@ -127,4 +127,14 @@ describe('the accountant’s month-end balances an audit file gives', () => {
       );
     }
   });
+
+  it('refuses an opening date it can’t read, for its figures and for the books, rather than take the first day', () => {
+    const unreadable = parseXaf(openingOn('2026-03-1'));
+    const refused = { code: 'unreadable', at: 'opening date', blocking: true };
+    expect(referenceBalances(unreadable).problems).toContainEqual(refused);
+    const books = openingFromXaf(unreadable);
+    expect(books.problems).toContainEqual(refused);
+    // Its day stays unknown: nothing stands in for it.
+    expect(unreadable.opening?.date).toBeNull();
+  });
 });

@@ -283,8 +283,13 @@ export function parseOpenItemsCsv(input: string | Uint8Array, currency: string):
     const invoiceNumber = cell(cells, columns.invoiceNumber);
     const sideText = cell(cells, columns.side).toLowerCase();
     const side = RECEIVABLE.has(sideText) ? 'receivable' : PAYABLE.has(sideText) ? 'payable' : null;
-    if (!counterparty || !invoiceNumber || !side) {
+    if (!counterparty || !invoiceNumber || !sideText) {
       problems.add('missing_field', at);
+      continue;
+    }
+    // A side the row gives but that is neither is said as one that can't be read, not as one left out.
+    if (!side) {
+      problems.add('unreadable', at);
       continue;
     }
     const date = parseDateText(cell(cells, columns.date));

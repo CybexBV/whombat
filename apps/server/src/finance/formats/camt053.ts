@@ -6,7 +6,8 @@
  *
  * Every amount is read in the statement's own currency with that currency's decimals: an amount in another currency,
  * a currency whose decimals Whombat doesn't know, more decimals than the currency has, or a line booked outside the
- * statement's days is a problem of the statement (`problems`), never rounded or added up with the rest.
+ * statement's days is a problem of the statement (`problems`), never rounded or added up with the rest. So is a day or
+ * a status the file gives but that can't be read: it is never taken for one the file left out.
  *
  * Every line gets a hash from what it says (not from the statement it came in), so the same line in an overlapping
  * statement, in this file or a later one, can be recognised as one already imported. Identical lines within one
@@ -101,9 +102,20 @@ const clip = (value: string | null, max: number): string | null =>
 
 /** A date from a `Dt` or `DtTm` element: the calendar day as written. */
 function dateIn(element: XmlElement | null): FinanceDate | null {
-  const text = (textAt(element, 'Dt') ?? textAt(element, 'DtTm') ?? textOf(element))?.slice(0, 10) ?? null;
-  return isCalendarDate(text) ? text : null;
+  const day = dayIn(element);
+  return day === 'unreadable' ? null : day;
 }
+
+/** The day a `Dt` or `DtTm` element gives: null when there is none, `unreadable` when it gives one that isn't a day. */
+function dayIn(element: XmlElement | null): FinanceDate | null | 'unreadable' {
+  const text = textAt(element, 'Dt') ?? textAt(element, 'DtTm') ?? textOf(element);
+  if (text === null) return null;
+  const day = text.slice(0, 10);
+  return isCalendarDate(day) ? day : 'unreadable';
+}
+
+/** The statuses of an entry the bank hasn't booked yet: left out. Any other but `BOOK` can't be read. */
+const NOT_BOOKED = new Set(['PDNG', 'INFO', 'FUTR']);
 
 type AmountRead = { ok: true; value: number } | { ok: false; code: CamtProblem['code'] };
 
@@ -194,6 +206,8 @@ function statement(element: XmlElement, index: number): CamtStatement {
     // Older versions write the status as text, newer ones in a code element.
     const status = textAt(ntry, 'Sts', 'Cd') ?? textAt(ntry, 'Sts');
     if (status && status !== 'BOOK') {
+      // A status it can't read is no reason to leave the line out unseen.
+      if (!NOT_BOOKED.has(status)) problem('unreadable', placeAt`statement ${name} line ${n + 1}`);
       skipped++;
       continue;
     }
@@ -202,10 +216,25 @@ function statement(element: XmlElement, index: number): CamtStatement {
       problem(read?.code ?? 'unreadable', placeAt`statement ${name} line ${n + 1}`);
       continue;
     }
+    if (dayIn(kid(ntry, 'BookgDt')) === 'unreadable' || dayIn(kid(ntry, 'ValDt')) === 'unreadable') {
+      problem('unreadable', placeAt`statement ${name} line ${n + 1}`);
+      continue;
+    }
     entries.push(entryOf(ntry, read.value, iban, currency as string, seen, n + 1));
   }
 
   const range = kid(element, 'FrToDt');
+  // The statement's days as it gives them; one it gives that can't be read is never made up from its balances or lines.
+  const given = [
+    textAt(range, 'FrDtTm') ?? textAt(range, 'FrDt'),
+    textAt(range, 'ToDtTm') ?? textAt(range, 'ToDt'),
+  ];
+  if (
+    given.some((text) => text !== null && !dateOf(text)) ||
+    dayIn(kid(opening, 'Dt')) === 'unreadable' ||
+    dayIn(kid(closing, 'Dt')) === 'unreadable'
+  )
+    problem('unreadable', placeAt`statement ${name} dates`);
   const bookingDates = entries
     .map((e) => e.bookingDate)
     .filter((d): d is string => !!d)

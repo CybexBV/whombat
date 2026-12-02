@@ -208,3 +208,40 @@ describe('what isn’t a camt.053 statement', () => {
     expect(code('<Document><BkToCstmrStmt></Document>')).toBe('malformed');
   });
 });
+
+describe('a day or status a statement gives but that can’t be read', () => {
+  const said = (xml: string) =>
+    parseCamt053(xml)
+      .statements[0]?.problems.filter((p) => p.code === 'unreadable')
+      .map((p) => p.at);
+
+  it('refuses a line’s status it can’t read, and leaves out one the bank hasn’t booked without a word', () => {
+    expect(said(v02('111.00', received.replace('<Sts>BOOK</Sts>', '<Sts>BOKD</Sts>')))).toEqual([
+      'statement S-1 line 1',
+    ]);
+    const pending = parseCamt053(v02('10.00', received.replace('<Sts>BOOK</Sts>', '<Sts>PDNG</Sts>')));
+    expect(pending.statements[0]).toMatchObject({ skipped: 1, problems: [] });
+  });
+
+  it('refuses a value day it can’t read, never storing the line without one', () => {
+    const file = parseCamt053(
+      v02('111.00', received.replace('<ValDt><Dt>2026-12-01', '<ValDt><Dt>2026-12-1')),
+    );
+    expect(file.statements[0]?.problems.map((p) => p.at)).toContain('statement S-1 line 1');
+    expect(file.statements[0]?.entries).toEqual([]);
+  });
+
+  it('refuses statement days it can’t read, never taking them from its balances or lines', () => {
+    const range = '<Acct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></Acct>';
+    const withDays = (from: string) =>
+      v02('111.00', received).replace(
+        range,
+        `<FrToDt><FrDtTm>${from}</FrDtTm><ToDtTm>2026-12-01T23:59:59</ToDtTm></FrToDt>${range}`,
+      );
+    expect(said(withDays('2026-11-30T00:00:00'))).toEqual([]);
+    expect(said(withDays('2026-13-30T00:00:00'))).toEqual(['statement S-1 dates']);
+    expect(
+      said(v02('111.00', received).replace('<Dt><Dt>2026-11-30</Dt></Dt>', '<Dt><Dt>2026-11-31</Dt></Dt>')),
+    ).toEqual(['statement S-1 dates']);
+  });
+});

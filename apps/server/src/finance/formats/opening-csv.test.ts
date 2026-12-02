@@ -163,7 +163,8 @@ describe('open items as CSV', () => {
     expect(codes(csv.problems)).toEqual([
       'missing_field @ line 2',
       'unreadable @ line 3',
-      'missing_field @ line 4',
+      // A side the row gives that is neither: one it can't read, not one it left out.
+      'unreadable @ line 4',
       'unreadable @ line 5',
     ]);
   });

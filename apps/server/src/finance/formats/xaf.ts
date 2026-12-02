@@ -13,6 +13,10 @@
  *
  * Amounts are read at their currency's scale and never rounded: an amount with more decimals than its currency has
  * can't be booked as written, so it is a problem, and a currency Whombat doesn't know the scale of isn't read at all.
+ *
+ * A value the file gives but that can't be read (a day, a currency, a debit or credit side, an account's or an
+ * invoice's kind, a count) is a blocking problem, never taken for one the file left out: only a value that isn't there
+ * takes the default said where it is used (the first day for the opening, the sign for the side).
  */
 
 import type { FinanceDate, ImportProblem, PostalAddress } from '@whombat/core';
@@ -175,23 +179,33 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   const problem = (code: ImportProblem['code'], at: string | null, blocking: boolean) => {
     if (problems.length < PROBLEMS_MAX) problems.push({ code, at: clip(at, 80), blocking });
   };
+  // A day the file gives under `name`, or null when it gives none. One it gives that isn't a calendar day is a problem:
+  // taken for one left out, the default in its place would put the figures on another day.
+  const dayAt = (holder: XmlElement | null, name: string, at: string): FinanceDate | null => {
+    const text = textAt(holder, name);
+    const day = date(text);
+    if (text !== null && !day) problem('unreadable', at, true);
+    return day;
+  };
 
   const headerElement = kid(root, 'header');
+  const currencyText = textAt(headerElement, 'curCode')?.toUpperCase() ?? null;
   const header: XafFile['header'] = {
     fiscalYear: clip(textAt(headerElement, 'fiscalYear'), 20),
-    startDate: date(textAt(headerElement, 'startDate')),
-    endDate: date(textAt(headerElement, 'endDate')),
-    currency: textAt(headerElement, 'curCode')?.toUpperCase() ?? null,
+    startDate: dayAt(headerElement, 'startDate', 'header start date'),
+    endDate: dayAt(headerElement, 'endDate', 'header end date'),
+    currency: currencyText && /^[A-Z]{3}$/.test(currencyText) ? currencyText : null,
     software: clip(textAt(headerElement, 'softwareDesc'), 100),
     softwareVersion: clip(textAt(headerElement, 'softwareVersion'), 40),
     created: date(textAt(headerElement, 'dateCreated')),
   };
   if (!headerElement) problem('missing_field', 'header', true);
-  if (!header.startDate || !header.endDate) problem('missing_field', 'header dates', true);
-  if (!header.currency || !/^[A-Z]{3}$/.test(header.currency)) {
-    header.currency = header.currency && /^[A-Z]{3}$/.test(header.currency) ? header.currency : null;
-    problem('missing_field', 'header currency', false);
-  } else if (!isKnownCurrency(header.currency)) {
+  if (textAt(headerElement, 'startDate') === null || textAt(headerElement, 'endDate') === null)
+    problem('missing_field', 'header dates', true);
+  // Only a file that names no currency is taken in euros; one it names but that can't be read isn't read at all.
+  if (currencyText === null) problem('missing_field', 'header currency', false);
+  else if (!header.currency) problem('unreadable', 'header currency', true);
+  else if (!isKnownCurrency(header.currency)) {
     // Its decimals are unknown, so no amount in the file can be read as meant.
     problem('other_currency', `header currency ${header.currency}`, true);
   }
@@ -230,6 +244,8 @@ export function parseXaf(input: string | Uint8Array): XafFile {
       continue;
     }
     const type = textAt(account, 'accTp')?.toUpperCase();
+    // Balance sheet or profit and loss decides the account's type; a kind the file gives that is neither isn't guessed.
+    if (type && type !== 'B' && type !== 'P') problem('unreadable', placeAt`account ${code} type`, true);
     accounts.push({
       code,
       name: clip(textAt(account, 'accDesc'), 200) ?? code,
@@ -282,8 +298,13 @@ export function parseXaf(input: string | Uint8Array): XafFile {
         problem('unreadable', where, true);
         return null;
       }
-      const side = textAt(holder, 'amntTp')?.toUpperCase();
-      const debit = side === 'C' ? value < 0 : side === 'D' ? value >= 0 : value >= 0;
+      const side = textAt(holder, 'amntTp')?.toUpperCase() ?? null;
+      // Without a side the sign says it; a side the file gives that is neither debit nor credit isn't read as one.
+      if (side !== null && side !== 'C' && side !== 'D') {
+        problem('unreadable', where, true);
+        return null;
+      }
+      const debit = side === 'C' ? value < 0 : value >= 0;
       return debit ? { debit: Math.abs(value), credit: 0 } : { debit: 0, credit: Math.abs(value) };
     }
     const debitText = textAt(holder, 'debitAmount') ?? textAt(holder, 'debitAmnt');
@@ -340,6 +361,11 @@ export function parseXaf(input: string | Uint8Array): XafFile {
           continue;
         }
         const side = textAt(line, 'invPurSalTp')?.toUpperCase();
+        // A sales or purchase invoice decides who owes whom; a kind the file gives that is neither isn't guessed.
+        if (side && side !== 'S' && side !== 'P') {
+          problem('unreadable', placeAt`open item ${itemNr} side`, true);
+          continue;
+        }
         items.push({
           accountCode: lineNr ? (accountOfLine.get(lineNr) ?? null) : null,
           relationId: clip(textAt(line, 'custSupID'), 40),
@@ -352,7 +378,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
       }
     }
     opening = {
-      date: date(textAt(openingElement, 'opBalDate')),
+      date: dayAt(openingElement, 'opBalDate', 'opening date'),
       lines,
       hasItems: subledgers.length > 0,
       items,
@@ -390,7 +416,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     for (const transactionElement of kids(journalElement, 'transaction')) {
       const nr = textAt(transactionElement, 'nr') ?? String(journal.transactions.length + 1);
       const where = placeAt`journal ${journal.id} transaction ${nr}`;
-      const trDate = date(textAt(transactionElement, 'trDt'));
+      const trDate = dayAt(transactionElement, 'trDt', placeAt`journal ${journal.id} transaction ${nr} date`);
       const lines: XafLine[] = [];
       for (const lineElement of kids(transactionElement, 'trLine')) {
         const code = textAt(lineElement, 'accID');
@@ -410,7 +436,15 @@ export function parseXaf(input: string | Uint8Array): XafFile {
           nr: clip(textAt(lineElement, 'nr'), 20),
           accountCode: code,
           ...amount,
-          date: date(textAt(lineElement, 'effDate')) ?? trDate,
+          // A line's own day, or the transaction's when it gives none (not when it gives one that can't be read).
+          date:
+            textAt(lineElement, 'effDate') === null
+              ? trDate
+              : dayAt(
+                  lineElement,
+                  'effDate',
+                  placeAt`journal ${journal.id} transaction ${nr} line ${textAt(lineElement, 'nr') ?? lines.length + 1} date`,
+                ),
           description: clip(textAt(lineElement, 'desc'), 200),
           documentRef: clip(textAt(lineElement, 'docRef'), 80),
           relationId: clip(textAt(lineElement, 'custSupID'), 40),
@@ -483,11 +517,12 @@ function compareDeclared(
   };
   const debit = declared('totalDebit');
   const credit = declared('totalCredit');
-  const lines = Number(textAt(element, 'linesCount'));
   if ((debit !== 'absent' && debit !== read.debit) || (credit !== 'absent' && credit !== read.credit)) {
     problem('balance_mismatch', `${where} totals`, true);
   }
-  if (textAt(element, 'linesCount') !== null && Number.isInteger(lines) && lines !== read.lines) {
+  // A declared count that isn't a whole number can't confirm the lines either.
+  const lines = textAt(element, 'linesCount');
+  if (lines !== null && (!/^\d+$/.test(lines) || Number(lines) !== read.lines)) {
     problem('balance_mismatch', `${where} line count`, true);
   }
 }

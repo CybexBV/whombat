@@ -920,6 +920,33 @@ describe('the accountant’s balances from two exports of one year', () => {
     expect(await entriesOf(march)).toBe(0);
   });
 
+  it('refuses an opening date it can’t read for both targets, in the preview and when it runs', async () => {
+    const text = fixture('xaf32-opening-two-journals.xaf').toString('utf8');
+    const unreadable = Buffer.from(text.replace('<opBalDate>2026-01-01', '<opBalDate>2026-03-1'));
+    const refused = { code: 'unreadable', at: 'opening date', blocking: true };
+    for (const target of ['books', 'reference'] as const) {
+      const adminId = await administration(`Unreadable opening ${target}`, '2026-01-01', FIXTURE_COMPANY);
+      const imp = await preview({
+        administrationId: adminId,
+        kind: 'xaf',
+        documentId: await upload(`auditfile-unreadable-${target}.xaf`, unreadable, adminId),
+        ...(target === 'reference' ? { target } : {}),
+      });
+      expect(imp.preview.problems, target).toContainEqual(refused);
+      expect((await call('POST', `/imports/${imp.id}/run`)).statusCode, target).toBe(409);
+      // A preview kept from before the check: running it reads the file again and refuses before anything is written.
+      await t.services.db
+        .update(financeImports)
+        .set({ preview: { ...imp.preview, problems: [] } })
+        .where(eq(financeImports.id, imp.id));
+      const ran = await run(imp.id);
+      expect(ran.status, target).toBe('failed');
+      expect(ran.error.problems, target).toContainEqual(refused);
+      expect(await entriesOf(adminId), target).toBe(0);
+      expect(await rowsByImport(adminId), target).toEqual({});
+    }
+  });
+
   it('refuses a stopped import that goes on after the other replaced its year', async () => {
     const { adminId, a, b } = await aHalfway('Two exports stopped');
     const replaced = await run(b);
