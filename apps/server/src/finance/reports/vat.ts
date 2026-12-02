@@ -59,6 +59,32 @@ export function requireEuroBooks(administration: Pick<AdministrationRow, 'baseCu
 }
 
 /**
+ * How reversals count in one return's list of entries to look at. A reversal and the entry it undoes cancel out only
+ * when the return holds both, and then neither is listed. When the return holds only one of them, that one is judged
+ * on its own: an earlier quarter keeps its warning when the reversal lands in a later one, and the reversal is listed
+ * where it lands when what it undoes didn't fit. A reversal copies its original's lines, codes and currencies one for
+ * one but books no invoice of its own, so its rounding is measured by the original's invoice (`evidence`): undoing an
+ * invoice whose lines were each rounded is no misfit either.
+ */
+export function reversalPairs<Entry>(
+  entries: ReadonlyMap<string, Entry>,
+  reverses: (entry: Entry) => string | null,
+): { cancelled: Set<string>; evidence: (entryId: string) => string } {
+  const cancelled = new Set<string>();
+  for (const [entryId, entry] of entries) {
+    const original = reverses(entry);
+    if (original === null || !entries.has(original)) continue;
+    cancelled.add(entryId);
+    cancelled.add(original);
+  }
+  const evidence = (entryId: string) => {
+    const entry = entries.get(entryId);
+    return (entry === undefined ? null : reverses(entry)) ?? entryId;
+  };
+  return { cancelled, evidence };
+}
+
+/**
  * The return for a period, read in one snapshot: its figures and whether its months are closed come from the same
  * moment, so a posting between the two reads can't make an open figure look final.
  */
@@ -85,9 +111,7 @@ async function readVatReport(
       debit: financeLines.debit,
       credit: financeLines.credit,
       sourceCurrency: financeLines.sourceCurrency,
-      // A reversal, and an entry reversed since, are a correction and what it undoes.
-      corrected: sql<boolean>`${financeEntries.reversesEntryId} is not null or exists (
-        select 1 from finance_entries undoing where undoing.reverses_entry_id = ${financeEntries.id})`,
+      reverses: financeEntries.reversesEntryId,
       accountId: financeAccounts.id,
       type: financeAccounts.type,
       role: financeAccounts.role,
@@ -120,22 +144,25 @@ async function readVatReport(
   });
   // A sale or a purchase at 21% or 9% whose VAT isn't that share of what it is on (as posting tells a sale's) counts as
   // booked and is listed to look at. A seller may round each line of its invoice, so an entry that doesn't fit by its
-  // own lines is measured again by the lines of the invoice it books. A reversal and what it undoes are left alone: the
-  // owner corrected that entry already.
-  const mismatched = (entry: typeof lines, invoiceLines?: InvoiceLines) =>
-    entry[0]?.corrected
+  // own lines is measured again by the lines of the invoice it books.
+  const { cancelled, evidence } = reversalPairs(byEntry, (entry) => entry[0]?.reverses ?? null);
+  const mismatched = (entryId: string, entry: typeof lines, invoiceLines?: InvoiceLines) =>
+    cancelled.has(entryId)
       ? []
       : [
           ...dutchVatMisfits(entry, accountOf, 'sale', invoiceLines),
           ...dutchVatMisfits(entry, accountOf, 'purchase', invoiceLines),
         ];
-  const unfit = [...byEntry.entries()].filter(([, entry]) => mismatched(entry).length > 0);
+  const unfit = [...byEntry.entries()].filter(([entryId, entry]) => mismatched(entryId, entry).length > 0);
   const invoiceLines = await entryInvoiceLines(
     db,
-    unfit.map(([entryId]) => entryId),
+    unfit.map(([entryId]) => evidence(entryId)),
   );
   const looks = new Map(
-    unfit.map(([entryId, entry]) => [entryId, new Set(mismatched(entry, invoiceLines.get(entryId)))]),
+    unfit.map(([entryId, entry]) => [
+      entryId,
+      new Set(mismatched(entryId, entry, invoiceLines.get(evidence(entryId)))),
+    ]),
   );
   // A line whose code doesn't fit where it stands (as posting tells it) is listed for review and counted nowhere.
   const items = [...byEntry.values()].flatMap((entry) => {

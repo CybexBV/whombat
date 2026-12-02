@@ -766,8 +766,10 @@ the list. One entry comes with its trail:
   checks it) is listed to review and counts nowhere. An entry at 21% or 9% whose VAT isn't that rate of what it is on
   (core's `dutchVatMisfits`: a sale as posting checks it, and a purchase's input VAT against its base, input VAT without
   a code counted with it) counts as booked and is listed as `vat_mismatch`, its first base line; only entries that
-  don't fit by their own lines have their invoice's lines read (`entryInvoiceLines`). A reversal, and an entry reversed
-  since, aren't listed. Lines are read in the journal's order, so the list follows it. An account a bank account books on is the bank, whatever role the
+  don't fit by their own lines have their invoice's lines read (`entryInvoiceLines`). A reversal and the entry it undoes
+  cancel each other out, and neither is listed, only when the return holds both (`reversalPairs`); a return that holds
+  one of them judges it on its own, a reversal measured by the invoice of the entry it undoes, whose lines it copies.
+  Lines are read in the journal's order, so the list follows it. An account a bank account books on is the bank, whatever role the
   chart gives it: its lines count nowhere, and one with a VAT code is listed to review. Settings change which accounts
   are the bank only while the return reads none of their lines, so a mapping never changes a return already counted.
   A base is always the line's booked amount, never the VAT base the line names. The return is read in one
@@ -1176,7 +1178,9 @@ bank account books on as the bank at saving and posting, and a statement line on
 something else. `ledger/sales-vat.int.test.ts` holds back a sale at 21% or 9% without its VAT or with another rate's,
 posts a correct sale, a credit note, lines rounded one by one, the codes without VAT and a drafted invoice whose lines
 were each rounded, and checks that the return lists a sale written before the check and a purchase whose VAT doesn't
-fit, and stops listing the sale once it is reversed. `booking/line-links.int.test.ts` checks a line's
+fit, and stops listing the sale once it is reversed in the same quarter. An entry reversed in a later quarter stays
+listed in its own and its reversal is listed in the later one, while the year's return lists neither; an invoice whose
+lines were each rounded, reversed in the next quarter, is listed in neither. `booking/line-links.int.test.ts` checks a line's
 counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
