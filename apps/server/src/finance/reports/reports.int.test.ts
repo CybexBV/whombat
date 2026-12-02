@@ -557,6 +557,7 @@ describe('the comparison with the accountant', () => {
     expect(res.statusCode, res.body).toBe(200);
     return res.json() as {
       hasReference: { balances: boolean; vat: boolean };
+      vatToReview?: number;
       rows: {
         scope: string;
         key: string;
@@ -575,6 +576,10 @@ describe('the comparison with the accountant', () => {
   it('says there is nothing to compare with before the accountant’s figures are in', async () => {
     const view = await compare();
     expect(view.hasReference).toEqual({ balances: false, vat: false });
+    // The books' return's lines to review, counted as the VAT report counts them.
+    const vat = await call('GET', `/reports/vat?administrationId=${admin}&period=2027-Q1`);
+    expect(vat.statusCode, vat.body).toBe(200);
+    expect(view.vatToReview).toBe(vat.json().toReviewCount);
     expect(new Set(view.rows.map((r) => r.status))).toEqual(new Set(['no_reference']));
     expect(await differences()).toEqual([]);
   });

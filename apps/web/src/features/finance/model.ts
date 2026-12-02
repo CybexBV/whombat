@@ -11,6 +11,7 @@ import type {
   DossierStatus,
   FieldEvidence,
   FinanceAccount,
+  FinanceComparison,
   FinanceCounts,
   FinanceDossier,
   FinanceDossierSummary,
@@ -908,6 +909,36 @@ export function importSummaryParts(imp: Pick<FinanceImport, 'kind' | 'summary'>)
 /** The comparison's differences still to explain. */
 export function openDifferences(rows: readonly ComparisonRow[]): number {
   return rows.filter((r) => r.status === 'open').length;
+}
+
+/** What the comparison's header says: what is compared, what differs, and what can still change. */
+export interface ComparisonState {
+  /** Differences still to explain. */
+  open: number;
+  /** Differences explained: still differences, shown as explained. */
+  explained: number;
+  /** The accountant's figures that weren't supplied for the period, so that side isn't compared. */
+  missing: ('vat' | 'balances')[];
+  /** Lines the books' VAT return still waits on, said when the accountant's VAT figures are compared. */
+  vatToReview: number;
+  /** Only when every figure of both sides was compared, none differs and the VAT return waits on nothing. */
+  allSame: boolean;
+}
+
+export function comparisonState(
+  cmp: Pick<FinanceComparison, 'rows' | 'hasReference' | 'vatToReview'>,
+): ComparisonState {
+  const open = openDifferences(cmp.rows);
+  const explained = cmp.rows.filter((r) => r.status === 'explained').length;
+  const missing = (['vat', 'balances'] as const).filter((side) => !cmp.hasReference[side]);
+  const vatToReview = cmp.hasReference.vat ? (cmp.vatToReview ?? 0) : 0;
+  return {
+    open,
+    explained,
+    missing,
+    vatToReview,
+    allSame: open === 0 && explained === 0 && missing.length === 0 && vatToReview === 0,
+  };
 }
 
 /** The last day VAT for a period is due: the end of the month after it. */

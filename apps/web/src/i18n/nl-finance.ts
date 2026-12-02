@@ -343,6 +343,8 @@ export const NL_FINANCE = {
   'fin.bank.add': 'Afschrift toevoegen',
   'fin.bank.missing':
     'Tussen {from} en {to} ontbreekt {amount}. Misschien mist er een afschrift: importeer het om dit op te lossen.',
+  'fin.bank.beforeUnknown':
+    'Welk afschrift hiervoor komt is niet te zien, dus of er een tussen mist, wordt niet gecontroleerd.',
   'fin.bank.toBook': '{n} te boeken',
   'fin.bank.lines': 'Te boeken',
   'fin.bank.col.date': 'Datum',
@@ -486,6 +488,23 @@ export const NL_FINANCE = {
     other: '{n} verschillen om uit te leggen.',
   },
   'fin.cmp.allSame': 'Alles komt overeen met de cijfers van je accountant.',
+  'fin.cmp.allExplained': {
+    one: 'Geen verschillen meer om uit te leggen: het ene verschil is uitgelegd.',
+    other: 'Geen verschillen meer om uit te leggen: alle {n} verschillen zijn uitgelegd.',
+  },
+  'fin.cmp.alsoExplained': {
+    one: '1 ander verschil is uitgelegd.',
+    other: '{n} andere verschillen zijn uitgelegd.',
+  },
+  'fin.cmp.comparedSame': 'De vergeleken cijfers komen overeen met die van je accountant.',
+  'fin.cmp.noVatFigures':
+    'De btw-aangifte van je accountant voor deze periode is er niet, dus de btw wordt niet vergeleken.',
+  'fin.cmp.noBalanceFigures':
+    'De saldi van je accountant voor deze periode zijn er niet, dus de rekeningen worden niet vergeleken.',
+  'fin.cmp.vatToReview': {
+    one: 'Deze btw-aangifte heeft nog 1 regel om na te kijken, dus de cijfers kunnen nog veranderen.',
+    other: 'Deze btw-aangifte heeft nog {n} regels om na te kijken, dus de cijfers kunnen nog veranderen.',
+  },
   'fin.cmp.noReference': 'Nog geen cijfers van je accountant voor deze periode. Importeer ze bij Importeren.',
   'fin.cmp.waiting':
     'De cijfers van je accountant voor deze periode komen nog binnen. De vergelijking verschijnt zodra het importeren klaar is.',

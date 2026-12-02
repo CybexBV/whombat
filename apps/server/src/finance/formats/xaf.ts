@@ -150,13 +150,13 @@ const clip = (value: string | null, max: number): string | null =>
 /**
  * A day as the file writes it: an `xsd:date` (`2026-01-01`, a time zone after it at most) or a date-time on that day.
  * The whole value is read, so a day followed by anything else (`2026-01-01broken`) isn't one: read as its first ten
- * characters, it would put the figures on a day the file never gave.
+ * characters, it would put the figures on a day the file never gave. A time zone is one XML allows, ±14:00 at most.
  */
 export function xafDay(text: string | null): FinanceDate | null {
   const m =
     text === null
       ? null
-      : /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)?$/.exec(
+      : /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))?$/.exec(
           text,
         );
   const day = m?.[1] ?? null;
@@ -191,12 +191,11 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   const problem = (code: ImportProblem['code'], at: string | null, blocking: boolean) => {
     if (problems.length < PROBLEMS_MAX) problems.push({ code, at: clip(at, 80), blocking });
   };
-  // A day the file gives under `name`, or null when it gives none. One it gives that isn't a calendar day is a problem:
-  // taken for one left out, the default in its place would put the figures on another day.
+  // A day the file gives under `name`, or null when it gives none. One it gives that isn't a calendar day is a problem,
+  // an empty element too: taken for one left out, the default in its place would put the figures on another day.
   const dayAt = (holder: XmlElement | null, name: string, at: string): FinanceDate | null => {
-    const text = textAt(holder, name);
-    const day = xafDay(text);
-    if (text !== null && !day) problem('unreadable', at, true);
+    const day = xafDay(textAt(holder, name));
+    if (kid(holder, name) !== null && !day) problem('unreadable', at, true);
     return day;
   };
 
@@ -212,7 +211,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     created: xafDay(textAt(headerElement, 'dateCreated')),
   };
   if (!headerElement) problem('missing_field', 'header', true);
-  if (textAt(headerElement, 'startDate') === null || textAt(headerElement, 'endDate') === null)
+  if (kid(headerElement, 'startDate') === null || kid(headerElement, 'endDate') === null)
     problem('missing_field', 'header dates', true);
   // Days that run backwards give no year: neither the books' opening nor the accountant's month ends can be read from
   // them, so the file is refused here, for every import that reads it.
@@ -452,9 +451,10 @@ export function parseXaf(input: string | Uint8Array): XafFile {
           nr: clip(textAt(lineElement, 'nr'), 20),
           accountCode: code,
           ...amount,
-          // A line's own day, or the transaction's when it gives none (not when it gives one that can't be read).
+          // A line's own day, or the transaction's when it gives none (not when it gives one that can't be read, or an
+          // empty one).
           date:
-            textAt(lineElement, 'effDate') === null
+            kid(lineElement, 'effDate') === null
               ? trDate
               : dayAt(
                   lineElement,

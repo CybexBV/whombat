@@ -102,8 +102,8 @@ export interface OpenItemRow extends OpenItemFacts {
   entryDate: string;
   /**
    * What the item came to in its own direction before payments (invoices and credit notes on it), less what reversals
-   * took back. An opening balance's item is what the opening imports posted on it, corrections included: what is open
-   * apart from that was paid (or settled another way).
+   * took back. An opening balance's item is what the opening imports posted on it, corrections and their reversals
+   * included: what is open apart from that was paid (or settled another way).
    */
   original: number;
   dossierId: string | null;
@@ -144,8 +144,11 @@ async function readOpenItems(
     ...(options.at ? [lte(financeEntries.entryDate, options.at)] : []),
   ];
   // What an opening import posts on an item says what the item came to on the books' first day: a later opening file
-  // that corrects it (€100 to €80) changes what it came to, both ways, and is never a payment of it.
-  const opening = sql`(${financeEntries.kind} = 'opening' and ${financeEntries.importId} is not null)`;
+  // that corrects it (€100 to €80) changes what it came to, both ways, and is never a payment of it. Reversing such an
+  // entry undoes that change the same way (the correction reversed, it came to €100 again), so it counts as one too.
+  const opening = sql`(${financeEntries.kind} = 'opening' and (${financeEntries.importId} is not null or exists (
+    select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
+      and brought.kind = 'opening' and brought.import_id is not null)))`;
   const sums = await db
     .select({
       adminId: financeLines.adminId,

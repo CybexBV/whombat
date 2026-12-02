@@ -1,4 +1,5 @@
 import type {
+  ComparisonRow,
   FinanceAccount,
   FinanceCounts,
   FinanceDossierSummary,
@@ -23,6 +24,7 @@ import {
   checkLines,
   chooseVat,
   chooseVatLines,
+  comparisonState,
   type DraftRow,
   daysLate,
   documentCounts,
@@ -734,6 +736,47 @@ describe('reports', () => {
     expect(daysLate('2027-04-05', '2027-04-14')).toBe(9);
     expect(daysLate('2027-04-14', '2027-04-14')).toBe(0);
     expect(daysLate('2027-05-09', '2027-04-14')).toBe(0);
+  });
+
+  it('says the comparison matches only when everything was compared, nothing differs and VAT waits on nothing', () => {
+    const row = (status: ComparisonRow['status']): ComparisonRow => ({
+      scope: 'account',
+      key: '1100',
+      name: 'Bank',
+      ours: 1000,
+      theirs: status === 'same' ? 1000 : 0,
+      difference: status === 'same' ? 0 : 1000,
+      differenceId: null,
+      status,
+    });
+    const both = { vat: true, balances: true };
+    expect(comparisonState({ rows: [row('same')], hasReference: both, vatToReview: 0 })).toEqual({
+      open: 0,
+      explained: 0,
+      missing: [],
+      vatToReview: 0,
+      allSame: true,
+    });
+    // An explained €10 is still a difference.
+    expect(comparisonState({ rows: [row('explained')], hasReference: both, vatToReview: 0 })).toMatchObject({
+      open: 0,
+      explained: 1,
+      allSame: false,
+    });
+    expect(comparisonState({ rows: [row('open'), row('explained')], hasReference: both })).toMatchObject({
+      open: 1,
+      explained: 1,
+      allSame: false,
+    });
+    // Only one side of the accountant's figures supplied.
+    expect(
+      comparisonState({ rows: [row('same')], hasReference: { vat: false, balances: true }, vatToReview: 4 }),
+    ).toMatchObject({ missing: ['vat'], vatToReview: 0, allSame: false });
+    // Matching VAT figures while the return still waits on lines.
+    expect(comparisonState({ rows: [row('same')], hasReference: both, vatToReview: 2 })).toMatchObject({
+      vatToReview: 2,
+      allSame: false,
+    });
   });
 
   it('dues VAT at the end of the month after the period', () => {

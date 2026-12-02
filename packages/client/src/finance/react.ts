@@ -5,7 +5,14 @@
  * read once it is done, as `finance.changed` does for the other devices; a change refused as stale puts the object as it
  * is now in the cache, so the screen shows it. Works in React DOM and React Native.
  */
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import type { FinanceAdministration, FinanceDossier, FinanceProposal, ImportKind } from '@whombat/core';
 import {
   type AnyEndpoint,
@@ -117,6 +124,44 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
   });
 }
 export const useFinanceVat = read(f.reportsVat);
+
+/**
+ * A Finance list a screen shows a page at a time with Show more (the Bank's lines to book, an account's ledger, a VAT
+ * return's lines to review): the pages shown are one chain from the first page, each read from the cursor the page
+ * before it gives (`next`). When the books change the whole chain is read again from its first page, each page from
+ * the cursor the page before it gives now, and shown at once: a row that moved across a page boundary (a line booked,
+ * one backdated near the top) is neither shown twice nor skipped. Another query (a business, a period) is another
+ * chain, starting at its first page. Kept under the list's own name, so `finance.changed` reads it again too.
+ */
+export function useFinancePages<E extends PagedRead>(
+  ep: E,
+  input: { params: CallInput<E>['params']; query: Omit<CallInput<E>['query'], 'cursor'> } | null,
+  next: (page: ResponseData<E>) => string | null | undefined,
+) {
+  const { client } = useWhombat();
+  const key = input ? endpointKey(ep, input as never) : endpointKey(ep, { params: {} } as never);
+  return useInfiniteQuery<
+    ResponseData<E>,
+    Error,
+    InfiniteData<ResponseData<E>, string | undefined>,
+    readonly unknown[],
+    string | undefined
+  >({
+    queryKey: [...key, 'pages'],
+    enabled: !!input,
+    retry: false,
+    staleTime: FRESH_MS,
+    initialPageParam: undefined,
+    getNextPageParam: (page) => next(page) ?? undefined,
+    queryFn: async ({ pageParam, signal }) => {
+      const query = { ...(input?.query as object), ...(pageParam ? { cursor: pageParam } : {}) };
+      return okOrThrow(await client.request(ep, { ...input, query, signal } as unknown as CallInput<E>));
+    },
+  });
+}
+
+/** The reads `useFinancePages` pages through. */
+type PagedRead = typeof f.bankLines | typeof f.reportsLedger | typeof f.reportsVat;
 export const useFinanceComparison = read(f.reportsComparison);
 export const useFinanceMailSources = read(f.mailSourcesList);
 export const useFinanceMailFolders = read(f.mailSourcesFolders);

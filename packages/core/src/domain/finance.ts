@@ -710,6 +710,11 @@ export const FinanceBankStatement = z.object({
    * balances say which ends last: which is the account's latest can't be told. Absent when it can.
    */
   orderUnknown: z.boolean().optional(),
+  /**
+   * Which of the account's statements comes before it can't be told: more than one ends on that day with other closing
+   * balances, and neither the bank's times nor their balances say which ends last. No `gap` is said. Absent when it can.
+   */
+  beforeUnknown: z.boolean().optional(),
 });
 export type FinanceBankStatement = z.infer<typeof FinanceBankStatement>;
 
@@ -1056,6 +1061,11 @@ export const FinanceComparison = z.object({
     .nullable()
     .optional(),
   rows: z.array(ComparisonRow),
+  /**
+   * The lines the period's VAT return from the books still waits on (to review): while any stay, its figures can still
+   * change, also where they match the accountant's now. Absent from older servers and while the comparison waits.
+   */
+  vatToReview: z.number().int().min(0).optional(),
 });
 export type FinanceComparison = z.infer<typeof FinanceComparison>;
 
