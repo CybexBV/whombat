@@ -1,4 +1,5 @@
-import { elderSvg } from '@whombat/avatars';
+import { elderAt, elderMarkSvg } from '@whombat/avatars';
+import { COUNCIL_ROOM_URL, ELDER_URLS, elderSrcSet } from '@whombat/avatars/elder-urls';
 import { BrandMark } from '@whombat/brand/react';
 import {
   type CouncilCardView,
@@ -215,13 +216,13 @@ function LiveDetails({
 }
 
 /**
- * The council's room: each member an elder at one table (`@whombat/avatars` `elderSvg`), in seat order, and in front of
- * each its plaque: its model's name (a link to its thread in T3 Code), its company's mark and name, the builder's tag and
- * step on a council from before its plans became delegations, and how it is doing (Working and how long, its score and
- * verdict, or its state). The drawings are decorative; the plaques say it all, as a list. While the council works,
- * “Read its answer” on a plaque opens that answer under the table (one at a time), with a link to T3 Code when the card
- * holds only its start; a finished card reads them under Details. The elders move only while they think, and never on
- * a card's copy or with reduced motion.
+ * The council's room: each member a painted elder at one table (`@whombat/avatars` `elderAt`, by seat), in front of the
+ * burrow's painted wall, and in front of each its plaque: its model's name (a link to its thread in T3 Code), its
+ * company's mark and name, the builder's tag and step on a council from before its plans became delegations, and how it
+ * is doing (Working and how long, its score and verdict, or its state). The paintings are decorative; the plaques say it
+ * all, as a list. While the council works, “Read its answer” on a plaque opens that answer under the table (one at a
+ * time), with a link to T3 Code when the card holds only its start; a finished card reads them under Details. Only the
+ * thought dots over a thinking elder move, and never on a card's copy or with reduced motion.
  */
 function CouncilRoom({ members, reading }: { members: readonly CouncilMemberView[]; reading: boolean }) {
   const still = useCardStill();
@@ -231,19 +232,15 @@ function CouncilRoom({ members, reading }: { members: readonly CouncilMemberView
   const answerId = `${id}-answer`;
   return (
     <div className={c.council} data-council-room="" data-still={still || undefined}>
-      <div className={c.room} style={{ '--seats': members.length } as CSSProperties}>
+      <div
+        className={c.room}
+        style={
+          { '--seats': members.length, '--room-painting': `url("${COUNCIL_ROOM_URL}")` } as CSSProperties
+        }
+      >
         <div className={c.elders} aria-hidden="true">
           {members.map((m, i) => (
-            <span
-              key={m.id}
-              className={c.elder}
-              data-pose={m.pose}
-              // Whombat's own drawing from its seat and pose: no words of anyone's go into it.
-              // biome-ignore lint/security/noDangerouslySetInnerHtml: a static SVG built from a number and an enum
-              dangerouslySetInnerHTML={{
-                __html: elderSvg({ seat: i, pose: m.pose, idPrefix: `elder${id}-${i}` }),
-              }}
-            />
+            <Elder key={m.id} seat={i} pose={m.pose} />
           ))}
         </div>
         <ul className={c.bench}>
@@ -272,6 +269,35 @@ function CouncilRoom({ members, reading }: { members: readonly CouncilMemberView
         </div>
       )}
     </div>
+  );
+}
+
+/** One painted elder in its pose, with the dots or the z the app draws over its shoulder. */
+function Elder({ seat, pose }: { seat: number; pose: CouncilMemberView['pose'] }) {
+  const elder = elderAt(seat);
+  const files = ELDER_URLS[elder][pose];
+  const mark = elderMarkSvg(pose);
+  return (
+    <span className={c.elder} data-pose={pose} data-elder-name={elder}>
+      <img
+        className={c.elderPainting}
+        src={files.x2}
+        srcSet={elderSrcSet(files)}
+        alt=""
+        width={150}
+        height={150}
+        decoding="async"
+        draggable={false}
+      />
+      {mark && (
+        <span
+          className={c.elderMark}
+          // A static SVG built from an enum: no words of anyone's go into it.
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed drawing per pose
+          dangerouslySetInnerHTML={{ __html: mark }}
+        />
+      )}
+    </span>
   );
 }
 

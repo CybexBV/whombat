@@ -1,5 +1,5 @@
 /**
- * The council card on the web: each member an elder at the table
+ * The council card on the web: each member a painted elder at the table
  * with its plaque (its provider's mark or letter, how it is doing) and its answer to open, the plan folded once agreed with its tasks on the
  * checklist under the card (Hand over there is the go-ahead), Stop asking first, the final card's table, plan and picture
  * with its numbered notes, and the card's picture not shown again among the message's files. Over the fixture world's
@@ -280,14 +280,16 @@ describe('a live council', () => {
     expect(within(card).getByRole('heading', { name: 'Back up the NAS offsite' })).toBeTruthy();
     // Only answers count: Muse didn't answer.
     expect(card.textContent).toContain('1 of 3 answered');
-    // One elder per seat, drawn for how each one is doing, hidden from screen readers: the plaques say it.
+    // One painted elder per seat, in its pose, hidden from screen readers: the plaques say it.
     const elders = card.querySelector('[data-council-room] [aria-hidden="true"]') as HTMLElement;
-    expect([...elders.children].map((e) => (e as HTMLElement).dataset.pose)).toEqual([
-      'thinking',
-      'answered',
-      'resting',
-    ]);
-    expect(elders.querySelectorAll('svg')).toHaveLength(3);
+    const seats = [...elders.children] as HTMLElement[];
+    expect(seats.map((e) => e.dataset.pose)).toEqual(['thinking', 'answered', 'resting']);
+    expect(seats.map((e) => e.dataset.elderName)).toEqual(['scholar', 'tinker', 'weaver']);
+    expect(elders.querySelectorAll('img')).toHaveLength(3);
+    // Thought dots over the thinking one, a z over the resting one, nothing over the one that answered.
+    expect(seats[0]?.querySelector('[data-elder="dot3"]')).toBeTruthy();
+    expect(seats[1]?.querySelector('svg')).toBeNull();
+    expect(seats[2]?.querySelector('[data-elder="z2"]')).toBeTruthy();
     const plaques = within(card)
       .getAllByRole('listitem')
       .filter((li) => li.dataset.member);

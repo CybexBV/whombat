@@ -13,6 +13,10 @@
 # Figure masters (Dusty standing) are 1024 × 1536 with a transparent background and give figures/<pose>@2x.webp
 # (400 × 600) and figures/<pose>@3x.webp (600 × 900); the daily paintings (the empty Inbox's) are figures too, in
 # daily/<name>@2x.webp and daily/<name>@3x.webp, apart so the box's console page doesn't copy them.
+# Council masters (docs/design-handoff/dusty/approved/council/) are the council's elders, 1024 × 1024 on transparency,
+# one per elder and pose (<elder>-<pose>.webp), and the burrow's wall (room.webp, 1536 × 512, opaque). Each elder and
+# pose gives council/<elder>-<pose>@2x.webp (300 × 300) and @3x.webp (450 × 450); each elder's agreeing head gives
+# council/<elder>-face.webp (96 × 96, the square in FACES below); the wall gives council/room.webp at its own size.
 # Voice masters (Dusty dressed for a way of talking) are avatar busts and give voices/<face>.webp (240 × 240, a tile up
 # to 80 px on a 3× screen); plain Dusty's is the idle bust.
 set -euo pipefail
@@ -27,7 +31,7 @@ webp() { # <input> <filter> <quality> <output>
 }
 
 rm -rf "$out"
-mkdir -p "$out/cards" "$out/figures" "$out/daily" "$out/voices"
+mkdir -p "$out/cards" "$out/figures" "$out/daily" "$out/voices" "$out/council"
 
 for master in "$src"/avatar/*.webp; do
   state=$(basename "$master" .webp)
@@ -56,6 +60,26 @@ for master in "$src"/daily/*.webp; do
   webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$out/daily/$name@2x.webp"
   webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$out/daily/$name@3x.webp"
 done
+
+# Each elder's head as a square of its agreeing painting (x, y, side in the master's pixels): the heads differ in
+# height and width, so each has its own.
+declare -A FACES=(
+  [scholar]=289:100:470
+  [tinker]=228:96:540
+  [weaver]=186:96:580
+  [wanderer]=235:92:500
+)
+for master in "$src"/council/*-*.webp; do
+  name=$(basename "$master" .webp)
+  webp "$master" 'format=rgba,scale=300:300:flags=lanczos' 86 "$out/council/$name@2x.webp"
+  webp "$master" 'format=rgba,scale=450:450:flags=lanczos' 86 "$out/council/$name@3x.webp"
+done
+for elder in "${!FACES[@]}"; do
+  IFS=: read -r x y side <<<"${FACES[$elder]}"
+  webp "$src/council/$elder-agrees.webp" "format=rgba,crop=$side:$side:$x:$y,scale=96:96:flags=lanczos" 88 \
+    "$out/council/$elder-face.webp"
+done
+webp "$src/council/room.webp" 'scale=1536:512:flags=lanczos' 82 "$out/council/room.webp"
 
 webp "$src/avatar/idle.webp" 'format=rgba,scale=240:240:flags=lanczos' 88 "$out/voices/dusty.webp"
 for master in "$src"/voices/*.webp; do

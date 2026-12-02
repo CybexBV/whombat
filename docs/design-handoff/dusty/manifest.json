@@ -798,6 +798,306 @@
       "prompt": "prompts/voices.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
       "approved": "2026-11-29, John, in the mockup (“yes fully implement this”)"
+    },
+    {
+      "file": "approved/council/scholar-waiting.webp",
+      "use": "council card, the scholar (first seat), pose waiting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "references/01-dusty-character.png",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/scholar-thinking.webp",
+      "use": "council card, the scholar (first seat), pose thinking",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/scholar-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/scholar-answered.webp",
+      "use": "council card, the scholar (first seat), pose answered",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/scholar-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/scholar-agrees.webp",
+      "use": "council card, the scholar (first seat), pose agrees",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/scholar-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/scholar-doubts.webp",
+      "use": "council card, the scholar (first seat), pose doubts",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/scholar-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/scholar-resting.webp",
+      "use": "council card, the scholar (first seat), pose resting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/scholar-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/tinker-waiting.webp",
+      "use": "council card, the tinker (second seat), pose waiting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "references/01-dusty-character.png",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/tinker-thinking.webp",
+      "use": "council card, the tinker (second seat), pose thinking",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/tinker-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/tinker-answered.webp",
+      "use": "council card, the tinker (second seat), pose answered",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/tinker-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/tinker-agrees.webp",
+      "use": "council card, the tinker (second seat), pose agrees",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/tinker-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/tinker-doubts.webp",
+      "use": "council card, the tinker (second seat), pose doubts",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/tinker-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/tinker-resting.webp",
+      "use": "council card, the tinker (second seat), pose resting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/tinker-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-waiting.webp",
+      "use": "council card, the weaver (third seat), pose waiting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "references/01-dusty-character.png",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-thinking.webp",
+      "use": "council card, the weaver (third seat), pose thinking",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-answered.webp",
+      "use": "council card, the weaver (third seat), pose answered",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-agrees.webp",
+      "use": "council card, the weaver (third seat), pose agrees",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-doubts.webp",
+      "use": "council card, the weaver (third seat), pose doubts",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-resting.webp",
+      "use": "council card, the weaver (third seat), pose resting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/wanderer-waiting.webp",
+      "use": "council card, the wanderer (fourth seat), pose waiting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "references/01-dusty-character.png",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/wanderer-thinking.webp",
+      "use": "council card, the wanderer (fourth seat), pose thinking",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/wanderer-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/wanderer-answered.webp",
+      "use": "council card, the wanderer (fourth seat), pose answered",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/wanderer-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/wanderer-agrees.webp",
+      "use": "council card, the wanderer (fourth seat), pose agrees",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/wanderer-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/wanderer-doubts.webp",
+      "use": "council card, the wanderer (fourth seat), pose doubts",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/wanderer-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/wanderer-resting.webp",
+      "use": "council card, the wanderer (fourth seat), pose resting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/wanderer-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/room.webp",
+      "use": "council card, the burrow wall behind the elders",
+      "size": [
+        1536,
+        512
+      ],
+      "madeFrom": "references/02-inspecting.png",
+      "prompt": "prompts/council-room.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
     }
   ]
 }

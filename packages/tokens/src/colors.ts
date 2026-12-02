@@ -159,18 +159,20 @@ export const chartColors: Record<ThemeName, ChartColors> = {
 };
 
 /**
- * The council's room (app council-web.md, council-phone.md): the burrow behind the elders, the lamp light in it, the
- * table they sit at and the plaques on it. The plaques are paper in both themes, so their words are dark in both; each
+ * The council's room (app council-web.md, council-phone.md): the painted burrow wall behind the elders and what the app
+ * lays over it, the table they sit at and the plaques on it. The plaques are paper in both themes, so their words are dark in both; each
  * word colour is at least 4.5:1 on `plaque` and `plaqueQuiet` (contrast.test.ts). Apart from `ThemeColors` like the
  * charts', so the feedback widget's bundle doesn't carry them.
  */
 export interface CouncilRoomColors {
-  roomTop: string;
-  roomBottom: string;
+  /** Under the painted wall, where it doesn't reach (and while it loads): its own colour low down. */
+  roomWall: string;
+  /** Laid over the painted wall: nothing on a light page, a dusk on a dark one so the wall doesn't glare. */
+  roomDim: string;
   /** The burrow's inner shadow under its arch. */
   roomShade: string;
-  /** The lamp's glow over the elders' heads. */
-  roomLamp: string;
+  /** The thought dots and the sleeper's z drawn over an elder, on the wall. */
+  roomMark: string;
   woodTop: string;
   wood: string;
   woodEdge: string;
@@ -185,10 +187,10 @@ export interface CouncilRoomColors {
 
 export const councilRoomColors: Record<ThemeName, CouncilRoomColors> = {
   light: {
-    roomTop: '#eadfcf',
-    roomBottom: '#d9c6ad',
+    roomWall: '#b98552',
+    roomDim: 'rgba(20,14,10,0)',
     roomShade: 'rgba(90,62,38,.16)',
-    roomLamp: 'rgba(255,226,160,.75)',
+    roomMark: '#4a3a2c',
     woodTop: '#c49565',
     wood: '#a77748',
     woodEdge: '#7e5530',
@@ -200,10 +202,10 @@ export const councilRoomColors: Record<ThemeName, CouncilRoomColors> = {
     plaqueWarn: '#6f5524',
   },
   dark: {
-    roomTop: '#2d251f',
-    roomBottom: '#3a2e24',
+    roomWall: '#b98552',
+    roomDim: 'rgba(20,14,10,.38)',
     roomShade: 'rgba(0,0,0,.35)',
-    roomLamp: 'rgba(243,201,94,.22)',
+    roomMark: '#f1e6d4',
     woodTop: '#8a6040',
     wood: '#6c4a30',
     woodEdge: '#4a311f',
