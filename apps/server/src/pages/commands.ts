@@ -14,6 +14,7 @@ import { linkAttachments } from '../files/commands';
 import { publishFilesChanged } from '../files/space-commands';
 import { badRequest, notFound } from '../lib/errors';
 import { loadMessages } from '../read/messages';
+import { markFinanceFiles } from '../runtime/finance-mark';
 
 export const NOT_YOUR_SET = 'That isn’t a set of pages you posted in this conversation.';
 
@@ -70,7 +71,8 @@ export const replacePageSet = defineCommand({
       fresh.uploadedById !== ctx.actor.id ||
       fresh.conversationId !== input.conversationId ||
       fresh.state !== 'ready' ||
-      fresh.messageId
+      fresh.messageId ||
+      fresh.finance
     )
       throw notFound('Page set');
 
@@ -80,7 +82,8 @@ export const replacePageSet = defineCommand({
       .where(eq(messages.id, message.id))
       .returning();
     if (!updated) throw notFound('Message');
-    // Saved to Files by the person: it stays there; else it goes.
+    // Saved to Files by the person: it stays there, with the Finance mark its message gave it; else it goes.
+    await markFinanceFiles(tx, [message.id]);
     if (old.filedAt) await tx.update(attachments).set({ messageId: null }).where(eq(attachments.id, old.id));
     else await tx.delete(attachments).where(eq(attachments.id, old.id));
     await linkAttachments(tx, ctx, message.id, [fresh]);

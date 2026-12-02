@@ -4,15 +4,17 @@
  * into view are a Finance answer of their own rather than new buttons on a message read beyond the owner's Chat, a
  * reaction's words stay out of the signed event, and neither the answer nor a reaction to it starts an automation.
  * Needs Postgres: turns, messages, activity rows and signed events are rows, and posting goes through the commit
- * pipeline. A card that moves to the end of its thread off a Finance answer stays a Finance answer (`card-move.ts`).
+ * pipeline. A card that moves to the end of its thread off a Finance answer stays a Finance answer (`card-move.ts`), and
+ * its files go with it as Finance files.
  */
+import { attachmentUrl, newId } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { eventFacts } from '../automations/engine/event-facts';
 import { reactToMessage, sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
-import { events, messages } from '../db/schema/index';
+import { attachments, events, messages } from '../db/schema/index';
 import { financeSetEnabled } from '../finance/commands/settings';
 import { callTool } from '../mcp/server';
 import { withToolActivity } from '../runtime/activity-mcp';
@@ -138,9 +140,25 @@ describe('a card moving off a Finance answer', () => {
     await turn.readBooks();
     const answer = await turn.reply('Acme Supplies B.V. is owed 4.321,00.');
     expect(answer.finance).toBe(true);
+    // A picture of the assistant's on the answer, linked without the command that would mark it.
+    const picture = newId('attachment');
+    await db()
+      .insert(attachments)
+      .values({
+        id: picture,
+        burrowId: t.burrowId,
+        conversationId: IDS.dmDusty,
+        name: 'payment-plan.png',
+        contentType: 'image/png',
+        size: 1,
+        state: 'ready',
+        url: attachmentUrl('burrow-hq', picture),
+        uploadedById: IDS.dusty,
+        messageId: answer.id,
+      });
     await db()
       .update(messages)
-      .set({ card: { kind: 'pill', text: 'Paid 2 of 3', tone: 'ok' } })
+      .set({ card: { kind: 'pill', text: 'Paid 2 of 3', tone: 'ok' }, attachmentIds: [picture] })
       .where(eq(messages.id, answer.id));
     const later = await t.commit(IDS.mara, sendMessage, {
       conversationId: IDS.dmDusty,
@@ -157,5 +175,7 @@ describe('a card moving off a Finance answer', () => {
       .from(messages)
       .where(eq(messages.id, moved.result ?? ''));
     expect(row).toMatchObject({ finance: true, card: { kind: 'pill', text: 'Paid 3 of 3' } });
+    const [file] = await db().select().from(attachments).where(eq(attachments.id, picture));
+    expect(file).toMatchObject({ messageId: moved.result, finance: true });
   });
 });

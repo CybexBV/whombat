@@ -127,8 +127,8 @@ export async function loadShareThread(
       shown.push({ row: { ...row, text: line, card: null, more: null }, from, pictures: [], pages: [] });
       continue;
     }
-    // A file on a Finance answer stays out under any other message that lists it too (counted under its own).
-    const mine = listed.filter((f) => !(f.messageId && finance.has(f.messageId)));
+    // A Finance file stays out under any other message that lists it too (counted under its own).
+    const mine = listed.filter((f) => !f.finance && !(f.messageId && finance.has(f.messageId)));
     const pictures = mine.filter((f) => PICTURE_TYPES.has(f.contentType) && f.size <= PICTURE_MAX_BYTES);
     const pages = from === 'assistant' ? mine.filter((f) => f.contentType.startsWith('text/html')) : [];
     leftOut += mine.length - pictures.length - pages.length;
