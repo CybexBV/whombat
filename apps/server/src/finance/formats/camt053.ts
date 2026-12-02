@@ -156,7 +156,7 @@ export function momentOf(text: string, as: 'date' | 'time' | 'either'): Moment |
   if (!isCalendarDate(day) || Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 59) return null;
   if (zone && zone !== 'Z' && (Number(zh) > 14 || Number(zm) > 59)) return null;
   const [y, mo, d] = (day as string).split('-').map(Number) as [number, number, number];
-  const millis = Number(((fraction ?? '.0').slice(1) + '00').slice(0, 3));
+  const millis = Number(`${(fraction ?? '.0').slice(1)}00`.slice(0, 3));
   const offset = !zone || zone === 'Z' ? 0 : (zone.startsWith('-') ? -1 : 1) * (Number(zh) * 60 + Number(zm));
   const utc = Date.UTC(y, mo - 1, d, Number(hh), Number(mm), Number(ss), millis) - offset * 60_000;
   return { day, at: new Date(utc).toISOString() };

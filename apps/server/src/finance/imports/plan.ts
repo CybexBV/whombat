@@ -6,7 +6,7 @@
  */
 import type { ImportKind, ImportProblem } from '@whombat/core';
 import type { Db } from '../../db/client';
-import { camtChunks, previewCamt, readCamt } from '../bank/camt';
+import { camtChunks, previewCamt, readCamt, type StatementFiles } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
 import { financeError } from '../module';
@@ -58,17 +58,19 @@ export async function planImport(
   bytes: Uint8Array,
   sizes: ChunkSizes,
   period: string | null,
+  /** Earlier statements' files, read again to know every line they hold (a bank statement file). */
+  files?: StatementFiles,
 ): Promise<ImportPlan> {
   // Checked again here, not only on the preview: the file must still be one uploaded for this business.
   const upload = await uploadProblems(db, imp.kind as ImportKind, imp.documentId, admin.id);
   if (upload.length > 0) refuse(upload);
   if (imp.kind === 'camt053') {
-    const { preview, besides } = await previewCamt(db, imp.burrowId, admin.id, imp.documentId, bytes);
+    const { preview, decided } = await previewCamt(db, imp.burrowId, admin.id, imp.documentId, bytes, files);
     if (preview.problems.some((p) => p.blocking)) refuse(preview.problems);
     const { file } = readCamt(bytes);
     if (!file) refuse([{ code: 'unreadable', at: null, blocking: true }]);
-    // Each chunk takes what the preview found of how its statements stand to others: it holds only some of their lines.
-    return { total: preview.counts.bankLines, chunks: fixed(camtChunks(file, sizes.bank, besides)) };
+    // Each chunk takes what the preview decided of its lines, and what against: it holds only some of them.
+    return { total: preview.counts.bankLines, chunks: fixed(camtChunks(file, sizes.bank, decided)) };
   }
   if (imp.kind === 'payroll_csv') {
     const parsed = parsePayrollCsv(bytes, admin.baseCurrency);

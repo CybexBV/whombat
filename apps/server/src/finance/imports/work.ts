@@ -63,6 +63,9 @@ export const StatementHead = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/),
   fromDate: Day,
   toDate: Day,
+  /** The statement's own start and end times (ISO instants), when its file gives them. */
+  fromAt: z.string().datetime().nullable().optional(),
+  toAt: z.string().datetime().nullable().optional(),
   openingBalance: MinorAmount,
   closingBalance: MinorAmount,
   /** The statement's own lines in the file, counted and added up (whatever an earlier statement brought already). */
@@ -76,13 +79,12 @@ export const StatementHead = z.object({
    */
   repeat: z.boolean().optional(),
   /**
-   * How the preview found the statement stands to another one on a day one of them ends and the other starts, by its
-   * balances: apart (they run on, so a line both say is two movements) or not (they overlap, so it is one). A line
-   * without a reference that another statement's line says on such a day, with no word here, is refused.
+   * What the preview weighed the statement's lines against (`evidenceOf`: the other statements over its days). A chunk
+   * takes the preview's answers (`repeat` on its lines) only while it is still so; absent, as if there were none.
    */
-  besides: z
-    .array(z.object({ ref: z.string().min(1).max(80), day: Day, apart: z.boolean() }))
-    .max(200)
+  evidence: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
     .optional(),
 });
 
@@ -103,6 +105,8 @@ export const BankLineIn = z.object({
   occurrence: z.number().int().min(0),
   /** Its place among the statement's entries, from 1, as a problem names it. */
   position: z.number().int().min(1).optional(),
+  /** The preview found another statement brought this movement already: it is skipped, never stored twice. */
+  repeat: z.boolean().optional(),
 });
 
 export const PayrollRunIn = z.object({
