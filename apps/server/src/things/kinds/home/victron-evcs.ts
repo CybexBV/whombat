@@ -81,6 +81,9 @@ export function evcsValueWords(setting: EvcsSetting, v: EvcsValue | null): strin
   return v ? 'On' : 'Off';
 }
 
+/** Victron's “welded contacts” fault. */
+const WELDED = 9;
+
 /* Worth a look ------------------------------------------------------------------------------------------------------ */
 
 export function evcsNotices(r: EvcsReading): KindNotice[] {
@@ -92,8 +95,11 @@ export function evcsNotices(r: EvcsReading): KindNotice[] {
       tone: 'bad',
       icon: 'plug',
       title,
+      // Welded contacts may not open: the station may not have stopped, and only an installer should look.
       detail:
-        'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
+        r.status === WELDED
+          ? 'Its power contacts may be stuck closed, so it may not have stopped and its cable may still carry power. Don’t use it and call your installer.'
+          : 'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
       link: {
         kind: 'ask',
         label: 'Look into it',
@@ -137,20 +143,28 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
         btn({ action: SET, target: 'mode', value: m, label: MODE_WORDS[m] ?? m }),
       ),
     },
-    {
-      id: 'current',
-      label: 'Charging current',
-      icon: 'plug',
-      state: clip(`${r.setCurrent} A · up to ${r.maxCurrent} A`, 60),
-      stepper: {
-        value: Math.min(max, Math.max(min, r.setCurrent)),
-        min,
-        max,
-        step: 1,
-        unit: 'A',
-        button: btn({ action: SET, target: 'current', label: 'Set current' }),
-      },
-    },
+    // A station that doesn't say its lowest current now can't be given one: the tile says so.
+    r.minUnknown
+      ? {
+          id: 'current',
+          label: 'Charging current',
+          icon: 'plug',
+          state: clip(`${r.setCurrent} A · Lowest current not known`, 60),
+        }
+      : {
+          id: 'current',
+          label: 'Charging current',
+          icon: 'plug',
+          state: clip(`${r.setCurrent} A · up to ${r.maxCurrent} A`, 60),
+          stepper: {
+            value: Math.min(max, Math.max(min, r.setCurrent)),
+            min,
+            max,
+            step: 1,
+            unit: 'A',
+            button: btn({ action: SET, target: 'current', label: 'Set current' }),
+          },
+        },
     {
       id: 'autostart',
       label: 'Start by itself',

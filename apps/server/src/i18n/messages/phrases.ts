@@ -390,6 +390,14 @@ export const PHRASES = splitPairs({
     'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
     'Het is gestopt met laden door een storing. Controleer de kabel en de auto, en bel een installateur als het zo blijft.',
   ],
+  'phrase.stationWeldedDetail': [
+    'Its power contacts may be stuck closed, so it may not have stopped and its cable may still carry power. Don’t use it and call your installer.',
+    'De stroomcontacten zitten misschien vast, dus misschien is hij niet gestopt en staat er nog stroom op de kabel. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.lowestCurrentUnknown': [
+    '{current} A · Lowest current not known',
+    '{current} A · Laagste stroom onbekend',
+  ],
   'phrase.evGroundFault': ['Ground fault', 'Aardfout'],
   'phrase.evWeldedContacts': ['Welded contacts', 'Vastgelaste contacten'],
   'phrase.evPilotShorted': ['Control pilot shorted', 'Kortsluiting in de control pilot'],

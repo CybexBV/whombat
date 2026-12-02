@@ -12,6 +12,7 @@ import {
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
   neverWrites,
+  RELAY_GENERATOR_TEXT,
   setControl,
   writeRegister,
 } from './controls';
@@ -313,8 +314,19 @@ describe('controls', () => {
     await expect(setControl(silent, list, { control: 'relay', which: 1 }, false)).rejects.toMatchObject({
       reason: 'refused',
     });
-    // A connected genset's start/stop (unit 1) may use relay 1 as its helper relay: locked again.
-    device(gx, 1, 'generator', { '/State': 0, '/ManualStart': 0 });
+    // A connected genset's start/stop (unit 1) may use relay 1 as its helper relay. One that starts answering after the
+    // controls were read is asked about again just before the write: nothing written.
+    const writes = () => gx.requests.filter((r) => r.fc === 6 || r.fc === 16).length;
+    const wrote = writes();
+    await expect(
+      setControl(link, list, { control: 'relay', which: 1 }, false, {
+        beforeWrite: async () => {
+          device(gx, 1, 'generator', { '/State': 0, '/ManualStart': 0 });
+        },
+      }),
+    ).rejects.toThrow(RELAY_GENERATOR_TEXT);
+    expect(writes()).toBe(wrote);
+    // Listed from the start, it is locked again.
     await expect(setControl(link, list, { control: 'relay', which: 1 }, false)).rejects.toMatchObject({
       reason: 'refused',
     });
@@ -331,17 +343,29 @@ describe('controls', () => {
         beforeWrite: async () => put(settings, '/Settings/CGwacs/Hub4Mode', 3),
       }),
     ).rejects.toThrow(EXTERNAL_TEXT);
-    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     put(settings, '/Settings/CGwacs/Hub4Mode', 1);
-    // It takes over while the change is written: the change may not hold.
+    // A raw write to another ESS setting is asked about just before it too.
+    const peakShave = { unit: 100, service: 'settings', path: '/Settings/CGwacs/AlwaysPeakShave', value: 1 };
+    await expect(
+      writeRegister(link, list, peakShave, {
+        beforeWrite: async () => put(settings, '/Settings/CGwacs/Hub4Mode', 3),
+      }),
+    ).rejects.toThrow(EXTERNAL_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    // It takes over while the change is written: the change may not hold, typed or raw.
     const keep = gx.knobs.onWrite;
     gx.knobs.onWrite = (d, at) => {
       keep?.(d, at);
       put(settings, '/Settings/CGwacs/Hub4Mode', 3);
     };
+    put(settings, '/Settings/CGwacs/Hub4Mode', 1);
     await expect(
       setControl(link, list, { control: 'ess_mode' }, 'keep_charged', { settleMs: 0 }),
     ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
+    put(settings, '/Settings/CGwacs/Hub4Mode', 1);
+    await expect(writeRegister(link, list, peakShave, { settleMs: 0 })).rejects.toBeInstanceOf(
+      ConnectionOutcomeUnknownError,
+    );
     gx.knobs.onWrite = keep;
   });
 

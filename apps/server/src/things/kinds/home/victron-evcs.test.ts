@@ -83,6 +83,18 @@ describe('the charging station’s page', () => {
     expect(localizePhrase(fault[0]?.title ?? '', 'nl')).toBe('Het laadstation meldt: Aardlek');
     expect(localizePhrase(fault[0]?.detail ?? '', 'nl')).toMatch(/^Het is gestopt met laden/);
     expect(localizePhrase(RELAY_GENERATOR_TEXT, 'nl')).toMatch(/^Relais 1 start het aggregaat/);
+    // Welded contacts may not open: it isn't said to have stopped, and only an installer looks.
+    const welded = evcsNotices(reading({ status: 9, statusText: 'Welded contacts', charging: false }))[0];
+    expect(welded?.detail).toMatch(/installer/);
+    expect(welded?.detail).not.toMatch(/stopped charging|Check the cable/);
+    expect(localizePhrase(welded?.detail ?? '', 'nl')).toMatch(/installateur/);
+  });
+
+  it('offers no current to a station that doesn’t say its lowest one now', () => {
+    const current = evcsControls(reading({ minUnknown: true }), { row: ROW }).find((c) => c.id === 'current');
+    expect(current?.stepper).toBeUndefined();
+    expect(current?.state).toMatch(/Lowest current not known/);
+    expect(localizePhrase(current?.state ?? '', 'nl')).toMatch(/Laagste stroom onbekend/);
   });
 
   it('checks a press against the station in plain words', () => {

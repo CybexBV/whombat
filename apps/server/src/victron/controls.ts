@@ -559,6 +559,10 @@ async function relayOneLock(link: ModbusLink): Promise<string | null> {
   return generator ? RELAY_GENERATOR_TEXT : RELAY_UNKNOWN_TEXT;
 }
 
+/** Said when ESS was taken over while Whombat wrote to it. */
+const TAKEN_OVER_TEXT =
+  'Something else took over ESS while Whombat changed it, so Whombat can’t say the change holds. Check ESS before trying again.';
+
 /** Where a connected genset's start/stop answers. */
 const GENSET_UNIT = 1;
 
@@ -848,9 +852,12 @@ export async function setControl(
       'refused',
       `It was changed since: it is ${lowerFirst(controlValueWords(c, shown.value))} now, so Whombat left it.`,
     );
-  // ESS may have gone to external control or Node-RED since the controls were read: asked again just before the write.
-  const essLock = await writeLock(link, c.unit, c.service, c.path);
-  if (essLock) throw new VictronError('refused', essLock);
+  // ESS may have gone to external control or Node-RED, and relay 1 to the generator, since the controls were read:
+  // asked again just before the write.
+  const lockNow =
+    (await writeLock(link, c.unit, c.service, c.path)) ??
+    (c.control === 'relay' && c.which === 1 ? await relayOneLock(link) : null);
+  if (lockNow) throw new VictronError('refused', lockNow);
   // Already so, read exactly in this session: nothing is written.
   if (leaveIfSame && expect === undefined && !shown.rounded && sameValue(shown.value, value))
     return {
@@ -877,9 +884,7 @@ export async function setControl(
     );
   // Taken over while it was written (external control, Node-RED): the change may not hold.
   if (check.taken && (await writeLock(link, c.unit, c.service, c.path)))
-    throw new ConnectionOutcomeUnknownError(
-      'Something else took over ESS while Whombat changed it, so Whombat can’t say the change holds. Check ESS before trying again.',
-    );
+    throw new ConnectionOutcomeUnknownError(TAKEN_OVER_TEXT);
   const after = check.now ? shows(check.now) : null;
   // A setpoint the GX said only rounded before can't be put back from.
   const exact = !shown.rounded;
@@ -1154,8 +1159,6 @@ export async function writeRegister(
     if (err instanceof VictronValueError) throw new ConnectionArgumentError(`value: ${err.message}`);
     throw err;
   }
-  const lock = await writeLock(link, unit, service, path);
-  if (lock) throw new VictronError('refused', lock);
   // The hardware is named before its value is read: what an Undo goes back to is the device that takes the write.
   await beforeWrite?.({ unit, service });
   const before = (await readValues(link, unit, service, [path]))[path] ?? null;
@@ -1169,11 +1172,16 @@ export async function writeRegister(
         `It was changed since: it is ${before?.label ?? `${String(before?.value)}${before?.unit ? ` ${before.unit}` : ''}`} now, so Whombat left it.`,
       );
   }
+  // Asked just before the write, so external control or Node-RED taking over meanwhile leaves it alone.
+  const lock = await writeLock(link, unit, service, path);
+  if (lock) throw new VictronError('refused', lock);
   const check = await writeAndCheck(link, unit, reg.address, words, {
     // Already as asked before the write: a read-back after a lost answer can't say the write arrived.
     lostReadBack: !sameValue(before?.value, number),
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
+  if (check.taken && (await writeLock(link, unit, service, path)))
+    throw new ConnectionOutcomeUnknownError(TAKEN_OVER_TEXT);
   // What the change left is the words that confirmed it, from the register written: no later read in between.
   const after = check.now ? valueOfWords(reg, check.now) : null;
   // Put back only to a value Whombat would write itself (not external control's Hub4 mode 3).
