@@ -32,6 +32,12 @@
   body.shot { padding: 0; }
   body.shot .mockbar, body.shot .notes { display: none; }
   body.shot .app { border: 0; border-radius: 0; box-shadow: none; margin: 0; }
+  /* Pictures show a screen whole: the frame grows past 900 (844) px when the screen is longer. */
+  body.shot .app { height: auto; min-height: 900px; }
+  body.shot .app[data-width="phone"] { min-height: 844px; }
+  body.shot .shell { min-height: inherit; }
+  body.shot .work { height: auto; }
+  body.shot .main { overflow: visible; }
 
   /* The app: Whombat's tokens, light and dark (@whombat/tokens). */
   .app {
@@ -136,18 +142,6 @@
   .pad { padding: 0 20px 18px; }
   .txt { font-size: 14.5px; color: var(--ink2); line-height: 1.55; margin: 0; }
   .muted { color: var(--mut); }
-
-  /* Per-business card: what waits, last closed month, who files. */
-  .wr { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 20px; border-top: 1px solid var(--line); font-size: 14.5px; color: var(--ink2); cursor: pointer; }
-  .wr:hover { background: var(--sel); }
-  .wr b { margin-left: auto; font: 500 14px var(--mono); color: var(--ink); }
-  .wr b.warn { color: var(--warn-text); }
-  .wr .chev { color: var(--mut); }
-  .calm { padding: 12px 20px 14px; border-top: 1px solid var(--line); font-size: 14.5px; color: var(--ink2); display: flex; align-items: center; gap: 8px; }
-  .facts { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
-  .facts > div { padding: 12px 20px 14px; }
-  .facts > div + div { border-left: 1px solid var(--line); }
-  .facts b { display: block; font-size: 14.5px; font-weight: 600; margin-top: 3px; }
 
   /* Rows inside cards. */
   .lr { display: flex; align-items: center; gap: 12px; padding: 11px 20px; border-top: 1px solid var(--line); min-height: 56px; }
@@ -281,14 +275,118 @@
   .app[data-width="phone"] .actionbar .note { margin-left: 0; }
   .qcard { border-left: 3px solid var(--warn); }
 
-  /* Questions: grouped by business and reason. */
-  .grp { padding: 22px 2px 8px; display: flex; align-items: baseline; gap: 10px; }
-  .grp h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
-  .grp span { font: 400 12px var(--mono); color: var(--mut); }
-  .reason { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 10px; }
-  .reason h3 { margin: 0; font-size: 16px; font-weight: 700; }
-  .reason p { margin: 2px 0 0; font-size: 13.5px; color: var(--mut); }
-  .reason .ic { width: 34px; height: 34px; border-radius: 9px; color: var(--warn-text); }
+  /* Header: the one business picker and the Add menu. */
+  .mw { position: relative; display: inline-flex; }
+  .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; min-width: 270px; background: var(--sf); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 16px 40px -16px rgba(0,0,0,.4); padding: 6px; display: grid; gap: 2px; }
+  .menu button { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border: 0; background: none; border-radius: 8px; font-size: 14px; text-align: left; cursor: pointer; white-space: nowrap; }
+  .menu button:hover { background: var(--sel); }
+  .menu button svg { color: var(--mut); }
+  .menu button .tick { margin-left: auto; color: var(--ink); }
+  .menu button small { margin-left: auto; font: 400 11.5px var(--mono); color: var(--warn-text); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; width: auto; }
+  .app[data-width="phone"] .menu button { min-height: 44px; }
+  .ptabs { display: none; }
+  .app[data-width="phone"] .tabs { display: none; }
+  .app[data-width="phone"] .ptabs { display: flex; gap: 4px; background: var(--sf2); border-radius: 12px; padding: 3px; margin-top: 14px; position: relative; }
+  .ptabs a { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 9px; font-size: 14px; color: var(--ink2); cursor: pointer; white-space: nowrap; }
+  .ptabs a[aria-current] { background: var(--sf); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .ptabs a small { font: 500 11px var(--mono); color: var(--warn-text); }
+
+  /* Overview: what waits in one bar, then each business's figures. */
+  .waitbar { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-radius: 16px; background: var(--sf); border: 1px solid var(--line); border-left: 3px solid var(--warn); }
+  .waitbar b { display: block; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  .waitbar .btn { margin-left: auto; }
+  .waitbar.calm { border-left-color: var(--line); font-size: 15px; color: var(--ink2); gap: 10px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+  .pill { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--sf2); color: var(--ink2); white-space: nowrap; }
+  .pills .reading { font-size: 12.5px; color: var(--mut); margin-left: 4px; }
+  .app[data-width="phone"] .waitbar { flex-wrap: wrap; padding: 14px 16px; }
+  .app[data-width="phone"] .waitbar .btn { width: 100%; margin-left: 0; }
+  .app[data-width="phone"] .waitbar .ic { display: none; }
+  .bizcard { display: flex; flex-direction: column; }
+  .bizcard .tiles { flex: 1; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+  .tile { display: block; padding: 14px 20px 15px; border-bottom: 1px solid var(--line); cursor: pointer; min-width: 0; }
+  .tile:nth-child(odd) { border-right: 1px solid var(--line); }
+  .tile:hover { background: var(--sel); }
+  .tile .v { font: 500 22px var(--mono); letter-spacing: -.02em; margin: 5px 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tile .v.ok { color: var(--ok-text); }
+  .tile .v .sep { color: var(--mut); font-size: 15px; }
+  .tile .s { display: block; font-size: 12.5px; color: var(--mut); line-height: 1.45; }
+  .tile .warn { color: var(--warn-text); }
+  .tile .s.link { color: var(--brand); }
+  .bfoot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 12px 20px 14px; font-size: 13px; color: var(--mut); }
+  .app[data-width="phone"] .tile { padding: 12px 14px 13px; }
+  .app[data-width="phone"] .tile .v { font-size: 18px; }
+  .app[data-width="phone"] .bfoot { padding: 12px 14px 14px; }
+
+  /* To do: three sections by effort, rows with a kind, an amount and the answer as buttons. */
+  .sec { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 26px 2px 10px; }
+  .sec.first { margin-top: 4px; }
+  .sec h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .sec span { color: var(--mut); font-size: 13.5px; }
+  .sec .btn { margin-left: auto; align-self: center; }
+  .trow { display: flex; align-items: center; gap: 14px; padding: 11px 20px; border-top: 1px solid var(--line); min-height: 60px; }
+  .trow.first { border-top: 0; }
+  .trow .tx { flex: 1; min-width: 0; }
+  .trow .tx b { display: block; font-size: 14.5px; font-weight: 600; }
+  .trow .tx b a { cursor: pointer; }
+  .trow .tx b a:hover { text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+  .trow .tx small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
+  .trow .am { font: 400 14px var(--mono); width: 104px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
+  .trow .ta { display: flex; gap: 6px; justify-content: flex-end; width: 286px; flex: none; }
+  .kc { font: 500 10px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--mut); border: 1px solid var(--line2); border-radius: 5px; padding: 3px 0; width: 92px; text-align: center; flex: none; }
+  .btn.sugg { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .warnline { color: var(--warn-text); }
+  .pcard { background: var(--sf); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px 16px; }
+  .pcard + .pcard { margin-top: 10px; }
+  .pcard .k { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .pcard .k b { font-size: 15px; font-weight: 600; min-width: 0; }
+  .pcard .k .am { font: 400 14px var(--mono); white-space: nowrap; }
+  .pcard small { display: block; color: var(--mut); font-size: 13px; margin-top: 3px; line-height: 1.4; }
+  .pcard .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .pcard .g2 .btn { width: 100%; min-width: 0; padding: 0 8px; }
+  .pcard .g2 .btn.wide { grid-column: 1 / -1; }
+  .app[data-width="phone"] .sec { margin: 22px 2px 10px; }
+  .app[data-width="phone"] .sec.first { margin-top: 6px; }
+  .app[data-width="phone"] .sec h2 { font-size: 17px; }
+  .app[data-width="phone"] .sec span { width: 100%; order: 3; }
+  .app[data-width="phone"] .sec .btn { order: 2; }
+
+  /* Document page: the way back, the stepper through To do, what gets booked. */
+  .crumb { display: flex; align-items: center; gap: 10px; margin: 18px 0 8px; }
+  .crumb .back { margin: 0; }
+  .stepper { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--mut); }
+  .stepper .btn { width: 32px; padding: 0; }
+  .app[data-width="phone"] .crumb { margin: -6px 0 4px; }
+  .app[data-width="phone"] .stepper .btn { width: 44px; }
+  .btn.plain { border-color: transparent; color: var(--ink2); }
+  .kbd { font: 500 11px var(--mono); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .65; line-height: 16px; }
+  .bk { padding: 0 0 10px; }
+  .bl { display: flex; gap: 12px; align-items: baseline; padding: 7px 20px; font-size: 14.5px; }
+  .bl .c { font: 400 12.5px var(--mono); color: var(--mut); width: 40px; flex: none; }
+  .bl .w { flex: 1; min-width: 0; }
+  .bl .n { font: 400 14px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bl.party { border-top: 1px solid var(--line); margin: 4px 20px 0; padding: 10px 0 2px; }
+  .payrow { display: flex; align-items: center; gap: 12px; margin: 0 20px; padding: 11px 14px; border-radius: 12px; background: var(--sf2); }
+  .payrow .tx { flex: 1; min-width: 0; }
+  .payrow b { display: block; font-size: 14px; font-weight: 600; }
+  .payrow small { display: block; font-size: 12.5px; color: var(--mut); margin-top: 1px; }
+  .ckchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 20px 16px; }
+  .ckchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 8px; border-radius: 999px; background: var(--sf2); font-size: 12px; color: var(--ink2); white-space: nowrap; }
+  .ckchip.warn { color: var(--warn-text); }
+
+  /* Reports: the VAT return's answer first. */
+  .hero { display: grid; grid-template-columns: 1.25fr 1fr 1fr; }
+  .hero > div { padding: 18px 22px 20px; min-width: 0; }
+  .hero > div + div { border-left: 1px solid var(--line); }
+  .hero .big { font: 500 34px var(--mono); letter-spacing: -.03em; margin: 8px 0 4px; }
+  .hero .v { font: 500 20px var(--mono); margin: 12px 0 8px; }
+  .hero small { display: block; font-size: 13px; color: var(--mut); }
+  .app[data-width="phone"] .hero { grid-template-columns: minmax(0, 1fr); }
+  .app[data-width="phone"] .hero > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .tbl tr.secrow td { padding-top: 16px; font-weight: 600; border-top: 1px solid var(--line); }
+  .tbl tbody tr.secrow:first-child td { border-top: 0; }
 
   /* Bank. */
   .acct { padding: 16px 20px 16px; display: grid; gap: 10px; }
@@ -378,9 +476,9 @@
 </head>
 <body>
 <div class="mockbar">
-  <h1>Whombat Finance <span>· mockup, 1 December 2026</span></h1>
+  <h1>Whombat Finance <span>· mockup, 2 December 2026</span></h1>
   <div class="seg">Screen <div id="seg-screen">
-    <button data-v="finance">Finance</button><button data-v="questions">Questions</button><button data-v="documents">Documents</button><button data-v="document">Document</button><button data-v="bank">Bank</button><button data-v="journal">Journal</button><button data-v="reports">Reports</button><button data-v="import">Import</button><button data-v="settings">Settings</button><button data-v="business">Business</button><button data-v="inbox">Inbox</button>
+    <button data-v="finance">Finance</button><button data-v="todo">To do</button><button data-v="documents">Documents</button><button data-v="document">Document</button><button data-v="bank">Bank</button><button data-v="reports">Reports</button><button data-v="import">Import</button><button data-v="settings">Settings</button><button data-v="business">Business</button><button data-v="inbox">Inbox</button>
   </div></div>
   <div class="seg">Theme <div id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
   <div class="seg">Width <div id="seg-width"><button data-v="desktop">1440</button><button data-v="phone">390</button></div></div>
@@ -406,22 +504,22 @@
   <ol>
     <li><b>Finance is a place only when it’s on</b><span>Turned on in Settings → Finance, it sits after Automations; Files · Vault · Usage stay together and Settings stays last. A box without Finance looks as today.</span></li>
     <li><b>“Business”, not “administration”</b><span>The screens say business (bedrijf): what an owner calls it. The code and the decisions keep “administration”. One business is one set of books.</span></li>
-    <li><b>Shadow mode is said once</b><span>One quiet line on Finance’s first page: Whombat keeps these books next to the accountant’s and sends nothing anywhere. No banner, no colour, no repeat on every page.</span></li>
-    <li><b>Each business says what waits</b><span>Questions, documents to check, bank lines, draft bookings and differences, each a row that opens its tab filtered to that business. Rows with nothing are left out; when all are empty the card says “Nothing waits.”</span></li>
-    <li><b>Documents nobody can place wait in one card</b><span>“Waiting for a business” holds what routing couldn’t place. It opens Questions on that group, never a guess.</span></li>
+    <li><b>Five tabs and one Add</b><span>Overview · To do · Documents · Bank · Reports. Add opens a menu: invoices or receipts, a bank statement, something else to import. Import is a page reached from Add and the Bank cards, not a tab.</span></li>
+    <li><b>One business picker, in the header</b><span>It filters every tab. Reports and Import always show one business. “Waiting for a business” is a choice on To do and Documents only. No tab has a picker of its own.</span></li>
+    <li><b>Overview shows how each business is doing</b><span>Money in the bank, the result this year, the VAT so far and who owes what, each tile opening its report. Everything that waits sits in one bar with one Start.</span></li>
+    <li><b>Shadow mode is said once</b><span>One quiet line at the bottom of Overview: Whombat keeps these books next to the accountant’s and sends nothing anywhere. No banner, no colour, no repeat on every page.</span></li>
+    <li><b>One To do list, sorted by effort</b><span>Ready to book (one press each, or Book all), Your choice (the answer is a button in the row) and Needs a look (Open). One item per thing: a question hides its document’s own row and draft.</span></li>
+    <li><b>A document says what gets booked</b><span>The booking in plain words, the payment it will be matched with and the checks as chips. Approve and book (Enter) opens the next document in To do, so the list is worked through without going back.</span></li>
     <li><b>Where each field came from</b><span>On a document every field carries a small marker: UBL, PDF, You or the assistant’s name. Clicking a field lights up where it sits on the original.</span></li>
-    <li><b>Why this business</b><span>The dossier says in one sentence why Whombat chose the business, with the evidence. Weak evidence never decides: then the same card asks, with the businesses as choices.</span></li>
-    <li><b>Approve and book is the one primary button</b><span>It is there only when the checks pass and the booking balances. The other ways out (another business, not an invoice, same as another) are plain buttons beside it.</span></li>
-    <li><b>Questions group by business and reason</b><span>A backfill of a hundred invoices is one group with a count, not a hundred rows. The Inbox gets one item per group too.</span></li>
-    <li><b>The Inbox item is an ordinary one</b><span>“3 documents need a business”, one Open button and Settle under More, in the Needs you list where Inbox items always are. No amounts, suppliers or numbers in it, or in a push.</span></li>
-    <li><b>Bank: balanced or not, then what to book</b><span>Each account shows its last statement with opening and closing balance and a mark. Below, lines to book each carry one proposed match and why, or “No match yet”.</span></li>
+    <li><b>Why this business</b><span>The document page says in one sentence why Whombat chose the business, with the evidence. Weak evidence never decides: then the same card asks, and in To do the businesses are buttons in the row.</span></li>
+    <li><b>Reports start with the answer</b><span>Profit and loss comes first. The VAT return opens with what to pay and by when, then the lines to decide, then only the boxes that hold something. The journal is “All bookings” and the trial balance “Balances”.</span></li>
+    <li><b>Bank: balanced or not, then what to book</b><span>Each account shows its last statement with a mark. A line whose invoice still waits says so and links to it instead of “No match yet”.</span></li>
     <li><b>A reversal points both ways</b><span>The entry that was undone says “Reversed by 144”; the reversal says “Reverses 141” and why. Nothing is ever changed in place.</span></li>
-    <li><b>Reports are four views of one place</b><span>Trial balance, open invoices, the VAT return and the comparison with the accountant. The VAT return opens each rubric to its lines and lists what Whombat won’t decide (“to review”).</span></li>
-    <li><b>Differences stay until explained</b><span>The comparison lists each account and rubric that differs from the accountant’s, with Explain. An explanation is kept with its date; a changed amount opens it again.</span></li>
+    <li><b>Differences stay until explained</b><span>“With your accountant” lists each account and box that differs from the accountant’s, with Explain. An open difference is also a row in To do.</span></li>
     <li><b>Import shows before it changes anything</b><span>Pick the kind, drop the file, read the preview (period, counts, totals, problems), then Import. Lines already there are skipped and said so.</span></li>
-    <li><b>Amounts follow the language</b><span>English pages show €1,391.50, Dutch pages €1.391,50; a minus is always “−”, before the euro sign. VAT return figures are whole euros, everything else in cents.</span></li>
-    <li><b>The disk note is quiet</b><span>When the box’s disk isn’t encrypted, Settings → Finance says so once in a grey note. Nothing is refused and Finance shows no warning elsewhere.</span></li>
-    <li><b>Phone width</b><span>Finance is web first. At 390 px the shell is the final design’s phone bar; tables become rows and the original sits above the fields. The phone app gets only the Inbox item.</span></li>
+    <li><b>The Inbox item is an ordinary one</b><span>“2 documents need a business”, one Open that lands on To do, and Settle under More. No amounts, suppliers or numbers in it, or in a push.</span></li>
+    <li><b>Amounts follow the language</b><span>English pages show €1,391.50, Dutch pages €1.391,50; a minus is always “−”, before the euro sign. VAT boxes and the Overview tiles are whole euros (In the bank keeps its cents); everything else shows cents.</span></li>
+    <li><b>Phone width</b><span>The tabs become a segmented row of four (Overview · To do · Bank · More). To do’s rows become cards with 44 px buttons in two columns, so a choice works with a thumb.</span></li>
   </ol>
 </div>
 
@@ -447,19 +545,15 @@ const I = {
   down: '<path d="m6 9 6 6 6-6"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  ext: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   bank: '<path d="M3 22h18"/><path d="M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 8 5H4Z"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
   eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
-  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4M10 10h4M10 14h4M10 18h4"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/>',
-  calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M16 14v4M16 10h.01M12 10h.01M8 10h.01M12 14h.01M8 14h.01M12 18h.01M8 18h.01"/>',
-  scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+  todo: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
   undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
-  unread: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9.5 12.5 14.5 17.5M14.5 12.5 9.5 17.5"/>',
   thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
   logo: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
@@ -476,36 +570,61 @@ const amt = (c) => c == null ? '' : eur(c);
 /* The demo world: made-up businesses, suppliers and test IBANs. “Today” is Wednesday 14 April 2027. */
 const ASSISTANT = 'Dusty';
 const BIZ = {
-  hold: { name: 'Voorbeeld Holding B.V.', short: 'Voorbeeld Holding', kvk: '12345678', vat: 'NL000099998B57', tax: '0000.99.998.B.01', closed: 'February 2027', filer: 'Your accountant' },
-  trade: { name: 'Example Trading B.V.', short: 'Example Trading', kvk: '87654321', vat: 'NL000099987B12', tax: '0000.99.987.B.01', closed: 'March 2027', filer: 'Your accountant' },
+  hold: { name: 'Voorbeeld Holding B.V.', short: 'Voorbeeld Holding', kvk: '12345678', vat: 'NL000099998B57', closed: 'February 2027', filer: 'Your accountant', since: '1 Jan 2026' },
+  trade: { name: 'Example Trading B.V.', short: 'Example Trading', kvk: '87654321', vat: 'NL000099987B12', closed: 'March 2027', filer: 'Your accountant', since: '1 Jan 2027' },
 };
 const DOCS = [
+  { id: 'dup', sup: 'Acme Supplies B.V.', no: '2027-0398', date: '2 Apr 2027', amt: 48400, st: 'dup', biz: 'hold' },
   { id: 'acme', sup: 'Acme Supplies B.V.', no: '2027-0412', date: '9 Apr 2027', amt: 139150, st: 'check', biz: 'hold' },
   { id: 'cloud', sup: 'Acme Cloud B.V.', no: 'AC-55120', date: '8 Apr 2027', amt: 12100, st: 'business', biz: null },
+  { id: 'catering', sup: 'Example Catering B.V.', no: '2027-0107', date: '7 Apr 2027', amt: 9000, st: 'check', biz: 'trade' },
   { id: 'tel', sup: 'Voorbeeld Telecom B.V.', no: '7781-04', date: '6 Apr 2027', amt: 5445, st: 'business', biz: null },
-  { id: 'print', sup: 'Example Print B.V.', no: '2027-31', date: '5 Apr 2027', amt: 36300, st: 'business', biz: null },
   { id: 'energy', sup: 'Voorbeeld Energie B.V.', no: '88123', date: '3 Apr 2027', amt: 24810, st: 'sums', biz: 'hold' },
-  { id: 'dup', sup: 'Acme Supplies B.V.', no: '2027-0398', date: '2 Apr 2027', amt: 48400, st: 'dup', biz: 'hold' },
+  { id: 'parking', sup: 'Example Parking B.V.', no: 'P-4471', date: '3 Apr 2027', amt: 1850, st: 'check', biz: 'hold', what: 'Receipt' },
   { id: 'lease', sup: 'Example Lease B.V.', no: 'L-2027-04', date: '1 Apr 2027', amt: 72600, st: 'unread', biz: 'trade' },
   { id: 'sale', sup: 'Example Customer B.V.', no: 'VH-2027-018', date: '31 Mar 2027', amt: 302500, st: 'booked', biz: 'hold', sale: true },
   { id: 'credit', sup: 'Acme Supplies B.V.', no: 'CN-2027-007', date: '28 Mar 2027', amt: -24200, st: 'booked', biz: 'trade', credit: true },
-  { id: 'tel3', sup: 'Voorbeeld Telecom B.V.', no: '7781-03', date: '6 Mar 2027', amt: 5445, st: 'booked', biz: 'hold' },
   { id: 'news', sup: 'Acme Supplies B.V.', no: '', date: '2 Mar 2027', amt: null, st: 'not', biz: null, what: 'Other' },
 ];
 const DOC_ST = {
   check: ['warn', 'To check'], business: ['warn', 'Needs a business'], sums: ['warn', 'Doesn’t add up'],
   dup: ['warn', 'Maybe a duplicate'], unread: ['warn', 'Can’t be read'], booked: ['ok', 'Booked'], not: ['off', 'Not an invoice'],
 };
+
+/* To do: every subject once, in its group; inside a group the oldest first. */
+const TODO = {
+  ready: [
+    { kind: 'Bank', title: 'Paid Example Hosting B.V.', sub: '1 Apr · booked like this every month', amt: -2420, acts: [['Book']] },
+    { kind: 'Invoice', title: 'Example Catering B.V. · 2027-0107', sub: 'Food and drinks · all checks pass · Example Trading', amt: 9000, doc: 'catering', acts: [['Book']] },
+    { kind: 'Invoice', title: 'Acme Supplies B.V. · 2027-0412', sub: 'Office costs · all checks pass · Voorbeeld Holding', amt: 139150, doc: 'acme', acts: [['Book']] },
+    { kind: 'Bank', title: 'Paid Acme Supplies B.V.', sub: '10 Apr · pays invoice 2027-0412', amt: -139150, acts: [['Book']] },
+  ],
+  choice: [
+    { kind: 'Receipt', title: 'Example Parking B.V. · P-4471', sub: 'Do the fields read from it look right?', amt: 1850, doc: 'parking', acts: [['Looks right'], ['Open', '', 'parking']] },
+    { kind: 'Invoice', title: 'Voorbeeld Telecom B.V. · 7781-04', sub: 'Which business is this for? Probably Voorbeeld Holding.', amt: 5445, doc: 'tel', acts: [['Voorbeeld Holding', 'sugg'], ['Example Trading']] },
+    { kind: 'Bank', title: 'Paid Example Trading B.V.', sub: '7 Apr · no match yet', amt: -250000, acts: [['Make a booking'], ['Not to book']] },
+    { kind: 'Invoice', title: 'Acme Cloud B.V. · AC-55120', sub: 'Which business is this for?', amt: 12100, doc: 'cloud', acts: [['Voorbeeld Holding'], ['Example Trading']] },
+    { kind: 'Invoice', title: 'Acme Supplies B.V. · 2027-0398', sub: 'Same supplier, number and amount as one from 2 Apr. A copy?', amt: 48400, doc: 'dup', acts: [['Yes, a copy'], ['No, keep both']] },
+  ],
+  look: [
+    { kind: 'Accountant', title: 'Q1 2027 differs from your accountant’s', sub: 'Box 5b VAT you can claim back: −€45', amt: null, go: 'reports', rep: 'compare', acts: [['Open', '', null, 'reports', 'compare']] },
+    { kind: 'Invoice', title: 'Example Lease B.V. · L-2027-04', sub: 'This document can’t be read', amt: 72600, doc: 'lease', acts: [['Open', '', 'lease']] },
+    { kind: 'Invoice', title: 'Voorbeeld Energie B.V. · 88123', sub: `The amounts don’t add up · lines ${eur(24805)}, total ${eur(24810)}`, amt: 24810, doc: 'energy', acts: [['Open', '', 'energy']] },
+    { kind: 'Bank', title: 'Paid Voorbeeld Energie B.V.', sub: '4 Apr · probably invoice 88123, which waits for you', amt: -24810, acts: [['Open', '', 'energy']] },
+  ],
+};
+const TODO_N = TODO.ready.length + TODO.choice.length + TODO.look.length;
+/* The document pages in To do's order, for the stepper on a document page. */
+const STEP = ['catering', 'acme', 'parking', 'tel', 'cloud', 'dup', 'lease', 'energy'];
+
 const BANK_LINES = [
-  { date: '10 Apr', who: 'Acme Supplies B.V.', ref: '2027-0412', amt: -139150, biz: 'hold', match: ['Invoice 2027-0412 from Acme Supplies B.V.', 'Same amount and invoice number'], act: 'Book' },
-  { date: '9 Apr', who: 'Example Customer B.V.', ref: 'VH-2027-018', amt: 302500, biz: 'hold', match: ['Your invoice VH-2027-018', 'Same amount and invoice number'], act: 'Book' },
+  { date: '10 Apr', who: 'Acme Supplies B.V.', ref: '2027-0412', amt: -139150, biz: 'hold', match: ['Paid Acme Supplies B.V. · 2027-0412', 'Same amount and invoice number'], act: 'Book' },
   { date: '7 Apr', who: 'Example Trading B.V.', ref: 'Transfer', amt: -250000, biz: 'hold', match: null, act: 'Choose…' },
-  { date: '4 Apr', who: 'Voorbeeld Energie B.V.', ref: '88123', amt: -24810, biz: 'hold', match: ['Invoice 88123 from Voorbeeld Energie B.V.', 'Waits: that invoice has a question'], act: 'Open', wait: true },
-  { date: '2 Apr', who: 'Example Lease B.V.', ref: 'L-2027-04', amt: -72600, biz: 'trade', match: ['Invoice L-2027-04 from Example Lease B.V.', 'Waits: that invoice can’t be read'], act: 'Open', wait: true },
-  { date: '1 Apr', who: 'Bank costs', ref: 'March 2027', amt: -1240, biz: 'hold', match: ['Bank costs (4610)', 'Booked like this every month'], act: 'Book' },
+  { date: '4 Apr', who: 'Voorbeeld Energie B.V.', ref: '88123', amt: -24810, biz: 'hold', match: null, waits: '88123', act: 'Open' },
+  { date: '1 Apr', who: 'Example Hosting B.V.', ref: 'Hosting April 2027', amt: -2420, biz: 'trade', match: ['Paid Example Hosting B.V.', 'Booked like this every month'], act: 'Book' },
 ];
 
-const state = { screen: 'finance', theme: 'light', width: 'desktop', doc: 'acme', field: 'buyer', filter: 'all', report: 'trial', drill: '1a', kind: 'camt', choice: null };
+const state = { screen: 'finance', theme: 'light', width: 'desktop', doc: 'acme', field: 'total', filter: 'all', report: 'profit_loss', drill: null, kind: 'camt', choice: null, menu: null, from: 'todo', boxes: false };
 const P = () => state.width === 'phone';
 
 /* ----- Shell ----- */
@@ -513,7 +632,7 @@ const NAV = [
   ['search', 'Search'], ['chat', 'Chat', '<span class="badge ink" aria-hidden="true">1</span>'], ['inbox', 'Inbox', '<span class="badge bad" aria-hidden="true">3</span>', 'inbox'],
   ['grid', 'Overview'], ['zap', 'Automations'], ['receipt', 'Finance', '', 'finance'], ['folder', 'Files'], ['lock', 'Vault'], ['usage', 'Usage'], ['gear', 'Settings', '', 'settings'],
 ];
-const FIN = ['finance', 'questions', 'documents', 'document', 'bank', 'journal', 'reports', 'import'];
+const FIN = ['finance', 'todo', 'documents', 'document', 'bank', 'reports', 'import'];
 const placeOf = (s) => FIN.includes(s) ? 'finance' : s === 'business' ? 'settings' : s;
 function navHtml() {
   return NAV.map(([ic, label, extra = '', go]) => `<a href="#" ${go ? `data-go="${go}"` : ''} ${go && go === placeOf(state.screen) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra}</a>`).join('');
@@ -522,70 +641,121 @@ function phonebar() {
   return `<button>${icon('menu')}Places</button><a href="#" class="srch">${icon('search')}Search</a>${state.screen === 'inbox' ? '' : `<a href="#" class="cue" data-go="inbox"><b>3</b> need you ›</a>`}`;
 }
 
-/* ----- Finance frame: title, tabs ----- */
-const TABS = [['finance', 'Overview'], ['questions', 'Questions', '6'], ['documents', 'Documents'], ['bank', 'Bank'], ['journal', 'Journal'], ['reports', 'Reports'], ['import', 'Import']];
+/* ----- Finance header: title, the one business picker, Add, five tabs ----- */
+const TABS = [['finance', 'Overview'], ['todo', 'To do', TODO_N], ['documents', 'Documents'], ['bank', 'Bank'], ['reports', 'Reports']];
+const tick = `<span class="tick">${icon('check', 16)}</span>`;
+function picker() {
+  // Reports and Import always show one business; “Waiting for a business” only where something can wait for one.
+  const one = state.screen === 'reports' || state.screen === 'import';
+  const label = state.screen === 'import' ? BIZ.trade.name : one ? BIZ.hold.name : 'All businesses';
+  const open = state.menu === 'picker';
+  const opts = [
+    ...(one ? [] : [['All businesses', !one]]),
+    [BIZ.hold.name, one && state.screen !== 'import'], [BIZ.trade.name, state.screen === 'import'],
+  ];
+  const waiting = ['todo', 'documents'].includes(state.screen);
+  return `<span class="mw"><button class="select" data-menu="picker" aria-haspopup="menu" aria-expanded="${open}">${icon('building', 16)}${label}${icon('down', 16)}</button>
+    ${open ? `<div class="menu" role="menu" style="right:auto;left:0">${opts.map(([l, on]) => `<button role="menuitemradio" aria-checked="${on}">${l}${on ? tick : ''}</button>`).join('')}${waiting ? `<hr><button role="menuitemradio" aria-checked="false">Waiting for a business<small>2</small></button>` : ''}</div>` : ''}</span>`;
+}
+function addBtn() {
+  const open = state.menu === 'add';
+  return `<span class="mw"><button class="btn primary" data-menu="add" aria-haspopup="menu" aria-expanded="${open}">${icon('plus', 16)}Add${icon('down', 16)}</button>
+    ${open ? `<div class="menu" role="menu"><button role="menuitem">${icon('upload', 18)}Invoices or receipts</button><button role="menuitem" data-go="import">${icon('bank', 18)}A bank statement</button><button role="menuitem" data-go="import">${icon('file', 18)}Something else to import</button></div>` : ''}</span>`;
+}
 function finHead(opts = {}) {
-  const tab = state.screen === 'document' ? 'documents' : state.screen;
-  return `<div class="ptop"><h1>Finance</h1>
-      <div class="acts">${opts.picker === false ? '' : `<button class="select">${icon('building', 16)}All businesses${icon('down', 16)}</button>`}
-        <button class="btn primary" data-go="documents">${icon('upload', 16)}Add documents</button></div></div>
+  const tab = opts.tab ?? (state.screen === 'document' ? (state.from === 'todo' ? 'todo' : 'documents') : state.screen);
+  if (P()) {
+    const more = ['documents', 'reports', 'import'].includes(tab);
+    const ptabs = [['finance', 'Overview'], ['todo', 'To do', TODO_N], ['bank', 'Bank']];
+    return `<div class="ptop"><h1>Finance</h1><div class="acts" style="width:auto;margin-left:auto">${addBtn()}</div></div>
+      <nav class="ptabs" aria-label="Finance">${ptabs.map(([id, l, n]) => `<a data-go="${id}" ${id === tab ? 'aria-current="page"' : ''}>${l}${n ? `<small>${n}</small>` : ''}</a>`).join('')}<a data-menu="more" aria-haspopup="menu" ${more ? 'aria-current="page"' : ''}>More</a>
+      ${state.menu === 'more' ? `<div class="menu" role="menu"><button role="menuitem" data-go="documents">Documents</button><button role="menuitem" data-go="reports">Reports</button><button role="menuitem" data-go="import">Import</button></div>` : ''}</nav>`;
+  }
+  return `<div class="ptop"><h1>Finance</h1><div class="acts">${picker()}${addBtn()}</div></div>
     <nav class="tabs" aria-label="Finance">${TABS.map(([id, l, n]) => `<a data-go="${id}" ${id === tab ? 'aria-current="page"' : ''}>${l}${n ? `<small class="warn">${n}</small>` : ''}</a>`).join('')}</nav>`;
 }
-const chev = icon('right', 16).replace('<svg', '<svg class="chev"');
 
-/* 1. Finance place */
+/* 1. Overview */
 function finance() {
-  const card = (k, w) => {
+  const tile = (go, rep, label, v, subs, cls = '') => `<a class="tile" data-go="${go}" ${rep ? `data-rep="${rep}"` : ''}><span class="label">${label}</span><div class="v ${cls}">${v}</div>${subs}</a>`;
+  const card = (k, t) => {
     const b = BIZ[k];
-    const rows = w.filter(([, n]) => n);
-    return `<section class="card" aria-label="${b.name}">
+    return `<section class="card bizcard" aria-label="${b.name}">
       <div class="ch"><span class="ic">${icon('building', 18)}</span><div><h3>${b.name}</h3><small>KVK ${b.kvk} · VAT per quarter</small></div></div>
-      ${rows.length ? rows.map(([l, n, go, warn]) => `<a class="wr" data-go="${go}"><span>${l}</span><b class="${warn ? 'warn' : ''}">${n}</b>${chev}</a>`).join('') : `<div class="calm">${st('ok')}Nothing waits.</div>`}
-      <div class="facts"><div><span class="label">Last closed month</span><b>${b.closed}</b></div><div><span class="label">Files officially</span><b>${b.filer}</b></div></div>
+      <div class="tiles">${t.join('')}</div>
+      <div class="bfoot"><span>Last closed month: ${b.closed}</span><span>Files officially: ${b.filer}</span></div>
     </section>`;
   };
+  const owed = (r, p) => `${eur(r, true)} <span class="sep">·</span> ${eur(p, true)}`;
   return `<div class="page">${finHead()}
     <div class="body">
+      <div class="waitbar"><span class="ic">${icon('todo', 18)}</span><div><b>${TODO_N} things wait for you</b>
+        <div class="pills"><span class="pill">${TODO.ready.length} ready to book</span><span class="pill">${TODO.choice.length} need a choice</span><span class="pill">${TODO.look.length} need a look</span><span class="reading">1 document is still being read</span></div></div>
+        <button class="btn primary" data-go="todo">Start</button></div>
+      <div class="two">
+        ${card('hold', [
+          tile('bank', null, 'In the bank', eur(818540), '<span class="s">On 10 Apr</span>'),
+          tile('reports', 'profit_loss', 'Result this year', '+' + eur(927040, true), `<span class="s">1 Jan – 14 Apr · ${eur(314000, true)} more than last year</span>`, 'ok'),
+          tile('reports', 'vat', 'VAT this quarter', eur(23100, true), '<span class="s">To pay so far · due 31 Jul</span>'),
+          tile('reports', 'open', 'Owed to you · you owe', owed(181500, 80145), '<span class="s">1 customer · 3 suppliers</span>'),
+        ])}
+        ${card('trade', [
+          tile('bank', null, 'In the bank', eur(693525), `<span class="s">On 5 Apr</span><span class="s warn">${eur(4500)} unexplained: a statement may be missing</span>`),
+          tile('reports', 'profit_loss', 'Result this year', eur(-86000, true), '<span class="s">1 Jan – 14 Apr</span>'),
+          tile('reports', 'vat', 'VAT this quarter', eur(12600, true), '<span class="s">To claim back so far · due 31 Jul<span class="warn"> · 1 line to decide</span></span>'),
+          tile('reports', 'open', 'Owed to you · you owe', owed(242000, 60000), '<span class="s">1 customer · 1 supplier</span>'),
+        ])}
+      </div>
+      <section class="card"><div class="ch"><span class="ic">${icon('mail', 18)}</span><div><h3>Coming in</h3><small>Read only: Whombat never sends, moves or marks mail</small></div></div>
+        <div class="lr"><div class="tx"><b>invoices@example.com</b><small>Label Invoices · both businesses</small></div><div class="fg"><small>checked 10 min ago</small></div></div>
+        <div class="lr"><div class="tx"><b>Added by you</b><small>Upload or drop on Documents</small></div><div class="fg"><small>2 today</small></div></div></section>
       <p class="shadow">${icon('eye', 18)}<span>Whombat keeps these books next to your accountant’s. It sends nothing to your bank, the tax office or anyone else.</span></p>
-      <div class="two">
-        ${card('hold', [['Questions for you', 2, 'questions', true], ['Documents to check', 1, 'documents'], ['Bank lines to book', 5, 'bank'], ['Draft bookings', 1, 'journal'], ['Differences to explain', 2, 'reports']])}
-        ${card('trade', [['Questions for you', 1, 'questions', true], ['Documents to check', 0, 'documents'], ['Bank lines to book', 1, 'bank'], ['Draft bookings', 0, 'journal'], ['Differences to explain', 0, 'reports']])}
-      </div>
-      <div class="two">
-        <section class="card qcard"><div class="ch"><span class="ic">${icon('help', 18)}</span><div><h3>Waiting for a business</h3><small>3 documents</small></div></div>
-          <p class="txt pad">Whombat can’t tell which business these are for. Choose one for each and they carry on.</p>
-          <div class="pad" style="padding-top:0"><button class="btn" data-go="questions">Choose</button></div></section>
-        <section class="card"><div class="ch"><span class="ic">${icon('mail', 18)}</span><div><h3>Coming in</h3><small>Read only: Whombat never sends, moves or marks mail</small></div></div>
-          <div class="lr"><div class="tx"><b>invoices@example.com</b><small>Label Invoices · both businesses</small></div><div class="fg"><small>checked 10 min ago</small></div></div>
-          <div class="lr"><div class="tx"><b>Added by you</b><small>Upload or drop on Documents</small></div><div class="fg"><small>2 today</small></div></div></section>
-      </div>
     </div></div>`;
 }
 
-/* 2. Documents */
+/* 2. To do */
+function todo() {
+  const btn = ([l, cls = '', doc, go, rep], wide) => `<button class="btn sm ${cls} ${wide ? 'wide' : ''}" ${doc ? `data-doc="${doc}"` : ''} ${go ? `data-go="${go}" data-rep="${rep}"` : ''}>${l}</button>`;
+  const title = (r) => r.doc ? `<a data-doc="${r.doc}">${r.title}</a>` : r.go ? `<a data-go="${r.go}" data-rep="${r.rep}">${r.title}</a>` : r.title;
+  const rows = (list) => P()
+    ? list.map((r) => `<div class="pcard"><div class="k"><b>${title(r)}</b><span class="am">${amt(r.amt)}</span></div><small>${r.sub}</small>
+        <div class="g2">${r.acts.map((a) => btn(a, r.acts.length === 1)).join('')}</div></div>`).join('')
+    : `<section class="card">${list.map((r, i) => `<div class="trow ${i ? '' : 'first'}"><span class="kc">${r.kind}</span><div class="tx"><b>${title(r)}</b><small>${r.sub}</small></div><span class="am">${amt(r.amt)}</span><div class="ta">${r.acts.map((a) => btn(a)).join('')}</div></div>`).join('')}</section>`;
+  const sec = (h, line, action = '', first = false) => `<div class="sec ${first ? 'first' : ''}"><h2>${h}</h2><span>${line}</span>${action}</div>`;
+  return `<div class="page">${finHead()}
+    <div style="margin-top:${P() ? 14 : 20}px">
+      ${sec('Ready to book', 'Checked and balanced. Book them one by one or all at once.', `<button class="btn sm primary">Book all ${TODO.ready.length}</button>`, true)}
+      ${rows(TODO.ready)}
+      ${sec('Your choice', 'One click each.')}
+      ${rows(TODO.choice)}
+      ${sec('Needs a look', 'Open these when you have a minute.')}
+      ${rows(TODO.look)}
+    </div></div>`;
+}
+
+/* 3. Documents */
 function documents() {
-  const counts = { all: 48, todo: 7, booked: 38, not: 3 };
+  const counts = { all: 48, todo: 8, booked: 37, not: 3 };
   const rows = DOCS;
   const bizName = (d) => d.biz ? BIZ[d.biz].short : '<span class="muted">Not chosen yet</span>';
   const kindLine = (d) => d.sale ? 'Sales invoice' : d.credit ? 'Credit note' : d.what || 'Purchase invoice';
   const list = P()
-    ? `<section class="card">${rows.map((d, i) => `<div class="lr click ${i ? '' : 'first'}" data-doc="${d.id}"><div class="tx"><b>${d.sup}</b><small>${d.no ? d.no + ' · ' : ''}${d.date}</small><div style="margin-top:6px">${chip(...DOC_ST[d.st])}</div></div><div class="fg"><b>${amt(d.amt)}</b><small>${d.biz ? BIZ[d.biz].short : 'Not chosen yet'}</small></div></div>`).join('')}</section>`
+    ? `<section class="card">${rows.map((d, i) => `<div class="lr click ${i ? '' : 'first'}" data-doc="${d.id}" data-from="documents"><div class="tx"><b>${d.sup}</b><small>${d.no ? d.no + ' · ' : ''}${d.date}</small><div style="margin-top:6px">${chip(...DOC_ST[d.st])}</div></div><div class="fg"><b>${amt(d.amt)}</b><small>${d.biz ? BIZ[d.biz].short : 'Not chosen yet'}</small></div></div>`).join('')}</section>`
     : `<section class="card"><table class="tbl"><thead><tr><th>Supplier or customer</th><th>Number</th><th>Date</th><th class="num">Amount</th><th>Status</th><th>Business</th></tr></thead><tbody>
-      ${rows.map((d) => `<tr class="click" data-doc="${d.id}"><td class="nm"><b>${d.sup}</b><small>${kindLine(d)}</small></td><td class="code" style="color:var(--ink2)">${d.no || '—'}</td><td class="date">${d.date}</td><td class="num">${amt(d.amt) || '—'}</td><td>${chip(...DOC_ST[d.st])}</td><td>${bizName(d)}</td></tr>`).join('')}
+      ${rows.map((d) => `<tr class="click" data-doc="${d.id}" data-from="documents"><td class="nm"><b>${d.sup}</b><small>${kindLine(d)}</small></td><td class="code" style="color:var(--ink2)">${d.no || '—'}</td><td class="date">${d.date}</td><td class="num">${amt(d.amt) || '—'}</td><td>${chip(...DOC_ST[d.st])}</td><td>${bizName(d)}</td></tr>`).join('')}
       </tbody></table><div class="lr" style="justify-content:center;min-height:48px"><button class="linkish">Show 37 more</button></div></section>`;
   return `<div class="page">${finHead()}
     <div class="body">
       <div class="drop">${icon('upload', 22)}<div><b>Drop invoices and receipts here</b><small>PDF or e-invoice (UBL), up to 20 MB each. Whombat reads them and finds the business.</small></div><button class="btn">${icon('plus', 16)}Add documents</button></div>
       <div class="filters">
         ${[['all', 'All'], ['todo', 'To do'], ['booked', 'Booked'], ['not', 'Not an invoice']].map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${state.filter === k}">${l}<small>${counts[k]}</small></button>`).join('')}
-        <button class="select">All businesses${icon('down', 16)}</button>
         <div class="searchbox">${icon('search', 16)}Supplier, number or amount</div>
       </div>
       ${list}
     </div></div>`;
 }
 
-/* 3. Document (dossier) */
+/* 4. Document (dossier) */
 function invoiceSheet(d) {
   const hl = (f) => `data-f="${f}"`;
   if (d === 'cloud') return `<div class="sheet">
@@ -607,22 +777,22 @@ function invoiceSheet(d) {
 }
 function document_() {
   const cloud = state.doc === 'cloud';
-  const subLine = cloud ? 'Purchase invoice · came in by mail, 8 Apr' : 'Purchase invoice · e-invoice and PDF · came in by mail, 9 Apr';
+  const fromTodo = state.from === 'todo';
+  const subLine = cloud ? 'Purchase invoice · came in by mail, 8 Apr' : 'Purchase invoice · e-invoice and PDF · Voorbeeld Holding B.V. · came in by mail, 9 Apr';
   const fields = cloud
     ? [['supplier', 'Supplier', 'Acme Cloud B.V.', 'PDF'], ['supvat', 'Supplier’s VAT id', 'NL000099975B01', 'PDF', 1], ['buyer', 'Billed to', 'Voorbeeld · billing@example.com', 'PDF'], ['number', 'Invoice number', 'AC-55120', 'PDF', 1], ['date', 'Invoice date', '8 Apr 2027', 'PDF'], ['net', 'Amount without VAT', eur(10000), 'PDF', 1], ['vat', 'VAT 21 %', eur(2100), 'PDF', 1], ['total', 'Total', eur(12100), 'PDF', 1]]
     : [['supplier', 'Supplier', 'Acme Supplies B.V.', 'UBL'], ['supvat', 'Supplier’s VAT id', 'NL000099991B03', 'UBL', 1], ['buyer', 'Billed to', 'Voorbeeld Holding B.V.', 'UBL'], ['number', 'Invoice number', '2027-0412', 'UBL', 1], ['date', 'Invoice date', '9 Apr 2027', 'UBL'], ['due', 'Pay by', '9 May 2027', 'PDF'], ['desc', 'What for', '4 office chairs', ASSISTANT], ['net', 'Amount without VAT', eur(115000), 'UBL', 1], ['vat', 'VAT 21 %', eur(24150), 'UBL', 1], ['total', 'Total', eur(139150), 'UBL', 1], ['iban', 'Pay to', 'NL69 INGB 0123 4567 89', 'You', 1]];
-  const checks = cloud
-    ? [['ok', `The lines add up to ${eur(10000)}`], ['ok', `VAT 21 % of ${eur(10000)} is ${eur(2100)}`], ['ok', `The total matches: ${eur(12100)}`], ['ok', 'Not seen before']]
-    : [['ok', `The lines add up to ${eur(115000)}`], ['ok', `VAT 21 % of ${eur(115000)} is ${eur(24150)}`], ['ok', `The total matches: ${eur(139150)}`], ['ok', 'Pay-by date is 30 days after the invoice date'], ['ok', 'The PDF and the e-invoice say the same'], ['ok', 'Not seen before from Acme Supplies']];
-  const lines = [['4120', 'Office costs', '4 office chairs', 115000, null, 'High 21 %'], ['1520', 'VAT to claim back', 'VAT 21 %', 24150, null, '—'], ['1600', 'Suppliers to pay', 'Acme Supplies B.V. · 2027-0412', null, 139150, '—']];
-  const booking = cloud
-    ? `<section class="card"><div class="ch"><h3>Booking</h3></div><p class="txt pad muted">Whombat proposes the booking once you’ve chosen the business.</p></section>`
-    : P()
-      ? `<section class="card"><div class="ch"><h3>Booking</h3><div class="r"><span>9 Apr 2027 · April is open</span></div></div>${lines.map(([c, a, d, dr, cr, v]) => `<div class="lr"><div class="tx"><b>${a} <span class="muted" style="font:400 12px var(--mono)">${c}</span></b><small>${d}${v !== '—' ? ' · ' + v : ''}</small></div><div class="fg"><b>${dr ? eur(dr) : eur(cr)}</b><small>${dr ? 'debit' : 'credit'}</small></div></div>`).join('')}<div class="lr"><div class="tx"><small>${st('ok')} Balanced: ${eur(139150)} on each side</small></div></div></section>`
-      : `<section class="card"><div class="ch"><h3>Booking</h3><div class="r"><span>9 Apr 2027 · April is open</span><button class="btn sm">Change</button></div></div>
-        <table class="tbl"><thead><tr><th>Account</th><th>Description</th><th class="num">Debit</th><th class="num">Credit</th><th>VAT</th></tr></thead><tbody>
-        ${lines.map(([c, a, d, dr, cr, v]) => `<tr><td class="nm"><b>${a}</b><small style="font-family:var(--mono)">${c}</small></td><td>${d}</td><td class="num">${dr ? eur(dr) : ''}</td><td class="num">${cr ? eur(cr) : ''}</td><td class="date">${v}</td></tr>`).join('')}
-        </tbody><tfoot><tr><td colspan="2"><span class="state-line" style="font-weight:500">${st('ok')}Balanced</span></td><td class="num">${eur(139150)}</td><td class="num">${eur(139150)}</td><td></td></tr></tfoot></table></section>`;
+  const chips = `<div class="ckchips">${['Totals add up', 'VAT per rate is right', 'Dates make sense', 'Nothing missing'].map((c) => `<span class="ckchip">${st('ok')}${c}</span>`).join('')}</div>`;
+  const booked = cloud
+    ? `<section class="card"><div class="ch"><h3>What gets booked</h3></div><p class="txt pad muted" style="padding-bottom:4px">Whombat proposes the booking once you’ve chosen the business.</p>${chips}</section>`
+    : `<section class="card"><div class="ch"><div><h3>What gets booked</h3><small>Like Acme Supplies B.V.’s earlier invoices</small></div><div class="r"><button class="btn sm">Change</button></div></div>
+        <div class="bk">
+          <div class="bl"><span class="c">4120</span><span class="w">Office costs</span><span class="n">${eur(115000)}</span></div>
+          <div class="bl"><span class="c">1520</span><span class="w">VAT to claim back</span><span class="n">${eur(24150)}</span></div>
+          <div class="bl party"><span class="c">1600</span><span class="w">To pay Acme Supplies B.V.</span><span class="n">${eur(139150)}</span></div>
+        </div>
+        <div class="payrow"><div class="tx"><b>Already paid on 10 Apr</b><small>${eur(-139150)} from NL91 ABNA 0417 1643 00 · matched when you approve</small></div>${st('ok')}</div>
+        ${chips}</section>`;
   const biz = cloud
     ? `<section class="card qcard"><div class="ch"><h3>Which business is this for?</h3></div>
         <p class="txt pad" style="padding-bottom:12px">It’s billed to “Voorbeeld”, a name both businesses use. There’s no VAT id or KVK number on it.</p>
@@ -631,40 +801,23 @@ function document_() {
     : `<section class="card"><div class="ch"><h3>Business</h3><div class="r"><button class="btn sm">Choose another</button></div></div>
         <div class="lr first"><span class="ic">${icon('building', 17)}</span><div class="tx"><b>Voorbeeld Holding B.V.</b><small>KVK 12345678</small></div></div>
         <div class="why">Why: the VAT id it’s billed to, NL000099998B57, is Voorbeeld Holding’s.${src('UBL')}</div></section>`;
+  const read = `<section class="card"><div class="ch"><h3>Read from the document</h3><div class="r"><button class="btn sm">Edit</button></div></div>
+      <table class="fields">${fields.map(([f, l, v, s, n]) => `<tr data-field="${f}" class="${state.field === f ? 'on' : ''}"><td>${l}</td><td class="${n ? 'num' : ''}">${v}</td><td>${src(s)}</td></tr>`).join('')}</table></section>`;
+  const i = STEP.indexOf(state.doc) + 1;
+  const stepper = fromTodo && i ? `<div class="stepper"><span>${i} of ${STEP.length}</span><button class="btn sm" aria-label="Previous in To do" data-step="-1">${icon('back', 16)}</button><button class="btn sm" aria-label="Next in To do" data-step="1">${icon('right', 16)}</button></div>` : '';
+  const acts = P()
+    ? `${cloud ? '' : `<button class="btn primary" style="flex:1">${icon('check', 16)}Approve and book</button>`}<button class="btn" style="width:44px;padding:0;${cloud ? 'margin-left:auto' : ''}" aria-label="More choices">${icon('more', 18)}</button>`
+    : `<button class="btn plain">Not an invoice</button><button class="btn" style="width:38px;padding:0" aria-label="More choices">${icon('more', 18)}</button>${cloud ? '' : `<button class="btn primary">${icon('check', 16)}Approve and book<span class="kbd" aria-hidden="true">↵</span></button>`}`;
   return `<div class="page">${P() ? '' : finHead()}
-    <div style="margin-top:${P() ? 0 : 18}px"><button class="back" data-go="documents">${icon('back', 16)}Documents</button>
-      <div class="ptop"><h1 class="sm">${cloud ? 'Acme Cloud B.V. · AC-55120' : 'Acme Supplies B.V. · 2027-0412'}</h1>${chip(...DOC_ST[cloud ? 'business' : 'check'])}
-        ${P() ? `<p class="sub" style="width:100%;margin:0">${subLine}</p>` : ''}<div class="acts">${cloud ? '' : `<button class="btn primary" style="${P() ? 'flex:1' : ''}">${icon('check', 16)}Approve and book</button>`}${P() ? `<button class="btn" style="width:44px;padding:0" aria-label="More choices">${icon('more', 18)}</button>` : `<button class="btn">Not an invoice</button><button class="btn">${icon('copy', 16)}Same as another…</button>`}</div></div>
-      ${P() ? '' : `<p class="sub">${subLine}</p>`}</div>
+    <div class="crumb"><button class="back" data-go="${fromTodo ? 'todo' : 'documents'}">${icon('back', 16)}${fromTodo ? 'To do' : 'Documents'}</button>${stepper}</div>
+    <div class="ptop"><h1 class="sm">${cloud ? 'Acme Cloud B.V. · AC-55120' : 'Acme Supplies B.V. · 2027-0412'}</h1>${chip(...DOC_ST[cloud ? 'business' : 'check'])}
+      ${P() ? `<p class="sub" style="width:100%;margin:0">${subLine}</p>` : ''}<div class="acts">${acts}</div></div>
+    ${P() ? '' : `<p class="sub">${subLine}</p>`}
     <div class="dossier">
       <div class="orig"><div class="bar">${icon('file', 16)}<span>${cloud ? 'AC-55120.pdf' : 'factuur-2027-0412.pdf'} · page 1 of 1</span><button class="linkish">Open original</button></div>${invoiceSheet(state.doc)}</div>
       <div style="display:grid;gap:16px">
-        ${biz}
-        <section class="card"><div class="ch"><h3>Read from the document</h3><div class="r"><button class="btn sm">Edit</button></div></div>
-          <table class="fields">${fields.map(([f, l, v, s, n]) => `<tr data-field="${f}" class="${state.field === f ? 'on' : ''}"><td>${l}</td><td class="${n ? 'num' : ''}">${v}</td><td>${src(s)}</td></tr>`).join('')}</table></section>
-        <section class="card"><div class="ch"><h3>Checks</h3><div class="r"><span>${checks.length} of ${checks.length} fine</span></div></div>
-          <ul class="checks">${checks.map(([l, t]) => `<li><span class="ck ${l}">${l === 'ok' ? icon('check', 12) : '!'}</span>${t}</li>`).join('')}</ul></section>
-        ${booking}
+        ${cloud ? biz + booked + read : booked + read + biz}
       </div>
-    </div></div>`;
-}
-
-/* 4. Questions */
-function questions() {
-  const item = (id, extra) => {
-    const d = DOCS.find((x) => x.id === id);
-    return `<div class="lr click" data-doc="${id}"><div class="tx"><b>${d.sup}</b><small>${d.no} · ${d.date}${extra ? ' · ' + extra : ''}</small></div><div class="fg"><b>${amt(d.amt)}</b></div><button class="btn sm" data-doc="${id}">Open</button></div>`;
-  };
-  const reason = (ic, title, line, items) => `<section class="card"><div class="reason"><span class="ic">${icon(ic, 18)}</span><div><h3>${title}</h3><p>${line}</p></div></div>${items}</section>`;
-  return `<div class="page">${finHead()}
-    <div class="body" style="gap:10px">
-      <div class="grp"><h2>Not chosen yet</h2><span>3</span></div>
-      ${reason('building', 'Which business is this for?', 'Whombat can’t tell from the invoice. Choose the business and it carries on.', item('cloud') + item('tel') + item('print'))}
-      <div class="grp"><h2>Voorbeeld Holding B.V.</h2><span>2</span></div>
-      ${reason('calc', 'The amounts don’t add up', 'The lines and the total on the invoice differ. Check the numbers and correct them.', item('energy', `lines ${eur(24805)}, total ${eur(24810)}`))}
-      ${reason('copy', 'Is this a duplicate?', 'Same supplier, number and amount as an invoice that’s already here.', item('dup', 'like one from 2 Apr'))}
-      <div class="grp"><h2>Example Trading B.V.</h2><span>1</span></div>
-      ${reason('unread', 'This document can’t be read', 'There’s no text in the PDF. Fill in the fields yourself, or ask ' + ASSISTANT + '.', item('lease'))}
     </div></div>`;
 }
 
@@ -678,47 +831,24 @@ function bank() {
       ${ok ? '' : `<p class="txt" style="font-size:13.5px">${eur(4500)} is missing between 14 and 15 March. A statement may be missing: import it to fix this.</p>`}
       <div style="display:flex;gap:8px;align-items:center"><button class="linkish" data-go="import">Add a statement</button><span class="muted" style="font-size:13px;margin-left:auto">${n} to book</span></div></div></section>`;
   const rows = BANK_LINES;
+  const match = (l) => l.match ? `<b>${l.match[0]}</b><small>${l.match[1]}</small>` : l.waits ? `<button class="linkish" data-doc="energy" data-from="documents" style="text-align:left">Probably invoice ${l.waits}, which waits for you</button>` : '<b>No match yet</b>';
   const list = P()
-    ? `<section class="card"><div class="ch"><h3>Lines to book</h3><div class="r"><span>${rows.length}</span></div></div>${rows.map((l) => `<div class="lr"><div class="tx"><b>${l.who}</b><small>${l.date} · ${l.ref} · ${BIZ[l.biz].short}</small><div class="match ${l.match ? '' : 'none'}" style="margin-top:6px">${l.match ? `<b>${l.match[0]}</b><small>${l.match[1]}</small>` : '<b>No match yet</b>'}</div></div><div class="fg"><b>${eur(l.amt)}</b><button class="btn sm" style="margin-top:6px">${l.act}</button></div></div>`).join('')}</section>`
+    ? `<section class="card"><div class="ch"><h3>Lines to book</h3><div class="r"><span>${rows.length}</span></div></div>${rows.map((l) => `<div class="lr"><div class="tx"><b>${l.who}</b><small>${l.date} · ${l.ref} · ${BIZ[l.biz].short}</small><div class="match ${l.match || l.waits ? '' : 'none'}" style="margin-top:6px">${match(l)}</div></div><div class="fg"><b>${eur(l.amt)}</b><button class="btn sm" style="margin-top:6px">${l.act}</button></div></div>`).join('')}</section>`
     : `<section class="card"><div class="ch"><h3>Lines to book</h3><div class="r"><span>${rows.length}</span></div></div>
       <table class="tbl"><thead><tr><th>Date</th><th>From or to</th><th class="num">Amount</th><th>Whombat proposes</th><th>Business</th><th></th></tr></thead><tbody>
       ${rows.map((l) => `<tr><td class="date">${l.date}</td><td class="nm"><b>${l.who}</b><small>${l.ref}</small></td><td class="num">${eur(l.amt)}</td>
-        <td><div class="match ${l.match ? '' : 'none'}">${l.match ? `<b>${l.match[0]}</b><small class="${l.wait ? 'warn' : ''}">${l.match[1]}</small>` : '<b>No match yet</b>'}</div></td><td>${BIZ[l.biz].short}</td>
-        <td style="text-align:right"><button class="btn sm">${l.act}</button></td></tr>`).join('')}
+        <td><div class="match ${l.match || l.waits ? '' : 'none'}">${match(l)}</div></td><td>${BIZ[l.biz].short}</td>
+        <td style="text-align:right"><button class="btn sm" ${l.waits ? 'data-doc="energy" data-from="documents"' : ''}>${l.act}</button></td></tr>`).join('')}
       </tbody></table></section>`;
   return `<div class="page">${finHead()}
     <div class="body">
-      <div class="two">${acct('hold', 'NL91 ABNA 0417 1643 00', '1 Apr', '10 Apr 2027', 931240, 818540, true, 5)}${acct('trade', 'NL02 RABO 0123 4567 89', '1 Mar', '5 Apr 2027', 421000, 693525, false, 1)}</div>
+      <div class="two">${acct('hold', 'NL91 ABNA 0417 1643 00', '1 Apr', '10 Apr 2027', 931240, 818540, true, 3)}${acct('trade', 'NL02 RABO 0123 4567 89', '1 Mar', '5 Apr 2027', 421000, 693525, false, 1)}</div>
       ${list}
     </div></div>`;
 }
 
-/* 6. Journal */
-function journal() {
-  const E = [
-    { no: 145, date: '9 Apr 2027', desc: 'Example Customer B.V. paid VH-2027-018', lines: [['1100', 'Bank', 302500, null], ['1300', 'Customers to receive', null, 302500]] },
-    { no: 144, date: '8 Apr 2027', desc: 'Example Print B.V. · 2027-28', rev: 141, why: 'it was for Example Trading', lines: [['1600', 'Suppliers to pay', 36300, null], ['4500', 'Printing and paper', null, 30000], ['1520', 'VAT to claim back', null, 6300]] },
-    { no: 143, date: '5 Apr 2027', desc: 'Bank costs March 2027', lines: [['4610', 'Bank costs', 1240, null], ['1100', 'Bank', null, 1240]] },
-    { no: 142, date: '2 Apr 2027', desc: 'Acme Supplies B.V. · 2027-0398', lines: [['4120', 'Office costs', 40000, null], ['1520', 'VAT to claim back', 8400, null], ['1600', 'Suppliers to pay', null, 48400]] },
-    { no: 141, date: '1 Apr 2027', desc: 'Example Print B.V. · 2027-28', revBy: 144, lines: [['4500', 'Printing and paper', 30000, null], ['1520', 'VAT to claim back', 6300, null], ['1600', 'Suppliers to pay', null, 36300]] },
-  ];
-  const tag = (e) => e.rev ? `<span class="link-tag">${icon('undo', 12)}Reverses ${e.rev}</span>` : e.revBy ? `<span class="link-tag">Reversed by ${e.revBy}</span>` : '';
-  const body = P()
-    ? `<section class="card">${E.map((e, i) => `<div class="lr ${i ? '' : 'first'}" style="display:block"><div style="display:flex;gap:8px;align-items:baseline"><b style="font:500 13px var(--mono)">${e.no}</b><span class="muted" style="font-size:13px">${e.date}</span></div><b style="display:block;font-size:14.5px;margin-top:2px" class="${e.revBy ? 'struck' : ''}">${e.desc}</b>${tag(e) ? `<div style="margin:4px 0 0 -8px">${tag(e)}</div>` : ''}${e.why ? `<small class="muted" style="display:block;font-size:13px">Why: ${e.why}</small>` : ''}
-        ${e.lines.map(([c, a, d, cr]) => `<div style="display:flex;gap:8px;font-size:13.5px;margin-top:6px;color:var(--ink2)"><span style="font:400 12.5px var(--mono);color:var(--mut)">${c}</span>${a}<span style="margin-left:auto;font:400 13px var(--mono)">${d ? eur(d) + ' D' : eur(cr) + ' C'}</span></div>`).join('')}</div>`).join('')}</section>`
-    : `<section class="card"><table class="tbl"><thead><tr><th>No.</th><th>Date</th><th>Description and accounts</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
-      ${E.map((e) => `<tr class="ehead"><td class="code" style="color:var(--ink)">${e.no}</td><td class="date">${e.date}</td><td class="nm"><b class="${e.revBy ? 'struck' : ''}">${e.desc}</b>${tag(e)}${e.why ? `<small>Why: ${e.why}</small>` : ''}</td><td></td><td></td></tr>
-        ${e.lines.map(([c, a, d, cr], i) => `<tr class="sub ${i === e.lines.length - 1 ? 'last' : ''}"><td></td><td></td><td><span style="font:400 12.5px var(--mono);color:var(--mut);margin-right:10px">${c}</span>${a}</td><td class="num">${d ? eur(d) : ''}</td><td class="num">${cr ? eur(cr) : ''}</td></tr>`).join('')}`).join('')}
-      </tbody></table></section>`;
-  return `<div class="page">${finHead()}
-    <div class="body">
-      <div class="filters"><button class="select">Voorbeeld Holding B.V.${icon('down', 16)}</button><button class="select">April 2027${icon('down', 16)}</button>
-        <span class="muted" style="font-size:13.5px">5 entries · 1 draft waits</span><button class="btn sm" style="margin-left:auto">${icon('plus', 16)}New entry</button></div>
-      ${body}
-    </div></div>`;
-}
-
-/* 7. Reports */
+/* 6. Reports: Profit and loss · VAT return · Open invoices · Balances · All bookings · With your accountant */
+const REPORTS = [['profit_loss', 'Profit and loss'], ['vat', 'VAT return'], ['open', 'Open invoices'], ['trial', 'Balances'], ['bookings', 'All bookings'], ['compare', 'With your accountant']];
 const RUBRICS = [
   ['1a', 'Sales at 21 %', 1260000, 264600], ['1b', 'Sales at 9 %', 0, 0], ['1c', 'Sales at other rates', 0, 0], ['1d', 'Private use', 0, 0], ['1e', 'Sales at 0 % or not taxed here', 0, 0],
   ['2a', 'VAT moved to you (reverse charge)', 0, 0], ['3a', 'Goods sold to countries outside the EU', 0, null], ['3b', 'Goods and services to EU countries', 0, null], ['3c', 'Distance and installation sales in the EU', 0, 0],
@@ -726,61 +856,109 @@ const RUBRICS = [
   ['5a', 'VAT you owe', null, 268400], ['5b', 'VAT you can claim back', null, 132300], ['5c', 'Subtotal', null, 136100], ['5d', 'Small business reduction', null, 0], ['5e', 'Estimate from an earlier return', null, 0], ['5f', 'Estimate in this return', null, 0], ['5g', 'To pay', null, 136100],
 ];
 function reports() {
-  const seg = `<div class="seg2" role="group" aria-label="Report">${[['trial', 'Trial balance'], ['open', 'Open invoices'], ['vat', 'VAT return'], ['compare', 'Compared with accountant']].map(([k, l]) => `<button data-report="${k}" aria-pressed="${state.report === k}">${l}</button>`).join('')}</div>`;
-  const filt = (period) => `<div class="filters">${seg}<button class="select" style="margin-left:${P() ? 0 : 'auto'}">Voorbeeld Holding B.V.${icon('down', 16)}</button><button class="select">${period}${icon('down', 16)}</button></div>`;
+  const name = REPORTS.find(([k]) => k === state.report)[1];
+  const seg = P()
+    ? `<button class="select" style="flex:1">${name}${icon('down', 16)}</button>`
+    : `<div class="seg2" role="group" aria-label="Report">${REPORTS.map(([k, l]) => `<button data-report="${k}" aria-pressed="${state.report === k}">${l}</button>`).join('')}</div>`;
+  const filt = (period) => `<div class="filters">${seg}<span style="display:flex;gap:8px;margin-left:${P() ? 0 : 'auto'}">${period ? `<button class="select">${period}${icon('down', 16)}</button>` : ''}<button class="btn sm" style="width:34px;padding:0;height:34px" aria-label="More">${icon('more', 18)}</button></span></div>`;
+  const note = (t) => `<p class="shadow" style="margin:0">${icon('info', 16)}<span>${t}</span></p>`;
   let inner = '';
-  if (state.report === 'trial') {
+  if (state.report === 'profit_loss') {
+    const REV = [['8000', 'Turnover', 1410000]];
+    const COST = [['4120', 'Office costs', 382000], ['4500', 'Printing and paper', 96000], ['4610', 'Bank costs', 4960]];
+    const sum = (a) => a.reduce((s, r) => s + r[2], 0);
+    const res = sum(REV) - sum(COST);
+    const sec = (title, rows) => `<tr class="secrow"><td colspan="2">${title}</td><td class="num" style="font-weight:600">${eur(sum(rows))}</td></tr>
+      ${rows.map(([c, n, a]) => `<tr class="click"><td class="code">${c}</td><td>${n}</td><td class="num">${eur(a)}</td></tr>`).join('')}`;
+    inner = `${filt('1 Jan – 14 Apr 2027')}<section class="card"><table class="tbl"><thead><tr><th>Account</th><th></th><th class="num">Amount</th></tr></thead><tbody>
+      ${sec('Revenue', REV)}${sec('Costs', COST)}
+      </tbody><tfoot><tr><td colspan="2">${res >= 0 ? 'Profit' : 'Loss'}</td><td class="num" style="font-weight:600">${eur(res)}</td></tr></tfoot></table></section>
+      ${note('Not every month of this period is closed yet, so these figures can still change.')}`;
+  } else if (state.report === 'trial') {
     const A = [['0100', 'Shares in Example Trading B.V.', 1800000, 0], ['0500', 'Share capital', 0, 1800000], ['0600', 'Retained profit', 0, 313910], ['1100', 'Bank', 931240, 0], ['1300', 'Customers to receive', 302500, 0], ['1520', 'VAT to claim back', 128460, 0], ['1600', 'Suppliers to pay', 0, 215410], ['1700', 'VAT to pay', 0, 264600], ['1800', 'Current account Example Trading', 250000, 0], ['4120', 'Office costs', 342000, 0], ['4500', 'Printing and paper', 96000, 0], ['4610', 'Bank costs', 3720, 0], ['8000', 'Turnover', 0, 1260000]];
     const td = A.reduce((s, a) => s + a[2], 0), tc = A.reduce((s, a) => s + a[3], 0);
     inner = `${filt('1 Jan – 31 Mar 2027')}<section class="card"><table class="tbl"><thead><tr><th>Account</th><th></th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
       ${A.map(([c, n, d, cr]) => `<tr class="click"><td class="code">${c}</td><td>${n}</td><td class="num">${d ? eur(d) : ''}</td><td class="num">${cr ? eur(cr) : ''}</td></tr>`).join('')}
       </tbody><tfoot><tr><td></td><td><span class="state-line" style="font-weight:600">${st('ok')}Balanced</span></td><td class="num">${eur(td)}</td><td class="num">${eur(tc)}</td></tr></tfoot></table></section>
-      <p class="shadow" style="margin:0">${icon('info', 16)}<span>Click an account to see its lines. Export as CSV from ⋯.</span></p>`;
+      ${note('Click an account to see its lines. Export as CSV from ⋯.')}`;
   } else if (state.report === 'open') {
     const R = [['Example Customer B.V.', 'VH-2027-021', '12 Apr 2027', 'Due 12 May', 181500, false]];
-    const Y = [['Acme Supplies B.V.', '2027-0412', '9 Apr 2027', 'Due 9 May', 139150, false], ['Voorbeeld Energie B.V.', '88123', '3 Apr 2027', 'Due 17 Apr', 24810, false], ['Voorbeeld Telecom B.V.', '7781-03', '6 Mar 2027', '9 days late', 5445, true], ['Example Print B.V.', '2027-22', '2 Mar 2027', `Part paid · ${eur(10000)} of ${eur(36300)}`, 26300, false]];
+    const Y = [['Acme Supplies B.V.', '2027-0398', '2 Apr 2027', 'Due 2 May', 48400, false], ['Voorbeeld Telecom B.V.', '7781-03', '6 Mar 2027', '9 days late', 5445, true], ['Example Print B.V.', '2027-22', '2 Mar 2027', `Part paid · ${eur(10000)} of ${eur(36300)}`, 26300, false]];
     const grp = (title, rows, total) => `<section class="card"><div class="ch"><h3>${title}</h3><div class="r"><span>${rows.length} · ${eur(total)}</span></div></div>
-      ${rows.map(([w, n, d, due, a, late]) => `<div class="lr"><div class="tx"><b>${w}</b><small>${n} · ${d}</small></div><div class="fg"><b>${eur(a)}</b><small class="${late ? 'warn' : ''}" style="${late ? 'color:var(--warn-text)' : ''}">${due}</small></div></div>`).join('')}</section>`;
-    inner = `${filt('On 14 Apr 2027')}<div class="two">${grp('Customers owe you', R, 181500)}${grp('You owe', Y, 195705)}</div>`;
+      ${rows.map(([w, n, d, due, a, late]) => `<div class="lr"><div class="tx"><b>${w}</b><small>${n} · ${d}</small></div><div class="fg"><b>${eur(a)}</b><small style="${late ? 'color:var(--warn-text)' : ''}">${due}</small></div></div>`).join('')}</section>`;
+    inner = `${filt('On 14 Apr 2027')}<div class="two">${grp('Customers owe you', R, 181500)}${grp('You owe', Y, 80145)}</div>`;
   } else if (state.report === 'vat') {
     const drill = { '1a': [['31 Jan', 'VH-2027-005 · Example Customer B.V.', 420000, 88200], ['28 Feb', 'VH-2027-011 · Example Customer B.V.', 540000, 113400], ['31 Mar', 'VH-2027-018 · Example Customer B.V.', 300000, 63000]] };
-    const show = P() ? RUBRICS.filter((r) => r[2] || r[3] || ['5a', '5b', '5g'].includes(r[0])) : RUBRICS;
+    const kept = (r) => r[2] || r[3] || r[0] === '5g';
+    const show = state.boxes ? RUBRICS : RUBRICS.filter(kept);
+    const empty = RUBRICS.length - RUBRICS.filter(kept).length;
+    const line = (t, why, a, noVat) => P()
+      ? `<div class="lr" style="display:block"><div style="display:flex;gap:10px;align-items:baseline"><b style="flex:1;font-size:14.5px">${t}</b><span style="font:400 14px var(--mono)">${eur(a)}</span></div><small class="muted" style="display:block;font-size:13px;margin-top:2px">${why}</small>
+          <div class="pcard" style="padding:0;border:0;background:none"><div class="g2">${noVat ? '<button class="btn sm">No VAT on it</button>' : ''}<button class="btn sm ${noVat ? '' : 'wide'}">Open</button></div></div></div>`
+      : `<div class="trow"><div class="tx"><b>${t}</b><small>${why}</small></div><span class="am">${eur(a)}</span><div class="ta" style="width:auto">${noVat ? '<button class="btn sm">No VAT on it</button>' : ''}<button class="btn sm" data-report="bookings">Open</button></div></div>`;
     inner = `${filt('Q1 2027')}
-      <section class="card qcard"><div class="ch"><span class="ic" style="color:var(--warn-text)">${icon('list', 18)}</span><div><h3>2 lines to review</h3><small>The return isn’t complete until you’ve decided these</small></div></div>
-        <div class="lr"><div class="tx"><b>Voorbeeld Telecom B.V. · 7781-03</b><small>No VAT on the invoice. Is it exempt, or missing?</small></div><div class="fg"><b>${eur(5445)}</b></div><button class="btn sm">Choose VAT</button></div>
-        <div class="lr"><div class="tx"><b>Example Lease B.V. · L-2027-02</b><small>Car lease: part of it may be private use</small></div><div class="fg"><b>${eur(60000)}</b></div><button class="btn sm">Choose VAT</button></div></section>
-      <section class="card"><div class="ch"><h3>VAT return, Q1 2027</h3><div class="r"><span>Due 30 Apr · your accountant files it</span></div></div>
-      <table class="tbl"><thead><tr><th>Box</th><th>What</th><th class="num">Turnover</th><th class="num">VAT</th></tr></thead><tbody>
+      <section class="card hero">
+        <div><span class="label">To pay</span><div class="big">${eur(136100, true)}</div><small>Due 30 Apr · your accountant files it</small></div>
+        <div><span class="label">VAT on sales</span><div class="v">${eur(268400, true)}</div><small>${eur(1260000, true)} sold</small></div>
+        <div><span class="label">VAT to claim back</span><div class="v">${eur(132300, true)}</div><small>&nbsp;</small></div>
+      </section>
+      <section class="card qcard"><div class="ch"><span class="ic" style="color:var(--warn-text)">${icon('list', 18)}</span><div><h3>2 lines to decide first</h3><small>The return isn’t complete until you’ve decided these</small></div></div>
+        ${line('Voorbeeld Telecom B.V. · 7781-03', 'No VAT on the invoice. Is it exempt, or missing?', 5445, true)}
+        ${line('Example Lease B.V. · L-2027-02', 'Car lease: part of it may be private use', 60000, false)}</section>
+      <section class="card"><table class="tbl"><thead><tr><th>Box</th><th>What</th><th class="num">Turnover</th><th class="num">VAT</th></tr></thead><tbody>
       ${show.map(([r, w, b, v]) => {
         const open = state.drill === r && drill[r];
-        const zero = !b && !v && !['5a', '5b', '5c', '5g'].includes(r);
+        const zero = !b && !v && r !== '5g';
         return `<tr class="click ${open ? 'open' : ''}" data-drill="${r}"><td class="code" style="color:var(--ink)">${r}</td><td class="${zero ? 'mutd' : ''}" style="${r === '5g' ? 'font-weight:600' : ''}">${w}${drill[r] ? ` <span class="muted">${open ? '▾' : '▸'}</span>` : ''}</td><td class="num ${zero ? 'mutd' : ''}">${b == null ? '' : eur(b, true)}</td><td class="num ${zero ? 'mutd' : ''}" style="${r === '5g' ? 'font-weight:600' : ''}">${v == null ? '' : eur(v, true)}</td></tr>
           ${open ? drill[r].map(([d, n, bb, vv]) => `<tr class="drill"><td></td><td>${d} · ${n}</td><td class="num">${eur(bb)}</td><td class="num">${eur(vv)}</td></tr>`).join('') : ''}`;
       }).join('')}
-      </tbody></table></section>
-      <p class="shadow" style="margin:0">${icon('info', 16)}<span>Whole euros, as on the return: what you owe rounded down, what you claim back rounded up.</span></p>`;
+      </tbody></table><div class="lr" style="justify-content:center;min-height:48px"><button class="linkish" data-boxes="1">${state.boxes ? 'Hide the empty boxes' : `Show the ${empty} empty boxes`}</button></div></section>
+      ${note('Whole euros, as on the return: what you owe rounded down, what you claim back rounded up.')}`;
+  } else if (state.report === 'bookings') {
+    const E = [
+      { no: 145, date: '9 Apr 2027', desc: 'Example Customer B.V. paid VH-2027-018', lines: [['1100', 'Bank', 302500, null], ['1300', 'Customers to receive', null, 302500]] },
+      { no: 144, date: '8 Apr 2027', desc: 'Example Print B.V. · 2027-28', rev: 141, why: 'it was for Example Trading', lines: [['1600', 'Suppliers to pay', 36300, null], ['4500', 'Printing and paper', null, 30000], ['1520', 'VAT to claim back', null, 6300]] },
+      { no: 143, date: '5 Apr 2027', desc: 'Bank costs March 2027', lines: [['4610', 'Bank costs', 1240, null], ['1100', 'Bank', null, 1240]] },
+      { no: 142, date: '2 Apr 2027', desc: 'Acme Supplies B.V. · 2027-0398', lines: [['4120', 'Office costs', 40000, null], ['1520', 'VAT to claim back', 8400, null], ['1600', 'Suppliers to pay', null, 48400]] },
+      { no: 141, date: '1 Apr 2027', desc: 'Example Print B.V. · 2027-28', revBy: 144, lines: [['4500', 'Printing and paper', 30000, null], ['1520', 'VAT to claim back', 6300, null], ['1600', 'Suppliers to pay', null, 36300]] },
+    ];
+    const D = [['Invoice from Acme Supplies B.V. · 2027-0412', '9 Apr 2027 · Office costs, VAT to claim back, Suppliers to pay', 139150], ['Paid Acme Supplies B.V. · 2027-0412', '10 Apr 2027 · Suppliers to pay, Bank', 139150]];
+    const tag = (e) => e.rev ? `<span class="link-tag">${icon('undo', 12)}Reverses ${e.rev}</span>` : e.revBy ? `<span class="link-tag">Reversed by ${e.revBy}</span>` : '';
+    const drafts = `<section class="card qcard"><div class="ch"><h3>Drafts</h3><div class="r"><span>${D.length}</span></div></div>
+      ${D.map(([t, s, a]) => `<div class="lr"><div class="tx"><b>${t}</b><small>${s}</small></div><div class="fg"><b>${eur(a)}</b><small>${st('ok')} Balanced</small></div>${P() ? '' : '<button class="btn sm primary">Book</button><button class="btn sm">Change</button>'}</div>`).join('')}</section>`;
+    const body = P()
+      ? `<section class="card">${E.map((e, i) => `<div class="lr ${i ? '' : 'first'}" style="display:block"><div style="display:flex;gap:8px;align-items:baseline"><b style="font:500 13px var(--mono)">${e.no}</b><span class="muted" style="font-size:13px">${e.date}</span></div><b style="display:block;font-size:14.5px;margin-top:2px" class="${e.revBy ? 'struck' : ''}">${e.desc}</b>${tag(e) ? `<div style="margin:4px 0 0 -8px">${tag(e)}</div>` : ''}${e.why ? `<small class="muted" style="display:block;font-size:13px">Why: ${e.why}</small>` : ''}
+          ${e.lines.map(([c, a, d, cr]) => `<div style="display:flex;gap:8px;font-size:13.5px;margin-top:6px;color:var(--ink2)"><span style="font:400 12.5px var(--mono);color:var(--mut)">${c}</span>${a}<span style="margin-left:auto;font:400 13px var(--mono)">${d ? eur(d) + ' D' : eur(cr) + ' C'}</span></div>`).join('')}</div>`).join('')}</section>`
+      : `<section class="card"><table class="tbl"><thead><tr><th>No.</th><th>Date</th><th>Description and accounts</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
+        ${E.map((e) => `<tr class="ehead"><td class="code" style="color:var(--ink)">${e.no}</td><td class="date">${e.date}</td><td class="nm"><b class="${e.revBy ? 'struck' : ''}">${e.desc}</b>${tag(e)}${e.why ? `<small>Why: ${e.why}</small>` : ''}</td><td></td><td></td></tr>
+          ${e.lines.map(([c, a, d, cr], i) => `<tr class="sub ${i === e.lines.length - 1 ? 'last' : ''}"><td></td><td></td><td><span style="font:400 12.5px var(--mono);color:var(--mut);margin-right:10px">${c}</span>${a}</td><td class="num">${d ? eur(d) : ''}</td><td class="num">${cr ? eur(cr) : ''}</td></tr>`).join('')}`).join('')}
+        </tbody></table></section>`;
+    inner = `${filt('April 2027')}
+      <div class="filters"><span class="muted" style="font-size:13.5px">5 entries · 2 drafts wait</span><button class="btn sm" style="margin-left:auto">${icon('plus', 16)}New entry</button></div>
+      ${drafts}${body}`;
   } else {
     const RB = [['1a', 'Sales at 21 %', 264600, 264600, 'same'], ['4b', 'From EU countries', 3800, 3800, 'same'], ['5b', 'VAT you can claim back', 132300, 136800, 'open'], ['5g', 'To pay', 136100, 131600, 'follows']];
-    const AC = [['1100', 'Bank', 931240, 931240, 'same'], ['1520', 'VAT to claim back', 128460, 132960, 'open'], ['1600', 'Suppliers to pay', 215410, 215410, 'same'], ['4610', 'Bank costs', 3720, 2480, 'explained']];
-    const status = (s, whole) => s === 'same' ? `<span class="ok">${icon('check', 14)}</span>` : s === 'open' ? '<button class="btn sm">Explain</button>' : s === 'follows' ? '<span class="muted" style="font-size:13px">Follows from 5b</span>' : '<span class="muted" style="font-size:13px">Explained</span>';
+    const AC = [['1100', 'Bank', 931240, 931240, 'same'], ['1520', 'VAT to claim back', 128460, 128460, 'same'], ['1600', 'Suppliers to pay', 215410, 215410, 'same'], ['4610', 'Bank costs', 3720, 2480, 'explained']];
+    const status = (s) => s === 'same' ? `<span class="ok">${icon('check', 14)}</span>` : s === 'open' ? '<button class="btn sm">Explain</button>' : s === 'follows' ? '<span class="muted" style="font-size:13px">Follows from 5b</span>' : '<span class="muted" style="font-size:13px">Explained</span>';
     const tbl = (title, sub, rows, whole, keyHead) => P()
-      ? `<section class="card"><div class="ch"><div><h3>${title}</h3><small>${sub}</small></div></div>${rows.map(([k, n, o, t, s]) => `<div class="lr"><div class="tx"><b><span style="font:400 12.5px var(--mono);color:var(--mut)">${k}</span> ${n}</b><small>Whombat ${eur(o, whole)} · accountant ${eur(t, whole)}</small></div><div class="fg">${o - t ? `<b class="${s === 'open' ? 'warn' : ''}" style="${s === 'open' ? 'color:var(--warn-text)' : ''}">${eur(o - t, whole)}</b>` : ''}${status(s)}</div></div>`).join('')}</section>`
+      ? `<section class="card"><div class="ch"><div><h3>${title}</h3><small>${sub}</small></div></div>${rows.map(([k, n, o, t, s]) => `<div class="lr"><div class="tx"><b><span style="font:400 12.5px var(--mono);color:var(--mut)">${k}</span> ${n}</b><small>Whombat ${eur(o, whole)} · accountant ${eur(t, whole)}</small></div><div class="fg">${o - t ? `<b style="${s === 'open' ? 'color:var(--warn-text)' : ''}">${eur(o - t, whole)}</b>` : ''}${status(s)}</div></div>`).join('')}</section>`
       : `<section class="card"><div class="ch"><div><h3>${title}</h3><small>${sub}</small></div></div><table class="tbl"><thead><tr><th>${keyHead}</th><th></th><th class="num">Whombat</th><th class="num">Accountant</th><th class="num">Difference</th><th></th></tr></thead><tbody>
         ${rows.map(([k, n, o, t, s]) => `<tr><td class="code" style="color:var(--ink)">${k}</td><td class="nm">${n}${s === 'explained' ? '<small>“March costs booked by the accountant in April.” · 11 Apr</small>' : ''}</td><td class="num">${eur(o, whole)}</td><td class="num">${eur(t, whole)}</td><td class="num ${s === 'open' ? 'warn' : 'mutd'}">${o - t ? eur(o - t, whole) : '—'}</td><td style="text-align:right">${status(s)}</td></tr>`).join('')}
         </tbody></table></section>`;
     inner = `${filt('Q1 2027')}
-      <p class="state-line" style="margin:0">${st('warn')}<span>2 differences to explain. The accountant’s figures came from <b style="font-weight:600">vat-q1-2027.csv</b>, imported 10 Apr.</span></p>
+      <p class="state-line" style="margin:0">${st('warn')}<span>1 difference to explain. The accountant’s figures came from <b style="font-weight:600">vat-q1-2027.csv</b>, imported 10 Apr.</span></p>
       ${tbl('VAT return', 'Per box, whole euros', RB, true, 'Box')}
       ${tbl('Accounts', 'Balance on 31 Mar 2027', AC, false, 'Account')}`;
   }
-  return `<div class="page">${finHead({ picker: false })}<div class="body">${inner}</div></div>`;
+  return `<div class="page">${finHead()}<div class="body">${inner}</div></div>`;
 }
 
-/* 8. Import */
+/* 7. Import: a page reached from Add and the Bank cards, not a tab */
 function import_() {
   const K = [['xaf', 'Audit file', 'Your accountant’s books: opening balance, open invoices and totals per month.', 'XAF'], ['opening', 'Opening balance', 'The balance of each account on your start date.', 'CSV'], ['camt', 'Bank statement', 'The statement file you download from your bank.', 'CAMT.053 · XML'], ['payroll', 'Payroll journal', 'The totals of each pay run, from your payroll provider.', 'CSV'], ['vat', 'Accountant’s VAT figures', 'The return as your accountant filed it, to compare.', 'CSV']];
-  return `<div class="page">${finHead({ picker: false })}
+  return `<div class="page">${finHead({ tab: null })}
     <div class="body">
+      <button class="back" data-go="finance" style="margin:0">${icon('back', 16)}Finance</button>
       <section class="card"><div class="ch"><h3>What are you bringing in?</h3></div>
         <div class="kinds">${K.map(([k, t, d, f]) => `<button class="kind" data-kind="${k}" aria-pressed="${state.kind === k}"><b>${t}</b><small>${d}</small><span class="fmt">${f}</span></button>`).join('')}</div>
         <div class="pad"><div class="drop" style="padding:14px 16px">${icon('file', 20)}<div><b>statement-trading-2027-04.xml</b><small>14 KB · for Example Trading B.V., found from the account number in the file</small></div><button class="btn sm">Choose another file</button></div></div></section>
@@ -790,12 +968,13 @@ function import_() {
         <div class="lr"><span class="ic" style="color:var(--warn-text)">${icon('copy', 17)}</span><div class="tx"><b>2 lines were imported before</b><small>From statement-trading-2027-04-early.xml on 5 Apr. They’re skipped.</small></div></div>
         <div class="actionbar"><button class="btn primary">Import 21 lines</button><button class="btn">Cancel</button></div></section>
       <section class="card"><div class="ch"><h3>Earlier imports</h3></div>
-        ${[['vat-q1-2027.csv', 'Accountant’s VAT figures · Voorbeeld Holding', '10 Apr', '18 boxes'], ['statement-2027-03.xml', 'Bank statement · Voorbeeld Holding', '2 Apr', '47 lines'], ['audit-2026.xaf', 'Audit file · Voorbeeld Holding', '15 Jan', 'opening balance, 12 months']].map(([f, w, d, c], i) => `<div class="lr ${i ? '' : 'first'}"><span class="ic">${icon('file', 17)}</span><div class="tx"><b>${f}</b><small>${w}</small></div><div class="fg"><b style="font:400 13px var(--sans)">${c}</b><small>${d} · done</small></div></div>`).join('')}</section>
+        ${[['vat-q1-2027.csv', 'Accountant’s VAT figures · Voorbeeld Holding', '10 Apr', '18 boxes'], ['statement-2027-03.xml', 'Bank statement · Voorbeeld Holding', '2 Apr', '47 lines'], ['audit-2025.xaf', 'Audit file · Voorbeeld Holding', '12 Jan 2026', 'opening balance, 12 months']].map(([f, w, d, c], i) => `<div class="lr ${i ? '' : 'first'}"><span class="ic">${icon('file', 17)}</span><div class="tx"><b>${f}</b><small>${w}</small></div><div class="fg"><b style="font:400 13px var(--sans)">${c}</b><small>${d} · done</small></div></div>`).join('')}</section>
     </div></div>`;
 }
 
-/* 9. Settings → Finance */
+/* 8. Settings → Finance */
 function settings() {
+  const chev = icon('right', 16).replace('<svg', '<svg class="chev"');
   const row = (ic, b, s, extra = '', first = false, go = '') => `<div class="lr ${first ? 'first' : ''} ${go ? 'click' : ''}" ${go ? `data-go="${go}"` : ''}><span class="ic">${icon(ic, 17)}</span><div class="tx"><b>${b}</b><small>${s}</small></div>${extra}${go ? chev : ''}</div>`;
   return `<div class="page" style="max-width:860px">
     <button class="back">${icon('back', 16)}Settings</button>
@@ -809,7 +988,7 @@ function settings() {
         <div class="lr"><button class="btn sm">${icon('plus', 16)}Add a business</button></div></section></div>
 
     <div class="sgroup"><h2>Accounts</h2><p>The list of accounts each business books to.</p>
-      <section class="card">${row('book', 'Voorbeeld Holding B.V.', 'Small business (RGS) · 86 accounts · since 1 Jan 2027', '<button class="btn sm">Edit</button>', true)}${row('book', 'Example Trading B.V.', 'Small business (RGS) · 91 accounts · since 1 Jan 2027', '<button class="btn sm">Edit</button>')}</section></div>
+      <section class="card">${row('book', 'Voorbeeld Holding B.V.', `Small business (RGS) · 86 accounts · since ${BIZ.hold.since}`, '<button class="btn sm">Edit</button>', true)}${row('book', 'Example Trading B.V.', `Small business (RGS) · 91 accounts · since ${BIZ.trade.since}`, '<button class="btn sm">Edit</button>')}</section></div>
 
     <div class="sgroup"><h2>Bank accounts</h2>
       <section class="card">${row('bank', 'NL91 ABNA 0417 1643 00', 'Voorbeeld Holding · Current account · books to 1100 Bank', '<button class="btn sm">Change</button>', true)}${row('bank', 'NL02 RABO 0123 4567 89', 'Example Trading · Current account · books to 1100 Bank', '<button class="btn sm">Change</button>')}
@@ -830,7 +1009,7 @@ function settings() {
   </div>`;
 }
 
-/* 9b. Settings → Finance → one business */
+/* 8b. Settings → Finance → one business */
 function business() {
   const f = (l, v, h = '', cls = '', sel = false, mono = false) => `<div class="fld ${cls}"><label>${l}</label><div class="inp ${mono ? 'mono' : ''}">${v}${sel ? icon('down', 16) : ''}</div>${h ? `<div class="hint">${h}</div>` : ''}</div>`;
   const opt = (t, s, on) => `<div class="opt" role="radio" aria-checked="${on}"><span class="rad"></span><span>${t}${s ? `<small>${s}</small>` : ''}</span></div>`;
@@ -853,7 +1032,7 @@ function business() {
     <section class="card" style="margin-top:16px"><div class="ch"><h3>Books</h3></div><div class="form">
       ${f('Currency', 'Euro (EUR)', '', '', true)}
       ${f('Year starts in', 'January', '', '', true)}
-      ${f('Books start on', '1 Jan 2027', 'Whombat books from this day. What came before is the opening balance.', 'full')}
+      ${f('Books start on', BIZ.hold.since, 'Whombat books from this day. What came before is the opening balance.', 'full')}
     </div></section>
     <section class="card" style="margin-top:16px"><div class="ch"><div><h3>Who files officially</h3><small>Whombat never files anything itself.</small></div></div>
       <div class="choose" role="radiogroup" aria-label="Who files officially">${opt('Your accountant', 'Their figures are the ones to compare with', true)}${opt('You, from these books', '', false)}${opt('Someone else', '', false)}</div></section>
@@ -861,18 +1040,18 @@ function business() {
   </div>`;
 }
 
-/* 10. Inbox */
+/* 9. Inbox */
 function inbox() {
   return `<div class="page" style="max-width:1080px">
     <div class="ptop"><h1>Inbox</h1></div><p class="sub">What only you can decide, and what ${ASSISTANT} is on.</p>
     <section class="ibx" style="margin-top:22px"><div class="gh"><span>Needs you</span><span>3</span></div>
       <div class="irow"><span class="mk broken" aria-hidden="true">!</span><div><h3>blackbox’s disk array failed</h3><p>Your files have no protection now</p><div class="meta">blackbox · Opened 08:52</div><div class="ctl"><button class="btn primary">Look into it</button><button class="more">▸ More</button></div></div></div>
-      <div class="irow"><span class="mk" aria-hidden="true">${icon('receipt', 20)}</span><div><h3>3 documents need a business</h3><p>Whombat can’t tell which business they’re for.</p><div class="meta">Finance · Opened 09:12</div><div class="ctl"><button class="btn primary" data-go="questions">Open</button><button class="more">▸ More</button></div></div></div>
+      <div class="irow"><span class="mk" aria-hidden="true">${icon('receipt', 20)}</span><div><h3>2 documents need a business</h3><p>Whombat can’t tell which business they’re for.</p><div class="meta">Finance · Opened 09:12</div><div class="ctl"><button class="btn primary" data-go="todo">Open</button><button class="more">▸ More</button></div></div></div>
       <div class="irow"><span class="mk" aria-hidden="true">${icon('thermo', 20)}</span><div><h3>Heat pump: what may I change?</h3><p>It reads fine already</p><div class="meta">Heat pump · Asked 07:41</div><div class="ctl"><button class="btn">Choose</button><button class="more">▸ More</button></div></div></div>
     </section></div>`;
 }
 
-const SCREENS = { finance, questions, documents, document: document_, bank, journal, reports, import: import_, settings, business, inbox };
+const SCREENS = { finance, todo, documents, document: document_, bank, reports, import: import_, settings, business, inbox };
 function render() {
   const app = document.getElementById('app');
   document.documentElement.dataset.theme = state.theme;
@@ -886,15 +1065,20 @@ function render() {
   for (const [id, key] of [['seg-screen', 'screen'], ['seg-theme', 'theme'], ['seg-width', 'width']])
     for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === state[key]));
 }
-function go(screen) { state.screen = screen; document.getElementById('main').scrollTop = 0; render(); }
+function go(screen) { state.screen = screen; state.menu = null; document.getElementById('main').scrollTop = 0; render(); }
 
 document.addEventListener('click', (e) => {
   const seg = e.target.closest('.seg button');
-  if (seg) { const key = seg.parentElement.id.slice(4); state[key] = seg.dataset.v; if (key === 'screen' && seg.dataset.v === 'document') state.doc = 'acme'; render(); return; }
+  if (seg) { const key = seg.parentElement.id.slice(4); state[key] = seg.dataset.v; state.menu = null; if (key === 'screen' && seg.dataset.v === 'document') { state.doc = 'acme'; state.from = 'todo'; } render(); return; }
+  const m = e.target.closest('[data-menu]');
+  if (m) { e.preventDefault(); state.menu = state.menu === m.dataset.menu ? null : m.dataset.menu; render(); return; }
+  const step = e.target.closest('[data-step]');
+  // The mock draws two document pages; the stepper moves between them in To do's order.
+  if (step) { state.doc = state.doc === 'cloud' ? 'acme' : 'cloud'; state.field = state.doc === 'cloud' ? 'buyer' : 'total'; render(); return; }
   const doc = e.target.closest('[data-doc]');
-  if (doc) { e.preventDefault(); state.doc = doc.dataset.doc === 'cloud' ? 'cloud' : 'acme'; state.field = state.doc === 'cloud' ? 'buyer' : 'buyer'; state.choice = null; go('document'); return; }
+  if (doc) { e.preventDefault(); state.from = doc.dataset.from || (state.screen === 'todo' ? 'todo' : 'documents'); state.doc = doc.dataset.doc === 'cloud' ? 'cloud' : 'acme'; state.field = state.doc === 'cloud' ? 'buyer' : 'total'; state.choice = null; go('document'); return; }
   const g = e.target.closest('[data-go]');
-  if (g) { e.preventDefault(); go(g.dataset.go); return; }
+  if (g) { e.preventDefault(); if (g.dataset.rep) state.report = g.dataset.rep; go(g.dataset.go); return; }
   const fld = e.target.closest('[data-field]');
   if (fld) { state.field = fld.dataset.field; render(); return; }
   const ch = e.target.closest('[data-choice]');
@@ -902,17 +1086,27 @@ document.addEventListener('click', (e) => {
   const f = e.target.closest('[data-filter]');
   if (f) { state.filter = f.dataset.filter; render(); return; }
   const r = e.target.closest('[data-report]');
-  if (r) { state.report = r.dataset.report; render(); return; }
+  if (r) { state.report = r.dataset.report; state.screen = 'reports'; render(); return; }
+  const bx = e.target.closest('[data-boxes]');
+  if (bx) { state.boxes = !state.boxes; render(); return; }
   const d = e.target.closest('[data-drill]');
   if (d) { state.drill = state.drill === d.dataset.drill ? null : d.dataset.drill; render(); return; }
   const k = e.target.closest('[data-kind]');
   if (k) { state.kind = k.dataset.kind; render(); return; }
+  if (state.menu && !e.target.closest('.menu')) { state.menu = null; render(); return; }
   if (e.target.closest('.app a')) e.preventDefault();
 });
 
-/* Address: ?screen=…&theme=…&width=…&report=…&doc=…&shot=1 opens a state directly (the screenshots use it). */
+/* Address: ?screen=…&theme=…&width=…&report=…&doc=…&from=…&menu=…&shot=1 opens a state directly (the pictures use it).
+   screen=reports-pl, reports-vat, … and screen=document-choose are short forms. */
 const q = new URLSearchParams(location.search);
-for (const k of ['screen', 'theme', 'width', 'report', 'doc', 'choice']) if (q.get(k)) state[k] = q.get(k);
+for (const k of ['screen', 'theme', 'width', 'report', 'doc', 'choice', 'from', 'menu']) if (q.get(k)) state[k] = q.get(k);
+const SHORT = { pl: 'profit_loss', vat: 'vat', open: 'open', trial: 'trial', bookings: 'bookings', compare: 'compare' };
+if (state.screen.startsWith('reports-')) { state.report = SHORT[state.screen.slice(8)] || state.report; state.screen = 'reports'; }
+if (state.screen === 'document-choose') { state.screen = 'document'; state.doc = 'cloud'; }
+if (state.screen === 'document' && state.doc === 'cloud' && !q.get('field')) state.field = 'buyer';
+if (q.get('field')) state.field = q.get('field');
+if (q.get('boxes')) state.boxes = true;
 if (q.get('shot')) document.body.classList.add('shot');
 render();
 </script>
