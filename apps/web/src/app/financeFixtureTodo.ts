@@ -1,7 +1,6 @@
 /**
  * To do and the overview's figures in fixture mode (Whombat finance.md), read from the fixture world
- * (`financeFixtureWorld.ts`). The grouping here is a small stand-in for the box's own (core's `finance/todo.ts`, which
- * the server uses): the same rules, kept short, until the fixtures can call core's directly.
+ * (`financeFixtureWorld.ts`), placed by the same rules the box uses (core's `finance/todo.ts`).
  *
  * i18n-ignore-file: the fixture world's own made-up documents, like packages/fixtures.
  */
@@ -10,13 +9,19 @@ import type {
   FinanceBusinessFigures,
   FinanceDossier,
   FinanceDossierSummary,
-  FinanceProposal,
   FinanceTodoCounts,
   FinanceTodoItem,
   OpenItem,
   TodoGroup,
 } from '@whombat/core';
-import { fiscalYearOf, fiscalYearRange, profitAndLoss, vatDueDate, vatPeriodOf } from '@whombat/core/finance';
+import {
+  fiscalYearOf,
+  fiscalYearRange,
+  placeTodo,
+  profitAndLoss,
+  vatDueDate,
+  vatPeriodOf,
+} from '@whombat/core/finance';
 import {
   comparisonRows,
   openQuestions,
@@ -25,8 +30,6 @@ import {
   trialBalance,
   type World,
 } from './financeFixtureWorld';
-
-const GROUPS: readonly TodoGroup[] = ['ready', 'choice', 'look'];
 
 function item(group: TodoGroup, key: string, fields: Partial<FinanceTodoItem>): FinanceTodoItem {
   return {
@@ -70,130 +73,102 @@ function lineFor(world: World, d: FinanceDossier): FinanceBankLine | null {
   return found.length === 1 ? (found[0] as FinanceBankLine) : null;
 }
 
-/** Everything that waits, one item per subject, in To do's order: ready, choice, look; oldest first within each. */
+/**
+ * Everything that waits, one item per subject, in To do's order: the box's own placing (core's `placeTodo`) over the
+ * fixture world, with each item's objects filled in as the box fills them.
+ */
 export function todoItems(world: World): FinanceTodoItem[] {
-  const out: FinanceTodoItem[] = [];
-  const asked = new Set<string>();
-  for (const q of openQuestions(world)) {
-    const d = world.dossiers.find((x) => x.id === q.dossierId);
-    const line = world.lines.find((l) => l.id === q.bankLineId) ?? null;
-    if (d) asked.add(d.id);
-    if (line) asked.add(line.id);
-    const base = {
-      kind: 'question' as const,
-      administrationId: q.administrationId,
-      date: d?.fields.issueDate ?? line?.bookingDate ?? q.createdAt.slice(0, 10),
+  const questions = openQuestions(world);
+  const differences = world.admins.flatMap((a) =>
+    comparisonRows(world, a.id).flatMap((row) =>
+      row.status === 'open' && row.differenceId
+        ? [
+            {
+              id: row.differenceId,
+              administrationId: a.id,
+              period: vatPeriodOf(new Date().toISOString().slice(0, 10), 'quarter'),
+              scope: row.scope,
+              key: row.key,
+              ours: row.ours ?? 0,
+              theirs: row.theirs ?? 0,
+              status: 'open' as const,
+              explanation: null,
+              explainedAt: null,
+            },
+          ]
+        : [],
+    ),
+  );
+  const relatedDossierOf = new Map(
+    world.lines.flatMap((l) => {
+      const d = l.status === 'new' && !l.proposalId ? dossierFor(world, l) : null;
+      return d ? [[l.id, d.id] as const] : [];
+    }),
+  );
+  const placed = placeTodo({
+    questions,
+    dossiers: world.dossiers.map((d) => ({
+      id: d.id,
+      administrationId: d.administrationId,
+      status: d.status,
+      issueDate: d.fields.issueDate,
+      createdAt: d.createdAt,
+      checksOk: d.checks.every((c) => c.ok),
+      problem: !!d.problem,
+      setAside: d.setAside,
+    })),
+    drafts: world.proposals,
+    bankLines: world.lines,
+    differences,
+    relatedDossierOf,
+  });
+  return placed.items.map((place) => {
+    const q = questions.find((x) => x.id === place.questionId) ?? null;
+    const d = world.dossiers.find((x) => x.id === place.dossierId);
+    const line = world.lines.find((l) => l.id === place.bankLineId) ?? null;
+    const p = world.proposals.find((x) => x.id === place.proposalId) ?? null;
+    const relatedDossier = place.relatedDossierId
+      ? world.dossiers.find((x) => x.id === place.relatedDossierId)
+      : undefined;
+    const paidBy = d && place.kind === 'question' ? lineFor(world, d) : null;
+    // A payment of an invoice says which: the fixtures read it from the line's words, as the box reads its lines.
+    const paid =
+      p && line && !p.invoiceNumber
+        ? world.dossiers.find((x) => x.fields.invoiceNumber === line.description)
+        : undefined;
+    return item(place.group, place.key, {
+      kind: place.kind,
+      administrationId: place.administrationId,
+      date: place.date,
       question: q,
       dossier: d ? summary(d) : null,
       bankLine: line,
+      proposal: p && paid ? { ...p, invoiceNumber: paid.fields.invoiceNumber } : p,
+      difference: differences.find((x) => x.id === place.differenceId) ?? null,
       checksOk: d ? d.checks.every((c) => c.ok) : null,
-    };
-    const paidBy = d ? lineFor(world, d) : null;
-    const related = paidBy ? { dossier: null, bankLine: paidBy } : null;
-    if (q.reason === 'choose_administration')
-      out.push(
-        item('choice', `q:${q.id}`, {
-          ...base,
-          // The fixture's lean: Example Print's invoices went to Trading before.
-          suggestedAdministrationId: d?.fields.supplier.name === 'Example Print B.V.' ? TRADE : null,
-        }),
-      );
-    else if (q.reason === 'possible_duplicate' && d)
-      out.push(
-        item('choice', `q:${q.id}`, {
-          ...base,
-          related,
-          // The copy it may be: the one booked before it (a made-up dossier in the fixtures).
-          duplicateOf: {
-            ...summary(d),
-            id: `${d.id}first`,
-            status: 'booked',
-            openQuestions: 0,
-            openReason: null,
-          } satisfies FinanceDossierSummary,
-        }),
-      );
-    else out.push(item('look', `q:${q.id}`, { ...base, related }));
-  }
-  for (const d of world.dossiers) {
-    if (asked.has(d.id) || settled(d)) continue;
-    const ok = d.checks.every((c) => c.ok);
-    const base = {
-      administrationId: d.administrationId,
-      date: d.fields.issueDate ?? d.createdAt.slice(0, 10),
-      dossier: summary(d),
-      checksOk: ok,
-    };
-    if (d.status === 'needs_review')
-      out.push(item(ok ? 'choice' : 'look', `d:${d.id}`, { ...base, kind: 'dossier' }));
-    else if (d.status === 'error') out.push(item('look', `d:${d.id}`, { ...base, kind: 'dossier' }));
-  }
-  for (const p of world.proposals) {
-    if (p.status !== 'draft') continue;
-    const d = world.dossiers.find((x) => x.id === p.dossierId);
-    const line = world.lines.find((l) => l.id === p.bankLineId) ?? null;
-    if ((d && asked.has(d.id)) || (line && asked.has(line.id))) continue;
-    const clean = p.problems.length === 0 && (!d || d.checks.every((c) => c.ok));
-    // A payment of an invoice says which: the stand-in reads it from the line's words, as the box reads its lines.
-    const paid =
-      line && !p.invoiceNumber
-        ? world.dossiers.find((x) => x.fields.invoiceNumber === line.description)
-        : null;
-    const proposal: FinanceProposal = paid ? { ...p, invoiceNumber: paid.fields.invoiceNumber } : p;
-    out.push(
-      item(clean ? 'ready' : 'look', `p:${p.id}`, {
-        kind: 'draft',
-        administrationId: p.administrationId,
-        date: p.entryDate,
-        dossier: d ? summary(d) : null,
-        bankLine: line,
-        proposal,
-        checksOk: d ? d.checks.every((c) => c.ok) : null,
-      }),
-    );
-  }
-  for (const l of world.lines) {
-    if (l.status !== 'new' || asked.has(l.id)) continue;
-    const d = dossierFor(world, l);
-    out.push(
-      item(d ? 'look' : 'choice', `b:${l.id}`, {
-        kind: 'bank_line',
-        administrationId: l.administrationId,
-        date: l.bookingDate,
-        bankLine: l,
-        related: d ? { dossier: summary(d), bankLine: null } : null,
-      }),
-    );
-  }
-  for (const a of world.admins)
-    for (const row of comparisonRows(world, a.id)) {
-      if (row.status !== 'open' || !row.differenceId) continue;
-      const period = vatPeriodOf(new Date().toISOString().slice(0, 10), 'quarter');
-      out.push(
-        item('look', `f:${row.differenceId}`, {
-          kind: 'difference',
-          administrationId: a.id,
-          date: null,
-          difference: {
-            id: row.differenceId,
-            administrationId: a.id,
-            period,
-            scope: row.scope,
-            key: row.key,
-            ours: row.ours ?? 0,
-            theirs: row.theirs ?? 0,
-            status: 'open',
-            explanation: null,
-            explainedAt: null,
-          },
-        }),
-      );
-    }
-  const rank = (i: FinanceTodoItem) => GROUPS.indexOf(i.group);
-  return out.sort(
-    (a, b) =>
-      rank(a) - rank(b) || (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.key.localeCompare(b.key),
-  );
+      // The fixture's lean: Example Print's invoices went to Trading before.
+      suggestedAdministrationId:
+        q?.reason === 'choose_administration' && d?.fields.supplier.name === 'Example Print B.V.'
+          ? TRADE
+          : null,
+      // The copy it may be: the one booked before it (a made-up dossier in the fixtures).
+      duplicateOf:
+        q?.reason === 'possible_duplicate' && d
+          ? ({
+              ...summary(d),
+              id: `${d.id}first`,
+              status: 'booked',
+              openQuestions: 0,
+              openReason: null,
+            } satisfies FinanceDossierSummary)
+          : null,
+      related: relatedDossier
+        ? { dossier: summary(relatedDossier), bankLine: null }
+        : paidBy
+          ? { dossier: null, bankLine: paidBy }
+          : null,
+    });
+  });
 }
 
 /** To do's answer for a query: one business or staging, one group, a page after the cursor (`p<n>`). */

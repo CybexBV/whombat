@@ -143,10 +143,10 @@ describe('the header', () => {
     await waitFor(() => expect(options()).toEqual(['', HOLD, TRADE]));
   });
 
-  it('always shows one business on Reports, the first by name without a choice', async () => {
+  it('always shows one business on Reports, the list’s first without a choice', async () => {
     open('/finance/reports');
     await waitFor(() => expect(options()).toEqual([HOLD, TRADE]));
-    expect((document.querySelector('[data-business-select]') as HTMLSelectElement).value).toBe(TRADE);
+    expect((document.querySelector('[data-business-select]') as HTMLSelectElement).value).toBe(HOLD);
   });
 
   it('adds through one menu: documents, a bank statement or something else to import', async () => {

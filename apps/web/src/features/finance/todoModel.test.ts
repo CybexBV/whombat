@@ -215,10 +215,10 @@ describe('the header’s picker', () => {
     expect(pickerRules('import')).toEqual({ all: false, staging: false });
   });
 
-  it('shows the chosen business on Reports, else the first by name', () => {
+  it('shows the chosen business on Reports, else the list’s first', () => {
     expect(shownBusiness(list, 'fad_hold')?.id).toBe('fad_hold');
-    expect(shownBusiness(list, undefined)?.id).toBe('fad_trade');
-    expect(shownBusiness(list, 'staging')?.id).toBe('fad_trade');
+    expect(shownBusiness(list, undefined)?.id).toBe(list[0]?.id);
+    expect(shownBusiness(list, 'staging')?.id).toBe(list[0]?.id);
     expect(shownBusiness([], undefined)).toBeNull();
   });
 

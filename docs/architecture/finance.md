@@ -1379,7 +1379,7 @@ address, and an older box always shows them.
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place
 (`FinanceScreen`, `FinanceHeader`) with a title, one business picker, *Add* and five tabs, each at `/finance/<tab>`
 (`FINANCE_TABS`): Overview, To do, Documents, Bank and Reports. The picker offers all businesses together except on
-Reports and Import, which always show one business (the address's, else the first by short name, given to them as
+Reports and Import, which always show one business (the address's, else the list's first, which the box orders by short name, given to them as
 `admin`); “Waiting for a business” is offered on To do and Documents while something waits for one. Moving between
 tabs keeps the business. *Add* is a menu: invoices or receipts (Documents' own file field on Documents; elsewhere the
 header sends the files and says how it went), a bank statement and something else to import, both on Import

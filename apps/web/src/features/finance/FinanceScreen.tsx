@@ -196,7 +196,7 @@ function TabBody({
       return <BankTab {...props} />;
     case 'reports':
     case 'import': {
-      // These always show one business: the header's, else the first by name.
+      // These always show one business: the header's, else the list's first.
       const admin = shownBusiness(admins, search.admin);
       if (!admin) return <div className={fin.body} />;
       const shown = { ...props, admin: admin.id };

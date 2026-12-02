@@ -25,8 +25,8 @@ export function pickerRules(view: FinanceView): { all: boolean; staging: boolean
 }
 
 /**
- * The business a page that always shows one (Reports, Import) shows: the one the address names, else the first by
- * name. Null only without a business.
+ * The business a page that always shows one (Reports, Import) shows: the one the address names, else the list's first
+ * (the box lists businesses by short name, as the Overview and Settings show them). Null only without a business.
  */
 export function shownBusiness(
   admins: readonly FinanceAdministration[],
@@ -34,7 +34,7 @@ export function shownBusiness(
 ): FinanceAdministration | null {
   const chosen = admins.find((a) => a.id === admin);
   if (chosen) return chosen;
-  return [...admins].sort((a, b) => a.name.localeCompare(b.name))[0] ?? null;
+  return admins[0] ?? null;
 }
 
 /** What a link to `view` keeps of the address: the business, and staging only where the picker offers it. */
