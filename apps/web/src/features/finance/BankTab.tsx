@@ -1,6 +1,8 @@
 /**
  * Finance → Bank (Whombat finance.md): each bank account with its last statement (opening, closing, balanced or not)
- * and how many lines wait, then the lines to book. A line with a proposed booking says what Whombat proposes and is
+ * and how many lines wait, then the lines to book. The lines are those not booked yet, newest first, a page at a time
+ * with Show more; the counts are the server's, over every page, so an old line still waiting is never hidden behind
+ * newer booked ones. When which statement of a day ends last can't be told, the card says so instead of a balance. A line with a proposed booking says what Whombat proposes and is
  * booked with Book (approved, one key per attempt); a line without one has Choose… to propose a booking or set it
  * aside, and a line whose booking waits has Choose… to change or reject that booking or set the line aside. Once Book
  * is refused (the draft no longer fits what is open, say) the same Choose… shows beside it. A line set aside can be
@@ -11,7 +13,6 @@ import {
   useFinanceBankAccounts,
   useFinanceBankLines,
   useFinanceChange,
-  useFinanceProposals,
   useFinanceStatements,
 } from '@whombat/client/finance/react';
 import type {
@@ -48,14 +49,12 @@ export function BankTab({
   const scope = admin ? { administrationId: admin } : {};
   const accounts = useFinanceBankAccounts({ params: { burrow }, query: scope });
   const statements = useFinanceStatements({ params: { burrow }, query: { ...scope, limit: 200 } });
-  const lines = useFinanceBankLines({ params: { burrow }, query: { ...scope, limit: 200 } });
-  const proposals = useFinanceProposals({
-    params: { burrow },
-    query: { ...scope, status: 'draft', limit: 200 },
-  });
-  const proposalById = new Map((proposals.data?.proposals ?? []).map((p) => [p.id, p]));
-  const shown = (lines.data?.lines ?? []).filter((l) => l.status !== 'booked');
+  const lines = useFinanceBankLines({ params: { burrow }, query: { ...scope, open: true, limit: PAGE } });
+  // The pages after the first, by the cursor each starts at.
+  const [more, setMore] = useState<string[]>([]);
+  const waiting = lines.data?.waiting ?? [];
   const adminName = (id: string) => admins.find((a) => a.id === id)?.name ?? '';
+  const rowProps = { burrow, admins, adminName, fmt };
 
   if (accounts.data && accounts.data.bankAccounts.length === 0)
     return (
@@ -69,14 +68,13 @@ export function BankTab({
       <div className={fin.two}>
         {(accounts.data?.bankAccounts ?? []).map((a) => {
           const last = (statements.data?.statements ?? []).find((s) => s.bankAccountId === a.id) ?? null;
-          const waiting = shown.filter((l) => l.bankAccountId === a.id && l.status !== 'ignored').length;
           return (
             <AccountCard
               key={a.id}
               account={a}
               business={adminName(a.administrationId)}
               last={last}
-              waiting={waiting}
+              waiting={waiting.find((w) => w.bankAccountId === a.id)?.count ?? 0}
               fmt={fmt}
             />
           );
@@ -84,14 +82,14 @@ export function BankTab({
       </div>
       {lines.error && !lines.data ? (
         <EmptyCard title={t('fin.loadFailed')} />
-      ) : lines.data && shown.length === 0 ? (
+      ) : lines.data && lines.data.lines.length === 0 ? (
         <EmptyCard title={t('fin.bank.emptyTitle')} line={t('fin.bank.emptyLine')} />
       ) : (
         <section className={fin.card}>
           <div className={fin.ch}>
             <h3>{t('fin.bank.lines')}</h3>
             <div className={fin.chRight}>
-              <span>{shown.filter((l) => l.status !== 'ignored').length}</span>
+              <span>{waiting.reduce((n, w) => n + w.count, 0)}</span>
             </div>
           </div>
           <div className={fin.tableWrap}>
@@ -107,22 +105,106 @@ export function BankTab({
                 </tr>
               </thead>
               <tbody>
-                {shown.map((l) => (
-                  <BankRow
-                    key={l.id}
-                    burrow={burrow}
-                    line={l}
-                    proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
-                    business={adminName(l.administrationId)}
-                    currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
-                    fmt={fmt}
+                <BankRows {...rowProps} page={lines.data} />
+                {more.map((cursor) => (
+                  <MoreBankRows
+                    key={cursor}
+                    {...rowProps}
+                    query={{ ...scope, open: true, limit: PAGE, cursor }}
                   />
                 ))}
               </tbody>
             </table>
           </div>
+          <ShowMore
+            burrow={burrow}
+            next={more.length === 0 ? (lines.data?.nextCursor ?? null) : undefined}
+            last={more.at(-1)}
+            query={{ ...scope, open: true, limit: PAGE }}
+            onMore={(cursor) => setMore((m) => (m.includes(cursor) ? m : [...m, cursor]))}
+            fmt={fmt}
+          />
         </section>
       )}
+    </div>
+  );
+}
+
+/** Lines to book a page holds. */
+const PAGE = 200;
+
+type LinesPage = ReturnType<typeof useFinanceBankLines>['data'];
+
+type RowProps = {
+  burrow: string;
+  admins: FinanceAdministration[];
+  adminName: (id: string) => string;
+  fmt: FinanceFormat;
+};
+
+/** One page of the lines to book, each with its draft as the page brought it. */
+function BankRows({ burrow, admins, adminName, fmt, page }: RowProps & { page: LinesPage }) {
+  const proposalById = new Map((page?.proposals ?? []).map((p) => [p.id, p]));
+  return (
+    <>
+      {(page?.lines ?? []).map((l) => (
+        <BankRow
+          key={l.id}
+          burrow={burrow}
+          line={l}
+          proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
+          business={adminName(l.administrationId)}
+          currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
+          fmt={fmt}
+        />
+      ))}
+    </>
+  );
+}
+
+type OpenQuery = {
+  administrationId?: string;
+  open: true;
+  limit: number;
+  cursor?: string;
+};
+
+/** A later page of the lines to book. */
+function MoreBankRows({ query, ...rest }: RowProps & { query: OpenQuery }) {
+  const page = useFinanceBankLines({ params: { burrow: rest.burrow }, query });
+  return <BankRows {...rest} page={page.data} />;
+}
+
+/**
+ * Show more, when there are more lines to book than the pages shown: `next` is the first page's next cursor; after
+ * that, the last page shown (`last`) is read for its own.
+ */
+function ShowMore({
+  burrow,
+  next,
+  last,
+  query,
+  onMore,
+  fmt,
+}: {
+  burrow: string;
+  next: string | null | undefined;
+  last: string | undefined;
+  query: OpenQuery;
+  onMore: (cursor: string) => void;
+  fmt: FinanceFormat;
+}) {
+  const lastPage = useFinanceBankLines(
+    { params: { burrow }, query: { ...query, ...(last ? { cursor: last } : {}) } },
+    { enabled: !!last },
+  );
+  const cursor = last ? (lastPage.data?.nextCursor ?? null) : (next ?? null);
+  if (!cursor) return null;
+  return (
+    <div className={cx(fin.row, fin.center)}>
+      <button type="button" className={fin.linkish} data-bank-more="" onClick={() => onMore(cursor)}>
+        {fmt.t('fin.showMore')}
+      </button>
     </div>
   );
 }
@@ -153,7 +235,11 @@ function AccountCard({
             <div className={fin.iban}>{ibanGroups(account.iban)}</div>
           </div>
         </div>
-        {last ? (
+        {last?.orderUnknown ? (
+          <p className={cx(fin.txt, fin.small13)} data-bank-same-day="">
+            {t('fin.bank.sameDay', { day: fmt.day(last.toDate) })}
+          </p>
+        ) : last ? (
           <>
             <div className={fin.label}>
               {t('fin.bank.last', { from: fmt.dayShort(last.fromDate), to: fmt.day(last.toDate) })}

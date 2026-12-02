@@ -565,10 +565,30 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.bankLines.id: {
         const only = q('administrationId');
         const st = q('status');
+        const open = q('open') === 'true';
         const lines = world.lines.filter(
-          (l) => (!only || l.administrationId === only) && (!st || l.status === st),
+          (l) =>
+            (!only || l.administrationId === only) &&
+            (!st || l.status === st) &&
+            (!open || l.status !== 'booked'),
         );
-        return json({ lines, nextCursor: null });
+        if (!open) return json({ lines, nextCursor: null });
+        // The queue, as the box answers it: not booked yet, a page at a time, with true counts and the page's drafts.
+        const limit = Number(q('limit') ?? 200);
+        const start = Number(q('cursor')?.replace('p', '') ?? 0);
+        const page = lines.slice(start, start + limit);
+        const waits = lines.filter((l) => l.status === 'new' || l.status === 'proposed');
+        return json({
+          lines: page,
+          nextCursor: start + limit < lines.length ? `p${start + limit}` : null,
+          waiting: [...new Set(waits.map((l) => l.bankAccountId))].map((id) => ({
+            bankAccountId: id,
+            count: waits.filter((l) => l.bankAccountId === id).length,
+          })),
+          proposals: world.proposals.filter(
+            (p) => p.status === 'draft' && page.some((l) => l.proposalId === p.id),
+          ),
+        });
       }
       case f.bankAct.id: {
         const l = world.lines.find((x) => x.id === params.bankLineId);

@@ -576,11 +576,20 @@ export const FinanceBankLinesQuery = z.object({
   bankAccountId: FinanceBankAccountId.optional(),
   statementId: FinanceStatementId.optional(),
   status: BankLineStatus.optional(),
+  /** Only lines not booked yet (waiting, or set aside): the page is taken from those, with their counts and drafts. */
+  open: QueryBool.optional(),
   ...Page,
 });
 export const FinanceBankLinesList = z.object({
   lines: z.array(FinanceBankLine).max(FINANCE_LIST_MAX),
   nextCursor: NextCursor,
+  /** With `open`: per bank account, the lines that wait to be booked (not booked, not set aside), over every page. */
+  waiting: z
+    .array(z.object({ bankAccountId: FinanceBankAccountId, count: Count }))
+    .max(FINANCE_LIST_MAX)
+    .optional(),
+  /** With `open`: the draft booking proposals of the page's lines. */
+  proposals: z.array(FinanceProposal).max(FINANCE_LIST_MAX).optional(),
 });
 
 export const FinanceBankActBody = z.discriminatedUnion('action', [
