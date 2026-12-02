@@ -3,9 +3,14 @@
  * that speaks Finance once it is on, its row after Automations, the addresses of its tabs, a business's form in
  * Settings, and the business form's changes.
  */
-import { financeAvailable, financeSettingsShown, financeShown } from '@whombat/client/finance';
+import {
+  financeAddressLookup,
+  financeAvailable,
+  financeSettingsShown,
+  financeShown,
+} from '@whombat/client/finance';
 import type { FinanceAdministration } from '@whombat/core';
-import { FINANCE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { FINANCE_ADDRESS_MINOR, FINANCE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { validateSettingsSearch } from '../../app/routing/search';
 import { buildAssistantSidebarModel } from '../../app/shell/assistantSidebarModel';
@@ -34,6 +39,12 @@ describe('Finance’s place', () => {
     expect(financeShown({ protocol: speaks, owner: false, enabled: true })).toBe(false);
     expect(financeShown({ protocol: older, owner: true, enabled: true })).toBe(false);
     expect(financeShown({ protocol: null, owner: true, enabled: true })).toBe(false);
+  });
+
+  it('asks a business’s address as its postcode and number only of a box that looks it up', () => {
+    expect(financeAddressLookup({ major: SESSION_PROTOCOL.major, minor: FINANCE_ADDRESS_MINOR })).toBe(true);
+    expect(financeAddressLookup(speaks)).toBe(false);
+    expect(financeAddressLookup(null)).toBe(false);
   });
 
   it('keeps Settings → Finance for the owner, on or off, where it is turned on', () => {

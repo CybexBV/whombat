@@ -6,7 +6,12 @@
  */
 import type { FinanceAccount, OpenItem, QuestionReason } from '@whombat/core';
 import type { FinanceAccountsList, FinanceErrorCode } from '@whombat/core/contracts';
-import { FINANCE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ADDRESS_MINOR,
+  FINANCE_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
 
 /** Finance's place on the web. */
@@ -46,6 +51,14 @@ export interface FinanceShownInput {
 /** Whether the box can have Finance at all for this viewer: its owner, on a box that speaks Finance. */
 export function financeAvailable(input: Pick<FinanceShownInput, 'protocol' | 'owner'>): boolean {
   return input.owner && protocolAtLeast(input.protocol, FINANCE_MINOR);
+}
+
+/**
+ * Whether a business's form asks for a Dutch address's postcode and house number and looks the rest up: on a box that
+ * looks addresses up (`finance.addressFind`); an older one gets the whole address typed.
+ */
+export function financeAddressLookup(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, FINANCE_ADDRESS_MINOR);
 }
 
 /**

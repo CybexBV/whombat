@@ -1,13 +1,14 @@
 /**
  * Finance's settings routes (docs/architecture/finance.md): status and the switch (the only two that answer while
- * Finance is off), administrations, the chart of accounts, bank accounts and closed months. Owner only
- * (`financeRoute`); every change goes through a command (`../commands/settings`).
+ * Finance is off), administrations (and the look-up of a Dutch address for their form), the chart of accounts, bank
+ * accounts and closed months. Owner only (`financeRoute`); every change goes through a command (`../commands/settings`).
  */
 import { api, FINANCE_LIST_MAX, type FinanceAdministrationChange, type JsonValue } from '@whombat/core';
 import { asc, desc, eq } from 'drizzle-orm';
 import { financeAdminChanges, financeAdministrations } from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
+import { addressFinderFor } from '../address';
 import {
   financeApplyTemplate,
   financeClosePeriod,
@@ -49,6 +50,11 @@ export const financeSettingsRoutes: RouteDef[] = [
       .orderBy(asc(financeAdministrations.name));
     return { administrations: rows.map(toFinanceAdministration) };
   }),
+
+  // Only the postcode and number leave the box, for the business form's address (`../address`).
+  financeRoute(F.addressFind, async ({ services, query }) => ({
+    address: await addressFinderFor(services).find(query),
+  })),
 
   financeRoute(F.administrationsGet, async ({ access, services, params }) => {
     const row = await administrationOf(services.db, access.burrow.id, params.administrationId);

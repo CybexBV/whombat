@@ -1279,7 +1279,12 @@ its chart template. Its chart dialog saves an account against the chart it showe
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten. A business's form opens on the same page
 (`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts. It shows the business's first
-address; one cleared is left out when saved and the others stay (`savedDraft`).
+address; one cleared is left out when saved and the others stay (`savedDraft`, which also trims what was typed). On a
+box at session minor 31 (`financeAddressLookup`) a Dutch address is asked as its postcode and house number: the box
+looks up the street and town in the address register (`finance.addressFind`, `apps/server/src/finance/address.ts`:
+PDOK's Locatieserver over the BAG, on the open-data path, each answer kept a day; only the postcode and number leave
+the box) and the form shows the address it found. *Type the address yourself* gives the three fields for any other
+address, and an older box always shows them.
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
 that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:

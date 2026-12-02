@@ -1,7 +1,8 @@
 /**
  * Whombat Finance (Whombat docs/decisions/finance.md, docs/architecture/finance.md): the owner's REST contract for the
- * books of their businesses, kept on the box beside the accountant's. Session ops too (`finance.*`, session minor 30),
- * for the box's owner only: a member's or an admin's session doesn't have them, and every handler refuses anyone else.
+ * books of their businesses, kept on the box beside the accountant's. Session ops too (`finance.*`, session minor 30;
+ * `finance.addressFind` from minor 31), for the box's owner only: a member's or an admin's session doesn't have them,
+ * and every handler refuses anyone else.
  *
  * Ops are `finance.<part><Action>` (`finance.administrationsList` is the design's `administrations.list`). Changes to
  * an object with a version carry `expectedVersion`: a stale device gets `conflict` with `details: {code: 'stale',
@@ -77,6 +78,7 @@ import {
   VatReport,
   VatRubric,
 } from '../domain/finance.js';
+import { HOUSE_NUMBER_MAX } from '../finance/address.js';
 import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
@@ -197,6 +199,32 @@ export type FinanceAdministrationChange = z.infer<typeof FinanceAdministrationCh
 
 export const FinanceAdministrationAnswer = z.object({ administration: FinanceAdministration });
 export type FinanceAdministrationAnswer = z.infer<typeof FinanceAdministrationAnswer>;
+
+/** A Dutch postcode and house number to look up (`1234 AB`, `12A`); the number may carry a letter and an addition. */
+export const FinanceAddressFindQuery = z.object({
+  postcode: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d{3} ?[a-zA-Z]{2}$/),
+  number: z
+    .string()
+    .trim()
+    .max(HOUSE_NUMBER_MAX)
+    .regex(/^[1-9]\d{0,4}[a-zA-Z0-9]*(?:[ -][a-zA-Z0-9]+)*$/),
+});
+export type FinanceAddressFindQuery = z.infer<typeof FinanceAddressFindQuery>;
+
+/** The address the Dutch register has at a postcode and house number: the street line with the number, and the town. */
+export const FinanceAddressFound = z.object({
+  street: z.string().min(1).max(200),
+  postcode: z.string().min(1).max(20),
+  city: z.string().min(1).max(100),
+});
+export type FinanceAddressFound = z.infer<typeof FinanceAddressFound>;
+
+/** Null when the register has no address at that postcode and number. */
+export const FinanceAddressFindResult = z.object({ address: FinanceAddressFound.nullable() });
+export type FinanceAddressFindResult = z.infer<typeof FinanceAddressFindResult>;
 
 export const FinanceAdministrationDetail = z.object({
   administration: FinanceAdministration,
@@ -855,6 +883,16 @@ export const financeEndpoints = {
     params: BA,
     body: FinanceAdministrationUpdateBody,
     response: FinanceAdministrationAnswer,
+  }),
+  addressFind: endpoint({
+    id: 'finance.addressFind',
+    method: 'GET',
+    path: `${P}/address`,
+    summary:
+      'A Dutch address from its postcode and house number, as the Dutch address register (BAG, through PDOK) has it: the street with the number, the postcode and the town, or null when there is none. Only the postcode and number leave the box; answers are kept for a day.',
+    params: B,
+    query: FinanceAddressFindQuery,
+    response: FinanceAddressFindResult,
   }),
   accountsList: endpoint({
     id: 'finance.accountsList',

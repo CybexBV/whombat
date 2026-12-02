@@ -52,6 +52,8 @@ function read<E extends AnyEndpoint>(ep: E) {
 export const useFinanceAdministrations = read(f.administrationsList);
 export const useFinanceAdministration = read(f.administrationsGet);
 export const useFinanceAccounts = read(f.accountsList);
+/** A Dutch address at a postcode and house number, from the address register (null input waits). */
+export const useFinanceAddress = read(f.addressFind);
 
 /**
  * A business's whole chart of accounts (`finance.accountsList`, every page; `loadFinanceChart`): what a screen offers
