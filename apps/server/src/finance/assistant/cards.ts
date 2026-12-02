@@ -3,7 +3,8 @@
  * “Assistant”): one builder per command, used as that command's `assistant` (`financeCommand`). A card says, in the
  * owner's language, exactly what the yes would do: the booking's date, lines, accounts and amounts; the document, bank
  * line or month it is about; the settings as they would be. Its title and the assistant's line above it say what kind
- * of change it is, with at most the owner's own business's short name; the log keeps only the generic `attempt`.
+ * of change it is, with at most the owner's own business's short name; its question names nothing at all (a phone
+ * shows it outside Chat); the log keeps only the generic `attempt`.
  *
  * A builder also refuses what the yes would refuse anyway (a draft that changed, a document that is gone), so the
  * assistant hears it now rather than the owner later.
@@ -60,15 +61,26 @@ export function shortName(text: string, max = NAME_MAX): string {
 /** A value as the facts keep it: JSON, with nothing left undefined. */
 const asFacts = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
 
+/**
+ * A card's question: one of the fixed `finance.card.*.question` sentences, which take no values. A phone builds its lock
+ * screen from an approval's question (older apps too), so the question never names a business, a month, a document or
+ * an amount: those are in the title and the lines, which only the card shows.
+ */
+type QuestionKey = Extract<ServerMessageKey, `finance.card.${string}.question`>;
+
 /** The parts every card shares. */
 function card(
   ask: FinanceAskContext,
   t: Words,
-  parts: Omit<FinanceCard, 'explainer' | 'target'> & { business?: string | null },
+  parts: Omit<FinanceCard, 'explainer' | 'target' | 'question'> & {
+    business?: string | null;
+    question: QuestionKey;
+  },
 ): FinanceCard {
-  const { business, ...rest } = parts;
+  const { business, question, ...rest } = parts;
   return {
     ...rest,
+    question: t(question),
     target: business ?? t('finance.card.finance'),
     explainer: t('finance.card.explainer', { agent: ask.agent }),
   };
@@ -226,7 +238,7 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
     act: 'post',
     business,
     title: t('finance.card.post.title', { business: business ?? '' }),
-    question: t('finance.card.post.question'),
+    question: 'finance.card.post.question',
     whatHappens: [
       t('finance.card.booking', {
         date: row.entryDate,
@@ -286,7 +298,7 @@ export const askReject: FinanceAsk<{
     act: 'reject',
     business,
     title: t('finance.card.reject.title', { business: business ?? '' }),
-    question: t('finance.card.reject.question'),
+    question: 'finance.card.reject.question',
     whatHappens: [
       t('finance.card.booking', {
         date: row.entryDate,
@@ -322,7 +334,7 @@ export const askReverse: FinanceAsk<{ entryId: string; entryDate: string; reason
     act: 'reverse',
     business,
     title: t('finance.card.reverse.title', { business: business ?? '' }),
-    question: t('finance.card.reverse.question'),
+    question: 'finance.card.reverse.question',
     whatHappens: [
       t('finance.card.reverse.entry', {
         number: entry.number,
@@ -366,7 +378,7 @@ export const askBankLine: FinanceAsk<{
     act: action,
     business,
     title: t(action === 'ignore' ? 'finance.card.ignore.title' : 'finance.card.restore.title'),
-    question: `${t(action === 'ignore' ? 'finance.card.ignore.title' : 'finance.card.restore.title')}?`,
+    question: action === 'ignore' ? 'finance.card.ignore.question' : 'finance.card.restore.question',
     whatHappens: [
       t('finance.card.bankLine', {
         date: line.bookingDate,
@@ -408,7 +420,7 @@ export const askRoute: FinanceAsk<{
     act: 'route',
     business: admin.name,
     title: t('finance.card.route.title', { business: admin.name }),
-    question: t('finance.card.route.question', { business: admin.name }),
+    question: 'finance.card.route.question',
     whatHappens: [dossierLine(dossier, t), t('finance.card.route.after', { business: admin.name })],
     cardText: t('finance.card.document.ask'),
     facts: asFacts({ dossier, administrationId: admin.id, business: admin.name }),
@@ -468,7 +480,12 @@ export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> =
     act: act.action,
     business,
     title,
-    question: `${title}?`,
+    question:
+      act.action === 'link'
+        ? act.relatedDossierId
+          ? 'finance.card.link.question'
+          : 'finance.card.unlink.question'
+        : `finance.card.${act.action}.question`,
     whatHappens: [dossierLine(dossier, t), ...extra],
     cardText: t('finance.card.document.ask'),
     facts: asFacts({
@@ -507,7 +524,7 @@ export const askExplain: FinanceAsk<{
     act: 'explain',
     business,
     title: t('finance.card.explain.title'),
-    question: t('finance.card.explain.question'),
+    question: 'finance.card.explain.question',
     whatHappens: [
       t(row.scope === 'vat_rubric' ? 'finance.card.explain.vat' : 'finance.card.explain.account', {
         key: row.key,
@@ -594,7 +611,7 @@ const settingsCard = (
     act: string;
     business: string | null;
     title: string;
-    question: string;
+    question: QuestionKey;
     whatHappens: string[];
     facts: unknown;
   },
@@ -615,7 +632,7 @@ export const askAddAdministration: FinanceAsk<
     act: 'add_administration',
     business: input.name,
     title: t('finance.card.add.title', { business: input.name }),
-    question: t('finance.card.add.question', { business: input.name }),
+    question: 'finance.card.add.question',
     whatHappens: [
       ...fieldLines(input, t, true),
       t(input.chart === 'empty' ? 'finance.card.add.empty' : 'finance.card.add.chart'),
@@ -638,7 +655,7 @@ export const askUpdateAdministration: FinanceAsk<{
     act: 'update_administration',
     business: admin.name,
     title: t('finance.card.update.title', { business: admin.name }),
-    question: t('finance.card.update.question'),
+    question: 'finance.card.update.question',
     whatHappens: [
       ...fieldLines(input.changes, t),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
@@ -747,7 +764,7 @@ export const askAccounts: FinanceAsk<{
     act: 'upsert_accounts',
     business: admin.name,
     title: t('finance.card.accounts.title', { business: admin.name }),
-    question: t('finance.card.accounts.question'),
+    question: 'finance.card.accounts.question',
     whatHappens: [
       ...input.accounts.flatMap((a) => accountLines(a, byCode.get(a.code), t)),
       ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
@@ -827,7 +844,7 @@ export const askBankAccount: FinanceAsk<{
     act: 'upsert_bank_account',
     business: admin.name,
     title: t('finance.card.bankAccount.title', { business: admin.name }),
-    question: t('finance.card.bankAccount.question'),
+    question: 'finance.card.bankAccount.question',
     whatHappens: lines,
     facts: {
       administrationId: admin.id,
@@ -862,7 +879,7 @@ export const askCloseMonth: FinanceAsk<{ administrationId: string; period: strin
     act: 'close_month',
     business: admin.name,
     title: t('finance.card.close.title', vars),
-    question: t('finance.card.close.question', vars),
+    question: 'finance.card.close.question',
     whatHappens: [t('finance.card.close.after', vars)],
     facts: { administrationId: admin.id, ...vars },
   });
@@ -881,7 +898,7 @@ export const askReopenMonth: FinanceAsk<{
     act: 'reopen_month',
     business: admin.name,
     title: t('finance.card.reopen_month.title', vars),
-    question: t('finance.card.reopen_month.question', vars),
+    question: 'finance.card.reopen_month.question',
     whatHappens: [
       t('finance.card.reopen_month.after', vars),
       t('finance.card.why', { reason: input.reason }),

@@ -938,7 +938,8 @@ the same value in its decimals (refused when one can't be held or is the owner's
 `requiredKey` refuses outside the owner's turn or while Finance is off, then returns the key `billing.write` forced to
 Ask, whatever the assistant holds, so the card never offers “Always allow”. The approvals engine makes the card in the
 turn's conversation. Its words are in the owner's language (EN or NL): a generic title with at most the business's
-short name, and in “What happens” the exact payload: every line's account, side and amount in the business's own
+short name, a question that names nothing at all (one of the fixed `finance.card.*.question` sentences, which take no
+values: “Put this document in this business?”, “Close this month?”), and in “What happens” the exact payload: every line's account, side and amount in the business's own
 currency (with its amount in another currency and the rate, when it has one), the date, the draft's version that the
 yes posts, the business, the dossier's party and number. A settings card shows the whole change: every account in the
 save, a new one with its kind and whatever else it is given, a changed one field by field from what it is to what it
@@ -951,7 +952,10 @@ Dusty’s request to post a booking in Finance”. A note the owner adds to a no
 stays on the card. The reply a no posts under the card (`commands/approvals.ts`) says only “@Dusty, I declined the
 Finance step.” in the owner's language (`financeCardDeclined`); with the owner's note after it, the reply is marked as a
 Finance message, so a link and the desk show it as the fixed line and search leaves it out. The Inbox row, the push that previews it and the lock screen's live activity say only “A Finance
-step waits for your OK”. Search never indexes the card, and a member's copy of it names only the kind of change.
+step waits for your OK”. The live activity's words come from core's `approvalLiveActivity`, which the server's pushes and
+the phone's own realtime updates and reloads share: for a Finance card it shows those words (`liveActivity.financeWaits`)
+whatever the card's question says, and an app installed before that shows the question itself, which names nothing.
+Search never indexes the card, and a member's copy of it names only the kind of change.
 
 So a Finance card is said yes to only on the approval itself, where its words are. Home's Inbox (`home/overview.ts`)
 offers only *Open approval*, a link to `/chat?approval=<number>`, and the web's Inbox opens the approval from it. The

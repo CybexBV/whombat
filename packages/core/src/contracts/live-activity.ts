@@ -142,6 +142,24 @@ export function isApprovalActivityEnded(approval: Approval): boolean {
   return phase === 'executed' || phase === 'failed' || phase === 'declined';
 }
 
+/**
+ * Whether an approval is one of the assistant's Finance cards: its action carries which Finance act it asks for. Its
+ * words name the owner's business, months and documents, which only the card itself may show.
+ */
+function isFinanceCard(approval: Pick<Approval, 'action'>): boolean {
+  const { action } = approval;
+  return action.type === 'custom' && typeof action.params.data.finance === 'string';
+}
+
+/**
+ * The question an approval's live activity shows. A Finance card's never leaves the card, whatever it says (a card
+ * asked before its question was made generic, a server that sends it whole): the lock screen, a Live Update and a
+ * push say only that a Finance step waits.
+ */
+function questionOutside(approval: Approval, locale?: string | null): string {
+  return isFinanceCard(approval) ? tCore(locale, 'liveActivity.financeWaits') : approval.question;
+}
+
 /** An approval's live activity: question, conditions met and state (`NEEDS A PERSON` … `DEPLOYED`). */
 export function approvalLiveActivity(
   approval: Approval,
@@ -150,13 +168,14 @@ export function approvalLiveActivity(
 ): LiveActivityState {
   const conditionsMet = approval.conditions.filter((c) => c.met).length;
   const conditionsTotal = approval.conditions.length;
+  const question = questionOutside(approval, locale);
   const activity: LiveActivity = {
     kind: 'approval',
     approvalId: approval.id,
     number: approval.number,
     burrowId: approval.burrowId,
     requesterId: approval.requesterId,
-    question: approval.question,
+    question,
     conditionsMet,
     conditionsTotal,
     state: approval.state,
@@ -179,7 +198,7 @@ export function approvalLiveActivity(
       number: approval.number,
       label: view.label,
       tone: view.tone === 'neutral' ? 'warn' : view.tone,
-      title: approval.question,
+      title: question,
       text:
         conditionsTotal > 0
           ? tCore(locale, 'liveActivity.conditions', {

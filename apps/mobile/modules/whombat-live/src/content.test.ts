@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { approvalLiveActivity, runLiveActivity } from '@whombat/core';
+import { type Approval, approvalLiveActivity, runLiveActivity } from '@whombat/core';
 import { bootstrap, run, runFinished } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { peopleFrom } from '../../../src/data/people';
@@ -103,4 +103,35 @@ it('uses Dutch for a run and an approval while preserving their titles and URLs'
     id: approval.conditions.flatMap((c) => (c.kind === 'person_approves' ? c.approverIds : []))[0] ?? mara.id,
   };
   expect(approvalLiveFor(approval, viewer, 'nl-NL')?.display.text).toContain('voorwaarden');
+});
+
+it('shows a Finance card on the lock screen only as a Finance step that waits, on a realtime update and a reload', () => {
+  const business = 'Voorbeeld Holding B.V.';
+  const base = mobileMomentApproval();
+  const approval: Approval = {
+    ...base,
+    action: {
+      type: 'custom',
+      params: {
+        name: 'put a document in a business in Finance',
+        keyId: 'billing.write',
+        data: { finance: 'route' },
+      },
+    },
+    title: `Put a document in ${business}`,
+    question: `Put this document in ${business}?`,
+    target: business,
+  };
+  const viewer = {
+    ...mara,
+    id: approval.conditions.flatMap((c) => (c.kind === 'person_approves' ? c.approverIds : []))[0] ?? mara.id,
+  };
+  for (const locale of ['en-GB', 'nl-NL']) {
+    const live = approvalLiveFor(approval, viewer, locale);
+    expect(live?.display.title).toMatch(/Finan/);
+    expect(JSON.stringify(live)).not.toContain('Voorbeeld');
+    // A reload reconciles from the same builder: what it shows says nothing more.
+    const plan = reconcileActivities([], live ? [live] : [], 'burrow-hq');
+    expect(JSON.stringify(plan.show)).not.toContain('Voorbeeld');
+  }
 });
