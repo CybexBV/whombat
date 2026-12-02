@@ -102,14 +102,36 @@ describe('the charging station’s page', () => {
         value: 20,
         after: 20,
         taken: true,
+        undoable: true,
       }),
     ).toMatchObject({
       title: 'Set the car’s charging current to 20 A',
       undo: { target: 'current~HQ2101ABCDE', value: 16, expect: 20 },
     });
+    // A current the station no longer takes isn't put back.
+    expect(
+      'undo' in
+        evcsResult({
+          setting: 'current',
+          serial: 'HQ2101ABCDE',
+          before: 16,
+          value: 8,
+          after: 8,
+          taken: true,
+          undoable: false,
+        }),
+    ).toBe(false);
     expect(planEvcs(reading(), 'current~HQ2101ABCDE', 16)).toEqual({ setting: 'current', value: 16 });
     expect(
-      evcsResult({ setting: 'charging', serial: '', before: true, value: false, after: true, taken: false }),
+      evcsResult({
+        setting: 'charging',
+        serial: '',
+        before: true,
+        value: false,
+        after: true,
+        taken: false,
+        undoable: true,
+      }),
     ).toMatchObject({
       uncertain: true,
     });

@@ -427,6 +427,7 @@ export const EVCS_ADAPTER: Adapter = {
     // Undo only on this station, known by its serial.
     const back =
       change.serial !== '' &&
+      change.undoable &&
       change.before !== null &&
       change.after !== null &&
       !sameNumber(change.before, change.after);

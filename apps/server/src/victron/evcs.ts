@@ -230,6 +230,8 @@ export interface EvcsChange {
   value: EvcsValue;
   after: EvcsValue | null;
   taken: boolean;
+  /** The value before is one the station takes now (a current within its limits): an Undo can put it back. */
+  undoable: boolean;
 }
 
 /**
@@ -282,7 +284,13 @@ export async function setEvcs(
       'Another charging station answered while Whombat made the change, so it can’t say where the change went. Check it before trying again.',
     );
   const serial = still !== null && still === before.serial ? before.serial : '';
-  return { setting, serial, before: now, value, after, taken: check.taken };
+  let undoable = now !== null;
+  try {
+    if (now !== null) evcsInput(before, setting, now);
+  } catch {
+    undoable = false;
+  }
+  return { setting, serial, before: now, value, after, taken: check.taken, undoable };
 }
 
 /** The station's serial, read now; null when it didn't answer. */

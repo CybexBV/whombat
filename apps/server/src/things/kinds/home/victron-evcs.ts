@@ -298,7 +298,11 @@ export function evcsResult(change: EvcsChange) {
     };
   // Undo puts it back only on this station (known by its serial), while it still shows what the change left.
   const undo =
-    change.serial !== '' && change.before !== null && change.after !== null && change.before !== change.after
+    change.serial !== '' &&
+    change.undoable &&
+    change.before !== null &&
+    change.after !== null &&
+    change.before !== change.after
       ? {
           target: `${change.setting}~${change.serial}`,
           value: change.before,

@@ -88,10 +88,12 @@ const modeWord = (table: ModeTable | undefined, raw: number): string | null =>
 
 /** ESS on the GX: the BatteryLife state's numbers as Victron's own screens write and read them. */
 const ESS_WRITE = { optimized_batterylife: 1, optimized: 10, keep_charged: 9 } as const;
-function essWord(raw: number): string {
+function essWord(raw: number): string | null {
   if (raw >= 1 && raw <= 8) return 'optimized_batterylife';
   if (raw === 9) return 'keep_charged';
-  return 'optimized';
+  if (raw >= 10 && raw <= 12) return 'optimized';
+  // 0 is BatteryLife unused; anything else Whombat doesn't know.
+  return null;
 }
 /** ESS on a Multi RS or an inverter/charger system: its own setting. */
 const DEVICE_ESS: Readonly<Record<string, number>> = {
@@ -443,12 +445,16 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       return reg ? { control, unit: GX_UNIT, service: SETTINGS, device: 'ESS', path, reg } : null;
     };
     const state = at('ess_mode', P.essState);
-    if (state)
-      add(state, rawIn(state.reg, words), {
+    if (state) {
+      const raw = rawIn(state.reg, words);
+      // A state Whombat can't name is left alone, like an ESS mode it doesn't know.
+      const unknown = !lock && (raw === null || essWord(raw) === null);
+      add(state, raw, {
         values: Object.keys(ESS_WRITE),
         ...(external ? { value: EXTERNAL } : {}),
-        ...locked,
+        ...(unknown ? { locked: ESS_UNKNOWN_TEXT } : locked),
       });
+    }
     const soc = at('minimum_soc', P.minSoc);
     if (soc) add(soc, rawIn(soc.reg, words), { min: 0, max: 100, step: 1, unit_label: '%', ...locked });
     // The exact register up to ±32 765 W; past it, read from the coarse one (hundreds of watts), only rounded.
@@ -537,12 +543,19 @@ function deviceEssLock(mode: number | null): string | null {
 
 /** Why relay 1 can't be switched by hand now, asked of the GX, or null. */
 async function relayOneLock(link: ModbusLink): Promise<string | null> {
-  // The GX's own generator start/stop (unit 100) exists only while relay 1 is set to start the generator: switching
-  // that relay by hand would start or stop it, so it goes through the generator control instead.
+  // The GX's own generator start/stop (unit 100) exists only while relay 1 is set to start the generator, and a
+  // connected genset's start/stop (unit 1) may use relay 1 as its helper relay: switching that relay by hand could start
+  // or stop it, so it goes through the generator control instead.
+  // Unit 1 is often another device (a solar charger answers “unknown address”): only a generator answering there counts.
+  if ((await answersAs(link, GENSET_UNIT, 'generator').catch(() => null)) === true)
+    return RELAY_GENERATOR_TEXT;
   const generator = await answersAs(link, GX_UNIT, 'generator').catch(() => null);
   if (generator === false) return null;
   return generator ? RELAY_GENERATOR_TEXT : RELAY_UNKNOWN_TEXT;
 }
+
+/** Where a connected genset's start/stop answers. */
+const GENSET_UNIT = 1;
 
 /** The paths a device's controls read. */
 function devicePaths(service: string): string[] {
@@ -943,6 +956,17 @@ const NEVER: readonly { service: string; path: RegExp; why: string }[] = [
   },
   { service: 'platform', path: /.*/, why: 'it restores the inverter/charger’s settings' },
   { service: 'generator', path: /^\/ServiceCounterReset$/, why: 'it clears the generator’s service counter' },
+  // Starting a connected generator goes round its start/stop and its run conditions: the generator control does it.
+  {
+    service: 'genset',
+    path: /^\/Start$/,
+    why: 'it starts and stops the generator directly: use the generator control',
+  },
+  {
+    service: 'dcgenset',
+    path: /^\/Start$/,
+    why: 'it starts and stops the generator directly: use the generator control',
+  },
   {
     service: 'evcharger',
     path: /^\/(MaxCurrent|Position)$/,

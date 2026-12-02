@@ -339,6 +339,14 @@ describe('the charging station on its own', () => {
     expect(words.get(5016)).toBe(10);
   });
 
+  it('offers no Undo to a current the station no longer takes', async () => {
+    const { link, words } = station();
+    // 16 A now, but the station's maximum went down to 10 A.
+    words.set(5017, 10);
+    const out = await EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'current', value: 8 });
+    expect(out?.change).toEqual({ title: 'Set the car’s charging current to 8 A', undo: null });
+  });
+
   it('never takes a value the station already showed for a lost write’s answer', async () => {
     const { link } = station();
     const dropped: ModbusLink = {

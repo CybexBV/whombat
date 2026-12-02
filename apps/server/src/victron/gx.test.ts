@@ -301,6 +301,31 @@ describe('controls', () => {
     gx.devices.splice(gx.devices.indexOf(deviceOf('generator')), 1);
     await setControl(link, list, { control: 'relay', which: 1 }, 'closed', { settleMs: 0 });
     expect(gx.word(100, 'system', 806)).toBe(1);
+    // A connected genset's start/stop (unit 1) may use relay 1 as its helper relay: locked again.
+    device(gx, 1, 'generator', { '/State': 0, '/ManualStart': 0 });
+    await expect(setControl(link, list, { control: 'relay', which: 1 }, false)).rejects.toMatchObject({
+      reason: 'refused',
+    });
+    // Its start goes through the generator control, never a raw write to a genset.
+    expect(neverWrites('genset', '/Start', 1)).toMatch(/generator control/);
+    expect(neverWrites('dcgenset', '/Start', 0)).toMatch(/generator control/);
+  });
+
+  it('leaves ESS alone in a BatteryLife state it can’t name', async () => {
+    put(deviceOf('settings'), '/Settings/CGwacs/BatteryLife/State', 0);
+    expect(await controlOf('ess_mode')).toMatchObject({ value: null, locked: ESS_UNKNOWN_TEXT });
+    await expect(setControl(link, list, { control: 'ess_mode' }, 'optimized')).rejects.toMatchObject({
+      reason: 'refused',
+    });
+    for (const [state, word] of [
+      [10, 'optimized'],
+      [12, 'optimized'],
+      [9, 'keep_charged'],
+      [3, 'optimized_batterylife'],
+    ] as const) {
+      put(deviceOf('settings'), '/Settings/CGwacs/BatteryLife/State', state);
+      expect((await controlOf('ess_mode'))?.value).toBe(word);
+    }
   });
 
   it('changes the inverter/charger’s input limit only for the input in use', async () => {
