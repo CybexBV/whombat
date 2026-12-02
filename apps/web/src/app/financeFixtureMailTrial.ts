@@ -34,7 +34,7 @@ export function fixtureMailTrial(id: string, now: number): FinanceMailTrial {
     item({
       outcome: 'in',
       party: 'Hostwerk B.V.',
-      invoiceNumber: 'HW-2026-1142',
+      invoiceNumber: 'HW261142',
       issueDate: date(4),
       receivedAt: at(4),
       fileName: 'invoice-1142.pdf',
@@ -111,7 +111,7 @@ export function fixtureMailTrial(id: string, now: number): FinanceMailTrial {
       outcome: 'known',
       reason: 'same_file',
       party: 'Hostwerk B.V.',
-      invoiceNumber: 'HW-2026-1098',
+      invoiceNumber: 'HW261098',
       issueDate: date(29),
       receivedAt: at(29),
       fileName: 'invoice-1098.pdf',
