@@ -5,8 +5,9 @@
  * - The preview checks every statement: its IBAN is one of the administration's bank accounts (another
  *   administration's, or none, keeps the import from running), every amount is in the account's currency with that
  *   currency's decimals, its lines are booked on its own days, the opening balance plus the lines gives the closing
- *   balance, and it follows on from the statement before it, the one that ends last before its first day by the same
- *   order as below (a gap is only said; when that one can't be told, that is said instead).
+ *   balance, and it follows on from the statement before it, the one that ends last before it starts by the same order
+ *   as below (on an earlier day, or on its first day by the bank's times: `order.ts`; a gap is only said; when that one
+ *   can't be told, that is said instead).
  * - The preview's figures for one account are those of its statements together: the opening of the one that starts
  *   first, the closing of the one that ends last (by days, then the bank's times, then their balances: `order.ts`), and
  *   the money in and out between them with each repeat once. They add up only when those reconcile. When statements of
@@ -42,7 +43,7 @@ import { createHash } from 'node:crypto';
 import type { ImportPreview, ImportProblem } from '@whombat/core';
 import { newId } from '@whombat/core';
 import { MoneyRangeError, sumMinor } from '@whombat/core/finance';
-import { and, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, lt, lte, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
@@ -614,15 +615,16 @@ export async function previewCamt(
     if (span) pending.spans.set(s.statementRef, span);
     pending.members.set(s.statementRef, linesOf(s));
     if (known) continue;
-    // The statement before it is the one that ends last before its first day, of the file's and of those stored for
-    // the account, of one day by the bank's times, else their balances (`order.ts`), whichever came in first: a
-    // statement it overlaps isn't before it, wherever the file has it (an overlapping export that starts on a day
-    // another statement covers follows on from the one before both). When that one can't be told, no gap is said.
+    // The statement before it is the one that ends last before it starts (on an earlier day, or on its first day by
+    // the bank's times), of the file's and of those stored for the account, of one day by the bank's times, else their
+    // balances (`order.ts`), whichever came in first: a statement it overlaps isn't before it, wherever the file has it
+    // (an overlapping export that starts on a day another statement covers follows on from the one before both). When
+    // that one can't be told, no gap is said.
     const before = s.fromDate
-      ? lastBefore(
-          [...(endedInFile.get(account.id) ?? []), ...(await endingBefore(db, account.id, s))],
-          s.fromDate,
-        )
+      ? lastBefore([...(endedInFile.get(account.id) ?? []), ...(await endingBefore(db, account.id, s))], {
+          fromDate: s.fromDate,
+          fromAt: millis(s.fromAt),
+        })
       : { item: undefined, known: true };
     if (!before.known) beforeUnknown = true;
     const closedAt = before.known ? before.item?.closing : undefined;
@@ -711,13 +713,29 @@ function boundsOf(s: CamtStatement, fromDate: string, toDate: string): Bounds {
 }
 
 /**
- * The account's stored statements that end on the last day before a statement's first day, other than one under its
- * own reference: those the statement before it is chosen from.
+ * The account's stored statements that end last before a statement starts, other than one under its own reference:
+ * those the statement before it is chosen from (`lastBefore`). Those of its first day that end by the bank's times at
+ * or before its start, when there are any; else those of the last day before its first day.
  */
 async function endingBefore(db: Db, bankAccountId: string, s: CamtStatement): Promise<Bounds[]> {
   if (!s.fromDate) return [];
   const t = financeBankStatements;
   const others = and(eq(t.bankAccountId, bankAccountId), ne(t.statementRef, s.statementRef));
+  const columns = {
+    fromDate: t.fromDate,
+    toDate: t.toDate,
+    fromAt: t.fromAt,
+    toAt: t.toAt,
+    openingBalance: t.openingBalance,
+    closingBalance: t.closingBalance,
+  };
+  if (s.fromAt) {
+    const sameDay = await db
+      .select(columns)
+      .from(t)
+      .where(and(others, eq(t.toDate, s.fromDate), isNotNull(t.toAt), lte(t.toAt, new Date(s.fromAt))));
+    if (sameDay.length > 0) return sameDay.map(rowBounds);
+  }
   const [last] = await db
     .select({ toDate: t.toDate })
     .from(t)
@@ -726,14 +744,7 @@ async function endingBefore(db: Db, bankAccountId: string, s: CamtStatement): Pr
     .limit(1);
   if (!last) return [];
   const rows = await db
-    .select({
-      fromDate: t.fromDate,
-      toDate: t.toDate,
-      fromAt: t.fromAt,
-      toAt: t.toAt,
-      openingBalance: t.openingBalance,
-      closingBalance: t.closingBalance,
-    })
+    .select(columns)
     .from(t)
     .where(and(others, eq(t.toDate, last.toDate)));
   return rows.map(rowBounds);

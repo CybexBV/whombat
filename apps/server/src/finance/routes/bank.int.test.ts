@@ -206,6 +206,51 @@ describe('each bank account’s latest statement', () => {
     expect(listed).toMatchObject({ gap: null });
   });
 
+  it('weighs a statement against the same day’s earlier one by the bank’s times, with the day before stored', async () => {
+    const adminId = await administration('Same day');
+    const account = await bankAccount(adminId, 'NL39RABO0300065264', 'Main');
+    await statements(adminId, account, [
+      { ref: 'DAY4', from: '2026-01-04', to: '2026-01-04', balances: [10000, 10000] },
+      {
+        ref: 'AM',
+        from: '2026-01-05',
+        to: '2026-01-05',
+        times: ['2026-01-05T00:00:00Z', '2026-01-05T11:59:59Z'],
+        balances: [10000, 9000],
+        storedAt: 1000,
+      },
+      {
+        ref: 'PM',
+        from: '2026-01-05',
+        to: '2026-01-05',
+        times: ['2026-01-05T12:00:00Z', '2026-01-05T17:59:59Z'],
+        balances: [9000, 8000],
+        storedAt: 2000,
+      },
+    ]);
+    const [latest] = await shown(`bankAccountId=${account}&latest=true`);
+    expect(latest).toMatchObject({ statementRef: 'PM', gap: null });
+    expect((await shown(`bankAccountId=${account}`)).map((s) => [s.statementRef, s.gap])).toEqual([
+      ['PM', null],
+      ['AM', null],
+      ['DAY4', null],
+    ]);
+
+    // An evening that opens elsewhere than the afternoon closed: the gap is after the afternoon, that same day.
+    await statements(adminId, account, [
+      {
+        ref: 'EV',
+        from: '2026-01-05',
+        to: '2026-01-05',
+        times: ['2026-01-05T18:00:00Z', '2026-01-05T23:59:59Z'],
+        balances: [7500, 7500],
+        storedAt: 3000,
+      },
+    ]);
+    const [evening] = await shown(`bankAccountId=${account}&latest=true`);
+    expect(evening).toMatchObject({ statementRef: 'EV', gap: { amount: -500, after: '2026-01-05' } });
+  });
+
   it('says when the latest, or the statement before it, can’t be told', async () => {
     const adminId = await administration('Cannot tell');
     const account = await bankAccount(adminId, 'DE89370400440532013000', 'Main');

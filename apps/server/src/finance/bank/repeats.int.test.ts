@@ -262,7 +262,12 @@ describe('a bank line that says what a line stored before says', () => {
         ['pm.xml', afternoon],
       ] as const) {
         const imp = await preview(adminId, file, bytes);
-        expect(imp.preview.problems, `${name} ${file}`).toEqual([]);
+        // By the bank's times the morning ends before the evening starts: the afternoon's €10 is missing between them.
+        expect(imp.preview.problems, `${name} ${file}`).toEqual(
+          file === 'ev.xml' && shape !== daysOnly
+            ? [{ code: 'balance_mismatch', at: 'statement EV-1 opening', blocking: false }]
+            : [],
+        );
         expect(imp.preview.counts.bankLinesNew, `${name} ${file}`).toBe(1);
         expect((await run(imp.id)).import.status, `${name} ${file}`).toBe('done');
       }
@@ -741,7 +746,10 @@ describe('two statements of one day told apart by their times', () => {
     expect(both.preview.counts).toMatchObject({ bankLines: 2, bankLinesNew: 2, bankLinesRepeated: 0 });
     expect((await run((await preview(adminId, 'am.xml', morning)).id)).import.status).toBe('done');
     const second = await preview(adminId, 'pm.xml', afternoon);
-    expect(second.preview.problems).toEqual([]);
+    // The morning, before it by the bank's times, closed at €90: a gap is said, nothing is refused.
+    expect(second.preview.problems).toEqual([
+      { code: 'balance_mismatch', at: 'statement PAY-PM opening', blocking: false },
+    ]);
     expect(second.preview.counts.bankLinesNew).toBe(1);
     expect((await run(second.id)).import.summary).toMatchObject({ bankLines: 1 });
     expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
@@ -794,7 +802,7 @@ describe('two statements of one day told apart by their times', () => {
     const afternoon = timesOnBalances(statement(iban, 'BAL-PM', PM, ['100.00', '90.00'], coffee));
     expect((await run((await preview(adminId, 'am.xml', morning)).id)).import.status).toBe('done');
     const second = await preview(adminId, 'pm.xml', afternoon);
-    expect(second.preview.problems).toEqual([]);
+    expect(blocking(second)).toEqual([]);
     expect(second.preview.counts.bankLinesNew).toBe(1);
     expect((await run(second.id)).import.status).toBe('done');
     expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
@@ -922,3 +930,50 @@ describe('a statement file whose run an earlier release started', () => {
     expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
   });
 });
+
+describe('the statement before one of the same day', () => {
+  const yesterday = (iban: string) =>
+    statement(iban, 'DAY-4', ['2026-01-04T00:00:00', '2026-01-04T23:59:59'], ['100.00', '100.00'], '');
+
+  it('is the same day’s statement that ends by the bank’s times before it starts, with the day before stored', async () => {
+    const adminId = await administration('Same day before');
+    const iban = 'NL85ABNA0417164311';
+    await bankAccount(adminId, iban);
+    const { morning, afternoon } = morningAndAfternoon(iban);
+    for (const [file, bytes] of [
+      ['day-4.xml', yesterday(iban)],
+      ['am.xml', morning],
+    ] as const)
+      expect((await run((await preview(adminId, file, bytes)).id)).import.status, file).toBe('done');
+    const imp = await preview(adminId, 'pm.xml', afternoon);
+    expect(imp.preview.problems).toEqual([]);
+    expect(imp.preview.bank).toMatchObject({ followsOn: true });
+    expect((await run(imp.id)).import.status).toBe('done');
+    // The Bank card and the statements list: no gap after the morning.
+    const res = await call('GET', `/bank/statements?administrationId=${adminId}&latest=true`);
+    expect(res.json().statements).toMatchObject([{ statementRef: 'PM1', gap: null }]);
+    const listed = (await call('GET', `/bank/statements?administrationId=${adminId}`)).json().statements as {
+      statementRef: string;
+      gap: unknown;
+    }[];
+    expect(listed.map((s) => [s.statementRef, s.gap])).toEqual([
+      ['PM1', null],
+      ['AM-1', null],
+      ['DAY-4', null],
+    ]);
+
+    // In one file beside the stored day before, the same.
+    const other = await administration('Same day before, one file');
+    const otherIban = 'NL58ABNA0417164312';
+    await bankAccount(other, otherIban);
+    expect((await run((await preview(other, 'day-4.xml', yesterday(otherIban))).id)).import.status).toBe(
+      'done',
+    );
+    const day = morningAndAfternoon(otherIban);
+    const both = await preview(other, 'day.xml', together(day.afternoon, day.morning));
+    expect(both.preview.problems).toEqual([]);
+    expect(both.preview.bank).toMatchObject({ followsOn: true, opening: 10000, closing: 8000 });
+  });
+});
+
+

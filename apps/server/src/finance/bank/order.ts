@@ -2,8 +2,8 @@
  * Which of a bank account's statements starts first and which ends last (docs/architecture/finance.md, Imports): by
  * their days, then by the bank's times where every one of them on that day gives one, then by their balances (one opens
  * where the other closed). When that still leaves statements with other figures, the order can't be told: nothing is
- * guessed from where the file or the list happens to put them. The statement before a day (`lastBefore`) is chosen the
- * same way, by the import's preview and the Bank route alike.
+ * guessed from where the file or the list happens to put them. The statement before another (`lastBefore`) is chosen
+ * the same way, by the import's preview and the Bank route alike: of those that end before it starts (`endsBefore`).
  */
 
 /** What ordering a statement needs. Times in milliseconds, null when its file gave only days. */
@@ -55,15 +55,25 @@ export function firstOf<T extends Bounds>(items: readonly T[]): { item: T | unde
 }
 
 /**
- * The statement before a day: of those ending before it, the one that ends last (`lastOf`), whose closing balance the
- * day's first statement should open at. `known` is false when statements of that last day with other closing balances
- * are left; with none before the day, there is none and that is known.
+ * Whether `item` ends before `of` starts: on an earlier day, or on its first day when both give times and `item` ends
+ * at or before its start (a morning export before the afternoon's). Without both times, a statement of the same day is
+ * never before it: which part of the day each holds isn't known.
+ */
+export function endsBefore(item: Bounds, of: Pick<Bounds, 'fromDate' | 'fromAt'>): boolean {
+  if (item.toDate < of.fromDate) return true;
+  return item.toDate === of.fromDate && item.toAt !== null && of.fromAt !== null && item.toAt <= of.fromAt;
+}
+
+/**
+ * The statement before another: of those that end before it starts (`endsBefore`), the one that ends last (`lastOf`),
+ * whose closing balance it should open at. `known` is false when statements of that last day with other closing
+ * balances are left; with none before it, there is none and that is known.
  */
 export function lastBefore<T extends Bounds>(
   items: readonly T[],
-  day: string,
+  of: Pick<Bounds, 'fromDate' | 'fromAt'>,
 ): { item: T | undefined; known: boolean } {
-  return lastOf(items.filter((i) => i.toDate < day));
+  return lastOf(items.filter((i) => endsBefore(i, of)));
 }
 
 /** A stored statement as ordering weighs it, beside the row it came from (`row`): its times in milliseconds. */
