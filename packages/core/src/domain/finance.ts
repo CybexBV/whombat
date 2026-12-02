@@ -797,6 +797,11 @@ export const ImportPreview = z.object({
      * skipped as repeats, apart from the lines imported before. Absent in previews made before it was counted.
      */
     bankLinesRepeated: z.number().int().min(0).optional(),
+    /**
+     * Bank lines an earlier file brought in already, as far as the preview could tell: a line it can't tell
+     * (`unclear_repeat`) is in none of the counts. Absent in previews made before it was counted.
+     */
+    bankLinesImportedBefore: z.number().int().min(0).optional(),
     payrollRuns: z.number().int().min(0),
   }),
   totals: z.object({
@@ -830,7 +835,8 @@ export const ImportPreview = z.object({
       beforeUnknown: z.boolean().optional(),
       /**
        * Each statement's opening balance plus its lines gives its closing balance, and so do the figures shown: the
-       * opening plus the money in, less the money out (each repeat once), is the closing.
+       * opening plus the money in, less the money out (each repeat once), is the closing. False too when a statement of
+       * the file other than the one that opens it opens elsewhere than where the one before it closed.
        */
       addsUp: z.boolean(),
       /**

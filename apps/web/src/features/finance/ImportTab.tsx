@@ -662,13 +662,17 @@ function BankFigures({
 
 /**
  * The lines of a statement file an earlier file brought in already, and apart from those the lines the file itself
- * holds twice: both are skipped.
+ * holds twice: both are skipped. A line the preview can't tell is neither.
  */
 function BankRepeats({ preview, fmt }: { preview: ImportPreview; fmt: FinanceFormat }) {
   const c = preview.counts;
   // A line the file holds twice is a repeat of it, not one imported before: each is said apart.
   const repeated = c.bankLinesRepeated ?? 0;
-  const known = Math.max(c.bankLines - c.bankLinesNew - repeated, 0);
+  // As the server counted them; a preview made before it did is told from the lines left over, unless it holds a line
+  // it can't tell, which would be taken for one imported before.
+  const unsure = preview.problems.some((p) => p.code === 'unclear_repeat');
+  const known =
+    c.bankLinesImportedBefore ?? (unsure ? 0 : Math.max(c.bankLines - c.bankLinesNew - repeated, 0));
   return (
     <>
       {known > 0 ? (

@@ -80,6 +80,15 @@ async function cardWith(counts: ImportPreview['counts'], change: Partial<ImportP
   return document.querySelector('[data-import-status]') as HTMLElement;
 }
 
+/** Two lines new and two that may be lines imported before and can't be told. */
+const counted: ImportPreview['counts'] = { ...twice, bankLines: 4, bankLinesNew: 2, bankLinesRepeated: 0 };
+const unclear: Partial<ImportPreview> = {
+  problems: [
+    { code: 'unclear_repeat', at: 'statement REX-2 line 1', blocking: true },
+    { code: 'unclear_repeat', at: 'statement REX-2 line 2', blocking: true },
+  ],
+};
+
 /** Statements of two dollar accounts, one of them twice: €-free totals of $25 in and $10 out. */
 const twoAccounts: ImportPreview['counts'] = { ...twice, statements: 3, bankLines: 3, bankLinesNew: 2 };
 
@@ -95,6 +104,21 @@ describe('a bank statement file’s preview', () => {
     const card = await cardWith(older);
     expect(card.querySelector('[data-preview-known="1"]')).toBeTruthy();
     expect(card.querySelector('[data-preview-repeated]')).toBeNull();
+  });
+
+  it('says as imported before only the lines the server found there, never one it can’t tell', async () => {
+    const blocked = await cardWith({ ...counted, bankLinesImportedBefore: 0 }, unclear);
+    expect(blocked.querySelector('[data-preview-known]')).toBeNull();
+  });
+
+  it('says the lines imported before as the server counted them', async () => {
+    const found = await cardWith({ ...counted, bankLinesImportedBefore: 2 });
+    expect(found.querySelector('[data-preview-known="2"]')).toBeTruthy();
+  });
+
+  it('says no lines imported before for an older preview with a line it can’t tell', async () => {
+    const older = await cardWith(counted, unclear);
+    expect(older.querySelector('[data-preview-known]')).toBeNull();
   });
 
   it('says the shown figures add up when the opening, the money in and out and the closing do', async () => {

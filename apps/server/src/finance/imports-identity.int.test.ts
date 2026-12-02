@@ -181,6 +181,10 @@ function camt(iban: string, id: string, day: string, open: string, close: string
 </BkToCstmrStmt></Document>`);
 }
 
+/** The statement from noon on: the part of its day after the morning. */
+const afternoon = (bytes: Buffer) =>
+  Buffer.from(bytes.toString('utf8').replace(/T00:00:00<\/FrDtTm>/, 'T12:00:00</FrDtTm>'));
+
 /** A statement from one day to another, in a currency of choice. */
 function statement(
   iban: string,
@@ -318,14 +322,17 @@ describe('a bank statement known by what it says whole', () => {
         entry('10.00', 'DBIT', '2026-12-02', 'T-2', 'Thee') +
         entry('10.00', 'DBIT', '2026-12-02', 'T-3', 'Water'),
     ).toString('utf8');
-    // A second statement of the same day in the same file that repeats the first one's last line.
-    const second = camt(
-      'NL20INGB0001234567',
-      'TWICE-2',
-      '2026-12-02',
-      '70.00',
-      '60.00',
-      entry('10.00', 'DBIT', '2026-12-02', 'T-3', 'Water'),
+    // A second statement of the same day in the same file, the afternoon's part of the first: it repeats the first
+    // one's last line, and closes where it closes.
+    const second = afternoon(
+      camt(
+        'NL20INGB0001234567',
+        'TWICE-2',
+        '2026-12-02',
+        '80.00',
+        '70.00',
+        entry('10.00', 'DBIT', '2026-12-02', 'T-3', 'Water'),
+      ),
     ).toString('utf8');
     const stmt = (xml: string) => xml.slice(xml.indexOf('<Stmt>'), xml.indexOf('</Stmt>') + '</Stmt>'.length);
     const file = Buffer.from(first.replace('</Stmt>', `</Stmt>\n  ${stmt(second)}`));
@@ -407,7 +414,8 @@ describe('a bank statement known by what it says whole', () => {
         '80.00',
         entry('10.00', 'DBIT', '2026-12-02', 'S-1', 'Koffie') + shared,
       ),
-      camt('NL98INGB0001234521', 'SHARE-2', '2026-12-02', '80.00', '70.00', shared),
+      // The afternoon's part of the first, holding its last line and closing where it closes.
+      afternoon(camt('NL98INGB0001234521', 'SHARE-2', '2026-12-02', '90.00', '80.00', shared)),
     );
     const imp = await preview({
       administrationId: adminId,
