@@ -167,7 +167,7 @@ function morningAndAfternoon(iban: string) {
     ),
     afternoon: statement(
       iban,
-      'PM-1',
+      'PM1',
       ['2026-01-05T12:00:00', '2026-01-05T23:59:59'],
       ['90.00', '80.00'],
       coffee,
@@ -292,7 +292,7 @@ describe('a bank line that says what a line stored before says', () => {
     const tenth = plain('10.00', 'DBIT', '2026-01-10', 'Koffie');
     const first = statement(
       iban,
-      'EXP-1',
+      'EXPA',
       ['2026-01-01T00:00:00', '2026-01-10T23:59:59'],
       ['100.00', '80.00'],
       plain('10.00', 'DBIT', '2026-01-05', 'Lunch') + tenth,
@@ -300,7 +300,7 @@ describe('a bank line that says what a line stored before says', () => {
     // From the start of the 10th: it opens at €90, before the coffee both exports hold.
     const second = statement(
       iban,
-      'EXP-2',
+      'EXPB',
       ['2026-01-10T00:00:00', '2026-01-20T23:59:59'],
       ['90.00', '70.00'],
       tenth + plain('10.00', 'DBIT', '2026-01-15', 'Taxi'),
