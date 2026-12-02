@@ -1,0 +1,102 @@
+import { ThingPageNotice, ThingPagePanel } from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import type { CatalogConnectionRow } from '../../../connections/types';
+import type { EvcsReading } from '../../../victron/evcs';
+import { slotProblems } from '../slots';
+import {
+  describeEvcs,
+  EVCS_CHECKS,
+  evcsControls,
+  evcsNotices,
+  evcsResult,
+  evcsView,
+  planEvcs,
+} from './victron-evcs';
+
+const NOW = new Date('2026-12-02T12:00:00Z');
+const ROW = {
+  access: 'manage',
+  label: 'Charger',
+  catalogId: 'victron_evcs',
+  fields: {},
+} as unknown as CatalogConnectionRow;
+const LOOK = { ...ROW, access: 'read' } as CatalogConnectionRow;
+
+const reading = (over: Partial<EvcsReading> = {}): EvcsReading => ({
+  model: 'EVCS 32A NS V2',
+  productId: 0xc027,
+  serial: 'HQ0000EXAMPLE',
+  firmware: '1.30',
+  name: 'Driveway',
+  mode: 'auto',
+  charging: true,
+  status: 2,
+  statusText: 'Charging',
+  power: 7400,
+  phases: [2460, 2470, 2470],
+  setCurrent: 16,
+  maxCurrent: 32,
+  minCurrent: 6,
+  current: 10.7,
+  sessionTime: 5400,
+  sessionEnergy: 11.24,
+  sessionCost: 0,
+  totalEnergy: 1834.5,
+  position: 'output',
+  autostart: true,
+  display: null,
+  ...over,
+});
+
+describe('the charging station’s page', () => {
+  it('is in slots with its controls and what it does now', () => {
+    const view = evcsView({ reading: reading(), readAt: NOW }, { row: ROW });
+    expect(slotProblems(view)).toEqual([]);
+    for (const p of view.panels) ThingPagePanel.parse(p);
+    const inv = view.panels.find((p) => p.id === 'charging-now');
+    expect(inv?.kind === 'list' && inv.items.map((i) => i.figure?.value)).toEqual([
+      '7.4 kW',
+      '11.2 kWh',
+      '1,835 kWh',
+    ]);
+    expect(view.verdict).toContain('7.4 kW');
+  });
+
+  it('offers charging, the other modes, the current within the station’s limits and autostart', () => {
+    const controls = evcsControls(reading(), { row: ROW });
+    expect(controls.map((c) => c.id)).toEqual(['charging', 'mode', 'current', 'autostart']);
+    expect(controls[0]?.toggle).toMatchObject({ value: false, label: 'Stop', allowed: true });
+    expect(controls[1]?.buttons?.map((b) => b.value)).toEqual(['manual', 'scheduled']);
+    expect(controls[2]?.stepper).toMatchObject({ value: 16, min: 6, max: 32, step: 1 });
+    expect(evcsControls(reading(), { row: LOOK }).every((c) => c.toggle?.allowed !== true)).toBe(true);
+  });
+
+  it('raises a fault at the station, watched from the start', () => {
+    expect(evcsNotices(reading())).toEqual([]);
+    const fault = evcsNotices(reading({ status: 11, statusText: 'Earth leakage', charging: false }));
+    expect(fault.map((n) => [n.check, n.tone])).toEqual([['victron_evcs.fault', 'bad']]);
+    for (const n of fault) ThingPageNotice.parse(n);
+    expect(EVCS_CHECKS.map((c) => [c.check, c.startsOn])).toEqual([['victron_evcs.fault', true]]);
+  });
+
+  it('checks a press against the station in plain words', () => {
+    expect(planEvcs(reading(), 'current', 20)).toEqual({ setting: 'current', value: 20 });
+    expect(planEvcs(reading(), 'charging', false)).toEqual({ setting: 'charging', value: false });
+    expect(() => planEvcs(reading(), 'current', 40)).toThrow('from 6 to 32 A');
+    expect(() => planEvcs(reading(), 'mode', 'turbo')).toThrow('manual, auto or scheduled');
+    expect(() => planEvcs(reading(), 'serial', 'x')).toThrow('Say which setting');
+  });
+
+  it('records a change with its Undo, and an unconfirmed one as uncertain', () => {
+    expect(evcsResult({ setting: 'current', before: 16, value: 20, after: 20, taken: true })).toMatchObject({
+      title: 'Set the car’s charging current to 20 A',
+      undo: { target: 'current', value: 16, expect: 20 },
+    });
+    expect(
+      evcsResult({ setting: 'charging', before: true, value: false, after: true, taken: false }),
+    ).toMatchObject({
+      uncertain: true,
+    });
+    expect(describeEvcs({ target: 'charging', value: false })?.title).toBe('Stop charging the car');
+  });
+});
