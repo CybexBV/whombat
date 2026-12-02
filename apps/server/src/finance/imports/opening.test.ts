@@ -42,6 +42,20 @@ describe('an opening balance file', () => {
     );
   });
 
+  it('keeps each account code whole, so two that differ only past their 20th character stay two', () => {
+    const a = `${'1100'.padEnd(20, '0')}1`;
+    const b = `${'1100'.padEnd(20, '0')}2`;
+    const file = openingFromCsv(
+      `Rekening;Omschrijving;Debet;Credit\n${a};Bank A;10,00;\n${b};Bank B;;10,00\n`,
+      'EUR',
+    );
+    expect(file.problems).toEqual([]);
+    expect(file.balances?.map((r) => [r.accountCode, r.amount])).toEqual([
+      [a, 1000],
+      [b, -1000],
+    ]);
+  });
+
   it('guesses an account type from its reference code, else from its side', () => {
     expect(guessAccountType('balance', 'BEivGok', 0)).toBe('equity');
     expect(guessAccountType('balance', 'BSchCre', 0)).toBe('liability');

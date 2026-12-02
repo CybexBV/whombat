@@ -570,6 +570,7 @@ export const NL_FINANCE = {
   'fin.imp.problem.missing_field': 'Er ontbreekt iets wat het nodig heeft',
   'fin.imp.problem.balance_mismatch': 'De saldi volgen niet uit de regels',
   'fin.imp.problem.too_large': 'Het bestand is te groot',
+  'fin.imp.problemLine': 'regel {line}',
   'fin.imp.blocking': 'Hierdoor gaat het importeren niet door.',
   'fin.imp.run': 'Importeren',
   'fin.imp.runAgain': 'Opnieuw importeren',

@@ -14,6 +14,7 @@ import type { AdministrationRow } from '../views';
 import { chartOf, type ImportChart } from './chart';
 import { type BusinessIdentity, companyProblems, csvCompanyProblems } from './company';
 import { accountsToAdd, type FileAccount, type OpeningFile, openingFromCsv, openingFromXaf } from './opening';
+import { type ReferenceBalances, referenceBalances } from './reference-balances';
 
 /** The same counterparty facts twice are looked up once. */
 export function factsKey(facts: CounterpartyFacts): string {
@@ -106,6 +107,27 @@ export async function xafCompanyProblems(
 }
 
 /**
+ * An audit file read as the accountant's figures, with every problem that keeps it from replacing them: the preview
+ * says these and running it refuses on the same ones, so what the preview counts is what is kept. A read.
+ */
+export async function readXafReference(
+  db: Db,
+  admin: AdministrationRow,
+  bytes: Uint8Array,
+): Promise<
+  { file: XafFile; reference: ReferenceBalances; problems: ImportProblem[] } | { problems: ImportProblem[] }
+> {
+  const read = readXaf(bytes);
+  if (!read.file) return { problems: read.problems };
+  const reference = referenceBalances(read.file);
+  return {
+    file: read.file,
+    reference,
+    problems: [...(await xafCompanyProblems(db, admin, read.file)), ...reference.problems],
+  };
+}
+
+/**
  * Why a payroll file that names its employer isn't the business's own: checked over the months its runs are for. A
  * file that names none is the business it was uploaded for. A read.
  */
@@ -166,7 +188,12 @@ export async function readOpening(
   for (const i of file.items ?? [])
     if (i.accountCode && !usable.has(i.accountCode)) unknown.add(i.accountCode);
   for (const code of [...unknown].sort())
-    problems.push({ code: 'unknown_account', at: `account ${code.slice(0, 20)}`, blocking: true });
+    problems.push({ code: 'unknown_account', at: `account ${code}`.slice(0, 80), blocking: true });
+  // An account of the file's chart under a code Whombat's chart can't take isn't added: said, never left out unseen.
+  // (One with a balance or an item on it keeps the import from running, above.)
+  const skipped = new Set((file.chart ?? []).filter((a) => !usable.has(a.code)).map((a) => a.code));
+  for (const code of [...skipped].filter((c) => !unknown.has(c)).sort())
+    problems.push({ code: 'unknown_account', at: `account ${code}`.slice(0, 80), blocking: false });
   if (file.balances?.length && !chart.opening)
     problems.push({ code: 'missing_field', at: 'opening_balance account', blocking: true });
   if (file.items?.some((i) => !i.accountCode && i.side === 'receivable') && !chart.receivables)

@@ -1,6 +1,13 @@
 import type { ImportProblem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { changedRunAt, earlierWordsAmbiguous, runAt, saidRuns, shownRuns } from './payroll-said';
+import {
+  changedRunProblem,
+  earlierWordsAmbiguous,
+  runAt,
+  runProblem,
+  saidRuns,
+  shownRuns,
+} from './payroll-said';
 import { shownProblems } from './work';
 
 /** Two references of the most a run's reference holds, alike in their first 76 characters. */
@@ -12,32 +19,58 @@ const earlierWords = (ref: string) => ({
   at: `${`run ${ref}`.slice(0, 80)} changed`.slice(0, 80),
   blocking: false,
 });
+/** How a problem is told apart on the card: its words and the line beside them. */
+const label = (p: { at: string | null; line?: number }) => `${p.at} · line ${p.line ?? '-'}`;
 
 describe('how a problem names a payroll run', () => {
-  it('names a run whole when its reference fits', () => {
-    expect(runAt('LR2026/01', 3)).toBe('run LR2026/01');
-    expect(changedRunAt('LR2026/01', 3)).toBe('run LR2026/01 changed');
+  it('names a run whole when its reference fits, with the line it starts on beside the words', () => {
+    expect(runAt('LR2026/01')).toBe('run LR2026/01');
+    expect(runProblem('before_start', { runRef: 'LR2026/01', line: 3 }, false)).toEqual({
+      code: 'before_start',
+      at: 'run LR2026/01',
+      line: 3,
+      blocking: false,
+    });
+    expect(changedRunProblem({ runRef: 'LR2026/01', line: 3 }, false)).toMatchObject({
+      at: 'run LR2026/01 changed',
+      line: 3,
+    });
+    // A run cut before its line was kept has none to give.
+    expect(changedRunProblem({ runRef: 'LR2026/01' }, true)).not.toHaveProperty('line');
   });
 
   it('tells apart two long references alike in their start, by the line each starts on, and still says “changed”', () => {
-    const a = changedRunAt(LONG_A, 2);
-    const b = changedRunAt(LONG_B, 4);
-    expect(a).not.toBe(b);
-    for (const [at, line] of [
-      [a, 2],
-      [b, 4],
-    ] as const) {
-      expect(at.length).toBeLessThanOrEqual(80);
-      expect(at.startsWith('run LR2026/')).toBe(true);
-      expect(at.endsWith(`… line ${line} changed`)).toBe(true);
+    const a = changedRunProblem({ runRef: LONG_A, line: 2 }, false);
+    const b = changedRunProblem({ runRef: LONG_B, line: 4 }, false);
+    expect(label(a)).not.toBe(label(b));
+    for (const p of [a, b]) {
+      expect(p.at?.length).toBeLessThanOrEqual(80);
+      expect(p.at?.startsWith('run LR2026/')).toBe(true);
+      expect(p.at?.endsWith('… changed')).toBe(true);
     }
-    expect(runAt(LONG_A, 2)).not.toBe(runAt(LONG_B, 4));
+  });
+
+  it('never says a run whose reference reads like a cut one the same as the long run it looks like', () => {
+    type Run = { runRef: string; line: number };
+    const long: Run = { runRef: LONG_A, line: 2 };
+    const kinds: [(run: Run) => ImportProblem, string][] = [
+      [(run) => runProblem('before_start', run, false), ''],
+      [(run) => changedRunProblem(run, false), ' changed'],
+    ];
+    for (const [make, after] of kinds) {
+      const words = make(long).at ?? '';
+      // Another run of the file whose own reference is exactly what the long run's words say of it.
+      const lookalike: Run = { runRef: words.slice('run '.length, words.length - after.length), line: 7 };
+      const [a, b] = [make(long), make(lookalike)];
+      expect(label(a)).not.toBe(label(b));
+      expect([a.line, b.line]).toEqual([2, 7]);
+    }
   });
 });
 
 describe('which changed runs a preview said', () => {
   const said = (ref: string, line: number): [ImportProblem, string] => [
-    { code: 'duplicate', at: changedRunAt(ref, line), blocking: false },
+    changedRunProblem({ runRef: ref, line }, false),
     ref,
   ];
 

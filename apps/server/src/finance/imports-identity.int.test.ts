@@ -295,6 +295,8 @@ describe('a bank statement known by what it says whole', () => {
       documentId: await upload('twice.xml', file),
     });
     expect(imp.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
+    // Four lines in the file, one of them in both statements: three would be new, as the run brings in.
+    expect(imp.preview.counts).toMatchObject({ statements: 2, bankLines: 4, bankLinesNew: 3 });
     await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 3, start: false }, AS);
     expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('done');
     expect(await stored(adminId)).toEqual({ statements: 2, lines: 3 });
@@ -349,6 +351,94 @@ describe('a bank statement known by what it says whole', () => {
     );
     expect(code).toBe('import_problems');
     expect(await stored(adminId)).toEqual({ statements: 1, lines: 2 });
+  });
+
+  /** A file holding the statements of `parts` (each `camt`'s own `<Stmt>`) one after the other. */
+  const together = (...parts: Buffer[]) => {
+    const stmt = (xml: string) => xml.slice(xml.indexOf('<Stmt>'), xml.indexOf('</Stmt>') + '</Stmt>'.length);
+    const [head, ...rest] = parts.map((p) => p.toString('utf8'));
+    return Buffer.from((head ?? '').replace('</Stmt>', `</Stmt>\n  ${rest.map(stmt).join('\n  ')}`));
+  };
+
+  it('counts a line two statements of the file hold once among the new ones', async () => {
+    const adminId = await administration('Statements share a line', '2026-01-01');
+    await bankAccount(adminId, 'NL98INGB0001234521', '1100');
+    const shared = entry('10.00', 'DBIT', '2026-12-02', 'S-2', 'Thee');
+    const file = together(
+      camt(
+        'NL98INGB0001234521',
+        'SHARE-1',
+        '2026-12-02',
+        '100.00',
+        '80.00',
+        entry('10.00', 'DBIT', '2026-12-02', 'S-1', 'Koffie') + shared,
+      ),
+      camt('NL98INGB0001234521', 'SHARE-2', '2026-12-02', '80.00', '70.00', shared),
+    );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('share.xml', file),
+    });
+    expect(imp.preview.counts).toMatchObject({ statements: 2, bankLines: 3, bankLinesNew: 2 });
+    expect((await run(imp.id)).import.summary).toMatchObject({ bankLines: 2, bankLinesSkipped: 1 });
+  });
+
+  it('stores a statement the file holds twice once, and counts its copy as there already', async () => {
+    const adminId = await administration('Statement twice in a file', '2026-01-01');
+    await bankAccount(adminId, 'NL71INGB0001234522', '1100');
+    const once = camt(
+      'NL71INGB0001234522',
+      'COPY-1',
+      '2026-12-02',
+      '100.00',
+      '90.00',
+      entry('10.00', 'DBIT', '2026-12-02', 'C-1', 'Koffie'),
+    );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('copy.xml', together(once, once)),
+    });
+    // The copy follows on from nothing: it is the same statement, so no gap is said either.
+    expect(imp.preview.problems).toEqual([]);
+    expect(imp.preview.counts).toMatchObject({ statements: 2, bankLines: 2, bankLinesNew: 1 });
+    // A chunk per line, so the copy comes in a chunk after the statement's own.
+    await t.services.pipeline.commit(financeRunImport, { importId: imp.id, chunkRows: 1, start: false }, AS);
+    expect(await runImport(t.services, TEST_BURROW_ID, imp.id)).toBe('done');
+    expect(await stored(adminId)).toEqual({ statements: 1, lines: 1 });
+    expect((await statusOf(imp.id))?.summary).toMatchObject({
+      statements: 1,
+      statementsSkipped: 1,
+      bankLines: 1,
+      bankLinesSkipped: 1,
+    });
+  });
+
+  it('refuses at the preview two different statements a file holds under one reference', async () => {
+    const adminId = await administration('Two statements one reference', '2026-01-01');
+    await bankAccount(adminId, 'NL44INGB0001234523', '1100');
+    const day = (amount: string, ref: string) =>
+      camt(
+        'NL44INGB0001234523',
+        'SAME-1',
+        '2026-12-02',
+        '100.00',
+        '90.00',
+        entry(amount, 'DBIT', '2026-12-02', ref, 'Huur'),
+      );
+    const imp = await preview({
+      administrationId: adminId,
+      kind: 'camt053',
+      documentId: await upload('same-ref.xml', together(day('10.00', 'D-1'), day('10.00', 'D-2'))),
+    });
+    expect(imp.preview.problems).toContainEqual({
+      code: 'duplicate',
+      at: 'statement SAME-1',
+      blocking: true,
+    });
+    expect((await call('POST', `/imports/${imp.id}/run`)).statusCode).toBe(409);
+    expect(await stored(adminId)).toEqual({ statements: 0, lines: 0 });
   });
 });
 
@@ -956,8 +1046,13 @@ describe('a payroll file with changed runs among many warnings', () => {
   /** Two references of the most a run's reference holds, alike in their first 76 characters. */
   const LONG_A = `${'LR2026/'.padEnd(76, 'X')}0001`;
   const LONG_B = `${'LR2026/'.padEnd(76, 'X')}0002`;
-  /** A changed-run warning for the run that starts on `line`, named by its reference's start and that line. */
-  const changedOnLine = (line: number) => new RegExp(`^run LR2026/X+… line ${line} changed$`);
+  /** A changed-run warning for the run that starts on `line`: named by its reference's start, the line beside it. */
+  const changedOnLine = (line: number, blocking = false) => ({
+    code: 'duplicate',
+    at: expect.stringMatching(/^run LR2026\/X+… changed$/),
+    line,
+    blocking,
+  });
 
   it('tells two long references apart, and leaves as it was only the one its preview said', async () => {
     const adminId = await administration('Payroll long references', '2026-01-01');
@@ -971,9 +1066,7 @@ describe('a payroll file with changed runs among many warnings', () => {
       adminId,
     );
     const imp = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
-    expect(imp.preview.problems).toEqual([
-      { code: 'duplicate', at: expect.stringMatching(changedOnLine(2)), blocking: false },
-    ]);
+    expect(imp.preview.problems).toEqual([changedOnLine(2)]);
     expect(await said(imp.id)).toEqual([LONG_A]);
     // The look-alike's original comes in after the preview: under the lock it is named as itself, never as said.
     await imported(adminId, 'loon-lang-b.csv', payrollFile([[LONG_B, '2026-02', '1.000,00']]));
@@ -981,14 +1074,11 @@ describe('a payroll file with changed runs among many warnings', () => {
       status: 'failed',
       error: {
         code: 'stale',
-        problems: [{ code: 'duplicate', at: expect.stringMatching(changedOnLine(4)), blocking: true }],
+        problems: [changedOnLine(4, true)],
       },
     });
     const fresh = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
-    expect(fresh.preview.problems.map((p: { at: string }) => p.at)).toEqual([
-      expect.stringMatching(changedOnLine(2)),
-      expect.stringMatching(changedOnLine(4)),
-    ]);
+    expect(fresh.preview.problems).toEqual([changedOnLine(2), changedOnLine(4)]);
     expect(await said(imp.id)).toEqual([LONG_A, LONG_B]);
     expect((await run(imp.id)).import).toMatchObject({
       status: 'done',
@@ -1020,10 +1110,7 @@ describe('a payroll file with changed runs among many warnings', () => {
     expect(refused.import.status).toBe('previewed');
     const fresh = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
     expect(fresh).toMatchObject({ id: imp.id, status: 'previewed' });
-    expect(fresh.preview.problems.map((p: { at: string }) => p.at)).toEqual([
-      expect.stringMatching(changedOnLine(2)),
-      expect.stringMatching(changedOnLine(4)),
-    ]);
+    expect(fresh.preview.problems).toEqual([changedOnLine(2), changedOnLine(4)]);
     expect((await run(imp.id)).import).toMatchObject({
       status: 'done',
       summary: { payrollRuns: 0, payrollRunsChanged: 2 },

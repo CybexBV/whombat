@@ -8,6 +8,9 @@
  * Problems are codes with where (`journal 70 transaction 12`), never the file's text as a sentence: an unbalanced
  * transaction, totals that differ from what the file declares, a line on an account the chart doesn't have.
  *
+ * Account codes are kept whole, as the file writes them: cutting one short could make two accounts one. What an import
+ * can't keep of a code is said where it is imported (the books take Whombat's codes, the accountant's figures more).
+ *
  * Amounts are read at their currency's scale and never rounded: an amount with more decimals than its currency has
  * can't be booked as written, so it is a problem, and a currency Whombat doesn't know the scale of isn't read at all.
  */
@@ -227,7 +230,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     }
     const type = textAt(account, 'accTp')?.toUpperCase();
     accounts.push({
-      code: code.slice(0, 20),
+      code,
       name: clip(textAt(account, 'accDesc'), 200) ?? code,
       kind: type === 'B' ? 'balance' : type === 'P' ? 'profit_loss' : null,
       leadCode: clip(textAt(account, 'leadCode'), 40),
@@ -317,9 +320,9 @@ export function parseXaf(input: string | Uint8Array): XafFile {
       const amount = amountOf(line, where);
       if (!amount) continue;
       checkAccount(code);
-      lines.push({ accountCode: code.slice(0, 20), ...amount });
+      lines.push({ accountCode: code, ...amount });
       const nr = textAt(line, 'nr');
-      if (nr) accountOfLine.set(nr, code.slice(0, 20));
+      if (nr) accountOfLine.set(nr, code);
     }
     const subledgers = kidsAt(openingElement, 'obSubledgers', 'obSubledger');
     const items: XafOpenItem[] = [];
@@ -398,7 +401,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
         const vatAmount = textAt(vatElement, 'vatAmnt');
         lines.push({
           nr: clip(textAt(lineElement, 'nr'), 20),
-          accountCode: code.slice(0, 20),
+          accountCode: code,
           ...amount,
           date: date(textAt(lineElement, 'effDate')) ?? trDate,
           description: clip(textAt(lineElement, 'desc'), 200),

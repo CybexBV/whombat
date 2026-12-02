@@ -147,7 +147,8 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array, currency: str
     seen.add(code);
     rows.push({
       line,
-      accountCode: code.slice(0, 20),
+      // Whole, as the file writes it: cut short, two accounts could become one. A code the chart can't take is said.
+      accountCode: code,
       name: cell(cells, columns.name).slice(0, 200) || null,
       debit,
       credit,

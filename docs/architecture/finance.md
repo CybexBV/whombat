@@ -484,7 +484,8 @@ that statement's last day), exact or refused (`too_large`).
 **Preview.** `importsPreview` reads the file outside any transaction with the readers in `formats/` and works out what
 the import would do (`imports/preview.ts`): its period, counts, totals and problems. A blocking problem keeps it from
 running. Its problems come in the order they matter, at most 200 (`shownProblems` in `imports/work.ts`): the blocking
-ones first, then those running it relies on having shown (a changed payroll run), then routine warnings. The Import
+ones first, then those running it relies on having shown (a changed payroll run), then routine warnings. A problem
+about a payroll run also carries the line the run starts on (`line`), which the card shows after its words. The Import
 tab lists the first 8 and every one with *Show more*. Problems include an unknown account, a missing opening-balance account, a closed month, a statement for another
 bank account, a statement that doesn't balance and a VAT return without its period. A CSV file goes only into the
 business it was uploaded for as an import (`other_administration`, `upload`). An opening or payroll CSV may name its
@@ -497,7 +498,8 @@ the books' currency (euros for the VAT return), read in the notation the file sh
 whose separators could be either is `unreadable` (`amount notation`), and another currency in a column, a header or a
 cell is `other_currency`. A file whose amounts add up past
 what an exact cent count holds is `unreadable`, and an XML file of more than 2,000,000 elements `too_large`
-(`formats/xml.ts`). An audit file must be the business's own (`imports/company.ts`), on the preview and again when it
+(`formats/xml.ts`). Account codes are read whole, as the file writes them, never cut short: where an import can't keep
+one, it says so (below). An audit file must be the business's own (`imports/company.ts`), on the preview and again when it
 runs:
 
 - its currency is the business's (`other_currency` otherwise), and one Whombat doesn't know is refused. A file that
@@ -579,7 +581,10 @@ imports it corrected (`corrects`: those whose entries for the day came before it
 holds, so a run that posted nothing names nothing new). The same figures post nothing. The summary
 counts and lists the entries the journal holds under the import's id, so one that started over says what its earlier
 run posted too. Before the balances, the import adds the accounts an
-audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties.
+audit file has and the chart lacks, as a chart change, and finds or makes the open items' counterparties. It adds only
+codes Whombat's chart takes (`ACCOUNT_CODE` in `imports/opening.ts`: up to 20 letters, digits, `.`, `_` or `-`): a
+balance or open item on any other code is `unknown_account` (blocking), and an account of the file's chart it can't add
+is `unknown_account` (not blocking), both read by `readOpening` (`imports/read.ts`) for the preview and the run alike.
 
 Each chunk also keeps which part of the opening stands half posted (`finance_opening_gaps`, one row per administration
 and part). The plan names in each opening chunk the parts whose last range comes after it (`due`), a part not started yet
@@ -601,8 +606,12 @@ lock (`duplicate`, blocking). One stored before fingerprints were kept is compar
 its lines counted and added up; from the same file it goes on and takes its fingerprint. Each chunk reads the
 statement's bank account again: one that is gone is `unknown_account`, one in another currency `other_currency`. A
 statement without an id or sequence number is known by a hash of its account, days, balances and lines. A line already
-there (by its hash) is skipped, so an overlapping export adds only what is new. The preview checks that each statement
-balances and that it follows on from the previous statement's closing; its totals add up only statements of one
+there (by its hash) is skipped, so an overlapping export adds only what is new, and the preview counts a line that would
+be new once per bank account, however many of the file's statements hold it. A statement the file holds twice (the same
+account, reference and fingerprint) is stored once: its copy rides in the plan as a repeat (`repeat` on its chunk's
+statement head) and counts as there already, its lines too (`statementsSkipped`, `bankLinesSkipped`). Two different
+statements under one account and reference in one file are `duplicate` (blocking) on the preview. The preview checks
+that each statement balances and that it follows on from the previous statement's closing; its totals add up only statements of one
 currency. After the commit, the `bankLinesStored` hook hands the new lines to the bank's matching. A line still `new`
 and untouched since it was stored (a restart between the commit and the hook) is matched when the server starts and
 every hour (`matchStrandedBankLines`); every line matching looks at is stamped, so it is taken once.
@@ -616,8 +625,9 @@ they are, not by the provider's account codes: on the account with that part's r
 payroll by its roles. Charges and pension costs fall back to the wider wage accounts. They are added up per account. A
 line whose words say nothing, on either side, can't be placed: it goes to the suspense account, apart per account of the
 provider's and named by it. A file's runs are told apart by the reference as stored (its first 80 characters). A
-problem names a run whole (`run <ref>`) when it fits, else by the reference's start and the line the run starts on
-(`run <start>… line <n>`), so no two runs of a file share the words (`imports/payroll-said.ts`). A run under a
+problem names a run whole (`run <ref>`) when it fits, else by the reference's start (`run <start>…`), and carries the
+line the run starts on in its own `line`, which no other run of the file shares (`imports/payroll-said.ts`): a run whose
+reference only reads like another's cut one is still told apart. A run under a
 reference already stored is skipped; when its period or lines differ (compared by the fingerprint the stored run keeps,
 or for a run stored before it was kept, the one its import kept in its `progress`), the preview says so (`duplicate`,
 `run <ref> changed`, not blocking, before the routine warnings) and keeps, by full reference, exactly the runs whose own
@@ -634,8 +644,13 @@ document by an earlier run of the same import, and its lines already under that 
 of the file repeats stays a repeat).
 
 
-**The accountant's figures.** An audit file as reference replaces the month-end balances of its year. Until it is
-done, the comparison of a period in that year waits (see Reports). A VAT return needs its period in the preview and
+**The accountant's figures.** An audit file as reference replaces the month-end balances of its year (the header's
+start and end day; a file without both is refused). It keeps every account the file has a balance on, under its exact
+code, also one Whombat's chart can't take (`70/01`): the comparison matches a balance only by that code, so it stands
+beside nothing in the books rather than going missing. A code of more than 40 characters, or with something
+unprintable, is `unreadable` (`account <code>`, blocking), so nothing is replaced. The preview and the run read the
+file through one function (`readXafReference` in `imports/read.ts`, `imports/reference-balances.ts`), so the rows the
+preview counts are the rows stored. Until it is done, the comparison of a period in that year waits (see Reports). A VAT return needs its period in the preview and
 replaces the earlier import of that period, in one chunk. The period must be one of the business's own VAT periods (a
 month, quarter or year as it files) that ends on or after its books' first day, and the books must be in euros
 (`imports/reference-vat.ts`); figures typed in by hand are held to the same. A file that names its period or the VAT id

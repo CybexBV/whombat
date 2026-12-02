@@ -557,6 +557,7 @@ export const EN_FINANCE = {
   'fin.imp.problem.missing_field': 'Something it needs is missing',
   'fin.imp.problem.balance_mismatch': 'The balances don’t follow from the lines',
   'fin.imp.problem.too_large': 'The file is too large',
+  'fin.imp.problemLine': 'line {line}',
   'fin.imp.blocking': 'This stops the import.',
   'fin.imp.run': 'Import',
   'fin.imp.runAgain': 'Import again',

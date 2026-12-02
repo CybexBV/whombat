@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { parseXaf } from '../formats/xaf';
+import { REFERENCE_CODE_MAX, referenceBalances, referenceCodeFits } from './reference-balances';
+
+/**
+ * A made-up audit file for January to March: €100 debited to the bank and credited to a sales account whose code
+ * Whombat's own chart can't take.
+ */
+function salesXaf(
+  salesCode = '70/01',
+  header = '<startDate>2026-01-01</startDate><endDate>2026-03-31</endDate>',
+) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<auditfile xmlns="http://www.auditfiles.nl/XAF/3.2">
+  <header>
+    <fiscalYear>2026</fiscalYear>${header}<curCode>EUR</curCode><dateCreated>2026-04-01</dateCreated>
+    <softwareDesc>Example Books</softwareDesc><softwareVersion>1.0</softwareVersion>
+  </header>
+  <company>
+    <companyIdent>00099998</companyIdent><companyName>Voorbeeld Holding B.V.</companyName>
+    <taxRegistrationCountry>NL</taxRegistrationCountry><taxRegIdent>NL000099998B57</taxRegIdent>
+    <generalLedger>
+      <ledgerAccount><accID>1100</accID><accDesc>Bank</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>${salesCode}</accID><accDesc>Omzet advies</accDesc><accTp>P</accTp></ledgerAccount>
+    </generalLedger>
+    <transactions>
+      <linesCount>2</linesCount><totalDebit>100.00</totalDebit><totalCredit>100.00</totalCredit>
+      <journal>
+        <jrnID>70</jrnID><desc>Verkoop</desc><jrnTp>S</jrnTp>
+        <transaction>
+          <nr>1</nr><desc>Advies</desc><periodNumber>1</periodNumber><trDt>2026-01-15</trDt>
+          <trLine><nr>1</nr><accID>1100</accID><effDate>2026-01-15</effDate><amnt>100.00</amnt><amntTp>D</amntTp></trLine>
+          <trLine><nr>2</nr><accID>${salesCode}</accID><effDate>2026-01-15</effDate><amnt>100.00</amnt><amntTp>C</amntTp></trLine>
+        </transaction>
+      </journal>
+    </transactions>
+  </company>
+</auditfile>`;
+}
+
+describe('the accountant’s month-end balances an audit file gives', () => {
+  it('keeps every account the file has a balance on, under the very code the file gives it', () => {
+    const read = referenceBalances(parseXaf(salesXaf()));
+    expect(read.problems).toEqual([]);
+    expect(read.span).toEqual({ from: '2026-01-01', to: '2026-03-31' });
+    expect(read.rows.map((r) => [r.periodEnd, r.accountCode, r.balance])).toEqual([
+      ['2026-01-31', '1100', 10000],
+      ['2026-01-31', '70/01', -10000],
+      ['2026-02-28', '1100', 10000],
+      ['2026-02-28', '70/01', -10000],
+      ['2026-03-31', '1100', 10000],
+      ['2026-03-31', '70/01', -10000],
+    ]);
+    expect(read.rows[1]?.accountName).toBe('Omzet advies');
+  });
+
+  it('never makes two accounts one by cutting their codes short', () => {
+    const long = `8000-${'A'.repeat(20)}`;
+    const read = referenceBalances(parseXaf(salesXaf(long)));
+    expect(read.problems).toEqual([]);
+    expect(read.rows.map((r) => r.accountCode)).toContain(long);
+  });
+
+  it('refuses, as one problem per account, a code the comparison can’t name an account by', () => {
+    const tooLong = `7${'0'.repeat(REFERENCE_CODE_MAX)}`;
+    expect(referenceCodeFits(tooLong)).toBe(false);
+    expect(referenceCodeFits('70/01')).toBe(true);
+    expect(referenceCodeFits('70\u000101')).toBe(false);
+    const read = referenceBalances(parseXaf(salesXaf(tooLong)));
+    expect(read.problems).toEqual([
+      { code: 'unreadable', at: `account ${tooLong}`.slice(0, 80), blocking: true },
+    ]);
+  });
+
+  it('refuses a file whose header doesn’t give the year it replaces, however its lines are dated', () => {
+    const read = referenceBalances(parseXaf(salesXaf('70/01', '<startDate>2026-01-01</startDate>')));
+    expect(read.span).toBeNull();
+    expect(read.problems).toContainEqual({ code: 'missing_field', at: 'header dates', blocking: true });
+  });
+});

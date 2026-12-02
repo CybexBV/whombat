@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Db } from '../../db/client';
 import type { AdministrationRow } from '../views';
-import { changedRunAt } from './payroll-said';
+import { changedRunProblem } from './payroll-said';
 import { previewImport } from './preview';
 import { shownProblems } from './work';
 
@@ -44,11 +44,7 @@ describe('an import’s preview', () => {
 
 describe('what a preview shows', () => {
   const warn = (at: string) => ({ code: 'before_start' as const, at, blocking: false });
-  const changed = (ref: string) => ({
-    code: 'duplicate' as const,
-    at: changedRunAt(ref, 2),
-    blocking: false,
-  });
+  const changed = (ref: string) => changedRunProblem({ runRef: ref, line: 2 }, false);
   const block = { code: 'missing_field' as const, at: 'payroll accounts', blocking: true };
 
   it('puts the blocking problems first, then the ones running it relies on, then the rest', () => {

@@ -10,7 +10,6 @@ import type { Db, Tx } from '../../db/client';
 import { previewCamt } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
-import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import type { AdministrationRow } from '../views';
 import { payrollChanges } from './apply';
@@ -18,7 +17,7 @@ import { chartOf } from './chart';
 import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
 import { payrollProposal } from './payroll';
-import { changedRunAt, runAt, shownRuns } from './payroll-said';
+import { changedRunProblem, runProblem, shownRuns } from './payroll-said';
 import { openingRevision, postedBalances, postedItems } from './posted';
 import {
   businessIdentity,
@@ -26,8 +25,7 @@ import {
   knownCounterparties,
   payrollCompanyProblems,
   readOpening,
-  readXaf,
-  xafCompanyProblems,
+  readXafReference,
 } from './read';
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import { CHUNK_ROWS } from './sizes';
@@ -173,31 +171,20 @@ async function previewOpening(
   return { preview, depends: { opening } };
 }
 
+/** The accountant's balances an audit file gives: its rows and problems are the very ones running it keeps or refuses. */
 async function previewXafReference(
   db: Db,
   admin: AdministrationRow,
   bytes: Uint8Array,
 ): Promise<ImportPreview> {
-  const read = readXaf(bytes);
-  if (!read.file) return previewOf({ problems: read.problems });
-  const company = await xafCompanyProblems(db, admin, read.file);
-  const months = xafMonthEndBalances(read.file);
+  const read = await readXafReference(db, admin, bytes);
+  if (!('reference' in read)) return previewOf({ problems: read.problems });
   return previewOf({
     from: read.file.header.startDate,
     to: read.file.header.endDate,
-    counts: {
-      accounts: read.file.accounts.length,
-      lines: months.reduce((n, m) => n + Object.keys(m.balances).length, 0),
-    },
+    counts: { accounts: read.file.accounts.length, lines: read.reference.rows.length },
     totals: { debit: read.file.totals.debit, credit: read.file.totals.credit },
-    problems: [
-      ...company,
-      ...read.file.problems,
-      ...xafDateProblems(read.file),
-      ...(months.length === 0
-        ? [{ code: 'missing_field' as const, at: 'header dates', blocking: true }]
-        : []),
-    ],
+    problems: read.problems,
   });
 }
 
@@ -215,21 +202,19 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
   const said = new Map<ImportProblem, string>();
   let lines = 0;
   for (const run of parsed.runs) {
-    const at = runAt(run.runRef, run.line);
     const proposal = payrollProposal(run, chart.accounts, null);
     if (!proposal) {
       problems.push({ code: 'missing_field', at: 'payroll accounts', blocking: true });
       continue;
     }
-    if (changed.has(run.runRef))
-      said.set({ code: 'duplicate', at: changedRunAt(run.runRef, run.line), blocking: false }, run.runRef);
+    if (changed.has(run.runRef)) said.set(changedRunProblem(run, false), run.runRef);
     if (known.has(run.runRef)) continue;
     lines += proposal.lines.length;
-    if (proposal.unplaced > 0) problems.push({ code: 'unknown_account', at, blocking: false });
-    if (proposal.entryDate < admin.startDate) problems.push({ code: 'before_start', at, blocking: false });
+    if (proposal.unplaced > 0) problems.push(runProblem('unknown_account', run, false));
+    if (proposal.entryDate < admin.startDate) problems.push(runProblem('before_start', run, false));
     // `inClosedPeriod` only selects, so it reads the same outside a transaction.
     else if (await inClosedPeriod(db as Tx, admin.id, proposal.entryDate))
-      problems.push({ code: 'closed_period', at, blocking: false });
+      problems.push(runProblem('closed_period', run, false));
   }
   // Running it leaves each changed run as it was, so the list says every one of them, right after the blocking
   // problems and before the routine warnings. A file with more than the list holds is refused as too large: a smaller

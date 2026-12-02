@@ -12,6 +12,9 @@
  *   another fingerprint is a corrected statement, which keeps the import from running, in the preview and again under
  *   the lock when its chunk is stored. A line already there (same account and line hash, so the same line in an
  *   overlapping statement) is skipped too. Importing the same statements again stores nothing.
+ * - Within one file it is the same: a statement the file holds twice is stored once and its copy counts as there
+ *   already, and two different statements under one account and reference keep the import from running. The preview
+ *   counts each line that would be new once per account, however many of the file's statements hold it.
  * - Each chunk stores its statements only in the bank account the preview read for their IBAN, with the ledger
  *   account and currency it had then (`ImportDepends`): a change in between asks for a new preview.
  * - After each chunk, the new lines go to booking (`bankLinesStored`), which matches them with open items.
@@ -220,10 +223,30 @@ export async function previewCamt(
   const closingBefore = new Map<string, number>();
   // Whether the file's first statement follows on from the one stored before it (null: none before, or not known).
   let followsOn: boolean | null = null;
+  // Per account, the lines counted as new so far: a line two statements of the file share goes in once.
+  const counted = new Map<string, Set<string>>();
+  const countNew = (key: string, hashes: readonly string[], there: ReadonlySet<string>) => {
+    const seen = counted.get(key) ?? new Set<string>();
+    counted.set(key, seen);
+    for (const hash of hashes)
+      if (!there.has(hash) && !seen.has(hash)) {
+        seen.add(hash);
+        fresh++;
+      }
+  };
+  const copies = fileCopies(statements);
   for (const [index, s] of statements.entries()) {
     lines += s.entries.length;
     linesIn += s.entries.filter((e) => e.amount >= 0).length;
     const at = where(s);
+    // A copy of a statement the file holds before it is that statement again: nothing more of it comes in. Another
+    // statement under the same account and reference can't be stored beside it, so it is refused now, not halfway.
+    const copy = copies[index];
+    if (copy === 'repeat') continue;
+    if (copy === 'other') {
+      problems.push({ code: 'duplicate', at, blocking: true });
+      continue;
+    }
     for (const p of s.problems) problems.push({ code: p.code, at: p.at, blocking: true });
     for (const [i, e] of s.entries.entries())
       if (!e.bookingDate)
@@ -236,7 +259,11 @@ export async function previewCamt(
     const account = s.iban ? byIban.get(s.iban) : undefined;
     if (!account) {
       problems.push({ code: 'unknown_account', at, blocking: true });
-      fresh += s.entries.length;
+      countNew(
+        `iban ${s.iban ?? ''}`,
+        s.entries.map((e) => e.lineHash),
+        new Set(),
+      );
       continue;
     }
     if (account.adminId !== adminId) {
@@ -256,7 +283,7 @@ export async function previewCamt(
               and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
             );
     const known = await storedStatement(db, account.id, s.statementRef);
-    fresh += hashes.length - there.length;
+    countNew(account.id, hashes, new Set(there.map((r) => r.hash)));
     if (known) {
       // The same statement again: its lines still missing go in (an import that stopped goes on), the rest are
       // skipped. Another one under its reference is a correction the owner looks at.
@@ -342,7 +369,27 @@ export async function previewCamt(
   };
 }
 
-/** The file's statements and lines in chunks of at most `size` lines; a statement's head rides with its lines. */
+/**
+ * Per statement in `ordered` order, whether the file holds it before already under the same account and reference:
+ * `repeat` for the same statement again (the same fingerprint), `other` for another one, null for the first.
+ */
+function fileCopies(statements: readonly CamtStatement[]): ('repeat' | 'other' | null)[] {
+  const first = new Map<string, string>();
+  return statements.map((s) => {
+    const key = JSON.stringify([s.iban, s.statementRef]);
+    const fingerprint = statementFingerprint(s);
+    if (!first.has(key)) {
+      first.set(key, fingerprint);
+      return null;
+    }
+    return first.get(key) === fingerprint ? 'repeat' : 'other';
+  });
+}
+
+/**
+ * The file's statements and lines in chunks of at most `size` lines; a statement's head rides with its lines. A copy
+ * of a statement the file holds before it rides as a repeat, so its lines count as there already and never go in twice.
+ */
 export function camtChunks(file: CamtFile, size: number): Chunk[] {
   const chunks: Chunk[] = [];
   let statements: Extract<ChunkWork, { type: 'bank' }>['statements'] = [];
@@ -352,9 +399,14 @@ export function camtChunks(file: CamtFile, size: number): Chunk[] {
     statements = [];
     lines = [];
   };
-  for (const s of ordered(file)) {
+  const all = ordered(file);
+  const copies = fileCopies(all);
+  for (const [index, s] of all.entries()) {
     // The preview refused a statement whose lines can't be added up exactly, so every head here has its sum.
-    const head = statementHead(s) as StatementHead;
+    const head: StatementHead = {
+      ...(statementHead(s) as StatementHead),
+      ...(copies[index] === 'repeat' ? { repeat: true } : {}),
+    };
     statements.push({ ...head, first: true });
     for (const e of s.entries) {
       if (lines.length >= size) {
@@ -444,6 +496,12 @@ export async function applyBankChunk(
   // `own`: the statement is this file's (stored now, or by an earlier run of this import).
   const targets: ({ statementId: string; bankAccountId: string; own: boolean } | null)[] = [];
   for (const head of work.statements) {
+    // A copy of a statement this file holds before it: that statement is stored (or refused) as the first copy.
+    if (head.repeat) {
+      if (head.first) counts.statementsSkipped++;
+      targets.push(null);
+      continue;
+    }
     const account = await accountAsPreviewed(tx, imp, head);
     const known = await storedStatement(tx, account.id, head.ref);
     const fromThisFile = known?.documentId === imp.documentId;

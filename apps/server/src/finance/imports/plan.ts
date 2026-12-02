@@ -9,7 +9,6 @@ import type { Db } from '../../db/client';
 import { camtChunks, previewCamt, readCamt } from '../bank/camt';
 import { parsePayrollCsv } from '../formats/payroll-csv';
 import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
-import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
@@ -23,8 +22,7 @@ import {
   knownCounterparties,
   payrollCompanyProblems,
   readOpening,
-  readXaf,
-  xafCompanyProblems,
+  readXafReference,
 } from './read';
 import { referenceVatFileProblems, referenceVatPeriodProblems } from './reference-vat';
 import type { ChunkSizes } from './sizes';
@@ -132,29 +130,13 @@ async function planXafReference(
   bytes: Uint8Array,
   sizes: ChunkSizes,
 ): Promise<ImportPlan> {
-  const { file, problems } = readXaf(bytes);
-  if (!file) refuse(problems);
-  // Checked again here, not only on the preview: the business's identifiers may have changed since.
-  const company = await xafCompanyProblems(db, admin, file);
-  if (company.length > 0) refuse(company);
-  if (file.problems.some((p) => p.blocking)) refuse(file.problems);
-  const undated = xafDateProblems(file);
-  if (undated.length > 0) refuse(undated);
-  const { startDate, endDate } = file.header;
-  if (!startDate || !endDate) refuse([{ code: 'missing_field', at: 'header dates', blocking: true }]);
-  const accounts = new Map(file.accounts.map((a) => [a.code, a]));
-  const rows = xafMonthEndBalances(file).flatMap(({ periodEnd, balances }) =>
-    Object.entries(balances)
-      .filter(([code]) => ACCOUNT_CODE.test(code))
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([accountCode, balance]) => ({
-        periodEnd,
-        accountCode,
-        accountName: accounts.get(accountCode)?.name ?? null,
-        rgsCode: accounts.get(accountCode)?.leadCode ?? null,
-        balance,
-      })),
-  );
+  // Read as the preview read it, and checked again here: the business's identifiers may have changed since. Every row
+  // the preview counted is kept, or the import is refused before the first chunk clears anything.
+  const read = await readXafReference(db, admin, bytes);
+  if (!('reference' in read)) refuse(read.problems);
+  const { rows, span } = read.reference;
+  if (read.problems.some((p) => p.blocking) || !span) refuse(read.problems);
+  const { from: startDate, to: endDate } = span;
   const parts = slices(rows, sizes.reference);
   if (parts.length === 0) parts.push([]);
   return {

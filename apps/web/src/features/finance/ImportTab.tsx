@@ -458,6 +458,8 @@ function PreviewCard({
               <small key={`${i}:${x.code}`} className={x.blocking ? fin.warnText : undefined}>
                 {t(`fin.imp.problem.${x.code}`)}
                 {x.at ? ` · ${x.at}` : ''}
+                {/* The line its run starts on: two runs whose references read alike are never said alike. */}
+                {x.line ? ` · ${t('fin.imp.problemLine', { line: x.line })}` : ''}
                 {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
               </small>
             ))}

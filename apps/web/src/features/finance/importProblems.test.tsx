@@ -95,4 +95,15 @@ describe('the problems a preview names', () => {
     expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
     errors.mockRestore();
   });
+
+  it('says beside each run’s words the line it starts on, so two runs whose words match are told apart', async () => {
+    const user = userEvent.setup();
+    const at = `run LR2026/${'X'.repeat(64)}…`;
+    const card = await cardWith(user, [
+      { code: 'duplicate', at, line: 2, blocking: false },
+      { code: 'duplicate', at, line: 7, blocking: false },
+    ]);
+    const rows = within(card).getAllByText(/run LR2026\/X+…/);
+    expect(rows.map((row) => row.textContent?.match(/line \d+/)?.[0])).toEqual(['line 2', 'line 7']);
+  });
 });
