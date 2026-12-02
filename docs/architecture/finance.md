@@ -513,7 +513,9 @@ runs:
   a day (the header's, the opening's, a transaction's, a line's), a debit or credit side, an account's kind (balance
   sheet or profit and loss) or an open item's (sales or purchase). Only a value that isn't there takes its default:
   the opening on the file's first day, a line on its transaction's day, the side from the amount's sign, the kind
-  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets);
+  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets). A day
+  is read whole (`xafDay`): an `xsd:date`, with a time zone or a time of day at most, and anything else after it
+  (`2026-01-01broken`) makes it unreadable. The header's two days must run forwards (`unreadable`, `header dates`);
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
   id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
   file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`

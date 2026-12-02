@@ -51,10 +51,10 @@ export function referenceBalances(file: XafFile): ReferenceBalances {
   // days there is nothing to replace, and a file that ends before its first month does has no month end to give.
   const dated = !!startDate && !!endDate && startDate <= endDate;
   const months = dated ? xafMonthEndBalances(file) : [];
-  // A day the header leaves out or gives unreadably the reader said already, as what it is.
-  if (!dated && startDate && endDate)
-    problems.push({ code: 'missing_field', at: 'header dates', blocking: true });
-  else if (months.length === 0) problems.push({ code: 'missing_field', at: 'month end', blocking: true });
+  // A day the header leaves out or gives unreadably, or days that run backwards, the reader said already, as what it is.
+  const backwards = !!startDate && !!endDate && !dated;
+  if (!backwards && months.length === 0)
+    problems.push({ code: 'missing_field', at: 'month end', blocking: true });
   // The month the file ends inside keeps the month end it had: said, so the owner knows that month isn't replaced.
   if (dated && months.length > 0 && months.at(-1)?.periodEnd !== endDate)
     problems.push({
