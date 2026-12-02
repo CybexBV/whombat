@@ -12,9 +12,9 @@
  * line hides the line and its draft; a dossier or a bank line with a draft is shown as that draft.
  */
 import type {
-  BankLineStatus,
   DossierKind,
   DossierStatus,
+  FinanceBankLine,
   FinanceTodoCounts,
   PeriodKey,
   QuestionReason,
@@ -65,7 +65,7 @@ export interface TodoDraftFacts {
 export interface TodoBankLineFacts {
   id: string;
   administrationId: string;
-  status: BankLineStatus;
+  status: FinanceBankLine['status'];
   proposalId: string | null;
   bookingDate: string;
 }
@@ -336,19 +336,13 @@ export function paysInvoice(line: TodoPaymentFacts, invoice: TodoInvoiceFacts): 
 }
 
 /** The one invoice a bank line pays (`paysInvoice`), or null when none or several fit. */
-export function relatedInvoice(
-  line: TodoPaymentFacts,
-  invoices: readonly TodoInvoiceFacts[],
-): string | null {
+export function relatedInvoice(line: TodoPaymentFacts, invoices: readonly TodoInvoiceFacts[]): string | null {
   const fits = invoices.filter((i) => paysInvoice(line, i));
   return fits.length === 1 ? (fits[0]?.id ?? null) : null;
 }
 
 /** The one bank line that pays an invoice (`paysInvoice`), or null when none or several fit. */
-export function relatedPayment(
-  invoice: TodoInvoiceFacts,
-  lines: readonly TodoPaymentFacts[],
-): string | null {
+export function relatedPayment(invoice: TodoInvoiceFacts, lines: readonly TodoPaymentFacts[]): string | null {
   const fits = lines.filter((l) => paysInvoice(l, invoice));
   return fits.length === 1 ? (fits[0]?.id ?? null) : null;
 }

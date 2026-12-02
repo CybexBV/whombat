@@ -36,7 +36,7 @@ import {
   type SQL,
   sql,
 } from 'drizzle-orm';
-import type { Db } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import {
   financeAccounts,
   financeAdministrations,
@@ -155,7 +155,10 @@ export function olderThan(
 }
 
 /** Per dossier, how many questions are open and what the newest of them is about. */
-async function openCounts(db: Db, ids: string[]): Promise<Map<string, { n: number; reason: string | null }>> {
+async function openCounts(
+  db: Db | Tx,
+  ids: string[],
+): Promise<Map<string, { n: number; reason: string | null }>> {
   if (ids.length === 0) return new Map();
   const rows = await db
     .select({
@@ -379,7 +382,11 @@ export async function dossierCounts(
 }
 
 /** Dossiers by id, as a list shows them (with what each still asks). */
-async function dossierSummaries(db: Db, burrowId: string, ids: string[]): Promise<FinanceDossierSummary[]> {
+export async function dossierSummaries(
+  db: Db | Tx,
+  burrowId: string,
+  ids: string[],
+): Promise<FinanceDossierSummary[]> {
   if (ids.length === 0) return [];
   const rows = await db
     .select({ dossier: financeDossiers, counterparty: financeCounterparties.name })

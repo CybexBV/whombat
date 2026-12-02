@@ -188,7 +188,10 @@ describe('placeTodo', () => {
   it('orders by group, then the oldest day, then the key, and dates a question by its invoice', () => {
     const out = placeTodo(
       facts({
-        questions: [question('late', { dossierId: 'dq' }), question('early', { createdAt: '2026-01-05T00:00:00Z' })],
+        questions: [
+          question('late', { dossierId: 'dq' }),
+          question('early', { createdAt: '2026-01-05T00:00:00Z' }),
+        ],
         dossiers: [dossier('dq', { issueDate: '2027-05-01', checksOk: false })],
         drafts: [draft('b', { entryDate: '2027-01-02' }), draft('a', { entryDate: '2027-01-02' })],
         bankLines: [line('l', { bookingDate: '2026-12-30' })],
