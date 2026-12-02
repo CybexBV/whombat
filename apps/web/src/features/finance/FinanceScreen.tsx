@@ -23,7 +23,16 @@ import { type FinanceFormat, useFinanceFormat } from './format';
 import { ImportTab } from './ImportTab';
 import { JournalTab } from './JournalTab';
 import { waitingRows } from './model';
-import { BusinessSelect, businessesWords, Chevron, Dot, EmptyCard, fin, TabLink } from './parts';
+import {
+  BusinessSelect,
+  businessesWords,
+  Chevron,
+  Dot,
+  EmptyCard,
+  fin,
+  readingWords,
+  TabLink,
+} from './parts';
 import { QuestionsTab } from './QuestionsTab';
 import { ReportsTab } from './ReportsTab';
 import type { FinanceSearch } from './search';
@@ -394,9 +403,11 @@ function ComingIn({
               <small className={s.problem ? fin.warnText : undefined}>
                 {s.problem
                   ? t('fin.ov.mailProblem')
-                  : s.lastSuccessAt
-                    ? t('fin.ov.checked', { ago: fmt.ago(s.lastSuccessAt, now) })
-                    : t('fin.ov.notChecked')}
+                  : s.reading
+                    ? readingWords(s.reading, fmt)
+                    : s.lastSuccessAt
+                      ? t('fin.ov.checked', { ago: fmt.ago(s.lastSuccessAt, now) })
+                      : t('fin.ov.notChecked')}
               </small>
             </div>
           </div>

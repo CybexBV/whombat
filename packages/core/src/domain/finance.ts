@@ -936,6 +936,14 @@ export const FinanceMailSource = z.object({
      */
     gone: z.number().int().min(0).optional(),
   }),
+  /**
+   * While Finance looks through the folder's older mail (the first read, a backfill): when the oldest message it
+   * reached so far arrived, or null before the first page. Absent or null when it isn't looking.
+   */
+  reading: z
+    .object({ reachedAt: z.string().max(40).nullable() })
+    .nullable()
+    .optional(),
 });
 export type FinanceMailSource = z.infer<typeof FinanceMailSource>;
 

@@ -5,8 +5,8 @@
  * - `feed` is the folder's change feed (new mail, and mail given the label later). It starts before the first look
  *   through the folder, so nothing that arrives during that look is missed.
  * - `scan` is a look through the folder's mail since a day, a page at a time, newest first: the first read from the
- *   source's start day, a backfill the owner asked for, or a new look after the provider forgot the feed. It stops
- *   after `SCAN_MAX_TAKEN` new messages or `SCAN_MAX_PAGES` pages, so one folder can't keep the box busy.
+ *   source's start day, a backfill the owner asked for, or a new look after the provider forgot the feed. It goes on
+ *   until it reaches that day, a few pages per run, so a year of invoices is read whole and the oldest aren't left out.
  */
 import type { JsonObject } from '@whombat/core';
 import { z } from 'zod';
@@ -14,10 +14,6 @@ import type { FolderFeedCursor, MailHeaderAttachment } from '../../connectors/ty
 
 /** Messages per page of a look through a folder. */
 export const SCAN_PAGE = 50;
-/** New messages one look through a folder takes at most (a backfill, a first read, a new look after a reset). */
-export const SCAN_MAX_TAKEN = 500;
-/** Pages one look reads at most, counting pages of messages it had already. */
-export const SCAN_MAX_PAGES = 40;
 /** The longest a failed message waits before it is tried again. */
 export const RETRY_MAX_MS = 24 * 3_600_000;
 const RETRY_FIRST_MS = 5 * 60_000;
@@ -31,6 +27,8 @@ export interface IntakeScan {
   taken: number;
   /** Pages read so far. */
   pages: number;
+  /** The oldest message the look reached so far (ms), shown to the owner as how far it got. */
+  reachedMs?: number;
 }
 
 export interface IntakeCursor {
@@ -58,6 +56,7 @@ const ScanSchema = z.object({
   pageToken: z.string().min(1).max(2048).nullable(),
   taken: z.number().int().nonnegative(),
   pages: z.number().int().nonnegative(),
+  reachedMs: z.number().int().nonnegative().optional(),
 });
 
 export const IntakeCursorSchema = z.object({ feed: FeedSchema.nullable(), scan: ScanSchema.nullable() });
@@ -78,11 +77,26 @@ export function startScan(current: IntakeScan | null, sinceMs: number): IntakeSc
   return { sinceMs: Math.max(0, sinceMs), pageToken: null, taken: 0, pages: 0 };
 }
 
-/** The look after a page: on to the next page, or done (null) at the last page or a limit. */
-export function nextScan(scan: IntakeScan, nextPageToken: string | null, taken: number): IntakeScan | null {
-  const next = { ...scan, pageToken: nextPageToken, taken: scan.taken + taken, pages: scan.pages + 1 };
-  if (!nextPageToken || next.taken >= SCAN_MAX_TAKEN || next.pages >= SCAN_MAX_PAGES) return null;
-  return next;
+/**
+ * The look after a page: on to the next page, or done (null) after the last one. `reachedMs` is the oldest message on
+ * the page, when it had one.
+ */
+export function nextScan(
+  scan: IntakeScan,
+  nextPageToken: string | null,
+  taken: number,
+  reachedMs?: number | null,
+): IntakeScan | null {
+  if (!nextPageToken) return null;
+  const reached =
+    reachedMs == null ? scan.reachedMs : Math.min(scan.reachedMs ?? Number.POSITIVE_INFINITY, reachedMs);
+  return {
+    ...scan,
+    pageToken: nextPageToken,
+    taken: scan.taken + taken,
+    pages: scan.pages + 1,
+    ...(reached === undefined ? {} : { reachedMs: Math.max(0, Math.trunc(reached)) }),
+  };
 }
 
 export function sameFeed(a: FolderFeedCursor | null, b: FolderFeedCursor | null): boolean {

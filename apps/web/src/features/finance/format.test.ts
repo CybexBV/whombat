@@ -14,6 +14,7 @@ import {
   periodName,
   wholeEuros,
 } from './format';
+import { readingWords, today } from './parts';
 
 describe('Finance formatters', () => {
   it('writes cents as euros in each language, a minus as the minus sign', () => {
@@ -89,5 +90,22 @@ describe('Finance formatters', () => {
     expect(fileSize(512, 'en-GB')).toBe('512 B');
     expect(fileSize(14 * 1024, 'en-GB')).toBe('14 KB');
     expect(fileSize(3 * 1024 * 1024, 'en-GB')).toContain('MB');
+  });
+});
+
+describe('how far Finance got reading older mail', () => {
+  const fmt = {
+    t: (key: string, vars?: Record<string, string>) => `${key}${vars?.date ? `:${vars.date}` : ''}`,
+    day: (date: string) => date,
+  };
+
+  it('names the day of the oldest mail it reached, in this device’s own day', () => {
+    const at = '2026-03-14T10:00:00.000Z';
+    expect(readingWords({ reachedAt: at }, fmt)).toBe(`fin.mail.readingAt:${today(new Date(at))}`);
+  });
+
+  it('says only that it is reading before the first page', () => {
+    expect(readingWords({ reachedAt: null }, fmt)).toBe('fin.mail.reading');
+    expect(readingWords({ reachedAt: 'not a time' }, fmt)).toBe('fin.mail.reading');
   });
 });

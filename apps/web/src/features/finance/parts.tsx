@@ -290,6 +290,17 @@ export function today(now = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/** How far Finance got looking through a mailbox's older mail: “reading older mail, now at 14 Mar 2026”. */
+export function readingWords(
+  reading: { reachedAt: string | null },
+  fmt: Pick<FinanceFormat, 't' | 'day'>,
+): string {
+  const at = reading.reachedAt ? new Date(reading.reachedAt) : null;
+  return at && Number.isFinite(at.getTime())
+    ? fmt.t('fin.mail.readingAt', { date: fmt.day(today(at)) })
+    : fmt.t('fin.mail.reading');
+}
+
 /** The businesses a mailbox or a list is for: “both businesses”, “every business”, or their short names. */
 export function businessesWords(
   ids: readonly string[],
