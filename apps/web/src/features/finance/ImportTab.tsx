@@ -655,6 +655,11 @@ function BankFigures({
           {t('fin.imp.bank.unordered')}
         </p>
       ) : null}
+      {bank.beforeUnknown ? (
+        <p className={cx(fin.txt, fin.small13)} data-preview-bank-before-unknown="">
+          {t('fin.imp.bank.beforeUnknown')}
+        </p>
+      ) : null}
       <BankRepeats preview={preview} fmt={fmt} />
     </>
   );

@@ -554,6 +554,8 @@ export const NL_FINANCE = {
   'fin.imp.bank.closing': 'Eind',
   'fin.imp.bank.unordered':
     'Dit bestand heeft afschriften van één dag waarvan de volgorde niet te zien is. Daarom staat er geen begin- of eindsaldo.',
+  'fin.imp.bank.beforeUnknown':
+    'Voor een afschrift in dit bestand kan Whombat niet zien welk afschrift er direct voor komt: die van die dag eindigen op verschillende saldi, in een onbekende volgorde. Daarom controleert Whombat niet of het erop aansluit.',
   'fin.imp.bank.followsOn': 'gelijk aan het vorige afschrift',
   'fin.imp.bank.notFollowing': 'niet waar het vorige afschrift eindigde',
   'fin.imp.bank.known': {

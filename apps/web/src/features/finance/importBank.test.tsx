@@ -119,6 +119,24 @@ describe('a bank statement file’s preview', () => {
     expect(kept.textContent).not.toContain('adds up');
   });
 
+  it('says when the statement before can’t be told, and says neither that it follows on nor that it doesn’t', async () => {
+    const card = await cardWith(twice, {
+      bank: {
+        iban: 'NL91ABNA0417164300',
+        opening: 10000,
+        closing: 9000,
+        linesIn: 0,
+        linesOut: 1,
+        followsOn: null,
+        beforeUnknown: true,
+        addsUp: true,
+      },
+    });
+    expect(card.querySelector('[data-preview-bank-before-unknown]')).toBeTruthy();
+    expect(card.textContent).not.toContain('same as the last statement');
+    expect(card.textContent).not.toContain('not where the last statement closed');
+  });
+
   it('shows no opening or closing when the file’s statements of one day can’t be ordered', async () => {
     const card = await cardWith(twice, {
       bank: {
