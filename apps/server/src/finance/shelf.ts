@@ -22,13 +22,13 @@ import { toFinanceDocument } from './archive';
 const FOLDER_ORDER: readonly FinanceArchiveFolder[] = ['purchases', 'sales', 'receipts', 'other', 'imports'];
 
 /**
- * One row per document, business and folder: the dossier's documents (a copy marked duplicate left out) and each
- * import's file once per business. The day is the invoice's when Finance read a whole one, else the day it arrived on
- * the box's clock.
+ * The query's two parts after its `with`: one row per document, business and folder, from the dossiers' documents (a
+ * copy marked duplicate, and mail put aside, left out) and each import's file once per business. The day is the
+ * invoice's when Finance read a whole one, else the day it arrived on the box's clock.
  */
 function placed(burrowId: string, timeZone: string): SQL {
   return sql`
-    with placed as (
+    placed as (
       select dd.document_id, x.admin_id, x.id as dossier_id, null::text as import_id,
         case
           when x.status = 'not_invoice' or x.kind = 'other' then 'other'
@@ -75,7 +75,7 @@ const iso = (v: Date | string): string => (v instanceof Date ? v : new Date(v)).
 /** Every business (one without documents too), staging last when it holds any, each by year (newest first) and folder. */
 export async function archiveTree(db: Db, burrowId: string, timeZone: string): Promise<FinanceArchiveTree> {
   const rows = await db.execute<TreeRow>(sql`
-    ${placed(burrowId, timeZone)}
+    with ${placed(burrowId, timeZone)}
     select admin_id, substr(day, 1, 4)::int as year, folder, count(*)::int as n,
       coalesce(sum(size), 0)::bigint as bytes, max(received_at) as last
     from filed
@@ -167,7 +167,7 @@ export async function archiveList(
     throw badRequest('Say which business, or staging for the documents waiting for theirs.');
   const from = after(query.cursor);
   const found = await db.execute<EntryRow>(sql`
-    ${placed(burrowId, timeZone)}
+    with ${placed(burrowId, timeZone)}
     select document_id, dossier_id, import_id, day, party, invoice_number
     from filed
     where ${query.administrationId ? sql`admin_id = ${query.administrationId}` : sql`admin_id is null`}

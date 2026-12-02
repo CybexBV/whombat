@@ -57,6 +57,7 @@ const SAME_IN_DUTCH = new Set([
   'Server',
   'Skills · {count}',
   '{m} min',
+  '{count} document',
 ]);
 
 const holes = (value: unknown): string[] =>
