@@ -1,6 +1,6 @@
 /**
  * What the owner does with a dossier (docs/architecture/finance.md): correct its fields, choose its administration,
- * and the dossier's actions (ready, not an invoice, a duplicate or not, link a credit note, reopen). Each answers the
+ * and the dossier's actions (ready, not an invoice, private, a duplicate or not, link a credit note, reopen). Each answers the
  * questions it settles and lets the dossier carry on: a dossier that has everything becomes `ready` and goes to
  * booking. Every change carries `expectedVersion`; a stale device gets `stale` with the dossier as it is now.
  */
@@ -17,12 +17,13 @@ import {
   type RoutingRule,
 } from '@whombat/core';
 import { normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
   financeAdministrations,
+  financeCounterparties,
   financeDocumentSources,
   financeDossierDocuments,
   financeDossiers,
@@ -106,6 +107,26 @@ async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, ownerId: s
       ),
     );
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
+}
+
+/** The kinds whose other side is the one who sent the owner the invoice: what they buy, or a kind not told. */
+function boughtKind(kind: string): boolean {
+  return kind === 'other' || ourParty(kind as DossierKind) === 'buyer';
+}
+
+/** Marks suppliers as having sent the owner a private invoice, or takes the mark off. */
+async function markPrivate(tx: Tx, ctx: ApplyContext, ids: readonly string[], on: boolean): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .update(financeCounterparties)
+    .set({ privateAt: on ? ctx.now : null, updatedAt: ctx.now })
+    .where(
+      and(
+        eq(financeCounterparties.burrowId, ctx.burrow.id),
+        inArray(financeCounterparties.id, [...ids]),
+        on ? isNull(financeCounterparties.privateAt) : isNotNull(financeCounterparties.privateAt),
+      ),
+    );
 }
 
 /** Who made a change, as evidence and routing say it. */
@@ -417,6 +438,19 @@ export const financeActOnDossier = financeCommand({
         );
         return toFinanceDossier(tx, saved.row);
       }
+      case 'private': {
+        refuseBooking(row);
+        // For none of the businesses: put aside, and its supplier's next invoices by mail that name none of them are
+        // left alone (`leave-alone.ts`).
+        if (row.counterpartyId && boughtKind(row.kind))
+          await markPrivate(tx, ctx, [row.counterpartyId], true);
+        const saved = await save(
+          { ...bumped, status: 'not_invoice', duplicateOf: null, setAsideAt: ctx.now, privateAt: ctx.now },
+          {},
+          { action: 'private' },
+        );
+        return toFinanceDossier(tx, saved.row);
+      }
       case 'duplicate': {
         refuseBooking(row);
         if (input.of === row.id) throw financeError('not_ready', 'A dossier can’t be a duplicate of itself.');
@@ -445,10 +479,22 @@ export const financeActOnDossier = financeCommand({
       case 'not_duplicate':
       case 'reopen': {
         if (input.action === 'reopen' && isSetAside(row)) {
-          // Finance put it aside by itself and the owner says it is an invoice: it is read as one now, as it would
-          // have been on arrival, and its sender is one Finance knows from here on.
+          // It was put aside and the owner says it is an invoice of theirs: it is read as one now, as it would have
+          // been on arrival, and its sender is one Finance knows from here on. One the owner called private brings its
+          // supplier's invoices back too.
           const facts = await invoiceFacts(tx, ctx, row.fields, await dossierSources(tx, row.id));
-          let next: DossierRow = { ...bumped, ...facts, status: 'new', duplicateOf: null, setAsideAt: null };
+          if (row.privateAt) {
+            const suppliers = [row.counterpartyId, facts.counterpartyId].filter((id): id is string => !!id);
+            await markPrivate(tx, ctx, suppliers, false);
+          }
+          let next: DossierRow = {
+            ...bumped,
+            ...facts,
+            status: 'new',
+            duplicateOf: null,
+            setAsideAt: null,
+            privateAt: null,
+          };
           next = { ...next, relatedDossierId: await creditedInvoice(tx, next) };
           const saved = await save(next, { promote: true, duplicates: 'keep' }, null);
           await linkWaitingCreditNotes(tx, ctx, saved.row);

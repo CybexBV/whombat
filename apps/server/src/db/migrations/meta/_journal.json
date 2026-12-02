@@ -512,6 +512,13 @@
       "when": 1796210414554,
       "tag": "0072_finance_set_aside",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796221815055,
+      "tag": "0073_finance_private",
+      "breakpoints": true
     }
   ]
 }

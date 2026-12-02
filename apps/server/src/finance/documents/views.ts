@@ -92,7 +92,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     questions: questions.map(toFinanceQuestion),
     proposalId: proposals[0]?.id ?? null,
     problem: row.problem ?? null,
-    ...(isSetAside(row) ? { setAside: true } : {}),
+    ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -125,13 +125,18 @@ export function toFinanceDossierSummary(
     openQuestions,
     openReason: openReason as QuestionReason | null,
     ...(isSetAside(row)
-      ? { setAside: true, sender: aside?.sender ?? null, fileName: aside?.fileName ?? null }
+      ? {
+          setAside: true,
+          ...(row.privateAt ? { private: true } : {}),
+          sender: aside?.sender ?? null,
+          fileName: aside?.fileName ?? null,
+        }
       : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }
 
-/** Whether Finance put the dossier aside by itself and the owner hasn't reopened it. */
+/** Whether the dossier is put aside (by Finance, or as private by the owner) and the owner hasn't reopened it. */
 export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): boolean {
   return row.status === 'not_invoice' && row.setAsideAt !== null;
 }

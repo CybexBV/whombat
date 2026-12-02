@@ -106,6 +106,14 @@ describe('a To do row', () => {
     );
   });
 
+  it('offers Private after the businesses on a box that takes it', () => {
+    const ask = item({ group: 'choice', question: question('choose_administration'), dossier });
+    expect(todoRow(ask, ctx).actions.some((a) => a.kind === 'private')).toBe(false);
+    const row = todoRow(ask, { ...ctx, privateOn: true });
+    expect(row.actions.map((a) => a.kind)).toEqual(['route', 'route', 'private']);
+    expect(row.actions.at(-1)).toEqual({ kind: 'private', dossierId: 'fds_1' });
+  });
+
   it('answers a possible copy with the dossier it may copy, or opens it when none is named', () => {
     const copy = todoRow(
       item({

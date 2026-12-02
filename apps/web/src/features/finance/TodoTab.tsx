@@ -10,9 +10,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
 import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
-import { useTheAgent, useWhombat } from '@whombat/client/react';
+import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceTodoItem, TodoGroup } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { type FinanceFormat, useFinanceFormat } from './format';
@@ -173,6 +174,7 @@ function TodoSection({
   const { t } = fmt;
   const { words } = useTheAgent(burrow);
   const charts = useCharts(burrow, items);
+  const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
   const ctx: TodoContext = {
     t: (key, values) => t(key as never, values),
     dayShort: fmt.dayShort,
@@ -181,6 +183,7 @@ function TodoSection({
     admins,
     assistant: words.name,
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
+    privateOn,
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (
@@ -332,6 +335,7 @@ function useTodoAnswer(burrow: string) {
         return;
       case 'duplicate':
       case 'not_duplicate':
+      case 'private':
       case 'ready': {
         const expectedVersion = await version(a.dossierId);
         const body =
@@ -383,6 +387,8 @@ function TodoRowView({ burrow, row, fmt }: { burrow: string; row: TodoRow; fmt: 
         return t('fin.todo.book');
       case 'route':
         return a.label;
+      case 'private':
+        return t('fin.todo.private');
       case 'duplicate':
         return t('fin.todo.dupYes');
       case 'not_duplicate':
@@ -436,12 +442,15 @@ function TodoRowView({ burrow, row, fmt }: { burrow: string; row: TodoRow; fmt: 
       ) : null}
       <div className={fin.todoActs}>
         {many ? (
-          <ChooseMenu
-            routes={routes}
-            pending={pending}
-            label={t('fin.todo.chooseMenu')}
-            onChoose={(a) => void answer(a)}
-          />
+          <>
+            <ChooseMenu
+              routes={routes}
+              pending={pending}
+              label={t('fin.todo.chooseMenu')}
+              onChoose={(a) => void answer(a)}
+            />
+            {row.actions.filter((a) => a.kind !== 'route').map(button)}
+          </>
         ) : (
           row.actions.map(button)
         )}

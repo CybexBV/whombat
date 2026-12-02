@@ -140,6 +140,15 @@ export const FINANCE = splitPairs({
     'Dit document markeren als geen factuur?',
   ],
   'finance.card.not_invoice.after': ['It isn’t booked.', 'Het wordt niet geboekt.'],
+  'finance.card.private.title': ['Mark an invoice as private', 'Een factuur markeren als privé'],
+  'finance.card.private.question': [
+    'Is this invoice private, for none of your businesses?',
+    'Is deze factuur privé, voor geen van je bedrijven?',
+  ],
+  'finance.card.private.after': [
+    'It isn’t booked, and Whombat leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
+    'Hij wordt niet geboekt, en Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
+  ],
   'finance.card.duplicate.title': ['Mark a document as a duplicate', 'Een document markeren als dubbel'],
   'finance.card.duplicate.question': [
     'Mark this document as a duplicate?',

@@ -13,9 +13,11 @@ them once they have been tried on Beta.
 - Files has a Finance folder for your businesses’ invoices and documents, sorted per business, year and kind, on the
   web and on your phone. Add contracts and letters to Other documents to keep them, or take a photo of a receipt with
   your phone.
-- When Finance reads all your received mail or your inbox, it keeps only what looks like an invoice and puts the
-  rest aside, so letters and tickets stay out of your books and go back to your assistant. Put aside shows them, and
-  “It’s an invoice” keeps one, and later mail from that sender too.
+- When Finance reads all your received mail or your inbox, it takes in only what looks like an invoice and leaves
+  the rest alone: letters, terms and tickets never reach your books and stay with your assistant.
+- An invoice in your mail that isn’t for any of your businesses can be marked Private where Finance asks which
+  business it’s for. Finance then leaves that supplier’s private invoices alone, so it won’t ask again. Put aside
+  lists them, and “It’s for a business” brings one back.
 - Finance reads all the mail in your invoices label back to the day you chose, however much there is: it no longer
   stops after 500 messages and leaves the oldest out. While it reads, Finance shows how far back it got.
 - Android phones get notifications again: since 30 November none arrived, while iPhones still got theirs.

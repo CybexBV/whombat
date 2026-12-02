@@ -261,14 +261,21 @@ upload meant for an import.
   its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
   amount, never the end of a date), three in dinars.
 - A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
-- A document that came only from the inbox or all received mail is **put aside** when it doesn't read like an
-  invoice (core's `readsLikeInvoice`: it names itself a bill, has an amount and carries an invoice's mark), its
-  supplier isn't one the books know by VAT id, KVK number or IBAN, and nothing from its sender (`sender` in the mail
-  source's ref) was kept before. It becomes a `not_invoice` dossier with `set_aside_at`, kind `other`, without
-  business, supplier or questions, before any routing (`finance_store_extraction`). An upload, mail in the owner's own
-  label or folder, a UBL file and a document without text are never put aside. Lists leave these out except with
-  `aside` (`counts.aside`, each with its mail's `sender` and `fileName`); the owner's reopen clears the mark and works
-  the dossier out as below, and from then on that sender is known.
+- What Finance **leaves alone** (`documents/leave-alone.ts`) is normally never stored: the mail intake asks first (see
+  Mail intake). It is an *unknown document*, from the inbox or all received mail only: text that doesn't read like an
+  invoice (core's `readsLikeInvoice`: it names itself a bill, has an amount and carries an invoice's mark), whoever
+  sent it, or a document without text from a sender (`sender` in the mail source's ref) nothing was kept from. Or it
+  is a *private invoice*: by mail, from a supplier marked private (below), naming none of the source's businesses
+  (routing asks with `no_evidence` or `not_ours`) and not a sale. An upload, mail in the owner's own label or folder
+  and a UBL file Finance could read are never unknown. A document stored before the answer changed is **put aside**
+  when it is read: a `not_invoice` dossier with `set_aside_at` (and `private_at` for a private one), kind `other`,
+  without business, supplier or questions, before any routing (`finance_store_extraction`).
+- The owner's dossier action **`private`** says an invoice is for none of the businesses: it is put aside the same way,
+  with `private_at`, its questions answered, and its supplier (a purchase's counterparty, or an unknown kind's) gets
+  `finance_counterparties.private_at`. Only a supplier Finance could tell is remembered, never a sender's address.
+- Lists leave what is put aside out except with `aside` (`counts.aside`, each with its mail's `sender` and `fileName`,
+  and `private` for a private one); the owner's reopen clears the marks, the supplier's too for a private one, and
+  works the dossier out as below. From then on its sender is known.
 - Whatever goes wrong becomes a fixed `problem` on the dossier: `pdf_broken`, `pdf_password`, `pdf_too_slow`,
   `xml_malformed`, `not_ubl`, `unsupported_type`, `no_text`, `too_large` or `missing_file`.
 - A value that doesn't fit the contract is left empty.
@@ -332,7 +339,8 @@ The owner answers through three commands (`documents/commands.ts`), each against
   leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
   documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
 - `dossiersRoute` sets the administration (routing rule `person`).
-- `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
+- `dossiersAct` marks it ready, not an invoice, private, a duplicate of another, not a duplicate, linked to another, or
+  reopened.
   A duplicate is of a dossier in the same business (or in staging); a link goes from a credit note to an invoice of
   its side (bought or sold) in its business. Who the invoice is from may differ: the owner's link stays theirs, and the
   credit note then asks `credit_link`. A credit note that waited only for that question carries on once the new link
@@ -408,7 +416,10 @@ It never sends, marks, moves or labels anything.
 - **Each message** gets a record in `finance_mail_items`: `stored` (with its documents), `retry`, `gone`,
   `no_documents`, or `skipped` when it had PDF or XML attachments but none could be taken (too large, refused by the
   provider, empty, without an id, or gone from a message that is still in the folder). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
-  logged with counts) are downloaded and staged outside any transaction. They are stored with the record in one
+  logged with counts) are downloaded and staged outside any transaction. From the inbox or all received mail, or once
+  the owner called any supplier private, each is read first (`readDocumentBytes`, the same reading as below) and what
+  Finance leaves alone is dropped there, never stored; a message left with none is `no_documents`. The rest are stored
+  with the record in one
   commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
   folder, message, Message-ID, the sender's address (`sender`, lower case) and attachment, and carries the source's
   administrations (`adminIds`) for routing. The
@@ -436,8 +447,8 @@ Looks ahead leaves out mail Finance takes when it sweeps the inbox, before any t
 (`mail/exclusion.ts`). Mail in a Finance source's own label or folder is left out whole. With the inbox or all
 received mail as an enabled source, that would be the whole inbox, so Looks ahead reads the source's record of each
 message (`finance_mail_items`, by the message id both use: Gmail's message id, or the IMAP folder, UIDVALIDITY and
-UID): mail Finance found no invoice in (`no_documents`) is Looks ahead's, and so is stored mail whose every document
-Finance put aside (read as `set_aside`); any other record keeps it out, a document still being read too; mail without a
+UID): mail Finance found no invoice in (`no_documents`, what it left alone included) is Looks ahead's, and so is
+stored mail whose every document is put aside (read as `set_aside`); any other record keeps it out, a document still being read too; mail without a
 record yet stays out of this sweep when it came on or after the source's day (or the earlier day of a look still
 going), and is Looks ahead's when it came before, since Finance never reads it. A Gmail account connected as plain
 IMAP is the exception: Looks ahead reads its inbox through All Mail, under other ids, so that inbox's mail from the
@@ -1429,20 +1440,24 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   each read from `finance.todo` with its group a page at a time (*Show {n} more*) and hidden when empty: *Ready to
   book* (each with *Book*, and *Book all*, which books the drafts shown in order and stops at the first refusal,
   saying which and why), *Your choice* (the business as a button per business, the suggested one outlined, or a
-  *Choose…* menu past three; a possible copy; fields to confirm; a bank line to book or not) and *Needs a look*
+  *Choose…* menu past three, then *Private* on a box at session minor 34; a possible copy; fields to confirm; a bank
+  line to book or not) and *Needs a look*
   (*Open*). A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the document's
   page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version first; a
   refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
   `?admin=<id|staging>&reason=…`: only that reason's questions show, with *Show everything*.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
-  *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. A
+  *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
+  aside* shows once it holds something: private invoices (chip *Private*, by supplier) and mail Finance put aside (by
+  sender); such a page says why and offers *It’s for a business* or *It’s an invoice*, which reopens it. A
   document's page
   (`/finance/documents/<dossier>`) leads back to Documents, or to To do when it was opened from there
   (`?from=todo`); then it says where it is in To do's documents (“3 of 12”, ‹ ›) and approving opens the next one, or
   To do when none is left. Its title row reads title, status, *Not an invoice*, ⋯ and *Approve and book* last, which
   Enter also presses while no field, button, link, row or dialog has the focus; the line under it names the kind and
-  the business. Beside the original it shows the business choice first while it is asked, then *What gets booked*:
+  the business. Beside the original it shows the business choice first while it is asked (on a box at session minor 34
+  with *Private, not for a business* last, the `private` action), then *What gets booked*:
   who made the draft and when, whether its month is open, each line by its account's name and the open item last as
   “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
   document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid

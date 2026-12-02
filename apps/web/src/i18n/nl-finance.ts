@@ -135,7 +135,7 @@ export const NL_FINANCE = {
     'Zet hierboven een factuur neer, of laat Whombat een mailbox lezen: Instellingen → Financiën → Mail.',
   'fin.docs.noMatch': 'Niets past bij “{q}”.',
   'fin.docs.asideLine':
-    'Whombat heeft deze apart gelegd: ze kwamen met je mail mee maar lijken geen factuur. Open er een en kies “Het is een factuur” om hem te houden.',
+    'Buiten je boeken gehouden: facturen die je privé noemde, en eerdere mail die niet op een factuur leek. Open er een om hem toch op te nemen.',
   'fin.docs.asideEmpty': 'Niets apart gelegd',
   'fin.docs.unnamed': 'Nog niet gelezen',
   'fin.kind.purchase_invoice': 'Inkoopfactuur',
@@ -156,6 +156,7 @@ export const NL_FINANCE = {
   'fin.st.booked': 'Geboekt',
   'fin.st.not': 'Geen factuur',
   'fin.st.aside': 'Apart gelegd',
+  'fin.st.private': 'Privé',
   'fin.st.duplicate': 'Dubbel',
   'fin.up.sending': '{name} toevoegen… {pct} %',
   'fin.up.done': '{name} staat erin. Whombat leest het nu.',
@@ -177,7 +178,12 @@ export const NL_FINANCE = {
   'fin.dos.reopen': 'Heropenen',
   'fin.dos.isInvoice': 'Het is een factuur',
   'fin.dos.asideNotice':
-    'Whombat heeft dit apart gelegd: het kwam met je mail mee maar lijkt geen factuur. Is het er wel een, houd het dan; mail van deze afzender houdt Whombat vanaf nu.',
+    'Whombat heeft dit apart gelegd: het kwam met je mail mee maar lijkt geen factuur. Is het er wel een, houd het dan.',
+  'fin.dos.privateNotice':
+    'Je zei dat deze factuur privé is. Whombat laat de volgende facturen van deze leverancier met rust als ze geen van je bedrijven noemen.',
+  'fin.dos.forBusiness': 'Het is voor een bedrijf',
+  'fin.dos.private': 'Privé, niet voor een bedrijf',
+  'fin.dos.privateLine': 'Whombat laat de volgende privéfacturen van deze leverancier ook met rust.',
   'fin.dos.reject': 'Boeking afwijzen',
   'fin.dos.moreChoices': 'Meer keuzes',
   'fin.dos.page': '{file} · pagina {n} van {m}',
@@ -904,6 +910,7 @@ export const NL_FINANCE = {
   'fin.todo.madeBy.whombat': 'door Whombat gemaakt',
   'fin.todo.probably': 'Waarschijnlijk {business}.',
   'fin.todo.chooseMenu': 'Kiezen…',
+  'fin.todo.private': 'Privé',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
   'fin.todo.dupYes': 'Ja, een kopie',
   'fin.todo.dupNo': 'Nee, allebei houden',

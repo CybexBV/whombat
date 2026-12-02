@@ -1,7 +1,8 @@
 /**
  * One document (`/finance/documents/<id>`; Whombat finance.md): the original on the left, and on the right what gets
  * booked (the lines in plain words, the payment it is matched with, the checks as chips), what was read with where each
- * field came from, and its business (with why, in one sentence) or the question which one, which then comes first.
+ * field came from, and its business (with why, in one sentence) or the question which one, which then comes first, with
+ * Private as an answer on a box that takes it.
  * Approve and book is the one primary button and the last in the title row, there only when the checks pass and the
  * booking balances; Not an invoice is a quiet button beside it, the rest under ⋯. Opened from To do, the page steps
  * through To do's documents and approving opens the next one. A change refused because the document changed elsewhere
@@ -16,7 +17,7 @@ import {
   useFinancePages,
   useFinanceProposal,
 } from '@whombat/client/finance/react';
-import { useTheAgent } from '@whombat/client/react';
+import { useSessionProtocol, useTheAgent } from '@whombat/client/react';
 import type {
   DossierKind,
   FinanceAdministration,
@@ -26,6 +27,7 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
+import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -92,6 +94,7 @@ export function DossierScreen({
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const approve = useApproveProposal(burrow);
+  const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
   const error = act.error ?? route.error ?? approve.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
@@ -151,12 +154,17 @@ export function DossierScreen({
       admins={admins}
       assistant={words.name}
       fmt={fmt}
-      pending={route.isPending}
+      pending={route.isPending || act.isPending}
       onChoose={(administrationId) =>
         route.mutate({
           params: { dossierId },
           body: { expectedVersion: dossier.version, administrationId },
         })
+      }
+      onPrivate={
+        privateOn && dossier.status !== 'booked' && dossier.status !== 'proposed'
+          ? () => doAct({ action: 'private', expectedVersion: dossier.version })
+          : null
       }
     />
   );
@@ -179,7 +187,7 @@ export function DossierScreen({
                   onClick={() => doAct({ action: 'reopen', expectedVersion: dossier.version })}
                 >
                   <Icon icon={Check} size={16} />
-                  {t('fin.dos.isInvoice')}
+                  {t(dossier.private ? 'fin.dos.forBusiness' : 'fin.dos.isInvoice')}
                 </button>
               ) : null}
               {dossier.status !== 'not_invoice' && dossier.status !== 'booked' ? (
@@ -232,7 +240,9 @@ export function DossierScreen({
         )}
         {dossier.setAside ? (
           <Notice>
-            <span data-set-aside="">{t('fin.dos.asideNotice')}</span>
+            <span data-set-aside={dossier.private ? 'private' : ''}>
+              {t(dossier.private ? 'fin.dos.privateNotice' : 'fin.dos.asideNotice')}
+            </span>
           </Notice>
         ) : null}
         {dossier.problem ? (
@@ -441,7 +451,13 @@ function MoreChoices({
   );
 }
 
-/** The business and why, or the question which one with the businesses as choices. */
+/** The answer that it is for none of the businesses, among the businesses' choices. */
+const PRIVATE = 'private';
+
+/**
+ * The business and why, or the question which one with the businesses as choices, and Private after them when the box
+ * takes it (`onPrivate`).
+ */
 function BusinessCard({
   dossier,
   admins,
@@ -449,6 +465,7 @@ function BusinessCard({
   fmt,
   pending,
   onChoose,
+  onPrivate,
 }: {
   dossier: FinanceDossier;
   admins: FinanceAdministration[];
@@ -456,6 +473,7 @@ function BusinessCard({
   fmt: FinanceFormat;
   pending: boolean;
   onChoose: (administrationId: string) => void;
+  onPrivate: (() => void) | null;
 }) {
   const { t } = fmt;
   const [choosing, setChoosing] = useState(false);
@@ -524,6 +542,17 @@ function BusinessCard({
             {a.registrationId ? <small>{t('fin.kvk', { number: a.registrationId })}</small> : null}
           </ChoiceOption>
         ))}
+        {onPrivate && !choosing ? (
+          <ChoiceOption
+            name={`business-${dossier.id}`}
+            checked={choice === PRIVATE}
+            onChoose={() => setChoice(PRIVATE)}
+          >
+            {t('fin.dos.private')}
+            {/* Only a supplier Whombat could tell is remembered. */}
+            {dossier.counterpartyId ? <small>{t('fin.dos.privateLine')}</small> : null}
+          </ChoiceOption>
+        ) : null}
       </ChoiceList>
       <div className={fin.actionbar}>
         <button
@@ -533,7 +562,8 @@ function BusinessCard({
           data-choose=""
           onClick={() => {
             if (!choice) return;
-            onChoose(choice);
+            if (choice === PRIVATE) onPrivate?.();
+            else onChoose(choice);
             setChoosing(false);
           }}
         >

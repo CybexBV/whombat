@@ -110,6 +110,22 @@ export async function readFinanceDocument(
   return format === 'ubl' ? readUbl(bytes, row.id) : readPdfDocument(bytes, row.id, deps);
 }
 
+/**
+ * Reads a document's bytes before they are stored (the mail intake asks what it is before it keeps it). The same reading
+ * as an archived document's; its evidence names no document, since there is none yet.
+ */
+export async function readDocumentBytes(
+  file: Pick<FinanceDocumentRow, 'mediaType' | 'originalName'>,
+  bytes: Uint8Array,
+  deps: ReadDeps = {},
+): Promise<Extraction> {
+  const format = documentFormat(file);
+  if (bytes.byteLength > FINANCE_DOCUMENT_MAX_BYTES) return failed(format, 'too_large');
+  if (format === 'image') return failed(format, 'no_text');
+  if (format === 'other') return failed(format, 'unsupported_type');
+  return format === 'ubl' ? readUbl(bytes, '') : readPdfDocument(bytes, '', deps);
+}
+
 /** A UBL invoice or credit note: its fields with the element each came from. Embedded files are left inside it. */
 export function readUbl(bytes: Uint8Array, documentId: string): Extraction {
   try {

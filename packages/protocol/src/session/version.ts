@@ -127,9 +127,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * finance.md); minor 32 is Finance's documents in Files: `finance.archiveTree`, `finance.archiveList` and the upload
  * purpose `keep`, which an app uses only on a box at minor 32 or later (Whombat finance.md); minor 33 is Finance's To do,
  * figures and VAT answer: `finance.todo`, `finance.overview`, `finance.entriesSetVat` and a dossier's `payment`, which
- * an app uses only on a box at minor 33 or later (Whombat finance.md).
+ * an app uses only on a box at minor 33 or later (Whombat finance.md); minor 34 is a private invoice: the dossier action
+ * `private` and a dossier's `private`, which an app offers only on a box at minor 34 or later (Whombat finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 33 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 34 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -168,6 +169,13 @@ export const FINANCE_FILES_MINOR = 32;
  * document's payment: the Finance place shows To do and the figures there, and its older tabs on an older box.
  */
 export const FINANCE_TODO_MINOR = 33;
+
+/**
+ * Session protocol minor (major 5) whose box takes the dossier action `private`: an invoice for none of the owner's
+ * businesses is put aside, and its supplier's next ones that name none of them are left alone. The apps offer
+ * “Private” only there.
+ */
+export const FINANCE_PRIVATE_MINOR = 34;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

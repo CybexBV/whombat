@@ -412,12 +412,16 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const staging = q('staging') === 'true' || q('staging') === '1';
         const st = q('status');
         const todo = q('todo') === 'true' || q('todo') === '1';
+        // What is put aside is a list of its own, as on a box.
+        const aside = q('aside') === 'true' || q('aside') === '1';
         const typed = (q('q') ?? '').trim().toLowerCase();
         const limit = Number(q('limit') ?? 50);
         const start = Number(q('cursor')?.replace('p', '') ?? 0);
-        const scoped = world.dossiers.filter(
+        const inScope = world.dossiers.filter(
           (d) => (!only || d.administrationId === only) && (!staging || d.administrationId === null),
         );
+        const scoped = inScope.filter((d) => !d.setAside === !aside);
+        const asideCount = inScope.filter((d) => d.setAside).length;
         const settled = (d: FinanceDossier) => ['booked', 'not_invoice', 'duplicate'].includes(d.status);
         // As the box matches what was typed: the name shown, the number, or the total in the invoice's own decimals.
         const matches = (d: FinanceDossier) => {
@@ -444,6 +448,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
                   todo: scoped.filter((d) => !settled(d)).length,
                   booked: scoped.filter((d) => d.status === 'booked').length,
                   not: scoped.filter((d) => d.status === 'not_invoice').length,
+                  ...(asideCount > 0 ? { aside: asideCount } : {}),
                 },
               }
             : {}),
@@ -492,11 +497,20 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const b = await body<{ action: string; expectedVersion: number; of?: string }>(req);
         if (b.expectedVersion !== d.version) return stale(d);
         if (b.action === 'not_invoice') d.status = 'not_invoice';
-        else if (b.action === 'duplicate') {
+        else if (b.action === 'private') {
+          // For none of the businesses: put aside as private.
+          d.status = 'not_invoice';
+          d.setAside = true;
+          d.private = true;
+        } else if (b.action === 'duplicate') {
           d.status = 'duplicate';
           d.duplicateOf = b.of ?? null;
         } else if (b.action === 'ready' || b.action === 'not_duplicate') d.status = 'ready';
-        else if (b.action === 'reopen') d.status = 'needs_review';
+        else if (b.action === 'reopen') {
+          d.status = 'needs_review';
+          delete d.setAside;
+          delete d.private;
+        }
         if (b.action !== 'reopen') answerQuestions(d);
         bump(d);
         return json({ dossier: d });

@@ -197,6 +197,11 @@ export const financeCounterparties = pgTable(
     defaultAccountCode: jsonb('default_account_code').$type<Record<string, string>>().notNull().default({}),
     /** Administration id → the VAT code its bookings usually have. */
     defaultVatCode: jsonb('default_vat_code').$type<Record<string, VatCode>>().notNull().default({}),
+    /**
+     * When the owner said an invoice of theirs is private: Finance leaves alone the next ones from them by mail that name
+     * none of the owner's businesses. The owner's reopen of that invoice clears it.
+     */
+    privateAt: ts('private_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -323,6 +328,11 @@ export const financeDossiers = pgTable(
      * invoice. It counts only while the status is `not_invoice`; the owner's reopen clears it.
      */
     setAsideAt: ts('set_aside_at'),
+    /**
+     * When the owner said it is private, for none of their businesses: it is put aside then (`set_aside_at` with it).
+     * It counts only while the status is `not_invoice`; the owner's reopen clears both.
+     */
+    privateAt: ts('private_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },

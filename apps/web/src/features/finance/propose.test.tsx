@@ -121,3 +121,27 @@ describe('a document Whombat put aside', () => {
     await waitFor(() => expect(document.querySelector('[data-set-aside]')).toBeNull());
   });
 });
+
+describe('a private invoice', () => {
+  it('is answered Private where the page asks which business, and comes back with “It’s for a business”', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const sent = vi.spyOn(services.client, 'request');
+    renderApp('/finance/documents/fds_fxcloud', services);
+
+    const ask = await waitFor(() => {
+      const card = document.querySelector('[data-finance-ask]') as HTMLElement | null;
+      if (!card) throw new Error('no question yet');
+      return card;
+    });
+    await user.click(within(ask).getByRole('radio', { name: /Private, not for a business/ }));
+    await user.click(within(ask).getByRole('button', { name: 'Choose' }));
+    await waitFor(() => expect(document.querySelector('[data-set-aside="private"]')).toBeTruthy());
+    expect(sent.mock.calls.find(([ep]) => ep.id === api.finance.dossiersAct.id)?.[1]).toMatchObject({
+      body: { action: 'private' },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'It’s for a business' }));
+    await waitFor(() => expect(document.querySelector('[data-set-aside]')).toBeNull());
+  });
+});
