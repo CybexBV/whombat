@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- Finance is easier to work through. The overview shows each business’s bank balance, its result this year, its VAT
+  this period and what is still owed. Everything waiting for you sits in one To do list, where you book, choose and
+  answer right in place.
+- In Finance, a document shows what gets booked and whether it was already paid, and from To do you step through
+  documents and approve each with Enter. Reports open on profit and loss, and the VAT return gives its answer first.
 - When Finance reads all your received mail or your inbox, it keeps only what looks like an invoice and puts the
   rest aside, so letters and tickets stay out of your books and go back to your assistant. Put aside shows them, and
   “It’s an invoice” keeps one, and later mail from that sender too.
