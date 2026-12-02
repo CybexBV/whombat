@@ -172,6 +172,8 @@ export const ID_PREFIXES = {
   financeDifference: 'fdf',
   financePayrollRun: 'fpr',
   financeMailSource: 'fml',
+  /** A test run of a mailbox for Finance, kept in memory a while. */
+  financeMailTrial: 'fmt',
   /** A document upload in flight, reserved before its bytes come over the session. */
   financeUpload: 'fup',
   /** One change to an administration's settings that affects bookings, kept with its effective date. */

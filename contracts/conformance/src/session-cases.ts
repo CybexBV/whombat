@@ -194,6 +194,8 @@ export const SECRET_OPS = [
   'finance.importsRun',
   'finance.mailSourcesBackfill',
   'finance.mailSourcesRemove',
+  'finance.mailSourcesTrial',
+  'finance.mailSourcesTrialStop',
   'finance.mailSourcesUpsert',
   'finance.periodsClose',
   'finance.periodsReopen',

@@ -40,6 +40,8 @@ export const FINANCE_CHANGE_OPS = [
   'finance.mailSourcesUpsert',
   'finance.mailSourcesRemove',
   'finance.mailSourcesBackfill',
+  'finance.mailSourcesTrial',
+  'finance.mailSourcesTrialStop',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Finance's secret ops: every change (see the header). */
@@ -78,6 +80,7 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.reportsComparison',
   'finance.mailSourcesList',
   'finance.mailSourcesFolders',
+  'finance.mailSourcesTrialGet',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Whether an op is one of Finance's. */

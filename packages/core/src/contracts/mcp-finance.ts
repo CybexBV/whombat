@@ -65,6 +65,7 @@ import {
   FinanceOpenItemsList,
   MonthKey,
 } from './finance.js';
+import { FinanceMailTrial, FinanceMailTrialId } from './finance-mail.js';
 import type { McpTool } from './mcp.js';
 
 /* Words every Finance tool shares ---------------------------------------------------------------------------------- */
@@ -124,6 +125,31 @@ export const FinanceOverviewOutput = z.object({
     .nullable(),
 });
 export type FinanceOverviewOutput = z.infer<typeof FinanceOverviewOutput>;
+
+export const FinanceMailTestInput = z.object({
+  trialId: FinanceMailTrialId.optional().describe(
+    'A test run that answered reading: wait for the rest of it',
+  ),
+  mailbox: z
+    .string()
+    .trim()
+    .min(3)
+    .max(320)
+    .optional()
+    .describe('The mailbox’s address; needed only when the owner has more than one'),
+});
+export type FinanceMailTestInput = z.infer<typeof FinanceMailTestInput>;
+
+export const FinanceMailTestOutput = z.object({
+  mailbox: z.string(),
+  /** Whether Finance reads this mailbox already; when it doesn't, the test read its suggested folder for every business. */
+  added: z.boolean(),
+  /** The folders read, by name. */
+  folders: z.array(z.string()).max(20),
+  businesses: z.array(z.object({ id: FinanceAdministrationId, name: z.string() })),
+  trial: FinanceMailTrial,
+});
+export type FinanceMailTestOutput = z.infer<typeof FinanceMailTestOutput>;
 
 export const FinanceDossiersInput = z.object({
   administrationId: FinanceAdministrationId.optional(),
@@ -472,6 +498,13 @@ export const FINANCE_MCP_TOOLS = {
     description: `A report of one business: trial_balance (from, to), ledger (accountCode, from, to), open_items, vat (period: the VAT return per rubric, in whole euros as filed) or comparison (period: Whombat against the accountant, with each difference and whether it is explained). ${MONEY} ${NO_MEMORY}`,
     input: FinanceReportInput,
     output: FinanceReportOutput,
+  }),
+  finance_mail_test: read({
+    name: 'finance_mail_test',
+    title: 'Test a mailbox for Finance',
+    description: `A test run: reads a mailbox’s 100 newest mails the way Finance would and keeps nothing. For each PDF or XML file it says whether Finance would take it in (and for which business), ask which business, leave it alone (and why), see it is in Finance already, or couldn’t take it. It uses the folders Finance reads of that mailbox with their businesses, or, for a mailbox not added yet, all its received mail (Gmail) or its inbox, for every business. Takes a minute or two: when it answers reading, call it again with its trialId. Tell the owner the gist in a line or two (how many would come in and where, and anything that looks wrong), not every row. ${MONEY} ${NO_MEMORY}`,
+    input: FinanceMailTestInput,
+    output: FinanceMailTestOutput,
   }),
   finance_set_fields: write({
     name: 'finance_set_fields',

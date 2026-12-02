@@ -51,8 +51,6 @@ import {
   FinanceImport,
   FinanceImportId,
   FinanceLineId,
-  FinanceMailSource,
-  FinanceMailSourceId,
   FinancePayrollRun,
   FinancePeriod,
   FinanceProposal,
@@ -66,7 +64,6 @@ import {
   InvoiceFields,
   KnownCurrencyCode,
   LedgerRow,
-  MailFolderChoice,
   MinorAmount,
   OpenItem,
   PeriodKey,
@@ -83,7 +80,7 @@ import { HOUSE_NUMBER_MAX } from '../finance/address.js';
 import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
-import { OkResponse } from './errors.js';
+import { financeMailEndpoints } from './finance-mail.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -918,29 +915,6 @@ export const FinanceCsvQuery = z.object({
   accountCode: AccountCode.optional(),
 });
 
-/* Mail intake ----------------------------------------------------------------------------------------------------- */
-
-export const FinanceMailSourcesList = z.object({ sources: z.array(FinanceMailSource).max(FINANCE_LIST_MAX) });
-export const FinanceMailFoldersQuery = z.object({ connectionId: z.string().min(1).max(64) });
-export const FinanceMailFolders = z.object({ folders: z.array(MailFolderChoice).max(1000) });
-
-export const FinanceMailSourceUpsertBody = z.strictObject({
-  /** The source to change; absent adds one. */
-  id: FinanceMailSourceId.optional(),
-  connectionId: z.string().min(1).max(64),
-  folderId: z.string().min(1).max(300),
-  folderName: z.string().min(1).max(200),
-  administrationIds: z.array(FinanceAdministrationId).min(1).max(FINANCE_ADMINISTRATIONS_MAX),
-  activeFrom: FinanceDate,
-  enabled: z.boolean().default(true),
-  /** Forget the messages Finance couldn't read (gone first, or files it couldn't take): the owner dealt with them. */
-  forgetGone: z.literal(true).optional(),
-});
-export type FinanceMailSourceUpsertBody = z.infer<typeof FinanceMailSourceUpsertBody>;
-export const FinanceMailSourceAnswer = z.object({ source: FinanceMailSource });
-
-export const FinanceMailBackfillBody = z.strictObject({ from: FinanceDate });
-
 /* Endpoints ------------------------------------------------------------------------------------------------------- */
 
 const P = '/burrows/:burrow/finance';
@@ -1447,51 +1421,8 @@ export const financeEndpoints = {
     contentType: 'text/csv',
   }),
 
-  // Mail intake.
-  mailSourcesList: endpoint({
-    id: 'finance.mailSourcesList',
-    method: 'GET',
-    path: `${P}/mail-sources`,
-    summary: 'The mail folders Finance reads invoices from, with how each is doing.',
-    params: B,
-    response: FinanceMailSourcesList,
-  }),
-  mailSourcesFolders: endpoint({
-    id: 'finance.mailSourcesFolders',
-    method: 'GET',
-    path: `${P}/mail-sources/folders`,
-    summary: 'The folders or labels of a mail connection to choose from.',
-    params: B,
-    query: FinanceMailFoldersQuery,
-    response: FinanceMailFolders,
-  }),
-  mailSourcesUpsert: endpoint({
-    id: 'finance.mailSourcesUpsert',
-    method: 'PUT',
-    path: `${P}/mail-sources`,
-    summary:
-      'Add or change a mail folder Finance reads, and the administrations its invoices may be for. Finance never sends, marks or moves mail.',
-    params: B,
-    body: FinanceMailSourceUpsertBody,
-    response: FinanceMailSourceAnswer,
-  }),
-  mailSourcesRemove: endpoint({
-    id: 'finance.mailSourcesRemove',
-    method: 'DELETE',
-    path: `${P}/mail-sources/:mailSourceId`,
-    summary: 'Stop reading a mail folder; the documents stored from it stay.',
-    params: B.extend({ mailSourceId: FinanceMailSourceId }),
-    response: OkResponse,
-  }),
-  mailSourcesBackfill: endpoint({
-    id: 'finance.mailSourcesBackfill',
-    method: 'POST',
-    path: `${P}/mail-sources/:mailSourceId/backfill`,
-    summary: 'Read a mail folder’s older mail back to a day, too.',
-    params: B.extend({ mailSourceId: FinanceMailSourceId }),
-    body: FinanceMailBackfillBody,
-    response: FinanceMailSourceAnswer,
-  }),
+  // Mail intake and its test run (session minor 35).
+  ...financeMailEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */
