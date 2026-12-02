@@ -1039,6 +1039,18 @@ reads one in the middle of its run (`read_attachment`, the runner's fetch) is ma
 agent's Files (`notFinanceFile` in `files/space.ts`). A reaction to one is signed without its words (the `react` command), and neither the message nor a
 reaction to it starts an automation (`eventFacts`).
 
+Whatever copies a message's words somewhere else copies a Finance answer or card as the fixed line, “{agent} answered in
+Finance” in the owner's language (`financeAnswerLine` in `runtime/finance-line.ts`), and never copies a Finance file.
+An automation's agent step that runs in the owner's Chat, in a thread with a Finance answer, has it in view like any
+turn there, and what it says is a Finance answer. Its result is collected as the line, before anything reads it
+(`dispatchResult` in `automations/steps/dispatch-agent.ts`): its `text`, `reply` and verdict, and so every later step's
+template and condition, the step's error and the run's page. It hands on none of that answer's files. The copies an
+automation makes of a step's files or of what started its run (`copyAttachments` and the mail run's handed files in
+`automations/steps/post-message.ts`) leave out a Finance file at the source (`notFinanceFile`), whichever ids name it.
+A run's question that is a Finance answer becomes its attention line as the same line (`awaitAnswer` in
+`commands/run-answers.ts`), so the run card, its page and Work say only that. Inbox rows, pushes and their email
+digest read the line already (`domain/message-notify.ts`); a shared link and the desk have their own (above).
+
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
 adds or renames accounts; adds or changes a bank account; closes or reopens a month. Every one is a card. Turning
 Finance on or off, the chart template, addresses, trade and former names, account roles, mail folders and imports stay
@@ -1292,7 +1304,10 @@ as the line with no step of its turn. `shares/shares.int.test.ts` checks a link'
 a link from a later reply under a Finance answer, and a Finance answer's file another reply lists),
 `domain/finance-posts.int.test.ts` the same words said again and a reaction's event and automations, and
 `files/finance-files.int.test.ts` who reads a Finance answer's file, Files and a backup's Files list, also once the
-answer or its thread is deleted, and that any other saved file stays as it was. The web's
+answer or its thread is deleted, and that any other saved file stays as it was.
+`automations/finance-out.int.test.ts` checks that an automation's agent step answering in the owner's Chat hands a
+channel post the line and no file, that a file with the mark of its own is copied neither from a step nor from what
+started a run, and that a run's Finance question becomes the line on its card. The web's
 `needsYou.test.tsx` checks that its Inbox offers only *Open approval*.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:
