@@ -29,6 +29,7 @@ import {
   RELAY_GENERATOR_TEXT,
   restartsGenerator,
   setControl,
+  WELDED_TEXT,
 } from '../../../victron/controls';
 import type { DeviceReading } from '../../../victron/overview';
 import { devicesOn, sameHardware, seeHardware, withScanTime } from '../../../victron/scan';
@@ -183,6 +184,8 @@ function lockedState(c: Control): string {
       return 'Used by the generator';
     case NO_INPUT_TEXT:
       return 'No input in use';
+    case WELDED_TEXT:
+      return 'Welded contacts: call your installer';
     case COARSE_TEXT:
       return 'Needs newer GX firmware';
     default:

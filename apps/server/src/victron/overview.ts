@@ -118,10 +118,23 @@ export function alarmName(path: string): string {
 
 /**
  * The alarms a device's values raise (1 a warning or pre-alarm, 2 an alarm). An EV charger has no alarm registers: a
- * fault status (a ground fault, welded contacts, too hot) is its alarm.
+ * fault status (a ground fault, welded contacts, too hot) is its alarm. A VE.Bus error or a device in its Fault state is
+ * broken now too, also when its alarm registers are clear.
  */
 export function alarmsOf(d: DeviceReading): VictronAlarm[] {
   const out: VictronAlarm[] = [];
+  const at = (path: string, name: string): VictronAlarm => ({
+    unit: d.unit,
+    service: d.service,
+    device: d.name,
+    path,
+    name,
+    level: 'alarm',
+  });
+  const error = d.service === 'vebus' ? d.values['/VebusError'] : undefined;
+  if (typeof error?.value === 'number' && error.value !== 0)
+    out.push(at('/VebusError', error.label ?? `VE.Bus error ${error.value}`));
+  if (d.values['/State']?.label === 'Fault') out.push(at('/State', 'Fault'));
   const status = d.service === 'evcharger' ? d.values['/Status']?.value : undefined;
   if (typeof status === 'number' && EVCS_FAULTS.has(status))
     out.push({

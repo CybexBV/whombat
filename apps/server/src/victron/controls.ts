@@ -116,6 +116,12 @@ export const COARSE_TEXT =
 export const RELAY_GENERATOR_TEXT =
   'Relay 1 starts the generator on this system: use the generator control instead.';
 
+/** An EV charger's or charging station's “welded contacts” status: its contacts may not open, so it may not have stopped. */
+export const EVCS_WELDED = 9;
+/** Said while a charger reports welded contacts: Whombat changes nothing on it. */
+export const WELDED_TEXT =
+  'It reports welded contacts, so Whombat leaves it alone. Don’t use it and call your installer.';
+
 export const MODE_WORDS: Readonly<Record<string, string>> = {
   on: 'On',
   off: 'Off',
@@ -393,14 +399,23 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     if (d.service === 'evcharger') {
       const max = regOf(d.service, '/MaxCurrent', words);
       const maxA = max ? rawIn(max, words) : null;
+      // Welded contacts may not open: nothing on that charger is changed, and each of its tiles says why.
+      const status = regOf(d.service, '/Status', words);
+      const welded = status && rawIn(status, words) === EVCS_WELDED ? { locked: WELDED_TEXT } : {};
       const go = at('ev_charging', '/StartStop');
-      if (go) add(go, rawIn(go.reg, words));
+      if (go) add(go, rawIn(go.reg, words), welded);
       const evMode = at('ev_mode', '/Mode');
-      if (evMode) add(evMode, rawIn(evMode.reg, words), { values: ['manual', 'auto'] });
+      if (evMode) add(evMode, rawIn(evMode.reg, words), { values: ['manual', 'auto'], ...welded });
       // Without the charger's own maximum Whombat can't know what it takes, so it doesn't offer the current.
       const current = at('ev_current', '/SetCurrent');
       if (current && maxA !== null && maxA >= EV_MIN_A)
-        add(current, rawIn(current.reg, words), { min: EV_MIN_A, max: maxA, step: 1, unit_label: 'A' });
+        add(current, rawIn(current.reg, words), {
+          min: EV_MIN_A,
+          max: maxA,
+          step: 1,
+          unit_label: 'A',
+          ...welded,
+        });
     }
   }
 
@@ -578,7 +593,7 @@ function devicePaths(service: string): string[] {
   if (service === 'multi' || service === 'acsystem')
     paths.push('/Settings/Ess/Mode', '/Settings/Ess/MinimumSocLimit');
   if (service === 'generator') paths.push('/ManualStart', '/AutoStartEnabled');
-  if (service === 'evcharger') paths.push('/StartStop', '/Mode', '/SetCurrent', '/MaxCurrent');
+  if (service === 'evcharger') paths.push('/StartStop', '/Mode', '/SetCurrent', '/MaxCurrent', '/Status');
   return paths.filter((p) => registersFor(service, p).length > 0);
 }
 

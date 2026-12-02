@@ -101,6 +101,11 @@ describe('the charging station’s page', () => {
     expect(welded).not.toMatch(/fine/);
     // Its state is the badge, so the page doesn't say “Running fine” over a fault with its check off.
     expect(page(9, 'Welded contacts').status).toEqual({ status: 'ok', badge: 'Welded contacts' });
+    // Nothing is offered to change while the contacts may be stuck, and each tile says why.
+    const tiles = evcsControls(reading({ status: 9, statusText: 'Welded contacts' }), { row: ROW });
+    expect(tiles.every((t) => !t.toggle && !t.buttons && !t.stepper)).toBe(true);
+    expect(tiles[0]?.state).toMatch(/call your installer/);
+    expect(localizePhrase(tiles[0]?.state ?? '', 'nl')).toMatch(/bel je installateur/);
     expect(localizePhrase(welded, 'nl')).toMatch(/Gebruik hem niet/);
     expect(page(14, 'Overheating').verdict).toMatch(/reports a fault: overheating/);
     expect(page(1, 'Connected').verdict).toMatch(/fine/);

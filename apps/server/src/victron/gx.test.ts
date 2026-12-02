@@ -14,15 +14,18 @@ import {
   neverWrites,
   RELAY_GENERATOR_TEXT,
   setControl,
+  WELDED_TEXT,
   writeRegister,
 } from './controls';
 import { registersFor } from './map';
 import { readOverview } from './overview';
 import { readValues } from './read';
 import {
+  deviceIdentity,
   type GxDevices,
   keepDevices,
   keptDevices,
+  matchHardware,
   mayScan,
   noteMissing,
   SCAN_AFTER_MISSING_MS,
@@ -86,6 +89,36 @@ describe('scanning a GX', () => {
     const o = await readOverview(link, again);
     expect(o.devices.find((d) => d.unit === 9)?.missing).toBe(true);
     expect((await scanGx(link, { units: WORLD_UNITS })).devices.some((d) => d.unit === 9)).toBe(false);
+  });
+
+  it('remembers what a missing device was, so another that comes back at its unit isn’t taken for it', async () => {
+    put(deviceOf('vebus'), '/CustomName', 'Cabin');
+    const named = await scanGx(link, { units: WORLD_UNITS });
+    gx.devices.splice(gx.devices.indexOf(deviceOf('vebus')), 1);
+    const again = await scanGx(link, { units: WORLD_UNITS, keep: named.devices, kept: named.seen });
+    expect(again.lost).toEqual(['vebus:227']);
+    device(gx, 227, 'vebus', { '/Mode': 3, '/State': 9, '/CustomName': 'Garage' });
+    await expect(setControl(link, again, { control: 'mode', unit: 227 }, 'off')).rejects.toThrow(
+      /changed since/,
+    );
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+  });
+
+  it('tells two of a product apart by the name set on each', async () => {
+    device(gx, 60, 'inverter', { '/ProductId': 0xa231, '/CustomName': 'Cabin' });
+    const cabin = (await deviceIdentity(link, 60, 'inverter')).id;
+    expect(cabin).toMatch(/^product-41521-n[0-9a-f]{8}$/);
+    put(deviceOf('inverter', 60), '/CustomName', 'Freezer');
+    const freezer = await deviceIdentity(link, 60, 'inverter');
+    expect(freezer.id).not.toBe(cabin);
+    // An Undo made on Cabin is never run on Freezer.
+    expect(() => matchHardware({ device: cabin ?? '' }, { gx: null, device: freezer })).toThrow(
+      /another device/,
+    );
+    // A VE.Bus system has neither a serial nor a product: its name tells it, and without one nothing does.
+    expect((await deviceIdentity(link, 227, 'vebus')).id).toBeNull();
+    put(deviceOf('vebus'), '/CustomName', 'Cabin');
+    expect((await deviceIdentity(link, 227, 'vebus')).id).toMatch(/^n[0-9a-f]{8}$/);
   });
 
   it('finds a device whose first registers this firmware lacks', async () => {
@@ -228,6 +261,15 @@ describe('controls', () => {
       writeRegister(link, list, { unit: 100, service: 'battery', path: '/Relay/0/State', value: 1 }),
     ).rejects.toThrow(/changed since/);
     expect(writes()).toBe(0);
+  });
+
+  it('changes nothing on an EV charger that reports welded contacts, and says why on each control', async () => {
+    put(deviceOf('evcharger'), '/Status', 9);
+    const ev = (await listControls(link, list)).filter((c) => c.service === 'evcharger');
+    expect(ev.length).toBeGreaterThan(0);
+    expect(ev.every((c) => c.locked === WELDED_TEXT)).toBe(true);
+    await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(WELDED_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
   it('asks which device when there are several', async () => {

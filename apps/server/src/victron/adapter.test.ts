@@ -339,6 +339,18 @@ describe('the charging station on its own', () => {
     expect(words.get(5016)).toBe(10);
   });
 
+  it('changes nothing on a station that reports welded contacts', async () => {
+    const { link, words } = station();
+    words.set(5015, 9);
+    await expect(
+      EVCS_ADAPTER.evcs_set?.(ctx(link), { setting: 'charging', value: false }),
+    ).rejects.toMatchObject({
+      reason: 'refused',
+      message: expect.stringContaining('installer'),
+    });
+    expect(words.get(5010)).toBe(1);
+  });
+
   it('leaves the current alone when the station doesn’t say its minimum', async () => {
     const { link, words } = station();
     const blind: ModbusLink = {

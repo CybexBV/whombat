@@ -7,7 +7,7 @@
  * most 50 registers at once, so the main block is 5000–5049 and the newer values are asked one by one.
  */
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
-import { boolValue } from './controls';
+import { boolValue, EVCS_WELDED, WELDED_TEXT } from './controls';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
 export const EVCS_UNIT = 1;
@@ -47,8 +47,6 @@ export const EVCS_STATUS: Readonly<Record<number, string>> = {
 
 /** Statuses that are a fault at the station, not a car's or a person's choice. */
 export const EVCS_FAULTS: ReadonlySet<number> = new Set([8, 9, 10, 11, 12, 13, 14]);
-/** Victron's “welded contacts” fault: its contacts may not open, so it may not have stopped. */
-export const EVCS_WELDED = 9;
 
 export const EVCS_MODES = ['manual', 'auto', 'scheduled'] as const;
 export type EvcsMode = (typeof EVCS_MODES)[number];
@@ -262,6 +260,8 @@ export async function setEvcs(
       'refused',
       'That change was made on another charging station than the one at this address now, so Whombat left this one alone.',
     );
+  // Welded contacts may not open: nothing on the station is changed until an installer has looked.
+  if (before.status === EVCS_WELDED) throw new VictronError('refused', WELDED_TEXT);
   const value = evcsInput(before, setting, raw);
   const now = evcsValue(before, setting);
   if (

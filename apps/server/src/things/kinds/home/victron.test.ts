@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
 import { type Control, EXTERNAL_TEXT, RELAY_GENERATOR_TEXT } from '../../../victron/controls';
-import type { DeviceReading, GxOverview } from '../../../victron/overview';
+import { alarmsOf, type DeviceReading, type GxOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
 import { slotProblems } from '../slots';
 import { VICTRON_CHECKS, type VictronRead, victronCharts, victronNotices, victronView } from './victron';
@@ -247,6 +247,29 @@ describe('the Victron page', () => {
     expect(victronView(read(), { buttons: { row: ROW } }).verdict).toBe(
       'Battery raises an alarm: low voltage.',
     );
+    // The system's own fault state is said even when no device's registers raise an alarm.
+    const fault = overview({
+      alarms: [],
+      system: { '/SystemState/State': v(2, null, 'VE.Bus Fault condition') },
+    });
+    expect(victronView(read({ overview: fault }), { buttons: { row: ROW } }).verdict).toMatch(
+      /reports a fault/,
+    );
+    // A VE.Bus error and a device in its Fault state are alarms, their registers' alarms clear.
+    const vebus = {
+      unit: 227,
+      service: 'vebus',
+      name: 'Inverter/charger',
+      kind: 'Inverter/charger',
+      values: {
+        '/VebusError': v(5, null, 'VE.Bus Error 5: Overvoltage on AC-out'),
+        '/State': v(2, null, 'Fault'),
+      },
+    };
+    expect(alarmsOf(vebus).map((a) => [a.path, a.level])).toEqual([
+      ['/VebusError', 'alarm'],
+      ['/State', 'alarm'],
+    ]);
     expect(
       victronView(read({ overview: overview({ alarms: [] }) }), { buttons: { row: ROW } }).verdict,
     ).toMatch(/is fine/);

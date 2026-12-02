@@ -8,11 +8,11 @@ import type { ThingControl } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { badRequest } from '../../../lib/errors';
 import type { Services } from '../../../services';
+import { EVCS_WELDED } from '../../../victron/controls';
 import {
   EVCS_FAULTS,
   EVCS_MODES,
   EVCS_SETTINGS,
-  EVCS_WELDED,
   type EvcsChange,
   type EvcsReading,
   type EvcsSetting,
@@ -118,7 +118,7 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
   const btn = (spec: Omit<ThingPageButton, 'allowed' | 'reason'>) => button(buttons, spec);
   const min = minOf(r);
   const max = Math.max(min, r.maxCurrent);
-  return [
+  const controls: ThingControl[] = [
     {
       id: 'charging',
       label: 'Charging',
@@ -177,6 +177,12 @@ export function evcsControls(r: EvcsReading, buttons: ButtonCtx): ThingControl[]
       }),
     },
   ];
+  // Welded contacts may not open: nothing is offered to change, and each tile says why.
+  if (r.status !== EVCS_WELDED) return controls;
+  return controls.map(({ toggle: _t, buttons: _b, stepper: _s, ...c }) => ({
+    ...c,
+    state: clip(`${c.state} · Welded contacts: call your installer`, 60),
+  }));
 }
 
 export function evcsView(read: EvcsRead, buttons: ButtonCtx): KindView {

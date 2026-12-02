@@ -10,8 +10,8 @@
 import type { ThingPagePanel, ThingPageRow } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import type { Services } from '../../../services';
-import { type Control, listControls } from '../../../victron/controls';
-import { EVCS_STATUS, EVCS_WELDED } from '../../../victron/evcs';
+import { type Control, EVCS_WELDED, listControls } from '../../../victron/controls';
+import { EVCS_STATUS } from '../../../victron/evcs';
 import type { DeviceReading, GxOverview, VictronAlarm } from '../../../victron/overview';
 import { readOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
@@ -442,6 +442,9 @@ function verdictOf(o: GxOverview): string {
     return welded(alarm)
       ? `${alarm.device} reports welded contacts. Don’t use it and call your installer.`
       : `${alarm.device} raises an alarm: ${alarm.name.toLowerCase()}.`;
+  // The system's own state says a VE.Bus fault even when no device's registers do.
+  if (o.system['/SystemState/State']?.value === 2)
+    return 'Your Victron system reports a fault: VE.Bus fault condition.';
   const f = o.flow;
   const parts = [
     f.soc !== null ? `the battery is at ${Math.round(f.soc)} %` : null,
