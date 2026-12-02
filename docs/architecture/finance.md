@@ -631,9 +631,11 @@ reference or an end-to-end id is the line stored under its hash. One without eit
 counterparty and words, so two movements can say the same: it is the stored line only when its statement can't have
 left that one out, by the two statements' days and balances. On a day one of them holds whole, or where both start or
 both end, they overlap, and it is a repeat (an extract inside a longer statement). On a day where one ends and the other
-starts, it is a movement of its own when the other closes where this one opens (they run on: two €10 coffees, morning
-and afternoon), and a repeat when the money between those balances is that of the lines both hold (overlapping
-exports). When both fit or neither does, the line is `unclear_repeat` (blocking, `statement <ref> line <n>`). A
+starts, the money between the one's closing and the other's opening is what moved in the hours both hold, if they
+overlap: when all the lines both hold make it, it is a repeat (overlapping exports); when no set of them can, it is a
+movement of its own (two €10 coffees, morning and afternoon, or morning and evening). When only some of them make it,
+or all do but the two also run on (straight or through the statements between), the line is `unclear_repeat`
+(blocking, `statement <ref> line <n>`). A
 statement's identical lines are taken in their count's order: as many as the statements that are the same hold are
 repeats. A movement of its own whose hash another statement's line has is stored under a hash of its own statement's
 (`ownLineHash`), which a re-import of that statement finds as its own. Each chunk decides again under the lock against
@@ -1239,7 +1241,7 @@ imports and a mailbox, its dates following today.
 business changed before Run and between two chunks, two opening balances of one day (one failed, one stopped mid-run),
 the VAT return's periods, currency and the period and VAT id a file names, and a payroll run sent again changed.
 `bank/repeats.int.test.ts` checks two statements of one day that run on (both coffees stored, in two files and in one
-cut per line, and each file again adds nothing), an extract inside a longer statement and an export that overlaps on its
+cut per line, and each file again adds nothing), a third one of the day imported before the second, an extract inside a longer statement and an export that overlaps on its
 first day (repeats), balances that can't tell (`unclear_repeat`, refused), and a chunk cut before the statement it runs
 on from came in (refused under the lock, then stored by the next run); `imports.int.test.ts` also checks an audit file
 whose opening date can't be read, refused for both targets in the preview and when it runs.
