@@ -1102,7 +1102,9 @@ there (`atTheDesk` around that commit in `desk/service.ts`), when the card it ca
 when it carries on a turn from the desk: the turn the agent acts in, the turn it tries again or requeues after a usage
 limit (`runtime/failure.ts`), the turn that started its run, the turn that asked for the card it carries on after (a yes
 or a no: `carriesOnApprovalId` on the decline's reply and its wake), or the turn that posted the card its request is (a
-Vault card the person answered) (`domain/dispatch.ts`, `domain/wake.ts`, `commands/run-recovery.ts`). Where a card was
+Vault or connect card the person answered, which `guides/` names as `carriesOnDispatchId`) (`domain/dispatch.ts`,
+`domain/wake.ts`, `commands/run-recovery.ts`). A request that is only a message a turn wrote carries on nothing of that
+turn by itself: More detail asked for on the phone under an answer the desk got is a phone turn (`requestMore`). Where a card was
 decided is kept on it (`approvals.decided_at_desk`, set with every decision and cleared by Undo), and the approval
 engine carries out an answer from the desk, or a desk turn's card, inside `atTheDesk` (`approvals/engine.ts`), so what
 the action wakes is the desk's whenever and in whichever process it runs. The check reads that, never the question, so

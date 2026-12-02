@@ -142,7 +142,7 @@ async function runEffect(
   ctx: ApplyContext,
   place: PersonalPlace,
   effect: GuideEffect,
-  message: { id: string; threadRootId: string | null; conversationId: string },
+  message: { id: string; threadRootId: string | null; conversationId: string; dispatchId: string | null },
 ): Promise<void> {
   switch (effect.kind) {
     case 'save_google_app':
@@ -163,6 +163,8 @@ async function runEffect(
         causedById: place.person.id,
         conversationId: message.conversationId,
         messageId: message.id,
+        // The answer carries on the turn that posted the card: a card a turn from the desk posted wakes one again.
+        carriesOnDispatchId: message.dispatchId,
         threadRootId: message.threadRootId,
         requests: [{ agentId: place.agent.id, trigger: inChat ? ('dm' as const) : ('mention' as const) }],
         at: ctx.now,

@@ -79,8 +79,9 @@ export interface EnqueueArgs {
   /** The request message's client id, when the caller has its row (it was just posted): not read again. */
   request?: { clientId: string | null };
   /**
-   * A turn this one carries on (one it tries again): a turn from the desk makes it one too (`dispatches.from_desk`).
-   * The request, the run and the turn the agent acts in count by themselves.
+   * A turn this one carries on (one it tries again, or the turn that posted the card its request answers): a turn from
+   * the desk makes it one too (`dispatches.from_desk`). The run and the turn the agent acts in count by themselves; the
+   * request only by its own words (a question asked at the desk), never by the turn that wrote it.
    */
   carriesOnDispatchId?: string | null;
   /**

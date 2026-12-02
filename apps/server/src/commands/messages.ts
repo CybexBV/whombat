@@ -221,7 +221,9 @@ export const requestMore = defineCommand({
     const burrowId = ctx.burrow.id;
     const actorId = ctx.actor.id;
     const at = ctx.now;
-    // The detail goes where the short reply is: its thread, or the conversation itself.
+    // The detail goes where the short reply is: its thread, or the conversation itself. Where it is asked for decides
+    // where the turn comes from, not the turn that wrote the reply: More detail on the phone under an answer the desk got
+    // is a phone turn (the request names the reply, and a reply's own turn is carried on only when a caller says so).
     await enqueueInSession(ctx, {
       burrowId,
       causedById: actorId,

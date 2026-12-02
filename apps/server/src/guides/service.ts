@@ -676,7 +676,7 @@ export class GuideService {
   #wakeForCard(
     ctx: ApplyContext,
     place: PersonalPlace,
-    marker: { id: string; conversationId: string; threadRootId: string | null },
+    marker: { id: string; conversationId: string; threadRootId: string | null; dispatchId: string | null },
   ): void {
     const inChat = marker.conversationId === place.dm.id;
     const services = this.services;
@@ -688,6 +688,8 @@ export class GuideService {
       threadRootId: marker.threadRootId,
       requests: [{ agentId: place.agent.id, trigger: inChat ? ('dm' as const) : ('mention' as const) }],
       at: ctx.now,
+      // The answer carries on the turn that posted the card: a card a turn from the desk posted wakes one again.
+      carriesOnDispatchId: marker.dispatchId,
     };
     ctx.after(async () => {
       // As whoever asked for the turn that posted the card: their standing is read again when it is claimed.

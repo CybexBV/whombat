@@ -7,8 +7,10 @@
  * A turn came from the desk when the person acted at the desk (asked there, or said yes or no there), when its request
  * is a question asked there (its client id), or when it carries on a turn that came from the desk: the turn it is
  * queued in, the turn it tries again, the turn that started its run, asked for its card or posted the card its request
- * is (a Vault card). A card answered at the desk keeps that on the approval (`approvals.decided_at_desk`), so what its
- * answer wakes is a turn from the desk whenever and in whichever process the answer is carried out.
+ * is (a Vault or connect card the person answered, which its caller names). A card answered at the desk keeps that on
+ * the approval (`approvals.decided_at_desk`), so what its answer wakes is a turn from the desk whenever and in whichever
+ * process the answer is carried out. A request that is only a message a turn wrote carries on nothing of that turn: More
+ * detail asked for on the phone under an answer the desk got is a phone turn.
  *
  * When that can't be told (a turn it carries on was made before this was stored and its question is gone), the new turn
  * is stored as from the desk: it gets no Finance, and it never reads like such an older turn, whose stored null its
@@ -63,12 +65,9 @@ export async function turnFromDesk(
   return question ? isDeskQuestion(question) : null;
 }
 
-async function questionOf(
-  db: Queryable,
-  messageId: string,
-): Promise<{ clientId: string | null; dispatchId: string | null } | null> {
+async function questionOf(db: Queryable, messageId: string): Promise<{ clientId: string | null } | null> {
   const [row] = await db
-    .select({ clientId: messages.clientId, dispatchId: messages.dispatchId })
+    .select({ clientId: messages.clientId })
     .from(messages)
     .where(eq(messages.id, messageId));
   return row ?? null;
@@ -77,8 +76,10 @@ async function questionOf(
 /** What a new turn carries on, for `newTurnFromDesk`. */
 export interface OriginSources {
   /**
-   * The message the new turn answers (its request). When a turn posted it (a card the person answered), the new turn
-   * carries on that turn too.
+   * The message the new turn answers (its request): a question asked at the desk makes it a turn from the desk. Who
+   * posted it counts only when the caller says the turn carries that one on (`dispatchIds`: the turn that posted a
+   * Vault or connect card the person answered), never by itself: More detail under a desk answer, asked for on the
+   * phone, is a phone turn.
    */
   messageId?: string | null;
   /**
@@ -86,7 +87,10 @@ export interface OriginSources {
    * acts in now): not read again.
    */
   request?: { clientId: string | null };
-  /** Turns it carries on: the one it tries again, a run's or a card's turn the caller read already. */
+  /**
+   * Turns it carries on: the one it tries again, a run's or a card's turn the caller read already, the turn that posted
+   * the card its request answers.
+   */
   dispatchIds?: readonly (string | null | undefined)[];
   /** The card it carries on after (a yes or a no to it): the turn that asked for it, and where it was answered. */
   approvalId?: string | null;
@@ -121,11 +125,8 @@ export async function newTurnFromDesk(db: Queryable, from: OriginSources): Promi
   }
   let unknown = false;
   if (from.messageId) {
-    const question: { clientId: string | null; dispatchId?: string | null } | null =
-      from.request ?? (await questionOf(db, from.messageId));
+    const question = from.request ?? (await questionOf(db, from.messageId));
     if (question && isDeskQuestion(question)) return true;
-    // A card a turn posted (a Vault card the person answered): the new turn carries on the turn that asked.
-    if (question?.dispatchId) ids.add(question.dispatchId);
     // The request is gone before its turn is made: nothing tells where it came from.
     if (!question) unknown = true;
   }
