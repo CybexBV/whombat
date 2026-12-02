@@ -424,6 +424,32 @@ export const PHRASES = splitPairs({
   ],
   'phrase.victronNodeRed': ['Node-RED runs Dynamic ESS here.', 'Node-RED regelt Dynamic ESS hier.'],
   'phrase.aboutWhat': ['About {what}', 'Ongeveer {what}'],
+  // What a Victron change does, said before it.
+  'phrase.victronNoteInverterOff': [
+    'Everything the inverter powers loses power until you switch it back on.',
+    'Alles wat de omvormer van stroom voorziet, zit zonder stroom tot je hem weer aanzet.',
+  ],
+  'phrase.victronNoteChargerOnly': [
+    'Everything the inverter powers loses power while the grid or generator is away.',
+    'Alles wat de omvormer van stroom voorziet, zit zonder stroom zolang het net of het aggregaat weg is.',
+  ],
+  'phrase.victronNoteStandby': [
+    'The battery stops giving and taking power until you turn it on again.',
+    'De accu geeft en neemt geen stroom meer tot je hem weer aanzet.',
+  ],
+  'phrase.victronNoteOff': ['It stops until you turn it on again.', 'Hij stopt tot je hem weer aanzet.'],
+  'phrase.victronNoteRelay': [
+    'Whatever is wired to that relay switches with it.',
+    'Wat op dat relais is aangesloten, schakelt mee.',
+  ],
+  'phrase.victronNoteGenerator': [
+    'Started by hand, it runs until you stop it: its own stop conditions don’t end it.',
+    'Met de hand gestart draait hij tot je hem stopt: zijn eigen stopvoorwaarden zetten hem niet uit.',
+  ],
+  'phrase.victronNoteMinSoc': [
+    'The battery keeps this much charge for when the grid fails.',
+    'De accu houdt zoveel lading vast voor als het net uitvalt.',
+  ],
   'phrase.victronNoInput': [
     'No AC input is in use now: Whombat changes only the limit of the input in use.',
     'Er is nu geen AC-ingang in gebruik: Whombat wijzigt alleen de limiet van de ingang die in gebruik is.',

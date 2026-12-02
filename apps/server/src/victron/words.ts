@@ -113,8 +113,9 @@ export function controlPhrase(
       return onOff(value, 'start the generator', 'stop the generator');
     case 'generator_autostart':
       return onOff(value, 'turn the generator’s autostart on', 'turn the generator’s autostart off');
+    // The GX shows the setting it took, not that the car draws power: the mode, the sun or the car may hold it back.
     case 'ev_charging':
-      return onOff(value, 'start charging the car', 'stop charging the car');
+      return onOff(value, 'turn car charging on', 'turn car charging off');
     case 'ev_mode':
       return typeof word === 'string' && EV_MODES.has(word) ? `set the EV charger to ${word}` : null;
     case 'ev_current':
@@ -124,12 +125,12 @@ export function controlPhrase(
   }
 }
 
-/** A charging station setting's change: “start charging the car”. */
+/** A charging station setting's change: “turn car charging on”. */
 export function evcsPhrase(setting: string, value: unknown): string | null {
   const word = controlWord(value);
   switch (setting) {
     case 'charging':
-      return onOff(value, 'start charging the car', 'stop charging the car');
+      return onOff(value, 'turn car charging on', 'turn car charging off');
     case 'mode':
       return typeof word === 'string' && EV_MODES.has(word) ? `set the charging station to ${word}` : null;
     case 'current': {
@@ -186,8 +187,8 @@ export const VICTRON_CALL_WORDS: CallWords = {
     if (tool === 'victron_set' && args.control === 'relay')
       return 'Whatever is wired to that relay switches with it.';
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
-      return 'It runs until it is stopped or its own conditions stop it.';
-    if (tool === 'victron_write') return 'This writes straight to the GX. Undo puts the old value back.';
+      return 'Started by hand, it runs until it is stopped: its own stop conditions don’t end it.';
+    if (tool === 'victron_write') return 'This writes straight to the GX.';
     return null;
   },
 };

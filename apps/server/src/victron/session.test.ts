@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type CommandScope, type EffectEnd, runInCommandScope } from '../commit/scope';
 import { ConnectionChangedError } from '../connections/call-target';
 import type { Services } from '../services';
-import { withModbus } from './session';
+import { VictronError, withModbus } from './session';
 import type { FakeGx } from './testing/fake-gx';
 import { startWorld } from './testing/world';
 
@@ -69,5 +70,38 @@ describe('a Modbus session bound to where its connection went', () => {
       }),
     ).rejects.toBeInstanceOf(ConnectionChangedError);
     expect(writes()).toEqual([]);
+  });
+
+  it('tells its command it changed nothing when it failed before any write', async () => {
+    const ends: EffectEnd[] = [];
+    const scope = {
+      active: true,
+      accepted: false,
+      beforeCommit: async () => {},
+      afterCommit: () => {},
+      beforeEffect: async () => {},
+      afterEffect: (_label: string, end: EffectEnd) => {
+        ends.push(end);
+      },
+    } satisfies CommandScope;
+    const session = (work: Parameters<typeof withModbus>[3]) =>
+      runInCommandScope(scope, () =>
+        withModbus(services, row(), { effect: 'test.write', writes: true }, work),
+      );
+    // A check refused it before anything was sent: the receipt says it was refused, not that it may have acted.
+    await expect(
+      session(async (link) => {
+        await link.read(100, 2715, 1);
+        throw new VictronError('refused', 'The inverter/charger switched to AC input 2 just now.');
+      }),
+    ).rejects.toThrow(/AC input 2/);
+    // Once a write went out, a failure after it may have acted.
+    await expect(
+      session(async (link) => {
+        await link.write(100, 2715, [1]);
+        throw new VictronError('refused', 'Another GX answers at this address just now.');
+      }),
+    ).rejects.toThrow(/Another GX/);
+    expect(ends).toEqual(['refused', 'acted']);
   });
 });

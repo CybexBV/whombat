@@ -113,6 +113,6 @@ describe('the charging station’s page', () => {
     ).toMatchObject({
       uncertain: true,
     });
-    expect(describeEvcs({ target: 'charging', value: false })?.title).toBe('Stop charging the car');
+    expect(describeEvcs({ target: 'charging', value: false })?.title).toBe('Turn car charging off');
   });
 });

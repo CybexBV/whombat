@@ -13,7 +13,7 @@ describe('the words of a Victron change', () => {
     expect(controlPhrase('max_feed_in', 'None')).toBe('remove the grid feed-in limit');
     expect(controlPhrase('grid_setpoint', 'lots')).toBeNull();
     expect(controlPhrase('input_limit', '16', 2)).toBe('set the AC input limit of input 2 to 16 A');
-    expect(evcsPhrase('charging', 'stop')).toBe('stop charging the car');
+    expect(evcsPhrase('charging', 'stop')).toBe('turn car charging off');
     expect(evcsPhrase('mode', 'Auto')).toBe('set the charging station to auto');
     expect(evcsPhrase('mode', 'turbo')).toBeNull();
   });

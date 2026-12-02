@@ -135,7 +135,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
   }
   if (c.control === 'relay') return 'Whatever is wired to that relay switches with it.';
   if (c.control === 'generator' && v === true)
-    return 'It runs until you stop it or its own conditions stop it.';
+    return 'Started by hand, it runs until you stop it: its own stop conditions don’t end it.';
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
   return null;
 }
@@ -168,6 +168,14 @@ export const isLive = (c: Pick<Control, 'control'>) => LIVE.has(c.control);
 /** The short words of a lock on a tile; the panel's hint says why. */
 function lockedState(c: Control): string {
   return c.locked?.includes('Node-RED') ? 'Run by Node-RED' : 'Set by external control';
+}
+
+/**
+ * Where a stepper starts: the value, or the nearest one Whombat can set when the GX shows one past it (a setpoint set
+ * elsewhere above 32 765 W), so its first − or + is a change Whombat takes. The tile still says the value shown.
+ */
+function writable(c: Control, value: number): number {
+  return Math.min(Math.max(value, c.min ?? value), c.max ?? value);
 }
 
 /** A stepper's range and step on the page: sensible for − and +, and always around the value it has. */
@@ -326,7 +334,7 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
     return { ...base, state, ...(lit === undefined ? {} : { on: lit }), buttons };
   }
   if (typeof c.value === 'number' || c.min !== undefined) {
-    const value = typeof c.value === 'number' ? c.value : (c.min ?? 0);
+    const value = typeof c.value === 'number' ? writable(c, c.value) : (c.min ?? 0);
     const range = stepperOf(c, value);
     return {
       ...base,
@@ -354,14 +362,15 @@ export function controlTile(c: Control, ctx: ControlsViewCtx): ThingControl {
 function limitAmountTile(c: Control, ctx: ControlsViewCtx): ThingControl | null {
   if (!c.none || c.locked || typeof c.value !== 'number') return null;
   const target = controlTarget(c);
-  const range = stepperOf(c, c.value);
+  const value = writable(c, c.value);
+  const range = stepperOf(c, value);
   return {
     id: clip(`${target}-amount`, 200),
     label: clip(`${controlLabel(c)} amount`, 60),
     icon: ICONS[c.control] ?? 'sensor',
     state: clip(shownWords(c), 60),
     stepper: {
-      value: c.value,
+      value,
       ...range,
       ...(c.unit_label ? { unit: c.unit_label.slice(0, 8) } : {}),
       button: button(ctx.buttons, { action: VICTRON_SET, target, label: 'Set the limit' }),
@@ -533,8 +542,15 @@ export function setResult(change: ControlChange, target: string, place: Record<s
       uncertain: true as const,
       ...(detail ? { detail } : {}),
     };
-  // A value Whombat never sets (external control, Node-RED) can't be put back.
+  // A value Whombat never sets (external control, Node-RED, a mode the page doesn't offer) can't be put back.
+  let takes = true;
+  try {
+    planSet([c], target, change.before);
+  } catch {
+    takes = false;
+  }
   const undoable =
+    takes &&
     place?.gx !== undefined &&
     change.exact &&
     change.before !== null &&

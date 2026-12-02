@@ -504,10 +504,9 @@ const problemText = (err: unknown) =>
 /** The GX's own screen in a browser (Remote Console), at the connection's host. */
 function openOf(row: Pick<CatalogConnectionRow, 'baseUrl'>): KindView['open'] {
   try {
+    // An IPv6 address's hostname already has its brackets.
     const host = new URL(row.baseUrl).hostname;
-    return host
-      ? { label: 'Open Remote Console', url: `http://${host.includes(':') ? `[${host}]` : host}/` }
-      : undefined;
+    return host ? { label: 'Open Remote Console', url: `http://${host}/` } : undefined;
   } catch {
     return undefined;
   }

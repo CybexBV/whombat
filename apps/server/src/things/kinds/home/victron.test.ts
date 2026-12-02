@@ -342,8 +342,8 @@ describe('the Victron controls', () => {
       device: 'ESS',
       path: '/Settings/CGwacs/AcPowerSetPoint',
       value: 40000,
-      min: -1_000_000,
-      max: 1_000_000,
+      min: -32_765,
+      max: 32_765,
       step: 1,
       unit_label: 'W',
       rounded: true,
@@ -354,7 +354,9 @@ describe('the Victron controls', () => {
       ...(essLimitsPanel([setpoint], ctx)?.groups.flatMap((g) => g.items) ?? []),
     ].filter((t) => t.id.startsWith('grid_setpoint@100/settings'));
     expect(shown.length).toBeGreaterThan(0);
-    for (const t of shown) expect(t.state).toMatch(/^About 40 kW/);
+    // The stepper starts at the nearest value Whombat sets, so its first − is a change it takes.
+    for (const t of shown)
+      expect([t.state?.startsWith('About 40 kW'), t.stepper?.value]).toEqual([true, 32_765]);
   });
 
   it('shows a control under external control without buttons, and says why', () => {
@@ -449,6 +451,31 @@ describe('the Victron controls', () => {
     // Done recently says what was asked, not a change the GX never showed.
     expect(unsure).toMatchObject({ uncertain: true, title: 'Asked the GX to turn the inverter/charger off' });
     expect('undo' in unsure).toBe(false);
+    // A value the page doesn't offer (the EV charger's scheduled mode) is never put back to.
+    const evMode: Control = {
+      control: 'ev_mode',
+      unit: 40,
+      service: 'evcharger',
+      device: 'EV charger',
+      path: '/Mode',
+      value: 'manual',
+      values: ['manual', 'auto'],
+    };
+    expect(
+      'undo' in
+        setResult(
+          {
+            control: evMode,
+            before: 'scheduled',
+            value: 'manual',
+            after: 'manual',
+            taken: true,
+            exact: true,
+          },
+          'ev_mode@40/evcharger',
+          { gx: 'c0619ab1d2e3', device: 'HQ2101ABCDE' },
+        ),
+    ).toBe(false);
     const solar = { ...mode, service: 'solarcharger', device: 'Solar charger' };
     expect(
       setResult(

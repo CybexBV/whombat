@@ -139,14 +139,15 @@ export async function withModbus<T>(
   });
   const timeoutMs = options.timeoutMs ?? 3000;
   const deadlineMs = options.deadlineMs ?? 20_000;
+  // Once a write went out, a lost connection or the deadline leaves its outcome unknown, never “unreachable”; a failure
+  // before any write (a check that refused, a device that didn't answer) changed nothing, and the receipt says so.
+  let wrote = false;
   return oneAtATime(`${address}:${port}`, () =>
     externalEffect(
       options.effect,
       async () => {
         let client: ModbusTcpClient | null = null;
         let timer: NodeJS.Timeout | undefined;
-        // Once a write went out, a lost connection or the deadline leaves its outcome unknown, never “unreachable”.
-        let wrote = false;
         try {
           // Waiting for the lock may have taken a scan's time: the connection must still be where it was checked.
           await keepSendingTo(services, row, options.target);
@@ -188,7 +189,7 @@ export async function withModbus<T>(
           client?.close();
         }
       },
-      { idempotent: !options.writes },
+      { idempotent: !options.writes, refused: () => !wrote },
     ),
   );
 }

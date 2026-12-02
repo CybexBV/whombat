@@ -209,7 +209,7 @@ describe('the Victron tools', () => {
       gx.knobs.onWrite = keep;
       if (d) put(d, '/Serial', was);
       const on = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: true });
-      expect(on?.change?.title).toBe('Started charging the car');
+      expect(on?.change?.title).toBe('Turned car charging on');
     }
     // The device doesn't say its serial after the change: no Undo.
     gx.knobs.onWrite = (dev, at) => {
@@ -217,7 +217,7 @@ describe('the Victron tools', () => {
       if (charger) put(charger, '/Serial', '');
     };
     const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
-    expect(off?.change).toEqual({ title: 'Stopped charging the car', undo: null });
+    expect(off?.change).toEqual({ title: 'Turned car charging off', undo: null });
     gx.knobs.onWrite = keep;
   });
 
@@ -226,7 +226,7 @@ describe('the Victron tools', () => {
     const charger = gx.devices.find((d) => d.service === 'evcharger');
     if (charger) put(charger, '/Serial', '');
     const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'ev_charging', value: false });
-    expect(off?.change).toMatchObject({ title: 'Stopped charging the car', undo: null });
+    expect(off?.change).toMatchObject({ title: 'Turned car charging off', undo: null });
     // The GX answers the write and the connection ends before it shows: never reported as done.
     gx.knobs.closeAfterWrite = true;
     await expect(
