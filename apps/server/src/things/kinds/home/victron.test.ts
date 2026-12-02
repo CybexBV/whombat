@@ -476,6 +476,22 @@ describe('the Victron controls', () => {
           { gx: 'c0619ab1d2e3', device: 'HQ2101ABCDE' },
         ),
     ).toBe(false);
+    const generator: Control = {
+      control: 'generator',
+      unit: 100,
+      service: 'generator',
+      device: 'Generator',
+      path: '/ManualStart',
+      value: false,
+    };
+    expect(
+      'undo' in
+        setResult(
+          { control: generator, before: true, value: false, after: false, taken: true, exact: true },
+          'generator@100/generator',
+          { gx: 'c0619ab1d2e3' },
+        ),
+    ).toBe(false);
     const solar = { ...mode, service: 'solarcharger', device: 'Solar charger' };
     expect(
       setResult(

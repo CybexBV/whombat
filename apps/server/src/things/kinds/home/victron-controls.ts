@@ -22,6 +22,7 @@ import {
   EV_MODE_WORDS,
   listControls,
   MODE_WORDS,
+  restartsGenerator,
   setControl,
 } from '../../../victron/controls';
 import type { DeviceReading } from '../../../victron/overview';
@@ -557,7 +558,8 @@ export function setResult(change: ControlChange, target: string, place: Record<s
     change.after !== null &&
     !same(change.before, change.after) &&
     change.before !== 'external_control' &&
-    change.before !== 'node_red';
+    change.before !== 'node_red' &&
+    !restartsGenerator(c, change.before);
   const undo = undoable
     ? {
         target: `${target}~${place.gx}${place.device ? `~${place.device}` : ''}`,

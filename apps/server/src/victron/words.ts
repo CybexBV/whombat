@@ -109,8 +109,9 @@ export function controlPhrase(
       const relay = typeof which === 'number' ? which : 1;
       return onOff(value, `switch relay ${relay} on`, `switch relay ${relay} off`);
     }
+    // The GX shows its manual run on or off; its own conditions may still run the generator after a manual run ends.
     case 'generator':
-      return onOff(value, 'start the generator', 'stop the generator');
+      return onOff(value, 'start a manual generator run', 'end the manual generator run');
     case 'generator_autostart':
       return onOff(value, 'turn the generator’s autostart on', 'turn the generator’s autostart off');
     // The GX shows the setting it took, not that the car draws power: the mode, the sun or the car may hold it back.
@@ -160,6 +161,7 @@ export function pastTense(phrase: string): string {
     feed: 'Fed',
     stop: 'Stopped',
     start: 'Started',
+    end: 'Ended',
     change: 'Changed',
   };
   return [past[verb] ?? `${verb.charAt(0).toUpperCase()}${verb.slice(1)}`, ...rest].join(' ');

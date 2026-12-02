@@ -25,6 +25,7 @@ import {
   listControls,
   normalValue,
   type RegisterChange,
+  restartsGenerator,
   setControl,
   writeRegister,
 } from './controls';
@@ -132,7 +133,12 @@ function controlChange(
     controlPhrase(ctl.control, c.value, ctl.which, ctl.service) ?? 'change a setting on the Victron system',
   );
   let back =
-    place !== null && c.before !== null && c.after !== null && c.exact && !sameNumber(c.before, c.after);
+    place !== null &&
+    c.before !== null &&
+    c.after !== null &&
+    c.exact &&
+    !sameNumber(c.before, c.after) &&
+    !restartsGenerator(ctl, c.before);
   if (back)
     try {
       normalValue(ctl, c.before);

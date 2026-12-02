@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CommandScope, type EffectEnd, runInCommandScope } from '../commit/scope';
 import { ConnectionChangedError } from '../connections/call-target';
 import type { Services } from '../services';
-import { VictronError, withModbus } from './session';
+import { VictronError, withModbus, writeAndCheck } from './session';
 import type { FakeGx } from './testing/fake-gx';
 import { startWorld } from './testing/world';
 
@@ -102,6 +102,11 @@ describe('a Modbus session bound to where its connection went', () => {
         throw new VictronError('refused', 'Another GX answers at this address just now.');
       }),
     ).rejects.toThrow(/Another GX/);
-    expect(ends).toEqual(['refused', 'acted']);
+    // The GX answering the write as read-only refused it too.
+    gx.knobs.readOnly = true;
+    await expect(session((link) => writeAndCheck(link, 100, 2715, [1]))).rejects.toMatchObject({
+      reason: 'readonly',
+    });
+    expect(ends).toEqual(['refused', 'acted', 'refused']);
   });
 });

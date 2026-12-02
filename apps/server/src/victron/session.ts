@@ -189,7 +189,11 @@ export async function withModbus<T>(
           client?.close();
         }
       },
-      { idempotent: !options.writes, refused: () => !wrote },
+      {
+        idempotent: !options.writes,
+        // The GX answering a write with “read-only” refused it too.
+        refused: (err) => !wrote || (err instanceof VictronError && err.reason === 'readonly'),
+      },
     ),
   );
 }

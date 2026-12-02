@@ -750,6 +750,14 @@ export interface ControlChange {
   unchanged?: boolean;
 }
 
+/**
+ * Whether putting `before` back would start a manual generator run again: ending a run clears Victron's run timer,
+ * which Whombat can't set back, so the Undo could run it without end.
+ */
+export function restartsGenerator(c: Pick<Control, 'control'>, before: ControlValue | null): boolean {
+  return c.control === 'generator' && before === true;
+}
+
 /** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */
 export type BeforeWrite = (where: { unit: number; service: string }) => Promise<void>;
 
