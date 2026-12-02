@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- Android phones get notifications again: since 30 November none arrived, while iPhones still got theirs.
 - The council now sits as four painted elders from Dusty’s world, in front of a painted burrow wall, each showing
   how its member is doing.
 - Finance keeps your businesses’ books on your Whombat, in the web app: invoices sorted per business, bookings you

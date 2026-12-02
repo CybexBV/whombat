@@ -93,8 +93,9 @@ private fun hidesPreview(value: Any?): Boolean = value == false || value == "fal
  * A managed Whombat's push as control sends it (CT-286, control CL-120; every value a string): `kind` (generic, a
  * `PushKind`), the opaque `ref` a tap resolves, and when present the preview `title` / `body` (plain one-line text,
  * ≤ 80 / ≤ 160 code points), the `tag` (notifications with the same tag replace each other; absent = the ref) and
- * `clear` ("1": remove the notification with that tag, show nothing), and `from`: which Whombat sent it, as this phone's
- * code for it (control's `pushFrom`; absent from an older control).
+ * `clear` ("1": remove the notification with that tag, show nothing), and `sentBy`: which Whombat sent it, as this
+ * phone's code for it (control's `pushFrom`; absent from an older control). Not `from`, as on iOS: Firebase reserves that
+ * key and refuses a message carrying it.
  */
 data class ManagedPush(
   val kind: String,
@@ -118,7 +119,7 @@ data class ManagedPush(
         body = if (hidden) null else data["body"]?.ifBlank { null },
         tag = data["tag"]?.ifEmpty { null } ?: ref,
         clear = data["clear"] == "1" || data["clear"] == "true",
-        from = data["from"]?.ifBlank { null },
+        from = data["sentBy"]?.ifBlank { null },
       )
     }
   }
