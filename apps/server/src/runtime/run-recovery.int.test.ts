@@ -496,7 +496,9 @@ describe('a run that waits on its pull request’s checks (health-checks-wake.md
       30_000,
       'the pull request',
     );
-    // Not stalled: the checks still to come wake it (whombat/billing's pull requests have checks).
+    // Not stalled: the checks still to come wake it (whombat/billing's pull requests have checks), also by the sweep,
+    // which doesn't know the turn pushed and comes before the poller has read the new pull request's checks.
+    await t.services.runtime.sweep();
     await new Promise((r) => setTimeout(r, 1000));
     expect(turnsOf(runId).filter((x) => x.input.context.stalledRun)).toHaveLength(0);
     expect(await runRow(runId)).toMatchObject({ status: 'live', attention: null, stalledAt: null });

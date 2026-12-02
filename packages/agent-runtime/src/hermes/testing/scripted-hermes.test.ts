@@ -173,7 +173,9 @@ describe('the scripted Hermes', () => {
     const played = logs().map((c) => (c.arguments.lines as string[])[0]);
     expect(played).toEqual(STORYLINE.lines);
     expect(finals(second)).toEqual(['']);
-  });
+    // Two Hermes processes, and each loads the storyline's fixtures and starts its MCP bridge before its first tool:
+    // about half a second each on an idle machine, but three seconds each with the CPU shared four ways, as on CI.
+  }, 30_000);
 
   it('answers a search question with its receipts', async () => {
     const before = stub.calls.length;

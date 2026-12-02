@@ -76,14 +76,24 @@ describe('the sign-in console (the server’s own executor)', () => {
     expect(
       (await call('mara', api.signins.consoleResize, { consoleId: id }, { cols: 120, rows: 40 })).body,
     ).toMatchObject({ cols: 120, rows: 40 });
-    await call('mara', api.signins.consoleWrite, { consoleId: id }, { seq: 1, data: 'size\r' });
-    await readUntil(id, (text) => text.includes('SIZE 120x40'));
+    // The resize reaches the fake as SIGWINCH, which its event loop may handle after the input sent right behind it
+    // (it then prints the size before): ask again until the new size shows.
+    const sizes = (text: string): string[] => text.match(/SIZE \d+x\d+/g) ?? [];
+    let seq = 0;
+    for (let shown = 0; ; ) {
+      expect(seq).toBeLessThan(20);
+      await call('mara', api.signins.consoleWrite, { consoleId: id }, { seq: ++seq, data: 'size\r' });
+      const { text } = await readUntil(id, (text) => sizes(text).length > shown);
+      shown = sizes(text).length;
+      if (sizes(text).includes('SIZE 120x40')) break;
+    }
     expect((await call('mara', api.signins.consoleCancel, { consoleId: id })).body).toMatchObject({
       state: 'cancelled',
     });
     // Typing into an ended console is refused; nothing was signed in.
     expect(
-      (await call('mara', api.signins.consoleWrite, { consoleId: id }, { seq: 2, data: 'good\r' })).body,
+      (await call('mara', api.signins.consoleWrite, { consoleId: id }, { seq: seq + 1, data: 'good\r' }))
+        .body,
     ).toMatchObject({ error: { details: { code: 'provider.console_ended' } } });
     const list = await call('mara', api.signins.list);
     expect(list.body.signIns.filter((s: { provider: string }) => s.provider === 'claude')).toEqual([]);

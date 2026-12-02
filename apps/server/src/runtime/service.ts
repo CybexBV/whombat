@@ -916,14 +916,18 @@ export class RunnerRuntime {
     const limits = body.rateLimits;
     if (limits) this.services.usage.track('turn reading', () => this.services.usage.fromTurn(id, limits));
     // What Whombat does after a coding turn (run-checkout.md RC-08…RC-11), off the runner's request.
-    if (result === 'done')
-      this.recovery = afterRunTurn(this.services, id, body).catch((err) =>
-        this.services.log.warn({ err: String(err), dispatchId: id }, 'after the run turn'),
-      );
+    if (result === 'done') {
+      this.afterTurns.add(id);
+      this.recovery = afterRunTurn(this.services, id, body)
+        .catch((err) => this.services.log.warn({ err: String(err), dispatchId: id }, 'after the run turn'))
+        .finally(() => this.afterTurns.delete(id));
+    }
   }
 
   /** The latest after-turn work (`afterRunTurn`), for tests that wait for it. */
   recovery: Promise<void> = Promise.resolve();
+  /** The turns whose after-turn work is still running: the sweep doesn't judge their runs meanwhile. */
+  private readonly afterTurns = new Set<string>();
 
   /**
    * Ends a turn. `failed` is retried once (after `retryBackoffMs`) before it is final, unless its usage limit lasts
@@ -1374,7 +1378,7 @@ export class RunnerRuntime {
     await this.interruptOrphans().catch((err) =>
       this.services.log.warn({ err: String(err) }, 'could not interrupt orphaned activity'),
     );
-    await reconcileLiveRuns(this.services);
+    await reconcileLiveRuns(this.services, this.afterTurns);
     await this.postOrphanedCards(now).catch((err) =>
       this.services.log.warn({ err: String(err) }, 'could not post waiting schedule cards'),
     );

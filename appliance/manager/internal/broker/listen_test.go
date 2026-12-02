@@ -52,6 +52,8 @@ type serving struct {
 	done   chan error
 }
 
+// serve binds sock before it returns, so the first request finds a listener: waiting for the socket file is not
+// enough, as the file appears at bind(2) and a dial is refused until listen(2).
 func serve(t *testing.T, s *broker.Server, sock string) *serving {
 	t.Helper()
 	ln, err := s.Bind(sock)

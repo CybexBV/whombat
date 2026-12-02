@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
 	"github.com/CybexBV/whombat/contracts/go/local"
@@ -57,15 +56,7 @@ func TestHostHardwareEndpoint(t *testing.T) {
 			}
 			t.Cleanup(func() { os.RemoveAll(dir) })
 			sock := filepath.Join(dir, "api.sock")
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			go s.Listen(ctx, sock)
-			for i := 0; i < 100; i++ {
-				if _, err := os.Stat(sock); err == nil {
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
+			serve(t, s, sock)
 			resp, m := post(t, client(sock), local.ManagerPathHostHardware, tc.body)
 			if resp.StatusCode != tc.status {
 				t.Fatalf("%d %v", resp.StatusCode, m)

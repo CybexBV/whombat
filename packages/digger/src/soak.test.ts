@@ -38,7 +38,7 @@ import {
 } from '@whombat/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { classifyTurnFailure, claudePlanResetAt, gatewayRoomAt } from '../../agent-runtime/src/failures.js';
-import { ClaudeModelTransport, ExtraUsageStore } from './claude/index.js';
+import { ClaudeModelTransport, ExtraUsageStore, isPidAlive } from './claude/index.js';
 import { compactIfNeeded } from './compress/compact.js';
 import { attachLineReader, writeDiggerMessage } from './framing.js';
 import { LoopMessageQueue, type LoopTool, type LoopTurnEvent, runDiggerLoop } from './loop/index.js';
@@ -76,15 +76,6 @@ function makeTemp(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 
 function assertValidJsonlFile(filePath: string): Record<string, unknown>[] {
@@ -560,7 +551,9 @@ describe('Soak 2: Cancel and steer under load at every phase', () => {
     const result = await pending;
 
     expect(result.status).toBe('cancelled');
-    // All processes in the spawned tree are dead the moment runDiggerLoop returns.
+    // All processes in the spawned tree are dead the moment runDiggerLoop returns. `isPidAlive` counts a zombie as
+    // dead: the orphaned child and grandchild are reaped by their new parent (PID 1), which on a busy machine can take
+    // a moment after they died, and that is out of runDiggerLoop's hands.
     expect(isPidAlive(pids.parent)).toBe(false);
     expect(isPidAlive(pids.child)).toBe(false);
     expect(isPidAlive(pids.grandchild)).toBe(false);

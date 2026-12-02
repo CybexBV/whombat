@@ -102,9 +102,14 @@ async function openPullRequestFor(services: Services, turn: DispatchRow, run: Ru
 
 /**
  * Live runs themselves are the durable recovery queue. A missed completion callback, approval wake or server restart
- * cannot hide one from the next sweep. Reconciliation rechecks dependencies inside the run's commit.
+ * cannot hide one from the next sweep. Reconciliation rechecks dependencies inside the run's commit. `afterTurns`: the
+ * turns whose `afterRunTurn` is still running here; that work judges their runs (it knows the turn pushed and opens the
+ * pull request first), so the sweep leaves them alone and doesn't wake the agent of a run whose checks are to come.
  */
-export async function reconcileLiveRuns(services: Services): Promise<void> {
+export async function reconcileLiveRuns(
+  services: Services,
+  afterTurns: ReadonlySet<string> = new Set(),
+): Promise<void> {
   const live = await services.db
     .select()
     .from(runs)
@@ -122,7 +127,7 @@ export async function reconcileLiveRuns(services: Services): Promise<void> {
       )
       .orderBy(desc(dispatches.createdAt), desc(dispatches.id))
       .limit(1);
-    if (!turn || !['done', 'failed', 'cancelled'].includes(turn.state)) continue;
+    if (!turn || !['done', 'failed', 'cancelled'].includes(turn.state) || afterTurns.has(turn.id)) continue;
     // A run that still waits on its own work (a turn, a schedule, checks, an approval) is left alone without a commit:
     // most live runs wait like that, and the sweep passes often. The commit checks again under its lock.
     const waits = await runWaitsOn(services.db, turn, run);

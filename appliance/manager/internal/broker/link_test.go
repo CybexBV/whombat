@@ -103,15 +103,7 @@ func startLinkServer(t *testing.T, fl *fakeLink) (*fakecontrol.Control, string, 
 	me := uint32(os.Getuid())
 	s := &broker.Server{RuntimeUID: me, SupportUIDs: []uint32{me}, Control: cc, Support: cc, Engine: w.Engine, Link: fl}
 	sock := filepath.Join(filepath.Dir(w.P.HelperSock), "api.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go s.Listen(ctx, sock)
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	serve(t, s, sock)
 	return fc, sock, s
 }
 

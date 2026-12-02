@@ -1,14 +1,12 @@
 package broker_test
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
 	"github.com/CybexBV/whombat/appliance/manager/internal/testworld"
@@ -25,15 +23,7 @@ func startAsk(t *testing.T, runtimeUID uint32) (string, *testworld.World, *atomi
 	wakes := &atomic.Int64{}
 	s := &broker.Server{RuntimeUID: runtimeUID, Engine: w.Engine, WakeEngine: func() { wakes.Add(1) }}
 	sock := filepath.Join(filepath.Dir(w.P.HelperSock), "api.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go s.Listen(ctx, sock)
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	serve(t, s, sock)
 	return sock, w, wakes
 }
 

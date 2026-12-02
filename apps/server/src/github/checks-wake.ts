@@ -271,8 +271,13 @@ export const mirrorChecksFinished = defineCommand({
 
 /**
  * Whether a live run's pull request still has a check result to bring it (HW-06, run-checkout.md RC-11): checks on its
- * head whose round isn't handled yet, or — the turn that just ended pushed — the next round, when the repository's pull
- * requests have checks at all. Then the run waits on them, as on a turn it scheduled; without checks it doesn't.
+ * head whose round isn't handled yet; a head the poller hasn't read checks for yet (none mirrored, not handled); or —
+ * the turn that just ended pushed — the next round. The last two only when the repository's pull requests have checks
+ * at all. Then the run waits on them, as on a turn it scheduled; without checks it doesn't.
+ *
+ * A new pull request has no checks mirrored until the poller's next read, and the sweep judges the run without knowing
+ * the turn pushed: waiting on an unread head keeps it from waking the agent in between. A head that never gets checks
+ * is marked handled a minute on (`noChecksAfter`, polling.md PL-02), and then the run is stalled as before.
  */
 export async function checksToCome(db: Db, run: RunRow, pushed: boolean): Promise<boolean> {
   if (!run.repoId) return false;
@@ -301,9 +306,8 @@ export async function checksToCome(db: Db, run: RunRow, pushed: boolean): Promis
     .where(eq(prChecks.prId, pr.id))
     .limit(1);
   const handled = pr.checksHandledSha !== null && sameSha(pr.checksHandledSha, pr.headSha);
-  if (check && !handled) return true;
-  if (!pushed) return false;
-  if (check) return true;
+  if (check) return !handled || pushed;
+  if (handled && !pushed) return false;
   const [any] = await db
     .select({ prId: prChecks.prId })
     .from(prChecks)

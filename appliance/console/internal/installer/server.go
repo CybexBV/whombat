@@ -441,9 +441,13 @@ func (s *Server) runInstall(job Job) {
 		s.line("== the Wi-Fi network couldn’t be copied; choose it again on the screen after the restart")
 	case profile != "":
 		job.WifiProfile = profile
-		defer os.RemoveAll(filepath.Dir(profile))
 	}
 	err = s.sys.Install(s.ctx, job, s.line)
+	if job.WifiProfile != "" {
+		// Removed before the install is reported finished, so whoever sees "done" (the page, a restart) never finds
+		// the passphrase's copy still on disk.
+		_ = os.RemoveAll(filepath.Dir(job.WifiProfile))
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {

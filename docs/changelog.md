@@ -25,6 +25,8 @@ them once they have been tried on Beta.
   keyboard closed on its own (a sheet closing, switching apps, sharing).
 - Two emails in one conversation, like a company sending the same request twice, now make one item in your Inbox
   instead of two.
+- An agent waiting for a new pull request’s checks no longer stops early to say it’s stuck, or asks you to step in,
+  before GitHub has reported them.
 
 ## 1 December 2026
 

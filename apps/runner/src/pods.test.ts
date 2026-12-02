@@ -706,6 +706,10 @@ describe('PodManager', () => {
     });
   }
 
+  // The tests that start Digger get 30 s instead of the default 5 s. A pod starts Digger from source through tsx
+  // (`resolveDiggerPodConfig` in a checkout), and that start is most of their time: about 0.7 s on an idle machine,
+  // 1.5 s with the cores busy, more when tsx's cache is cold, as on every CI run, where the runner's few cores also run
+  // the other test workers.
   it('shares one pod shape across Digger and Hermes, starting Hermes lazily only when a Hermes turn arrives', async () => {
     const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
     const diggerTurn = await pods.admit(shape(root), routes('d-dig'), undefined, { engine: 'digger' });
@@ -747,7 +751,7 @@ describe('PodManager', () => {
     });
     viewer.stdin.destroy();
     await hermesTurn.release();
-  });
+  }, 30_000);
 
   it('caps live Digger turns at 1 per pod while still letting a Hermes turn share the pod', async () => {
     const pods = manager({ cap: 4, digger: () => resolveDiggerPodConfig(process.env) });
@@ -909,7 +913,7 @@ describe('PodManager', () => {
     clock += 60_001;
     expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(503);
     expect(await postGateway({ 'x-api-key': 'digger-att-unknown' })).toBe(503);
-  });
+  }, 30_000);
 
   it('quiesce stops Digger and restarts it afterwards; forgetDiggerSession evicts warm copies without waking cold Digger', async () => {
     const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
@@ -991,7 +995,7 @@ describe('PodManager', () => {
     expect(await diggerHandshake(conn2.socket)).toMatchObject({ type: 'ready' });
     conn2.close();
     await turn2.release();
-  });
+  }, 30_000);
 
   it('runs multiple Digger turns concurrently when diggerCap is raised, up to 4, while keeping one turn per thread', async () => {
     // Default pilot cap is 1; values above 4 or above pod cap are clamped cleanly.
@@ -1063,7 +1067,7 @@ describe('PodManager', () => {
 
     await d3.release();
     await d2b.release();
-  });
+  }, 30_000);
 
   it('defaults diggerClaudeSpare to true and lets the runner disable it with --no-claude-spare', async () => {
     expect(manager().diggerClaudeSpare).toBe(true);
@@ -1083,5 +1087,5 @@ describe('PodManager', () => {
     expect(ready).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
     conn.close();
     await turn.release();
-  });
+  }, 30_000);
 });

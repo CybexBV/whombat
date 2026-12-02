@@ -195,7 +195,8 @@ Automations. Code finds it by kind
   `redactActivitySecrets` policy before their own normalization and length bounds.
 - **Run recovery** (`runtime/run-recovery.ts`, `commands/run-recovery.ts`): completed turns reconcile their live runs,
   and the runtime's 15-second sweep repeats that check from durable run state, starting on the first housekeeping
-  tick after boot. Only the run's own turns, approvals, schedules, checks and questions keep it waiting. The commit
+  tick after boot, for turns whose after-turn work has finished. Only the run's own turns, approvals, schedules, checks
+  (a pull request head whose checks the poller hasn't read yet among them) and questions keep it waiting. The commit
   rechecks its latest turn and dependencies, queues one recovery atomically with its stall marker, then sets attention
   if it remains abandoned. Cancelled work gets attention without restarting; paused, taken-over and finished runs are
   preserved. A lost callback cannot strand a completed turn's run indefinitely.

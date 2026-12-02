@@ -136,9 +136,11 @@ async function shown(query: string): Promise<Shown[]> {
 }
 
 /** Two ids, the first one lower: a page by id lists the second first. */
+// Two ids in a known order. Random ids differ in case and punctuation, which Postgres's collation orders differently
+// from JavaScript's sort, so these share one body and differ only in a last digit.
 const twoIds = (): [string, string] => {
-  const ids = [newId('financeStatement'), newId('financeStatement')].sort();
-  return [ids[0] as string, ids[1] as string];
+  const base = newId('financeStatement').slice(0, -1);
+  return [`${base}0`, `${base}1`];
 };
 
 describe('each bank account’s latest statement', () => {
