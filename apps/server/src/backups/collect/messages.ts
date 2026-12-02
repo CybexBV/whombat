@@ -27,14 +27,21 @@ import type { CategoryOut, CollectOut, CollectScope } from './scope';
 const rec = (v: BackupMessagesLine) => v as BackupMessagesLine & { type: string } & Record<string, unknown>;
 
 const { finance: financeColumn, ...messageColumns } = getTableColumns(messages);
+const { finance: _fileMark, ...fileColumns } = getTableColumns(attachments);
+/** An attachment's columns but its Finance mark, which a backup made before files kept one doesn't have. */
+export const attachmentColumns = fileColumns;
 
 /**
- * Whether the messages carry the Finance mark. A backup opened for reading keeps the schema it was made with, so one
- * from before Finance has no such column: its messages are read as unmarked.
+ * Whether the messages (or the files) carry the Finance mark. A backup opened for reading keeps the schema it was made
+ * with, so one from before Finance has no such column on either, and one from before files kept a mark of their own
+ * has none on its files: what has no column is read as unmarked.
  */
-export async function hasFinanceMark(db: CollectScope['db']): Promise<boolean> {
+export async function hasFinanceMark(
+  db: CollectScope['db'],
+  table: 'messages' | 'attachments' = 'messages',
+): Promise<boolean> {
   const [row] = await db.execute<{ here: boolean }>(
-    sql`select exists (select 1 from pg_attribute where attrelid = to_regclass('messages') and attname = 'finance' and not attisdropped) as here`,
+    sql`select exists (select 1 from pg_attribute where attrelid = to_regclass(${table}) and attname = 'finance' and not attisdropped) as here`,
   );
   return row?.here === true;
 }
@@ -117,7 +124,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
       const msgIds = page.map((m) => m.id);
       const reacts = await db.select().from(reactions).where(inArray(reactions.messageId, msgIds));
       const files = await db
-        .select()
+        .select(attachmentColumns)
         .from(attachments)
         .where(and(inArray(attachments.messageId, msgIds), eq(attachments.state, 'ready')));
       for (const m of page) {

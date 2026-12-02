@@ -116,9 +116,9 @@ import { BackupFileError } from './errors.js';
  * it always did, and nothing in it is lost on the way. 8 since session minor 26 (Whombat members-channels.md): who sees
  * a channel (a channel's `visibility` and `memberIds`) and admins (a member's `role`); a reader of 7 refuses the file
  * rather than open every picked channel to everyone or make an admin a member. A file with no picked channel and no
- * admin is still written as 7 (or 6). 9 with Whombat Finance (Whombat finance.md): the Finance mark on a message or a
- * Hermes home; a reader of 8 refuses the file rather than drop the mark and let search and memory have what Finance
- * gave back. A file without the mark is still written as 8 (or 7, or 6).
+ * admin is still written as 7 (or 6). 9 with Whombat Finance (Whombat finance.md): the Finance mark on a message, a
+ * file or a Hermes home; a reader of 8 refuses the file rather than drop the mark and let search and memory have what
+ * Finance gave back. A file without the mark is still written as 8 (or 7, or 6).
  */
 export const BACKUP_SCHEMA_VERSION = 9;
 /** The schema version before members and channels, what a file without either is still written as. */
@@ -960,6 +960,12 @@ export const BackupFileRecord = rec('file', {
   uploadedBy: PrincipalId,
   filedBy: PrincipalId.nullable().default(null),
   addedAt: Timestamp,
+  /**
+   * A Finance file (`attachments.finance` on the server, Whombat finance.md): one on a Finance answer or card, or one that
+   * was. Restored with its mark, so it stays the owner's alone. Written only when true, and the file is then schema 9,
+   * which a release before it refuses.
+   */
+  finance: z.literal(true).optional(),
 });
 export type BackupFileRecord = z.infer<typeof BackupFileRecord>;
 

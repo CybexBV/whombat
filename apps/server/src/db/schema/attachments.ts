@@ -4,7 +4,7 @@
  * in the file store under their sha256 (`blob_key`); several rows may share a blob, never metadata.
  */
 import type { AttachmentKind } from '@whombat/core';
-import { index, integer, pgTable, text } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, pgTable, text } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 
 /** `deleted`: a file saved straight into Files and removed there (files-space.md FS-06); the sweep removes the row. */
@@ -63,6 +63,12 @@ export const attachments = pgTable(
     /** Taken out of Files (FS-06): a message's file stays on its message, it is no longer listed in Files. */
     filesRemovedAt: ts('files_removed_at'),
     filesRemovedById: text('files_removed_by'),
+    /**
+     * A Finance file (`runtime/finance-mark.ts`): it was on an assistant's Finance answer or card, so it may hold what the
+     * owner's books showed. Set when it is linked to, saved from or moved off such a message, and never cleared, so the
+     * file stays the owner's after its message is gone.
+     */
+    finance: boolean('finance').notNull().default(false),
   },
   (t) => [
     index('attachments_burrow_state_idx').on(t.burrowId, t.state),

@@ -318,6 +318,8 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
       uploadedAt: createdAt,
       folder: a.folder ?? '',
       ...(a.folder !== null ? { filedAt: createdAt, filedById: author } : {}),
+      // A Finance answer's files are Finance files of their own, as they were when the backup was made.
+      finance: r.finance === true,
     });
     files.push(fileId);
     run.remember(a.id, fileId, 'file');

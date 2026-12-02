@@ -388,7 +388,28 @@ describe('getting one thing back', () => {
     expect(await m.t.services.files.store.size(back?.blobKey ?? '')).toBe(FILE_BYTES.length);
   }, 120_000);
 
-  // Last: it changes the opened backup's schema.
+  // Last two: they change the opened backup's schema.
+  it('brings back a file from a backup made before files kept a Finance mark of their own', async () => {
+    openAnswer = () => ({ status: 202, body: { id: 'pk_1' } });
+    const older = postgres(withDatabase(m.t.services.config.DATABASE_URL, peek?.name ?? ''), {
+      max: 1,
+      onnotice: () => {},
+    });
+    try {
+      await older.unsafe('alter table attachments drop column finance');
+    } finally {
+      await older.end({ timeout: 5 });
+    }
+    const c = await m.client(owner);
+    const opened = await output<{ lookId: string }>(c, 'backup.look', { checkpointId: 'ck-1' });
+    await ready(c, opened.lookId);
+    const brought = await output<Brought>(c, 'backup.lookBring', {
+      lookId: opened.lookId,
+      items: [`file:${FILE_ID}`, `thread:${rootId}`],
+    });
+    expect(brought.look.bring).toMatchObject({ state: 'done', notBack: 0 });
+  }, 120_000);
+
   it('reads a chat from a backup made before Finance, whose messages have no Finance mark', async () => {
     openAnswer = () => ({ status: 202, body: { id: 'pk_1' } });
     const older = postgres(withDatabase(m.t.services.config.DATABASE_URL, peek?.name ?? ''), {

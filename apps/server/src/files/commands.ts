@@ -23,6 +23,7 @@ import type { Tx } from '../db/client';
 import { attachments, messages, principals, uploadReservations } from '../db/schema/index';
 import { ApiError, badRequest, conflict, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
+import { markFinanceFiles } from '../runtime/finance-mark';
 import { readAll } from './previews';
 import { diskFull, filesRoom } from './room';
 import { type AttachmentRow, lockBlob } from './service';
@@ -312,6 +313,8 @@ export async function claimAttachments(
       throw badRequest('That file was uploaded for another conversation.');
     if (row.state !== 'ready') throw badRequest('That file hasn’t finished uploading.');
     if (row.messageId) throw badRequest('That file is on a message already.');
+    // A Finance file whose answer is gone stays in the owner's Files: it isn't sent again on another message.
+    if (row.finance) throw badRequest('Unknown attachment.');
     claimed.push(row);
   }
   return claimed;
@@ -369,7 +372,10 @@ export async function putOnMessage(
   await linkAttachments(tx, ctx, message.id, rows);
 }
 
-/** Links claimed uploads to their message and signs which bytes it carries (ids, sizes, hashes). */
+/**
+ * Links claimed uploads to their message and signs which bytes it carries (ids, sizes, hashes). On a Finance answer or
+ * card they take the Finance mark of their own.
+ */
 export async function linkAttachments(
   tx: Tx,
   ctx: ApplyContext,
@@ -386,6 +392,7 @@ export async function linkAttachments(
         rows.map((r) => r.id),
       ),
     );
+  await markFinanceFiles(tx, [messageId]);
   const event = await ctx.emit({
     type: 'attachments.attached',
     kind: 'Messages',

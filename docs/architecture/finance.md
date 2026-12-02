@@ -164,7 +164,8 @@ an app that doesn't know Finance still shows the gap. Code: `appliance/backup` (
 
 A backup file (Settings → Backups, `apps/server/src/backups/`) holds no Finance data, but its messages may hold the
 assistant's Finance answers and its Hermes homes sessions with what Finance gave back. A Finance answer's record carries
-`finance: true`, and each `hermes_home` record carries it when the box ever had Finance, in the file's snapshot or in
+`finance: true`, and so does a Finance file's record in the Files list (one on a Finance answer or card, or one that was:
+`attachments.finance`); each `hermes_home` record carries it when the box ever had Finance, in the file's snapshot or in
 the running Whombat once the runner has packed the homes (`financeSince` in `collect/source.ts`), since the homes are
 packed after the snapshot (both optional members in `@whombat/core`'s backup records). A file holding either is written as schema 9 (`CollectOut.schemaVersion`,
 `backupSchemaVersionFor`), which a release before Finance refuses as `newer_format` rather than drop the mark; a file
@@ -172,11 +173,12 @@ without it stays 8 or lower. A restore puts the mark back on the message, so it 
 fixed line elsewhere, and either record writes a switched-off `finance_module` row when there is none
 (`financeWasHere` in `module.ts`), so the rules for a box that had Finance hold there too. The runner puts a home in
 place outside the restore batch's transaction, so for a marked home that row is committed first, in a batch of its own
-(the `guard` phase, `guardMemories` in `restore/memories.ts`). A file on a Finance answer goes into the file only with
-its message (the Files collector leaves it out), so it comes back with the mark. Bringing something back from
+(the `guard` phase, `guardMemories` in `restore/memories.ts`). A Finance file comes back with its mark, on its message
+or saved straight into Files (`restore/files.ts`, `restore/messages.ts`). Bringing something back from
 an opened backup (`backups/look/`) runs the same collectors against the backup's own database, which keeps the schema
-it was made with: the messages collector reads the mark only when that database's `messages` has the column, and reads
-every message of an older backup as unmarked. Going back to a release without Finance isn't blocked (its migrations
+it was made with: the collectors read a mark only where that database has its column (`hasFinanceMark`), so every
+message of a backup from before Finance is unmarked, and the files of one from before files kept a mark of their own
+are marked by their messages alone. Going back to a release without Finance isn't blocked (its migrations
 are `expand` only): that release treats Finance answers like any message.
 
 `FinanceArchive.stage` streams bytes into staging outside any transaction. It enforces the 50 MB limit
@@ -1012,10 +1014,14 @@ first message is checked for the mark also when the link starts at a later reply
 (`shares/snapshot.ts`, for the Share sheet, the copy at control and `share_link` alike). When a
 turn says its last message's words again after Finance came into view and that message isn't a Finance answer, the
 words are posted as a new Finance answer rather than adding their buttons to it (`joinRepeatedPost` in
-`domain/turn-post.ts`). A file on a Finance answer or card is read only by the owner, and by a turn only with Finance in
-view on a message in its own place (`files/access.ts`); a turn that reads one in the middle of its run (`read_attachment`,
-the runner's fetch) is marked as for its words; it is in no agent's Files (`notOnFinanceAnswer` in
-`files/space.ts`). A reaction to one is signed without its words (the `react` command), and neither the message nor a
+`domain/turn-post.ts`). A Finance file is one on a Finance answer or card, or one that was: it carries the mark of its
+own (`attachments.finance`), set wherever its link changes (`markFinanceFiles` in `runtime/finance-mark.ts`: linked to
+a message, saved into Files from one, moved with a card, or kept in Files when its message, thread or room is deleted
+or its page set replaced) and never cleared, and every check reads it beside its message's (`financeFile`). Only the
+owner reads a Finance file, and a turn only with Finance in view on a message in its own place (`files/access.ts`); one
+whose message is gone has no such place, so no turn reads it, and it isn't sent again on another message. A turn that
+reads one in the middle of its run (`read_attachment`, the runner's fetch) is marked as for its words; it is in no
+agent's Files (`notFinanceFile` in `files/space.ts`). A reaction to one is signed without its words (the `react` command), and neither the message nor a
 reaction to it starts an automation (`eventFacts`).
 
 **Settings.** `finance_settings` adds a business in the Netherlands, in euros, with the Dutch chart; changes its facts;
@@ -1270,7 +1276,8 @@ no Finance while the same words typed in Chat are, and that a Finance answer in 
 as the line with no step of its turn. `shares/shares.int.test.ts` checks a link's line, pictures and title (also for
 a link from a later reply under a Finance answer, and a Finance answer's file another reply lists),
 `domain/finance-posts.int.test.ts` the same words said again and a reaction's event and automations, and
-`files/finance-files.int.test.ts` who reads a Finance answer's file, Files and a backup's Files list. The web's
+`files/finance-files.int.test.ts` who reads a Finance answer's file, Files and a backup's Files list, also once the
+answer or its thread is deleted, and that any other saved file stays as it was. The web's
 `needsYou.test.tsx` checks that its Inbox offers only *Open approval*.
 
 `mail/intake.int.test.ts` drives the mail intake on the fake Gmail. It covers:

@@ -19,9 +19,10 @@
  * - a member the owner invited (docs/decisions/members-channels.md): only files on messages of channels they see
  *   (`channels/access.ts`), their own uploads for such a channel not sent yet, and people's photos. Never a file of the owner's rooms,
  *   their Files or a repository's icon.
- * - a file on a Finance answer or card (docs/decisions/finance.md): it holds what the owner's books showed, so only the
- *   owner reads it, and of the turns only one with Finance in view, on a message in its own place (its thread, or the
- *   top of its room) that it is shown. It is in no agent's Files (`inFiles`).
+ * - a Finance file (docs/decisions/finance.md): one on a Finance answer or card, or one that was and kept the mark when
+ *   its message went (`attachments.finance`). It holds what the owner's books showed, so only the owner reads it, and
+ *   of the turns only one with Finance in view, on a message in its own place (its thread, or the top of its room)
+ *   that it is shown; one with no message has no such place. It is in no agent's Files (`inFiles`).
  * Everything else is “not found”, so nobody can probe for ids.
  */
 import type { AttachmentRef } from '@whombat/core';
@@ -30,7 +31,7 @@ import { stepTurnFileIds } from '../automations/handed-files';
 import { memberSeesChannel } from '../channels/access';
 import type { Db } from '../db/client';
 import { attachments, events, feedbackReports, messages, principals, repoIcons } from '../db/schema/index';
-import { financeMessage } from '../runtime/finance-mark';
+import { financeFile, financeMessage } from '../runtime/finance-mark';
 import { financeShownTo } from '../runtime/finance-view';
 import { outsidersTurn } from '../runtime/person';
 import { isBurrowAvatar } from './avatars';
@@ -60,6 +61,8 @@ export async function readableAttachment(
   const [row] = await db.select().from(attachments).where(eq(attachments.id, attachmentId));
   if (!row || row.burrowId !== burrowId || row.state !== 'ready') return null;
   if (await isMember(db, viewerId)) return (await memberReadable(db, burrowId, viewerId, row)) ? row : null;
+  // A Finance file is the owner's alone, on its message or not.
+  if (row.finance) return (await personInBurrow(db, burrowId, viewerId)) ? row : null;
   if (row.conversationId === null && !row.messageId)
     return (await viewerInBurrow(db, burrowId, viewerId)) &&
       ((await isBurrowAvatar(db, burrowId, row.id)) || (await isRepoIcon(db, burrowId, row.id)))
@@ -73,7 +76,7 @@ export async function readableAttachment(
     .select({
       conversationId: messages.conversationId,
       burrowId: messages.burrowId,
-      finance: onFinanceAnswer,
+      finance: onFinanceMessage,
     })
     .from(messages)
     .where(eq(messages.id, row.messageId));
@@ -82,8 +85,8 @@ export async function readableAttachment(
   return (await viewerInBurrow(db, burrowId, viewerId)) ? row : null;
 }
 
-/** SQL: the message is a Finance answer or card. */
-const onFinanceAnswer = sql<boolean>`coalesce((${financeMessage}), false)`;
+/** SQL: the message is a Finance answer or card (the file's own mark is read before). */
+const onFinanceMessage = sql<boolean>`coalesce((${financeMessage}), false)`;
 
 /** Whether the viewer is a member the owner invited (removed ones included: they read nothing). */
 async function isMember(db: Db, viewerId: string): Promise<boolean> {
@@ -107,7 +110,7 @@ async function memberReadable(
     .select({ burrowId: principals.burrowId, removedAt: principals.memberRemovedAt })
     .from(principals)
     .where(eq(principals.id, viewerId));
-  if (!viewer || viewer.burrowId !== burrowId || viewer.removedAt) return false;
+  if (!viewer || viewer.burrowId !== burrowId || viewer.removedAt || row.finance) return false;
   if (row.conversationId === null && !row.messageId) return isBurrowAvatar(db, burrowId, row.id);
   if (!row.messageId)
     return (
@@ -289,7 +292,7 @@ export async function dispatchAttachmentRows(
       ord: messages.ord,
       messageId: messages.id,
       threadRootId: messages.threadRootId,
-      finance: onFinanceAnswer,
+      finance: financeFile,
     })
     .from(attachments)
     .innerJoin(messages, eq(messages.id, attachments.messageId))
@@ -302,8 +305,8 @@ export async function dispatchAttachmentRows(
         ...(only ? [inArray(attachments.id, [...only])] : []),
       ),
     );
-  // A Finance answer's files go only to a turn that may be shown it in full (the same check as its words), in the
-  // answer's own place.
+  // A Finance file goes only to a turn that may be shown a Finance answer in full (the same check as its words), on a
+  // message in that turn's own place.
   const inPlace = (m: { messageId: string; threadRootId: string | null }) =>
     row.threadRootId ? (m.threadRootId ?? m.messageId) === row.threadRootId : m.threadRootId === null;
   const open = found.some((r) => r.finance && inPlace(r)) && (await financeShown());

@@ -13,22 +13,24 @@ import type { FileEntry, FileRef } from '@whombat/core';
 import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { attachments, messages, principals } from '../db/schema/index';
-import { financeMessage } from '../runtime/finance-mark';
+import { financeFile } from '../runtime/finance-mark';
 import { type AttachmentRow, toAttachment } from './service';
 
 /**
- * SQL: the attachment's message (left-joined as `messages`) is none, or not a Finance answer or card: what the owner's
- * books showed stays with the owner and the turns that have it in view.
+ * SQL: the attachment (its message left-joined as `messages`) is no Finance file: neither on a Finance answer or card
+ * nor ever was. What the owner's books showed stays with the owner and the turns that have it in view, also once its
+ * message is deleted.
  */
-export const notOnFinanceAnswer = sql`(${messages.id} is null or not coalesce((${financeMessage}), false))`;
+export const notFinanceFile = sql`(not ${financeFile})`;
 
 /**
  * SQL: the attachment row `a` (aliased as the table) with its message `m` (left-joined on `a.message_id`) is in Files.
  * People see a message's file there when a person sent it or someone saved it (FS-14); agents (`forAgents`) also see the
  * files agents posted that nobody saved (FS-15), so their work stays within reach. Agents never see a website visitor's
  * screenshots (the files on a Whombat Feedback report's root message, FB-F3-12): the report's assessment and its handoff
- * get them as the dispatch's attachments, not through Files (FS-D02). Nor a file on a Finance answer or card, saved or
- * not: it reaches only a turn with Finance in view, in its own place, as the files it is shown (`files/access.ts`).
+ * get them as the dispatch's attachments, not through Files (FS-D02). Nor a Finance file, saved or not: one on a Finance
+ * answer or card reaches only a turn with Finance in view, in its own place, as the files it is shown (`files/access.ts`);
+ * one whose message is gone has no place left, and only the owner reads it.
  */
 export function inFiles(forAgents = false) {
   const live = sql`(${messages.id} is not null and ${messages.deletedAt} is null and ${messages.conversationId} = ${attachments.conversationId})`;
@@ -36,7 +38,7 @@ export function inFiles(forAgents = false) {
     ? sql`(${live} and not ${messages.outsidersRun})`
     : sql`(${live} and exists (select 1 from ${principals} as uploader where uploader.id = ${attachments.uploadedById} and uploader.kind = 'person'))`;
   const visitor = forAgents
-    ? sql` and (${messages.id} is null or ${messages.card} is null or ${messages.card}->>'kind' <> 'report') and ${notOnFinanceAnswer}`
+    ? sql` and (${messages.id} is null or ${messages.card} is null or ${messages.card}->>'kind' <> 'report') and ${notFinanceFile}`
     : sql``;
   return sql`(${attachments.state} = 'ready' and ${attachments.filesRemovedAt} is null and ${attachments.conversationId} is not null and (${attachments.filedAt} is not null or ${shared})${visitor})`;
 }

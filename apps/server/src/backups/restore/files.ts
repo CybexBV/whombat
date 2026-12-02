@@ -1,7 +1,7 @@
 /**
  * Restoring Files (BF-04): a file on a message that came back is already here (the messages put it in Files as it
  * was); any other one comes back saved straight into its conversation's Files, in its folder, with its bytes from the
- * backup (one copy per sha256 in the file store).
+ * backup (one copy per sha256 in the file store). A Finance file comes back with its Finance mark either way.
  */
 import { attachmentUrl, type BackupFileRecord, type BackupFilesLine, newId } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -19,10 +19,13 @@ async function file(run: RestoreRun, r: BackupFileRecord): Promise<RecordOutcome
   if (mapped) {
     if (run.dry || run.isStandIn(mapped)) return 'unchanged';
     const [row] = await run.tx.select().from(attachments).where(eq(attachments.id, mapped));
-    if (row && !row.filedAt) {
+    if (row && (!row.filedAt || (r.finance && !row.finance))) {
       await run.tx
         .update(attachments)
-        .set({ filedAt: new Date(r.addedAt), folder: r.folder })
+        .set({
+          ...(row.filedAt ? {} : { filedAt: new Date(r.addedAt), folder: r.folder }),
+          ...(r.finance ? { finance: true } : {}),
+        })
         .where(eq(attachments.id, row.id));
     }
     return 'unchanged';
@@ -73,6 +76,7 @@ async function file(run: RestoreRun, r: BackupFileRecord): Promise<RecordOutcome
     folder: r.folder,
     filedAt: addedAt,
     filedById: who(filer ?? uploader),
+    finance: r.finance === true,
   });
   run.remember(r.id, id, 'file');
   run.touched.add(conversationId);
