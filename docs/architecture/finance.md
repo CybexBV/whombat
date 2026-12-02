@@ -824,7 +824,9 @@ the list. One entry comes with its trail:
   (cursor `date|number|line`). Each row names its document, dossier and bank line. A page's account, opening, the sum
   before its cursor, its lines and their dossiers are read in one snapshot.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
-  dossier's fields), original amount (reversals come off it) and dossier, each from that side's own first booking. Sums
+  dossier's fields), original amount (reversals come off it; for an item an opening import brought, what the opening
+  imports posted on it, so a later file's correction changes it and is never read as paid) and dossier, each from that
+  side's own first booking. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
   (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
 - **VAT return** (`vat.ts`), for books kept in euros only: in another base currency it, the comparison and their
@@ -1210,7 +1212,8 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
   from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
-  of them; past 50 pages of 200 it says so), the VAT return with all its lines to review counted and *Show more* for
+  of them; past 50 pages of 200 it says so; one part paid says so beside its due date), the VAT return with all its
+  lines to review counted and *Show more* for
   those past the first 500, and a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
   figures differ by cents), with Explain, the explanation given, and a CSV of each. While the accountant's figures are

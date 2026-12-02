@@ -281,6 +281,80 @@ describe('open items, page by page', () => {
   });
 });
 
+describe('an opening balance’s open invoice corrected', () => {
+  it('says what it came to after the correction, and only a payment as paid', async () => {
+    const adminId = await administration('Corrected item', '2027-01-01');
+    const itemsFile = (amount: string) =>
+      Buffer.from(
+        [
+          'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort',
+          `Example Trading B.V.;C1;15-12-2026;;${amount};debiteur`,
+        ].join('\n'),
+      );
+    for (const [name, amount] of [
+      ['provisional', '100,00'],
+      ['definitive', '80,00'],
+    ] as const) {
+      const doc = await upload(`openstaande-posten-${name}.csv`, itemsFile(amount), adminId);
+      const imp = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+      expect(await run(imp.id), name).toMatchObject({ status: 'done' });
+    }
+    const item = async () => {
+      const res = await call('GET', `/reports/open-items?administrationId=${adminId}&at=2027-12-31`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().items[0];
+    };
+    // Corrected from €100 to €80 by the second file: nothing of it was paid.
+    const corrected = await item();
+    expect(corrected).toMatchObject({ invoiceNumber: 'C1', open: 8000, original: 8000 });
+
+    // €30 of it paid in cash: that is paid, and the rest stays open.
+    const made = await call('POST', '/proposals', {
+      administrationId: adminId,
+      kind: 'memorial',
+      entryDate: '2027-02-01',
+      description: 'Paid in cash',
+      lines: [
+        { ...cashLine('1000', 3000, 0) },
+        {
+          ...cashLine('1300', 0, 3000),
+          itemRef: corrected.itemRef,
+          counterpartyId: corrected.counterpartyId,
+        },
+      ],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const id = made.json().proposal.id as string;
+    const approved = await call('POST', `/proposals/${id}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `approve-${id}`,
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(await item()).toMatchObject({ open: 5000, original: 8000 });
+  });
+});
+
+/** A plain journal line for a proposal of the test's own. */
+function cashLine(accountCode: string, debit: number, credit: number) {
+  return {
+    accountCode,
+    debit,
+    credit,
+    description: 'Test',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    sourceCurrency: null,
+    sourceAmount: null,
+    fxRate: null,
+    fxSource: null,
+    counterpartyId: null,
+    itemRef: null,
+    documentId: null,
+    bankLineId: null,
+  };
+}
+
 describe('an audit file', () => {
   it('ties a closed month of the accountant’s balances to the books, to the cent', async () => {
     const adminId = await administration('Audit', '2026-01-01', FIXTURE_COMPANY);

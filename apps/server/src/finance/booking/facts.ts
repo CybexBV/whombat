@@ -102,7 +102,8 @@ export interface OpenItemRow extends OpenItemFacts {
   entryDate: string;
   /**
    * What the item came to in its own direction before payments (invoices and credit notes on it), less what reversals
-   * took back.
+   * took back. An opening balance's item is what the opening imports posted on it, corrections included: what is open
+   * apart from that was paid (or settled another way).
    */
   original: number;
   dossierId: string | null;
@@ -142,6 +143,9 @@ async function readOpenItems(
     inArray(financeAccounts.role, roles),
     ...(options.at ? [lte(financeEntries.entryDate, options.at)] : []),
   ];
+  // What an opening import posts on an item says what the item came to on the books' first day: a later opening file
+  // that corrects it (€100 to €80) changes what it came to, both ways, and is never a payment of it.
+  const opening = sql`(${financeEntries.kind} = 'opening' and ${financeEntries.importId} is not null)`;
   const sums = await db
     .select({
       adminId: financeLines.adminId,
@@ -152,10 +156,14 @@ async function readOpenItems(
         exactCents,
       ),
       // A reversal's lines take back the side of what they undo, so they come off the original rather than add to it.
-      debits: sql<number>`coalesce(sum(case when ${financeEntries.reversesEntryId} is null
-        then ${financeLines.debit} else -${financeLines.credit} end), 0)`.mapWith(exactCents),
-      credits: sql<number>`coalesce(sum(case when ${financeEntries.reversesEntryId} is null
-        then ${financeLines.credit} else -${financeLines.debit} end), 0)`.mapWith(exactCents),
+      debits:
+        sql<number>`coalesce(sum(case when ${opening} then ${financeLines.debit} - ${financeLines.credit}
+        when ${financeEntries.reversesEntryId} is null then ${financeLines.debit}
+        else -${financeLines.credit} end), 0)`.mapWith(exactCents),
+      credits:
+        sql<number>`coalesce(sum(case when ${opening} then ${financeLines.credit} - ${financeLines.debit}
+        when ${financeEntries.reversesEntryId} is null then ${financeLines.credit}
+        else -${financeLines.debit} end), 0)`.mapWith(exactCents),
       firstDate: sql<string>`min(${financeEntries.entryDate})::text`,
       counterpartyId: sql<string | null>`max(${financeLines.counterpartyId})`,
     })

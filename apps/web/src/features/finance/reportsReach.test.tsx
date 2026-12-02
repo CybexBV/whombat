@@ -1,11 +1,11 @@
 /**
  * Every row of Finance's reports is reachable on the web (Whombat finance.md): an account's ledger past its first 200
  * lines, each line's entry opening where it came from, and the VAT return's lines to review past the first 500 with
- * their true count.
+ * their true count. An open invoice keeps its due date when it was corrected or part paid.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceEntry, LedgerRow } from '@whombat/core';
+import type { FinanceEntry, LedgerRow, OpenItem } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -165,5 +165,52 @@ describe('the VAT return’s lines to review', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-review-line]')).toHaveLength(501));
     expect(document.querySelector('[data-review-line="fln_review0500"]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+});
+
+describe('an open invoice', () => {
+  const item = (over: Partial<OpenItem>): OpenItem => ({
+    itemRef: 'fcp_example:VH-1',
+    side: 'receivable',
+    counterpartyId: null,
+    counterpartyName: 'Example Customer B.V.',
+    invoiceNumber: 'VH-1',
+    entryDate: '2026-01-05',
+    original: 10000,
+    open: 8000,
+    dossierId: null,
+    dueDate: '2099-02-04',
+    ...over,
+  });
+
+  it('keeps its due date beside what was paid of it', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    answer(services, {
+      [f.reportsOpenItems.id]: () => ({ items: [item({})], nextCursor: null }),
+    });
+    renderApp(`/finance/reports?report=open&admin=${HOLD}`, services);
+    const owed = await waitFor(() => {
+      const card = document.querySelector('[data-open-items="receivable"]');
+      expect(card?.textContent).toContain('Example Customer B.V.');
+      return card as HTMLElement;
+    });
+    expect(owed.textContent).toMatch(/Part paid/);
+    expect(owed.textContent).toMatch(/Due /);
+  });
+
+  it('says nothing was paid of an invoice the opening balance corrected', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    // Corrected from €100 to €80 by a later opening file: its original is what the books now hold.
+    answer(services, {
+      [f.reportsOpenItems.id]: () => ({ items: [item({ original: 8000 })], nextCursor: null }),
+    });
+    renderApp(`/finance/reports?report=open&admin=${HOLD}`, services);
+    const owed = await waitFor(() => {
+      const card = document.querySelector('[data-open-items="receivable"]');
+      expect(card?.textContent).toContain('Example Customer B.V.');
+      return card as HTMLElement;
+    });
+    expect(owed.textContent).not.toMatch(/Part paid/);
+    expect(owed.textContent).toMatch(/Due /);
   });
 });

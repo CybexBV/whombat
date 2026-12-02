@@ -533,14 +533,16 @@ function OpenItems({
             </div>
             <div className={fin.fg}>
               <b>{fmt.money(i.open, admin.baseCurrency)}</b>
+              {/* What was paid of it, and still when it is due: part paid, the rest is due all the same. */}
               {i.open !== i.original ? (
-                <small>
+                <small data-part-paid="">
                   {t('fin.rep.partPaid', {
                     paid: fmt.money(i.original - i.open, admin.baseCurrency),
                     original: fmt.money(i.original, admin.baseCurrency),
                   })}
                 </small>
-              ) : i.dueDate && daysLate(i.dueDate, day) > 0 ? (
+              ) : null}
+              {i.dueDate && daysLate(i.dueDate, day) > 0 ? (
                 <small className={fin.warnText} data-late="">
                   {fmt.tp('fin.rep.late', daysLate(i.dueDate, day))}
                 </small>
