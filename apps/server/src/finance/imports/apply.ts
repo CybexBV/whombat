@@ -3,7 +3,7 @@
  * twice: accounts and counterparties are found before they are made, an opening balance posts only what differs from
  * what is posted, a statement, line or payroll run that is there is skipped, and the accountant's figures are replaced.
  */
-import { type FinanceChangeArea, type ImportProblem, type JsonValue, newId } from '@whombat/core';
+import { type FinanceChangeArea, type JsonValue, newId } from '@whombat/core';
 import { and, eq, gt, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -29,6 +29,7 @@ import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { balanceLines, itemLines } from './opening';
 import { payrollProposal, payrollRunHash } from './payroll';
+import { changedRunAt, saidRuns } from './payroll-said';
 import { postedBalances, postedItems } from './posted';
 import { PAYROLL_PROVIDER } from './sizes';
 import type { ImportRow } from './views';
@@ -377,8 +378,9 @@ async function storeReferenceVat(
 /**
  * Each run once (by administration, provider and run), with one draft proposal for the owner to approve. A run that is
  * there already with the same period and lines is a repeat and is skipped. One that is there with another period or
- * other lines is skipped only when the preview said so (`payrollChanges`); otherwise it came in after the preview,
- * which then showed it as new, and the chunk is refused as stale with the run named, so a new preview says it.
+ * other lines is skipped only when the preview said that run, by its full reference (`saidRuns`); otherwise it came in
+ * after the preview, which then showed it as new, and the chunk is refused as stale with the run named, so a new
+ * preview says it.
  * Compared under the box's lock, so nothing comes in between. A run this same import stored before it stopped and was
  * previewed again is what it brought in, counted as made (with its draft), not as a repeat.
  */
@@ -388,10 +390,8 @@ async function storePayrollRuns(
   work: Extract<ChunkWork, { type: 'payroll' }>,
   c: ChunkContext,
 ): Promise<ChunkDone> {
-  // Only a change the preview's list shows counts as said: one its preview kept but cut off the list nobody saw.
-  const said = new Set(
-    saidChanged(importNext(c.imp.progress.next).depends?.payrollChanged ?? [], c.imp.preview?.problems ?? []),
-  );
+  // Only a change the preview's list showed for that very run counts as said.
+  const said = saidRuns(importNext(c.imp.progress.next).depends, c.imp.preview?.problems ?? []);
   const read = await payrollChanges(tx, c.admin.id, work.runs, c.imp.id);
   refuseUnsaidChanges(work.runs, read.changed, said);
   const chart = await chartOf(tx, c.admin.id);
@@ -461,7 +461,7 @@ async function storePayrollRuns(
 
 /** A run that changed since it was imported, which the preview didn't say: stale, with each such run named. */
 function refuseUnsaidChanges(
-  runs: readonly { runRef: string }[],
+  runs: readonly { runRef: string; line?: number }[],
   changed: ReadonlySet<string>,
   said: ReadonlySet<string>,
 ): void {
@@ -473,18 +473,9 @@ function refuseUnsaidChanges(
       {
         problems: unsaid
           .slice(0, 200)
-          .map((r) => ({ code: 'duplicate', at: changedRunAt(r.runRef), blocking: true })),
+          .map((r) => ({ code: 'duplicate', at: changedRunAt(r.runRef, r.line), blocking: true })),
       },
     );
-}
-
-/** Where a run that changed since it was imported is said, by the preview and by the chunk that refuses it. */
-export const changedRunAt = (runRef: string) => `${`run ${runRef}`.slice(0, 80)} changed`.slice(0, 80);
-
-/** Of the changed runs a preview kept, the ones its list of problems shows: only those were said. */
-export function saidChanged(changed: readonly string[], problems: readonly ImportProblem[]): string[] {
-  const shown = new Set(problems.filter((p) => p.code === 'duplicate' && !p.blocking).map((p) => p.at));
-  return changed.filter((runRef) => shown.has(changedRunAt(runRef)));
 }
 
 /**

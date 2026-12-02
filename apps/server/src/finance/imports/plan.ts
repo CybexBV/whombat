@@ -85,6 +85,7 @@ export async function planImport(
             type: 'payroll',
             runs: runs.map((r) => ({
               runRef: r.runRef,
+              line: r.line,
               period: r.period,
               lines: r.lines.map((l) => ({
                 accountCode: l.accountCode,

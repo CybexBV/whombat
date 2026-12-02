@@ -5,7 +5,8 @@
  * still be so when it runs and at each chunk; a part of the opening left half posted, or not started while the other
  * posted, keeps months closed to closing until that same part is whole; a ledger account a bank account is booked on
  * stays a bank asset; a CSV that names its company or its day is checked against them; a corrected payroll run is known
- * by the run's own fingerprint, and one imported after the preview is compared under the lock.
+ * by the run's own fingerprint and said by its full reference, and one imported after the preview is compared under the
+ * lock.
  * Needs Postgres: imports commit in chunks through the pipeline, statements, entries and half-posted parts are rows
  * read under the box's lock, and the journal's guards are triggers.
  */
@@ -800,7 +801,7 @@ describe('a payroll file with changed runs among many warnings', () => {
       (_, i) => [`${prefix}${String(i + 1).padStart(3, '0')}`, period, amount] as const,
     );
   const said = async (importId: string) =>
-    importNext((await statusOf(importId))?.progress.next).depends?.payrollChanged;
+    importNext((await statusOf(importId))?.progress.next).depends?.payrollSaid;
   const problemsOf = (imp: { preview: { problems: { code: string; at: string | null }[] } }) =>
     imp.preview.problems.map((p) => `${p.code} @ ${p.at}`);
 
@@ -875,7 +876,10 @@ describe('a payroll file with changed runs among many warnings', () => {
     expect(await said(imp.id)).toEqual(['LR-CHANGED']);
     // As a preview an earlier release kept: the run in what it kept, its warning cut off the list.
     await t.services.sql`
-      update finance_imports set preview = jsonb_set(preview, '{problems}', '[]'::jsonb) where id = ${imp.id}
+      update finance_imports
+      set preview = jsonb_set(preview, '{problems}', '[]'::jsonb),
+          progress = jsonb_set(progress, '{next,depends}', '{"payrollChanged":["LR-CHANGED"]}'::jsonb)
+      where id = ${imp.id}
     `;
     expect((await run(imp.id)).import).toMatchObject({
       status: 'failed',
@@ -883,6 +887,83 @@ describe('a payroll file with changed runs among many warnings', () => {
         code: 'stale',
         problems: [{ code: 'duplicate', at: 'run LR-CHANGED changed', blocking: true }],
       },
+    });
+  });
+
+  /** Two references of the most a run's reference holds, alike in their first 76 characters. */
+  const LONG_A = `${'LR2026/'.padEnd(76, 'X')}0001`;
+  const LONG_B = `${'LR2026/'.padEnd(76, 'X')}0002`;
+  /** A changed-run warning for the run that starts on `line`, named by its reference's start and that line. */
+  const changedOnLine = (line: number) => new RegExp(`^run LR2026/X+… line ${line} changed$`);
+
+  it('tells two long references apart, and leaves as it was only the one its preview said', async () => {
+    const adminId = await administration('Payroll long references', '2026-01-01');
+    await imported(adminId, 'loon-lang-a.csv', payrollFile([[LONG_A, '2026-01', '1.000,00']]));
+    const documentId = await upload(
+      'loon-lang-ab.csv',
+      payrollFile([
+        [LONG_A, '2026-01', '1.100,00'],
+        [LONG_B, '2026-02', '1.100,00'],
+      ]),
+      adminId,
+    );
+    const imp = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    expect(imp.preview.problems).toEqual([
+      { code: 'duplicate', at: expect.stringMatching(changedOnLine(2)), blocking: false },
+    ]);
+    expect(await said(imp.id)).toEqual([LONG_A]);
+    // The look-alike's original comes in after the preview: under the lock it is named as itself, never as said.
+    await imported(adminId, 'loon-lang-b.csv', payrollFile([[LONG_B, '2026-02', '1.000,00']]));
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'stale',
+        problems: [{ code: 'duplicate', at: expect.stringMatching(changedOnLine(4)), blocking: true }],
+      },
+    });
+    const fresh = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    expect(fresh.preview.problems.map((p: { at: string }) => p.at)).toEqual([
+      expect.stringMatching(changedOnLine(2)),
+      expect.stringMatching(changedOnLine(4)),
+    ]);
+    expect(await said(imp.id)).toEqual([LONG_A, LONG_B]);
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 0, payrollRunsSkipped: 0, payrollRunsChanged: 2 },
+    });
+  });
+
+  it('asks for a new preview when an earlier preview said two long references in the same words', async () => {
+    const adminId = await administration('Payroll earlier words', '2026-01-01');
+    const runs = (amount: string) =>
+      payrollFile([
+        [LONG_A, '2026-01', amount],
+        [LONG_B, '2026-02', amount],
+      ]);
+    await imported(adminId, 'loon-lang-1.csv', runs('1.000,00'));
+    const documentId = await upload('loon-lang-2.csv', runs('1.100,00'), adminId);
+    const imp = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    // As a preview an earlier release kept: both runs in what it kept, one warning in the words they share.
+    const words = `${`run ${LONG_A}`.slice(0, 80)} changed`.slice(0, 80);
+    await t.services.sql`
+      update finance_imports
+      set preview = jsonb_set(preview, '{problems}', ${JSON.stringify([{ code: 'duplicate', at: words, blocking: false }])}::jsonb),
+          progress = jsonb_set(progress, '{next,depends}', ${JSON.stringify({ payrollChanged: [LONG_A, LONG_B] })}::jsonb)
+      where id = ${imp.id}
+    `;
+    const refused = await run(imp.id);
+    expect(refused.res.statusCode, refused.res.body).toBe(409);
+    expect(refusal(refused.res)).toMatchObject({ code: 'stale' });
+    expect(refused.import.status).toBe('previewed');
+    const fresh = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
+    expect(fresh).toMatchObject({ id: imp.id, status: 'previewed' });
+    expect(fresh.preview.problems.map((p: { at: string }) => p.at)).toEqual([
+      expect.stringMatching(changedOnLine(2)),
+      expect.stringMatching(changedOnLine(4)),
+    ]);
+    expect((await run(imp.id)).import).toMatchObject({
+      status: 'done',
+      summary: { payrollRuns: 0, payrollRunsChanged: 2 },
     });
   });
 

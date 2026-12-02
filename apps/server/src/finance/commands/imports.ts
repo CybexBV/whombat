@@ -94,7 +94,7 @@ async function refuseChangedReads(db: Db, row: ImportRow): Promise<void> {
   if (await dependsChanged(db, row))
     throw financeError(
       'stale',
-      'Something this import’s preview read changed since: a bank account or the opening balance. Look at the preview again.',
+      'Something this import’s preview read changed since: a bank account, the opening balance, or how it named a payroll run. Look at the preview again.',
     );
 }
 

@@ -13,11 +13,12 @@ import { parseReferenceVatCsv } from '../formats/reference-vat-csv';
 import { xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import type { AdministrationRow } from '../views';
-import { changedRunAt, payrollChanges, saidChanged } from './apply';
+import { payrollChanges } from './apply';
 import { chartOf } from './chart';
 import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
 import { payrollProposal } from './payroll';
+import { changedRunAt, runAt, shownRuns } from './payroll-said';
 import { openingRevision, postedBalances, postedItems } from './posted';
 import {
   businessIdentity,
@@ -56,6 +57,8 @@ export interface PreviewRequest {
 export interface PreviewRead {
   preview: ImportPreview;
   depends: ImportDepends;
+  /** Each warning running the import relies on having shown, with the full reference of the payroll run it is about. */
+  said?: ReadonlyMap<ImportProblem, string>;
 }
 
 export async function previewImport(db: Db, request: PreviewRequest): Promise<PreviewRead> {
@@ -66,10 +69,10 @@ export async function previewImport(db: Db, request: PreviewRequest): Promise<Pr
       upload.length > 0
         ? { ...read.preview, problems: shownProblems([...upload, ...read.preview.problems]) }
         : read.preview;
-    // Running it skips a changed payroll run only when the list shows it: never one the list had no room for.
-    const changed = read.depends.payrollChanged;
-    const depends = changed
-      ? { ...read.depends, payrollChanged: saidChanged(changed, preview.problems) }
+    // Running it skips a changed payroll run only when the list shows that run's own warning: kept by the run's full
+    // reference, never one the list had no room for.
+    const depends = read.said
+      ? { ...read.depends, payrollSaid: shownRuns(read.said, preview.problems) }
       : read.depends;
     return { preview, depends };
   } catch (error) {
@@ -209,17 +212,17 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
   const chart = await chartOf(db, admin.id);
   // A run imported before is skipped; one whose period or lines changed since is said, not passed off as a repeat.
   const { known, changed } = await payrollChanges(db as Tx, admin.id, parsed.runs);
-  const said: ImportProblem[] = [];
+  const said = new Map<ImportProblem, string>();
   let lines = 0;
   for (const run of parsed.runs) {
-    const at = `run ${run.runRef}`.slice(0, 80);
+    const at = runAt(run.runRef, run.line);
     const proposal = payrollProposal(run, chart.accounts, null);
     if (!proposal) {
       problems.push({ code: 'missing_field', at: 'payroll accounts', blocking: true });
       continue;
     }
     if (changed.has(run.runRef))
-      said.push({ code: 'duplicate', at: changedRunAt(run.runRef), blocking: false });
+      said.set({ code: 'duplicate', at: changedRunAt(run.runRef, run.line), blocking: false }, run.runRef);
     if (known.has(run.runRef)) continue;
     lines += proposal.lines.length;
     if (proposal.unplaced > 0) problems.push({ code: 'unknown_account', at, blocking: false });
@@ -231,7 +234,7 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
   // Running it leaves each changed run as it was, so the list says every one of them, right after the blocking
   // problems and before the routine warnings. A file with more than the list holds is refused as too large: a smaller
   // file shows them all.
-  if (problems.filter((p) => p.blocking).length + said.length > PROBLEMS_MAX)
+  if (problems.filter((p) => p.blocking).length + said.size > PROBLEMS_MAX)
     problems.unshift({ code: 'too_large', at: 'payroll runs changed', blocking: true });
   const periods = parsed.runs.map((r) => r.period).sort();
   return {
@@ -244,10 +247,11 @@ async function previewPayroll(db: Db, admin: AdministrationRow, bytes: Uint8Arra
         credit: sumMinor(parsed.runs.map((r) => r.totals.credit)),
       },
       problems,
-      said,
+      said: [...said.keys()],
     }),
-    // The ones the list shows (`previewImport` keeps only those once the list is whole).
-    depends: { payrollChanged: [...changed] },
+    depends: {},
+    // `previewImport` keeps the runs whose warning the whole list shows.
+    said,
   };
 }
 
