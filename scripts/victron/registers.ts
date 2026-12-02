@@ -104,7 +104,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const out = generated();
   if (process.argv.includes('--check')) {
     if (readFileSync(TARGET, 'utf8') !== out) {
-      console.error('apps/server/src/victron/registers.gen.ts is stale: run pnpm exec tsx scripts/victron/registers.ts');
+      console.error(
+        'apps/server/src/victron/registers.gen.ts is stale: run pnpm exec tsx scripts/victron/registers.ts',
+      );
       process.exit(1);
     }
   } else {
