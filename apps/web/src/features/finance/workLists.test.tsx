@@ -334,6 +334,22 @@ describe('Same as another…, searched with a long paste', () => {
     await waitFor(() => expect(within(dialog).getByText(/^Nothing matches/)).toBeTruthy());
     expect(String(asked.at(-1)?.q)).toHaveLength(100);
   });
+
+  it('says when the list couldn’t be read', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const call = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) =>
+      ep.id === f.dossiersList.id
+        ? { status: 500, body: { error: { code: 'internal', message: 'Down.' } }, requestId: 'req_down' }
+        : call(ep, input, options),
+    );
+    renderApp('/finance/documents/fds_fxcloud', services);
+    await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
+    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByText(/couldn’t/i)).toBeTruthy());
+  });
 });
 
 describe('New entry', () => {
@@ -402,7 +418,7 @@ describe('New entry', () => {
 
 describe('period pickers', () => {
   /** The fixture world's businesses, keeping books since 2023. */
-  function since2023(services: AppServices) {
+  function since2023(services: AppServices, change: Partial<FinanceAdministration> = {}) {
     const call = services.client.session.call.bind(services.client.session);
     vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
       const out = await call(ep, input, options);
@@ -412,7 +428,7 @@ describe('period pickers', () => {
         ...out,
         body: {
           ...body,
-          administrations: body.administrations.map((a) => ({ ...a, startDate: '2023-01-01' })),
+          administrations: body.administrations.map((a) => ({ ...a, startDate: '2023-01-01', ...change })),
         },
       };
     });
@@ -431,5 +447,13 @@ describe('period pickers', () => {
     since2023(services);
     renderApp('/finance/reports?report=vat', services);
     await waitFor(() => expect(document.querySelector('option[value="2023-Q1"]')).toBeTruthy());
+  });
+
+  it('offer each year once in the trial balance when VAT is filed by the year', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    since2023(services, { vatPeriod: 'year' });
+    renderApp('/finance/reports?report=trial', services);
+    await waitFor(() => expect(document.querySelector('option[value="2023"]')).toBeTruthy());
+    expect(document.querySelectorAll('option[value="2024"]')).toHaveLength(1);
   });
 });

@@ -971,7 +971,9 @@ function SameAs({
             onChange={(e) => setTyped(e.target.value)}
           />
         </label>
-        {list.loaded && others.length === 0 && !list.hasMore ? (
+        {list.error && !list.loaded ? (
+          <p className={fin.txt}>{t('fin.loadFailed')}</p>
+        ) : list.loaded && others.length === 0 && !list.hasMore ? (
           <p className={fin.txt}>{asked ? t('fin.docs.noMatch', { q: asked }) : t('fin.dos.sameAsNone')}</p>
         ) : null}
         <ChoiceList label={t('fin.dos.sameAsTitle')} flush>

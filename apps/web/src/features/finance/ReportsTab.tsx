@@ -96,7 +96,8 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
     const r = trialRange(p, admin.fiscalYearStartMonth);
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
-  const choices = (report === 'trial' ? [...periods, ...years] : periods).map((p) => ({
+  // A year VAT period and a fiscal year can be the same key: each is offered once.
+  const choices = (report === 'trial' ? [...new Set([...periods, ...years])] : periods).map((p) => ({
     value: p,
     label: periodLabel(p),
   }));
