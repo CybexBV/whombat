@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
 	"github.com/CybexBV/whombat/appliance/manager/internal/clients"
@@ -64,15 +63,7 @@ func TestClientsEndpoints(t *testing.T) {
 				s.Clients = tc.clients
 			}
 			sock = filepath.Join(filepath.Dir(sock), "clients.sock")
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			go s.Listen(ctx, sock)
-			for i := 0; i < 100; i++ {
-				if _, err := os.Stat(sock); err == nil {
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
+			serve(t, s, sock)
 			resp, m := post(t, client(sock), tc.path, tc.body)
 			if resp.StatusCode != tc.status {
 				t.Fatalf("%d %v", resp.StatusCode, m)
@@ -87,10 +78,7 @@ func TestClientsEndpoints(t *testing.T) {
 	_, sock, w := start(t, me, nil)
 	s := &broker.Server{RuntimeUID: me, Engine: w.Engine, Clients: &fakeClients{}}
 	sock = filepath.Join(filepath.Dir(sock), "clients.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go s.Listen(ctx, sock)
-	time.Sleep(50 * time.Millisecond)
+	serve(t, s, sock)
 	resp, err := client(sock).Get("http://manager/v1/clients")
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("%v %v", resp, err)

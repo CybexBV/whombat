@@ -36,15 +36,7 @@ func start(t *testing.T, runtimeUID uint32, lockUIDs []uint32) (*fakecontrol.Con
 	cc := &controlapi.Client{BaseURL: fc.Server.URL, Env: "dev", DeviceID: "dev-1", Key: priv}
 	s := &broker.Server{RuntimeUID: runtimeUID, LockUIDs: lockUIDs, Control: cc, Engine: w.Engine}
 	sock := filepath.Join(filepath.Dir(w.P.HelperSock), "api.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go s.Listen(ctx, sock)
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	serve(t, s, sock)
 	return fc, sock, w
 }
 

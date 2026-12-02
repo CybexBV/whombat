@@ -1,7 +1,6 @@
 package broker_test
 
 import (
-	"context"
 	"crypto/ed25519"
 	"os"
 	"path/filepath"
@@ -35,15 +34,7 @@ func TestTicketAskedAgainIsRefreshed(t *testing.T) {
 	cc := &controlapi.Client{BaseURL: fc.Server.URL, Env: "dev", DeviceID: "dev-1", Key: priv, Now: clock}
 	s := &broker.Server{RuntimeUID: uint32(os.Getuid()), Control: cc, Engine: w.Engine, Now: clock}
 	sock := filepath.Join(filepath.Dir(w.P.HelperSock), "api.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go s.Listen(ctx, sock)
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	serve(t, s, sock)
 	c := client(sock)
 	ask := func() string {
 		t.Helper()

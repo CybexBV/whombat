@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/proto"
 	"github.com/CybexBV/whombat/appliance/manager/internal/broker"
@@ -33,15 +32,7 @@ func startChannel(t *testing.T, runtimeUID uint32, svc *updatechannel.Service) s
 	t.Helper()
 	s := &broker.Server{RuntimeUID: runtimeUID, Channel: svc}
 	sock := filepath.Join(t.TempDir(), "api.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go s.Listen(ctx, sock)
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	serve(t, s, sock)
 	return sock
 }
 

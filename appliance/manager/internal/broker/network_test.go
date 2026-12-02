@@ -61,15 +61,7 @@ func startNet(t *testing.T, runtimeUID uint32, withNet bool) (string, *wifi.Fake
 			}}
 	}
 	sock := filepath.Join(d, "api.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go s.Listen(ctx, sock)
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	serve(t, s, sock)
 	return sock, f
 }
 
