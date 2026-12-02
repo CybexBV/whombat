@@ -108,11 +108,11 @@ export function Original({
       {loaded.kind === 'pdf' ? (
         <PdfPage bytes={loaded.bytes} page={page} needle={evidence?.text ?? null} />
       ) : loaded.kind === 'image' ? (
-        <div className={fin.sheet}>
+        <div className={fin.sheet} data-theme="light">
           <img src={loaded.url} alt={doc.name} />
         </div>
       ) : loaded.kind === 'loading' ? (
-        <div className={fin.sheet}>
+        <div className={fin.sheet} data-theme="light">
           <div className={fin.sheetBlank} aria-busy="true" />
         </div>
       ) : (
@@ -181,12 +181,12 @@ function PdfPage({ bytes, page, needle }: { bytes: Uint8Array; page: number; nee
 
   if (failed)
     return (
-      <div className={fin.sheet}>
+      <div className={fin.sheet} data-theme="light">
         <div className={fin.sheetBlank}>{t('fin.dos.originalFailed')}</div>
       </div>
     );
   return (
-    <div className={fin.sheet} ref={box}>
+    <div className={fin.sheet} data-theme="light" ref={box}>
       <canvas ref={canvas} />
       {marks.map((m) => (
         <span
@@ -220,13 +220,13 @@ function TextPage({
   const text = (content.data?.pages ?? []).map((p) => p.text).join('\n\n');
   if (content.data?.status === 'pending')
     return (
-      <div className={fin.sheet}>
+      <div className={fin.sheet} data-theme="light">
         <div className={fin.sheetBlank}>{t('fin.dos.pending')}</div>
       </div>
     );
   if (!text)
     return (
-      <div className={fin.sheet}>
+      <div className={fin.sheet} data-theme="light">
         <div className={fin.sheetBlank}>
           {failed && !content.data ? t('fin.dos.originalFailed') : t('fin.dos.noText')}
         </div>
@@ -234,7 +234,7 @@ function TextPage({
     );
   const at = needle ? text.toLowerCase().indexOf(needle.toLowerCase()) : -1;
   return (
-    <div className={fin.sheet}>
+    <div className={fin.sheet} data-theme="light">
       <pre className={fin.sheetText} title={t('fin.dos.textOnly')}>
         {at >= 0 && needle ? (
           <>
