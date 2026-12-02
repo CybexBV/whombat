@@ -132,7 +132,8 @@ class WhombatLiveModule : Module() {
       if (!extras.containsKey("google.message_id")) return null
       val kind = extras.getString("kind") ?: return null
       val ref = extras.getString("ref") ?: return null
-      val from = extras.getString("from")?.ifBlank { null }
+      // `from` in these extras is Firebase's own sender id; which Whombat sent it is `sentBy`.
+      val from = extras.getString("sentBy")?.ifBlank { null }
       extras.keySet().toList().forEach { intent.removeExtra(it) }
       return LiveNotifications.pushTapUrl(kind, ref, from)
     }
