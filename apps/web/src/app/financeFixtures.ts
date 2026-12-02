@@ -31,6 +31,7 @@ import {
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
+import { businessFigures, todoAnswer } from './financeFixtureTodo';
 import {
   addDocument,
   addDossier,
@@ -481,6 +482,34 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
               }
             : {}),
         });
+      }
+      // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
+      case f.todo.id:
+        return json(todoAnswer(world, query));
+      case f.overview.id: {
+        const only = q('administrationId');
+        const day = today();
+        const businesses = [];
+        for (const a of world.admins) {
+          if (only && a.id !== only) continue;
+          const read = async (ep: Ep, extra: Record<string, string>) =>
+            (await answer(ep, {}, new URLSearchParams({ administrationId: a.id, ...extra }), req)).json();
+          const vat = (await read(f.reportsVat, { period: vatPeriodOf(day, a.vatPeriod) })) as {
+            rubrics: VatRubricRow[];
+            toReview: unknown[];
+          };
+          const open = (await read(f.reportsOpenItems, {})) as { items: OpenItem[] };
+          // Trading claims VAT back this quarter, as the mock has it; Holding pays what its return says.
+          const vat5g = a.id === TRADE ? -21400 : (vat.rubrics.find((r) => r.rubric === '5g')?.vat ?? 0);
+          businesses.push(
+            businessFigures(world, a.id, day, {
+              vat5g,
+              toReview: a.id === TRADE ? 0 : vat.toReview.length,
+              items: open.items,
+            }),
+          );
+        }
+        return json({ businesses });
       }
       case f.proposalsList.id: {
         const only = q('administrationId');
