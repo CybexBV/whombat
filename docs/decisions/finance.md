@@ -546,3 +546,30 @@ migration (`0064_finance_details`, expand only); every new contract field is opt
 | FIN-460 | **Finance's Inbox items carry Finance's sign and “Finance” before their time,** told by their `finance` ref in the shared client, on web and phone. | The mock, without a new subject kind in the contracts. |
 | FIN-461 | **No “today” upload count and no detail lines per VAT rubric yet.** The server has no day in the owner's time zone for uploads, and the VAT return gives one count per rubric. | Showing them would mean inventing figures the server doesn't give. |
 | FIN-462 | **At phone width a document's page starts at its back link.** *Approve and book* takes the row, *Not an invoice* and *Same as another…* move under ⋯, and the Finance header and tabs are hidden there. | The mock's phone page: one main action within thumb's reach. |
+
+## Redesign: server
+
+Lane S, 2026-12-02: the server side of the Finance redesign (To do, the overview, a booked line's VAT code, a
+document's payment, profit and loss as a file, the Inbox opening To do). No migration.
+
+| # | Decision | Why |
+|---|---|---|
+| FIN-1350 | **To do places the whole box, then cuts it to the business asked for,** so a `paid_by_other` question in one business hides its bank line in the other too. The counts are of the scope; group and reason filters apply after counting. | One item never shows twice across businesses, and the tabs' counts don't change with the filter. |
+| FIN-1351 | **To do shows one item per open question;** two questions about one dossier are two items, and the dossier and its draft are hidden behind them. | Each question has its own answer; a draft waits until its dossier's questions are answered. |
+| FIN-1352 | **A `ready` dossier without a draft, and a `new` dossier with a problem, are `look` items;** a `new` dossier without a problem only counts as being read. | Both need the owner to look; one still being read has nothing to act on yet. |
+| FIN-1353 | **To do's order is group (ready, choice, look), then date with undated items last, then key;** the cursor is `group|date|key`. | Stable paging, the oldest work first. |
+| FIN-1354 | **To do reads at most 5,000 rows of each kind, oldest first.** | A bounded read; a box that far behind sees its oldest work first and the rest as it clears. |
+| FIN-1355 | **A bank line and a document are related when `scoreBankMatch` finds the exact amount plus a number, reference, IBAN or name, in one business, and exactly one fits;** two fits relate nothing. | A wrong link is worse than none; the owner decides when it isn't clear. |
+| FIN-1356 | **To do's suggested business is routing's when it asks with one candidate it had evidence for** (not `no_evidence`, not `not_ours`). | Only a lean with a reason is worth a one-tap answer. |
+| FIN-1357 | **`finance.todo` takes an optional `reason`** that keeps only questions with it, the counts staying over everything. A small contract addition. | An Inbox item opens To do on its own reason. |
+| FIN-1358 | **A document's payment is the bank line a proposed or booked line's proposal settles its item with, else its one fitting `new` line without a draft (no proposal), else none.** | The page shows what pays the document, and what probably will. |
+| FIN-1359 | **The overview's bank sums each bank account's last statement in the books' currency, plus the ledger balance of an account without statements, counting a shared ledger account once;** the gaps between statements are its unexplained part. | The figure a person checks against the bank, without counting a ledger account twice. |
+| FIN-1360 | **The overview's result runs from the fiscal year's start, or the books' first day when later, to today; last year's covers the same days only when the books go back that far.** | Comparing with a year the books don't hold would show a false zero. |
+| FIN-1361 | **The overview counts owed parties by counterparty; an open item without one counts as its own party.** | Every open item is somebody's, even when Whombat doesn't know whose. |
+| FIN-1362 | **A booked line's VAT code changes by reversing the entry on its own day and posting a corrected copy as the owner's posted proposal;** the dossier and bank line stay booked, the bank line by the copy. | The journal never changes, and the document and payment keep pointing at a live booking. |
+| FIN-1363 | **A code without VAT (none, exempt, 0%) folds the VAT lines beside the line into it,** so the invoice's total stays and what was VAT becomes cost or turnover. | VAT that can't be claimed is part of the cost; the entry stays balanced without a new line. |
+| FIN-1364 | **A code at another rate than the VAT booked beside the line is refused (`proposal_problems`, `vat_review`), and so is a fold that leaves nothing or has no line to take it (`unbalanced`).** Reverse charge rests on the posting checks. | Working VAT out again from fixed invoice amounts would guess; the owner books that one again by hand. |
+| FIN-1365 | **The reversal posts under the owner's key and the copy under `<key>.copy`, keeping the entry's import;** the same key again answers the first correction. | Idempotent with two postings, and a key the apps can't send never collides. |
+| FIN-1366 | **`finance.entriesSetVat` has no assistant form, and the reversal's reason is “VAT code changed” in the box's language.** | Changing posted books is the owner's own act, as reversing is. |
+| FIN-1367 | **A VAT return that holds an entry and its reversal lists neither to review.** Extends FIN-1110. | A line corrected by reversing it leaves the list, as its figures already do. |
+| FIN-1368 | **Finance's Inbox items open `/finance/todo?admin=…&reason=…`;** an app from `FINANCE_MINOR` up to before `FINANCE_TODO_MINOR` gets `/finance/questions?…`. | Each app opens a page it has. |

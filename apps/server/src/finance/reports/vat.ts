@@ -241,11 +241,12 @@ async function readVatReport(
         ),
       ),
     );
-  // In the journal's order, the order the cursor pages them in.
+  // In the journal's order, the order the cursor pages them in. An entry and its reversal both in the return add up
+  // to nothing, so neither waits on the owner: a line corrected by reversing it (a VAT code changed) leaves the list.
   const review = result.toReview
     .flatMap((r): VatReviewLine[] => {
       const l = r.ref ? lineOf.get(r.ref) : undefined;
-      return l
+      return l && !cancelled.has(l.entryId)
         ? [
             {
               lineId: l.lineId,

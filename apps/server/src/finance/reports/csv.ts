@@ -1,6 +1,6 @@
 /**
- * Finance's reports as CSV (`finance.exportsCsv`, docs/architecture/finance.md): the journal, one account's ledger,
- * the trial balance, open items, the VAT return and the comparison with the accountant's figures. A file is a record
+ * Finance's reports as CSV (`finance.exportsCsv`, docs/architecture/finance.md): profit and loss, the journal, one
+ * account's ledger, the trial balance, open items, the VAT return and the comparison with the accountant's figures. A file is a record
  * for the accountant or a spreadsheet: English column names whatever the owner's language, amounts as plain decimals
  * with a point (`-1234.50`), dates as `YYYY-MM-DD`, and spreadsheet formulas neutralised (`toCsv`). Reads only: the
  * comparison shows the differences as last kept, or one line saying it waits for the accountant's figures to finish
@@ -11,7 +11,7 @@
  * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
 import { type PeriodKey, toCsv } from '@whombat/core';
-import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
+import { currencyExponent, minorToDecimal, profitAndLoss } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines } from '../../db/schema/index';
@@ -23,7 +23,14 @@ import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './bala
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
 import { vatReturnWhole } from './vat';
 
-export type FinanceCsvReport = 'journal' | 'ledger' | 'trial_balance' | 'open_items' | 'vat' | 'comparison';
+export type FinanceCsvReport =
+  | 'profit_loss'
+  | 'journal'
+  | 'ledger'
+  | 'trial_balance'
+  | 'open_items'
+  | 'vat'
+  | 'comparison';
 
 export interface CsvQuery {
   report: FinanceCsvReport;
@@ -115,6 +122,19 @@ async function csvOf(
   let name: string;
 
   switch (query.report) {
+    case 'profit_loss': {
+      // The trial balance's days and figures, so the two files always agree.
+      const pl = profitAndLoss(await trialBalance(db, administration, from, to));
+      rows = [
+        ['account', 'name', 'type', 'amount'],
+        ...[...pl.revenue, ...pl.expenses].map((r) => [r.code, r.name, r.type, money(r.amount)]),
+        ['total revenue', null, 'revenue', money(pl.totalRevenue)],
+        ['total expenses', null, 'expense', money(pl.totalExpenses)],
+        ['result', null, null, money(pl.result)],
+      ];
+      name = `profit-loss-${span}`;
+      break;
+    }
     case 'journal': {
       const lines = await db
         .select({

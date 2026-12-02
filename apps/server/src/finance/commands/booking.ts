@@ -10,10 +10,12 @@ import {
   FinanceBankLineId,
   FinanceDate,
   FinanceEntryId,
+  FinanceLineId,
   FinanceProposalCreateBody,
   FinanceProposalId,
   FinanceProposalUpdateBody,
   IdempotencyKey,
+  VatCode,
 } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -37,6 +39,7 @@ import {
   updateProposal,
 } from '../booking/proposals';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
+import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import type { ProposalRow } from '../views';
 
@@ -123,6 +126,24 @@ export const financeReverseEntry = financeCommand({
       if (freed.includes('questions')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return out;
+  },
+});
+
+/**
+ * The owner's VAT code for a posted line: the entry is reversed and a corrected copy posted on its own day
+ * (`ledger/correct.ts`). Only the owner: it undoes a booking as a reversal does, and no tool of the assistant asks it.
+ */
+export const financeSetEntryVat = financeCommand({
+  name: 'finance_set_entry_vat',
+  schema: z.object({
+    entryId: FinanceEntryId,
+    lineId: FinanceLineId,
+    vatCode: VatCode.exclude(['review']),
+    idempotencyKey: IdempotencyKey,
+    reason: z.string().trim().min(1).max(300),
+  }),
+  async apply(tx, ctx, input, { ownerId }) {
+    return setEntryVat(tx, ctx, input, ownerId);
   },
 });
 
@@ -213,6 +234,7 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeRejectProposal,
   financeApproveProposal,
   financeReverseEntry,
+  financeSetEntryVat,
   financeBankAct,
   financeDraftDossiers,
   financeMatchBankLines,

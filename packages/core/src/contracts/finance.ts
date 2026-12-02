@@ -468,7 +468,10 @@ export const FinanceDossierAnswer = z.object({
    * The bank line that pays it, when Whombat sees exactly one: matched by a draft or a booking, or waiting for the
    * invoice to be booked first. With that line's draft or booked proposal when there is one. Absent from older servers.
    */
-  payment: z.object({ bankLine: FinanceBankLine, proposal: FinanceProposal.nullable() }).nullable().optional(),
+  payment: z
+    .object({ bankLine: FinanceBankLine, proposal: FinanceProposal.nullable() })
+    .nullable()
+    .optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 
@@ -869,6 +872,8 @@ export const FinanceTodoQuery = z.object({
   staging: QueryBool.optional(),
   /** One group; absent gives every group, `ready` first, then `choice`, then `look`. */
   group: TodoGroup.optional(),
+  /** Only the questions with this reason (what an Inbox item opens); the counts stay over everything. */
+  reason: QuestionReason.optional(),
   ...Page,
 });
 export const FinanceTodoList = z.object({

@@ -55,6 +55,7 @@ export const FINANCE = splitPairs({
   ],
   'finance.inbox.noBusiness': ['No business chosen yet.', 'Nog geen bedrijf gekozen.'],
   'finance.inbox.open': ['Open', 'Openen'],
+  'finance.entry.vatChanged': ['VAT code changed', 'Btw-code gewijzigd'],
   'finance.inbox.olderApp': [
     'Update the Whombat app to answer this, or open Whombat in a browser.',
     'Werk de Whombat-app bij om dit te beantwoorden, of open Whombat in een browser.',

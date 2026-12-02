@@ -1,11 +1,13 @@
 /**
  * Finance's booking routes (docs/architecture/finance.md): proposals (list, read with what keeps each from being
- * approved, make, change, approve, reject) and the journal (list, read with its trail, reverse). Owner only
+ * approved, make, change, approve, reject) and the journal (list, read with its trail, reverse, a line's VAT code). Owner only
  * (`financeRoute`); every change goes through a command (`../commands/booking`).
  */
 import { api } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { financeProposals } from '../../db/schema/index';
+import { tServer } from '../../i18n/catalog';
+import { burrowLocale } from '../../i18n/locale';
 import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
@@ -16,6 +18,7 @@ import {
   financeCreateProposal,
   financeRejectProposal,
   financeReverseEntry,
+  financeSetEntryVat,
   financeUpdateProposal,
 } from '../commands/booking';
 import { financeRoute } from '../module';
@@ -91,5 +94,21 @@ export const financeBookingRoutes: RouteDef[] = [
     const [entry, reversal] = await loadEntries(ctx.services.db, [out.reversedEntryId, out.entryId]);
     if (!entry || !reversal) throw notFound('Entry');
     return { entry, reversal };
+  }),
+
+  financeRoute(F.entriesSetVat, async (ctx) => {
+    const out = await commitAs(ctx, financeSetEntryVat, {
+      entryId: ctx.params.entryId,
+      ...ctx.body,
+      // The reversal says why in the box's own language, as the owner would have written it.
+      reason: tServer(await burrowLocale(ctx.services), 'finance.entry.vatChanged'),
+    });
+    const [entry, reversal, correction] = await loadEntries(ctx.services.db, [
+      out.entryId,
+      out.reversalId,
+      out.correctionId,
+    ]);
+    if (!entry || !reversal || !correction) throw notFound('Entry');
+    return { entry, reversal, correction };
   }),
 ];

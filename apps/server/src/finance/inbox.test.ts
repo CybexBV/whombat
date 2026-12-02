@@ -1,6 +1,6 @@
-import { FINANCE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { financeInboxItem, financeQuestionsHref, readsFinance } from './inbox';
+import { financeInboxItem, financeTodoHref, readsFinance, readsTodo } from './inbox';
 
 const since = new Date('2026-12-01T09:00:00Z');
 
@@ -15,7 +15,7 @@ describe('Finance in the Inbox', () => {
       ref: { kind: 'finance', id: 'fad_holding00001:amounts_mismatch' },
       kind: 'alert',
       at: since.toISOString(),
-      href: '/finance/questions?admin=fad_holding00001&reason=amounts_mismatch',
+      href: '/finance/todo?admin=fad_holding00001&reason=amounts_mismatch',
     });
     expect(item.title).toContain('3');
     expect(item.body).toContain('Holding');
@@ -32,7 +32,7 @@ describe('Finance in the Inbox', () => {
     };
     const en = financeInboxItem(group, 'en');
     const nl = financeInboxItem(group, 'nl');
-    expect(en.href).toBe(financeQuestionsHref(null, 'choose_administration'));
+    expect(en.href).toBe(financeTodoHref(null, 'choose_administration'));
     expect(en.href).toContain('admin=staging');
     expect(en.title).not.toBe(nl.title);
     expect(en.body).not.toBe(nl.body);
@@ -61,5 +61,8 @@ describe('Finance in the Inbox', () => {
     expect(readsFinance(undefined)).toBe(true);
     expect(readsFinance(FINANCE_MINOR)).toBe(true);
     expect(readsFinance(FINANCE_MINOR - 1)).toBe(false);
+    expect(readsTodo(undefined)).toBe(true);
+    expect(readsTodo(FINANCE_TODO_MINOR)).toBe(true);
+    expect(readsTodo(FINANCE_TODO_MINOR - 1)).toBe(false);
   });
 });

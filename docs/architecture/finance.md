@@ -32,13 +32,15 @@ the web screens. The phone has no Finance screens: its links open the web app.
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
+  - `todo.ts` and `overview.ts`: To do and each business's figures (served by `routes/todo.ts`);
   - `start.ts`: what starts with the server (`startFinance`), and `principal.ts`, Finance's own signer for the work it
     does by itself (reading documents, routing, drafts);
   - `ledger/`;
   - `imports/` (reading, cutting and running an import) and `bank/` (bank statements and their lines);
   - `counterparties.ts` and `status.ts`;
   - `hooks.ts`: the hand-offs between Finance's parts;
-  - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads;
+  - `booking/`: drafts from dossiers and bank lines, matching, proposals, the journal's reads, and the payment a
+    document's page names (`payment.ts`);
   - `reports/`: balances, the VAT return, the comparison and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
@@ -334,12 +336,14 @@ staging) and reason with open questions, staging first. Each item:
 
 - is an `alert` with fixed words: how many and why, and the business's short name;
 - never shows an amount, a supplier or a number;
-- has one action, *Open*, to `/finance/questions?admin=<administration id or staging>&reason=<reason>`.
+- has one action, *Open*, to `/finance/todo?admin=<administration id or staging>&reason=<reason>`
+  (`financeTodoHref`).
 
 The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). The item
 goes when its questions are answered. The server refuses *Ignore* on the `finance` ref kind
 (`registerAnswerOnly`). An app below `FINANCE_MINOR` gets the item without *Open*, with words saying to update the app
-or use a browser (adapted in `managed/dispatcher.ts`). Finance sends no push of its own.
+or use a browser (adapted in `managed/dispatcher.ts`). An app from `FINANCE_MINOR` up to before `FINANCE_TODO_MINOR`
+gets the same item opening `/finance/questions?…`, the page it has. Finance sends no push of its own.
 
 ## Mail intake
 
@@ -931,6 +935,59 @@ the list. One entry comes with its trail:
 - its bank lines;
 - who approved it, when, at which version and through which card.
 
+**A booked line's VAT code** (`finance.entriesSetVat`, `ledger/correct.ts`, the pure part in `ledger/set-vat.ts`). The
+owner picks a line of a posted entry and a code (`review` can't be chosen). A posted entry never changes, so one command
+reverses the entry on its own day, with the reason “VAT code changed” in the box's language, and posts a corrected copy
+beside it: the same day, kind, description, links and lines, with the new code on the line and on the VAT lines beside
+it (a line on a VAT account, or one still to review, with the same base and rate). A code without VAT (`none`, exempt,
+0%) drops the VAT lines beside the line and moves their amount onto it, so the invoice's total stays what it was and
+what was VAT becomes cost or turnover. A code at another rate than the VAT booked beside the line is refused as
+`proposal_problems` (`vat_review`): the owner books that one again by hand. A fold that leaves nothing on the line, or
+has no line to fold into, is refused as `unbalanced`; a change that changes nothing is a conflict, and so are a reversal
+and an entry already reversed. The entry's month must be open (`closed_period`). The copy is a proposal of the owner's
+(`person`), posted at once under the key `<key>.copy` (a key the apps can't send) and keeping the entry's import; the
+reversal posts under the key itself, so the same key again answers the first correction and writes nothing. The
+dossier and the bank line stay booked, the bank line now by the copy, so the trail and the document's payment lead to
+it. The event is `finance.proposal_posted` with `corrects`. It has no assistant form: an agent is refused as for
+`entriesReverse`.
+
+## To do and the overview
+
+**To do** (`finance.todo`, `todo.ts`, the pure rules in core's `finance/todo.ts`) is one list of everything that waits on
+the owner, read in one snapshot. It gathers open questions, dossiers still to finish, drafts (with their problems),
+bank lines `new` or `proposed`, and open differences, each kind at most 5,000 rows, oldest first. Core's `placeTodo`
+places them in groups, in this order:
+
+- `ready`: a draft with no problems whose dossier, if any, passed its checks;
+- `choice`: a question the owner answers by picking (which business, a possible duplicate), a dossier to check whose
+  checks passed, a bank line with no draft and nothing to link it to;
+- `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
+  draft with problems, a bank line that a document fits, a difference (dated at its period's end).
+
+A question hides its dossier and that dossier's draft; a `paid_by_other` question hides its bank line and its draft too.
+A `new` dossier without a problem is still being read: it only counts as `reading`. Within a group items go by date,
+undated last, then by key. The whole box is placed first and then cut to the scope (`staging` or one business), so a
+question in one business hides its bank line in the other too. The counts are of the scope; the group and `reason`
+filters apply after counting, then a page by the cursor `group|date|key`. Only the page's items are filled in: the
+dossier's summary, the business routing leans to (`suggestedAdministrationId`: a routing that asks with one candidate
+it had evidence for), the dossier a possible duplicate copies, and what is related. A bank line and a document relate
+when core's `scoreBankMatch` finds the exact amount and one more sign (an invoice number, payment reference, IBAN or
+name) in the same business, and exactly one fits.
+
+**The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
+
+- the result from the fiscal year's start (or the books' first day, when later) to today, from the trial balance's
+  revenue and expenses, and last year's over the same days when the books go back that far;
+- for books in euros, the VAT of the current period (rubric 5g), its due day and how many lines wait to be placed;
+- the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
+  of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
+  and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
+- what is owed to the business and what it owes (open items today), with how many items and parties.
+
+**A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
+proposed or booked line settles on the document's item (draft or posted), with that proposal; else a `new` bank line
+without a draft that is the document's one fit (as To do relates them), with no proposal; else none.
+
 ## Reports
 
 `reports/` reads the journal of one administration. Balances are signed, debit positive.
@@ -964,7 +1021,7 @@ the list. One entry comes with its trail:
   (core's `dutchVatMisfits`: a sale as posting checks it, and a purchase's input VAT against its base, input VAT without
   a code counted with it) counts as booked and is listed as `vat_mismatch`, its first base line; only entries that
   don't fit by their own lines have their invoice's lines read (`entryInvoiceLines`). A reversal and the entry it undoes
-  cancel each other out, and neither is listed, only when the return holds both (`reversalPairs`); a return that holds
+  cancel each other out, and neither is listed, to review or as a mismatch, only when the return holds both (`reversalPairs`); a return that holds
   one of them judges it on its own, a reversal measured by the invoice of the entry it undoes, whose lines it copies.
   Lines are read in the journal's order, so the list follows it. An account a bank account books on is the bank, whatever role the
   chart gives it: its lines count nowhere, and one with a VAT code is listed to review. Settings change which accounts
@@ -1006,7 +1063,8 @@ While the comparison waits, the differences stay as they are and explaining one 
 `finance.differencesExplain` carries the amounts the owner saw; when the figures moved since, it is refused as `stale`
 with the difference as it is now. `finance.referenceSetVat` replaces the accountant's return for a period as typed.
 
-**CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
+**CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, profit and loss (each revenue and expense
+account, then the totals and the result), open items, the VAT return and the comparison.
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to

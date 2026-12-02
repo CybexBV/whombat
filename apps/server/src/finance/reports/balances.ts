@@ -153,7 +153,8 @@ export async function balancesAt(
   return accountMovements(db, administration, addDays(day, 1), day, day);
 }
 
-function toRow(m: AccountMovement): TrialBalanceRow {
+/** A movement as the trial balance shows it. */
+export function toRow(m: AccountMovement): TrialBalanceRow {
   return {
     accountId: m.account.id,
     code: m.account.code,
