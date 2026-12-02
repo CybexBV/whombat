@@ -304,8 +304,13 @@ itself (`rule`) is superseded, and booking drafts again once the dossier is read
 made refuses the change with `has_draft` until they reject it. *Not an invoice* and *duplicate* are refused with
 `has_draft` while the dossier is `proposed`.
 
-`dossiersList` lists dossiers newest first, staging included (`staging=true`), and `questionsList` lists questions by
-administration or staging, reason and status, with the bank lines its questions name (`bankLines`).
+`dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
+not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
+the total in the dossier's own currency decimals, core's `searchedAmount`) before it cuts the page, and its first page
+counts each Documents filter over all of them (`counts`). Each dossier says what its newest open question is about
+(`openReason`). `questionsList` lists questions by administration or staging, reason and status, a page at a time, each
+page with the bank lines and the dossiers its questions name (`bankLines`, `dossiers`); its first page counts them per
+business (`counts`). `proposalsList` and `entriesList` give their total on the first page (`total`).
 
 ## The Inbox
 
@@ -1219,13 +1224,18 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
 
 - **Overview**: what waits in each business and in staging, each business's last closed month and who files, and
   where documents come in from, with any messages a mailbox lost before they were read.
-- **Questions**: open questions by business and reason, filtered by the server. The Inbox links here with
+- **Questions**: open questions by business and reason, filtered by the server, a page at a time with *Show more*,
+  each document named from its own page; a business's count is the box's. The Inbox links here with
   `?admin=<id|staging>&reason=…`. A payment another business made shows its bank line, linked to Bank.
-- **Documents**: the list with a filter and search, and uploads by drag and drop. A document's page
+- **Documents**: the list with a filter and search, and uploads by drag and drop. The list comes a page at a time with
+  *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. A
+  document's page
   (`/finance/documents/<dossier>`) shows the original beside the fields with where each was read, the checks, the
   business choice and the booking proposal with its problems, approve and reject. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
-  rejection or a reversal, or an invoice in another currency than the books'). For such an invoice *Propose a booking*
+  rejection or a reversal, or an invoice in another currency than the books'). *Same as another…* lists the business's
+  documents (every business's while it waits in staging), searched on the box and read a page at a time. For such an
+  invoice *Propose a booking*
   asks the exchange rate first and sends it with *Ready* (`fxRate`). A line whose VAT is `review` has *Choose VAT*,
   which changes the draft against its version (and the VAT line of the same base and rate with it); a choice that would
   change nothing says so and saves nothing. Reverse charge is the purchase's,
@@ -1261,10 +1271,13 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   business's asks the exchange rate first and sends it (`fxRate`). Settings' bank account form shows and keeps the
   account's currency (a new one starts in the business's own).
 - **Journal**: entries, a reversal with the owner's reason, and drafts that wait, each with *Change* (the same form).
-  *Where it came from* opens an entry's trail: who approved it and when, its document, its bank lines, its import and
-  its files to save. *New entry* takes a VAT code per line, so a VAT settlement marks its VAT-account lines `none`.
-  Amounts are in the business's own currency.
-- **Reports**: trial balance (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  Entries and drafts each come a page at a time with their own *Show more* and the box's count of all of them; the
+  months to choose reach back to the business's first day. *Where it came from* opens an entry's trail: who approved
+  it and when, its document, its bank lines, its import and its files to save. *New entry* takes a VAT code per line,
+  so a VAT settlement marks its VAT-account lines `none`; it refuses a negative amount as the draft's form does, and a
+  line made before the chart came books the account its choice shows. Amounts are in the business's own currency.
+- **Reports**: the periods to choose are every VAT period and fiscal year from the business's first day to today.
+  Trial balance (a VAT period or the fiscal year, never across a year's start), an account's ledger under
   its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
   from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
@@ -1277,10 +1290,13 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   return's lines to review beside a VAT match; it says everything matches, in green, only when both sides were
   compared, nothing differs and nothing waits for review (`comparisonState`). While the accountant's figures are
   half imported, the comparison says they are still coming in, or that their import stopped halfway.
-  The screens shown a page at a time (the Bank's lines to book, an account's ledger, the VAT return's lines to review)
-  keep their pages as one chain from the first (`useFinancePages`): when the books change it is read again from its
-  first page, each page from the cursor the page before it gives now, and shown at once, so a line booked or backdated
-  near the top is never shown twice or skipped; another business, account or period starts its own chain.
+  The screens shown a page at a time (Documents, Questions, the Journal's entries and drafts, the same-as picker, the
+  Bank's lines to book, an account's ledger, the VAT return's lines to review) keep their pages as one chain from the
+  first (`useFinancePages`): when the books change it is read again from its first page, each page from the cursor
+  the page before it gives now, and shown at once, so a line booked or backdated near the top is never shown twice or
+  skipped; another business, account, period or search starts its own chain. *Show more* waits while any page of the
+  chain is being read (`busy`) and never cancels that read (`more` asks for the next page with `cancelRefetch: false`),
+  so it can't add a page from a cursor the new chain no longer holds.
 - **Import**: where an audit file goes (the opening balance or the accountant's figures) and which VAT period the
   accountant's return covers, a file's preview (a bank statement's account, balances and lines in and out, in that
   account's currency; other files' totals in the business's), then its run and progress, earlier imports with what
@@ -1346,6 +1362,9 @@ start (told apart in the preview, the look-alike refused under the lock), an ear
 the same words (a new preview first), and a stopped opening that another file made whole, run again (it corrects
 nothing new).
 `counterparties.int.test.ts` checks that a sighting with another VAT id or registration id is another business.
+`lists.int.test.ts` checks the work lists past one page: the document still to do behind 250 booked ones, the search
+by name, number and amount (in yen and in euros), the counts on the first page only, 250 questions each named on its
+own page, and the drafts' and the journal's totals.
 
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:
 
