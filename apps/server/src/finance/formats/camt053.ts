@@ -24,6 +24,7 @@ import {
   normalizeIban,
   sumMinor,
 } from '@whombat/core/finance';
+import { placeAt } from './place';
 import { attr, kid, kids, kidsAt, parseXml, pathOf, textAt, textOf, type XmlElement, XmlError } from './xml';
 
 export class CamtError extends Error {
@@ -167,18 +168,20 @@ function statement(element: XmlElement, index: number): CamtStatement {
     .toUpperCase();
   const currency = written && /^[A-Z]{3}$/.test(written) ? written : null;
   const ownRef = clip(textAt(element, 'Id') ?? textAt(element, 'ElctrncSeqNb'), 80);
-  // Where a problem sits, by the bank's id, or the statement's place in the file until its own ref is known.
-  const label = `statement ${ownRef ?? index + 1}`;
+  // Where a problem sits, by the bank's id, or the statement's place in the file until its own ref is known. A long id
+  // is shortened inside the label, so the line it is about stays said.
+  const name = ownRef ?? index + 1;
+  const label = placeAt`statement ${name}`;
   const problems: CamtProblem[] = [];
-  const problem = (code: CamtProblem['code'], at: string) => problems.push({ code, at: at.slice(0, 80) });
+  const problem = (code: CamtProblem['code'], at: string) => problems.push({ code, at });
   if (currency && knownCurrencyExponent(currency) === null) problem('other_currency', label);
-  const balance = (holder: XmlElement | null, name: string): number | null => {
+  const balance = (holder: XmlElement | null, at: string): number | null => {
     const read = signedAmount(holder, currency);
-    if (read && !read.ok) problem(read.code, `${label} ${name}`);
+    if (read && !read.ok) problem(read.code, at);
     return read?.ok ? read.value : null;
   };
-  const openingBalance = balance(opening, 'opening');
-  const closingBalance = balance(closing, 'closing');
+  const openingBalance = balance(opening, placeAt`statement ${name} opening`);
+  const closingBalance = balance(closing, placeAt`statement ${name} closing`);
 
   let skipped = 0;
   const entries: CamtEntry[] = [];
@@ -192,7 +195,7 @@ function statement(element: XmlElement, index: number): CamtStatement {
     }
     const read = signedAmount(ntry, currency);
     if (!read?.ok) {
-      problem(read?.code ?? 'unreadable', `${label} line ${n + 1}`);
+      problem(read?.code ?? 'unreadable', placeAt`statement ${name} line ${n + 1}`);
       continue;
     }
     entries.push(entryOf(ntry, read.value, iban, currency as string, seen, n + 1));
@@ -213,11 +216,11 @@ function statement(element: XmlElement, index: number): CamtStatement {
     dateIn(kid(closing, 'Dt')) ??
     bookingDates[bookingDates.length - 1] ??
     null;
-  if (fromDate && toDate && fromDate > toDate) problem('unreadable', `${label} dates`);
+  if (fromDate && toDate && fromDate > toDate) problem('unreadable', placeAt`statement ${name} dates`);
   // A line booked outside the statement's days isn't part of what its balances say.
   for (const e of entries)
     if (e.bookingDate && ((fromDate && e.bookingDate < fromDate) || (toDate && e.bookingDate > toDate)))
-      problem('unreadable', `${label} line ${e.position}`);
+      problem('unreadable', placeAt`statement ${name} line ${e.position}`);
   let balanced: boolean | null = null;
   if (openingBalance !== null && closingBalance !== null && problems.length === 0) {
     try {

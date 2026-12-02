@@ -26,6 +26,7 @@ import {
   ProblemList,
   readCsv,
 } from './csv-common';
+import { placeAt } from './place';
 
 export interface OpeningBalanceRow {
   line: number;
@@ -143,7 +144,7 @@ export function parseOpeningBalanceCsv(input: string | Uint8Array, currency: str
       credit = Math.max(-(balance ?? 0), 0);
     }
     if (debit === 0 && credit === 0) continue;
-    if (seen.has(code)) problems.add('duplicate', `account ${code}`);
+    if (seen.has(code)) problems.add('duplicate', placeAt`account ${code}`);
     seen.add(code);
     rows.push({
       line,

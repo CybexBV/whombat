@@ -18,6 +18,7 @@ import { itemRefFor, proposalLine, sumMinor } from '@whombat/core/finance';
 import type { CounterpartyFacts } from '../counterparties';
 import type { CsvCompany } from '../formats/csv-common';
 import { parseOpenItemsCsv, parseOpeningBalanceCsv } from '../formats/opening-csv';
+import { placeAt } from '../formats/place';
 import type { XafFile } from '../formats/xaf';
 import { compareBytes, compareItemKeys, type ItemKey } from './ranges';
 
@@ -271,7 +272,7 @@ export function itemFigures(
       if (!withoutRole.has(accountCode))
         problems.push({
           code: 'missing_field',
-          at: `account ${accountCode.slice(0, 20)} role`,
+          at: placeAt`account ${accountCode} role`,
           blocking: true,
         });
       withoutRole.add(accountCode);
