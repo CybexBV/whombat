@@ -16,14 +16,16 @@ import { DeviceDestinationError } from '../devices/destination';
 import { ModbusError, ModbusTcpClient } from '../devices/modbus';
 import type { Services } from '../services';
 
-/** The Modbus TCP port of a connection: its address's own, else 502. */
+/**
+ * The Modbus TCP port of a connection: its address's own, else 502. Read from the address as written, not through
+ * `URL`, which drops a scheme's default (`http://host:80` would dial 502).
+ */
 export function modbusPort(baseUrl: string): number {
-  try {
-    const port = new URL(baseUrl).port;
-    return port ? Number(port) : 502;
-  } catch {
-    return 502;
-  }
+  const port = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?(?:\[[^\]]*\]|[^/:?#]+):(\d{1,5})(?=$|[/?#])/i.exec(
+    baseUrl,
+  )?.[1];
+  const n = port === undefined ? NaN : Number(port);
+  return Number.isInteger(n) && n > 0 && n < 65_536 ? n : 502;
 }
 
 /** Why a Victron call didn't work, in a sentence for the agent and the person. */

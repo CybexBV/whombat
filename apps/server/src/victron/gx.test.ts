@@ -28,7 +28,7 @@ import {
   scanDue,
   scanGx,
 } from './scan';
-import { type ModbusLink, VictronError, writeAndCheck } from './session';
+import { type ModbusLink, modbusPort, VictronError, writeAndCheck } from './session';
 import type { FakeDevice, FakeGx } from './testing/fake-gx';
 import { device, linkTo, put, startWorld, WORLD_UNITS } from './testing/world';
 
@@ -234,12 +234,13 @@ describe('controls', () => {
     ).rejects.toBeInstanceOf(VictronError);
   });
 
-  it('writes a grid setpoint past 32 kW to the coarse register, and “none” as −1', async () => {
-    await setControl(link, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 });
-    expect(gx.word(100, 'settings', addressOf('settings', '/Settings/CGwacs/AcPowerSetPoint') + 3)).toBe(400);
-    await expect(
-      setControl(link, list, { control: 'grid_setpoint' }, 40050, { settleMs: 0 }),
-    ).rejects.toThrow(/steps of 100/);
+  it('writes a grid setpoint only where it reads back exactly, and “none” as −1', async () => {
+    // Past ±32 765 W only the coarse register (100 W steps) holds it: Whombat doesn't write there.
+    for (const w of [32766, 40000, -40000])
+      await expect(setControl(link, list, { control: 'grid_setpoint' }, w, { settleMs: 0 })).rejects.toThrow(
+        ConnectionArgumentError,
+      );
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     await setControl(link, list, { control: 'max_feed_in' }, 5000, { settleMs: 0 });
     const feed = (await listControls(link, list)).find((c) => c.control === 'max_feed_in');
     expect(feed?.value).toBe(5000);
@@ -345,17 +346,20 @@ describe('controls', () => {
         throw new ModbusError('timeout', 'no answer');
       },
     };
-    // Rounded, or exact but already on the coarse register's step: the read-back can't tell.
-    for (const [was, asked] of [
-      [40049, 40000],
-      [32765, 32800],
-      [1234, 1234],
-    ] as const) {
-      put(settings, path, was);
-      await expect(
-        setControl(dropped, list, { control: 'grid_setpoint' }, asked, { settleMs: 0 }),
-      ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
-    }
+    // Already as asked: the read-back can't tell whether the write arrived.
+    put(settings, path, 1234);
+    await expect(
+      setControl(dropped, list, { control: 'grid_setpoint' }, 1234, { settleMs: 0 }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
+    // Nor for a raw write.
+    await expect(
+      writeRegister(dropped, list, {
+        unit: 100,
+        service: 'settings',
+        path: '/Settings/CGwacs/AlwaysPeakShave',
+        value: 0,
+      }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
     // A write that arrived and lost its answer shows in the read-back.
     const late: ModbusLink = {
       read: link.read,
@@ -409,10 +413,7 @@ describe('controls', () => {
       const c = await controlOf('grid_setpoint');
       expect([c?.value, !!c?.rounded]).toEqual([shown, rounded]);
     }
-    const coarse = await setControl(link, list, { control: 'grid_setpoint' }, 40000, { settleMs: 0 });
-    expect((await controlOf('grid_setpoint'))?.value).toBe(40000);
-    // Known only rounded, before or after: never put back from, and never an Undo.
-    expect(coarse.exact).toBe(false);
+    // Known only rounded: never put back from, and a change from it has no Undo.
     await expect(
       setControl(link, list, { control: 'grid_setpoint' }, 1234, { expect: 40000, settleMs: 0 }),
     ).rejects.toThrow('only rounded');
@@ -424,7 +425,6 @@ describe('controls', () => {
     expect((await setControl(link, list, { control: 'grid_setpoint' }, 1500, { settleMs: 0 })).exact).toBe(
       true,
     );
-    await expect(setControl(link, list, { control: 'grid_setpoint' }, 32766)).rejects.toThrow(/steps of 100/);
   });
 
   it('locks a limit an older GX can’t say is off', async () => {
@@ -505,7 +505,24 @@ describe('other registers', () => {
       { unit: 100, service: 'settings', path: '/Settings/CGwacs/AlwaysPeakShave', value: 1 },
       { settleMs: 0 },
     );
-    expect(c).toMatchObject({ taken: true, after: { value: 1, label: 'Always' } });
+    expect(c).toMatchObject({ taken: true, after: { value: 1, label: 'Always' }, undoable: true });
+    // Out of external control (Hub4 mode 3): never put back into it.
+    put(deviceOf('settings'), '/Settings/CGwacs/Hub4Mode', 3);
+    const out = await writeRegister(
+      link,
+      list,
+      { unit: 100, service: 'settings', path: '/Settings/CGwacs/Hub4Mode', value: 1 },
+      { settleMs: 0 },
+    );
+    expect(out).toMatchObject({ taken: true, before: { value: 3 }, undoable: false });
+  });
+
+  it('dials the port the address names, else 502', () => {
+    expect(modbusPort('http://192.168.1.50:80')).toBe(80);
+    expect(modbusPort('https://192.168.1.50:443/')).toBe(443);
+    expect(modbusPort('http://[fd00::5]:5020')).toBe(5020);
+    expect(modbusPort('http://192.168.1.50')).toBe(502);
+    expect(modbusPort('not an address')).toBe(502);
   });
 
   it('says what the write left from the words that showed it, not a later read', async () => {

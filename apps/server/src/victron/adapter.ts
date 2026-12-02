@@ -167,7 +167,11 @@ function registerChange(
   const before = c.before?.value;
   const after = c.after?.value;
   const back =
-    place !== null && typeof before === 'number' && typeof after === 'number' && !sameNumber(before, after);
+    place !== null &&
+    c.undoable &&
+    typeof before === 'number' &&
+    typeof after === 'number' &&
+    !sameNumber(before, after);
   return {
     title: `Changed ${c.path} on the Victron system`,
     undo: back

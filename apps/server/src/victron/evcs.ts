@@ -261,6 +261,8 @@ export async function setEvcs(
   const word = wordOf(setting, value);
   const check = await writeAndCheck(link, EVCS_UNIT, ADDRESS[setting], [word], {
     what: 'The charging station',
+    // Already as asked before the write: a read-back after a lost answer can't say the write arrived.
+    lostReadBack: now !== value,
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
   const afterWord = check.now?.[0];

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AdapterContext } from '../connections/adapters/types';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
+import { ModbusError } from '../devices/modbus';
 import type { Services } from '../services';
 import { EVCS_ADAPTER, VICTRON_ADAPTER } from './adapter';
 import { forgetDevices, keptDevices } from './scan';
@@ -326,6 +327,19 @@ describe('the charging station on its own', () => {
       reason: 'refused',
     });
     expect(words.get(5016)).toBe(10);
+  });
+
+  it('never takes a value the station already showed for a lost write’s answer', async () => {
+    const { link } = station();
+    const dropped: ModbusLink = {
+      read: link.read,
+      write: async () => {
+        throw new ModbusError('timeout', 'no answer');
+      },
+    };
+    await expect(
+      EVCS_ADAPTER.evcs_set?.(ctx(dropped), { setting: 'current', value: 16 }),
+    ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
   });
 
   it('says the outcome is unknown when another station answers by the time the change shows', async () => {

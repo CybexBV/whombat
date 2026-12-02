@@ -271,7 +271,8 @@ function valueFrom(
 
 /**
  * The largest grid setpoint the exact register says and takes: the GX holds an int16 within −32 768…32 766, so either
- * end may be a larger value clipped. Past it, the coarse register in steps of 100 W.
+ * end may be a larger value clipped. Past it, the coarse register says it to the nearest 100 W; Whombat writes only the
+ * exact one, so every change it makes is one it can read back exactly.
  */
 const SETPOINT_EXACT = 32_765;
 /** The lowest current an EV charger takes (IEC 61851). */
@@ -450,7 +451,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
       });
     const soc = at('minimum_soc', P.minSoc);
     if (soc) add(soc, rawIn(soc.reg, words), { min: 0, max: 100, step: 1, unit_label: '%', ...locked });
-    // The exact register up to ±32 766 W, the coarse one (hundreds of watts) past it.
+    // The exact register up to ±32 765 W; past it, read from the coarse one (hundreds of watts), only rounded.
     const low = registersFor(SETTINGS, P.setpoint).find((r) => r.scale === 1 && words.has(r));
     const high = registersFor(SETTINGS, P.setpoint).find((r) => r.scale !== 1 && words.has(r));
     if (low) {
@@ -469,8 +470,8 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
         },
         lowRaw,
         {
-          min: high ? -1_000_000 : -SETPOINT_EXACT,
-          max: high ? 1_000_000 : SETPOINT_EXACT,
+          min: -SETPOINT_EXACT,
+          max: SETPOINT_EXACT,
           step: 1,
           unit_label: 'W',
           ...(rounded ? { rounded: true } : {}),
@@ -704,13 +705,12 @@ function rawFor(
           ? ESS_WRITE[value as keyof typeof ESS_WRITE]
           : (DEVICE_ESS[value as string] as number),
       );
-    case 'grid_setpoint': {
-      const v = value as number;
-      if (Math.abs(v) <= SETPOINT_EXACT) return w(reg, v);
-      if (!place.high)
-        throw new ConnectionArgumentError(`value: this GX takes ${SETPOINT_EXACT} W at most either way.`);
-      return w(place.high, v);
-    }
+    case 'grid_setpoint':
+      if (Math.abs(value as number) > SETPOINT_EXACT)
+        throw new ConnectionArgumentError(
+          `value: Whombat sets the grid setpoint up to ${SETPOINT_EXACT} W either way.`,
+        );
+      return w(reg, value as number);
     case 'max_charge_current':
     case 'max_discharge_power':
     case 'max_feed_in':
@@ -791,10 +791,7 @@ export async function setControl(
     const raw = rawOf(write.reg, words);
     return typeof raw === 'number' ? raw : null;
   };
-  const shows = (words: readonly number[]) =>
-    c.control === 'grid_setpoint' && write.reg.scale !== 1
-      ? (read(words) ?? 0) / write.reg.scale
-      : valueFrom(place, read(words));
+  const shows = (words: readonly number[]) => valueFrom(place, read(words));
   // The hardware is named first, then its value is read again: what the change starts from (and an Undo goes back
   // to) is the value of the device that takes the write, read between the two looks at the hardware.
   await beforeWrite?.({ unit: c.unit, service: c.service });
@@ -836,8 +833,7 @@ export async function setControl(
       exact: true,
       unchanged: true,
     };
-  // The register written may already read as asked (the coarse setpoint at 100 W steps): then a read-back after a lost
-  // answer can't say the write arrived.
+  // The register written may already read as asked: then a read-back after a lost answer can't say the write arrived.
   const written = shown.words.get(write.reg);
   const readsAsAsked = written !== undefined && sameValue(shows(written), value);
   const check = await writeAndCheck(link, c.unit, write.reg.address, write.words, {
@@ -851,8 +847,8 @@ export async function setControl(
       'The inverter/charger switched AC input while Whombat changed the limit, so it can’t say which input took it. Check both limits before trying again.',
     );
   const after = check.now ? shows(check.now) : null;
-  // Read back from the coarse register (100 W steps), the setpoint is only known rounded.
-  const exact = !shown.rounded && !(c.control === 'grid_setpoint' && write.reg.scale !== 1);
+  // A setpoint the GX said only rounded before can't be put back from.
+  const exact = !shown.rounded;
   return { control: c, before: shown.value, value, after, taken: check.taken, exact };
 }
 
@@ -1007,6 +1003,8 @@ export interface RegisterChange {
   before: VictronValue | null;
   after: VictronValue | null;
   taken: boolean;
+  /** The value before is one Whombat may write back. */
+  undoable: boolean;
 }
 
 /** A coded register's number from its words (“Off”) or the number itself. */
@@ -1126,14 +1124,18 @@ export async function writeRegister(
         `It was changed since: it is ${before?.label ?? `${String(before?.value)}${before?.unit ? ` ${before.unit}` : ''}`} now, so Whombat left it.`,
       );
   }
-  const check = await writeAndCheck(
-    link,
-    unit,
-    reg.address,
-    words,
-    settleMs !== undefined ? { settleMs } : {},
-  );
+  const check = await writeAndCheck(link, unit, reg.address, words, {
+    // Already as asked before the write: a read-back after a lost answer can't say the write arrived.
+    lostReadBack: !sameValue(before?.value, number),
+    ...(settleMs !== undefined ? { settleMs } : {}),
+  });
   // What the change left is the words that confirmed it, from the register written: no later read in between.
   const after = check.now ? valueOfWords(reg, check.now) : null;
-  return { unit, service, path, before, after, taken: check.taken };
+  // Put back only to a value Whombat would write itself (not external control's Hub4 mode 3).
+  const was = before?.value;
+  const undoable =
+    typeof was === 'number' &&
+    neverWrites(service, path, Math.round(was * reg.scale)) === null &&
+    (!reg.choices || reg.choices.some((c) => c.value === was));
+  return { unit, service, path, before, after, taken: check.taken, undoable };
 }
