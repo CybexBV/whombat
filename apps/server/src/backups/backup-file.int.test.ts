@@ -24,7 +24,7 @@ import {
   buildPath,
 } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAutomation, publishAutomationDraft, saveAutomationDraft } from '../automations/commands';
 import { automationGrants } from '../automations/store';
@@ -36,6 +36,7 @@ import { createBurrow } from '../commands/burrows';
 import { sendMessage } from '../commands/messages';
 import { openConnectionSecret } from '../connections/crypto';
 import {
+  attachments,
   automations,
   backupFiles,
   backupRestores,
@@ -254,6 +255,19 @@ beforeAll(async () => {
     'text/plain',
   );
   expect((await t.commit(IDS.mara, saveFile, { attachmentId: note.id, folder: 'Notes' })).status).toBe('ok');
+  // A file Mara saved from a Finance answer that is gone since: in her Files with the Finance mark of its own.
+  const ledger = await upload(
+    t.api,
+    { cookie: maraCookie },
+    IDS.dmDusty,
+    'ledger.txt',
+    Buffer.from('the books, as a file\n'),
+    'text/plain',
+  );
+  expect((await t.commit(IDS.mara, saveFile, { attachmentId: ledger.id, folder: 'Notes' })).status).toBe(
+    'ok',
+  );
+  await s.db.update(attachments).set({ finance: true }).where(eq(attachments.id, ledger.id));
   const origin = await createLocalOrigin({
     workspaces,
     burrowId: TEST_BURROW_ID,
@@ -379,6 +393,12 @@ describe('making a file', () => {
     // The Finance answer keeps its mark, the homes say Finance was here, and no other message carries the member.
     const marked = lines.filter((l) => l.type === 'message' && 'finance' in l);
     expect(marked).toEqual([expect.objectContaining({ text: BOOKS, finance: true })]);
+    // So does the Finance file in Files, and no other file.
+    const files = lines.filter((l) => l.type === 'file');
+    expect(files.filter((l) => 'finance' in l)).toEqual([
+      expect.objectContaining({ name: 'ledger.txt', finance: true }),
+    ]);
+    expect(files.map((l) => l.name)).toContain('notes.txt');
     const homes = lines.filter((l) => l.type === 'hermes_home');
     expect(homes.length).toBeGreaterThan(0);
     for (const home of homes) expect(home.finance).toBe(true);
@@ -576,6 +596,22 @@ describe('restoring it', () => {
     ).toEqual([]);
     const [module] = await db.select().from(financeModule).where(eq(financeModule.burrowId, target.burrowId));
     expect(module?.enabled).toBe(false);
+    // The Finance file in Files comes back the owner's alone; any other file as it was.
+    const files = await db
+      .select({ name: attachments.name, finance: attachments.finance, messageId: attachments.messageId })
+      .from(attachments)
+      .where(
+        and(
+          eq(attachments.burrowId, target.burrowId),
+          inArray(attachments.name, ['ledger.txt', 'notes.txt']),
+        ),
+      );
+    expect(files).toEqual(
+      expect.arrayContaining([
+        { name: 'ledger.txt', finance: true, messageId: null },
+        { name: 'notes.txt', finance: false, messageId: null },
+      ]),
+    );
   });
 
   it('brings an approval card’s message back without what it would do; a card that comes back keeps its words', async () => {
