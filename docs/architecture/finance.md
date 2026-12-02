@@ -268,6 +268,8 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   asks while it is in one (below), and
   `amounts_mismatch` or `check_fields` when core's checks fail, unless the owner accepted these exact fields. It also
   asks `check_fields` while it has no supplier or customer (a sale whose buyer has no name).
+- A credit note in a business whose link can't settle its invoice safely asks `credit_link` (see *Credit notes* under
+  Drafts from dossiers).
 - With nothing to ask, an administration and a supplier or customer, it becomes `ready`, and `dossiersReady` tells
   booking. After *Reopen* it waits for the owner's *Ready*.
 
@@ -293,7 +295,10 @@ The owner answers through three commands (`documents/commands.ts`), each against
 - `dossiersRoute` sets the administration (routing rule `person`).
 - `dossiersAct` marks it ready, not an invoice, a duplicate of another, not a duplicate, linked to another, or reopened.
   A duplicate is of a dossier in the same business (or in staging); a link goes from a credit note to an invoice of
-  its side (bought or sold) in its business. Who the invoice is from may differ: the owner's link stays theirs.
+  its side (bought or sold) in its business. Who the invoice is from may differ: the owner's link stays theirs, and the
+  credit note then asks `credit_link`. A credit note that waited only for that question carries on once the new link
+  fits. *Ready* on a credit note asking `credit_link` answers it for that invoice: booked there although too little is
+  open.
   *Ready* on a dossier that is already ready hands it to booking again: the page's *Propose a booking* after the
   owner rejected its draft. An invoice in another currency than the books' gets no draft from booking alone, which has
   no rate: *Ready* with the owner's `fxRate` (books' currency per unit of the invoice's) drafts it at once at that rate
@@ -456,8 +461,10 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    `bank_line_mismatch`. So is a draft whose bank account's ledger account is no longer an asset with the bank role
    or none (a chart edit since the statement came in); drafting makes no draft on such an account either
    (`role:bank` missing). A draft whose line links no longer stay in its business (as saving checks them) is
-   `draft_outdated`; an import's draft isn't checked again. These checks are `checkDraftFits`, which the assistant's
-   post card runs too.
+   `draft_outdated`; an import's draft isn't checked again. A draft of a credit note linked to an invoice posts only
+   while the link still fits (as drafting checks it) and every line of the draft on a payables or receivables account
+   names that invoice's item, whoever made the draft; otherwise `draft_outdated`. These checks are `checkDraftFits`,
+   which the assistant's post card runs too.
 4. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
 5. It marks the proposal posted with its entry.
 
@@ -786,7 +793,16 @@ Finance's parts hand work to each other through `hooks.ts`. After a commit, `dos
 - without a default account, the main lines go to the suspense account with VAT code `review` and are marked as
   Whombat's guess (`placeholder`), so the draft can't be approved until the owner chooses an account and the VAT. A
   difference between the totals too big for rounding goes to suspense marked the same way;
-- a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself.
+- a credit note with a negative amount gets no draft: booking turns a credit note's amounts round itself;
+- **credit notes**: a credit note linked to an invoice books its payables or receivables line on that invoice's item
+  (`booking/facts.ts` `creditItem`, core's `creditedItemRef`): the item the invoice's posting opened, or while it isn't
+  booked, the one its number will open. The owner's link wins over the number the credit note names, which stays on it
+  as what the document said; one without a link books on that number. The link must fit: an invoice of the same
+  supplier or customer, kind (bought or sold), business and currency, not set aside (`duplicate`, `not_invoice`,
+  `error`), with one item, and when booked, with at least the credit note open (in the books' currency; in another,
+  anything open) unless the owner's *Ready* answered `credit_link` for that very invoice. Otherwise the documents
+  planner asks `credit_link` and no draft is made. Booking checks again as it drafts: a link that stopped fitting
+  since the credit note was ready plans it again (`saveDossier`), so it asks rather than sit ready without a draft.
 
 The draft is stored with `storeDraftProposal`, made by `rule`, and the dossier becomes `proposed`. A dossier that isn't
 `ready`, or that has a draft the owner or the assistant made, is left alone, so a second run drafts nothing. A ready
