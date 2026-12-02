@@ -52,6 +52,7 @@ export function newDossierRow(
     extractorVersion: null,
     problem: null,
     setAsideAt: null,
+    privateAt: null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
     ...values,
@@ -96,6 +97,7 @@ export async function saveDossier(
           extractorVersion: values.extractorVersion,
           problem: values.problem,
           setAsideAt: values.setAsideAt,
+          privateAt: values.privateAt,
           updatedAt: values.updatedAt,
         })
         .where(eq(financeDossiers.id, next.id))

@@ -515,9 +515,11 @@ export const FinanceDossier = z.object({
   questions: z.array(FinanceQuestion).max(20),
   /** The current draft or the posted proposal, if any. */
   proposalId: FinanceProposalId.nullable(),
-  /** Why its document couldn't be read, while that holds (status `error`, or `needs_review` for `no_text`). */
-  /** Finance put it aside by itself (see `FinanceDossierSummary.setAside`); the owner's reopen reads it as an invoice. */
+  /** Put aside (see `FinanceDossierSummary.setAside`); the owner's reopen reads it as an invoice. */
   setAside: z.boolean().optional(),
+  /** The owner said it is private, for none of their businesses (see `FinanceDossierSummary.private`). */
+  private: z.boolean().optional(),
+  /** Why its document couldn't be read, while that holds (status `error`, or `needs_review` for `no_text`). */
   problem: DossierProblem.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -538,10 +540,16 @@ export const FinanceDossierSummary = z.object({
   /** What its newest open question is about, so a list says what it waits on without reading every question. */
   openReason: QuestionReason.nullable().optional(),
   /**
-   * Finance put it aside by itself: it came from the inbox or all received mail and doesn't read like an invoice. Its
-   * mail's sender and its file's name come with it, so the list says what it is. Absent on an older box.
+   * Put aside: the owner said it is private (`private`), or Finance put it aside by itself (it came from the inbox or
+   * all received mail and didn't read like an invoice). Its mail's sender and its file's name come with it, so the list
+   * says what it is. Absent on an older box.
    */
   setAside: z.boolean().optional(),
+  /**
+   * Put aside because the owner said it is private, for none of their businesses (`setAside` is true with it). Finance
+   * leaves alone the next invoices of its supplier that name none of the businesses either. Absent on an older box.
+   */
+  private: z.boolean().optional(),
   sender: Text(320).nullable().optional(),
   fileName: Text(255).nullable().optional(),
   createdAt: z.string(),

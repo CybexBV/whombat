@@ -135,7 +135,7 @@ export const EN_FINANCE = {
   'fin.docs.emptyLine': 'Drop an invoice above, or let Whombat read a mailbox: Settings → Finance → Mail.',
   'fin.docs.noMatch': 'Nothing matches “{q}”.',
   'fin.docs.asideLine':
-    'Whombat put these aside: they came with your mail but don’t look like an invoice. Open one and choose “It’s an invoice” to keep it.',
+    'Kept out of your books: invoices you said are private, and earlier mail that didn’t look like an invoice. Open one to bring it in.',
   'fin.docs.asideEmpty': 'Nothing put aside',
   'fin.docs.unnamed': 'Not read yet',
   'fin.kind.purchase_invoice': 'Purchase invoice',
@@ -156,6 +156,7 @@ export const EN_FINANCE = {
   'fin.st.booked': 'Booked',
   'fin.st.not': 'Not an invoice',
   'fin.st.aside': 'Put aside',
+  'fin.st.private': 'Private',
   'fin.st.duplicate': 'Duplicate',
   'fin.up.sending': 'Adding {name}… {pct} %',
   'fin.up.done': '{name} is in. Whombat reads it now.',
@@ -177,7 +178,12 @@ export const EN_FINANCE = {
   'fin.dos.reopen': 'Reopen',
   'fin.dos.isInvoice': 'It’s an invoice',
   'fin.dos.asideNotice':
-    'Whombat put this aside: it came with your mail but doesn’t look like an invoice. If it is one, keep it, and mail from this sender is kept from now on.',
+    'Whombat put this aside: it came with your mail but doesn’t look like an invoice. If it is one, keep it.',
+  'fin.dos.privateNotice':
+    'You said this invoice is private. Whombat leaves this supplier’s next invoices alone when they don’t name one of your businesses.',
+  'fin.dos.forBusiness': 'It’s for a business',
+  'fin.dos.private': 'Private, not for a business',
+  'fin.dos.privateLine': 'Whombat leaves this supplier’s next private invoices alone too.',
   'fin.dos.reject': 'Reject the booking',
   'fin.dos.moreChoices': 'More choices',
   'fin.dos.page': '{file} · page {n} of {m}',
@@ -890,6 +896,7 @@ export const EN_FINANCE = {
   'fin.todo.madeBy.whombat': 'made by Whombat',
   'fin.todo.probably': 'Probably {business}.',
   'fin.todo.chooseMenu': 'Choose…',
+  'fin.todo.private': 'Private',
   'fin.todo.dupLine': 'Same supplier, number and amount as one from {day}. A copy?',
   'fin.todo.dupYes': 'Yes, a copy',
   'fin.todo.dupNo': 'No, keep both',

@@ -5,6 +5,9 @@
  * message (`finance_mail_items`). It only lists and reads the chosen folder's mail; nothing is sent, marked, moved or
  * labelled. It runs only while Finance is on, signed by Whombat's Finance mail signer.
  *
+ * What Finance leaves alone (`documents/leave-alone.ts`: an attachment from the inbox that isn't an invoice, a private
+ * invoice) is read here first and never stored: the message counts as one without documents then.
+ *
  * Nothing is lost or stored twice when the box stops half-way: a message's documents and its record are one commit,
  * and the place in the folder moves only after every message before it has its record (stored, a retry queued, gone,
  * or without documents). After a stop the same messages come again and their records say they are done.
@@ -34,6 +37,8 @@ import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeArchive, type StagedDocument } from '../archive';
 import { dayStartMs, financeMailRecord, financeMailSetState, MAIL_DOCUMENTS_MAX } from '../commands/mail';
+import { anyPrivateSupplier, fromAllMail, leavesAlone, type SourceRow } from '../documents/leave-alone';
+import { type ReadDeps, readDocumentBytes } from '../documents/read';
 import { loggedError } from '../log';
 import {
   type IntakeCursor,
@@ -62,6 +67,8 @@ const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 export interface FinanceMailIntakeOptions {
   pollIntervalMs?: number;
+  /** How a document is read before it is kept (tests give their own PDF reader). */
+  read?: ReadDeps;
 }
 
 /** What one run of one source knows. */
@@ -78,6 +85,8 @@ interface Run {
   lastSuccessAt: number | null;
   /** The problem the source shows after this run (`read_failed` while messages keep failing), or null. */
   problem: MailSourceProblem | null;
+  /** Whether the owner called any supplier's invoice private, once this run asked. */
+  anyPrivate?: boolean;
 }
 
 /** A staged document with the attachment it came from. */
@@ -115,6 +124,7 @@ function isFinanceOff(err: unknown): boolean {
 
 export class FinanceMailIntake {
   private readonly pollIntervalMs: number;
+  private readonly readDeps: ReadDeps;
   private started = false;
   private readonly inFlight = new Set<string>();
   private readonly again = new Set<string>();
@@ -124,6 +134,7 @@ export class FinanceMailIntake {
     options: FinanceMailIntakeOptions = {},
   ) {
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_MS;
+    this.readDeps = options.read ?? {};
   }
 
   /** Reads every source on a timer from now on, and once now. */
@@ -397,7 +408,7 @@ export class FinanceMailIntake {
     const staged: Staged[] = [];
     let outcome: 'stored' | 'gone' | 'no_documents' | 'skipped';
     try {
-      outcome = await this.stage(run, header, staged);
+      outcome = await this.stage(run, header, staged, id.sender);
     } catch (err) {
       await this.discard(staged);
       this.services.log.warn(
@@ -413,12 +424,14 @@ export class FinanceMailIntake {
   /**
    * Stages a message's PDF and XML attachments into `staged` and says what became of the message: `skipped` when it
    * had some but none could be taken (too large, refused, empty, or gone from a message that is still there), a gap the
-   * owner sees. Throws when it couldn't be read (the caller queues a retry).
+   * owner sees. What Finance leaves alone isn't staged; a message with only such documents is `no_documents`. Throws
+   * when it couldn't be read (the caller queues a retry).
    */
   private async stage(
     run: Run,
     header: MailHeader,
     staged: Staged[],
+    sender: string | null,
   ): Promise<'stored' | 'gone' | 'no_documents' | 'skipped'> {
     let attachments = header.attachments;
     if (attachments === null) {
@@ -427,7 +440,9 @@ export class FinanceMailIntake {
       attachments = full.attachments ?? [];
     }
     const archive = financeArchive(this.services);
+    const ask = this.leaveAlone(run, sender);
     let left = 0;
+    let leftAlone = 0;
     // Documents the message has that Finance couldn't take: with none taken, the message is a gap, not mail without
     // invoices.
     let refused = 0;
@@ -474,14 +489,68 @@ export class FinanceMailIntake {
         continue;
       }
       const name = (a.name || 'document').slice(0, 255);
-      staged.push({ ...(await archive.stage([bytes], name)), attachmentId: attachmentId.slice(0, 2048) });
+      const one = await archive.stage([bytes], name);
+      let leave: boolean;
+      try {
+        leave = await ask(one, bytes);
+      } catch (err) {
+        await archive.discard(one);
+        throw err;
+      }
+      if (leave) {
+        await archive.discard(one);
+        leftAlone++;
+        continue;
+      }
+      staged.push({ ...one, attachmentId: attachmentId.slice(0, 2048) });
     }
     if (left > 0)
       this.services.log.warn(
         { mailSourceId: run.row.id, stored: staged.length, left },
         'finance mail: a message had more documents than Finance takes from one message',
       );
+    if (leftAlone > 0)
+      this.services.log.info(
+        { mailSourceId: run.row.id, stored: staged.length, leftAlone },
+        'finance mail: documents that are no invoice of the businesses were left alone',
+      );
     return staged.length > 0 ? 'stored' : refused > 0 ? 'skipped' : 'no_documents';
+  }
+
+  /**
+   * Whether Finance leaves one of a message's documents alone (`documents/leave-alone.ts`). Reading it costs a PDF read,
+   * so it is read only when the answer may be yes: from the inbox or all received mail, or once the owner called any
+   * supplier's invoice private. It is read again after it is stored, into its dossier.
+   */
+  private leaveAlone(run: Run, sender: string | null) {
+    const db = this.services.db;
+    const sources: SourceRow[] = [
+      {
+        source: 'mail',
+        sourceRef: {
+          provider: run.row.provider,
+          folderId: run.row.folderId,
+          sender,
+          adminIds: run.row.adminIds,
+        },
+      },
+    ];
+    const allMail = fromAllMail(sources[0] as SourceRow);
+    let worthReading: Promise<boolean> | null = null;
+    const worth = async () => {
+      run.anyPrivate ??= await anyPrivateSupplier(db, run.burrowId);
+      return allMail || run.anyPrivate;
+    };
+    return async (file: StagedDocument, bytes: Uint8Array): Promise<boolean> => {
+      worthReading ??= worth();
+      if (!(await worthReading)) return false;
+      const read = await readDocumentBytes(
+        { mediaType: file.mediaType, originalName: file.name },
+        bytes,
+        this.readDeps,
+      );
+      return (await leavesAlone(db, run.burrowId, sources, read)) !== null;
+    };
   }
 
   private async record(

@@ -5,7 +5,8 @@
  * storing and moving on, and a history Gmail forgot, lose and double nothing; a failed read waits and a deleted message
  * is a visible gap; a backfill reaches older mail; Looks ahead leaves the label's mail out; members and admins are
  * refused. The inbox and all received mail can be sources too: Looks ahead then holds back inbox mail until Finance read
- * it, and gets back what had no invoice. Needs Postgres: every step is a commit through the pipeline, and dedupe and
+ * it, and gets back what had no invoice; what isn't an invoice there is never stored. An invoice the owner calls private
+ * is put aside, and its supplier's next private ones are left alone until the owner reopens it. Needs Postgres: every step is a commit through the pipeline, and dedupe and
  * counts are rows.
  */
 import { googleScopesFor, microsoftScopesFor } from '@whombat/core';
@@ -29,7 +30,7 @@ import { ApiError } from '../../lib/errors';
 import { sweepMail } from '../../looks-ahead/mail';
 import { IDS } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
-import { minimalPdf } from '../../test/pdf';
+import { minimalPdf, minimalPdfPages } from '../../test/pdf';
 import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive } from '../archive';
@@ -60,6 +61,34 @@ const call = (method: string, path: string, payload?: unknown, who = owner) =>
   });
 
 const pdf = (text: string) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`).toString('base64');
+
+/** A made-up supplier's invoice as PDF text: `buyer` is the block under “Factuur aan:”, paid to the supplier's IBAN. */
+function bill(o: { number: string; supplier?: string; iban?: string; buyer?: string[] }): Buffer {
+  const supplier = o.supplier ?? 'Vendor B.V.';
+  const iban = o.iban ?? 'NL13 TEST 0123 4567 89';
+  return minimalPdfPages([
+    [
+      supplier,
+      'Leveranciersweg 2',
+      '4321 BA Leiden',
+      ...(o.buyer ? ['Factuur aan:', ...o.buyer] : []),
+      'Factuur',
+      `Factuurnummer: ${o.number}`,
+      'Factuurdatum: 12-01-2027',
+    ],
+    [
+      'Btw 21% over EUR 100,00 EUR 21,00',
+      'Totaal te betalen EUR 121,00',
+      `Gelieve te betalen op ${iban} t.n.v. ${supplier}`,
+    ],
+  ]);
+}
+const TO_HOLDING = [
+  'Voorbeeld Holding B.V.',
+  'Voorbeeldstraat 1',
+  '1234 AB Utrecht',
+  'Uw btw-nummer: NL000099998B57',
+];
 
 function deliver(
   id: string,
@@ -105,6 +134,57 @@ function deliver(
 async function readMail(): Promise<void> {
   for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).syncSource(sourceId);
   await t.services.background.settle();
+}
+
+/** Reads every source (the inbox and all received mail too, once added), then each stored document into a dossier. */
+async function readAllSources(): Promise<void> {
+  for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).pollOnce();
+  await t.services.background.settle();
+  while ((await readWaitingDocuments(t.services)).read > 0);
+}
+
+/** How many documents Finance stored from a message, over every source. */
+async function storedFrom(messageId: string): Promise<number> {
+  const [row] = await t.services.db
+    .select({ n: count() })
+    .from(financeDocumentSources)
+    .where(sql`${financeDocumentSources.sourceRef}->>'messageId' = ${messageId}`);
+  return row?.n ?? 0;
+}
+
+/** What each source's record says of a message. */
+async function statusesOf(messageId: string): Promise<string[]> {
+  const rows = await t.services.db
+    .select({ status: financeMailItems.status })
+    .from(financeMailItems)
+    .where(eq(financeMailItems.messageId, messageId));
+  return [...new Set(rows.map((r) => r.status))];
+}
+
+/** The dossier a message's document went into. */
+async function dossierOf(messageId: string) {
+  const [row] = await t.services.db
+    .select({ dossier: financeDossiers })
+    .from(financeDocumentSources)
+    .innerJoin(
+      financeDossierDocuments,
+      eq(financeDossierDocuments.documentId, financeDocumentSources.documentId),
+    )
+    .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+    .where(sql`${financeDocumentSources.sourceRef}->>'messageId' = ${messageId}`);
+  return row?.dossier;
+}
+
+/** The mail Looks ahead takes now. */
+async function sweep(): Promise<string[]> {
+  return (
+    await sweepMail(
+      t.services,
+      [{ connectionId, accountId, provider: 'google', email: 'you@example.com' }],
+      new Date(),
+      true,
+    )
+  ).mails.map((m) => m.message.id);
 }
 
 async function mailSources(): Promise<(typeof financeDocumentSources.$inferSelect)[]> {
@@ -644,15 +724,6 @@ describe('around the intake', () => {
 
 describe('the inbox as a source', () => {
   it('reads the inbox, and Looks ahead holds back its mail until Finance read it', async () => {
-    const sweep = async () =>
-      (
-        await sweepMail(
-          t.services,
-          [{ connectionId, accountId, provider: 'google', email: 'you@example.com' }],
-          new Date(),
-          true,
-        )
-      ).mails.map((m) => m.message.id);
     const added = await call('PUT', '/mail-sources', {
       connectionId,
       folderId: MAIL_FOLDER_INBOX,
@@ -663,7 +734,7 @@ describe('the inbox as a source', () => {
     expect(added.statusCode, added.body).toBe(200);
     expect(added.json().source).toMatchObject({ folderId: MAIL_FOLDER_INBOX, folderName: 'Inbox' });
     const inboxId = added.json().source.id as string;
-    deliver('m-inbox-invoice', { labels: ['INBOX'] });
+    deliver('m-inbox-invoice', { labels: ['INBOX'], pdfBytes: bill({ number: 'IN-1' }) });
     deliver('m-inbox-note', { labels: ['INBOX'], attachments: false });
 
     // Not read by Finance yet: neither goes to Looks ahead.
@@ -713,98 +784,109 @@ describe('the inbox as a source', () => {
     expect(ids).toContain('m-inbox-invoice');
     expect(ids).not.toContain('m-sent');
   });
-  it('puts aside what doesn’t read like an invoice, gives its mail back to Looks ahead, and keeps it when told', async () => {
+  it('leaves alone what doesn’t read like an invoice, and its mail is Looks ahead’s', async () => {
     const school = 'Hondsrug College <office@school.example.com>';
-    const letter = minimalPdf([
-      'Hondsrug College',
-      'Welcome to the new school year',
-      'Parents evening on 14 January',
-    ]);
-    const bill = minimalPdf([
-      'Factuur',
-      'Factuurnummer: 2027-118',
-      'Factuurdatum: 12-01-2027',
-      'Totaal te betalen € 121,00',
-    ]);
-    deliver('m-letter', { labels: ['INBOX'], from: school, pdfBytes: letter });
-    deliver('m-bill', { labels: ['INBOX'], from: 'Vendor <bills@vendor.example.com>', pdfBytes: bill });
-    // Every source reads it: the inbox, and all received mail from the test before.
-    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).pollOnce();
-    await t.services.background.settle();
-    // Each stored document is read into a dossier (on a box, right after it is stored).
-    while ((await readWaitingDocuments(t.services)).read > 0);
-
-    const dossierOf = async (messageId: string) => {
-      const [row] = await t.services.db
-        .select({ dossier: financeDossiers })
-        .from(financeDocumentSources)
-        .innerJoin(
-          financeDossierDocuments,
-          eq(financeDossierDocuments.documentId, financeDocumentSources.documentId),
-        )
-        .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
-        .where(sql`${financeDocumentSources.sourceRef}->>'messageId' = ${messageId}`);
-      return row?.dossier;
-    };
-    const aside = await dossierOf('m-letter');
-    expect(aside).toMatchObject({
-      status: 'not_invoice',
-      kind: 'other',
-      adminId: null,
-      counterpartyId: null,
+    const vendor = 'Vendor <bills@vendor.example.com>';
+    deliver('m-letter', {
+      labels: ['INBOX'],
+      from: school,
+      pdfBytes: minimalPdf([
+        'Hondsrug College',
+        'Welcome to the new school year',
+        'Parents evening on 14 January',
+      ]),
     });
-    expect(aside?.setAsideAt).not.toBeNull();
+    deliver('m-bill', { labels: ['INBOX'], from: vendor, pdfBytes: bill({ number: '2027-118' }) });
+    deliver('m-scan', { labels: ['INBOX'], from: school });
+    await readAllSources();
+
+    // Nothing of the letter or the scan is stored: their mail has no documents for Finance.
+    expect(await storedFrom('m-letter')).toBe(0);
+    expect(await storedFrom('m-scan')).toBe(0);
+    expect(await statusesOf('m-letter')).toEqual(['no_documents']);
     const kept = await dossierOf('m-bill');
     expect(kept?.setAsideAt).toBeNull();
     expect(kept?.status).not.toBe('not_invoice');
 
-    // Its mail is Looks ahead's again; the invoice stays Finance's.
-    const swept = (
-      await sweepMail(
-        t.services,
-        [{ connectionId, accountId, provider: 'google', email: 'you@example.com' }],
-        new Date(),
-        true,
-      )
-    ).mails.map((m) => m.message.id);
+    // Its mail is Looks ahead's; the invoice stays Finance's.
+    const swept = await sweep();
     expect(swept).toContain('m-letter');
+    expect(swept).toContain('m-scan');
     expect(swept).not.toContain('m-bill');
 
-    // Put aside is a list of its own, with the mail's sender and the file's name, and in none of the others.
-    const list = async (query: string) => (await call('GET', `/dossiers?limit=200${query}`)).json();
-    const all = await list('');
-    expect(all.dossiers.map((d: { id: string }) => d.id)).not.toContain(aside?.id);
-    expect(all.counts.aside).toBeGreaterThanOrEqual(1);
-    const not = await list('&status=not_invoice');
-    expect(not.dossiers.map((d: { id: string }) => d.id)).not.toContain(aside?.id);
-    const asideList = await list('&aside=true');
-    expect(asideList.dossiers).toContainEqual(
-      expect.objectContaining({
-        id: aside?.id,
-        setAside: true,
-        sender: 'office@school.example.com',
-        fileName: 'm-letter.pdf',
-      }),
-    );
-
-    // The owner says it is an invoice: it is read as one, and that sender's next mail is kept.
-    const reopened = await call('POST', `/dossiers/${aside?.id}/act`, {
-      action: 'reopen',
-      expectedVersion: aside?.version,
-    });
-    expect(reopened.statusCode, reopened.body).toBe(200);
-    expect(reopened.json().dossier.setAside).toBeUndefined();
-    expect(reopened.json().dossier.status).not.toBe('not_invoice');
-    deliver('m-letter-2', {
+    // Terms from a sender Finance knows are no invoice either; a scan from that sender can't tell, so it is kept.
+    deliver('m-terms', {
       labels: ['INBOX'],
-      from: school,
-      pdfBytes: minimalPdf(['Hondsrug College', 'Trip to the museum', 'Bring a packed lunch']),
+      from: vendor,
+      pdfBytes: minimalPdf(['Vendor', 'Algemene voorwaarden', 'Artikel 1. Toepasselijkheid']),
     });
-    // Every source reads it: the inbox, and all received mail from the test before.
-    for (let i = 0; i < 4; i++) await financeMailIntakeFor(t.services).pollOnce();
-    await t.services.background.settle();
-    // Each stored document is read into a dossier (on a box, right after it is stored).
-    while ((await readWaitingDocuments(t.services)).read > 0);
-    expect((await dossierOf('m-letter-2'))?.setAsideAt).toBeNull();
+    deliver('m-scan-vendor', { labels: ['INBOX'], from: vendor });
+    await readAllSources();
+    expect(await storedFrom('m-terms')).toBe(0);
+    expect(await storedFrom('m-scan-vendor')).toBeGreaterThan(0);
+  });
+
+  it('puts a private invoice aside and leaves that supplier’s next private ones alone, until told otherwise', async () => {
+    const energy = 'Energie Thuis <factuur@energie.example.com>';
+    const supplier = 'Energie Thuis B.V.';
+    const iban = 'NL62 TEST 0987 6543 21';
+    const home = ['J. de Vries', 'Thuisstraat 3', '9999 ZZ Dorp'];
+    deliver('m-home-1', {
+      labels: ['INBOX'],
+      from: energy,
+      pdfBytes: bill({ number: 'ET-1', supplier, iban, buyer: home }),
+    });
+    await readAllSources();
+    const first = await dossierOf('m-home-1');
+    expect(first).toMatchObject({ adminId: null });
+    const page = (await call('GET', `/dossiers/${first?.id}`)).json().dossier;
+    expect(
+      page.questions.map((q: { reason: string; status: string }) => q.status === 'open' && q.reason),
+    ).toContain('choose_administration');
+
+    // The owner says it is private: it leaves To do and is put aside as private.
+    const said = await call('POST', `/dossiers/${first?.id}/act`, {
+      action: 'private',
+      expectedVersion: page.version,
+    });
+    expect(said.statusCode, said.body).toBe(200);
+    expect(said.json().dossier).toMatchObject({ status: 'not_invoice', setAside: true, private: true });
+    expect(said.json().dossier.questions.filter((q: { status: string }) => q.status === 'open')).toEqual([]);
+    const aside = (await call('GET', '/dossiers?limit=200&aside=true')).json();
+    expect(aside.dossiers).toContainEqual(expect.objectContaining({ id: first?.id, private: true }));
+    const todo = (await call('GET', '/dossiers?limit=200&todo=true')).json();
+    expect(todo.dossiers.map((d: { id: string }) => d.id)).not.toContain(first?.id);
+
+    // Its next private invoice is left alone; one to the business still comes in, in that business.
+    deliver('m-home-2', {
+      labels: ['INBOX'],
+      from: energy,
+      pdfBytes: bill({ number: 'ET-2', supplier, iban, buyer: home }),
+    });
+    deliver('m-work', {
+      labels: ['INBOX'],
+      from: energy,
+      pdfBytes: bill({ number: 'ET-3', supplier, iban, buyer: TO_HOLDING }),
+    });
+    await readAllSources();
+    expect(await storedFrom('m-home-2')).toBe(0);
+    expect(await statusesOf('m-home-2')).toEqual(['no_documents']);
+    expect((await dossierOf('m-work'))?.adminId).toBe(administrationId);
+
+    // The owner says it was for a business after all: it is read again, and that supplier's mail comes in again.
+    const back = await call('POST', `/dossiers/${first?.id}/act`, {
+      action: 'reopen',
+      expectedVersion: said.json().dossier.version,
+    });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(back.json().dossier.setAside).toBeUndefined();
+    expect(back.json().dossier.private).toBeUndefined();
+    deliver('m-home-3', {
+      labels: ['INBOX'],
+      from: energy,
+      pdfBytes: bill({ number: 'ET-4', supplier, iban, buyer: home }),
+    });
+    await readAllSources();
+    expect((await dossierOf('m-home-3'))?.setAsideAt).toBeNull();
   });
 });

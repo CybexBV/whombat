@@ -1,7 +1,7 @@
 /**
  * Finance → Documents (Whombat finance.md): drop invoices and receipts (or choose them), then every document with its
  * supplier or customer, number, date, amount, status and business, filtered by All · To do · Booked · Not an invoice
- * (and Put aside: what Whombat set aside from the inbox or all received mail, on a box that keeps it) and what was
+ * (and Put aside: invoices the owner said are private, and mail Whombat set aside, on a box that keeps it) and what was
  * typed, for the business the header picked. The box filters before it cuts the list into pages, so an old document
  * still to do, or the one searched for, is reached with Show more however many newer ones there are, and the chips
  * count every page. A dropped file goes to the box as a `dossier` upload; Whombat reads it and finds the business
@@ -136,7 +136,9 @@ export function DocumentsTab({
                       <td className={fin.nm}>
                         <DossierLink id={d.id} className={fin.rowLink}>
                           <b>
-                            {(d.setAside ? d.sender : null) ?? d.counterpartyName ?? t('fin.docs.unnamed')}
+                            {(d.setAside && !d.private ? d.sender : null) ??
+                              d.counterpartyName ??
+                              t('fin.docs.unnamed')}
                           </b>
                         </DossierLink>
                         <small>{d.setAside && d.fileName ? d.fileName : t(`fin.kind.${d.kind}`)}</small>

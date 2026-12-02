@@ -24,6 +24,7 @@ export type TodoTarget =
 export type TodoAction =
   | { kind: 'book'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'route'; dossierId: string; administrationId: string; label: string; suggested: boolean }
+  | { kind: 'private'; dossierId: string }
   | { kind: 'duplicate'; dossierId: string; of: string }
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
@@ -55,6 +56,8 @@ export interface TodoContext {
   assistant: string;
   /** An account of a business's chart by its code, once the chart is read. */
   account?: (administrationId: string, code: string) => { name: string; type: string } | null;
+  /** Whether the box takes Private as the answer which business a document is for. */
+  privateOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -179,18 +182,17 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       const line = suggested
         ? `${t('fin.q.choose_administration')} ${t('fin.todo.probably', { business: suggested.name })}`
         : t('fin.q.choose_administration');
-      return row(
-        line,
-        [...ctx.admins]
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map((a) => ({
-            kind: 'route' as const,
-            dossierId: d.id,
-            administrationId: a.id,
-            label: a.name,
-            suggested: a.id === suggested?.id,
-          })),
-      );
+      const routes: TodoAction[] = [...ctx.admins]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((a) => ({
+          kind: 'route' as const,
+          dossierId: d.id,
+          administrationId: a.id,
+          label: a.name,
+          suggested: a.id === suggested?.id,
+        }));
+      // For none of the businesses: its supplier's next private invoices are left alone too.
+      return row(line, ctx.privateOn ? [...routes, { kind: 'private', dossierId: d.id }] : routes);
     }
     if (q.reason === 'possible_duplicate' && item.duplicateOf) {
       const of = item.duplicateOf;

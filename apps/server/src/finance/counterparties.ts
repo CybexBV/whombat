@@ -10,10 +10,11 @@
 import { newId } from '@whombat/core';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { financeCounterparties } from '../db/schema/index';
 
 export type CounterpartyRow = typeof financeCounterparties.$inferSelect;
+type Reader = Pick<Db | Tx, 'select'>;
 
 /** Words for a legal form, which say nothing about which business it is. */
 const LEGAL_FORMS = new Set([
@@ -82,7 +83,7 @@ export interface CounterpartyFacts {
 /** The most IBANs one counterparty keeps. */
 const IBANS_MAX = 10;
 
-async function oldest(tx: Tx, where: ReturnType<typeof and>): Promise<CounterpartyRow | null> {
+async function oldest(tx: Reader, where: ReturnType<typeof and>): Promise<CounterpartyRow | null> {
   const [row] = await tx
     .select()
     .from(financeCounterparties)
@@ -105,7 +106,7 @@ function conflicts(row: CounterpartyRow, vatId: string | null, registrationId: s
  * point to is another business by its own identifiers.
  */
 export async function matchCounterparty(
-  tx: Tx,
+  tx: Reader,
   burrowId: string,
   facts: CounterpartyFacts,
 ): Promise<{ row: CounterpartyRow | null; conflict: boolean }> {
@@ -131,7 +132,7 @@ export async function matchCounterparty(
 
 /** The counterparty these facts point to, if one is there and isn't another business by its own identifiers. */
 export async function findCounterparty(
-  tx: Tx,
+  tx: Reader,
   burrowId: string,
   facts: CounterpartyFacts,
 ): Promise<CounterpartyRow | null> {

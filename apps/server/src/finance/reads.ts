@@ -189,7 +189,7 @@ const summaryOf = (
   );
 };
 
-/** A dossier Finance put aside by itself: one it read as “not an invoice” that the owner hasn't reopened. */
+/** A dossier put aside (by Finance, or as private by the owner): “not an invoice” with its mark, not reopened. */
 const PUT_ASIDE = and(
   eq(financeDossiers.status, 'not_invoice'),
   isNotNull(financeDossiers.setAsideAt),

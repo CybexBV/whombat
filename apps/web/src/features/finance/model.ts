@@ -98,6 +98,7 @@ export type ChipKey =
   | 'fin.st.booked'
   | 'fin.st.not'
   | 'fin.st.aside'
+  | 'fin.st.private'
   | 'fin.st.duplicate';
 
 const REASON_CHIP: Record<QuestionReason, ChipKey> = {
@@ -116,11 +117,16 @@ const REASON_CHIP: Record<QuestionReason, ChipKey> = {
  * done, an outline is set aside).
  */
 export function dossierChip(
-  d: { status: DossierStatus; administrationId: string | null; setAside?: boolean | undefined },
+  d: {
+    status: DossierStatus;
+    administrationId: string | null;
+    setAside?: boolean | undefined;
+    private?: boolean | undefined;
+  },
   reason?: QuestionReason | null,
 ): { tone: ChipTone; key: ChipKey } {
   if (reason) return { tone: 'warn', key: REASON_CHIP[reason] };
-  if (d.setAside) return { tone: 'off', key: 'fin.st.aside' };
+  if (d.setAside) return { tone: 'off', key: d.private ? 'fin.st.private' : 'fin.st.aside' };
   switch (d.status) {
     case 'booked':
       return { tone: 'ok', key: 'fin.st.booked' };

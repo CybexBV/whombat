@@ -429,11 +429,11 @@ export const askRoute: FinanceAsk<{
 
 type DossierAct =
   | { action: 'ready'; expectedVersion: number; fxRate?: string }
-  | { action: 'not_invoice' | 'not_duplicate' | 'reopen'; expectedVersion: number }
+  | { action: 'not_invoice' | 'private' | 'not_duplicate' | 'reopen'; expectedVersion: number }
   | { action: 'duplicate'; expectedVersion: number; of: string }
   | { action: 'link'; expectedVersion: number; relatedDossierId: string | null };
 
-/** A dossier's action: ready, not an invoice, a duplicate or not, a credit note's invoice, reopen. */
+/** A dossier's action: ready, not an invoice, private, a duplicate or not, a credit note's invoice, reopen. */
 export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> = async (input, ask) => {
   const t = wordsFor(ask);
   const act = input.act;
@@ -473,6 +473,7 @@ export const askDossierAct: FinanceAsk<{ dossierId: string; act: DossierAct }> =
   }
   if (act.action === 'not_invoice' || act.action === 'duplicate')
     extra.push(t('finance.card.not_invoice.after'));
+  if (act.action === 'private') extra.push(t('finance.card.private.after'));
   if (act.action === 'reopen') extra.push(t('finance.card.reopen.after'));
   const dossier = await dossierFacts(ask.db, ask.burrowId, input.dossierId);
   return card(ask, t, {

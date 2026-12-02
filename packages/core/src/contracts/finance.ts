@@ -512,10 +512,7 @@ export const FinanceDossiersQuery = z.object({
    * before the page is cut, so an old one still to do is on a page however many newer ones were booked.
    */
   todo: QueryBool.optional(),
-  /**
-   * Only what Finance put aside by itself (from the inbox or all received mail, not reading like an invoice). Without
-   * it, those are left out of every other list, “Not an invoice” too.
-   */
+  /** Only what is put aside (private, or by Finance itself), which every other list leaves out, “Not an invoice” too. */
   aside: QueryBool.optional(),
   /**
    * What the owner typed: only dossiers whose supplier or customer or invoice number holds it, or whose total is that
@@ -530,7 +527,7 @@ export const FinanceDossierCounts = z.object({
   todo: Count,
   booked: Count,
   not: Count,
-  /** What Finance put aside by itself; absent on an older box, which keeps no such list. */
+  /** What is put aside (see `aside` on the query); absent on an older box, which keeps no such list. */
   aside: Count.optional(),
 });
 export type FinanceDossierCounts = z.infer<typeof FinanceDossierCounts>;
@@ -574,6 +571,8 @@ export const FinanceDossierActBody = z.discriminatedUnion('action', [
    */
   z.strictObject({ action: z.literal('ready'), expectedVersion: ExpectedVersion, fxRate: FxRate.optional() }),
   z.strictObject({ action: z.literal('not_invoice'), expectedVersion: ExpectedVersion }),
+  /** For none of the businesses: put aside, its supplier's next such invoices left alone (`FINANCE_PRIVATE_MINOR`). */
+  z.strictObject({ action: z.literal('private'), expectedVersion: ExpectedVersion }),
   z.strictObject({ action: z.literal('duplicate'), expectedVersion: ExpectedVersion, of: FinanceDossierId }),
   z.strictObject({ action: z.literal('not_duplicate'), expectedVersion: ExpectedVersion }),
   /** A credit note and the invoice it corrects, or null to undo the link. */
