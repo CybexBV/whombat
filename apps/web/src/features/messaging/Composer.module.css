@@ -408,6 +408,39 @@
   color: var(--mut);
 }
 
+/* The emoji button: an icon alone, quiet like the mic beside it, the ink on hover. */
+.emojiButton {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.emojiButtonChat {
+  width: var(--composer-button);
+  height: var(--composer-button);
+}
+
+.emojiButton:hover,
+.emojiButton[aria-expanded="true"] {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.emojiButton:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 /* Send: a hairline ring with a quiet arrow while there is nothing to send, the filled button once there is. */
 .send {
   display: flex;

@@ -1,15 +1,17 @@
 import { svgIntrinsicSize } from '@whombat/client';
 import {
   type Block,
+  emojiOnlyCount,
   type Inline,
   type ListBlock,
   parseMessage,
+  splitEmoji,
   svgImageSrc,
   type TableAlign,
   type TableBlock,
 } from '@whombat/core';
 import { Image as ImageIcon } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
@@ -106,11 +108,34 @@ function InlineImage({ src, alt, ctx }: Picture & { ctx: Ctx }) {
   );
 }
 
+/**
+ * Plain text with each emoji in the colour emoji font (`--font-emoji`): the body's own fonts would otherwise draw some
+ * of them as flat black symbols on Linux and Windows.
+ */
+function textWithEmoji(text: string, i: number): ReactNode {
+  const parts = splitEmoji(text);
+  if (!parts.some((p) => p.emoji)) return text;
+  return (
+    <Fragment key={i}>
+      {parts.map((p, j) =>
+        p.emoji ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: parts are positional and never reorder
+          <span key={j} className={styles.emoji}>
+            {p.text}
+          </span>
+        ) : (
+          p.text
+        ),
+      )}
+    </Fragment>
+  );
+}
+
 function inlineNode(node: Inline, i: number, ctx: Ctx): ReactNode {
   const kids = (children: readonly Inline[]) => inlines(children, ctx);
   switch (node.type) {
     case 'text':
-      return node.text;
+      return textWithEmoji(node.text, i);
     case 'break':
       return <br key={i} />;
     case 'mention':
@@ -305,16 +330,22 @@ function blockNode(block: Block, i: number, ctx: Ctx, tight: boolean): ReactNode
 
 /**
  * Message body (README "Message row": 16/1.55 ink2, `@Name` brand/600) with formatting. A one-line message
- * is one paragraph, as before.
+ * is one paragraph, as before. A message of only one to three emoji shows them large, as chat apps do.
  */
 export function RichText({ text, className }: { text: string; className?: string }) {
   const parsed = useMemo(() => parseMessage(text), [text]);
+  const large = useMemo(() => emojiOnlyCount(text), [text]);
   const [zoom, setZoom] = useState<Picture | null>(null);
   // Both pages' policies keep images to this origin and decrypted files (AP-23): a remote image is a link.
   const ctx: Ctx = { open: setZoom, remoteImages: false };
   return (
     <>
-      <div className={cx(styles.rich, className)}>{blocks(parsed, ctx)}</div>
+      <div
+        className={cx(styles.rich, className, large > 0 && styles.largeEmoji)}
+        data-large-emoji={large || undefined}
+      >
+        {blocks(parsed, ctx)}
+      </div>
       {zoom && (
         <ImageLightbox open onClose={() => setZoom(null)} title={zoom.alt || 'Image'}>
           <LightboxImage src={zoom.src} alt={zoom.alt} />

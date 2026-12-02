@@ -6,7 +6,7 @@ import {
 } from '@whombat/client';
 import type { VoiceTypingView } from '@whombat/client/voice/react';
 import type { Principal, Prompt, PromptAi, PromptProject } from '@whombat/core';
-import { ArrowUp, Paperclip } from 'lucide-react';
+import { ArrowUp, Paperclip, Smile } from 'lucide-react';
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -33,9 +33,11 @@ import type { PromptModelsState, PromptProjectsState, UsePromptOverrides } from 
 import { useComposerVoice } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar, voiceBarShown } from '../voice/VoiceBar';
 import styles from './Composer.module.css';
+import { type EmojiAnchor, EmojiPicker } from './emoji/EmojiPicker';
+import { rememberEmoji } from './emoji/recentEmoji';
 import { activeMention, insertMention, mentionMatches } from './mentionList';
 import { messageFits, tooLongNote } from './messageLimit';
-import { activeCommand, insertTrigger, type SkillCommand } from './model';
+import { activeCommand, insertAtSelection, insertTrigger, type SkillCommand } from './model';
 import { PrincipalAvatar } from './PrincipalAvatar';
 import { useMentionAutocorrect } from './useMentionAutocorrect';
 
@@ -339,6 +341,57 @@ function ComposerView({
     if (!mention || !target) return;
     update(insertMention(value, mention.start, caret, target, mentionList ?? []));
   };
+
+  // The emoji button opens the reaction picker's grid; a pick goes in where the caret (or the selection) is.
+  const [emojiAt, setEmojiAt] = useState<EmojiAnchor | null>(null);
+  // The picker closes itself on any press outside it, the button included: a press on the button while it is open
+  // only closes it, never opens it again at once.
+  const emojiWasOpen = useRef(false);
+  const toggleEmoji = (button: HTMLElement) => {
+    if (emojiWasOpen.current) {
+      emojiWasOpen.current = false;
+      return;
+    }
+    const box = button.getBoundingClientRect();
+    setEmojiAt({ left: box.left, right: box.right, top: box.top, bottom: box.bottom });
+  };
+  const pickEmoji = (char: string) => {
+    const el = inputRef.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? start;
+    rememberEmoji(char);
+    update(insertAtSelection(value, start, end, char));
+  };
+  const emojiTool = (
+    <button
+      type="button"
+      className={cx(styles.emojiButton, one && styles.emojiButtonChat)}
+      aria-label={t('chat.composer.emoji')}
+      aria-haspopup="dialog"
+      aria-expanded={emojiAt !== null}
+      title={t('chat.composer.emoji')}
+      data-composer-emoji=""
+      onPointerDown={() => {
+        emojiWasOpen.current = emojiAt !== null;
+      }}
+      onClick={(event) => toggleEmoji(event.currentTarget)}
+    >
+      <Icon icon={Smile} size={one ? 18 : 16} />
+    </button>
+  );
+  const emojiPickerEl = emojiAt && (
+    <EmojiPicker
+      anchor={emojiAt}
+      label={t('emoji.forMessage')}
+      quickLabel={t('emoji.common')}
+      idle={t('emoji.pick')}
+      onPick={pickEmoji}
+      onClose={(restoreFocus) => {
+        setEmojiAt(null);
+        if (restoreFocus) inputRef.current?.focus();
+      }}
+    />
+  );
 
   const closePicker = () => {
     setPickingPrompt(false);
@@ -752,6 +805,7 @@ function ComposerView({
         data-composer={reply ? 'reply' : place === 'page' ? 'page' : 'chat'}
       >
         {codeModalEl}
+        {emojiPickerEl}
         <div className={styles.chatCard}>
           {popoverEl}
           {attachmentsEl}
@@ -765,6 +819,7 @@ function ComposerView({
             ) : (
               <>
                 {fileTool}
+                {emojiTool}
                 {runtimeTool}
                 {voice ? <MicButton voice={voice} size="chat" /> : null}
                 <button
@@ -798,6 +853,7 @@ function ComposerView({
   return (
     <div className={styles.dock}>
       {codeModalEl}
+      {emojiPickerEl}
       <div className={styles.card}>
         {popoverEl}
         {attachmentsEl}
@@ -822,6 +878,7 @@ function ComposerView({
             </button>
           )}
           {fileTool}
+          {emojiTool}
           {voice ? <MicButton voice={voice} size="reply" /> : null}
           <span id={hintId} className={styles.hint}>
             {hint}

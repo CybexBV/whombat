@@ -104,6 +104,19 @@ export function insertTrigger(
   return { text: `${next}${text.slice(caret)}`, caret: next.length };
 }
 
+/** Put an emoji (or any text) in place of the selection, the caret after it. */
+export function insertAtSelection(
+  text: string,
+  start: number,
+  end: number,
+  insert: string,
+): { text: string; caret: number } {
+  const from = Math.max(0, Math.min(start, end, text.length));
+  const to = Math.min(text.length, Math.max(start, end));
+  const before = text.slice(0, from) + insert;
+  return { text: before + text.slice(to), caret: before.length };
+}
+
 /* Composer: /commands ------------------------------------------------------------------------------ */
 
 /**

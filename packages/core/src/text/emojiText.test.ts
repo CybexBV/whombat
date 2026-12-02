@@ -2,7 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { EMOJI, emojiOnlyCount, splitEmoji } from './emoji.js';
 
-const emojiOf = (text: string) => splitEmoji(text).filter((p) => p.emoji).map((p) => p.text);
+const emojiOf = (text: string) =>
+  splitEmoji(text)
+    .filter((p) => p.emoji)
+    .map((p) => p.text);
 
 describe('splitEmoji', () => {
   it('finds every emoji of the picker as one whole', () => {

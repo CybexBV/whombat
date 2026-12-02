@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- Chat has smileys: the message box has an emoji button on the web and on your phone, emoji in messages show in
+  colour everywhere, and a message of just one to three emoji shows them large.
 - Whombat’s own engine on Beta is called Digger again, in Settings and wherever your assistant mentions it. Your
   setting and your chats stay as they are.
 - Finance is easier to work through. The overview shows each business’s bank balance, its result this year, its VAT

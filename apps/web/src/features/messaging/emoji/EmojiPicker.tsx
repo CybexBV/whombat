@@ -45,8 +45,15 @@ export interface EmojiPickerProps {
   anchor: EmojiAnchor;
   /** Accessible name: “Add a reaction to Mara’s message”. */
   label: string;
-  /** The reactions the viewer already gave (marked; picking one takes it back). */
+  /**
+   * The reactions the viewer already gave (marked; picking one takes it back). Absent when the pick isn't a reaction
+   * (an emoji for the message being written): then nothing is marked.
+   */
   mine?: readonly string[];
+  /** The name of the row of quick picks; default “Quick reactions”. */
+  quickLabel?: string;
+  /** The footer's words while no emoji is pointed at; default “Pick a reaction”. */
+  idle?: string;
   onPick: (char: string) => void;
   /** `restoreFocus`: Esc, or a pick from the keyboard — focus goes back to what opened it. */
   onClose: (restoreFocus: boolean) => void;
@@ -62,7 +69,7 @@ const GRID_KEYS = new Set<string>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowD
  * and returns focus. It closes on a click outside, the page scrolling, a resize, focus leaving it or the window losing
  * focus.
  */
-export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: EmojiPickerProps) {
+export function EmojiPicker({ anchor, label, mine, quickLabel, idle, onPick, onClose }: EmojiPickerProps) {
   const { t } = useWebI18n();
   const sectionName = (id: string, fallback: string) => {
     const key = SECTION_KEYS[id];
@@ -81,7 +88,9 @@ export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: Emoji
   const [visibleGroup, setVisibleGroup] = useState<string | null>(null);
   const ids = useId();
   const sections = useMemo(() => emojiSections(query, recent), [query, recent]);
-  const mineSet = useMemo(() => new Set(mine), [mine]);
+  const mineSet = useMemo(() => new Set(mine ?? []), [mine]);
+  // Only a reaction toggles; an emoji for a message just goes in.
+  const pressed = (char: string) => (mine ? mineSet.has(char) : undefined);
 
   // A new list starts at its first emoji.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the list changes
@@ -223,7 +232,7 @@ export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: Emoji
       </span>
       {!searching && (
         // biome-ignore lint/a11y/useSemanticElements: a set of buttons, not form fields
-        <div className={styles.quick} role="group" aria-label={t('emoji.quick')}>
+        <div className={styles.quick} role="group" aria-label={quickLabel ?? t('emoji.quick')}>
           {QUICK_REACTIONS.map((char) => {
             const e = emojiByChar(char);
             return (
@@ -232,7 +241,7 @@ export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: Emoji
                 type="button"
                 className={styles.quickCell}
                 aria-label={emojiLabel(e ?? { name: char }, mineSet.has(char))}
-                aria-pressed={mineSet.has(char)}
+                aria-pressed={pressed(char)}
                 title={e?.name}
                 onClick={(event) => pick(char, event.detail === 0)}
                 onMouseEnter={() => setShown(e ?? null)}
@@ -295,7 +304,7 @@ export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: Emoji
                     className={styles.cell}
                     tabIndex={isActive ? 0 : -1}
                     aria-label={emojiLabel(e, mineSet.has(e.char))}
-                    aria-pressed={mineSet.has(e.char)}
+                    aria-pressed={pressed(e.char)}
                     onClick={(event) => pick(e.char, event.detail === 0)}
                     onFocus={() => {
                       setActive({ section: s, index: i });
@@ -318,7 +327,7 @@ export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: Emoji
             <span className={styles.previewName}>{preview.name}</span>
           </>
         ) : (
-          <span className={styles.previewName}>{t('messages.pickReaction')}</span>
+          <span className={styles.previewName}>{idle ?? t('messages.pickReaction')}</span>
         )}
       </div>
     </div>,
