@@ -8,7 +8,7 @@
   "apps/mobile/src/managed/screens.tsx": 1687,
   "apps/mobile/src/screens/ChatView.tsx": 1756,
   "apps/mobile/src/screens/thing/Panels.tsx": 1916,
-  "apps/mobile/src/ui/chat.tsx": 2234,
+  "apps/mobile/src/ui/chat.tsx": 2167,
   "apps/server/src/automations/commands.ts": 1636,
   "apps/server/src/connections/connect.ts": 1872,
   "apps/server/src/delegate/commands.ts": 2652,

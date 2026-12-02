@@ -58,8 +58,10 @@ const FILES: Record<string, number> = {
   // agent, AP-4982). + Stop on the thinking line and “Load earlier replies” under a thread's root, both 44dp (MX-09).
   // + the 44dp link under a message whose card moved down the thread (card-moves.md CM-07).
   // + the folded line of a card as it was and its “Newest” link, 44dp each (card-moves.md CM-10). − the live run card,
-  // in ui/liveRunCard.tsx. − quick replies, in ui/quickReplies.tsx.
-  'src/ui/chat.tsx': 22,
+  // in ui/liveRunCard.tsx. − quick replies, in ui/quickReplies.tsx. − the composer's “+”, in ui/composerButtons.tsx.
+  'src/ui/chat.tsx': 21,
+  // The composer's “+” and smiley: 32dp rounds padded with hitSlopFor(32).
+  'src/ui/composerButtons.tsx': 2,
   // Quick replies under the agent's newest message, 36dp chips padded to 44, and the question's quieter Ignore after
   // them, the same size.
   'src/ui/quickReplies.tsx': 2,

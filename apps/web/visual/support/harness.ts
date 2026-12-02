@@ -176,7 +176,8 @@ export async function neutraliseWorld(page: Page): Promise<void> {
  * “Pinned · N” and the search filters (essentials-messages.md AP-452); the header's bell and More menu
  * (essentials-conversations.md AP-476); an approval's “Always allow Neo to deploy” (resourceful-agents.md AP-680:
  * between Approve and Details on the card, the row above Decline · Approve in the modal); the header's “Files”
- * (files-space.md AP-778); the unread divider and its pill (web-messages.md WX-07). The
+ * (files-space.md AP-778); the unread divider and its pill (web-messages.md WX-07); the composer's emoji button
+ * (composer-emoji.md). The
  * sidebar's own additions don't matter: comparisons leave the sidebar out (`mainRegion`, AP-5100).
  */
 export async function hideAdditions(page: Page): Promise<void> {
@@ -185,7 +186,7 @@ export async function hideAdditions(page: Page): Promise<void> {
       '[data-header-plans],[data-plan-open],[data-run-activity],[data-header-files],[data-thread-expand],' +
       '[data-message-toolbar],[data-header-pins],[data-search-filters],' +
       '[data-header-bell],[data-header-more],[data-always-allow],' +
-      '[data-unread-divider],[data-new-messages]{display:none !important}',
+      '[data-unread-divider],[data-new-messages],[data-composer-emoji]{display:none !important}',
   });
 }
 

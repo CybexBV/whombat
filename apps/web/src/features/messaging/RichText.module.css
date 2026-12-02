@@ -46,6 +46,16 @@
   font-weight: 600;
 }
 
+.emoji {
+  font-family: var(--font-emoji);
+}
+
+/* A message of only one to three emoji: the emoji large, on a line of their own height. */
+.rich.largeEmoji {
+  font-size: 34px;
+  line-height: 1.25;
+}
+
 .mention {
   color: var(--brand);
   font-weight: 600;
