@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { TrialBalanceRow } from '../domain/finance.js';
 import { profitAndLoss, vatDueDate } from './overview.js';
 
-const row = (code: string, type: TrialBalanceRow['type'], debit: number, credit: number): TrialBalanceRow => ({
+const row = (
+  code: string,
+  type: TrialBalanceRow['type'],
+  debit: number,
+  credit: number,
+): TrialBalanceRow => ({
   accountId: `fac_${code.padStart(8, '0')}` as TrialBalanceRow['accountId'],
   code,
   name: `Account ${code}`,
