@@ -1,8 +1,12 @@
 /**
  * Finance → Bank (Whombat finance.md): each bank account with its last statement (opening, closing, balanced or not)
- * and how many lines wait, then the lines to book. The lines are those not booked yet, newest first, a page at a time
- * with Show more; the counts are the server's, over every page, so an old line still waiting is never hidden behind
- * newer booked ones. When which statement of a day ends last can't be told, the card says so instead of a balance. A line with a proposed booking says what Whombat proposes and is
+ * and how many lines wait, then the lines to book. The box chooses each account's last statement among all of its
+ * statements (`latest`); when which of a day's statements ends last can't be told, the card says so instead of a
+ * balance, and when the statement before it can't be told, it says no gap is checked. The lines are those not booked
+ * yet, newest first, a page at a time with Show more; the pages shown are read again from the first whenever the books
+ * change, so a line booked or added never shows twice or slips between pages, and another business starts at its first
+ * page. The counts are the server's, over every page, so an old line still waiting is never hidden behind newer booked
+ * ones. A line with a proposed booking says what Whombat proposes and is
  * booked with Book (approved, one key per attempt); a line without one has Choose… to propose a booking or set it
  * aside, and a line whose booking waits has Choose… to change or reject that booking or set the line aside. Once Book
  * is refused (the draft no longer fits what is open, say) the same Choose… shows beside it. A line set aside can be
@@ -11,8 +15,8 @@
 import {
   useApproveProposal,
   useFinanceBankAccounts,
-  useFinanceBankLines,
   useFinanceChange,
+  useFinancePages,
   useFinanceStatements,
 } from '@whombat/client/finance/react';
 import type {
@@ -25,6 +29,7 @@ import type {
 import { api } from '@whombat/core/contracts';
 import { Landmark } from 'lucide-react';
 import { useState } from 'react';
+import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EditDraft } from './EditDraft';
@@ -48,11 +53,18 @@ export function BankTab({
   const admin = search.admin && search.admin !== STAGING ? search.admin : undefined;
   const scope = admin ? { administrationId: admin } : {};
   const accounts = useFinanceBankAccounts({ params: { burrow }, query: scope });
-  const statements = useFinanceStatements({ params: { burrow }, query: { ...scope, limit: 200 } });
-  const lines = useFinanceBankLines({ params: { burrow }, query: { ...scope, open: true, limit: PAGE } });
-  // The pages after the first, by the cursor each starts at.
-  const [more, setMore] = useState<string[]>([]);
-  const waiting = lines.data?.waiting ?? [];
+  // Each account's latest statement, as the box chooses it among all of them.
+  const statements = useFinanceStatements({
+    params: { burrow },
+    query: { ...scope, latest: true, limit: 200 },
+  });
+  const lines = useFinancePages(
+    api.finance.bankLines,
+    { params: { burrow }, query: { ...scope, open: true, limit: PAGE } },
+    (page) => page.nextCursor,
+  );
+  const pages = lines.data?.pages ?? [];
+  const waiting = pages[0]?.waiting ?? [];
   const adminName = (id: string) => admins.find((a) => a.id === id)?.name ?? '';
   const rowProps = { burrow, admins, adminName, fmt };
 
@@ -82,7 +94,7 @@ export function BankTab({
       </div>
       {lines.error && !lines.data ? (
         <EmptyCard title={t('fin.loadFailed')} />
-      ) : lines.data && lines.data.lines.length === 0 ? (
+      ) : pages[0] && pages[0].lines.length === 0 ? (
         <EmptyCard title={t('fin.bank.emptyTitle')} line={t('fin.bank.emptyLine')} />
       ) : (
         <section className={fin.card}>
@@ -105,25 +117,23 @@ export function BankTab({
                 </tr>
               </thead>
               <tbody>
-                <BankRows {...rowProps} page={lines.data} />
-                {more.map((cursor) => (
-                  <MoreBankRows
-                    key={cursor}
-                    {...rowProps}
-                    query={{ ...scope, open: true, limit: PAGE, cursor }}
-                  />
-                ))}
+                <BankRows {...rowProps} pages={pages} />
               </tbody>
             </table>
           </div>
-          <ShowMore
-            burrow={burrow}
-            next={more.length === 0 ? (lines.data?.nextCursor ?? null) : undefined}
-            last={more.at(-1)}
-            query={{ ...scope, open: true, limit: PAGE }}
-            onMore={(cursor) => setMore((m) => (m.includes(cursor) ? m : [...m, cursor]))}
-            fmt={fmt}
-          />
+          {lines.hasNextPage ? (
+            <div className={cx(fin.row, fin.center)}>
+              <button
+                type="button"
+                className={fin.linkish}
+                data-bank-more=""
+                disabled={lines.isFetchingNextPage}
+                onClick={() => void lines.fetchNextPage()}
+              >
+                {t('fin.showMore')}
+              </button>
+            </div>
+          ) : null}
         </section>
       )}
     </div>
@@ -133,7 +143,7 @@ export function BankTab({
 /** Lines to book a page holds. */
 const PAGE = 200;
 
-type LinesPage = ReturnType<typeof useFinanceBankLines>['data'];
+type LinesPage = z.infer<typeof api.finance.bankLines.response>;
 
 type RowProps = {
   burrow: string;
@@ -142,70 +152,25 @@ type RowProps = {
   fmt: FinanceFormat;
 };
 
-/** One page of the lines to book, each with its draft as the page brought it. */
-function BankRows({ burrow, admins, adminName, fmt, page }: RowProps & { page: LinesPage }) {
-  const proposalById = new Map((page?.proposals ?? []).map((p) => [p.id, p]));
+/** The pages of lines to book shown, each line with its draft as its page brought it. */
+function BankRows({ burrow, admins, adminName, fmt, pages }: RowProps & { pages: readonly LinesPage[] }) {
+  const proposalById = new Map(pages.flatMap((page) => page.proposals ?? []).map((p) => [p.id, p]));
   return (
     <>
-      {(page?.lines ?? []).map((l) => (
-        <BankRow
-          key={l.id}
-          burrow={burrow}
-          line={l}
-          proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
-          business={adminName(l.administrationId)}
-          currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
-          fmt={fmt}
-        />
-      ))}
+      {pages
+        .flatMap((page) => page.lines)
+        .map((l) => (
+          <BankRow
+            key={l.id}
+            burrow={burrow}
+            line={l}
+            proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
+            business={adminName(l.administrationId)}
+            currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
+            fmt={fmt}
+          />
+        ))}
     </>
-  );
-}
-
-type OpenQuery = {
-  administrationId?: string;
-  open: true;
-  limit: number;
-  cursor?: string;
-};
-
-/** A later page of the lines to book. */
-function MoreBankRows({ query, ...rest }: RowProps & { query: OpenQuery }) {
-  const page = useFinanceBankLines({ params: { burrow: rest.burrow }, query });
-  return <BankRows {...rest} page={page.data} />;
-}
-
-/**
- * Show more, when there are more lines to book than the pages shown: `next` is the first page's next cursor; after
- * that, the last page shown (`last`) is read for its own.
- */
-function ShowMore({
-  burrow,
-  next,
-  last,
-  query,
-  onMore,
-  fmt,
-}: {
-  burrow: string;
-  next: string | null | undefined;
-  last: string | undefined;
-  query: OpenQuery;
-  onMore: (cursor: string) => void;
-  fmt: FinanceFormat;
-}) {
-  const lastPage = useFinanceBankLines(
-    { params: { burrow }, query: { ...query, ...(last ? { cursor: last } : {}) } },
-    { enabled: !!last },
-  );
-  const cursor = last ? (lastPage.data?.nextCursor ?? null) : (next ?? null);
-  if (!cursor) return null;
-  return (
-    <div className={cx(fin.row, fin.center)}>
-      <button type="button" className={fin.linkish} data-bank-more="" onClick={() => onMore(cursor)}>
-        {fmt.t('fin.showMore')}
-      </button>
-    </div>
   );
 }
 
@@ -269,6 +234,11 @@ function AccountCard({
             ) : last.balanced ? null : (
               <p className={cx(fin.txt, fin.small13)}>{t('fin.bank.gap')}</p>
             )}
+            {last.beforeUnknown ? (
+              <p className={cx(fin.txt, fin.small13)} data-bank-before-unknown="">
+                {t('fin.bank.beforeUnknown')}
+              </p>
+            ) : null}
           </>
         ) : (
           <div className={fin.label}>{t('fin.bank.noStatement')}</div>

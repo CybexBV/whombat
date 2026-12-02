@@ -1,9 +1,10 @@
 /**
  * Every row of Finance's reports is reachable on the web (Whombat finance.md): an account's ledger past its first 200
  * lines, each line's entry opening where it came from, and the VAT return's lines to review past the first 500 with
- * their true count. An open invoice keeps its due date when it was corrected or part paid.
+ * their true count; both read the pages shown again from the first when the books change, so a line booked near the
+ * top never pushes one out between two pages. An open invoice keeps its due date when it was corrected or part paid.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceEntry, LedgerRow, OpenItem } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -131,6 +132,88 @@ describe('an account’s ledger', () => {
   });
 });
 
+describe('an account’s ledger after a line is booked near the top', () => {
+  it('reads the pages shown again from the first, so no line slips between two pages', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const entry = await someEntry(services);
+    const row = (id: string, n: number): LedgerRow => ({
+      entryId: entry.id,
+      entryNumber: n,
+      entryDate: '2026-01-05',
+      lineId: id,
+      description: `Line ${n}`,
+      debit: 100,
+      credit: 0,
+      balance: n * 100,
+      documentId: null,
+      dossierId: null,
+      bankLineId: null,
+    });
+    let rows = Array.from({ length: 250 }, (_, i) => row(`fln_line${String(i).padStart(4, '0')}`, i + 1));
+    answer(services, {
+      [f.reportsTrialBalance.id]: (q) => ({
+        administrationId: HOLD,
+        from: q.from,
+        to: q.to,
+        rows: [
+          {
+            accountId: 'fac_cash',
+            code: '1000',
+            name: 'Kas',
+            type: 'asset',
+            rgsCode: null,
+            opening: 0,
+            debit: 25000,
+            credit: 0,
+            closing: 25000,
+          },
+        ],
+        totals: { debit: 25000, credit: 0 },
+      }),
+      // As the box pages: each page starts after the line its cursor names.
+      [f.reportsLedger.id]: (q) => {
+        const after = q.cursor ? rows.filter((r) => r.lineId > (q.cursor as string)) : rows;
+        const page = after.slice(0, Number(q.limit));
+        return {
+          account: {
+            id: 'fac_cash',
+            administrationId: HOLD,
+            code: '1000',
+            name: 'Kas',
+            type: 'asset',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: null,
+            activeFrom: null,
+            activeUntil: null,
+          },
+          opening: 0,
+          rows: page,
+          nextCursor: after.length > page.length ? (page.at(-1)?.lineId ?? null) : null,
+        };
+      },
+    });
+    const shown = () =>
+      [...document.querySelectorAll('[data-ledger-line]')].map((r) => r.getAttribute('data-ledger-line'));
+
+    renderApp(`/finance/reports?report=trial&admin=${HOLD}`, services);
+    await user.click(await screen.findByText('Kas'));
+    await waitFor(() => expect(shown()).toHaveLength(200));
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(shown()).toHaveLength(250));
+
+    // A line backdated to the top: the old last line of the first page moves to the second.
+    rows = [row('fln_early', 251), ...rows];
+    await act(async () => {
+      await services.queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(shown()).toHaveLength(251));
+    expect(shown()).toContain('fln_line0199');
+    expect(new Set(shown()).size).toBe(251);
+  });
+});
+
 describe('the VAT return’s lines to review', () => {
   it('counts all of them and shows the ones past the first 500', async () => {
     const user = userEvent.setup();
@@ -165,6 +248,50 @@ describe('the VAT return’s lines to review', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-review-line]')).toHaveLength(501));
     expect(document.querySelector('[data-review-line="fln_review0500"]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+});
+
+describe('the VAT return’s lines to review after a line is booked near the top', () => {
+  it('reads the pages shown again from the first, so no line slips between two pages', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const entry = await someEntry(services);
+    const line = (id: string) => ({ lineId: id, entryId: entry.id, reason: 'no_code' });
+    let lines = Array.from({ length: 501 }, (_, i) => line(`fln_review${String(i).padStart(4, '0')}`));
+    const call = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id !== f.reportsVat.id) return call(ep, input, options);
+      const answered = await call(ep, input, options);
+      const cursor = (input.query as { cursor?: string }).cursor;
+      // As the box pages: each page starts after the line its cursor names.
+      const after = cursor ? lines.filter((l) => l.lineId > cursor) : lines;
+      const page = after.slice(0, 500);
+      return {
+        ...answered,
+        body: {
+          ...(answered.body as object),
+          toReview: page,
+          toReviewCount: lines.length,
+          toReviewNext: after.length > page.length ? (page.at(-1)?.lineId ?? null) : null,
+        },
+      };
+    });
+    const shown = () =>
+      [...document.querySelectorAll('[data-review-line]')].map((r) => r.getAttribute('data-review-line'));
+
+    renderApp(`/finance/reports?report=vat&admin=${HOLD}`, services);
+    await waitFor(() => expect(shown()).toHaveLength(500));
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(shown()).toHaveLength(501));
+
+    lines = [line('fln_early'), ...lines];
+    await act(async () => {
+      await services.queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(shown()).toHaveLength(502));
+    expect(shown()).toContain('fln_review0499');
+    expect(new Set(shown()).size).toBe(502);
+    expect(await screen.findByText('502 lines to review')).toBeTruthy();
   });
 });
 
