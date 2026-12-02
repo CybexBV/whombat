@@ -122,9 +122,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * or later (Whombat freshworks.md); minor 29 is ignoring an agent's question (`messages.ignore`), which an app offers
  * only on a box at minor 29 or later (Whombat dusty-replies.md); minor 30 is Whombat Finance: the owner's books
  * (`finance.*`), the `finance-document` upload target and download resource, and the `finance.changed` event, which a
- * box sends only to the owner's session (Whombat finance.md).
+ * box sends only to the owner's session (Whombat finance.md); minor 31 is looking up a business's Dutch address by its
+ * postcode and house number (`finance.addressFind`), which an app asks only of a box at minor 31 or later (Whombat
+ * finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 30 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 31 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -143,6 +145,12 @@ export const HELPDESK_MINOR = 28;
  * minor or later whose owner turned Finance on; an older box answers its ops with `unknown_op`.
  */
 export const FINANCE_MINOR = 30;
+
+/**
+ * Session protocol minor (major 5) whose box looks a Dutch address up by its postcode and house number
+ * (`finance.addressFind`): a business's form asks for those two there, and for the whole address on an older box.
+ */
+export const FINANCE_ADDRESS_MINOR = 31;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

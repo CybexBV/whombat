@@ -5,8 +5,9 @@
  * with the version it was read at; when it changed elsewhere first, the page shows it as it is now and says so.
  */
 import { Link, useNavigate } from '@tanstack/react-router';
-import { financeRefusal } from '@whombat/client/finance';
-import { useFinanceAdministration, useFinanceChange } from '@whombat/client/finance/react';
+import { financeAddressLookup, financeRefusal } from '@whombat/client/finance';
+import { useFinanceAddress, useFinanceAdministration, useFinanceChange } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
   FinanceAdministrationInput,
@@ -16,12 +17,14 @@ import type {
 } from '@whombat/core';
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
+import { dutchPostcode, HOUSE_NUMBER_MAX, houseNumberText, streetParts } from '@whombat/core/finance';
 import { ChevronLeft } from 'lucide-react';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
+import { useSettled } from './settled';
 
 const f = api.finance;
 
@@ -82,22 +85,43 @@ export function changedFields(before: Draft, after: Draft): Partial<Draft> {
   return out;
 }
 
-/**
- * What a form saves: the first address (the one it shows) emptied is left out, and the others are kept as they are.
- * The form keeps the emptied address while it is open, so its fields don't fill with the next one as they clear. An
- * empty first address the business already had (`before`) stays as it was.
- */
-export function savedDraft(draft: Draft, before: Draft | null = null): Draft {
-  const [first, ...rest] = draft.addresses;
-  if (!first || first.street || first.postcode || first.city) return draft;
-  if (before && JSON.stringify(before.addresses[0]) === JSON.stringify(first)) return draft;
-  return { ...draft, addresses: rest };
+/** The form's free text fields besides the names. */
+const TEXT_FIELDS = ['legalForm', 'registrationId', 'vatId', 'vatTaxNumber', 'officialFilerNote'] as const;
+
+/** Text as saved: without the spaces around it (and one space between words in a street), null when nothing is left. */
+function tidy(text: string | null, oneLine = false): string | null {
+  const v = oneLine ? text?.trim().replace(/\s+/g, ' ') : text?.trim();
+  return v ? v : null;
 }
 
-/** Empty text is “not given”: the contracts say null, not an empty string. */
-function orNull(text: string): string | null {
-  const v = text.trim();
-  return v ? v : null;
+/**
+ * What a form saves. A field keeps its spaces while it is typed in (a space typed between two words must stay) and
+ * loses those around it here; a field the form didn't change (`before`) stays as it was. The first address (the one
+ * it shows) emptied is left out, and the others are kept as they are. The form keeps the emptied address while it is
+ * open, so its fields don't fill with the next one as they clear. An empty first address the business already had
+ * stays as it was.
+ */
+export function savedDraft(draft: Draft, before: Draft | null = null): Draft {
+  const out: Draft = { ...draft, legalName: draft.legalName.trim(), name: draft.name.trim() };
+  for (const key of TEXT_FIELDS) if (!before || draft[key] !== before[key]) out[key] = tidy(draft[key]);
+  const [shown, ...rest] = draft.addresses;
+  if (!shown) return out;
+  const same = before !== null && JSON.stringify(before.addresses[0]) === JSON.stringify(shown);
+  const first = same
+    ? shown
+    : {
+        ...shown,
+        street: tidy(shown.street, true),
+        postcode: tidy(shown.postcode),
+        city: tidy(shown.city, true),
+      };
+  if (same || first.street || first.postcode || first.city) return { ...out, addresses: [first, ...rest] };
+  return { ...out, addresses: rest };
+}
+
+/** Text as typed, spaces and all; empty is “not given”, which the contracts say as null (`savedDraft` trims). */
+function typed(text: string): string | null {
+  return text === '' ? null : text;
 }
 
 export function BusinessForm({ burrow, adminId }: { burrow: string; adminId: string }) {
@@ -143,6 +167,7 @@ function Form({
 }) {
   const { t } = fmt;
   const navigate = useNavigate();
+  const lookup = financeAddressLookup(useSessionProtocol());
   const [draft, setDraft] = useState<Draft>(() => (admin ? draftOf(admin) : newBusinessDraft(today())));
   const [chart, setChart] = useState<Chart>('nl_small_business');
   const [effectiveFrom, setEffectiveFrom] = useState(today());
@@ -225,7 +250,7 @@ function Form({
               id={id}
               className={fin.inp}
               value={draft.legalForm ?? ''}
-              onChange={(e) => set('legalForm', orNull(e.target.value))}
+              onChange={(e) => set('legalForm', typed(e.target.value))}
             >
               {draft.legalForm === null ? <option value="">—</option> : null}
               {LEGAL_FORMS.map((x) => (
@@ -261,46 +286,11 @@ function Form({
               inputMode="numeric"
               value={draft.registrationId ?? ''}
               maxLength={40}
-              onChange={(e) => set('registrationId', orNull(e.target.value))}
+              onChange={(e) => set('registrationId', typed(e.target.value))}
             />
           )}
         </Field>
-        <Field label={t('fin.biz.street')} full>
-          {(id) => (
-            <input
-              id={id}
-              className={fin.inp}
-              value={address.street ?? ''}
-              maxLength={200}
-              autoComplete="street-address"
-              onChange={(e) => setAddress({ street: orNull(e.target.value) })}
-            />
-          )}
-        </Field>
-        <Field label={t('fin.biz.postcode')}>
-          {(id) => (
-            <input
-              id={id}
-              className={fin.inp}
-              value={address.postcode ?? ''}
-              maxLength={20}
-              autoComplete="postal-code"
-              onChange={(e) => setAddress({ postcode: orNull(e.target.value) })}
-            />
-          )}
-        </Field>
-        <Field label={t('fin.biz.city')}>
-          {(id) => (
-            <input
-              id={id}
-              className={fin.inp}
-              value={address.city ?? ''}
-              maxLength={100}
-              autoComplete="address-level2"
-              onChange={(e) => setAddress({ city: orNull(e.target.value) })}
-            />
-          )}
-        </Field>
+        <AddressFields burrow={burrow} address={address} lookup={lookup} fmt={fmt} onChange={setAddress} />
         <FormerNames names={draft.formerNames} fmt={fmt} onChange={(names) => set('formerNames', names)} />
       </Card>
 
@@ -312,7 +302,7 @@ function Form({
               className={cx(fin.inp, fin.inpMono)}
               value={draft.vatId ?? ''}
               maxLength={20}
-              onChange={(e) => set('vatId', orNull(e.target.value.toUpperCase()))}
+              onChange={(e) => set('vatId', typed(e.target.value.toUpperCase()))}
             />
           )}
         </Field>
@@ -323,7 +313,7 @@ function Form({
               className={cx(fin.inp, fin.inpMono)}
               value={draft.vatTaxNumber ?? ''}
               maxLength={20}
-              onChange={(e) => set('vatTaxNumber', orNull(e.target.value))}
+              onChange={(e) => set('vatTaxNumber', typed(e.target.value))}
             />
           )}
         </Field>
@@ -450,7 +440,7 @@ function Form({
                   className={fin.inp}
                   value={draft.officialFilerNote ?? ''}
                   maxLength={200}
-                  onChange={(e) => set('officialFilerNote', orNull(e.target.value))}
+                  onChange={(e) => set('officialFilerNote', typed(e.target.value))}
                 />
               )}
             </Field>
@@ -472,6 +462,176 @@ function Form({
         </button>
       </div>
     </form>
+  );
+}
+
+/** Whether an address can be shown as its postcode and house number: a whole Dutch one, or none yet. */
+function fitsLookup(a: PostalAddress): boolean {
+  if (!a.street && !a.postcode && !a.city) return true;
+  return (
+    (a.country ?? 'NL') === 'NL' &&
+    dutchPostcode(a.postcode) !== null &&
+    streetParts(a.street) !== null &&
+    Boolean(a.city?.trim())
+  );
+}
+
+/** `Voorbeeldstraat 12, 1234 AB Voorbeeldstad`. */
+const addressLine = (a: Pick<PostalAddress, 'street' | 'postcode' | 'city'>) =>
+  [a.street, [a.postcode, a.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+
+/**
+ * The business's first address. On a box that looks addresses up, a Dutch one is asked as its postcode and house
+ * number and the address register fills in the street and town; the owner can always type the whole address instead
+ * (one the register doesn't have, one abroad), and does on an older box.
+ */
+function AddressFields({
+  burrow,
+  address,
+  lookup,
+  fmt,
+  onChange,
+}: {
+  burrow: string;
+  address: PostalAddress;
+  lookup: boolean;
+  fmt: FinanceFormat;
+  onChange: (patch: Partial<PostalAddress>) => void;
+}) {
+  const { t } = fmt;
+  const [byHand, setByHand] = useState(() => !lookup || !fitsLookup(address));
+  const [postcode, setPostcode] = useState(address.postcode ?? '');
+  const [number, setNumber] = useState(() => streetParts(address.street)?.number ?? '');
+  // Only what the owner typed is looked up: the address the business has shows as it is.
+  const [asked, setAsked] = useState(false);
+  const code = dutchPostcode(postcode);
+  const num = houseNumberText(number);
+  const key = code && num ? `${code}|${num}` : null;
+  const settled = useSettled(key);
+  const asking = !byHand && asked && key !== null && settled === key;
+  const [askCode = '', askNumber = ''] = (settled ?? '').split('|');
+  const found = useFinanceAddress(
+    asking ? { params: { burrow }, query: { postcode: askCode, number: askNumber } } : null,
+  );
+  const answer = asking ? found.data : undefined;
+  const change = useRef(onChange);
+  change.current = onChange;
+  // The register's answer fills in the street and town; none leaves them empty for the owner to see.
+  useEffect(() => {
+    if (answer) change.current(answer.address ?? { street: null, city: null });
+  }, [answer]);
+
+  if (byHand) {
+    return (
+      <>
+        <Field label={t('fin.biz.street')} full>
+          {(id) => (
+            <input
+              id={id}
+              className={fin.inp}
+              value={address.street ?? ''}
+              maxLength={200}
+              autoComplete="street-address"
+              onChange={(e) => onChange({ street: typed(e.target.value) })}
+            />
+          )}
+        </Field>
+        <Field label={t('fin.biz.postcode')}>
+          {(id) => (
+            <input
+              id={id}
+              className={fin.inp}
+              value={address.postcode ?? ''}
+              maxLength={20}
+              autoComplete="postal-code"
+              onChange={(e) => onChange({ postcode: typed(e.target.value) })}
+            />
+          )}
+        </Field>
+        <Field label={t('fin.biz.city')}>
+          {(id) => (
+            <input
+              id={id}
+              className={fin.inp}
+              value={address.city ?? ''}
+              maxLength={100}
+              autoComplete="address-level2"
+              onChange={(e) => onChange({ city: typed(e.target.value) })}
+            />
+          )}
+        </Field>
+        {lookup ? (
+          <div className={cx(fin.fld, fin.full)}>
+            <button
+              type="button"
+              className={fin.linkish}
+              onClick={() => {
+                setPostcode(address.postcode ?? '');
+                setNumber(streetParts(address.street)?.number ?? '');
+                setAsked(true);
+                setByHand(false);
+              }}
+            >
+              {t('fin.biz.addressByPostcode')}
+            </button>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  const whole = address.street && address.city;
+  const line = whole
+    ? addressLine(address)
+    : key === null
+      ? t('fin.biz.addressHint')
+      : asking && found.isError
+        ? t('fin.biz.addressFailed')
+        : answer && !answer.address
+          ? t('fin.biz.addressNone')
+          : t('fin.biz.addressLooking');
+  // Typing changes the address: its street and town wait for the register's answer.
+  const retype = (next: { postcode?: string; number?: string }) => {
+    const p = next.postcode ?? postcode;
+    if (next.postcode !== undefined) setPostcode(next.postcode);
+    if (next.number !== undefined) setNumber(next.number);
+    setAsked(true);
+    onChange({ postcode: dutchPostcode(p) ?? typed(p), street: null, city: null });
+  };
+  return (
+    <>
+      <Field label={t('fin.biz.postcode')}>
+        {(id) => (
+          <input
+            id={id}
+            className={fin.inp}
+            value={postcode}
+            maxLength={7}
+            autoComplete="postal-code"
+            onChange={(e) => retype({ postcode: e.target.value })}
+          />
+        )}
+      </Field>
+      <Field label={t('fin.biz.houseNumber')}>
+        {(id) => (
+          <input
+            id={id}
+            className={fin.inp}
+            value={number}
+            maxLength={HOUSE_NUMBER_MAX}
+            onChange={(e) => retype({ number: e.target.value })}
+          />
+        )}
+      </Field>
+      <div className={cx(fin.fld, fin.full)}>
+        <div className={whole ? fin.txt : fin.hint} aria-live="polite" data-finance-address>
+          {line}
+        </div>
+        <button type="button" className={cx(fin.linkish, fin.linkGap)} onClick={() => setByHand(true)}>
+          {t('fin.biz.addressByHand')}
+        </button>
+      </div>
+    </>
   );
 }
 

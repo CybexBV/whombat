@@ -94,6 +94,12 @@ const f = api.finance;
 type Ep = (typeof f)[keyof typeof f];
 const ENDPOINTS = Object.values(f) as Ep[];
 
+/** The fixture's address register (`finance.addressFind`): made-up streets. */
+const FIXTURE_REGISTER: Record<string, { street: string; city: string }> = {
+  '1234AB': { street: 'Voorbeeldstraat', city: 'Utrecht' },
+  '1011AA': { street: 'Voorbeeldlaan', city: 'Amsterdam' },
+};
+
 export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?: number } = {}) {
   const kind = financeFixtureKind(options.kind);
   const world = seedWorld(options.now ?? Date.now(), kind);
@@ -151,6 +157,19 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.administrationsGet.id: {
         const a = adminOf(params.administrationId);
         return a ? json({ administration: a, changes: [] }) : notFound();
+      }
+      case f.addressFind.id: {
+        // A made-up address register: one street at each of two postcodes, every number on it.
+        const code = (q('postcode') ?? '').toUpperCase().replace(/\s/g, '');
+        const at = FIXTURE_REGISTER[code];
+        const address = at
+          ? {
+              street: `${at.street} ${(q('number') ?? '').trim()}`,
+              postcode: `${code.slice(0, 4)} ${code.slice(4)}`,
+              city: at.city,
+            }
+          : null;
+        return json({ address });
       }
       case f.administrationsCreate.id: {
         const { chart, ...input } = await body<FinanceAdministration & { chart: string }>(req);

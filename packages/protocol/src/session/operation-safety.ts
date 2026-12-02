@@ -953,6 +953,8 @@ const TABLE = {
   'finance.administrationsGet': READ,
   'finance.administrationsCreate': NEVER,
   'finance.administrationsUpdate': NEVER,
+  // Looking up a Dutch address asks the address register, nothing more (session minor 31).
+  'finance.addressFind': READ,
   'finance.accountsList': READ,
   'finance.accountsUpsert': NEVER,
   'finance.accountsApplyTemplate': NEVER,
