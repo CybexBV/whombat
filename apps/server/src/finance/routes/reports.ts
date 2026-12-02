@@ -47,7 +47,7 @@ export const financeReportRoutes: RouteDef[] = [
 
   financeRoute(F.reportsVat, async ({ access, services, query }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
-    return vatReport(services.db, admin, query.period);
+    return vatReport(services.db, admin, query.period, query.cursor);
   }),
 
   financeRoute(F.reportsComparison, async (ctx) => {

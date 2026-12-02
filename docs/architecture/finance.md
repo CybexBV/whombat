@@ -845,8 +845,9 @@ the list. One entry comes with its trail:
   snapshot. Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
   rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
-  line Whombat can't place is listed to review (the first 500) and counts nowhere. The return is `closed` when every
-  month of the period is.
+  line Whombat can't place is listed to review and counts nowhere: 500 at a time in the journal's order, with how many
+  there are in all (`toReviewCount`) and a cursor to the rest (`toReviewNext`, `date|number|line`); the figures are the
+  same on every page. The return is `closed` when every month of the period is.
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
@@ -876,7 +877,8 @@ with the difference as it is now. `finance.referenceSetVat` replaces the account
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
-page) to its end, and a journal or ledger with more than 250,000 lines is refused (`too_large`) rather than cut off.
+page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
+review with more than 250,000 lines is refused (`too_large`) rather than cut off.
 
 The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
 version a change is sent with is the one those accounts were read at.
@@ -1204,9 +1206,12 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   *Where it came from* opens an entry's trail: who approved it and when, its document, its bank lines, its import and
   its files to save. *New entry* takes a VAT code per line, so a VAT settlement marks its VAT-account lines `none`.
   Amounts are in the business's own currency.
-- **Reports**: trial balance (a VAT period or the fiscal year, never across a year's start), ledger, open items with
+- **Reports**: trial balance (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
+  from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
-  of them; past 50 pages of 200 it says so), the VAT return with a note on the rubrics Whombat counts only in part or not,
+  of them; past 50 pages of 200 it says so), the VAT return with all its lines to review counted and *Show more* for
+  those past the first 500, and a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
   figures differ by cents), with Explain, the explanation given, and a CSV of each. While the accountant's figures are
   half imported, the comparison says they are still coming in, or that their import stopped halfway.

@@ -986,8 +986,15 @@ export const VatReport = z.object({
   from: FinanceDate,
   to: FinanceDate,
   rubrics: z.array(VatRubricRow),
-  /** Lines Whombat can't place in a rubric (`review` codes, a missing rate): the return isn't complete while any stay. */
+  /**
+   * Lines Whombat can't place in a rubric (`review` codes, a missing rate): the return isn't complete while any stay.
+   * At most 500 at a time, in the journal's order: `toReviewNext` reads the ones after them.
+   */
   toReview: z.array(z.object({ lineId: FinanceLineId, entryId: FinanceEntryId, reason: Text(40) })).max(500),
+  /** How many lines there are to review in all, also those past this page. Absent from older servers. */
+  toReviewCount: z.number().int().min(0).optional(),
+  /** The cursor that reads the lines to review after this page; null when there are no more. */
+  toReviewNext: z.string().min(1).max(512).nullable().optional(),
   /** Whether every month of the period is closed. */
   closed: z.boolean(),
 });

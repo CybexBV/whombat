@@ -280,6 +280,44 @@ describe('the VAT return', () => {
   });
 });
 
+describe('a VAT return with more lines to review than one page', () => {
+  it('counts every one, gives the rest a page further on and puts them all in its file', async () => {
+    // 501 lines of turnover without a VAT code in the fourth quarter, in two entries.
+    const turnover = (n: number) => Array.from({ length: n }, () => line('8900', 0, 100));
+    const firstEntry = await post('2027-10-05', [line('1000', 25100, 0), ...turnover(251)]);
+    const secondEntry = await post('2027-11-05', [line('1000', 25000, 0), ...turnover(250)]);
+    const vatPage = async (cursor?: string) => {
+      const res = await call(
+        'GET',
+        `/reports/vat?administrationId=${admin}&period=2027-Q4${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json();
+    };
+    const first = await vatPage();
+    expect(first.toReviewCount).toBe(501);
+    expect(first.toReview).toHaveLength(500);
+    expect(first.toReviewNext).toBeTruthy();
+    const rest = await vatPage(first.toReviewNext);
+    expect(rest.toReviewCount).toBe(501);
+    expect(rest.toReview).toEqual([{ lineId: expect.any(String), entryId: secondEntry, reason: 'no_code' }]);
+    expect(rest.toReviewNext).toBeNull();
+    // The figures are the return's on every page.
+    expect(rest.rubrics).toEqual(first.rubrics);
+    const ids = new Set([...first.toReview, ...rest.toReview].map((r: { lineId: string }) => r.lineId));
+    expect(ids.size).toBe(501);
+    expect(first.toReview[0].entryId).toBe(firstEntry);
+
+    const file = await call('GET', `/exports/csv?administrationId=${admin}&report=vat&period=2027-Q4`);
+    expect(file.statusCode, file.body).toBe(200);
+    const reviewed = file.body
+      .trim()
+      .split(/\r?\n/)
+      .filter((r) => r.startsWith('to review,'));
+    expect(reviewed).toHaveLength(501);
+  });
+});
+
 describe('balances', () => {
   it('gives a trial balance that balances, and an account’s ledger with its running balance', async () => {
     const tb = await call(
@@ -313,6 +351,31 @@ describe('balances', () => {
       `/reports/ledger?administrationId=${admin}&accountCode=1300&from=2027-03-01&to=2027-03-31`,
     );
     expect(later.json()).toMatchObject({ opening: 181900, rows: [{ debit: 6049, balance: 187949 }] });
+  });
+
+  it('reaches every line of an account past one page, each with the entry it came from', async () => {
+    // 201 movements on the cash account in July, in two entries: a page boundary falls inside the first.
+    const cash = (n: number) => Array.from({ length: n }, () => line('1000', 100, 0));
+    const firstEntry = await post('2027-07-01', [...cash(150), line('1600', 0, 15000)]);
+    const secondEntry = await post('2027-07-02', [...cash(51), line('1600', 0, 5100)]);
+    const ledger = (cursor?: string) =>
+      call(
+        'GET',
+        `/reports/ledger?administrationId=${admin}&accountCode=1000&from=2027-07-01&to=2027-07-31&limit=200${
+          cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+        }`,
+      );
+    const first = (await ledger()).json();
+    expect(first.rows).toHaveLength(200);
+    expect(first.nextCursor).toBeTruthy();
+    const rest = (await ledger(first.nextCursor)).json();
+    expect(rest.rows).toHaveLength(1);
+    expect(rest.nextCursor).toBeNull();
+    // What came before July (an earlier test's cash) is the opening; the last line's balance adds all 201 to it.
+    expect(rest.rows[0]).toMatchObject({ entryId: secondEntry, balance: first.opening + 20100 });
+    const ids = new Set([...first.rows, ...rest.rows].map((r: { lineId: string }) => r.lineId));
+    expect(ids.size).toBe(201);
+    expect(first.rows[0]).toMatchObject({ entryId: firstEntry, entryNumber: expect.any(Number) });
   });
 
   it('starts a new year’s result accounts at zero, last year’s result in retained earnings', async () => {

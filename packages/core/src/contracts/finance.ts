@@ -668,7 +668,12 @@ export const FinanceOpenItemsList = z.object({
   nextCursor: NextCursor,
 });
 
-export const FinanceVatQuery = z.object({ administrationId: FinanceAdministrationId, period: PeriodKey });
+export const FinanceVatQuery = z.object({
+  administrationId: FinanceAdministrationId,
+  period: PeriodKey,
+  /** Where the lines to review go on (`toReviewNext`); the return's figures are the same on every page. */
+  cursor: Cursor.optional(),
+});
 
 export const FinanceComparisonQuery = z.object({
   administrationId: FinanceAdministrationId,

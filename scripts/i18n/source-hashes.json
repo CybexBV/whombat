@@ -16500,6 +16500,7 @@
   "web:fin.rep.ledgerBalance": "458c4884be8e1b4b",
   "web:fin.rep.ledgerEmpty": "f6411356a0dd0ac5",
   "web:fin.rep.ledgerOpening": "fb9cfa39a3161ddb",
+  "web:fin.rep.ledgerTrail": "3ca6badeff398e60",
   "web:fin.rep.noneOpen": "9ec1324caad64536",
   "web:fin.rep.notClosed": "d765a1701057fa6d",
   "web:fin.rep.notCovered": "5958116c6e1839a3",

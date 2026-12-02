@@ -423,6 +423,7 @@ export const NL_FINANCE = {
   'fin.rep.ledgerOpening': 'Beginsaldo',
   'fin.rep.ledgerEmpty': 'Geen regels in deze periode.',
   'fin.rep.ledgerBalance': 'Saldo',
+  'fin.rep.ledgerTrail': 'Waar boeking {n} vandaan komt',
   'fin.rep.owedToYou': 'Klanten moeten jou betalen',
   'fin.rep.youOwe': 'Jij moet betalen',
   'fin.rep.partPaid': 'Deels betaald · {paid} van {original}',

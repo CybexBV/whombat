@@ -273,8 +273,11 @@ function EntryRows({
   );
 }
 
-/** Where an entry came from: who made its draft and when it was approved, and the way to its document and files. */
-function EntryTrail({
+/**
+ * Where an entry came from: who made its draft and when it was approved, and the way to its document and files. The
+ * ledger's lines open it too, so a figure in a report leads to its evidence the same way.
+ */
+export function EntryTrail({
   burrow,
   entryId,
   assistant,
