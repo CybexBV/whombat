@@ -18,6 +18,7 @@ export const DOCUMENT_REASONS = [
   'amounts_mismatch',
   'possible_duplicate',
   'check_fields',
+  'credit_link',
 ] as const satisfies readonly QuestionReason[];
 export type DocumentReason = (typeof DOCUMENT_REASONS)[number];
 

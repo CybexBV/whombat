@@ -31,6 +31,7 @@ import {
 import { badRequest, notFound } from '../../lib/errors';
 import { askDossierAct, askRoute } from '../assistant/cards';
 import { draftAtOwnersRate } from '../booking/dossiers';
+import { creditItem } from '../booking/facts';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
@@ -391,6 +392,13 @@ export const financeActOnDossier = financeCommand({
           accepted: true,
           fieldsKey: fieldsKey(row.fields),
         });
+        // On a credit note asking about its link because its invoice has too little open, the owner's yes books it
+        // there anyway. A link that can't settle it at all (another party or currency, no live invoice) stays asked.
+        if (open.some((q) => q.reason === 'credit_link')) {
+          const credited = await creditItem(tx, row);
+          if (credited.link === 'ask' && credited.why === 'not_open')
+            await answer(['credit_link'], { accepted: true, relatedDossierId: row.relatedDossierId });
+        }
         const saved = await save({ ...bumped, problem: null }, { promote: true }, null);
         if (!input.fxRate) return toFinanceDossier(tx, saved.row);
         return toFinanceDossier(
@@ -476,7 +484,13 @@ export const financeActOnDossier = financeCommand({
             );
           related = other.id;
         }
-        const saved = await save({ ...bumped, relatedDossierId: related }, { promote: false }, null);
+        // A credit note that waited only for its link carries on once the link fits; any other dossier keeps waiting
+        // for the owner's own yes.
+        const saved = await save(
+          { ...bumped, relatedDossierId: related },
+          { promote: open.some((q) => q.reason === 'credit_link') },
+          { relatedDossierId: related },
+        );
         return toFinanceDossier(tx, saved.row);
       }
     }

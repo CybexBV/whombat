@@ -4,7 +4,8 @@
  * `buildInvoiceProposal` from its fields, with the counterparty's default account and VAT code in that administration
  * (or that account's own VAT code). Without a default account the draft books on the suspense account with VAT code
  * `review`, so it can't be approved before the owner chooses. The draft is stored as made by a rule and the dossier
- * becomes `proposed`; approving the draft makes it `booked`.
+ * becomes `proposed`; approving the draft makes it `booked`. A credit note linked to its invoice books on that invoice's
+ * open item; one whose link can't settle it is handed back to the documents part, which asks the owner.
  *
  * Running twice drafts nothing new: only a `ready` dossier gets a draft, and the draft makes it `proposed`. A draft the
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
@@ -23,12 +24,14 @@ import {
 } from '../../db/schema/index';
 import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
+import { dayIn } from '../dates';
+import { saveDossier } from '../documents/save';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
-import { bookingChart, bookingCounterparty } from './facts';
+import { bookingChart, bookingCounterparty, creditItem } from './facts';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 
@@ -60,6 +63,10 @@ export async function draftFromDossier(
   fx: FxChoice | null = null,
 ): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
   if (!dossier.adminId) return { missing: ['kind'] };
+  // A credit note's link decides which invoice it reduces; one that can't settle safely is never drafted on the number
+  // the credit note names instead.
+  const credited = await creditItem(tx, dossier);
+  if (credited.link === 'ask') return { missing: ['credit_link'] };
   const chart = await bookingChart(tx, ctx.burrow.id, dossier.adminId);
   const counterparty = await bookingCounterparty(tx, chart, dossier.counterpartyId);
   const built = buildInvoiceProposal({
@@ -70,6 +77,7 @@ export async function draftFromDossier(
     counterparty,
     documentId: await evidenceDocument(tx, dossier.id),
     fx,
+    ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
   });
   if (!built.ok) return { missing: built.missing };
   let lines = built.lines;
@@ -176,6 +184,20 @@ export const financeDraftDossiers = financeCommand({
       }
       const out = await draftFromDossier(tx, ctx, dossier, 'rule');
       if ('missing' in out) {
+        // What the invoice it is linked to became since it was ready (paid, moved, set aside) makes the dossier ask,
+        // rather than sit ready without a draft.
+        if (out.missing.includes('credit_link'))
+          await saveDossier(
+            tx,
+            ctx,
+            { ...dossier, version: dossier.version + 1 },
+            {
+              ownerId,
+              plan: { today: dayIn(ctx.now, ctx.burrow.timeZone), promote: true, duplicates: 'keep' },
+              settled: { by: null },
+              from: dossier.adminId,
+            },
+          );
         skipped++;
         continue;
       }
