@@ -25,6 +25,12 @@ picture of him in the apps is made from this folder. Decisions: `docs/decisions/
   `skateboard`, `carrot`, `baking`, `yoga`, `dancing`, `deckchair`, `bubbles`, `plane`, `unicycle`, `birdhouse`,
   `birdie`, `hoop`) and four for their season (`snowman`, `sandcastle`, `leaves`, `pumpkin`). Their props stand on
   the same line and are cut out with him.
+- `approved/council/`: the council's elders, four old, wise wombats from Dusty's world who are not Dusty (the
+  scholar, the tinker, the weaver, the wanderer, one per seat), 1024 × 1024 on a transparent background, seated to the
+  chest with the body cut flat along the bottom edge where the app's table hides it: one picture per elder and pose
+  (`<elder>-<pose>.webp`; `waiting`, `thinking`, `answered`, `agrees`, `doubts`, `resting`), each pose an edit of the
+  elder's `waiting`. No symbols in them: the apps draw the thought dots and the z. `room.webp` is the burrow's wall
+  behind them, 1536 × 512, opaque, its lamp at the top centre.
 - `approved/site/`: pictures only the website (whombat.com) shows, on the figures' canvas and line: `keys` (the key
   room) and `letter` (the Privacy page). The site makes its own files from this folder (its `scripts/dusty-art.sh`);
   `export-art.sh` leaves them out, so the apps don't carry them.
@@ -51,6 +57,9 @@ exports together. Never edit an export by hand.
 - **Which way he faces.** Every figure is turned to the viewer's right. Put him left of or above the words he goes
   with, so he looks at them; where a layout must put him on their right, mirror him rather than paint a new pose
   (`docs/decisions/painted-dusty.md` PD-43). Never mirror a card: its logos and screens would read backwards.
+- **A new pose for the council** is an edit of each elder's `approved/council/<elder>-waiting.webp`: the same canvas,
+  framing and scale, only the face and the paws change (`prompts/council.md`). A new elder starts from the shared brief
+  there, with two approved elders as its framing references, and must never wear Dusty's lamp, jumper or glasses.
 - **A new daily painting** is a figure too, made with `prompts/daily.md`'s shared brief: something fun and a little
   funny, its props inside the canvas with 24 px to spare. The app also needs its name and its caption in English and
   Dutch (`packages/avatars/README.md`).
