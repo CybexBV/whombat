@@ -384,6 +384,9 @@ describe('DiggerServer over a unix socket', () => {
     });
   });
 
+  // 30 s instead of the default 5 s: starting main.ts through tsx transpiles Digger's whole import graph first, about
+  // 1.3 s on an idle machine with tsx's cache cold (as on every CI run, which starts with an empty temporary folder)
+  // and 4 to 6 s with the cores busy, as on a CI runner whose few cores also run the other test workers.
   it('starts via main.ts subprocess, prints ready, serves a turn and stops cleanly on SIGTERM', async () => {
     const socketPath = join(dir, 'main.sock');
     const profileDir = join(dir, 'profile');
@@ -425,7 +428,7 @@ describe('DiggerServer over a unix socket', () => {
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
     }
-  });
+  }, 30_000);
 
   it('defaults maxConcurrentTurns to 1 and clamps configured values to 1..4', async () => {
     const def = await startServer();
