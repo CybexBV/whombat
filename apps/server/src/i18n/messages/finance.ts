@@ -44,6 +44,10 @@ export const FINANCE = splitPairs({
       other: '{count} facturen zijn betaald door een ander bedrijf',
     },
   ],
+  'finance.inbox.credit_link': [
+    { one: '{count} credit note needs its invoice', other: '{count} credit notes need their invoice' },
+    { one: '{count} creditnota mist zijn factuur', other: '{count} creditnota’s missen hun factuur' },
+  ],
   'finance.inbox.forBusiness': ['For {business}.', 'Voor {business}.'],
   'finance.inbox.whichBusiness': [
     'Whombat can’t tell which business they’re for.',

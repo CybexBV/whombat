@@ -23,6 +23,7 @@ import {
   CircleHelp,
   Copy,
   FileX,
+  Link2,
   ListChecks,
   type LucideIcon,
   Receipt,
@@ -42,6 +43,7 @@ const REASON_ICON: Record<QuestionReason, LucideIcon> = {
   unknown_vat: Receipt,
   check_fields: ListChecks,
   paid_by_other: CircleHelp,
+  credit_link: Link2,
 };
 
 export function QuestionsTab({

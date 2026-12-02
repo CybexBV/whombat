@@ -321,6 +321,9 @@ export const EN_FINANCE = {
   'fin.q.paid_by_other': 'Paid by another business',
   'fin.q.paid_by_other.line': 'Another business paid this. The invoice stays where it is.',
   'fin.q.paid_by_other.lineFrom': '{business} paid this. The invoice stays where it is.',
+  'fin.q.credit_link': 'Which invoice does it reduce?',
+  'fin.q.credit_link.line':
+    'This credit note can’t reduce the invoice it’s linked to, or that invoice is paid. Ask {assistant} to link the right one.',
   'fin.q.linesTotal': 'lines {lines}, total {total}',
   'fin.q.likeOne': 'like one from {date}',
   'fin.q.emptyTitle': 'No questions',

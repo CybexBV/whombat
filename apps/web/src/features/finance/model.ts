@@ -96,6 +96,7 @@ const REASON_CHIP: Record<QuestionReason, ChipKey> = {
   unknown_vat: 'fin.st.vat',
   check_fields: 'fin.st.check',
   paid_by_other: 'fin.st.paid',
+  credit_link: 'fin.st.check',
 };
 
 /**
