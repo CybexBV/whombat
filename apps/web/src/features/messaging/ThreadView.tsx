@@ -35,7 +35,7 @@ import roomStyles from './ConversationRoom.module.css';
 import { T3Mark } from './Handoff';
 import { JobResultBody } from './JobResult';
 import { MessageAttachments } from './MessageAttachments';
-import { SKIP_ROWS_FROM, TypingIndicator, type TypingLine, typingLine } from './MessageList';
+import { DayDivider, SKIP_ROWS_FROM, TypingIndicator, type TypingLine, typingLine } from './MessageList';
 import listStyles from './MessageList.module.css';
 import {
   DeletedAvatar,
@@ -49,7 +49,7 @@ import {
 import { MessageText } from './MessageRow';
 import rowStyles from './MessageRow.module.css';
 import type { SkillCommand } from './model';
-import { foldMessages } from './model';
+import { foldMessages, groupByDay } from './model';
 import { PrincipalAvatar } from './PrincipalAvatar';
 import { ReplyText } from './ReplyFold';
 import { CARD_BUTTON } from './replyFocus';
@@ -182,6 +182,8 @@ export interface ThreadViewProps {
   topic: string | null;
   lookup: (id: string) => Principal | undefined;
   timeZone: string;
+  /** The clock the day lines read (“Today”, “Yesterday”); now when left out. */
+  now?: number;
   onClose: () => void;
   /**
    * Cards other than receipts (`<MessageCard>`); the root's card is not repeated in the pane, but for a report's
@@ -313,6 +315,7 @@ export function ThreadView({
   topic,
   lookup,
   timeZone,
+  now,
   onClose,
   renderCard,
   renderAfter,
@@ -390,6 +393,16 @@ export function ThreadView({
     if (from < 0) return null;
     return messages.slice(from).find((m) => !folded.hidden.has(m.id))?.id ?? null;
   }, [newFrom, messages, folded]);
+  // A thread that runs over more than one day gets the room's day line above the first message of each day, so
+  // yesterday's question and today's answers don't read as the same day. A thread of one day has none.
+  const dayStarts = useMemo(() => {
+    const days = groupByDay(
+      messages.filter((m) => !folded.hidden.has(m.id)),
+      now ?? Date.now(),
+      timeZone,
+    );
+    return new Map(days.length > 1 ? days.map((day) => [day.messages[0]?.id, day.label] as const) : []);
+  }, [messages, folded, now, timeZone]);
   // While an agent thinks here, the picture beside its newest message thinks too, unless its thinking line shows the
   // agent's own picture.
   const thinkingFace = useMemo(() => {
@@ -750,6 +763,7 @@ export function ThreadView({
               // the row again, and its card, pictures and previews start over at their first size.
               return (
                 <Fragment key={row.key}>
+                  {dayStarts.has(m.id) && <DayDivider label={dayStarts.get(m.id) as string} />}
                   {m.id === newAt && <NewLine />}
                   {change && <RanOnDivider change={change} />}
                   {row}

@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 2 December 2026
 
+- A thread that runs over more than one day shows the day above each day’s first message, as the channel
+  does, so yesterday’s question and today’s replies no longer look like the same day.
 - Your assistant sees the screenshots and photos you send again when it runs on your own Claude plan without a
   chosen model. Before, it said it couldn’t open them.
 - Chat has smileys: the message box has an emoji button on the web and on your phone, emoji in messages show in
