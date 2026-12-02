@@ -1,24 +1,6 @@
-/**
- * Emoji in the message box and in a message: where a picked emoji goes in what is being typed, and how large a message
- * of only a few emoji is drawn. Pure, so the composer and the message rows only call them.
- */
+/** How large a message of only a few emoji is drawn. Pure, so the message rows only call it. */
 
 import { emojiOnlyCount } from '@whombat/core';
-
-/** What is typed after putting `insert` in place of the selection, and where the caret goes: right after it. */
-export function insertAtSelection(
-  text: string,
-  selection: { start: number; end: number },
-  insert: string,
-): { text: string; caret: number } {
-  // The field reports its selection a moment late, so it may still point past the end of a text that just got
-  // shorter (a send clears it), or come backwards from a drag.
-  const a = Math.min(Math.max(0, selection.start), text.length);
-  const b = Math.min(Math.max(0, selection.end), text.length);
-  const start = Math.min(a, b);
-  const end = Math.max(a, b);
-  return { text: text.slice(0, start) + insert + text.slice(end), caret: start + insert.length };
-}
 
 /** Font size and line height (a factor of the size) of a message's text, as `RichText` takes them. */
 export interface MessageTextSize {

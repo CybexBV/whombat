@@ -64,7 +64,7 @@ import { useComposerVoice, type VoiceSource } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar } from '../voice/VoiceBar';
 import { type AddChoice, UploadChips } from './attachments';
 import { SummaryFrame } from './cardFrame';
-import { EmojiButton, PlusButton } from './composerButtons';
+import { PlusButton } from './composerButtons';
 import { HandoffMinutesText, T3Tile } from './handoff';
 import { haptic } from './haptics';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, GitBranch } from './icons';
@@ -1871,7 +1871,7 @@ export function keepCaret(field: { current: TextInput | null }, caret: number): 
  * paragraphs) and the button sends (MX-02). What is typed is handed to `onTextChange` (the kept draft) and `keptDraft`
  * comes back into an empty composer. With `voice`, the mic of voice typing before Send (docs/decisions/dictation.md
  * DT-01): while it records the pill is the recording bar, and the words go in at the cursor, never sent by themselves; a
- * failure shows under the pill for a moment. The smiley before the mic puts an emoji in at the cursor. `above` draws
+ * failure shows under the pill for a moment. `above` draws
  * over the pill from the text (the prompts a `/` word matches).
  */
 export function Composer({
@@ -1960,7 +1960,7 @@ export function Composer({
   useEffect(() => {
     textChanged.current?.(text);
   }, [text]);
-  // Where the cursor is, for the words voice typing or a picked emoji put in, and how they go in.
+  // Where the cursor is, for the words voice typing puts in, and how they go in.
   const selection = useRef({ start: keptDraft.length, end: keptDraft.length });
   const commit = (next: string, at: { start: number; end: number }) => {
     draft.current = next;
@@ -2060,13 +2060,6 @@ export function Composer({
         />
         {listening ? null : (
           <>
-            <EmojiButton
-              draft={draft}
-              selection={selection}
-              field={field}
-              commit={commit}
-              disabled={disabled}
-            />
             <MicButton voice={voice} disabled={disabled} />
             <Touchable
               onPress={send}

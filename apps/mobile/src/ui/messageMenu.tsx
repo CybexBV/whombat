@@ -208,40 +208,25 @@ export function MessageMenuSheet({
   );
 }
 
-/**
- * The emoji this person used lately, shared by every emoji sheet on the phone: an emoji picked for a message shows
- * first among the reactions too, and the other way round, without waiting for the screen to open again.
- */
-let recentShared: string[] | null = null;
-const recentListeners = new Set<(recent: string[]) => void>();
-
-function shareRecent(next: string[]): void {
-  recentShared = next;
-  for (const listener of recentListeners) listener(next);
-}
-
-/** The emoji this person used lately (kept on the phone), and a way to add one. */
+/** The emoji this person reacted with lately (kept on the phone), and a way to add one. */
 export function useRecentEmoji(): [string[], (char: string) => void] {
-  const [recent, setRecent] = useState<string[]>(() => recentShared ?? []);
+  const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
-    recentListeners.add(setRecent);
-    if (recentShared === null)
-      void secureStore
-        .get(STORAGE_KEYS.recentEmoji)
-        .then((raw) => {
-          if (recentShared === null) shareRecent(parseRecentEmoji(raw));
-        })
-        .catch(() => {});
-    else setRecent(recentShared);
+    let alive = true;
+    void secureStore
+      .get(STORAGE_KEYS.recentEmoji)
+      .then((raw) => alive && setRecent(parseRecentEmoji(raw)))
+      .catch(() => {});
     return () => {
-      recentListeners.delete(setRecent);
+      alive = false;
     };
   }, []);
-  const use = useCallback((char: string) => {
-    const next = recentAfter(recentShared ?? [], char);
-    shareRecent(next);
-    void secureStore.set(STORAGE_KEYS.recentEmoji, JSON.stringify(next)).catch(() => {});
-  }, []);
+  const use = (char: string) =>
+    setRecent((r) => {
+      const next = recentAfter(r, char);
+      void secureStore.set(STORAGE_KEYS.recentEmoji, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
   return [recent, use];
 }
 
@@ -273,8 +258,7 @@ const EmojiCell = memo(function EmojiCell({
 });
 
 /**
- * Every emoji core knows, by group, with search; a tap picks one (a reaction, or an emoji for the message being
- * typed when `label` says so). A virtualised list of the wrapped grid's rows
+ * Every emoji core knows, by group, with search; a tap reacts and closes. A virtualised list of the wrapped grid's rows
  * (AP-905): only the rows in view are mounted, not every group's ~390 buttons each time the sheet opens.
  */
 export function EmojiSheet({
@@ -282,17 +266,11 @@ export function EmojiSheet({
   onClose,
   onPick,
   recent,
-  label,
-  onDismissed,
 }: {
   visible: boolean;
   onClose: () => void;
   onPick: (char: string) => void;
   recent: readonly string[];
-  /** What the sheet is for, read out by screen readers; reactions by default. */
-  label?: string;
-  /** Once the sheet is down (iOS), for what waits on it. */
-  onDismissed?: () => void;
 }) {
   const { t: tMobile } = useMobileT();
   const { rawLocale } = useI18n();
@@ -337,13 +315,7 @@ export function EmojiSheet({
     [theme, pick],
   );
   return (
-    <Sheet
-      visible={visible}
-      onClose={onClose}
-      label={label ?? tMobile('ui.reactions')}
-      maxHeight="80%"
-      {...(onDismissed ? { onDismissed } : {})}
-    >
+    <Sheet visible={visible} onClose={onClose} label={tMobile('ui.reactions')} maxHeight="80%">
       <View
         style={{
           flexDirection: 'row',

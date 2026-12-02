@@ -224,8 +224,6 @@ export const EN = {
   'ui.more-reactions': 'More reactions',
   'ui.reactions': 'Reactions',
   'ui.search-emoji': 'Search emoji',
-  'ui.add-an-emoji': 'Add an emoji',
-  'ui.emoji-for-your-message': 'Emoji for your message',
   'ui.no-emoji-match-that': 'No emoji match that.',
   'ui.takes-your-reaction-back': 'Takes your reaction back',
   'ui.adds-your-reaction': 'Adds your reaction',
