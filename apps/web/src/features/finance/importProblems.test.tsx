@@ -4,7 +4,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceImport } from '@whombat/core';
+import type { FinanceImport, ImportProblem } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -12,8 +12,18 @@ import { fixtureServices, renderApp } from '../../test/renderApp';
 const f = api.finance;
 const HOLD = 'fad_fxholding';
 
-/** A payroll file's preview: eleven routine warnings after one changed run. */
-const previewed = (documentId: string): FinanceImport => ({
+/** Eleven routine warnings after one changed run. */
+const MANY: ImportProblem[] = [
+  { code: 'duplicate', at: 'run LR2026/12 changed', blocking: false },
+  ...Array.from({ length: 11 }, (_, i) => ({
+    code: 'unknown_account' as const,
+    at: `run LR2026/${String(i + 1).padStart(2, '0')}`,
+    blocking: false,
+  })),
+];
+
+/** A payroll file's preview with these problems. */
+const previewed = (documentId: string, problems = MANY): FinanceImport => ({
   id: 'fim_fxpayroll',
   administrationId: HOLD,
   kind: 'payroll_csv',
@@ -35,14 +45,7 @@ const previewed = (documentId: string): FinanceImport => ({
       payrollRuns: 12,
     },
     totals: { debit: 120000, credit: 120000 },
-    problems: [
-      { code: 'duplicate', at: 'run LR2026/12 changed', blocking: false },
-      ...Array.from({ length: 11 }, (_, i) => ({
-        code: 'unknown_account' as const,
-        at: `run LR2026/${String(i + 1).padStart(2, '0')}`,
-        blocking: false,
-      })),
-    ],
+    problems,
     bank: null,
   },
   progress: { done: 0, total: 0 },
@@ -52,30 +55,44 @@ const previewed = (documentId: string): FinanceImport => ({
   finishedAt: null,
 });
 
+/** The import card after dropping a payroll file whose preview names these problems. */
+async function cardWith(user: ReturnType<typeof userEvent.setup>, problems?: ImportProblem[]) {
+  const services = fixtureServices({ finance: 'seeded' });
+  const call = services.client.session.call.bind(services.client.session);
+  vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+    if (ep.id === f.importsPreview.id) {
+      const imp = previewed((input as { body: { documentId: string } }).body.documentId, problems);
+      return { status: 201, body: { import: imp }, requestId: 'req_preview' };
+    }
+    return call(ep, input, options);
+  });
+  renderApp(`/finance/import?kind=payroll_csv&admin=${HOLD}`, services);
+  await waitFor(() => expect(document.querySelector('input[type="file"]')).toBeTruthy());
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  await user.upload(input, new File(['Run;Periode\n'], 'loon.csv', { type: 'text/csv' }));
+  await waitFor(() => expect(document.querySelector('[data-import-status="previewed"]')).toBeTruthy());
+  return document.querySelector('[data-import-status]') as HTMLElement;
+}
+
 describe('the problems a preview names', () => {
   it('lists the first few, and every one on request', async () => {
     const user = userEvent.setup();
-    const services = fixtureServices({ finance: 'seeded' });
-    const call = services.client.session.call.bind(services.client.session);
-    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
-      if (ep.id === f.importsPreview.id) {
-        const imp = previewed((input as { body: { documentId: string } }).body.documentId);
-        return { status: 201, body: { import: imp }, requestId: 'req_preview' };
-      }
-      return call(ep, input, options);
-    });
-
-    renderApp(`/finance/import?kind=payroll_csv&admin=${HOLD}`, services);
-    await waitFor(() => expect(document.querySelector('input[type="file"]')).toBeTruthy());
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    await user.upload(input, new File(['Run;Periode\n'], 'loon.csv', { type: 'text/csv' }));
-    await waitFor(() => expect(document.querySelector('[data-import-status="previewed"]')).toBeTruthy());
-    const card = document.querySelector('[data-import-status]') as HTMLElement;
+    const card = await cardWith(user);
     expect(within(card).getByText(/run LR2026\/12 changed/)).toBeTruthy();
     expect(within(card).queryByText(/run LR2026\/11$/)).toBeNull();
     await user.click(within(card).getByRole('button', { name: 'Show more' }));
     expect(within(card).getByText(/run LR2026\/11$/)).toBeTruthy();
     expect(within(card).queryByRole('button', { name: 'Show more' })).toBeNull();
     expect(screen.getAllByText(/run LR2026\//)).toHaveLength(12);
+  });
+
+  it('lists two problems a preview kept before says in the same words, each on its own', async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, 'error');
+    const words = { code: 'duplicate' as const, at: `run LR2026/${'X'.repeat(69)}`, blocking: false };
+    const card = await cardWith(user, [words, { ...words }]);
+    expect(within(card).getAllByText(/run LR2026\/X+/)).toHaveLength(2);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    errors.mockRestore();
   });
 });

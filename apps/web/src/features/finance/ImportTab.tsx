@@ -454,7 +454,8 @@ function PreviewCard({
           <div className={fin.tx}>
             <b>{fmt.tp('fin.imp.problems', problems.length)}</b>
             {shown.map((x, i) => (
-              <small key={`${x.code}:${x.at ?? i}`} className={x.blocking ? fin.warnText : undefined}>
+              // biome-ignore lint/suspicious/noArrayIndexKey: a preview's list never reorders, and one kept before may say two problems in the same words
+              <small key={`${i}:${x.code}`} className={x.blocking ? fin.warnText : undefined}>
                 {t(`fin.imp.problem.${x.code}`)}
                 {x.at ? ` · ${x.at}` : ''}
                 {x.blocking ? ` · ${t('fin.imp.blocking')}` : ''}
