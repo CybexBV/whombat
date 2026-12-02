@@ -323,6 +323,18 @@ describe('a value an audit file gives but that can’t be read', () => {
     expect(file.header.currency).toBeNull();
   });
 
+  it('refuses a currency given empty: only one left out is taken in euros', () => {
+    for (const blank of ['<curCode/>', '<curCode></curCode>', '<curCode> </curCode>']) {
+      const { file, said } = unreadable('<curCode>EUR</curCode>', blank);
+      expect(said, blank).toEqual(['header currency']);
+      expect(file.header.currency, blank).toBeNull();
+      expect(codes(file), blank).not.toContain('missing_field @ header currency');
+    }
+    // Left out, the file is in euros, said but not refused.
+    const without = parseXaf(changed('<curCode>EUR</curCode>', ''));
+    expect(without.problems).toEqual([{ code: 'missing_field', at: 'header currency', blocking: false }]);
+  });
+
   it('refuses a header day it can’t read', () => {
     expect(unreadable('<startDate>2026-01-01</startDate>', '<startDate>2026-1-1</startDate>').said).toEqual([
       'header start date',

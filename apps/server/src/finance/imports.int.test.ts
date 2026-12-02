@@ -552,6 +552,36 @@ describe('an audit file that isn’t the business’s own', () => {
     expect(refusedFor(yen)).toEqual([{ code: 'other_currency', at: 'currency EUR', blocking: true }]);
   });
 
+  it('refuses a currency given empty for both targets, never taking it for euros', async () => {
+    const blank = Buffer.from(xaf().toString('utf8').replace('<curCode>EUR</curCode>', '<curCode/>'));
+    for (const target of ['books', 'reference'] as const) {
+      const adminId = await administration(`Blank currency ${target}`, '2026-01-01', FIXTURE_COMPANY);
+      const imp = await preview({
+        administrationId: adminId,
+        kind: 'xaf',
+        documentId: await upload(`auditfile-blank-currency-${target}.xaf`, blank, adminId),
+        ...(target === 'reference' ? { target } : {}),
+      });
+      const refused = { code: 'unreadable', at: 'header currency', blocking: true };
+      expect(refusedFor(imp), target).toEqual([refused]);
+      expect((await call('POST', `/imports/${imp.id}/run`)).statusCode, target).toBe(409);
+      // A preview kept from before the check: running it reads the file again and refuses before anything is written.
+      await t.services.db
+        .update(financeImports)
+        .set({ preview: { ...imp.preview, problems: [] } })
+        .where(eq(financeImports.id, imp.id));
+      const ran = await run(imp.id);
+      expect(ran.status, target).toBe('failed');
+      expect(ran.error.problems, target).toContainEqual(refused);
+      expect(await entriesOf(adminId), target).toBe(0);
+      const kept = await t.services.db
+        .select({ n: count() })
+        .from(financeReferenceBalances)
+        .where(eq(financeReferenceBalances.adminId, adminId));
+      expect(kept[0]?.n, target).toBe(0);
+    }
+  });
+
   it('checks again when it runs, so a business changed since the preview gets nothing', async () => {
     const adminId = await administration('Changed company', '2026-01-01', FIXTURE_COMPANY);
     const imp = await preview({

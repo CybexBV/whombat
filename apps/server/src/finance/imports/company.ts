@@ -2,8 +2,9 @@
  * Whether an audit file is the chosen business's own (docs/architecture/finance.md, Imports), checked on the preview
  * and again when the import runs, so one business's file never lands in another's books or figures.
  *
- * - The currency the file is in must be the business's own. A file that names no currency is read as euros, so it
- *   goes only into books kept in euros.
+ * - The currency the file is in must be the business's own. A file without a currency element is read as euros, so
+ *   it goes only into books kept in euros. One it gives but that can't be read (an empty one too) the reader refuses
+ *   itself, so there is no currency to compare then.
  * - Each identifier that both sides give must agree: the KVK number (eight digits) and the VAT id. The VAT id is
  *   compared whole, country included; a Dutch VAT number written without its `NL` is read with it. It may be the
  *   business's current VAT id or VAT number, or one it had on a day of the file's year (the change history says
@@ -76,9 +77,11 @@ export function companyProblems(
   business: BusinessIdentity,
 ): ImportProblem[] {
   const problems: ImportProblem[] = [];
-  // The reader takes a file without a currency in euros (two decimals), so that is the currency it is in.
-  const currency = file.header.currency ?? 'EUR';
-  if (currency !== business.baseCurrency)
+  // The reader takes a file without a currency in euros (two decimals), so that is the currency it is in. One the file
+  // gives but the reader couldn't read is no euros: the reader's own problem refuses the file.
+  const unread = file.problems.some((p) => p.code === 'unreadable' && p.at === 'header currency');
+  const currency = file.header.currency ?? (unread ? null : 'EUR');
+  if (currency !== null && currency !== business.baseCurrency)
     problems.push({ code: 'other_currency', at: `currency ${currency}`, blocking: true });
 
   let compared = false;
