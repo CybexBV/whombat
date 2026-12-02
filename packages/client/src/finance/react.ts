@@ -14,7 +14,13 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { FinanceAdministration, FinanceDossier, FinanceProposal, ImportKind, VatCode } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceDossier,
+  FinanceProposal,
+  ImportKind,
+  VatCode,
+} from '@whombat/core';
 import {
   type AnyEndpoint,
   api,
