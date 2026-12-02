@@ -4,12 +4,14 @@
  * into view are a Finance answer of their own rather than new buttons on a message read beyond the owner's Chat, a
  * reaction's words stay out of the signed event, and neither the answer nor a reaction to it starts an automation.
  * Needs Postgres: turns, messages, activity rows and signed events are rows, and posting goes through the commit
- * pipeline.
+ * pipeline. A card that moves to the end of its thread off a Finance answer stays a Finance answer (`card-move.ts`).
  */
 import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { eventFacts } from '../automations/engine/event-facts';
 import { reactToMessage, sendMessage } from '../commands/messages';
+import { defineCommand } from '../commit/types';
 import { events, messages } from '../db/schema/index';
 import { financeSetEnabled } from '../finance/commands/settings';
 import { callTool } from '../mcp/server';
@@ -17,6 +19,7 @@ import { withToolActivity } from '../runtime/activity-mcp';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { accountOf, agentTokenFor } from '../test/tokens';
+import { placeCard } from './card-move';
 
 const t = useTestServer({ seed: true });
 const db = () => t.services.db;
@@ -118,5 +121,41 @@ describe('a reaction to a Finance answer', () => {
     // Any other message's reaction keeps its words, for the automations that listen for it.
     await t.commit(IDS.mara, reactToMessage, { messageId: turn.root, value: 'thanks', on: true });
     expect((await reactedEvent(turn.root)).payload).toMatchObject({ value: 'thanks' });
+  });
+});
+
+/** A test-only command giving a message's card its news, moving it to the end of its thread when it was buried. */
+const cardNews = defineCommand({
+  name: 'test_card_news',
+  schema: z.object({ messageId: z.string(), text: z.string() }),
+  apply: (_tx, ctx, input) =>
+    placeCard(ctx, input.messageId, { kind: 'pill', text: input.text, tone: 'ok' }, true),
+});
+
+describe('a card moving off a Finance answer', () => {
+  it('stays a Finance answer at the end of its thread, whoever moves it', async () => {
+    const turn = await dustyTurn();
+    await turn.readBooks();
+    const answer = await turn.reply('Acme Supplies B.V. is owed 4.321,00.');
+    expect(answer.finance).toBe(true);
+    await db()
+      .update(messages)
+      .set({ card: { kind: 'pill', text: 'Paid 2 of 3', tone: 'ok' } })
+      .where(eq(messages.id, answer.id));
+    const later = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      threadRootId: turn.root,
+      text: 'And the third?',
+    });
+    expect(later.status).toBe('ok');
+    // The card's news comes in outside the turn that made it (the watcher, a person's press): it moves to the end.
+    const moved = await t.commit(IDS.mara, cardNews, { messageId: answer.id, text: 'Paid 3 of 3' });
+    if (moved.status !== 'ok') throw new Error(moved.status);
+    expect(moved.result).not.toBe(answer.id);
+    const [row] = await db()
+      .select()
+      .from(messages)
+      .where(eq(messages.id, moved.result ?? ''));
+    expect(row).toMatchObject({ finance: true, card: { kind: 'pill', text: 'Paid 3 of 3' } });
   });
 });

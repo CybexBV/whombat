@@ -929,7 +929,8 @@ turn marked already gets them too, also one that may not read the books in full 
 tool by name): the mark closes, it never opens a read. The prompt itself shows Finance answers as
 `read_conversation` does (below): a turn in a thread of a flat room reads the room's top-level answers as one line.
 What the assistant posts in such a turn, or in any turn marked already, is a Finance answer: `postMessage` stores
-`messages.finance` (migration 0066), asking the same question as it posts (`postedWithFinance`), so a reply before the first Finance call isn't one and every reply after is. The
+`messages.finance` (migration 0066), asking the same question as it posts (`postedWithFinance`), so a reply before the first Finance call isn't one and every reply after is. A
+card that moves to the end of its thread off a Finance answer (`domain/card-move.ts`) keeps the mark, whoever moves it. The
 view is told by the place, not the session id, so a fresh session in that thread (a reminder, a task report, Finance
 switched off, a yes to a card) and an engine's shortened session under a new id are covered alike. A box that never had
 Finance is asked one read. A Finance tool's call is known by its activity row, written before the call runs

@@ -98,6 +98,11 @@ export interface PostMessageArgs {
    * turn (queued for nobody).
    */
   outsidersRun?: boolean;
+  /**
+   * The message carries on one that held a Finance answer (a card moving to the end of its thread): it keeps the mark,
+   * whoever posts it, so its words and files stay in the owner's Chat as the original's did.
+   */
+  finance?: boolean;
   /** The message hands a plan step to its agent owner (work-supervision WS-04): its dispatch is linked to the step. */
   planStep?: { planId: string; stepId: string; agentId: string };
   /** The message is the result of a job handed to T3 Code (`Message.jobResult`): its text is T3 Code's report. */
@@ -210,7 +215,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   const mayOffer = actor.kind === 'agent' && !outsidersRun && !args.provenance;
   // The assistant's words in a turn that had Finance's answers in view stay in the owner's Chat (finance-view.ts).
   const turnId = actor.kind === 'agent' && scope?.agentId === actor.id ? scope.dispatchId : null;
-  const finance = turnId ? await postedWithFinance(tx, turnId) : false;
+  const finance = args.finance === true || (turnId ? await postedWithFinance(tx, turnId) : false);
   const stored = {
     asks: mayOffer && (args.asks ?? false),
     suggestions: mayOffer ? [...new Set(args.suggestions ?? [])] : [],

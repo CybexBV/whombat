@@ -127,6 +127,8 @@ export async function placeCard(
     attachmentIds: row.attachmentIds,
     suggestions: row.suggestions,
     asks: row.asks,
+    // A card that moves off a Finance answer stays one: the watcher or a later turn moves it, not the turn that made it.
+    ...(row.finance ? { finance: true } : {}),
     dispatch: false,
     notify: false,
     notifyDmPerson: false,
