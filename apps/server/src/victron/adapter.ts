@@ -36,7 +36,7 @@ import { overviewForAgent, readOverview } from './overview';
 import { readValues } from './read';
 import { devicesOn, type GxDevices, noteMissing, sameHardware, seeHardware, withScanTime } from './scan';
 import { type ModbusLink, VictronError } from './session';
-import { controlPhrase, evcsPhrase, pastTense } from './words';
+import { controlPhrase, deviceWords, evcsPhrase, pastTense, phraseOn } from './words';
 
 function parse<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value ?? {});
@@ -129,8 +129,9 @@ function controlChange(
   place: Record<string, string> | null,
 ): CallOutput['change'] {
   const ctl = c.control;
+  const phrase = controlPhrase(ctl.control, c.value, ctl.which, ctl.service);
   const title = pastTense(
-    controlPhrase(ctl.control, c.value, ctl.which, ctl.service) ?? 'change a setting on the Victron system',
+    phrase ? phraseOn(phrase, ctl.control, deviceWords(ctl)) : 'change a setting on the Victron system',
   );
   let back =
     place !== null &&
@@ -179,7 +180,7 @@ function registerChange(
     typeof after === 'number' &&
     !sameNumber(before, after);
   return {
-    title: `Changed ${c.path} on the Victron system`,
+    title: `Changed ${c.path} at unit ${c.unit} on the Victron system`,
     undo: back
       ? {
           connectionId,

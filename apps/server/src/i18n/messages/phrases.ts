@@ -394,6 +394,15 @@ export const PHRASES = splitPairs({
     'Its power contacts may be stuck closed, so it may not have stopped and its cable may still carry power. Don’t use it and call your installer.',
     'De stroomcontacten zitten misschien vast, dus misschien is hij niet gestopt en staat er nog stroom op de kabel. Gebruik hem niet en bel je installateur.',
   ],
+  'phrase.victronWeldedVerdict': [
+    '{device} reports welded contacts. Don’t use it and call your installer.',
+    '{device} meldt vastgelaste contacten. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronWeldedDetail': [
+    '{device} reports welded contacts: they may be stuck closed, so its cable may still carry power. Don’t use it and call your installer.',
+    '{device} meldt vastgelaste contacten: die zitten misschien vast, dus er kan nog stroom op de kabel staan. Gebruik hem niet en bel je installateur.',
+  ],
+  'phrase.victronAlarmVerdict': ['{device} raises an alarm: {what}.', '{device} geeft een alarm: {what}.'],
   'phrase.stationWeldedVerdict': [
     'The charging station reports welded contacts. Don’t use it and call your installer.',
     'Het laadstation meldt vastgelaste contacten. Gebruik hem niet en bel je installateur.',

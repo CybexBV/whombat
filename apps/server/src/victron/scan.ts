@@ -31,6 +31,19 @@ export interface GxDevices {
   lost?: string[];
   /** When a device that answered before stopped answering since the last scan: the list is made again soon. */
   missingAt?: number;
+  /**
+   * What each device found said it was at the scan (`service:unit`): its serial or product, and the name set on it. A
+   * device that says otherwise later isn't the one listed there (`sameAsListed`).
+   */
+  seen?: Record<string, ListedAs>;
+  /** A device said it isn't the one listed at its unit: the list is made again at the next look. */
+  moved?: true;
+}
+
+/** What a device said it was when the list was made. */
+export interface ListedAs {
+  id: string | null;
+  own: string | null;
 }
 
 /** A device's key in `lost`. */
@@ -121,6 +134,7 @@ export async function scanGx(
   }: { units?: readonly number[]; now?: number; keep?: readonly VictronDevice[] } = {},
 ): Promise<GxDevices> {
   const found: { unit: number; service: string; own: string | null }[] = [];
+  const seen: Record<string, ListedAs> = {};
   const gx: string[] = [];
   for (const unit of units)
     for (const service of SERVICES) {
@@ -131,10 +145,9 @@ export async function scanGx(
         gx.push(service);
         continue;
       }
-      const values = serviceRegisters(service).some((r) => r.path === '/CustomName')
-        ? await readValues(link, unit, service, ['/CustomName']).catch(() => ({}))
-        : {};
-      found.push({ unit, service, own: text(values, '/CustomName') });
+      const own = (await ownName(link, unit, service)) ?? null;
+      found.push({ unit, service, own });
+      seen[deviceKey({ unit, service })] = { id: (await deviceIdentity(link, unit, service)).id, own };
     }
   const lost: string[] = [];
   for (const d of keep)
@@ -143,7 +156,42 @@ export async function scanGx(
       lost.push(deviceKey(d));
     }
   const serial = gx.includes('system') ? await gxSerial(link) : null;
-  return { devices: numbered(found), gx, serial, scannedAt: now, ...(lost.length ? { lost } : {}) };
+  return { devices: numbered(found), gx, serial, scannedAt: now, ...(lost.length ? { lost } : {}), seen };
+}
+
+/** The name set on a device on the GX: null when none (or its kind has none), undefined when it didn't say just now. */
+export async function ownName(
+  link: ModbusLink,
+  unit: number,
+  service: string,
+): Promise<string | null | undefined> {
+  if (!serviceRegisters(service).some((r) => r.path === '/CustomName')) return null;
+  const values = await readValues(link, unit, service, ['/CustomName']).catch(() => undefined);
+  return values ? text(values, '/CustomName') : undefined;
+}
+
+const MOVED =
+  'The devices behind the GX changed since Whombat last looked, so it left this one alone. Look at the page again in a moment and try once more.';
+
+/**
+ * Refuses a write when the device at a unit isn't the one the list was made with (two plugged into each other's ports,
+ * one renamed on the GX): its serial or product, or the name set on it, says otherwise now. The list is made again at
+ * the next look, so the page and the assistant see the devices where they are.
+ */
+export async function sameAsListed(
+  link: ModbusLink,
+  list: GxDevices,
+  unit: number,
+  service: string,
+): Promise<void> {
+  const seen = list.seen?.[deviceKey({ unit, service })];
+  if (!seen) return;
+  const id = (await deviceIdentity(link, unit, service)).id;
+  const own = await ownName(link, unit, service);
+  if ((seen.id !== null && id !== seen.id) || own !== seen.own) {
+    list.moved = true;
+    throw new VictronError('refused', MOVED);
+  }
 }
 
 /* The list kept per connection ------------------------------------------------------------------ */
@@ -187,12 +235,14 @@ export function forgetDevices(services: Services, connectionId?: string): void {
 }
 
 /**
- * Whether the list is due to be made again: none yet, a day old, or half an hour after a device stopped answering (a
- * short blip comes back by itself; one that moved to another unit id is found then).
+ * Whether the list is due to be made again: none yet, a device not the one listed at its unit, a day old, or half an
+ * hour after a device stopped answering (a short blip comes back by itself; one that moved to another unit id is found
+ * then).
  */
 export function scanDue(list: GxDevices | null, now = Date.now()): boolean {
   return (
     !list ||
+    list.moved === true ||
     now - list.scannedAt > SCAN_MAX_AGE_MS ||
     (list.missingAt !== undefined && now - list.missingAt > SCAN_AFTER_MISSING_MS)
   );

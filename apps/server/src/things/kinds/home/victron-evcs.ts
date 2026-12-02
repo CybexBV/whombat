@@ -12,6 +12,7 @@ import {
   EVCS_FAULTS,
   EVCS_MODES,
   EVCS_SETTINGS,
+  EVCS_WELDED,
   type EvcsChange,
   type EvcsReading,
   type EvcsSetting,
@@ -81,9 +82,6 @@ export function evcsValueWords(setting: EvcsSetting, v: EvcsValue | null): strin
   return v ? 'On' : 'Off';
 }
 
-/** Victron's “welded contacts” fault. */
-const WELDED = 9;
-
 /* Worth a look ------------------------------------------------------------------------------------------------------ */
 
 export function evcsNotices(r: EvcsReading): KindNotice[] {
@@ -97,7 +95,7 @@ export function evcsNotices(r: EvcsReading): KindNotice[] {
       title,
       // Welded contacts may not open: the station may not have stopped, and only an installer should look.
       detail:
-        r.status === WELDED
+        r.status === EVCS_WELDED
           ? 'Its power contacts may be stuck closed, so it may not have stopped and its cable may still carry power. Don’t use it and call your installer.'
           : 'It stopped charging because of a fault. Check the cable and the car, and call an installer if it stays.',
       link: {
@@ -228,10 +226,11 @@ export function evcsView(read: EvcsRead, buttons: ButtonCtx): KindView {
       ...(r.model ? [line(`${clip(r.model, 40)} **${clip(r.firmware, 20)}**`)] : []),
       line(`**${clip(r.statusText, 60)}**`),
     ],
-    ...(notices.length ? {} : { status: { status: 'ok' as const, badge: clip(r.statusText, 40) } }),
+    // Its state is the badge, a fault too: with the fault check off the page doesn't say “Running fine” over it.
+    status: { status: 'ok' as const, badge: clip(r.statusText, 40) },
     // A fault is said whether or not its notice is watched; welded contacts with what to do.
     verdict:
-      r.status === WELDED
+      r.status === EVCS_WELDED
         ? 'The charging station reports welded contacts. Don’t use it and call your installer.'
         : EVCS_FAULTS.has(r.status)
           ? `The charging station reports a fault: ${r.statusText.toLowerCase()}.`

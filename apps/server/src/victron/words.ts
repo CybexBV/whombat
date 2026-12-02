@@ -6,6 +6,7 @@
 import type { CallWords } from '../connections/adapters/index';
 import type { PreparedChange } from '../connections/changes';
 import { boolValue, controlWord } from './controls';
+import { victronKind } from './devices';
 
 type Args = Readonly<Record<string, unknown>>;
 
@@ -127,6 +128,42 @@ export function controlPhrase(
   }
 }
 
+/** Controls of one device where a system can have several (a mode, an input limit, an EV charger's settings). */
+const DEVICE_CONTROLS: ReadonlySet<string> = new Set([
+  'mode',
+  'input_limit',
+  'ev_charging',
+  'ev_mode',
+  'ev_current',
+]);
+
+/**
+ * A device control's phrase with the device it is on, so two inverters' changes never read the same: “turn the
+ * inverter off (Cabin)”. `where` is the device's name, or its unit when only that is known.
+ */
+export function phraseOn(phrase: string, control: string, where: string | null | undefined): string {
+  return where && DEVICE_CONTROLS.has(control) ? `${phrase} (${where.slice(0, 40)})` : phrase;
+}
+
+/** A device's name for a change's words; none for the only one of its kind without a name of its own (“Inverter”). */
+export function deviceWords(d: { device: string; service: string }): string | null {
+  const name = d.device.trim();
+  return !name || name.toLowerCase() === victronKind(d.service).name.toLowerCase() ? null : name;
+}
+
+/** A call's device by its unit, for an approval made before anything is read. */
+const unitWords = (args: Args) => (typeof args.unit === 'number' ? `unit ${args.unit}` : null);
+
+/** A typed control's change as a call asks it, with the unit it names. */
+const setPhrase = (args: Args) => {
+  const phrase = controlPhrase(text(args.control), args.value, args.which, args.service);
+  return phrase ? phraseOn(phrase, text(args.control), unitWords(args)) : null;
+};
+
+/** A raw write's change: “change /Mode at unit 288 on your Victron system”. */
+const writePhrase = (args: Args) =>
+  `change ${text(args.path)}${typeof args.unit === 'number' ? ` at unit ${args.unit}` : ''} on your Victron system`;
+
 /** A charging station setting's change: “turn car charging on”. */
 export function evcsPhrase(setting: string, value: unknown): string | null {
   const word = controlWord(value);
@@ -172,10 +209,8 @@ const text = (v: unknown) => String(v ?? '').slice(0, 60);
 
 export const VICTRON_CALL_WORDS: CallWords = {
   ask(tool, args) {
-    if (tool === 'victron_set')
-      return controlPhrase(text(args.control), args.value, args.which, args.service);
-    if (tool === 'victron_write')
-      return `change ${text(args.path)} on your Victron system to ${text(args.value)}`;
+    if (tool === 'victron_set') return setPhrase(args);
+    if (tool === 'victron_write') return `${writePhrase(args)} to ${text(args.value)}`;
     return null;
   },
   note(tool, args) {
@@ -211,10 +246,9 @@ export const EVCS_CALL_WORDS: CallWords = {
  */
 export function victronChange(tool: string, args: Args): PreparedChange | null {
   let phrase: string | null;
-  if (tool === 'victron_set')
-    phrase = controlPhrase(text(args.control), args.value, args.which, args.service);
+  if (tool === 'victron_set') phrase = setPhrase(args);
   else if (tool === 'evcs_set') phrase = evcsPhrase(text(args.setting), args.value);
-  else if (tool === 'victron_write') phrase = `change ${text(args.path)} on the Victron system`;
+  else if (tool === 'victron_write') phrase = writePhrase(args);
   else return null;
   return {
     title: pastTense(phrase ?? 'change a setting on the Victron system'),

@@ -204,6 +204,32 @@ describe('controls', () => {
     expect(gx.word(227, 'vebus', 33)).toBe(4);
   });
 
+  it('leaves a device alone that isn’t the one listed at its unit any more, and names it as it is', async () => {
+    const writes = () => gx.requests.filter((r) => r.fc === 6 || r.fc === 16).length;
+    // Another inverter/charger plugged in at that unit, with a name of its own: nothing written, the list made again.
+    put(deviceOf('vebus'), '/CustomName', 'Freezer');
+    await expect(setControl(link, list, { control: 'mode', unit: 227 }, 'off')).rejects.toThrow(
+      /changed since/,
+    );
+    expect(writes()).toBe(0);
+    expect(scanDue(list, 2)).toBe(true);
+    // The page and the assistant show it by the name it has now.
+    delete list.moved;
+    const o = await readOverview(link, list);
+    expect(o.devices.find((d) => d.unit === 227)?.name).toBe('Freezer');
+    expect(scanDue(list, 2)).toBe(true);
+    // A charger that says another serial at its unit isn't the one listed either.
+    put(deviceOf('vebus'), '/CustomName', '');
+    put(deviceOf('evcharger'), '/Serial', 'HQ2202ZYXWV');
+    await expect(setControl(link, list, { control: 'ev_charging' }, false)).rejects.toThrow(/changed since/);
+    // Nor a raw write to a battery that has another name now.
+    put(deviceOf('battery', 100), '/CustomName', 'Shed bank');
+    await expect(
+      writeRegister(link, list, { unit: 100, service: 'battery', path: '/Relay/0/State', value: 1 }),
+    ).rejects.toThrow(/changed since/);
+    expect(writes()).toBe(0);
+  });
+
   it('asks which device when there are several', async () => {
     const controls = await listControls(link, list);
     expect(() => findControl(controls, { control: 'mode' })).toThrow(ConnectionArgumentError);

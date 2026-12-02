@@ -11,6 +11,7 @@ import type { ThingPagePanel, ThingPageRow } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import type { Services } from '../../../services';
 import { type Control, listControls } from '../../../victron/controls';
+import { EVCS_STATUS, EVCS_WELDED } from '../../../victron/evcs';
 import type { DeviceReading, GxOverview, VictronAlarm } from '../../../victron/overview';
 import { readOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
@@ -163,9 +164,11 @@ function alarmLines(alarms: readonly VictronAlarm[], level: 'alarm' | 'warning')
         icon: a.service === 'battery' ? 'battery' : 'power',
         title,
         detail: clip(
-          level === 'alarm'
-            ? `The GX raises an alarm on ${a.device}. Whombat can read its values and tell you what to do.`
-            : `${a.device} warns about it. Nothing has stopped yet.`,
+          welded(a)
+            ? `${a.device} reports welded contacts: they may be stuck closed, so its cable may still carry power. Don’t use it and call your installer.`
+            : level === 'alarm'
+              ? `The GX raises an alarm on ${a.device}. Whombat can read its values and tell you what to do.`
+              : `${a.device} warns about it. Nothing has stopped yet.`,
           200,
         ),
         link: {
@@ -425,8 +428,20 @@ export interface VictronViewCtx {
   charts?: ChartPanel[];
 }
 
-/** The verdict while nothing needs a look: the battery and the sun in one sentence. */
+/** An EV charger's welded contacts: they may not open. */
+const welded = (a: VictronAlarm) =>
+  a.service === 'evcharger' && a.path === '/Status' && a.name === EVCS_STATUS[EVCS_WELDED];
+
+/**
+ * The verdict, shown while nothing watched needs a look: the battery and the sun in one sentence, or an alarm the GX
+ * raises (its check may be off), welded contacts with what to do.
+ */
 function verdictOf(o: GxOverview): string {
+  const alarm = o.alarms.find(welded) ?? o.alarms.find((a) => a.level === 'alarm');
+  if (alarm)
+    return welded(alarm)
+      ? `${alarm.device} reports welded contacts. Don’t use it and call your installer.`
+      : `${alarm.device} raises an alarm: ${alarm.name.toLowerCase()}.`;
   const f = o.flow;
   const parts = [
     f.soc !== null ? `the battery is at ${Math.round(f.soc)} %` : null,
@@ -442,6 +457,7 @@ export function victronView(r: VictronRead, ctx: VictronViewCtx): KindView {
   const live = liveControlsPanel(r.controls, { buttons: ctx.buttons, devices: o.devices });
   const ess = essLimitsPanel(r.controls, { buttons: ctx.buttons, devices: o.devices });
   const notices = victronNotices(o);
+  const alarmNow = o.alarms.find((a) => a.level === 'alarm');
   const state = o.flow.state;
   return {
     ...slotPanels({
@@ -466,7 +482,12 @@ export function victronView(r: VictronRead, ctx: VictronViewCtx): KindView {
       ...(o.flow.soc !== null ? [line(`Battery **${Math.round(o.flow.soc)} %**`)] : []),
       ...(state ? [line(`**${clip(state, 60)}**`)] : []),
     ],
-    ...(notices.length ? {} : { status: { status: 'ok' as const, badge: clip(state ?? 'Answering', 40) } }),
+    // An alarm is the badge even with its check off, so the page never says “Running fine” over it.
+    ...(alarmNow
+      ? { status: { status: 'ok' as const, badge: clip(`${alarmNow.device}: ${alarmNow.name}`, 40) } }
+      : notices.length
+        ? {}
+        : { status: { status: 'ok' as const, badge: clip(state ?? 'Answering', 40) } }),
     verdict: verdictOf(o),
     actions: [],
     readAt: r.readAt,

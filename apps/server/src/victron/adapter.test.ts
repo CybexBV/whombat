@@ -58,8 +58,8 @@ describe('the Victron tools', () => {
       keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.devices,
     ).toHaveLength(7);
     await VICTRON_ADAPTER.victron_overview?.(ctxFor(), {});
-    // The second overview reads values only: no scan of every unit again.
-    expect(gx.requests.length - reads).toBeLessThan(60);
+    // The second overview reads values and names only: no scan of every unit again.
+    expect(gx.requests.length - reads).toBeLessThan(100);
   });
 
   it('reads one device and lists a kind’s registers', async () => {
@@ -97,7 +97,7 @@ describe('the Victron tools', () => {
     const ctx = ctxFor();
     // Before the call only the title is known; the write's answer brings the Undo.
     expect(victronChange('victron_set', { control: 'mode', unit: 227, value: 'off' })).toMatchObject({
-      title: 'Turned the device off',
+      title: 'Turned the device off (unit 227)',
       undo: null,
       fromAnswer: true,
     });

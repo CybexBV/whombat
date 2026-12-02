@@ -33,7 +33,7 @@ import {
 import type { DeviceReading } from '../../../victron/overview';
 import { devicesOn, sameHardware, seeHardware, withScanTime } from '../../../victron/scan';
 import { VictronError, withModbus } from '../../../victron/session';
-import { controlPhrase, pastTense } from '../../../victron/words';
+import { controlPhrase, deviceWords, pastTense, phraseOn } from '../../../victron/words';
 import { cap, clip } from '../../words';
 import { forgetConnectionReads } from '../read';
 import type { KindAction, KindActionCtx, KindActionInput, KindActionWords } from '../registry';
@@ -126,7 +126,8 @@ export function changePhrase(
   c: Pick<Control, 'control' | 'service' | 'which' | 'device'>,
   v: ControlValue,
 ): string {
-  return controlPhrase(c.control, v, c.which, c.service) ?? `change ${controlLabel(c).toLowerCase()}`;
+  const phrase = controlPhrase(c.control, v, c.which, c.service);
+  return phrase ? phraseOn(phrase, c.control, deviceWords(c)) : `change ${controlLabel(c).toLowerCase()}`;
 }
 
 /** What a change does that the person should know before it, or null. */

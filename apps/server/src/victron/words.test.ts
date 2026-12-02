@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { controlPhrase, evcsPhrase, VICTRON_CALL_WORDS } from './words';
+import { controlPhrase, deviceWords, evcsPhrase, phraseOn, VICTRON_CALL_WORDS, victronChange } from './words';
 
 describe('the words of a Victron change', () => {
   it('reads a value the way the controls take it, and says nothing for one they refuse', () => {
@@ -18,6 +18,24 @@ describe('the words of a Victron change', () => {
     expect(evcsPhrase('charging', 'stop')).toBe('turn car charging off');
     expect(evcsPhrase('mode', 'Auto')).toBe('set the charging station to auto');
     expect(evcsPhrase('mode', 'turbo')).toBeNull();
+  });
+
+  it('names the device a change is on, so two inverters’ changes never read the same', () => {
+    const ask = VICTRON_CALL_WORDS.ask;
+    expect(ask('victron_set', { control: 'mode', value: 'off', service: 'inverter', unit: 288 })).toBe(
+      'turn the inverter off (unit 288)',
+    );
+    expect(victronChange('victron_set', { control: 'mode', value: 'off', unit: 288 })?.title).toBe(
+      'Turned the device off (unit 288)',
+    );
+    expect(
+      phraseOn('turn the inverter off', 'mode', deviceWords({ device: 'Cabin', service: 'inverter' })),
+    ).toBe('turn the inverter off (Cabin)');
+    // The only one of its kind, without a name of its own, needs none; the GX's own settings are one of a kind.
+    expect(deviceWords({ device: 'Inverter', service: 'inverter' })).toBeNull();
+    expect(deviceWords({ device: 'Inverter 2', service: 'inverter' })).toBe('Inverter 2');
+    expect(phraseOn('switch relay 1 on', 'relay', 'Cabin')).toBe('switch relay 1 on');
+    expect(ask('victron_write', { path: '/Mode', unit: 288, value: 4 })).toMatch(/at unit 288/);
   });
 
   it('warns that an inverter switched off cuts the power, not a solar charger', () => {

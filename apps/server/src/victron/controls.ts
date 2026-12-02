@@ -11,7 +11,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../conne
 import { GX_UNIT, victronKind } from './devices';
 import { rawOf, registersFor, type VictronRegister, VictronValueError, wordsFor } from './map';
 import { readRegisters, readValues, type VictronValue, valueOfWords } from './read';
-import { answersAs, type GxDevices } from './scan';
+import { answersAs, type GxDevices, sameAsListed } from './scan';
 import { type ModbusLink, VictronError, writeAndCheck } from './session';
 
 export const CONTROL_IDS = [
@@ -828,6 +828,8 @@ export async function setControl(
   // The hardware is named first, then its value is read again: what the change starts from (and an Undo goes back
   // to) is the value of the device that takes the write, read between the two looks at the hardware.
   await beforeWrite?.({ unit: c.unit, service: c.service });
+  // The device at that unit is still the one listed there (by its name on the page and the assistant).
+  await sameAsListed(link, list, c.unit, c.service);
   // The input limit register follows the input in use: the input is asked on both sides of reading it, so the value
   // is that input's, and a switch since the controls were read doesn't move the change to the other input.
   const inputLimit = c.control === 'input_limit' && c.service === 'vebus';
@@ -1166,6 +1168,7 @@ export async function writeRegister(
   }
   // The hardware is named before its value is read: what an Undo goes back to is the device that takes the write.
   await beforeWrite?.({ unit, service });
+  await sameAsListed(link, list, unit, service);
   const before = (await readValues(link, unit, service, [path]))[path] ?? null;
   if (args.expect !== undefined) {
     const expected = reg.choices

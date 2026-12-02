@@ -1,6 +1,7 @@
 import { ThingPageNotice, ThingPagePanel, ThingPageTab } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
+import { localizePhrase } from '../../../i18n/phrases';
 import { type Control, EXTERNAL_TEXT, RELAY_GENERATOR_TEXT } from '../../../victron/controls';
 import type { DeviceReading, GxOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
@@ -227,6 +228,28 @@ describe('the Victron page', () => {
       ['grid', '420 W', 'From the grid'],
     ]);
     expect(view.tabs.map((t) => t.key)).toEqual(['devices', 'ess']);
+  });
+
+  it('says an alarm at the top even with its check off, welded contacts with what to do', () => {
+    const welded = {
+      unit: 40,
+      service: 'evcharger',
+      device: 'Garage',
+      path: '/Status',
+      name: 'Welded contacts',
+      level: 'alarm' as const,
+    };
+    const view = victronView(read({ overview: overview({ alarms: [welded] }) }), { buttons: { row: ROW } });
+    expect(view.verdict).toMatch(/^Garage reports welded contacts\. Don’t use it/);
+    expect(view.status).toEqual({ status: 'ok', badge: 'Garage: Welded contacts' });
+    expect(view.notices.find((n) => n.title.includes('Welded'))?.detail).toMatch(/call your installer/);
+    expect(localizePhrase(view.verdict ?? '', 'nl')).toMatch(/Gebruik hem niet/);
+    expect(victronView(read(), { buttons: { row: ROW } }).verdict).toBe(
+      'Battery raises an alarm: low voltage.',
+    );
+    expect(
+      victronView(read({ overview: overview({ alarms: [] }) }), { buttons: { row: ROW } }).verdict,
+    ).toMatch(/is fine/);
   });
 
   it('shows the generator only while it runs, and power fed in', () => {

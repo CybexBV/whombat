@@ -47,6 +47,8 @@ export const EVCS_STATUS: Readonly<Record<number, string>> = {
 
 /** Statuses that are a fault at the station, not a car's or a person's choice. */
 export const EVCS_FAULTS: ReadonlySet<number> = new Set([8, 9, 10, 11, 12, 13, 14]);
+/** Victron's “welded contacts” fault: its contacts may not open, so it may not have stopped. */
+export const EVCS_WELDED = 9;
 
 export const EVCS_MODES = ['manual', 'auto', 'scheduled'] as const;
 export type EvcsMode = (typeof EVCS_MODES)[number];

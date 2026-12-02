@@ -6,7 +6,7 @@ import { GX_UNIT, victronKind } from './devices';
 import { EVCS_FAULTS, EVCS_STATUS } from './evcs';
 import { serviceRegisters } from './map';
 import { num, readValues, type VictronValue } from './read';
-import type { GxDevices, VictronDevice } from './scan';
+import { deviceKey, type GxDevices, ownName, type VictronDevice } from './scan';
 import { type ModbusLink, VictronError } from './session';
 
 const PHASES = ['L1', 'L2', 'L3'] as const;
@@ -163,11 +163,14 @@ export async function readOverview(link: ModbusLink, list: GxDevices): Promise<G
   for (const d of list.devices) {
     const kind = victronKind(d.service).name;
     try {
-      devices.push({
-        ...d,
-        kind,
-        values: await readValues(link, d.unit, d.service, summaryPaths(d.service)),
-      });
+      const values = await readValues(link, d.unit, d.service, summaryPaths(d.service));
+      // A name set on the device that isn't the one listed there: another device is at that unit now (plugged into
+      // another port) or it was renamed. Its own name is shown, and the list is made again at the next look.
+      const seen = list.seen?.[deviceKey(d)];
+      const own = seen ? await ownName(link, d.unit, d.service) : undefined;
+      const moved = seen !== undefined && own !== undefined && own !== seen.own;
+      if (moved) list.moved = true;
+      devices.push({ ...d, ...(moved ? { name: own ?? kind } : {}), kind, values });
     } catch (err) {
       if (!(err instanceof VictronError) || err.reason !== 'missing') throw err;
       devices.push({ ...d, kind, values: {}, missing: true });

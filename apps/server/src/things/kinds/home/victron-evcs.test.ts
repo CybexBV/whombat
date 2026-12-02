@@ -99,6 +99,8 @@ describe('the charging station’s page', () => {
     const welded = page(9, 'Welded contacts').verdict ?? '';
     expect(welded).toMatch(/Don’t use it/);
     expect(welded).not.toMatch(/fine/);
+    // Its state is the badge, so the page doesn't say “Running fine” over a fault with its check off.
+    expect(page(9, 'Welded contacts').status).toEqual({ status: 'ok', badge: 'Welded contacts' });
     expect(localizePhrase(welded, 'nl')).toMatch(/Gebruik hem niet/);
     expect(page(14, 'Overheating').verdict).toMatch(/reports a fault: overheating/);
     expect(page(1, 'Connected').verdict).toMatch(/fine/);
