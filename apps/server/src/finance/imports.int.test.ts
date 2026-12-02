@@ -1048,8 +1048,14 @@ describe('bank statements', () => {
     const doc = await upload('afschrift-december.xml', Buffer.from(xml));
     const imp = await preview({ administrationId: adminId, kind: 'camt053', documentId: doc });
     expect(imp.preview.counts).toMatchObject({ statements: 2, bankLines: 5, bankLinesNew: 2 });
-    // The file's first statement opens where 2 December closed.
-    expect(imp.preview.bank).toMatchObject({ opening: 17350, closing: 26290, followsOn: true, addsUp: true });
+    // The file's first statement opens where 2 December closed. Each statement adds up, but the figures shown don't:
+    // the €45.00 the gap leaves out isn't among the lines between the opening and the closing.
+    expect(imp.preview.bank).toMatchObject({
+      opening: 17350,
+      closing: 26290,
+      followsOn: true,
+      addsUp: false,
+    });
     expect(imp.preview.bank.linesIn + imp.preview.bank.linesOut).toBe(5);
     // The gap is only said: it doesn't keep the import from running.
     expect(imp.preview.problems).toEqual([
