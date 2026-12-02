@@ -755,6 +755,11 @@ export const ImportProblem = z.object({
     'opening_date',
   ]),
   at: Text(80).nullable(),
+  /**
+   * The line of the file the problem is about (where a payroll run starts), beside `at` rather than in its words: a
+   * reference cut short to fit there, or one that reads like a cut one, never says two runs alike.
+   */
+  line: z.number().int().min(1).optional(),
   blocking: z.boolean(),
 });
 export type ImportProblem = z.infer<typeof ImportProblem>;

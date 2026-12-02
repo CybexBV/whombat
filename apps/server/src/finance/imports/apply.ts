@@ -29,7 +29,7 @@ import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { balanceLines, itemLines } from './opening';
 import { payrollProposal, payrollRunHash } from './payroll';
-import { changedRunAt, saidRuns } from './payroll-said';
+import { changedRunProblem, saidRuns } from './payroll-said';
 import { postedBalances, postedItems } from './posted';
 import { PAYROLL_PROVIDER } from './sizes';
 import type { ImportRow } from './views';
@@ -471,9 +471,7 @@ function refuseUnsaidChanges(
       'stale',
       'A payroll run in this file was imported since its preview, with other figures. Look at the preview again.',
       {
-        problems: unsaid
-          .slice(0, 200)
-          .map((r) => ({ code: 'duplicate', at: changedRunAt(r.runRef, r.line), blocking: true })),
+        problems: unsaid.slice(0, 200).map((r) => changedRunProblem(r, true)),
       },
     );
 }

@@ -1,9 +1,11 @@
 /**
  * How an import's problems name a payroll run, and which changed runs a preview said (docs/architecture/finance.md,
  * Imports, payroll runs). A run's reference may fill all 80 characters a problem's place has, so a problem names a
- * run whole when it fits, and otherwise by the reference's start and the line the run starts on in the file, which no
- * other run of the file shares. Which changed runs a preview said is kept by their full references, never read back
- * from those words; a preview kept before that is read by its words only where they name a single run. Pure.
+ * run whole when it fits, and otherwise by the reference's start. Either way the line the run starts on in the file,
+ * which no other run of the file shares, goes beside those words in the problem's own `line`: a run whose reference
+ * only reads like another's cut one is still told apart. Which changed runs a preview said is kept by their full
+ * references, never read back from those words; a preview kept before that is read by its words only where they name
+ * a single run. Pure.
  */
 import type { ImportProblem } from '@whombat/core';
 import type { ImportDepends } from './work';
@@ -11,17 +13,30 @@ import type { ImportDepends } from './work';
 /** The most characters a problem's place holds (the contract's). */
 const AT_MAX = 80;
 
-/** A problem's place for a payroll run: `run <ref>`, or the reference's start and `… line <n>` when it doesn't fit. */
-export function runAt(runRef: string, line: number | null | undefined, after = ''): string {
+/** A problem's place for a payroll run: `run <ref>`, or the reference's start and `…` when it doesn't fit. */
+export function runAt(runRef: string, after = ''): string {
   const whole = `run ${runRef}${after}`;
   if (whole.length <= AT_MAX) return whole;
-  const tail = `…${line == null ? '' : ` line ${line}`}${after}`;
+  const tail = `…${after}`;
   return `run ${runRef.slice(0, AT_MAX - 'run '.length - tail.length)}${tail}`;
 }
 
-/** Where a run that changed since it was imported is said, by the preview and by the chunk that refuses it. */
-export const changedRunAt = (runRef: string, line: number | null | undefined): string =>
-  runAt(runRef, line, ' changed');
+/** A problem about a payroll run: named by its reference, with the line it starts on beside it (when known). */
+export function runProblem(
+  code: ImportProblem['code'],
+  run: { runRef: string; line?: number | null },
+  blocking: boolean,
+): ImportProblem {
+  return { code, at: runAt(run.runRef), ...(run.line == null ? {} : { line: run.line }), blocking };
+}
+
+/** A run that changed since it was imported, as the preview says it and the chunk that refuses it does. */
+export function changedRunProblem(
+  run: { runRef: string; line?: number | null },
+  blocking: boolean,
+): ImportProblem {
+  return { ...runProblem('duplicate', run, blocking), at: runAt(run.runRef, ' changed') };
+}
 
 /** The words a preview kept before this said a changed run with: cut at 80, so two long references could share them. */
 const earlierChangedRunAt = (runRef: string): string =>

@@ -1046,8 +1046,13 @@ describe('a payroll file with changed runs among many warnings', () => {
   /** Two references of the most a run's reference holds, alike in their first 76 characters. */
   const LONG_A = `${'LR2026/'.padEnd(76, 'X')}0001`;
   const LONG_B = `${'LR2026/'.padEnd(76, 'X')}0002`;
-  /** A changed-run warning for the run that starts on `line`, named by its reference's start and that line. */
-  const changedOnLine = (line: number) => new RegExp(`^run LR2026/X+… line ${line} changed$`);
+  /** A changed-run warning for the run that starts on `line`: named by its reference's start, the line beside it. */
+  const changedOnLine = (line: number, blocking = false) => ({
+    code: 'duplicate',
+    at: expect.stringMatching(/^run LR2026\/X+… changed$/),
+    line,
+    blocking,
+  });
 
   it('tells two long references apart, and leaves as it was only the one its preview said', async () => {
     const adminId = await administration('Payroll long references', '2026-01-01');
@@ -1061,9 +1066,7 @@ describe('a payroll file with changed runs among many warnings', () => {
       adminId,
     );
     const imp = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
-    expect(imp.preview.problems).toEqual([
-      { code: 'duplicate', at: expect.stringMatching(changedOnLine(2)), blocking: false },
-    ]);
+    expect(imp.preview.problems).toEqual([changedOnLine(2)]);
     expect(await said(imp.id)).toEqual([LONG_A]);
     // The look-alike's original comes in after the preview: under the lock it is named as itself, never as said.
     await imported(adminId, 'loon-lang-b.csv', payrollFile([[LONG_B, '2026-02', '1.000,00']]));
@@ -1071,14 +1074,11 @@ describe('a payroll file with changed runs among many warnings', () => {
       status: 'failed',
       error: {
         code: 'stale',
-        problems: [{ code: 'duplicate', at: expect.stringMatching(changedOnLine(4)), blocking: true }],
+        problems: [changedOnLine(4, true)],
       },
     });
     const fresh = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
-    expect(fresh.preview.problems.map((p: { at: string }) => p.at)).toEqual([
-      expect.stringMatching(changedOnLine(2)),
-      expect.stringMatching(changedOnLine(4)),
-    ]);
+    expect(fresh.preview.problems).toEqual([changedOnLine(2), changedOnLine(4)]);
     expect(await said(imp.id)).toEqual([LONG_A, LONG_B]);
     expect((await run(imp.id)).import).toMatchObject({
       status: 'done',
@@ -1110,10 +1110,7 @@ describe('a payroll file with changed runs among many warnings', () => {
     expect(refused.import.status).toBe('previewed');
     const fresh = await preview({ administrationId: adminId, kind: 'payroll_csv', documentId });
     expect(fresh).toMatchObject({ id: imp.id, status: 'previewed' });
-    expect(fresh.preview.problems.map((p: { at: string }) => p.at)).toEqual([
-      expect.stringMatching(changedOnLine(2)),
-      expect.stringMatching(changedOnLine(4)),
-    ]);
+    expect(fresh.preview.problems).toEqual([changedOnLine(2), changedOnLine(4)]);
     expect((await run(imp.id)).import).toMatchObject({
       status: 'done',
       summary: { payrollRuns: 0, payrollRunsChanged: 2 },
