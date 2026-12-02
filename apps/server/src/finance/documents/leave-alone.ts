@@ -22,7 +22,7 @@ import {
   financeDossiers,
 } from '../../db/schema/index';
 import { findCounterparty } from '../counterparties';
-import { dossierKindFor, routeFor, routingAdministrations, sourceHints } from '../routing/facts';
+import { kindAndRouting, routingAdministrations } from '../routing/facts';
 
 type Reader = Pick<Db | Tx, 'select'>;
 export type SourceRow = { source: string; sourceRef: JsonObject };
@@ -33,6 +33,25 @@ export interface ReadFacts {
   /** Null when nothing could be read (a scan, a broken or locked file). */
   fields: InvoiceFields | null;
   pages: readonly string[];
+}
+
+/**
+ * A document's source as the mail intake stores it, as far as leaving alone and routing read it: mail from that folder,
+ * that sender, for those businesses.
+ */
+export function mailSourceRow(
+  folder: { provider: string; folderId: string; adminIds: readonly string[] },
+  sender: string | null,
+): SourceRow {
+  return {
+    source: 'mail',
+    sourceRef: {
+      provider: folder.provider,
+      folderId: folder.folderId,
+      sender,
+      adminIds: [...folder.adminIds],
+    },
+  };
 }
 
 /** A source that is mail from the inbox or all received mail, where invoices come mixed with everything else. */
@@ -145,10 +164,8 @@ export async function privateInvoice(
   const supplier = fields.supplier;
   if (!supplier.name?.trim() && !supplier.vatId && !supplier.registrationId && !supplier.iban) return false;
   const admins = await routingAdministrations(db, burrowId);
-  const hints = sourceHints(sources);
-  const kind = dossierKindFor(fields, admins, hints);
+  const { kind, routing } = kindAndRouting(fields, admins, sources);
   if (!bought(kind)) return false;
-  const routing = routeFor(kind, fields, admins, hints);
   if (routing.decision !== 'ask' || (routing.reason !== 'no_evidence' && routing.reason !== 'not_ours'))
     return false;
   const found = await findCounterparty(db, burrowId, {

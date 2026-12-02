@@ -333,6 +333,7 @@ describe('the assistant’s tools (AG-18)', () => {
       'finance_dossiers',
       'finance_entries',
       'finance_explain_difference',
+      'finance_mail_test',
       'finance_overview',
       'finance_post',
       'finance_proposals',

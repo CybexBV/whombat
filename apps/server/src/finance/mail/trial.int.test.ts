@@ -1,0 +1,339 @@
+/**
+ * A mailbox's test run against the fake Gmail (docs/architecture/finance.md, "Mail intake"): it reads the newest mail of
+ * the folders asked the way the intake would and says per file what Finance would do (take it into its business, ask
+ * which, leave it alone and why, see it has it, or not take it), and it keeps nothing. The assistant's test runs the
+ * same. Owner only. Needs Postgres: what it judges by is rows (the archive, suppliers, a private mark), and that it
+ * writes none is counted in them.
+ */
+import { googleScopesFor } from '@whombat/core';
+import { MAIL_FOLDER_INBOX } from '@whombat/core/finance';
+import { count, eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { addTestMember } from '../../channels/testing';
+import { storeGoogleConnection } from '../../connectors/store';
+import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
+import {
+  events,
+  financeCounterparties,
+  financeDocumentSources,
+  financeDocuments,
+  financeDossiers,
+  financeMailItems,
+  principals,
+} from '../../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { useTestServer } from '../../test/harness';
+import { minimalPdf, minimalPdfPages } from '../../test/pdf';
+import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
+import { sessionFor } from '../../test/tokens';
+import { testMailbox } from '../assistant/mail-test';
+import { readWaitingDocuments } from '../documents/process';
+import { financeMailIntakeFor } from './intake';
+
+const t = useTestServer({ seed: true, app: true });
+const BASE = '/api/v1/burrows/burrow-hq/finance';
+let owner = '';
+let member = '';
+let fake: FakeGoogleWorkspace;
+let connectionId = '';
+let label = '';
+let holding = '';
+
+const call = (method: string, path: string, payload?: unknown, who = owner) =>
+  t.api.inject({
+    method,
+    url: `${BASE}${path}`,
+    headers: { cookie: who },
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+const HOLDING = [
+  'Voorbeeld Holding B.V.',
+  'Voorbeeldstraat 1',
+  '1234 AB Utrecht',
+  'Uw btw-nummer: NL000099998B57',
+];
+
+/** A made-up supplier's invoice as PDF text, paid to the supplier's IBAN; `buyer` is the block under “Factuur aan:”. */
+function bill(o: {
+  number: string;
+  supplier: string;
+  iban: string;
+  buyer?: string[];
+  note?: string;
+}): Buffer {
+  return minimalPdfPages([
+    [
+      ...(o.note ? [o.note] : []),
+      o.supplier,
+      'Leveranciersweg 2',
+      '4321 BA Leiden',
+      ...(o.buyer ? ['Factuur aan:', ...o.buyer] : []),
+      'Factuur',
+      `Factuurnummer: ${o.number}`,
+      'Factuurdatum: 12-01-2027',
+    ],
+    [
+      'Btw 21% over EUR 100,00 EUR 21,00',
+      'Totaal te betalen EUR 121,00',
+      `Gelieve te betalen op ${o.iban} t.n.v. ${o.supplier}`,
+    ],
+  ]);
+}
+const VENDOR = { supplier: 'Vendor B.V.', iban: 'NL13 TEST 0123 4567 89' };
+const ENERGY = { supplier: 'Energie Thuis B.V.', iban: 'NL62 TEST 0987 6543 21' };
+
+function deliver(
+  id: string,
+  o: {
+    labels: string[];
+    hoursAgo: number;
+    from?: string;
+    file?: { name: string; bytes: Buffer; size?: number } | null;
+  },
+): void {
+  fake.deliverMail(FAKE_ACCESS_TOKEN, {
+    id,
+    from: o.from ?? 'Billing <billing@vendor.example.com>',
+    to: ['you@example.com'],
+    subject: `Mail ${id}`,
+    body: 'Attached.',
+    date: new Date(Date.now() - o.hoursAgo * 3_600_000),
+    labelIds: o.labels,
+    messageId: `<${id}@example.com>`,
+    attachments: o.file
+      ? [
+          {
+            id: 'a1',
+            name: o.file.name,
+            mimeType: 'application/pdf',
+            size: o.file.size ?? o.file.bytes.length,
+            contentBase64: o.file.bytes.toString('base64'),
+          },
+        ]
+      : [],
+  });
+}
+
+/** Rows a test run must never write. */
+async function rows(): Promise<number[]> {
+  const db = t.services.db;
+  return Promise.all(
+    [
+      financeDocuments,
+      financeDocumentSources,
+      financeDossiers,
+      financeCounterparties,
+      financeMailItems,
+      events,
+    ].map(async (table) => Number((await db.select({ n: count() }).from(table))[0]?.n ?? 0)),
+  );
+}
+
+const labelBill = bill({ number: 'V-1', ...VENDOR, buyer: HOLDING });
+
+beforeAll(async () => {
+  owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  member = (await sessionFor(t.services, await addTestMember(t, 'Noor', 'work', IDS.mara))).cookie;
+  const [mara] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+  const conn = await storeGoogleConnection(t.services, {
+    accountId: mara?.accountId ?? '',
+    requested: ['mail'],
+    tokens: {
+      accessToken: FAKE_ACCESS_TOKEN,
+      refreshToken: FAKE_REFRESH_TOKEN,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      scopes: googleScopesFor(['mail']),
+    },
+    user: { sub: 'sub-mara', email: 'you@example.com', name: 'You' },
+  });
+  connectionId = conn.id;
+  fake = t.services.google.workspace as FakeGoogleWorkspace;
+  label = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Invoices');
+  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+  const made = await call('POST', '/administrations', {
+    name: 'Holding',
+    legalName: 'Voorbeeld Holding B.V.',
+    legalForm: 'B.V.',
+    country: 'NL',
+    registrationId: '12345678',
+    vatId: 'NL000099998B57',
+    vatTaxNumber: null,
+    tradeNames: [],
+    addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    formerNames: [],
+    baseCurrency: 'EUR',
+    fiscalYearStartMonth: 1,
+    startDate: '2027-01-01',
+    vatPeriod: 'quarter',
+    officialFiler: 'accountant',
+    officialFilerNote: null,
+  });
+  expect(made.statusCode, made.body).toBe(201);
+  holding = made.json().administration.id;
+
+  // Finance already reads a label of the mailbox: one invoice from Vendor is in, and the owner said Vendor's invoices
+  // that name no business are private.
+  const added = await call('PUT', '/mail-sources', {
+    connectionId,
+    folderId: label,
+    folderName: 'x',
+    administrationIds: [holding],
+    activeFrom: new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10),
+  });
+  expect(added.statusCode, added.body).toBe(200);
+  deliver('m-label', { labels: [label], hoursAgo: 200, file: { name: 'v-1.pdf', bytes: labelBill } });
+  for (let i = 0; i < 3; i++) await financeMailIntakeFor(t.services).syncSource(added.json().source.id);
+  await t.services.background.settle();
+  while ((await readWaitingDocuments(t.services)).read > 0);
+  const marked = await t.services.db
+    .update(financeCounterparties)
+    .set({ privateAt: new Date() })
+    .where(eq(financeCounterparties.name, 'Vendor B.V.'))
+    .returning({ id: financeCounterparties.id });
+  expect(marked).toHaveLength(1);
+
+  // The inbox, newest first.
+  const school = 'School <office@school.example.com>';
+  deliver('m-in', {
+    labels: ['INBOX'],
+    hoursAgo: 1,
+    file: { name: 'in.pdf', bytes: bill({ number: 'E-1', ...ENERGY, buyer: HOLDING }) },
+  });
+  deliver('m-ask', {
+    labels: ['INBOX'],
+    hoursAgo: 2,
+    file: { name: 'ask.pdf', bytes: bill({ number: 'E-2', ...ENERGY }) },
+  });
+  deliver('m-private', {
+    labels: ['INBOX'],
+    hoursAgo: 3,
+    file: { name: 'private.pdf', bytes: bill({ number: 'V-2', ...VENDOR }) },
+  });
+  deliver('m-letter', {
+    labels: ['INBOX'],
+    hoursAgo: 4,
+    from: school,
+    file: {
+      name: 'letter.pdf',
+      bytes: minimalPdf(['School', 'Welcome to the new school year', 'Parents evening']),
+    },
+  });
+  deliver('m-scan', {
+    labels: ['INBOX'],
+    hoursAgo: 5,
+    from: school,
+    file: { name: 'scan.pdf', bytes: Buffer.from('%PDF-1.4\n% a scan\n%%EOF\n') },
+  });
+  deliver('m-stored', { labels: ['INBOX'], hoursAgo: 6, file: { name: 'again.pdf', bytes: labelBill } });
+  deliver('m-in-again', {
+    labels: ['INBOX'],
+    hoursAgo: 7,
+    // The same invoice sent again as another file (a reminder): a copy of one the run would take in already.
+    file: {
+      name: 'in-again.pdf',
+      bytes: bill({ number: 'E-1', ...ENERGY, buyer: HOLDING, note: 'Herinnering' }),
+    },
+  });
+  deliver('m-big', {
+    labels: ['INBOX'],
+    hoursAgo: 8,
+    file: { name: 'big.pdf', bytes: Buffer.from('%PDF-1.4'), size: 11 * 1024 * 1024 },
+  });
+  deliver('m-note', { labels: ['INBOX'], hoursAgo: 9, file: null });
+});
+
+describe('a mailbox’s test run', () => {
+  it('says per file what Finance would do with the inbox, and keeps nothing', async () => {
+    const before = await rows();
+    const started = await call('POST', '/mail-sources/trials', {
+      connectionId,
+      folders: [{ folderId: MAIL_FOLDER_INBOX, administrationIds: [holding] }],
+    });
+    expect(started.statusCode, started.body).toBe(200);
+    const trialId = started.json().trialId as string;
+    await t.services.background.settle();
+
+    const res = await call('GET', `/mail-sources/trials/${trialId}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const trial = res.json().trial;
+    // Every mail of the inbox (the fake mailbox has a few of its own), each read once.
+    const inbox = fake
+      .stateFor(FAKE_ACCESS_TOKEN)
+      .messages.filter((m) => m.labelIds.includes('INBOX')).length;
+    expect(trial).toMatchObject({ status: 'done', problem: null, mails: inbox, read: inbox });
+    expect(trial.withoutDocuments).toBe(inbox - 9);
+    const byFile = Object.fromEntries(
+      (trial.items as { fileName: string; outcome: string; reason: string | null }[]).map((i) => [
+        i.fileName,
+        [i.outcome, i.reason],
+      ]),
+    );
+    expect(byFile).toEqual({
+      'in.pdf': ['in', null],
+      'ask.pdf': ['ask', 'no_evidence'],
+      'private.pdf': ['left_alone', 'private'],
+      'letter.pdf': ['left_alone', 'not_invoice'],
+      'scan.pdf': ['left_alone', 'no_text'],
+      'again.pdf': ['known', 'same_file'],
+      'in-again.pdf': ['known', 'same_invoice'],
+      'big.pdf': ['not_taken', 'too_large'],
+      // One of the fake mailbox's own, whose file the mailbox won't hand over.
+      'invoice-1042.pdf': ['not_taken', 'refused'],
+    });
+    const first = trial.items[0];
+    expect(first).toMatchObject({
+      party: 'Energie Thuis B.V.',
+      invoiceNumber: 'E-1',
+      total: 12100,
+      currency: 'EUR',
+      administrationIds: [holding],
+    });
+    expect(trial.counts).toEqual({ in: 1, ask: 1, leftAlone: 3, known: 2, notTaken: 2 });
+
+    // Nothing was stored, recorded or made: no document, supplier, dossier, message record or event.
+    expect(await rows()).toEqual(before);
+    // The mail itself is as it was: Finance never marks, moves or labels it.
+    expect(fake.stateFor(FAKE_ACCESS_TOKEN).messages.find((m) => m.id === 'm-in')?.labelIds).toEqual([
+      'INBOX',
+    ]);
+
+    // Stopping a run that ended keeps what it read.
+    expect((await call('POST', `/mail-sources/trials/${trialId}/stop`)).statusCode).toBe(200);
+    expect((await call('GET', `/mail-sources/trials/${trialId}`)).json().trial.status).toBe('done');
+  });
+
+  it('refuses another person’s session, an unknown mailbox, a folder that isn’t there and an unknown run', async () => {
+    const body = { connectionId, folders: [{ folderId: MAIL_FOLDER_INBOX, administrationIds: [holding] }] };
+    const refused = await call('POST', '/mail-sources/trials', body, member);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error.details.code).toBe('owner_only');
+    expect(
+      (await call('POST', '/mail-sources/trials', { ...body, connectionId: 'con_nobody' })).statusCode,
+    ).toBe(404);
+    const noFolder = { connectionId, folders: [{ folderId: 'Label_none', administrationIds: [holding] }] };
+    expect((await call('POST', '/mail-sources/trials', noFolder)).statusCode).toBe(404);
+    const noBusiness = {
+      connectionId,
+      folders: [{ folderId: MAIL_FOLDER_INBOX, administrationIds: ['fad_nobody'] }],
+    };
+    expect((await call('POST', '/mail-sources/trials', noBusiness)).statusCode).toBe(404);
+    expect((await call('GET', '/mail-sources/trials/fmt_nobody')).statusCode).toBe(404);
+    expect((await call('POST', '/mail-sources/trials/fmt_nobody/stop')).statusCode).toBe(404);
+  });
+
+  it('lets the assistant test the folders Finance reads of the mailbox, with their businesses', async () => {
+    const answer = await testMailbox(t.services, TEST_BURROW_ID, {});
+    expect(answer).toMatchObject({
+      mailbox: 'you@example.com',
+      added: true,
+      folders: ['Invoices'],
+      businesses: [{ id: holding, name: 'Holding' }],
+    });
+    expect(answer.trial).toMatchObject({ status: 'done', mails: 1 });
+    expect(answer.trial.items.map((i) => [i.outcome, i.reason])).toEqual([['known', 'same_file']]);
+    await expect(testMailbox(t.services, TEST_BURROW_ID, { mailbox: 'nobody@example.com' })).rejects.toThrow(
+      /you@example.com/,
+    );
+  });
+});

@@ -101,6 +101,13 @@ export function financeMediaType(sniffed: SniffResult, name: string): string {
   return BY_EXTENSION[ext] ?? found ?? contentTypeForName(name) ?? 'application/octet-stream';
 }
 
+/** The media type of a document Finance holds in memory only (a mailbox's test run): the one staging it would give. */
+export function financeMediaTypeOf(bytes: Buffer, name: string): string {
+  const sniffer = new Sniffer();
+  sniffer.observe(bytes);
+  return financeMediaType(sniffer.result(name), name);
+}
+
 export class FinanceArchive {
   readonly root: string;
   readonly files: LocalFileStore;

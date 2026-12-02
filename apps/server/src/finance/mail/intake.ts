@@ -37,7 +37,7 @@ import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeArchive, type StagedDocument } from '../archive';
 import { dayStartMs, financeMailRecord, financeMailSetState, MAIL_DOCUMENTS_MAX } from '../commands/mail';
-import { anyPrivateSupplier, fromAllMail, leavesAlone, type SourceRow } from '../documents/leave-alone';
+import { anyPrivateSupplier, fromAllMail, leavesAlone, mailSourceRow } from '../documents/leave-alone';
 import { type ReadDeps, readDocumentBytes } from '../documents/read';
 import { loggedError } from '../log';
 import {
@@ -63,7 +63,7 @@ const READ_FAILED_AFTER = 3;
 /** A feed that only moved (no message for Finance) is written at most this often. */
 const QUIET_WRITE_MS = 60 * 60_000;
 /** The largest attachment Finance takes from mail: what the mail connections hand over. */
-const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 export interface FinanceMailIntakeOptions {
   pollIntervalMs?: number;
@@ -105,14 +105,14 @@ function oldestOf(headers: readonly MailHeader[]): number | null {
   return oldest;
 }
 
-function isGone(err: unknown): boolean {
+export function isGone(err: unknown): boolean {
   if (err instanceof GoogleApiError) return err.status === 404 || err.reason === 'not_found';
   if (err instanceof ApiError) return err.code === 'not_found';
   return false;
 }
 
 /** An attachment the provider won't hand over at all (too large, nothing to download): trying again won't help. */
-function isRefused(err: unknown): boolean {
+export function isRefused(err: unknown): boolean {
   return err instanceof ApiError && (err.code === 'bad_request' || err.code === 'too_large');
 }
 
@@ -524,18 +524,9 @@ export class FinanceMailIntake {
    */
   private leaveAlone(run: Run, sender: string | null) {
     const db = this.services.db;
-    const sources: SourceRow[] = [
-      {
-        source: 'mail',
-        sourceRef: {
-          provider: run.row.provider,
-          folderId: run.row.folderId,
-          sender,
-          adminIds: run.row.adminIds,
-        },
-      },
-    ];
-    const allMail = fromAllMail(sources[0] as SourceRow);
+    const source = mailSourceRow(run.row, sender);
+    const sources = [source];
+    const allMail = fromAllMail(source);
     let worthReading: Promise<boolean> | null = null;
     const worth = async () => {
       run.anyPrivate ??= await anyPrivateSupplier(db, run.burrowId);

@@ -123,3 +123,15 @@ export async function ownerMailConnection(
   if (!row?.services.includes('mail')) throw notFound('Mail connection');
   return row;
 }
+
+/** Every mail connection of the box's owner, in the order they were made. */
+export async function ownerMailConnections(db: Db | Tx, burrowId: string): Promise<ConnectionRow[]> {
+  const owner = await thePerson(db, burrowId);
+  if (!owner?.accountId) return [];
+  const rows = await db
+    .select()
+    .from(connections)
+    .where(eq(connections.accountId, owner.accountId))
+    .orderBy(asc(connections.createdAt), asc(connections.id));
+  return rows.filter((r) => r.services.includes('mail'));
+}

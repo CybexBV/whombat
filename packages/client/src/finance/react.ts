@@ -249,6 +249,41 @@ export function useFinanceArchiveFolder(
 export const useFinanceMailSources = read(f.mailSourcesList);
 export const useFinanceMailFolders = read(f.mailSourcesFolders);
 
+const useMailTrialQuery = queryHook(f.mailSourcesTrialGet);
+
+/** How often a mailbox's test run is read again while it reads. */
+const MAIL_TRIAL_POLL_MS = 1000;
+
+/** A mailbox's test run (session minor 35), read again every moment while it reads, quiet once it ended. */
+export function useFinanceMailTrial(burrow: string, trialId: string | null | undefined) {
+  return useMailTrialQuery(trialId ? { params: { burrow, trialId } } : null, {
+    retry: false,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.trial.status === 'reading' ? MAIL_TRIAL_POLL_MS : false),
+  });
+}
+
+/**
+ * Starts or stops a mailbox's test run. It changes nothing in Finance, so unlike `useFinanceChange` nothing is read
+ * again after it.
+ */
+export function useFinanceMailTrialCall<E extends typeof f.mailSourcesTrial | typeof f.mailSourcesTrialStop>(
+  burrow: string,
+  ep: E,
+) {
+  const { client } = useWhombat();
+  return useMutation<
+    ResponseData<E>,
+    Error,
+    Omit<CallInput<E>, 'params'> & { params?: Partial<CallInput<E>['params']> }
+  >({
+    mutationFn: async (input) => {
+      const call = { ...input, params: { burrow, ...(input.params ?? {}) } } as unknown as CallInput<E>;
+      return okOrThrow(await client.request(ep, call));
+    },
+  });
+}
+
 const useImportQuery = queryHook(f.importsGet);
 
 /** How often a running import is read again while its page is open. */

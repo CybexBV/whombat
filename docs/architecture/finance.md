@@ -460,6 +460,28 @@ mailbox shows ticked and can't be picked; changing a source keeps its one folder
 “suggested”) and then the inbox are named in the person's language by their ids and come first, with a line saying
 Whombat keeps only what looks like an invoice from them.
 
+**A test run** (`mail/trial.ts`, session minor 35) reads a mailbox for settings not saved yet and keeps nothing:
+`finance.mailSourcesTrial` takes the connection and each folder with its businesses, checks them as adding a source
+does (the owner's own connection, folders the provider lists, the box's businesses) and starts reading in the
+background; `finance.mailSourcesTrialGet` answers how it goes (the apps read it again every second while it is
+`reading`); `finance.mailSourcesTrialStop` stops it. It lists the folders' newest mail from the last year, newest
+first, 50 a page, and reads the 100 newest over all of them (`FINANCE_MAIL_TRIAL_MAILS`; mail in two folders once, for
+the first). Each mail's PDF and XML files are fetched into memory, with the intake's limits, and judged in the intake's
+order: left alone (`leavesAlone`, with the same source ref the intake would store: `not_invoice`, `no_text` or
+`private`), then a file the archive holds (`same_file`), then what reading it into a dossier would give, without making
+anything: its kind and routing (`kindAndRouting`, the one step the intake and leaving alone use too), `in` for its
+business or `ask` with routing's reason, `in` with `unreadable` when it can't be read, and `known` with `same_invoice`
+for the same supplier, kind and number live in that business or twice in the run. A file the mailbox won't hand over or
+that is too large is `not_taken`. Nothing is written: no document, supplier, dossier, message record or event; only
+counts are logged. A run is kept in memory for 30 minutes after it ends (at most 3 per box; a restart forgets them),
+stops by itself after 10 minutes, and lists at most 200 documents (`more` counts the rest).
+
+The dialog offers **Test run** beside its buttons (only on a box at minor 35): it reads the folders ticked (or the
+source's one) with the businesses chosen, then shows the run in place of the form: progress and counts while it reads,
+then the documents grouped as Would come in, Would ask which business, Left alone, Already in Finance and Couldn’t be
+taken, each with why, and that nothing was saved. “Looks right” is the dialog's own save; “Change settings” goes back
+to the form as it was.
+
 ## The ledger
 
 The journal has three parts:
@@ -1134,9 +1156,14 @@ loaded with `financeServedIn`), every handler checks the turn again, and every c
 
 | Kind | Tools | What happens |
 |---|---|---|
-| Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
+| Read | `finance_overview`, `_dossiers`, `_dossier`, `_document_text`, `_proposals`, `_entries`, `_bank_lines`, `_report`, `_mail_test` | Reads the books through the same reads as the routes (`reads.ts`). Lists are pages of at most 50; a document's text comes a few pages at a time, at most 20,000 characters. A read Finance was switched off during answers `finance_off`. |
 | Propose | `finance_set_fields`, `_propose`, `finance_bank_act` with `propose` | Runs the command directly, marked as the assistant's: fields with their source (a page of one of the dossier's own documents), a draft booking of any kind, a draft from a bank line. Nothing is booked. |
 | Act | `finance_post`, `_route`, `_dossier_act`, `_bank_act` (ignore, restore), `_reverse`, `_explain_difference`, `_settings` | Asks the owner on a card and answers `pending_approval`. |
+
+`finance_mail_test` runs a mailbox's test run (`assistant/mail-test.ts`, see Mail intake): the mailbox it names, else
+the one Finance reads, else the only one there is; the folders Finance reads of it with their businesses, or for one
+not added yet its suggested folder (all received mail on Gmail, else the inbox) for every business. One call waits up
+to 50 seconds; a run still reading answers how far it got, and a call with its `trialId` waits for the rest.
 
 `finance_set_fields` never changes a field the owner set themselves, and each value names one of the dossier's own
 documents and the words there, which must be on its page. A new currency converts the amounts it doesn't give again to

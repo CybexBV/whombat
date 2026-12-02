@@ -1009,6 +1009,9 @@ const TABLE = {
   'finance.mailSourcesUpsert': NEVER,
   'finance.mailSourcesRemove': DESTRUCTIVE_NEVER,
   'finance.mailSourcesBackfill': NEVER,
+  'finance.mailSourcesTrial': NEVER,
+  'finance.mailSourcesTrialGet': READ,
+  'finance.mailSourcesTrialStop': NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

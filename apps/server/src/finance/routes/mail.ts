@@ -1,50 +1,23 @@
 /**
  * Finance's mail routes (docs/architecture/finance.md, "Mail intake"): the folders Finance reads invoices from. Owner
  * only (`financeRoute`), and only the owner's own mail connections; their sign-in stays sealed with the connection as
- * it is. A new folder is checked with the provider before it is saved, and the intake reads it right after.
+ * it is. A new folder is checked with the provider before it is saved, and the intake reads it right after. A test run
+ * reads a mailbox for settings not saved yet and keeps nothing (`../mail/trial`).
  */
 import { api } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { folderMailReader } from '../../connectors/folder-mail';
-import { ConnectionUnavailableError, type MailFolder } from '../../connectors/types';
 import { financeMailSources } from '../../db/schema/index';
-import { ApiError, notFound } from '../../lib/errors';
+import { notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
-import type { Services } from '../../services';
 import { financeMailBackfill, financeMailSourceRemove, financeMailSourceUpsert } from '../commands/mail';
-import { loggedError } from '../log';
 import { financeMailIntakeFor } from '../mail/intake';
-import { type ConnectionRow, listMailSources, mailSourceOf, ownerMailConnection } from '../mail/sources';
-import { financeError, financeRoute } from '../module';
+import { folderChoice, foldersOf } from '../mail/mailbox';
+import { listMailSources, mailSourceOf, ownerMailConnection } from '../mail/sources';
+import { financeMailTrialsFor } from '../mail/trial';
+import { financeRoute } from '../module';
 
 const F = api.finance;
-
-/** The folders or labels of one of the owner's mail connections, as the provider lists them now. */
-async function foldersOf(services: Services, conn: ConnectionRow): Promise<MailFolder[]> {
-  const reader = folderMailReader(services, conn.provider);
-  if (!reader)
-    throw financeError('not_built', 'Finance can’t read this kind of mailbox yet.', {
-      provider: conn.provider,
-    });
-  try {
-    const token = await services.google.tokens.accessFor(conn.accountId, conn.provider);
-    return await reader.mailFolders(token);
-  } catch (err) {
-    if (err instanceof ConnectionUnavailableError)
-      throw new ApiError('sign_in_required', 'Sign in to this mailbox again in Settings → Connections.', {
-        details: { reason: err.reason },
-      });
-    if (err instanceof ApiError) throw err;
-    services.log.warn({ err: loggedError(err) }, 'finance mail: folders unread');
-    throw new ApiError(
-      'unavailable',
-      'This mailbox’s folders can’t be read right now. Try again in a moment.',
-    );
-  }
-}
-
-const choice = (f: MailFolder): MailFolder => ({ id: f.id.slice(0, 300), name: f.name.slice(0, 200) });
 
 export const financeMailRoutes: RouteDef[] = [
   financeRoute(F.mailSourcesList, async ({ access, services }) => ({
@@ -53,7 +26,7 @@ export const financeMailRoutes: RouteDef[] = [
 
   financeRoute(F.mailSourcesFolders, async ({ access, services, query }) => {
     const conn = await ownerMailConnection(services.db, access.burrow.id, query.connectionId);
-    return { folders: (await foldersOf(services, conn)).slice(0, 1000).map(choice) };
+    return { folders: (await foldersOf(services, conn)).slice(0, 1000).map(folderChoice) };
   }),
 
   financeRoute(F.mailSourcesUpsert, async (ctx) => {
@@ -71,7 +44,7 @@ export const financeMailRoutes: RouteDef[] = [
     if (!existing || existing.connectionId !== body.connectionId || existing.folderId !== body.folderId) {
       const folder = (await foldersOf(services, conn)).find((f) => f.id === body.folderId);
       if (!folder) throw notFound('Mail folder');
-      folderName = choice(folder).name;
+      folderName = folderChoice(folder).name;
     }
     const row = await commitAs(ctx, financeMailSourceUpsert, {
       ...body,
@@ -94,5 +67,20 @@ export const financeMailRoutes: RouteDef[] = [
     });
     financeMailIntakeFor(ctx.services).nudge(row.id);
     return { source: await mailSourceOf(ctx.services.db, ctx.access.burrow.id, row.id) };
+  }),
+
+  financeRoute(F.mailSourcesTrial, async ({ services, access, body }) => ({
+    trialId: await financeMailTrialsFor(services).start(access.burrow.id, body),
+  })),
+
+  financeRoute(F.mailSourcesTrialGet, async ({ services, access, params }) => {
+    const trial = financeMailTrialsFor(services).view(access.burrow.id, params.trialId);
+    if (!trial) throw notFound('Test run');
+    return { trial };
+  }),
+
+  financeRoute(F.mailSourcesTrialStop, async ({ services, access, params }) => {
+    if (!financeMailTrialsFor(services).stop(access.burrow.id, params.trialId)) throw notFound('Test run');
+    return { ok: true as const };
   }),
 ];

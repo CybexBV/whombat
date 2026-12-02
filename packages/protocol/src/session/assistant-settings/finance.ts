@@ -69,4 +69,7 @@ export const FINANCE_SETTINGS = {
   'finance.mailSourcesUpsert': NONE,
   'finance.mailSourcesRemove': NONE,
   'finance.mailSourcesBackfill': NONE,
+  'finance.mailSourcesTrial': NONE,
+  'finance.mailSourcesTrialGet': NONE,
+  'finance.mailSourcesTrialStop': NONE,
 } as const satisfies Record<FinanceOpName, AssistantSetting>;
