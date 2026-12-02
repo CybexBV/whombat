@@ -556,6 +556,10 @@ export const NL_FINANCE = {
     other: '{n} regels zijn al eerder geïmporteerd',
   },
   'fin.imp.bank.skipped': { one: 'Die wordt overgeslagen.', other: 'Die worden overgeslagen.' },
+  'fin.imp.bank.repeated': {
+    one: '1 regel staat al eerder in dit bestand',
+    other: '{n} regels staan al eerder in dit bestand',
+  },
   'fin.imp.problems': { one: '1 ding om te weten', other: '{n} dingen om te weten' },
   'fin.imp.problem.unreadable': 'Het bestand is niet te lezen',
   'fin.imp.problem.wrong_format': 'Dit is geen bestand van die soort',

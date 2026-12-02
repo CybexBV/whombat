@@ -9,6 +9,8 @@
  * name an account by is refused, before anything is replaced. Pure.
  */
 import type { FinanceDate, ImportProblem } from '@whombat/core';
+import { monthOf, periodRange } from '@whombat/core/finance';
+import { placeAt } from '../formats/place';
 import { type XafFile, xafDateProblems, xafMonthEndBalances } from '../formats/xaf';
 
 /** The longest account code the accountant's figures keep: the most a comparison row and a difference name one by. */
@@ -29,9 +31,12 @@ export interface ReferenceBalanceRow {
 }
 
 export interface ReferenceBalances {
-  /** The year the file covers, which its import replaces whole; null when the file doesn't give it. */
+  /**
+   * The days the file covers, which its import replaces whole: every row is a month end inside them. Null when the
+   * file doesn't give them or covers no month end.
+   */
   span: { from: FinanceDate; to: FinanceDate } | null;
-  /** Every account's balance at every month end of the year, by month and then code. */
+  /** Every account's balance at every month end the file covers, by month and then code. */
   rows: ReferenceBalanceRow[];
   /** The file's own problems and why its balances can't be kept as they are. */
   problems: ImportProblem[];
@@ -42,12 +47,22 @@ const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export function referenceBalances(file: XafFile): ReferenceBalances {
   const problems: ImportProblem[] = [...file.problems, ...xafDateProblems(file)];
   const { startDate, endDate } = file.header;
-  // The import replaces the year the header gives: without both of its days there is nothing to replace.
-  const months = startDate && endDate ? xafMonthEndBalances(file) : [];
-  if (months.length === 0) problems.push({ code: 'missing_field', at: 'header dates', blocking: true });
+  // The import replaces the days the header gives, and only the month ends inside them are the file's: without both
+  // days there is nothing to replace, and a file that ends before its first month does has no month end to give.
+  const dated = !!startDate && !!endDate && startDate <= endDate;
+  const months = dated ? xafMonthEndBalances(file) : [];
+  if (!dated) problems.push({ code: 'missing_field', at: 'header dates', blocking: true });
+  else if (months.length === 0) problems.push({ code: 'missing_field', at: 'month end', blocking: true });
+  // The month the file ends inside keeps the month end it had: said, so the owner knows that month isn't replaced.
+  if (dated && months.length > 0 && months.at(-1)?.periodEnd !== endDate)
+    problems.push({
+      code: 'missing_field',
+      at: `month end ${periodRange(monthOf(endDate)).to}`,
+      blocking: false,
+    });
   const codes = new Set(months.flatMap((m) => Object.keys(m.balances)));
   for (const code of [...codes].filter((c) => !referenceCodeFits(c)).sort(byCode))
-    problems.push({ code: 'unreadable', at: `account ${code}`.slice(0, 80), blocking: true });
+    problems.push({ code: 'unreadable', at: placeAt`account ${code}`, blocking: true });
   const accounts = new Map(file.accounts.map((a) => [a.code, a]));
   const rows = months.flatMap(({ periodEnd, balances }) =>
     Object.entries(balances)
@@ -60,6 +75,6 @@ export function referenceBalances(file: XafFile): ReferenceBalances {
         balance,
       })),
   );
-  const span = startDate && endDate && months.length > 0 ? { from: startDate, to: endDate } : null;
+  const span = dated && months.length > 0 ? { from: startDate, to: endDate } : null;
   return { span, rows, problems };
 }

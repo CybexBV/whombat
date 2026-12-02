@@ -145,7 +145,8 @@ async function planXafReference(
       parts.map((part, i) => ({
         work: {
           type: 'reference_balances',
-          // The first chunk clears the year the file covers, so a newer file of it replaces the older one whole.
+          // The first chunk clears the days the file covers, which hold every month end it writes, so a newer file of
+          // them replaces the older one whole there and leaves the month it ends inside as it was.
           clear: i === 0 ? { from: startDate, to: endDate } : null,
           span: { from: startDate, to: endDate },
           rows: part,

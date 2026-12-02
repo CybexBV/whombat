@@ -7,6 +7,7 @@ import { periodRange, sumMinor } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
 import { type CounterpartyFacts, findCounterparty, normalizeCounterpartyName } from '../counterparties';
 import type { CsvCompany } from '../formats/csv-common';
+import { placeAt } from '../formats/place';
 import { parseXaf, XafError, type XafFile } from '../formats/xaf';
 import { inClosedPeriod } from '../ledger/problems';
 import { routingAdministrations } from '../routing/facts';
@@ -188,12 +189,12 @@ export async function readOpening(
   for (const i of file.items ?? [])
     if (i.accountCode && !usable.has(i.accountCode)) unknown.add(i.accountCode);
   for (const code of [...unknown].sort())
-    problems.push({ code: 'unknown_account', at: `account ${code}`.slice(0, 80), blocking: true });
+    problems.push({ code: 'unknown_account', at: placeAt`account ${code}`, blocking: true });
   // An account of the file's chart under a code Whombat's chart can't take isn't added: said, never left out unseen.
   // (One with a balance or an item on it keeps the import from running, above.)
   const skipped = new Set((file.chart ?? []).filter((a) => !usable.has(a.code)).map((a) => a.code));
   for (const code of [...skipped].filter((c) => !unknown.has(c)).sort())
-    problems.push({ code: 'unknown_account', at: `account ${code}`.slice(0, 80), blocking: false });
+    problems.push({ code: 'unknown_account', at: placeAt`account ${code}`, blocking: false });
   if (file.balances?.length && !chart.opening)
     problems.push({ code: 'missing_field', at: 'opening_balance account', blocking: true });
   if (file.items?.some((i) => !i.accountCode && i.side === 'receivable') && !chart.receivables)
@@ -211,7 +212,7 @@ export async function readOpening(
     const balances = new Map(file.balances.map((b) => [b.accountCode, b.amount]));
     for (const [code, total] of [...itemSums].sort(([a], [b]) => (a < b ? -1 : 1)))
       if ((balances.get(code) ?? 0) !== total)
-        problems.push({ code: 'balance_mismatch', at: `account ${code} open items`, blocking: false });
+        problems.push({ code: 'balance_mismatch', at: placeAt`account ${code} open items`, blocking: false });
   }
   // `inClosedPeriod` only selects, so it reads the same outside a transaction.
   if (await inClosedPeriod(db as Tx, admin.id, date))

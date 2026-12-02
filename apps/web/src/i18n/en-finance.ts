@@ -543,6 +543,10 @@ export const EN_FINANCE = {
   'fin.imp.bank.notFollowing': 'not where the last statement closed',
   'fin.imp.bank.known': { one: '1 line was imported before', other: '{n} lines were imported before' },
   'fin.imp.bank.skipped': { one: 'It’s skipped.', other: 'They’re skipped.' },
+  'fin.imp.bank.repeated': {
+    one: '1 line repeats one earlier in this file',
+    other: '{n} lines repeat ones earlier in this file',
+  },
   'fin.imp.problems': { one: '1 thing to know', other: '{n} things to know' },
   'fin.imp.problem.unreadable': 'The file can’t be read',
   'fin.imp.problem.wrong_format': 'This isn’t a file of that kind',
