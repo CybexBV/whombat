@@ -383,7 +383,7 @@ decision gets a row in the section it belongs to.
 | LGL-01…LGL-05 | The legal texts name the seller and every third party a Whombat talks to. (`legal-texts.md`) |
 | AP-10060…AP-10065, AP-10125 | What's new in the apps is `docs/changelog.md`, and the apps say when Whombat updated in one slim line. (`docs/app/decisions/whats-new.md`) |
 | AP-10126…AP-10128 | Updates shows an update on its way as steps (Download, Prepare, Install, Check), through the restart to “Update installed”. (`docs/app/decisions/update-progress.md`) |
-| AP-10130…AP-10135 | The message box has an emoji button with the reaction picker, emoji in text use the emoji font, and one to three alone show large. (`docs/app/decisions/composer-emoji.md`) |
+| AP-10130…AP-10139 | The message box has an emoji button with the reaction picker, emoji in text use the emoji font, and one to three alone show large. (`docs/app/decisions/composer-emoji.md`) |
 | DOC-01…DOC-14 | The docs describe the present: one architecture page per area, one short row each here, history archived. (`docs.md`) |
 | RDM-01…RDM-06 | The README is the public front door; developers get `docs/development.md`. (`public-readme.md`) |
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |
