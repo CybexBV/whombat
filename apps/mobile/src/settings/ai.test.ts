@@ -188,7 +188,7 @@ describe('AI on this Whombat: Digger switch', () => {
     });
     expect(row).toMatchObject({
       on: false,
-      label: 'Use Whombat Engine',
+      label: 'Use Digger',
       calls: [{ endpoint: 'burrows.setDiggerAllTurns', body: { diggerAllTurns: true } }],
     });
     expect(row?.hint).toContain('Neo');
@@ -214,7 +214,7 @@ describe('AI on this Whombat: Digger switch', () => {
     });
     expect(row).toMatchObject({
       on: true,
-      label: 'Whombat Engine gebruiken',
+      label: 'Digger gebruiken',
       calls: [
         { endpoint: 'burrows.setDiggerAllTurns', body: { diggerAllTurns: false } },
         { endpoint: 'burrows.setDiggerNewChats', body: { diggerNewChats: false } },

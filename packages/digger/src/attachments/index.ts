@@ -187,7 +187,7 @@ export function capabilitiesForRoute(
     images: true,
     documents: supportsDocuments,
     embeddedText: true,
-    routeLabel: 'Whombat Engine',
+    routeLabel: 'Digger',
   };
   return { ...base, ...overrides };
 }
@@ -335,11 +335,11 @@ export async function buildAttachmentBlocks(
     images: true,
     documents: true,
     embeddedText: true,
-    routeLabel: 'Whombat Engine',
+    routeLabel: 'Digger',
     ...options.capabilities,
   };
   const limits: AttachmentLimits = { ...ATTACHMENT_LIMITS, ...options.limits };
-  const label = caps.routeLabel || 'Whombat Engine';
+  const label = caps.routeLabel || 'Digger';
 
   const mediaBlocks: ModelContentBlock[] = [];
   const notes: string[] = [];

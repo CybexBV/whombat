@@ -116,8 +116,8 @@ describe('English stays as it was', () => {
     expect(skillHubText().title).toBe(skillHubText().title);
     expect(voiceText().recordingNow).toBe(voiceText().recordingNow);
     expect(gatewayText().section).toBe(gatewayText().section);
-    expect(diggerSwitchText('Dusty').label).toBe('Use Whombat Engine');
-    expect(diggerSwitchText('Dusty', 'nl').label).toBe('Whombat Engine gebruiken');
+    expect(diggerSwitchText('Dusty').label).toBe('Use Digger');
+    expect(diggerSwitchText('Dusty', 'nl').label).toBe('Digger gebruiken');
     expect(looksAheadText().primary).toBe(looksAheadText().primary);
     expect(memoryText().add).toBe(memoryText().add);
     expect(words(lookPlanWords())).toEqual(words(lookPlanWords()));
