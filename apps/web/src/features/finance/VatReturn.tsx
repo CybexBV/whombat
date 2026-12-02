@@ -16,7 +16,7 @@ import type { FinanceAccount, FinanceAdministration, VatReport } from '@whombat/
 import { api } from '@whombat/core/contracts';
 import { monthOf } from '@whombat/core/finance';
 import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
-import { Info } from 'lucide-react';
+import { Info, List } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -94,6 +94,9 @@ export function VatReturn({
       {reviewCount ? (
         <section className={cx(fin.card, fin.qcard)} data-vat-review={reviewCount}>
           <div className={fin.ch}>
+            <span className={cx(fin.ic, fin.icWarn)}>
+              <Icon icon={List} size={18} />
+            </span>
             <div>
               <h3>{fmt.tp('fin.rep.decide', reviewCount)}</h3>
               <small>{t('fin.rep.toReviewLine')}</small>
@@ -136,7 +139,7 @@ export function VatReturn({
             </thead>
             <tbody>
               {(empties ? lines : boxes.shown).map((l) => (
-                <tr key={l.rubric} data-rubric={l.rubric}>
+                <tr key={l.rubric} className={cx(l.strong && pg.vatTotal)} data-rubric={l.rubric}>
                   <td className={cx(fin.code, fin.codeInk)}>{l.rubric}</td>
                   <td className={cx(l.zero && fin.mutd, l.strong && fin.strong)}>
                     {t(`fin.rub.${l.rubric}`)}
@@ -144,7 +147,7 @@ export function VatReturn({
                   <td className={cx(fin.num, l.zero && fin.mutd)}>
                     {l.base === null ? '' : fmt.whole(l.base)}
                   </td>
-                  <td className={cx(fin.num, l.zero && fin.mutd, l.strong && fin.strong)}>
+                  <td className={cx(fin.num, l.zero && fin.mutd, l.strong && pg.vatAmount)}>
                     {l.vat === null ? '' : fmt.whole(l.vat)}
                   </td>
                 </tr>

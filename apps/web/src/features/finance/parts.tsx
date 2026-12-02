@@ -189,8 +189,9 @@ export function TabLink({
       to={to as never}
       params={(tab === 'overview' ? {} : { tab }) as never}
       search={(search ?? {}) as never}
-      // The router marks a link current by its path; the overview's would also match every tab below it.
-      activeOptions={{ exact: tab === 'overview', includeSearch: false }}
+      // The router marks a link current by its path, which would also match the pages below it: a document opened from
+      // To do sits under Documents. Only the exact path counts, so the place's own choice of tab is the one shown.
+      activeOptions={{ exact: true, includeSearch: false }}
       className={className}
       {...rest}
     >

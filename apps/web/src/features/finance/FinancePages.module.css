@@ -48,33 +48,34 @@
 /* A quiet button: words only until hovered. */
 .ghost {
   border-color: transparent;
-  color: var(--mut);
-  font-weight: 500;
+  background: none;
+  color: var(--ink2);
 }
 
 /* What gets booked. */
 .book {
-  padding: 2px 0 6px;
+  padding: 0 0 10px;
 }
 
 .bl {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 12px;
-  min-height: 38px;
-  padding: 4px 20px;
+  padding: 7px 20px;
   font-size: 14.5px;
 }
 
 .blItem {
+  margin: 4px 20px 0;
+  padding: 10px 0 2px;
   border-top: 1px solid var(--line);
 }
 
 .blCode {
   flex: none;
-  width: 42px;
+  width: 40px;
   color: var(--mut);
-  font: 400 12px var(--font-mono);
+  font: 400 12.5px var(--font-mono);
 }
 
 .blName {
@@ -113,8 +114,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--line);
+  margin: 0 20px;
+  padding: 11px 14px;
+  border-radius: var(--radius-button-large);
   background: var(--sf2);
 }
 
@@ -131,9 +133,9 @@
 
 .pay small {
   display: block;
-  margin-top: 2px;
+  margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 
@@ -165,12 +167,12 @@
 /* The VAT return's answer: what to pay or get back, then the VAT on sales and on costs. */
 .hero {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 1fr;
+  grid-template-columns: 1.25fr 1fr 1fr;
 }
 
 .hero > div {
   min-width: 0;
-  padding: 20px 22px;
+  padding: 18px 22px 20px;
 }
 
 .hero > div + div {
@@ -185,14 +187,14 @@
 }
 
 .heroValue {
-  margin: 8px 0 4px;
+  margin: 12px 0 8px;
   font: 500 20px var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .heroSub {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 /* A line the return waits on, with its answers as buttons. */
@@ -219,6 +221,11 @@
   gap: 6px;
 }
 
+/* The return's answer (“To pay”) stays bold, also in the table's lighter mono column. */
+tr.vatTotal td.vatAmount {
+  font-weight: 600;
+}
+
 .fold {
   display: flex;
   justify-content: center;
@@ -227,26 +234,20 @@
 }
 
 /* Profit and loss: a section's head, its total and the result. */
-.plHead td {
-  padding-top: 18px;
-  color: var(--mut);
-  font: 500 10.5px var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.plTotal td {
+/* Profit and loss: each side's heading row carries its total; the first sits right under the column heads. */
+.plSection td {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
   font-weight: 600;
 }
 
-.plResult td {
-  border-top: 1px solid var(--line2);
-  font-size: 16px;
-  font-weight: 700;
+tbody tr.plSection:first-child td {
+  border-top: 0;
 }
 
-.plProfit {
-  color: var(--ok-text);
+/* The table's footer sets its amounts lighter; the result keeps the weight of its words. */
+tr.plFoot td.plResult {
+  font-weight: 600;
 }
 
 /* Reports' switcher at phone width: one select in place of the segments. */

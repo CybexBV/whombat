@@ -98,7 +98,8 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
     ? data.staging.openQuestions + data.administrations.reduce((n, a) => n + a.counts.openQuestions, 0)
     : 0;
   const todoCount = todoBox ? (counts ? counts.ready + counts.choice + counts.look : null) : openQuestions;
-  const view: FinanceView = dossierId ? 'documents' : tab;
+  // A document's page sits under the list it was opened from: To do's, else Documents'.
+  const view: FinanceView = dossierId ? (search.from === 'todo' ? 'todo' : 'documents') : tab;
 
   return (
     <Frame>

@@ -113,7 +113,8 @@ Settings, Places, Needs you, More, Settled) already exist in the catalogs and ar
 | To claim back so far · due {day} | Tot nu toe terug te vragen · uiterlijk {day} |
 | · {n} lines to decide (one: · 1 line to decide) | · {n} regels om over te beslissen (één: · 1 regel om over te beslissen) |
 | Owed to you · you owe | Te ontvangen · te betalen |
-| {n} customers · {m} suppliers (one: 1 customer · 1 supplier) | {n} klanten · {m} leveranciers (één: 1 klant · 1 leverancier) |
+| {n} customers · {m} suppliers (one: 1 customer · 1 supplier; a side with none is left out) | {n} klanten · {m} leveranciers (één: 1 klant · 1 leverancier) |
+| Nothing open (nobody owes or is owed) | Niets open |
 | Last closed month: {month} | Laatst afgesloten maand: {month} |
 | No month closed yet | Nog geen maand afgesloten |
 | Files officially: {filer} | Doet de officiële aangifte: {filer} |

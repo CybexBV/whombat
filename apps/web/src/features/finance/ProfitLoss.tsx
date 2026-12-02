@@ -1,7 +1,8 @@
 /**
  * Reports → Profit and loss (Whombat finance.md): what the business earned and spent over the days chosen, from the
  * balances of those days (core's `profitAndLoss`, as the overview's result and the CSV take it). Revenue, then costs,
- * each account opening to its lines as in the balances, each side's total, then the profit or the loss. While a month
+ * each headed by its total with its accounts below (opening to their lines as in the balances), then the profit or
+ * the loss. While a month
  * of those days is still open, it says the figures can change.
  */
 import { financeRefusal } from '@whombat/client/finance';
@@ -99,41 +100,37 @@ export function ProfitLoss({
         ) : null}
       </Fragment>
     ));
+  const section = (kind: 'revenue' | 'costs', total: number) => (
+    <tr className={pg.plSection} data-pl-total={kind}>
+      <td colSpan={3}>{t(kind === 'revenue' ? 'fin.rep.pl.revenue' : 'fin.rep.pl.costs')}</td>
+      <td className={fin.num}>{fmt.money(total, c)}</td>
+    </tr>
+  );
   return (
     <>
       <section className={fin.card} data-profit-loss={pl.result}>
         <div className={fin.tableWrap}>
           <table className={fin.tbl}>
+            <thead>
+              <tr>
+                <th>{t('fin.rep.account')}</th>
+                <th />
+                <th />
+                <th className={fin.num}>{t('fin.rep.col.amount')}</th>
+              </tr>
+            </thead>
             <tbody>
-              <tr className={pg.plHead}>
-                <td colSpan={4}>{t('fin.rep.pl.revenue')}</td>
-              </tr>
+              {section('revenue', pl.totalRevenue)}
               {rows(pl.revenue)}
-              <tr className={pg.plTotal} data-pl-total="revenue">
-                <td />
-                <td>{t('fin.rep.pl.totalRevenue')}</td>
-                <td />
-                <td className={fin.num}>{fmt.money(pl.totalRevenue, c)}</td>
-              </tr>
-              <tr className={pg.plHead}>
-                <td colSpan={4}>{t('fin.rep.pl.costs')}</td>
-              </tr>
+              {section('costs', pl.totalExpenses)}
               {rows(pl.expenses)}
-              <tr className={pg.plTotal} data-pl-total="costs">
-                <td />
-                <td>{t('fin.rep.pl.totalCosts')}</td>
-                <td />
-                <td className={fin.num}>{fmt.money(pl.totalExpenses, c)}</td>
-              </tr>
-              <tr className={pg.plResult} data-pl-result={pl.result >= 0 ? 'profit' : 'loss'}>
-                <td />
-                <td>{t(pl.result >= 0 ? 'fin.rep.pl.profit' : 'fin.rep.pl.loss')}</td>
-                <td />
-                <td className={cx(fin.num, pl.result > 0 && pg.plProfit)}>
-                  {fmt.money(Math.abs(pl.result), c)}
-                </td>
-              </tr>
             </tbody>
+            <tfoot>
+              <tr className={pg.plFoot} data-pl-result={pl.result >= 0 ? 'profit' : 'loss'}>
+                <td colSpan={3}>{t(pl.result >= 0 ? 'fin.rep.pl.profit' : 'fin.rep.pl.loss')}</td>
+                <td className={cx(fin.num, pg.plResult)}>{fmt.money(Math.abs(pl.result), c)}</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </section>
@@ -143,10 +140,6 @@ export function ProfitLoss({
           <span>{t('fin.rep.notClosed')}</span>
         </p>
       ) : null}
-      <p className={fin.shadow}>
-        <Icon icon={Info} size={16} />
-        <span>{t('fin.rep.pl.hint')}</span>
-      </p>
     </>
   );
 }

@@ -50,13 +50,22 @@ type Props = {
 /**
  * The days a trial balance choice covers. The server keeps a trial balance to one fiscal year: a year choice is the
  * fiscal year named by it, and a VAT period that starts before the fiscal year its last day is in starts with that
- * year instead (the picker says the days, so nothing is hidden).
+ * year instead (the picker says the days, so nothing is hidden). A choice that is still going ends today: the year so
+ * far, not days nothing can be booked on yet.
  */
-export function trialRange(period: string, fiscalYearStartMonth: number): { from: string; to: string } {
-  if (/^\d{4}$/.test(period)) return fiscalYearRange(Number(period), fiscalYearStartMonth);
+export function trialRange(
+  period: string,
+  fiscalYearStartMonth: number,
+  day?: string,
+): { from: string; to: string } {
+  const upToDay = ({ from, to }: { from: string; to: string }) => ({
+    from,
+    to: day && from <= day && day < to ? day : to,
+  });
+  if (/^\d{4}$/.test(period)) return upToDay(fiscalYearRange(Number(period), fiscalYearStartMonth));
   const { from, to } = periodRange(period);
   const start = fiscalYearRange(fiscalYearOf(to, fiscalYearStartMonth), fiscalYearStartMonth).from;
-  return { from: from < start ? start : from, to };
+  return upToDay({ from: from < start ? start : from, to });
 }
 
 export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: Props) {
@@ -89,11 +98,11 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       : report === 'profit_loss'
         ? year
         : (periods[1] ?? periods[0] ?? year);
-  const range = byDays ? trialRange(period, admin.fiscalYearStartMonth) : periodRange(period);
+  const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
     if (!byDays) return fmt.period(p);
-    const r = trialRange(p, admin.fiscalYearStartMonth);
+    const r = trialRange(p, admin.fiscalYearStartMonth, day);
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
   // A year VAT period and a fiscal year can be the same key: each is offered once.

@@ -13,4 +13,11 @@ describe('the trial balance’s days', () => {
     expect(trialRange('2027-Q1', 2)).toEqual({ from: '2027-02-01', to: '2027-03-31' });
     expect(trialRange('2027-01', 2)).toEqual({ from: '2027-01-01', to: '2027-01-31' });
   });
+
+  it('ends a choice that is still going today, and leaves a past or future one whole', () => {
+    expect(trialRange('2027', 1, '2027-04-14')).toEqual({ from: '2027-01-01', to: '2027-04-14' });
+    expect(trialRange('2027-Q2', 1, '2027-04-14')).toEqual({ from: '2027-04-01', to: '2027-04-14' });
+    expect(trialRange('2027-Q1', 1, '2027-04-14')).toEqual({ from: '2027-01-01', to: '2027-03-31' });
+    expect(trialRange('2027-Q3', 1, '2027-04-14')).toEqual({ from: '2027-07-01', to: '2027-09-30' });
+  });
 });

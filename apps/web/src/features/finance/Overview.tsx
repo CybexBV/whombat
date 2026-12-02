@@ -15,7 +15,7 @@ import type {
   FinanceStatus,
   FinanceTodoCounts,
 } from '@whombat/core';
-import { Building2, Eye, ListChecks, Mail } from 'lucide-react';
+import { Building2, Eye, Mail, SquareCheckBig } from 'lucide-react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -112,7 +112,7 @@ function WaitBar({
   return (
     <section className={fin.wait} data-finance-wait={total}>
       <span className={fin.ic}>
-        <Icon icon={ListChecks} size={18} />
+        <Icon icon={SquareCheckBig} size={18} />
       </span>
       <div className={fin.waitText}>
         <b>{fmt.tp('fin.ov.waits', total)}</b>
@@ -237,10 +237,7 @@ function FiguresCard({
               {whole(figures.receivable.amount, figures.currency, fmt)} <small>·</small>{' '}
               {whole(figures.payable.amount, figures.currency, fmt)}
             </span>
-            <span className={fin.tileS}>
-              {fmt.tp('fin.fig.customers', figures.receivable.counterparties)} ·{' '}
-              {fmt.tp('fin.fig.suppliers', figures.payable.counterparties)}
-            </span>
+            <span className={fin.tileS}>{owedWho(figures, fmt)}</span>
           </TabLink>
         </div>
       ) : (
@@ -442,4 +439,13 @@ function ComingIn({
       </div>
     </section>
   );
+}
+
+/** Who owes and is owed, leaving out a side with nobody on it; “Nothing open” when both are empty. */
+function owedWho(figures: FinanceBusinessFigures, fmt: FinanceFormat): string {
+  const parts = [
+    figures.receivable.counterparties ? fmt.tp('fin.fig.customers', figures.receivable.counterparties) : null,
+    figures.payable.counterparties ? fmt.tp('fin.fig.suppliers', figures.payable.counterparties) : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length ? parts.join(' · ') : fmt.t('fin.fig.nothingOpen');
 }

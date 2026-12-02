@@ -3,7 +3,7 @@
  * checks, To do's stepper and Enter approving and moving on, profit and loss first, the VAT return's answer with its
  * empty boxes folded and “No VAT on it” only where a box takes it, and drafts that tell an invoice from its payment.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceBankLine, FinanceDossierSummary, FinanceTodoItem } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -137,24 +137,22 @@ async function waitForStep(way: 'prev' | 'next') {
 }
 
 describe('the reports', () => {
-  it('open on profit and loss: revenue, then costs, each with its total, then the result', async () => {
+  it('open on profit and loss: revenue, then costs, each headed by its total, then the result', async () => {
     renderApp(`/finance/reports?admin=${HOLD}`, fixtureServices({ finance: 'seeded' }));
     const card = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-profit-loss]');
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
-    const rows = [...card.querySelectorAll<HTMLElement>('tr')];
+    const rows = [...card.querySelectorAll<HTMLElement>('tbody tr, tfoot tr')];
     const kinds = rows.map(
-      (r) =>
-        r.dataset.pl ?? (r.dataset.plTotal ? `total ${r.dataset.plTotal}` : (r.dataset.plResult ?? 'head')),
+      (r) => r.dataset.pl ?? (r.dataset.plTotal ? `total ${r.dataset.plTotal}` : r.dataset.plResult),
     );
-    const revenueTotal = kinds.indexOf('total revenue');
-    expect(kinds.lastIndexOf('revenue')).toBeLessThan(revenueTotal);
-    expect(revenueTotal).toBeLessThan(kinds.indexOf('expense'));
-    expect(kinds.at(-2)).toBe('total costs');
+    expect(kinds[0]).toBe('total revenue');
+    const costs = kinds.indexOf('total costs');
+    expect(kinds.lastIndexOf('revenue')).toBeLessThan(costs);
+    expect(costs).toBeLessThan(kinds.indexOf('expense'));
     expect(['profit', 'loss']).toContain(kinds.at(-1));
-    expect(within(card).getByText('Total revenue')).toBeTruthy();
   });
 
   it('answer the VAT return first and fold its empty boxes away', async () => {
