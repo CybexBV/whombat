@@ -7,6 +7,7 @@
  */
 import {
   type InfiniteData,
+  keepPreviousData,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
@@ -125,22 +126,44 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
 }
 export const useFinanceVat = read(f.reportsVat);
 
+/** A Finance list shown a page at a time with Show more (`useFinancePages`). */
+export interface FinancePages<T> {
+  /** The pages shown, one chain from the first; none until the first page came. */
+  pages: readonly T[];
+  /** The first page came (it may hold nothing). */
+  loaded: boolean;
+  /** Why the list couldn't be read. */
+  error: Error | null;
+  /** The box says there is more after the last page shown. */
+  hasMore: boolean;
+  /** Show more waits: a page of the chain, or the whole chain after a change, is being read. */
+  busy: boolean;
+  /** Read the page after the last one shown; nothing while any page of the chain is being read. */
+  more: () => void;
+}
+
+const NO_PAGES: readonly never[] = [];
+
 /**
- * A Finance list a screen shows a page at a time with Show more (the Bank's lines to book, an account's ledger, a VAT
- * return's lines to review): the pages shown are one chain from the first page, each read from the cursor the page
- * before it gives (`next`). When the books change the whole chain is read again from its first page, each page from
- * the cursor the page before it gives now, and shown at once: a row that moved across a page boundary (a line booked,
- * one backdated near the top) is neither shown twice nor skipped. Another query (a business, a period) is another
- * chain, starting at its first page. Kept under the list's own name, so `finance.changed` reads it again too.
+ * A Finance list a screen shows a page at a time with Show more (the Documents, Questions and Journal lists, the Bank's
+ * lines to book, an account's ledger, a VAT return's lines to review): the pages shown are one chain from the first
+ * page, each read from the cursor the page before it gives (`next`). When the books change the whole chain is read
+ * again from its first page, each page from the cursor the page before it gives now, and shown at once: a row that
+ * moved across a page boundary (a line booked, one backdated near the top) is neither shown twice nor skipped. Show
+ * more never interrupts that: while anything of the chain is being read it waits (`busy`) and does nothing, since a
+ * next page read meanwhile would cancel the new chain and add a page from a cursor that no longer holds. Another query
+ * (a business, a period, a search) is another chain, starting at its first page. Kept under the list's own name, so
+ * `finance.changed` reads it again too.
  */
 export function useFinancePages<E extends PagedRead>(
   ep: E,
   input: { params: CallInput<E>['params']; query: Omit<CallInput<E>['query'], 'cursor'> } | null,
   next: (page: ResponseData<E>) => string | null | undefined,
-) {
+  options: { keepPrevious?: boolean } = {},
+): FinancePages<ResponseData<E>> {
   const { client } = useWhombat();
   const key = input ? endpointKey(ep, input as never) : endpointKey(ep, { params: {} } as never);
-  return useInfiniteQuery<
+  const query = useInfiniteQuery<
     ResponseData<E>,
     Error,
     InfiniteData<ResponseData<E>, string | undefined>,
@@ -152,16 +175,37 @@ export function useFinancePages<E extends PagedRead>(
     retry: false,
     staleTime: FRESH_MS,
     initialPageParam: undefined,
+    // A search typed letter by letter keeps the rows it had in sight until the new ones came.
+    ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}),
     getNextPageParam: (page) => next(page) ?? undefined,
     queryFn: async ({ pageParam, signal }) => {
       const query = { ...(input?.query as object), ...(pageParam ? { cursor: pageParam } : {}) };
       return okOrThrow(await client.request(ep, { ...input, query, signal } as unknown as CallInput<E>));
     },
   });
+  const { isFetching, fetchNextPage } = query;
+  return {
+    pages: query.data?.pages ?? NO_PAGES,
+    loaded: query.data !== undefined,
+    error: query.error,
+    hasMore: query.hasNextPage,
+    busy: isFetching,
+    // `cancelRefetch: false` as well: a click that lands before the screen knows a read began joins that read.
+    more: () => {
+      if (!isFetching) void fetchNextPage({ cancelRefetch: false });
+    },
+  };
 }
 
 /** The reads `useFinancePages` pages through. */
-type PagedRead = typeof f.bankLines | typeof f.reportsLedger | typeof f.reportsVat;
+type PagedRead =
+  | typeof f.bankLines
+  | typeof f.reportsLedger
+  | typeof f.reportsVat
+  | typeof f.dossiersList
+  | typeof f.questionsList
+  | typeof f.entriesList
+  | typeof f.proposalsList;
 export const useFinanceComparison = read(f.reportsComparison);
 export const useFinanceMailSources = read(f.mailSourcesList);
 export const useFinanceMailFolders = read(f.mailSourcesFolders);

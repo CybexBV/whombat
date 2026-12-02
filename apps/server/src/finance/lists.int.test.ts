@@ -152,7 +152,7 @@ describe('Documents', () => {
   it('searches every dossier before the page is cut: a name, a number, an amount in its own decimals', async () => {
     const admin = await business('Search');
     const made = await dossiers(admin, [
-      { status: 'needs_review', supplier: 'Acme Supplies B.V.', number: 'AC-2027-0412', total: 139150 },
+      { status: 'needs_review', supplier: 'Acme Supplies B.V.', number: 'AC/2027/0412', total: 139150 },
       ...Array.from({ length: 210 }, () => ({ status: 'booked' })),
       { status: 'booked', supplier: 'Example Trading B.V.', total: 1391, currency: 'JPY' },
       { status: 'booked', supplier: 'Example Trading B.V.', total: 1391, currency: 'EUR' },
