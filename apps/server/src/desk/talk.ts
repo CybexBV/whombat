@@ -97,7 +97,7 @@ import {
 import { loadVoiceSettings } from '../voice/store';
 import { wantsDutchVoice } from '../voice/view';
 import { dutchSpeechText, speechLanguage } from './dutch-speech';
-import { deskAnswer, deskMessages } from './finance-line';
+import { deskAnswer, deskMessages, deskRows } from './finance-line';
 import {
   type DeskTalkServer,
   deskClientId,
@@ -1457,13 +1457,13 @@ function chatOf(services: Services, timers: DeskTalkTimers, timings: DeskTalkTim
             isNull(m.threadRootId),
             gte(m.createdAt, new Date(conversation.startedAt)),
           );
-      const [rows, [total]] = await Promise.all([
-        db.select().from(m).where(where).orderBy(desc(m.createdAt), desc(m.ord)).limit(limit),
+      const [{ rows, marked }, [total]] = await Promise.all([
+        deskRows(db, where, limit),
         db.select({ n: count() }).from(m).where(where),
       ]);
-      const loaded = await loadMessages(db, rows.reverse(), place.personId);
+      const loaded = await loadMessages(db, rows, place.personId);
       return {
-        messages: await deskMessages(services, loaded, agent?.name ?? null),
+        messages: await deskMessages(services, loaded, marked, agent?.name ?? null),
         agentId: agent?.id ?? null,
         earlier: Math.max(0, Number(total?.n ?? 0) - rows.length),
         working: agent ? await workingIn(agent.id, conversation) : null,

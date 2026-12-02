@@ -28,7 +28,7 @@ import type { FileStore } from '../files/store';
 import { assistantCalled } from '../home/assistant-name';
 import { tServer } from '../i18n/catalog';
 import { notFound } from '../lib/errors';
-import { financeMessage } from '../runtime/finance-mark';
+import { financeFile, financeMarked } from '../runtime/finance-mark';
 import { shareWarnings } from './warnings';
 
 const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -70,16 +70,25 @@ export async function loadShareThread(
   personId: string,
   scope: { rootId: string; fromMessageId?: string | undefined },
 ): Promise<ShareThread> {
-  const [root] = await db.select().from(messages).where(eq(messages.id, scope.rootId));
+  // Every message's words come with its Finance mark in the same read, so a delete between two reads can't leave
+  // words without their mark. The root names the link even when the link starts later in the thread.
+  const [first] = await db
+    .select({ row: messages, finance: financeMarked })
+    .from(messages)
+    .where(eq(messages.id, scope.rootId));
+  const root = first?.row;
   if (!root || root.burrowId !== burrowId || root.threadRootId !== null || root.deletedAt)
     throw notFound('Thread');
   const [conv] = await db.select().from(conversations).where(eq(conversations.id, root.conversationId));
   if (!conv || chatRoomOf(conv) !== 'chat' || conv.dmPersonId !== personId) throw notFound('Thread');
-  const rows = await db
-    .select()
+  const read = await db
+    .select({ row: messages, finance: financeMarked })
     .from(messages)
     .where(or(eq(messages.id, root.id), eq(messages.threadRootId, root.id)))
     .orderBy(asc(messages.createdAt), asc(messages.ord));
+  const rows = read.map((r) => r.row);
+  const finance = new Set(read.filter((r) => r.finance).map((r) => r.row.id));
+  if (first.finance) finance.add(root.id);
   let from = 0;
   if (scope.fromMessageId) {
     from = rows.findIndex((r) => r.id === scope.fromMessageId);
@@ -96,14 +105,14 @@ export async function loadShareThread(
     ? await db.select().from(principals).where(eq(principals.id, conv.dmAgentId))
     : [];
   const ids = inScope.map((r) => r.id);
+  // A file's mark (its own or its message's) comes with it too.
   const files = ids.length
     ? await db
-        .select()
+        .select({ file: attachments, finance: financeFile })
         .from(attachments)
+        .leftJoin(messages, eq(messages.id, attachments.messageId))
         .where(and(inArray(attachments.messageId, ids), eq(attachments.state, 'ready')))
     : [];
-  // The root names the link even when the link starts later in the thread, so its mark counts either way.
-  const finance = await financeMarked(db, [root.id, ...ids]);
   const line = ids.some((id) => finance.has(id)) ? await financeLine(db, person, agent) : '';
   let leftOut = 0;
   const shown: ShareThread['shown'] = [];
@@ -121,14 +130,16 @@ export async function loadShareThread(
       if (!row.deletedAt) leftOut++;
       continue;
     }
-    const listed = files.filter((f) => f.messageId === row.id || row.attachmentIds?.includes(f.id));
+    const listed = files.filter((f) => f.file.messageId === row.id || row.attachmentIds?.includes(f.file.id));
     if (finance.has(row.id)) {
       leftOut += listed.length + (row.card ? 1 : 0) + (row.more ? 1 : 0);
       shown.push({ row: { ...row, text: line, card: null, more: null }, from, pictures: [], pages: [] });
       continue;
     }
     // A Finance file stays out under any other message that lists it too (counted under its own).
-    const mine = listed.filter((f) => !f.finance && !(f.messageId && finance.has(f.messageId)));
+    const mine = listed
+      .filter((f) => !f.finance && !(f.file.messageId && finance.has(f.file.messageId)))
+      .map((f) => f.file);
     const pictures = mine.filter((f) => PICTURE_TYPES.has(f.contentType) && f.size <= PICTURE_MAX_BYTES);
     const pages = from === 'assistant' ? mine.filter((f) => f.contentType.startsWith('text/html')) : [];
     leftOut += mine.length - pictures.length - pages.length;
@@ -159,16 +170,6 @@ export async function loadShareThread(
     shown,
     leftOut,
   };
-}
-
-/** Which of these messages are the assistant's Finance answers or Finance cards. */
-async function financeMarked(db: Db | Tx, ids: readonly string[]): Promise<ReadonlySet<string>> {
-  if (!ids.length) return new Set();
-  const rows = await db
-    .select({ id: messages.id })
-    .from(messages)
-    .where(and(financeMessage, inArray(messages.id, [...ids])));
-  return new Set(rows.map((r) => r.id));
 }
 
 /** “{assistant} answered in Finance”, in the owner's language. */
