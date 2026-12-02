@@ -16,7 +16,8 @@
  *
  * A value the file gives but that can't be read (a day, a currency, a debit or credit side, an account's or an
  * invoice's kind, a count) is a blocking problem, never taken for one the file left out: only a value that isn't there
- * takes the default said where it is used (the first day for the opening, the sign for the side).
+ * takes the default said where it is used (the first day for the opening, the sign for the side). A day is read whole,
+ * and the header's two days must run forwards.
  */
 
 import type { FinanceDate, ImportProblem, PostalAddress } from '@whombat/core';
@@ -146,10 +147,21 @@ const PROBLEMS_MAX = 200;
 const clip = (value: string | null, max: number): string | null =>
   value === null ? null : value.length > max ? value.slice(0, max) : value;
 
-const date = (text: string | null): FinanceDate | null => {
-  const day = text?.slice(0, 10) ?? null;
+/**
+ * A day as the file writes it: an `xsd:date` (`2026-01-01`, a time zone after it at most) or a date-time on that day.
+ * The whole value is read, so a day followed by anything else (`2026-01-01broken`) isn't one: read as its first ten
+ * characters, it would put the figures on a day the file never gave.
+ */
+export function xafDay(text: string | null): FinanceDate | null {
+  const m =
+    text === null
+      ? null
+      : /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)?$/.exec(
+          text,
+        );
+  const day = m?.[1] ?? null;
   return isCalendarDate(day) ? day : null;
-};
+}
 
 /**
  * A decimal from the file in minor units of a currency with `exponent` decimals, exactly: zeros past the currency's
@@ -183,7 +195,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   // taken for one left out, the default in its place would put the figures on another day.
   const dayAt = (holder: XmlElement | null, name: string, at: string): FinanceDate | null => {
     const text = textAt(holder, name);
-    const day = date(text);
+    const day = xafDay(text);
     if (text !== null && !day) problem('unreadable', at, true);
     return day;
   };
@@ -197,11 +209,15 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     currency: currencyText && /^[A-Z]{3}$/.test(currencyText) ? currencyText : null,
     software: clip(textAt(headerElement, 'softwareDesc'), 100),
     softwareVersion: clip(textAt(headerElement, 'softwareVersion'), 40),
-    created: date(textAt(headerElement, 'dateCreated')),
+    created: xafDay(textAt(headerElement, 'dateCreated')),
   };
   if (!headerElement) problem('missing_field', 'header', true);
   if (textAt(headerElement, 'startDate') === null || textAt(headerElement, 'endDate') === null)
     problem('missing_field', 'header dates', true);
+  // Days that run backwards give no year: neither the books' opening nor the accountant's month ends can be read from
+  // them, so the file is refused here, for every import that reads it.
+  else if (header.startDate && header.endDate && header.startDate > header.endDate)
+    problem('unreadable', 'header dates', true);
   // Only a file that names no currency is taken in euros; one it names but that can't be read isn't read at all.
   if (currencyText === null) problem('missing_field', 'header currency', false);
   else if (!header.currency) problem('unreadable', 'header currency', true);
@@ -370,8 +386,8 @@ export function parseXaf(input: string | Uint8Array): XafFile {
           accountCode: lineNr ? (accountOfLine.get(lineNr) ?? null) : null,
           relationId: clip(textAt(line, 'custSupID'), 40),
           invoiceRef: clip(textAt(line, 'invRef'), 80),
-          invoiceDate: date(textAt(line, 'invDt')),
-          dueDate: date(textAt(line, 'invDueDt')),
+          invoiceDate: xafDay(textAt(line, 'invDt')),
+          dueDate: xafDay(textAt(line, 'invDueDt')),
           side: side === 'S' ? 'sales' : side === 'P' ? 'purchase' : null,
           amount: amount.debit - amount.credit,
         });

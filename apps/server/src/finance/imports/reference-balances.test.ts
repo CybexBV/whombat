@@ -113,6 +113,16 @@ describe('the accountant’s month-end balances an audit file gives', () => {
     expect(read.problems).toContainEqual({ code: 'missing_field', at: 'header dates', blocking: true });
   });
 
+  it('refuses header days that run backwards for its figures and for the books, once each', () => {
+    const file = parseXaf(openingOn('2026-01-01').replace('<endDate>2026-12-31', '<endDate>2025-12-31'));
+    const refused = { code: 'unreadable', at: 'header dates', blocking: true };
+    const read = referenceBalances(file);
+    expect(read.span).toBeNull();
+    expect(read.problems.filter((p) => p.at === 'header dates')).toEqual([refused]);
+    // The books would take the opening as it fits; the header refuses them all the same.
+    expect(openingFromXaf(file).problems).toContainEqual(refused);
+  });
+
   it('refuses an opening balance dated after the first day the file covers, for its figures and for the books', () => {
     const later = parseXaf(openingOn('2026-03-01'));
     const refused = { code: 'opening_date', at: 'opening 2026-03-01 after 2026-01-01', blocking: true };

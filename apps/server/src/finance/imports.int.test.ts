@@ -281,6 +281,80 @@ describe('open items, page by page', () => {
   });
 });
 
+describe('an opening balance’s open invoice corrected', () => {
+  it('says what it came to after the correction, and only a payment as paid', async () => {
+    const adminId = await administration('Corrected item', '2027-01-01');
+    const itemsFile = (amount: string) =>
+      Buffer.from(
+        [
+          'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort',
+          `Example Trading B.V.;C1;15-12-2026;;${amount};debiteur`,
+        ].join('\n'),
+      );
+    for (const [name, amount] of [
+      ['provisional', '100,00'],
+      ['definitive', '80,00'],
+    ] as const) {
+      const doc = await upload(`openstaande-posten-${name}.csv`, itemsFile(amount), adminId);
+      const imp = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+      expect(await run(imp.id), name).toMatchObject({ status: 'done' });
+    }
+    const item = async () => {
+      const res = await call('GET', `/reports/open-items?administrationId=${adminId}&at=2027-12-31`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().items[0];
+    };
+    // Corrected from €100 to €80 by the second file: nothing of it was paid.
+    const corrected = await item();
+    expect(corrected).toMatchObject({ invoiceNumber: 'C1', open: 8000, original: 8000 });
+
+    // €30 of it paid in cash: that is paid, and the rest stays open.
+    const made = await call('POST', '/proposals', {
+      administrationId: adminId,
+      kind: 'memorial',
+      entryDate: '2027-02-01',
+      description: 'Paid in cash',
+      lines: [
+        { ...cashLine('1000', 3000, 0) },
+        {
+          ...cashLine('1300', 0, 3000),
+          itemRef: corrected.itemRef,
+          counterpartyId: corrected.counterpartyId,
+        },
+      ],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const id = made.json().proposal.id as string;
+    const approved = await call('POST', `/proposals/${id}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `approve-${id}`,
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(await item()).toMatchObject({ open: 5000, original: 8000 });
+  });
+});
+
+/** A plain journal line for a proposal of the test's own. */
+function cashLine(accountCode: string, debit: number, credit: number) {
+  return {
+    accountCode,
+    debit,
+    credit,
+    description: 'Test',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    sourceCurrency: null,
+    sourceAmount: null,
+    fxRate: null,
+    fxSource: null,
+    counterpartyId: null,
+    itemRef: null,
+    documentId: null,
+    bankLineId: null,
+  };
+}
+
 describe('an audit file', () => {
   it('ties a closed month of the accountant’s balances to the books, to the cent', async () => {
     const adminId = await administration('Audit', '2026-01-01', FIXTURE_COMPANY);
@@ -920,31 +994,45 @@ describe('the accountant’s balances from two exports of one year', () => {
     expect(await entriesOf(march)).toBe(0);
   });
 
-  it('refuses an opening date it can’t read for both targets, in the preview and when it runs', async () => {
+  it('refuses an opening date or header days it can’t read for both targets, in the preview and when it runs', async () => {
     const text = fixture('xaf32-opening-two-journals.xaf').toString('utf8');
-    const unreadable = Buffer.from(text.replace('<opBalDate>2026-01-01', '<opBalDate>2026-03-1'));
-    const refused = { code: 'unreadable', at: 'opening date', blocking: true };
-    for (const target of ['books', 'reference'] as const) {
-      const adminId = await administration(`Unreadable opening ${target}`, '2026-01-01', FIXTURE_COMPANY);
-      const imp = await preview({
-        administrationId: adminId,
-        kind: 'xaf',
-        documentId: await upload(`auditfile-unreadable-${target}.xaf`, unreadable, adminId),
-        ...(target === 'reference' ? { target } : {}),
-      });
-      expect(imp.preview.problems, target).toContainEqual(refused);
-      expect((await call('POST', `/imports/${imp.id}/run`)).statusCode, target).toBe(409);
-      // A preview kept from before the check: running it reads the file again and refuses before anything is written.
-      await t.services.db
-        .update(financeImports)
-        .set({ preview: { ...imp.preview, problems: [] } })
-        .where(eq(financeImports.id, imp.id));
-      const ran = await run(imp.id);
-      expect(ran.status, target).toBe('failed');
-      expect(ran.error.problems, target).toContainEqual(refused);
-      expect(await entriesOf(adminId), target).toBe(0);
-      expect(await rowsByImport(adminId), target).toEqual({});
-    }
+    const cases = [
+      { name: 'short', from: '<opBalDate>2026-01-01', to: '<opBalDate>2026-03-1', at: 'opening date' },
+      // Read as its first ten characters, this was 1 January.
+      {
+        name: 'trailing',
+        from: '<opBalDate>2026-01-01',
+        to: '<opBalDate>2026-01-01broken',
+        at: 'opening date',
+      },
+      // Each day reads, and the opening fits the books' first day; the year they give runs backwards.
+      { name: 'backwards', from: '<endDate>2026-12-31', to: '<endDate>2025-12-31', at: 'header dates' },
+    ];
+    for (const { name, from, to, at } of cases)
+      for (const target of ['books', 'reference'] as const) {
+        const unreadable = Buffer.from(text.replace(from, to));
+        const refused = { code: 'unreadable', at, blocking: true };
+        const adminId = await administration(`Unreadable ${name} ${target}`, '2026-01-01', FIXTURE_COMPANY);
+        const imp = await preview({
+          administrationId: adminId,
+          kind: 'xaf',
+          documentId: await upload(`auditfile-unreadable-${name}-${target}.xaf`, unreadable, adminId),
+          ...(target === 'reference' ? { target } : {}),
+        });
+        const where = `${name} ${target}`;
+        expect(imp.preview.problems, where).toContainEqual(refused);
+        expect((await call('POST', `/imports/${imp.id}/run`)).statusCode, where).toBe(409);
+        // A preview kept from before the check: running it reads the file again and refuses before anything is written.
+        await t.services.db
+          .update(financeImports)
+          .set({ preview: { ...imp.preview, problems: [] } })
+          .where(eq(financeImports.id, imp.id));
+        const ran = await run(imp.id);
+        expect(ran.status, where).toBe('failed');
+        expect(ran.error.problems, where).toContainEqual(refused);
+        expect(await entriesOf(adminId), where).toBe(0);
+        expect(await rowsByImport(adminId), where).toEqual({});
+      }
   });
 
   it('refuses a stopped import that goes on after the other replaced its year', async () => {

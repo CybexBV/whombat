@@ -513,7 +513,9 @@ runs:
   a day (the header's, the opening's, a transaction's, a line's), a debit or credit side, an account's kind (balance
   sheet or profit and loss) or an open item's (sales or purchase). Only a value that isn't there takes its default:
   the opening on the file's first day, a line on its transaction's day, the side from the amount's sign, the kind
-  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets);
+  guessed from the balance or the counterparty (`formats/xaf.ts`, so the preview and the run, for both targets). A day
+  is read whole (`xafDay`): an `xsd:date`, with a time zone or a time of day at most, and anything else after it
+  (`2026-01-01broken`) makes it unreadable. The header's two days must run forwards (`unreadable`, `header dates`);
 - each identifier both sides give agrees (`other_administration` otherwise): the KVK number, eight digits, and the VAT
   id, whole with its country, which may be the business's current one, its VAT number or one it had on a day of the
   file's year (the VAT-id changes routing reads). A Dutch VAT number the file writes without its `NL`
@@ -819,10 +821,14 @@ the list. One entry comes with its trail:
   transaction on the pool, or the caller's own transaction), so a chart change while it reads shows in all of it or
   in none.
 - **General ledger**: one account's lines in date and entry order with the balance after each, a page at a time
-  (cursor `date|number|line`). Each row names its document, dossier and bank line. A page's account, opening, the sum
-  before its cursor, its lines and their dossiers are read in one snapshot.
+  (cursor `date|number|line`). A revenue or expense account's balance starts again at zero on each fiscal year's first
+  day, as in the trial balance, so a ledger or its file across a year's start never carries last year's result. Each
+  row names its document, dossier and bank line. A page's account, opening, the sum before its cursor, its lines and
+  their dossiers are read in one snapshot.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, date, due date (from its
-  dossier's fields), original amount (reversals come off it) and dossier, each from that side's own first booking. Sums
+  dossier's fields), original amount (reversals come off it; for an item an opening import brought, what the opening
+  imports posted on it, so a later file's correction changes it and is never read as paid) and dossier, each from that
+  side's own first booking. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
   (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge.
 - **VAT return** (`vat.ts`), for books kept in euros only: in another base currency it, the comparison and their
@@ -843,8 +849,9 @@ the list. One entry comes with its trail:
   snapshot. Cents are added per
   rubric, then shown in whole euros: what is owed rounded down, what is claimed back rounded up, and 5a adds the rounded
   rubrics; sums past what a number holds to the cent are refused (`too_large`). Each rubric carries a coverage note: `computed`, `partial` (1d, 3a, 4a) or `not_covered` (3c, 5d to 5f). A
-  line Whombat can't place is listed to review (the first 500) and counts nowhere. The return is `closed` when every
-  month of the period is.
+  line Whombat can't place is listed to review and counts nowhere: 500 at a time in the journal's order, with how many
+  there are in all (`toReviewCount`) and a cursor to the rest (`toReviewNext`, `date|number|line`); the figures are the
+  same on every page. The return is `closed` when every month of the period is.
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
@@ -874,7 +881,8 @@ with the difference as it is now. `finance.referenceSetVat` replaces the account
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, open items, the VAT return and the comparison.
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
-page) to its end, and a journal or ledger with more than 250,000 lines is refused (`too_large`) rather than cut off.
+page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
+review with more than 250,000 lines is refused (`too_large`) rather than cut off.
 
 The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
 version a change is sent with is the one those accounts were read at.
@@ -1162,7 +1170,8 @@ each business's months, closed and reopened with a reason, a fiscal year at a ti
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten. A business's form opens on the same page
-(`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts.
+(`?tab=finance&admin=<id|new>`); a change that touches VAT asks from which day it counts. It shows the business's first
+address; one cleared is left out when saved and the others stay (`savedDraft`).
 
 Once Finance is on (`financeShown`), the sidebar has Finance after Automations. `/finance` is one place with a header
 that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
@@ -1210,9 +1219,13 @@ that picks a business (or all of them) and seven tabs, each at `/finance/<tab>`:
   *Where it came from* opens an entry's trail: who approved it and when, its document, its bank lines, its import and
   its files to save. *New entry* takes a VAT code per line, so a VAT settlement marks its VAT-account lines `none`.
   Amounts are in the business's own currency.
-- **Reports**: trial balance (a VAT period or the fiscal year, never across a year's start), ledger, open items with
+- **Reports**: trial balance (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
+  from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all
-  of them; past 50 pages of 200 it says so), the VAT return with a note on the rubrics Whombat counts only in part or not,
+  of them; past 50 pages of 200 it says so; one part paid says so beside its due date), the VAT return with all its
+  lines to review counted and *Show more* for
+  those past the first 500, and a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
   figures differ by cents), with Explain, the explanation given, and a CSV of each. While the accountant's figures are
   half imported, the comparison says they are still coming in, or that their import stopped halfway.

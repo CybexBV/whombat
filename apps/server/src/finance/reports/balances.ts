@@ -219,8 +219,9 @@ function parseCursor(cursor: string | undefined): { date: string; number: number
 
 /**
  * One account's lines from `from` through `to` in date and entry order, with the balance after each, a page at a
- * time. `dossierOf` names the dossier behind an entry, for the click-through. The opening, the sum up to the cursor
- * and the page's lines are read in one snapshot, so the balances always add up.
+ * time. A revenue or expense account's balance starts again at zero on each fiscal year's first day. `dossierOf` names
+ * the dossier behind an entry, for the click-through. The opening, the sum up to the cursor and the page's lines are
+ * read in one snapshot, so the balances always add up.
  */
 export async function generalLedger(
   db: Reader,
@@ -242,6 +243,12 @@ async function ledgerPage(
   const movements = await accountMovements(db, administration, query.from, query.from);
   const opening = movements.find((m) => m.account.id === account.id)?.opening ?? 0;
   const at = parseCursor(query.cursor);
+  // Revenue and expense start each fiscal year at zero, as in the trial balance: a ledger across a year's start begins
+  // their balance again on its first day, so last year's result is never carried into this year's running total.
+  const resets = account.type === 'revenue' || account.type === 'expense';
+  const yearOf = (day: string) => fiscalYearStart(day, administration.fiscalYearStartMonth);
+  // A page that starts in a later year than `from` counts its balance from that year's first day, without the opening.
+  const since = resets && at && yearOf(at.date) > query.from ? yearOf(at.date) : null;
   const order = sql`(${financeEntries.entryDate}, ${financeEntries.number}, ${financeLines.lineNo})`;
   const inSpan: SQL[] = [
     eq(financeLines.accountId, account.id),
@@ -257,7 +264,13 @@ async function ledgerPage(
         })
         .from(financeLines)
         .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-        .where(and(...inSpan, sql`${order} <= (${at.date}::date, ${at.number}, ${at.line})`))
+        .where(
+          and(
+            ...inSpan,
+            sql`${order} <= (${at.date}::date, ${at.number}, ${at.line})`,
+            ...(since ? [gte(financeEntries.entryDate, since)] : []),
+          ),
+        )
     : [{ sum: 0 }];
   const lines = await db
     .select({
@@ -281,8 +294,13 @@ async function ledgerPage(
   const page = lines.slice(0, query.limit);
   // The rows' dossiers from the same snapshot as the rows.
   const dossiers = await dossierOf(db, [...new Set(page.map((l) => l.entryId))]);
-  let balance = exact(() => addMinor(opening, before?.sum ?? 0));
+  let balance = exact(() => addMinor(since ? 0 : opening, before?.sum ?? 0));
+  let year = yearOf(at?.date ?? query.from);
   const rows = page.map((l) => {
+    if (resets && yearOf(l.entryDate) !== year) {
+      year = yearOf(l.entryDate);
+      balance = 0;
+    }
     balance = exact(() => addMinor(balance, l.debit, -l.credit));
     return {
       entryId: l.entryId,

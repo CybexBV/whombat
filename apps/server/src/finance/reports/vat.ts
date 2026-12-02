@@ -32,8 +32,34 @@ import type { AdministrationRow } from '../views';
 
 type Reader = Db | Tx;
 
-/** The most lines the report lists to review; the count beyond that shows in the rubrics' figures staying open. */
-const REVIEW_MAX = 500;
+/** The most lines to review one report lists; `toReviewNext` reads the ones after them, `toReviewCount` counts all. */
+export const REVIEW_PAGE = 500;
+
+/** A line the return waits on, with where it stands in the journal: its day, its entry's number and its own. */
+export interface VatReviewLine {
+  lineId: string;
+  entryId: string;
+  reason: string;
+  entryDate: string;
+  entryNumber: number;
+  lineNo: number;
+}
+
+/** A place among the lines to review: `day|entry number|line number`, in the journal's order. */
+function reviewCursor(line: VatReviewLine): string {
+  return `${line.entryDate}|${line.entryNumber}|${line.lineNo}`;
+}
+
+function afterReviewCursor(lines: readonly VatReviewLine[], cursor: string | undefined): VatReviewLine[] {
+  const m = cursor ? /^(\d{4}-\d{2}-\d{2})\|(\d+)\|(\d+)$/.exec(cursor) : null;
+  if (!m) return [...lines];
+  const [day, number, lineNo] = [m[1] as string, Number(m[2]), Number(m[3])];
+  return lines.filter(
+    (l) =>
+      l.entryDate > day ||
+      (l.entryDate === day && (l.entryNumber > number || (l.entryNumber === number && l.lineNo > lineNo))),
+  );
+}
 
 /** The return, refused rather than rounded when its sums pass what a number holds to the cent. */
 function exactReturn<T>(work: () => T): T {
@@ -86,13 +112,33 @@ export function reversalPairs<Entry>(
 
 /**
  * The return for a period, read in one snapshot: its figures and whether its months are closed come from the same
- * moment, so a posting between the two reads can't make an open figure look final.
+ * moment, so a posting between the two reads can't make an open figure look final. Its lines to review come a page
+ * at a time from `cursor` (the page before's `toReviewNext`), with how many there are in all.
  */
 export async function vatReport(
   db: Reader,
   administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
   period: PeriodKey,
+  cursor?: string,
 ): Promise<VatReport> {
+  const { report, review } = await vatReturnWhole(db, administration, period);
+  const rest = afterReviewCursor(review, cursor);
+  const page = rest.slice(0, REVIEW_PAGE);
+  const last = page.at(-1);
+  return {
+    ...report,
+    toReview: page.map(({ lineId, entryId, reason }) => ({ lineId, entryId, reason })),
+    toReviewCount: review.length,
+    toReviewNext: rest.length > page.length && last ? reviewCursor(last) : null,
+  };
+}
+
+/** The return with every line it waits on, for a file that holds them all. Read in one snapshot. */
+export async function vatReturnWhole(
+  db: Reader,
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
+  period: PeriodKey,
+): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
   requireEuroBooks(administration);
   return inSnapshot(db, (snapshot) => readVatReport(snapshot, administration, period));
 }
@@ -101,12 +147,15 @@ async function readVatReport(
   db: Reader,
   administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
   period: PeriodKey,
-): Promise<VatReport> {
+): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
   const { from, to } = periodRange(period);
   const lines = await db
     .select({
       lineId: financeLines.id,
       entryId: financeLines.entryId,
+      entryDate: financeEntries.entryDate,
+      entryNumber: financeEntries.number,
+      lineNo: financeLines.lineNo,
       vatCode: financeLines.vatCode,
       debit: financeLines.debit,
       credit: financeLines.credit,
@@ -135,7 +184,7 @@ async function readVatReport(
     .orderBy(financeEntries.entryDate, financeEntries.number, financeLines.lineNo);
   // A bank account's ledger account is the bank, whatever role the chart gives it: its lines are never a purchase.
   const bank = await bankLedgerAccountIds(db, [administration.id]);
-  const entryOf = new Map(lines.map((l) => [l.lineId, l.entryId]));
+  const lineOf = new Map(lines.map((l) => [l.lineId, l]));
   const byEntry = new Map<string, typeof lines>();
   for (const l of lines) byEntry.set(l.entryId, [...(byEntry.get(l.entryId) ?? []), l]);
   const accountOf = (l: (typeof lines)[number]): VatAccountFacts => ({
@@ -192,18 +241,38 @@ async function readVatReport(
         ),
       ),
     );
+  // In the journal's order, the order the cursor pages them in.
+  const review = result.toReview
+    .flatMap((r): VatReviewLine[] => {
+      const l = r.ref ? lineOf.get(r.ref) : undefined;
+      return l
+        ? [
+            {
+              lineId: l.lineId,
+              entryId: l.entryId,
+              reason: r.reason,
+              entryDate: l.entryDate,
+              entryNumber: l.entryNumber,
+              lineNo: l.lineNo,
+            },
+          ]
+        : [];
+    })
+    .sort(
+      (a, b) =>
+        (a.entryDate < b.entryDate ? -1 : a.entryDate > b.entryDate ? 1 : 0) ||
+        a.entryNumber - b.entryNumber ||
+        a.lineNo - b.lineNo,
+    );
   return {
-    administrationId: administration.id,
-    period,
-    from,
-    to,
-    rubrics: result.rubrics,
-    toReview: result.toReview
-      .flatMap((r) => {
-        const entryId = r.ref ? entryOf.get(r.ref) : undefined;
-        return r.ref && entryId ? [{ lineId: r.ref, entryId, reason: r.reason }] : [];
-      })
-      .slice(0, REVIEW_MAX),
-    closed: closed.length === months.length,
+    report: {
+      administrationId: administration.id,
+      period,
+      from,
+      to,
+      rubrics: result.rubrics,
+      closed: closed.length === months.length,
+    },
+    review,
   };
 }

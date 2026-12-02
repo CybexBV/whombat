@@ -329,6 +329,51 @@ describe('a value an audit file gives but that can’t be read', () => {
     ]);
   });
 
+  it('reads the whole day it gives: one followed by anything but a time or a zone isn’t a day', () => {
+    const { file, said } = unreadable(
+      '<opBalDate>2026-01-01</opBalDate>',
+      '<opBalDate>2026-01-01broken</opBalDate>',
+    );
+    expect(said).toEqual(['opening date']);
+    expect(file.opening?.date).toBeNull();
+    for (const [field, text] of [
+      ['startDate', '2026-01-01 extra'],
+      ['endDate', '2026-12-31x'],
+      ['trDt', '2026-01-15T25:00:00'],
+    ] as const) {
+      const from =
+        field === 'trDt'
+          ? '<trDt>2026-01-15</trDt>'
+          : `<${field}>${field === 'startDate' ? '2026-01-01' : '2026-12-31'}</${field}>`;
+      expect(unreadable(from, from.replace(/>[^<]+</, `>${text}<`)).said, field).toHaveLength(1);
+    }
+    // The forms an xsd:date or a date-time takes are the day they start with.
+    for (const text of [
+      '2026-01-01Z',
+      '2026-01-01+01:00',
+      '2026-01-01T00:00:00',
+      '2026-01-01T00:00:00.000Z',
+    ]) {
+      const read = parseXaf(changed('<opBalDate>2026-01-01</opBalDate>', `<opBalDate>${text}</opBalDate>`));
+      expect(read.problems, text).toEqual([]);
+      expect(read.opening?.date, text).toBe('2026-01-01');
+    }
+  });
+
+  it('refuses header days that run backwards, whichever import reads the file', () => {
+    const file = parseXaf(changed('<endDate>2026-12-31</endDate>', '<endDate>2025-12-31</endDate>'));
+    expect(codes(file)).toContain('unreadable @ header dates');
+    expect(file.problems.find((p) => p.at === 'header dates')?.blocking).toBe(true);
+  });
+
+  it('leaves a day nothing reads as it is: unread, never refused', () => {
+    const file = parseXaf(
+      changed('<dateCreated>2026-03-01</dateCreated>', '<dateCreated>2026-03-01x</dateCreated>'),
+    );
+    expect(file.problems).toEqual([]);
+    expect(file.header.created).toBeNull();
+  });
+
   it('refuses a line’s day it can’t read, never taking its transaction’s day for it', () => {
     const { file, said } = unreadable(
       '<nr>1</nr><accID>1300</accID><docRef>INV-2026-0001</docRef><effDate>2026-01-15</effDate>',

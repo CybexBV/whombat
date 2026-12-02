@@ -7,8 +7,8 @@
  * coming in.
  *
  * A file is whole or refused: everything in it is read in one snapshot (a booking that lands meanwhile is in all of it
- * or in none), a ledger is read page after page to its end, and a journal or ledger with more lines than one file
- * holds is refused (`too_large`) rather than cut off.
+ * or in none), a ledger is read page after page to its end, the VAT return holds every line it waits on, and a file
+ * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
 import { type PeriodKey, toCsv } from '@whombat/core';
 import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
@@ -21,7 +21,7 @@ import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
-import { vatReport } from './vat';
+import { vatReturnWhole } from './vat';
 
 export type FinanceCsvReport = 'journal' | 'ledger' | 'trial_balance' | 'open_items' | 'vat' | 'comparison';
 
@@ -261,7 +261,10 @@ async function csvOf(
     }
     case 'vat': {
       const period = needPeriod();
-      const vat = await vatReport(db, administration, period);
+      // Every line the return waits on, not the first page the screen shows: a file that left some out would read as
+      // a return with fewer to decide.
+      const { report: vat, review } = await vatReturnWhole(db, administration, period);
+      if (review.length > limits.maxRows) tooManyLines();
       rows = [
         ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],
         ...vat.rubrics.map((r) => [
@@ -273,7 +276,7 @@ async function csvOf(
           r.lineCount,
           r.coverage ?? null,
         ]),
-        ...vat.toReview.map((r) => ['to review', null, null, null, null, null, `${r.reason} ${r.lineId}`]),
+        ...review.map((r) => ['to review', null, null, null, null, null, `${r.reason} ${r.lineId}`]),
       ];
       name = `vat-${period}`;
       break;

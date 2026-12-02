@@ -82,6 +82,18 @@ export function changedFields(before: Draft, after: Draft): Partial<Draft> {
   return out;
 }
 
+/**
+ * What a form saves: the first address (the one it shows) emptied is left out, and the others are kept as they are.
+ * The form keeps the emptied address while it is open, so its fields don't fill with the next one as they clear. An
+ * empty first address the business already had (`before`) stays as it was.
+ */
+export function savedDraft(draft: Draft, before: Draft | null = null): Draft {
+  const [first, ...rest] = draft.addresses;
+  if (!first || first.street || first.postcode || first.city) return draft;
+  if (before && JSON.stringify(before.addresses[0]) === JSON.stringify(first)) return draft;
+  return { ...draft, addresses: rest };
+}
+
 /** Empty text is “not given”: the contracts say null, not an empty string. */
 function orNull(text: string): string | null {
   const v = text.trim();
@@ -142,7 +154,7 @@ function Form({
     setSaved(false);
     setDraft((d) => ({ ...d, [key]: value }));
   };
-  const changes = admin ? changedFields(draftOf(admin), draft) : {};
+  const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
   const vatChanged = admin !== null && VAT_FIELDS.some((k) => k in changes);
   const address: PostalAddress = draft.addresses[0] ?? {
     street: null,
@@ -150,10 +162,9 @@ function Form({
     city: null,
     country: 'NL',
   };
-  const setAddress = (patch: Partial<PostalAddress>) => {
-    const next = { ...address, ...patch };
-    set('addresses', next.street || next.postcode || next.city ? [next, ...draft.addresses.slice(1)] : []);
-  };
+  // The form shows the first address; the others stay as they are, also when the first is cleared.
+  const setAddress = (patch: Partial<PostalAddress>) =>
+    set('addresses', [{ ...address, ...patch }, ...draft.addresses.slice(1)]);
   const back = () => navigate({ to: '/settings', search: { tab: 'finance' } as never });
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -163,7 +174,7 @@ function Form({
     }
     setMissing(false);
     if (!admin) {
-      create.mutate({ body: { ...draft, chart } }, { onSuccess: back });
+      create.mutate({ body: { ...savedDraft(draft), chart } }, { onSuccess: back });
       return;
     }
     if (Object.keys(changes).length === 0) return back();

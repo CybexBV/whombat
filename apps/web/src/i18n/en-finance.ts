@@ -418,6 +418,7 @@ export const EN_FINANCE = {
   'fin.rep.ledgerOpening': 'Opening balance',
   'fin.rep.ledgerEmpty': 'No lines in this period.',
   'fin.rep.ledgerBalance': 'Balance',
+  'fin.rep.ledgerTrail': 'Where entry {n} came from',
   'fin.rep.owedToYou': 'Customers owe you',
   'fin.rep.youOwe': 'You owe',
   'fin.rep.partPaid': 'Part paid · {paid} of {original}',

@@ -18,7 +18,15 @@ import {
   useFinanceTrialBalance,
   useFinanceVat,
 } from '@whombat/client/finance/react';
-import type { ComparisonRow, FinanceAdministration, OpenItem, VatPeriod, VatRubric } from '@whombat/core';
+import { useTheAgent } from '@whombat/client/react';
+import type {
+  ComparisonRow,
+  FinanceAdministration,
+  OpenItem,
+  VatPeriod,
+  VatReport,
+  VatRubric,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
   addDays,
@@ -35,6 +43,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
+import { EntryTrail } from './JournalTab';
 import { daysLate, openDifferences, vatCoverage, vatDueDate, vatLines } from './model';
 import {
   BusinessSelect,
@@ -55,6 +64,9 @@ type Props = {
   search: FinanceSearch;
   onSearch: (next: FinanceSearch) => void;
 };
+
+/** The lines of an account's ledger read at once; the rest come a page at a time. */
+const LEDGER_PAGE = 200;
 
 /** The VAT periods to choose from, newest first: this one and those before it. */
 export function recentPeriods(kind: VatPeriod, day: string, count: number): string[] {
@@ -206,7 +218,7 @@ export function ReportsTab({ burrow, admins, search, onSearch }: Props) {
       ) : report === 'open' ? (
         <OpenItems burrow={burrow} admin={admin} fmt={fmt} />
       ) : report === 'vat' ? (
-        <Vat burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        <Vat key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
       ) : (
         <Compare burrow={burrow} admin={admin} period={period} fmt={fmt} />
       )}
@@ -292,7 +304,15 @@ function Trial({
                     </td>
                   </tr>
                   {account === r.code ? (
-                    <Ledger burrow={burrow} admin={admin} code={r.code} from={from} to={to} fmt={fmt} />
+                    <Ledger
+                      key={`${from}|${to}`}
+                      burrow={burrow}
+                      admin={admin}
+                      code={r.code}
+                      from={from}
+                      to={to}
+                      fmt={fmt}
+                    />
                   ) : null}
                 </Fragment>
               ))}
@@ -323,6 +343,10 @@ function Trial({
   );
 }
 
+/**
+ * One account's lines under its trial-balance row, 200 at a time: “Show more” reads the next page from where the last
+ * one ended, so every line is reachable. An entry's number opens where it came from, as in the journal.
+ */
 function Ledger({
   burrow,
   admin,
@@ -338,39 +362,134 @@ function Ledger({
   to: string;
   fmt: FinanceFormat;
 }) {
-  const { t } = fmt;
-  const ledger = useFinanceLedger({
-    params: { burrow },
-    query: { administrationId: admin.id, accountCode: code, from, to, limit: 200 },
-  });
-  if (!ledger.data) return null;
-  const c = admin.baseCurrency;
+  // The cursor each page starts at: the first page none, each later one the cursor the page before it gave.
+  const [pages, setPages] = useState<(string | null)[]>([null]);
   return (
     <>
+      {pages.map((cursor, i) => (
+        <LedgerPage
+          key={cursor ?? ''}
+          burrow={burrow}
+          admin={admin}
+          code={code}
+          from={from}
+          to={to}
+          cursor={cursor}
+          first={i === 0}
+          onMore={i === pages.length - 1 ? (next) => setPages([...pages, next]) : null}
+          fmt={fmt}
+        />
+      ))}
+    </>
+  );
+}
+
+function LedgerPage({
+  burrow,
+  admin,
+  code,
+  from,
+  to,
+  cursor,
+  first,
+  onMore,
+  fmt,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  code: string;
+  from: string;
+  to: string;
+  cursor: string | null;
+  first: boolean;
+  /** Set on the last page shown: reads the page after it. */
+  onMore: ((cursor: string) => void) | null;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const assistant = useTheAgent(burrow).words.name;
+  const [trail, setTrail] = useState<string | null>(null);
+  const ledger = useFinanceLedger({
+    params: { burrow },
+    query: {
+      administrationId: admin.id,
+      accountCode: code,
+      from,
+      to,
+      limit: LEDGER_PAGE,
+      ...(cursor ? { cursor } : {}),
+    },
+  });
+  if (ledger.error && !ledger.data)
+    return (
       <tr className={fin.drill}>
         <td />
-        <td>{t('fin.rep.ledgerOpening')}</td>
-        <td className={fin.num} colSpan={2}>
-          {fmt.money(ledger.data.opening, c)}
+        <td colSpan={3} className={fin.warnText}>
+          {t('fin.loadFailed')}
         </td>
       </tr>
-      {ledger.data.rows.length === 0 ? (
+    );
+  if (!ledger.data) return null;
+  const c = admin.baseCurrency;
+  const next = ledger.data.nextCursor;
+  return (
+    <>
+      {first ? (
+        <tr className={fin.drill}>
+          <td />
+          <td>{t('fin.rep.ledgerOpening')}</td>
+          <td className={fin.num} colSpan={2}>
+            {fmt.money(ledger.data.opening, c)}
+          </td>
+        </tr>
+      ) : null}
+      {first && ledger.data.rows.length === 0 ? (
         <tr className={fin.drill}>
           <td />
           <td colSpan={3}>{t('fin.rep.ledgerEmpty')}</td>
         </tr>
-      ) : (
-        ledger.data.rows.map((r) => (
-          <tr key={r.lineId} className={fin.drill} data-ledger-line={r.lineId}>
-            <td className={fin.code}>{r.entryNumber}</td>
+      ) : null}
+      {ledger.data.rows.map((r) => (
+        <Fragment key={r.lineId}>
+          <tr className={fin.drill} data-ledger-line={r.lineId}>
+            <td className={fin.code}>
+              <button
+                type="button"
+                className={fin.linkish}
+                aria-expanded={trail === r.lineId}
+                aria-label={t('fin.rep.ledgerTrail', { n: r.entryNumber })}
+                data-ledger-trail={r.entryId}
+                onClick={() => setTrail(trail === r.lineId ? null : r.lineId)}
+              >
+                {r.entryNumber}
+              </button>
+            </td>
             <td>
               {fmt.dayShort(r.entryDate)} · {r.description}
             </td>
             <td className={fin.num}>{r.debit ? fmt.money(r.debit, c) : ''}</td>
             <td className={fin.num}>{r.credit ? fmt.money(r.credit, c) : ''}</td>
           </tr>
-        ))
-      )}
+          {trail === r.lineId ? (
+            <tr className={fin.drill} data-trail={r.entryId}>
+              <td />
+              <td colSpan={3}>
+                <EntryTrail burrow={burrow} entryId={r.entryId} assistant={assistant} fmt={fmt} />
+              </td>
+            </tr>
+          ) : null}
+        </Fragment>
+      ))}
+      {onMore && next ? (
+        <tr className={fin.drill}>
+          <td />
+          <td colSpan={3}>
+            <button type="button" className={fin.linkish} data-ledger-more="" onClick={() => onMore(next)}>
+              {t('fin.showMore')}
+            </button>
+          </td>
+        </tr>
+      ) : null}
     </>
   );
 }
@@ -414,14 +533,16 @@ function OpenItems({
             </div>
             <div className={fin.fg}>
               <b>{fmt.money(i.open, admin.baseCurrency)}</b>
+              {/* What was paid of it, and still when it is due: part paid, the rest is due all the same. */}
               {i.open !== i.original ? (
-                <small>
+                <small data-part-paid="">
                   {t('fin.rep.partPaid', {
                     paid: fmt.money(i.original - i.open, admin.baseCurrency),
                     original: fmt.money(i.original, admin.baseCurrency),
                   })}
                 </small>
-              ) : i.dueDate && daysLate(i.dueDate, day) > 0 ? (
+              ) : null}
+              {i.dueDate && daysLate(i.dueDate, day) > 0 ? (
                 <small className={fin.warnText} data-late="">
                   {fmt.tp('fin.rep.late', daysLate(i.dueDate, day))}
                 </small>
@@ -463,18 +584,17 @@ function Vat({
   const { t } = fmt;
   const refused = useRefusalWords();
   const vat = useFinanceVat({ params: { burrow }, query: { administrationId: admin.id, period } });
+  // Where each page of lines to review after the first starts: the cursor the page before it gave.
+  const [reviewPages, setReviewPages] = useState<string[]>([]);
   if (vat.error && !vat.data)
     return <EmptyCard title={notEuro(vat.error) ? refused(vat.error) : t('fin.loadFailed')} />;
   if (!vat.data) return null;
   const lines = vatLines(vat.data.rubrics);
   const coverage = vatCoverage(lines);
   const review = vat.data.toReview;
-  const known = ['review_code', 'no_code', 'unexpected_vat', 'vat_mismatch', 'estimate'] as const;
-  // A reason this app doesn't know yet (a newer box) still gets plain words.
-  const reasonKey = (reason: string) =>
-    (known as readonly string[]).includes(reason)
-      ? (`fin.rep.review.${reason as (typeof known)[number]}` as const)
-      : ('fin.rep.review.other' as const);
+  // All of them, also those past this page (an older box gives only the page).
+  const reviewCount = vat.data.toReviewCount ?? review.length;
+  const next = vat.data.toReviewNext ?? null;
   const filer =
     admin.officialFiler === 'accountant'
       ? t('fin.rep.vatDueAccountant')
@@ -483,28 +603,32 @@ function Vat({
         : t('fin.rep.vatDueOther');
   return (
     <>
-      {review.length ? (
-        <section className={cx(fin.card, fin.qcard)} data-vat-review={review.length}>
+      {reviewCount ? (
+        <section className={cx(fin.card, fin.qcard)} data-vat-review={reviewCount}>
           <div className={fin.ch}>
             <span className={cx(fin.ic, fin.icWarn)}>
               <Icon icon={List} size={18} />
             </span>
             <div>
-              <h3>{fmt.tp('fin.rep.toReview', review.length)}</h3>
+              <h3>{fmt.tp('fin.rep.toReview', reviewCount)}</h3>
               <small>{t('fin.rep.toReviewLine')}</small>
             </div>
           </div>
-          {review.map((r) => (
-            <ReviewRow
-              key={r.lineId}
+          <ReviewRows burrow={burrow} admin={admin} lines={review} fmt={fmt} />
+          {reviewPages.map((cursor, i) => (
+            <ReviewPage
+              key={cursor}
               burrow={burrow}
-              entryId={r.entryId}
-              lineId={r.lineId}
-              reason={t(reasonKey(r.reason))}
-              currency={admin.baseCurrency}
+              admin={admin}
+              period={period}
+              cursor={cursor}
+              onMore={i === reviewPages.length - 1 ? (more) => setReviewPages([...reviewPages, more]) : null}
               fmt={fmt}
             />
           ))}
+          {reviewPages.length === 0 && next ? (
+            <MoreReview onMore={() => setReviewPages([next])} fmt={fmt} />
+          ) : null}
         </section>
       ) : null}
       {vat.data.closed ? null : (
@@ -837,6 +961,86 @@ function Explain({
         </div>
       </form>
     </FinanceModal>
+  );
+}
+
+const REVIEW_REASONS = ['review_code', 'no_code', 'unexpected_vat', 'vat_mismatch', 'estimate'] as const;
+
+/** The words for why a line waits: a reason this app doesn't know yet (a newer box) still gets plain words. */
+function reasonKey(reason: string) {
+  return (REVIEW_REASONS as readonly string[]).includes(reason)
+    ? (`fin.rep.review.${reason as (typeof REVIEW_REASONS)[number]}` as const)
+    : ('fin.rep.review.other' as const);
+}
+
+function ReviewRows({
+  burrow,
+  admin,
+  lines,
+  fmt,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  lines: VatReport['toReview'];
+  fmt: FinanceFormat;
+}) {
+  return (
+    <>
+      {lines.map((r) => (
+        <ReviewRow
+          key={r.lineId}
+          burrow={burrow}
+          entryId={r.entryId}
+          lineId={r.lineId}
+          reason={fmt.t(reasonKey(r.reason))}
+          currency={admin.baseCurrency}
+          fmt={fmt}
+        />
+      ))}
+    </>
+  );
+}
+
+/** A later page of the lines to review, read from where the one before it ended. */
+function ReviewPage({
+  burrow,
+  admin,
+  period,
+  cursor,
+  onMore,
+  fmt,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  period: string;
+  cursor: string;
+  /** Set on the last page shown: reads the page after it. */
+  onMore: ((cursor: string) => void) | null;
+  fmt: FinanceFormat;
+}) {
+  const page = useFinanceVat({
+    params: { burrow },
+    query: { administrationId: admin.id, period, cursor },
+  });
+  if (page.error && !page.data)
+    return <p className={cx(fin.txt, fin.pad, fin.warnText)}>{fmt.t('fin.loadFailed')}</p>;
+  if (!page.data) return null;
+  const next = page.data.toReviewNext ?? null;
+  return (
+    <>
+      <ReviewRows burrow={burrow} admin={admin} lines={page.data.toReview} fmt={fmt} />
+      {onMore && next ? <MoreReview onMore={() => onMore(next)} fmt={fmt} /> : null}
+    </>
+  );
+}
+
+function MoreReview({ onMore, fmt }: { onMore: () => void; fmt: FinanceFormat }) {
+  return (
+    <div className={cx(fin.row, fin.center)}>
+      <button type="button" className={fin.linkish} data-vat-review-more="" onClick={onMore}>
+        {fmt.t('fin.showMore')}
+      </button>
+    </div>
   );
 }
 

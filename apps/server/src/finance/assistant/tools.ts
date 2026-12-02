@@ -321,7 +321,7 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
       };
     case 'vat': {
       if (!input.period) throw badRequest('A VAT return needs period.');
-      return { report: 'vat', vat: await vatReport(db, admin, input.period) };
+      return { report: 'vat', vat: await vatReport(db, admin, input.period, input.cursor) };
     }
     case 'comparison': {
       const period = input.period;
