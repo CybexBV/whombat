@@ -436,7 +436,8 @@ export const financeFinishImport = financeCommand({
     const posted = isOpening(row) ? await ownEntries(tx, row.id) : null;
     const counts = posted ? { ...next.counts, entries: posted.length } : next.counts;
     const entryIds = posted ? posted.slice(0, ENTRY_IDS_MAX) : next.entryIds;
-    // A difference entry is linked to this import (its `import_id`) and to the imports it corrected (here).
+    // A difference entry is linked to this import (its `import_id`) and to the imports it corrected (here): those its
+    // entries came after, whichever of its runs posted them.
     const corrects =
       counts.entries > 0 && admin && isOpening(row)
         ? await otherOpeningImports(tx, row.adminId, admin.startDate, row.id)

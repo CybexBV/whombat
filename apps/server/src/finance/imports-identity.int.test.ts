@@ -6,7 +6,7 @@
  * posted, keeps months closed to closing until that same part is whole; a ledger account a bank account is booked on
  * stays a bank asset; a CSV that names its company or its day is checked against them; a corrected payroll run is known
  * by the run's own fingerprint and said by its full reference, and one imported after the preview is compared under the
- * lock.
+ * lock; an opening run again corrects only what its own entries came after.
  * Needs Postgres: imports commit in chunks through the pipeline, statements, entries and half-posted parts are rows
  * read under the box's lock, and the journal's guards are triggers.
  */
@@ -509,6 +509,29 @@ describe('a month and half an opening', () => {
     `) as unknown as { id: string }[];
     expect(posted).toHaveLength(2);
     expect(done.import.summary).toMatchObject({ entries: 2, entryIds: posted.map((r) => r.id) });
+  });
+
+  it('names as corrected only what its own entries came after, not a file that made the day whole after them', async () => {
+    const adminId = await administration('Half then another file', '2027-01-01');
+    const { importId, documentId } = await halfBalances(adminId);
+    // Another file with the same full opening finishes it: its difference corrects the half file's entry.
+    const other = await preview({
+      administrationId: adminId,
+      kind: 'opening_csv',
+      documentId: await upload(
+        `heel-${adminId}.csv`,
+        Buffer.concat([fixture('opening-balance-nl.csv'), Buffer.from('\n')]),
+        adminId,
+      ),
+    });
+    expect((await run(other.id)).import).toMatchObject({ status: 'done', summary: { corrects: [importId] } });
+    // The half file again finds the day as it says: it posts nothing, so it corrects nothing new.
+    const again = await preview({ administrationId: adminId, kind: 'opening_csv', documentId });
+    expect(again).toMatchObject({ id: importId, status: 'previewed', preview: { counts: { entries: 0 } } });
+    expect((await run(importId)).import).toMatchObject({
+      status: 'done',
+      summary: { entries: 1, corrects: [] },
+    });
   });
 
   it('stays closed to closing when an import of the other part finishes', async () => {
