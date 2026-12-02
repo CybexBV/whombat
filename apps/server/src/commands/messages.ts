@@ -31,7 +31,7 @@ import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
 import { aggregateReactions, loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
-import { financeCard } from '../runtime/finance-mark';
+import { financeOrGone } from '../runtime/finance-mark';
 import { outsidersWrote } from '../runtime/outsiders-marks';
 import type { Services } from '../services';
 import { settleAgentStatus } from './agent-status';
@@ -322,8 +322,10 @@ export const reactToMessage = defineCommand({
         );
     }
     // A reaction is up to 32 characters the person typed: on a Finance answer or card it can name what the books
-    // showed, so the signed event says which message only.
-    const finance = row.finance || (row.card?.kind === 'approval' && (await financeCardMessage(tx, row.id)));
+    // showed, so the signed event says which message only. A card's mark is read after the row, so one deleted
+    // meanwhile counts as Finance.
+    const finance =
+      row.finance || (row.card?.kind === 'approval' && (await financeOrGone(tx, [row.id])).has(row.id));
     const event = await ctx.emit({
       type: 'message.reacted',
       kind: 'Messages',
@@ -348,15 +350,6 @@ export const reactToMessage = defineCommand({
     return aggregateReactions(rows, ctx.actor.id);
   },
 });
-
-/** Whether a message carrying an approval's card is a Finance card. */
-async function financeCardMessage(tx: Tx, messageId: string): Promise<boolean> {
-  const [hit] = await tx
-    .select({ id: messages.id })
-    .from(messages)
-    .where(and(eq(messages.id, messageId), financeCard));
-  return !!hit;
-}
 
 /** Moves `principalId`'s read marker in the message's conversation to it, never backwards. */
 export async function moveReadMark(

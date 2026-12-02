@@ -4,7 +4,7 @@
  * so a conversation read (`outsiders-view.ts`) can fold them without importing the view.
  */
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { approvals, attachments, dispatches, messages } from '../db/schema/index';
 
 /** A message carrying a Finance card: the card's words name the owner's books. */
@@ -16,6 +16,28 @@ export const financeCard = sql`(${messages.card}->>'kind' = 'approval' and exist
 
 /** A Finance answer or a Finance card. */
 export const financeMessage = or(eq(messages.finance, true), financeCard);
+
+/**
+ * SQL, as a column: whether the message is a Finance answer or card. Whatever reads a message's words to use them
+ * elsewhere reads this in the same query, so a delete between two reads can't leave the words without their mark.
+ */
+export const financeMarked = sql<boolean>`coalesce((${financeMessage}), false)`;
+
+/**
+ * Which of these messages count as Finance where their words came from elsewhere (a bus event, a shared loader): the
+ * marked ones, and those gone, whose mark can't be read any more. Only a message found here unmarked reads as ordinary
+ * words. A mark is written with its message and never taken off, so one found unmarked now was unmarked when read.
+ */
+export async function financeOrGone(db: Db, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  const asked = [...new Set(ids)];
+  if (asked.length === 0) return new Set();
+  const plain = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(inArray(messages.id, asked), sql`not ${financeMarked}`));
+  const ordinary = new Set(plain.map((r) => r.id));
+  return new Set(asked.filter((id) => !ordinary.has(id)));
+}
 
 /**
  * SQL: a Finance file, for a query of attachments with their message left-joined as `messages`: it carries the mark of

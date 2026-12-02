@@ -17,7 +17,7 @@ import {
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { automationRunSteps, dispatches, messages, principals } from '../db/schema/index';
-import { financeMessage } from './finance-mark';
+import { financeOrGone } from './finance-mark';
 
 /** What an outsiders' turn reads of an approval card, by its state. */
 export const OUTSIDERS_CARD_LINE: Readonly<Record<ApprovalState, string>> = {
@@ -266,7 +266,8 @@ export const FINANCE_ANSWER_LINE =
  * turn that has Finance in view (`inView`, `finance-view.ts`: it writes nothing to memory and marks what it posts), and
  * only in its own thread (or, without one, the room's top level); anywhere else, and to any other turn, as one line. So
  * a turn elsewhere, in a channel or another of the owner's threads, never carries the figures out, nor does one whose
- * window has moved past an old answer of a flat room and that reads back with `before` or a long `limit`.
+ * window has moved past an old answer of a flat room and that reads back with `before` or a long `limit`. The words
+ * came from the message loaders, so a message deleted since counts as one (`financeOrGone`): its mark can't be read.
  */
 export async function financeAnswersAsLines(
   db: Db,
@@ -275,12 +276,11 @@ export async function financeAnswersAsLines(
   inView: () => Promise<boolean>,
 ): Promise<Message[]> {
   if (!shown.length) return [...shown];
-  const rows = await db
-    .select({ id: messages.id })
-    .from(messages)
-    .where(and(financeMessage, inArray(messages.id, [...new Set(shown.map((m) => m.id))])));
-  if (!rows.length) return [...shown];
-  const finance = new Set(rows.map((r) => r.id));
+  const finance = await financeOrGone(
+    db,
+    shown.map((m) => m.id),
+  );
+  if (!finance.size) return [...shown];
   const inPlace = (m: Message) =>
     m.conversationId === turn.conversationId &&
     (turn.threadRootId ? (m.threadRootId ?? m.id) === turn.threadRootId : m.threadRootId === null);

@@ -19,7 +19,8 @@ import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import { messages, runs } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
-import { financeAnswerLine, financeMessageIds } from '../runtime/finance-line';
+import { financeAnswerLine } from '../runtime/finance-line';
+import { financeMarked } from '../runtime/finance-mark';
 import { publishRun } from './runs';
 
 /** `Run.attention`'s length (contracts CT-197). */
@@ -63,6 +64,8 @@ export const awaitAnswer = defineCommand({
         text: messages.text,
         outsidersRun: messages.outsidersRun,
         provenance: messages.provenance,
+        // Read with its words, so a delete after this read can't make a Finance answer's words pass as ordinary ones.
+        finance: financeMarked,
       })
       .from(messages)
       .where(eq(messages.id, input.messageId));
@@ -76,8 +79,7 @@ export const awaitAnswer = defineCommand({
       return { attention: row.attention };
     // A Finance answer that asks keeps its words in the owner's private Chat: the run card, its line, its page and Work
     // say the fixed line instead.
-    const finance = (await financeMessageIds(tx, [input.messageId])).size > 0;
-    const attention = finance
+    const attention = question.finance
       ? questionAttention(await financeAnswerLine(ctx.services, ctx.actor.shortName || ctx.actor.name))
       : questionAttention(question.text);
     if (!attention || attention === row.attention) return { attention: row.attention };

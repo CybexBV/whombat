@@ -19,7 +19,8 @@ import { loadConversationRow } from '../../read/conversations';
 import { loadMessageRow } from '../../read/messages';
 import { agentRuntimeOf, loadPrincipalRow } from '../../read/principals';
 import { publishDispatch } from '../../runtime/activity';
-import { financeAnswerLine, financeMessageIds } from '../../runtime/finance-line';
+import { financeAnswerLine } from '../../runtime/finance-line';
+import { financeMarked } from '../../runtime/finance-mark';
 import { outsidersTurn } from '../../runtime/person';
 import { againInstructions, againMarkOf, earlierTokensOf, fixPlaceOf } from '../again';
 import { automationAgent } from '../authority';
@@ -563,8 +564,10 @@ export async function dispatchResult(tx: Database, step: AutomationStepRow, agen
   const root = prompt.threadRootId ?? prompt.id;
   // After a handed wait, only what the step's newest turn said.
   const after = Math.max(prompt.ord, handedWaitOf(step.output)?.afterOrd ?? 0);
-  const rows = await tx
-    .select()
+  // Each message's words come with its Finance mark in one read: a reply deleted after this read can't lose its mark
+  // and pass on as ordinary words.
+  const found = await tx
+    .select({ row: messages, finance: financeMarked })
     .from(messages)
     .where(
       and(
@@ -578,13 +581,11 @@ export async function dispatchResult(tx: Database, step: AutomationStepRow, agen
     )
     .orderBy(asc(messages.ord))
     .limit(20);
+  const rows = found.map((f) => f.row);
   // A Finance answer or card the turn posted (its turn had the owner's books in view, in their private Chat) becomes
   // the fixed line before anything reads it: the result is what later steps, templates, conditions and the run's page
   // read, and a later step may post it anywhere. Its files stay behind.
-  const marked = await financeMessageIds(
-    tx,
-    rows.map((m) => m.id),
-  );
+  const marked = new Set(found.filter((f) => f.finance).map((f) => f.row.id));
   const line = marked.size ? await financeAnswerLine({ db: tx }, await agentNameOf(tx, agentId)) : '';
   const said = rows.map((m) => (marked.has(m.id) ? line : m.text));
   const text = said.join('\n\n').slice(0, 8000);

@@ -50,6 +50,7 @@ import { tServer } from '../i18n/catalog';
 import { type LookLine, lookLines } from '../looks/lines';
 import { loadPrincipalsByIds, type PrincipalRow, shortName } from '../read/principals';
 import { type ApprovalRow, approvalByNumber, approvalForViewer } from '../read/work';
+import { financeMarked } from '../runtime/finance-mark';
 import type { Services } from '../services';
 import { thingLines, thingNotice } from '../things/quiet/connection';
 import type { GlanceNotice } from '../things/quiet/glance';
@@ -557,7 +558,8 @@ async function questionAsk(
 ): Promise<PlacedAsk | null> {
   const id = item.ref.id;
   const [row] = await services.db
-    .select({ text: messages.text, conversationId: messages.conversationId, finance: messages.finance })
+    // Its words with its Finance mark (an answer's or a card's) in one read.
+    .select({ text: messages.text, conversationId: messages.conversationId, finance: financeMarked })
     .from(messages)
     .where(and(eq(messages.id, id)));
   if (!screenText(item.title, 120)) return null;

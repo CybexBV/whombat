@@ -7,25 +7,15 @@
  * (`finance/module.ts`, `ownersOwnTurn`).
  */
 import type { Message } from '@whombat/core';
-import { and, inArray } from 'drizzle-orm';
-import type { Db, Tx } from '../db/client';
+import { desc, eq, type SQL } from 'drizzle-orm';
+import type { Db } from '../db/client';
 import { messages } from '../db/schema/index';
 import { assistantCalled } from '../home/assistant-name';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
-import { financeMessage } from '../runtime/finance-mark';
+import { financeMarked } from '../runtime/finance-mark';
 import type { Services } from '../services';
 import type { DeskAnswer } from './talk';
-
-/** Which of these messages are Finance answers or Finance cards. */
-export async function financeMarked(db: Db | Tx, ids: readonly string[]): Promise<ReadonlySet<string>> {
-  if (!ids.length) return new Set();
-  const rows = await db
-    .select({ id: messages.id })
-    .from(messages)
-    .where(and(financeMessage, inArray(messages.id, [...new Set(ids)])));
-  return new Set(rows.map((r) => r.id));
-}
 
 /** The line the screen shows and says for a Finance answer: who answered, in Finance. */
 export async function deskFinanceLine(services: Services, agentName: string | null): Promise<string> {
@@ -33,15 +23,23 @@ export async function deskFinanceLine(services: Services, agentName: string | nu
   return tServer(locale, 'finance.answer.notice', { agent: assistantCalled(agentName, true, locale) });
 }
 
-/** The answer as the screen may show and say it: a Finance answer or card as the line. */
+/**
+ * The answer as the screen may show and say it: a Finance answer or card as the line. Its words came from the bus, so
+ * its row is read again: one deleted meanwhile, whose mark can't be read any more, is dropped (the talk ends without an
+ * answer), never said as ordinary words.
+ */
 export async function deskAnswer(
   services: Services,
   answer: DeskAnswer,
   agentName: string | null,
 ): Promise<DeskAnswer> {
   if (answer.kind !== 'answered' || !answer.messageId) return answer;
-  if (!(await financeMarked(services.db, [answer.messageId])).size) return answer;
-  return { ...answer, text: await deskFinanceLine(services, agentName) };
+  const [row] = await services.db
+    .select({ finance: financeMarked })
+    .from(messages)
+    .where(eq(messages.id, answer.messageId));
+  if (!row) return { kind: 'failed' };
+  return row.finance ? { ...answer, text: await deskFinanceLine(services, agentName) } : answer;
 }
 
 /** A Finance answer as the screen may hold it: the line, and nothing else of the message. */
@@ -63,17 +61,33 @@ export function asDeskLine(m: Message, line: string): Message {
   };
 }
 
-/** The messages as the screen may show them: Finance answers and cards as the line. */
+/**
+ * The newest `limit` messages `where` names, oldest first, and which are Finance answers or cards: each mark is read
+ * with its words, so a message deleted right after this read still shows as the line.
+ */
+export async function deskRows(db: Db, where: SQL | undefined, limit: number) {
+  const read = await db
+    .select({ row: messages, finance: financeMarked })
+    .from(messages)
+    .where(where)
+    .orderBy(desc(messages.createdAt), desc(messages.ord))
+    .limit(limit);
+  return {
+    rows: read.map((r) => r.row).reverse(),
+    marked: new Set(read.filter((r) => r.finance).map((r) => r.row.id)),
+  };
+}
+
+/**
+ * The messages as the screen may show them: Finance answers and cards (`marked`, read with their words) as the line.
+ */
 export async function deskMessages(
   services: Services,
   shown: readonly Message[],
+  marked: ReadonlySet<string>,
   agentName: string | null,
 ): Promise<Message[]> {
-  const marked = await financeMarked(
-    services.db,
-    shown.map((m) => m.id),
-  );
-  if (!marked.size) return [...shown];
+  if (!shown.some((m) => marked.has(m.id))) return [...shown];
   const line = await deskFinanceLine(services, agentName);
   return shown.map((m) => (marked.has(m.id) ? asDeskLine(m, line) : m));
 }

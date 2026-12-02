@@ -9,6 +9,7 @@ import { newId } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
+import { deleteMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
 import { activities, dispatches, messages } from '../db/schema/index';
 import { financeSetEnabled } from '../finance/commands/settings';
@@ -16,10 +17,12 @@ import { financeServedIn } from '../finance/module';
 import { callTool } from '../mcp/server';
 import { withToolActivity } from '../runtime/activity-mcp';
 import { IDS } from '../seed/test-world';
+import { deletedAfterRead } from '../test/deleted-after-read';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { agentTokenFor } from '../test/tokens';
-import { createDeskTalk, type DeskTalks, deskClientId } from './talk';
+import { deskAnswer } from './finance-line';
+import { createDeskTalk, type DeskTalkHost, type DeskTalks, deskClientId } from './talk';
 
 const t = useTestServer({ seed: true, env: { WHOMBAT_VOICE: 'fake' } });
 /** What only the owner's books know. */
@@ -27,19 +30,18 @@ const FIGURE = '4.321,00';
 let mine: PersonalSetup;
 let talks: DeskTalks;
 
+const host: DeskTalkHost = {
+  place: () => ({ burrowId: t.burrowId, personId: IDS.mara }),
+  unlocked: () => true,
+  voiceOn: () => true,
+  deskServerByName: () => null,
+};
+const timings = { settleMs: 20, replyMs: 10_000 };
+
 beforeAll(async () => {
   mine = await addPersonalAgent(t.services, t.burrowId, IDS.mara, { services: null });
   expect((await t.commit(IDS.mara, financeSetEnabled, { enabled: true })).status).toBe('ok');
-  talks = createDeskTalk(
-    t.services,
-    {
-      place: () => ({ burrowId: t.burrowId, personId: IDS.mara }),
-      unlocked: () => true,
-      voiceOn: () => true,
-      deskServerByName: () => null,
-    },
-    { timings: { settleMs: 20, replyMs: 10_000 } },
-  );
+  talks = createDeskTalk(t.services, host, { timings });
 });
 
 afterAll(() => talks.close());
@@ -78,10 +80,10 @@ async function queuedFor(messageId: string) {
   );
 }
 
-async function answered(id: string) {
+async function answered(id: string, on: DeskTalks = talks) {
   return vi.waitFor(
     () => {
-      const talk = talks.get(id);
+      const talk = on.get(id);
       if (talk?.state !== 'answered') throw new Error(`still ${talk?.state}`);
       return talk;
     },
@@ -176,5 +178,54 @@ describe('the desk and Finance', () => {
     expect(JSON.stringify(session)).not.toContain(FIGURE);
     expect(session.working?.since).toBe(at.toISOString());
     expect(session.working).not.toHaveProperty('doing');
+  });
+
+  it('a reply taken from the bus and deleted before its mark is read is dropped, an ordinary one still said', async () => {
+    const { id } = await talks.start({ text: 'Anything due?', continue: false });
+    const root = await postedFor(id);
+    const auth = await phoneTurnReadingBooks(root.id);
+    const replied = await callTool(t.services, auth, 'reply_in_thread', {
+      messageId: root.id,
+      text: `You owe Acme Supplies B.V. €${FIGURE}.`,
+    });
+    const answerId = (replied.structuredContent as { messageId: string }).messageId;
+    await answered(id);
+    // The screen has the words from the bus; the owner deletes the answer before its mark is read.
+    const fromBus = { kind: 'answered' as const, text: `You owe €${FIGURE}.`, messageId: answerId };
+    expect((await t.commit(IDS.mara, deleteMessage, { messageId: answerId })).status).toBe('ok');
+    const said = await deskAnswer(t.services, fromBus, 'Dusty');
+    expect(said.kind).toBe('failed');
+    expect(JSON.stringify(said)).not.toContain(FIGURE);
+
+    // An ordinary reply that is still there is said as it is.
+    const plain = await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Thanks!' });
+    if (plain.status !== 'ok') throw new Error(plain.status);
+    const ordinary = { kind: 'answered' as const, text: 'Thanks!', messageId: plain.result.id };
+    expect(await deskAnswer(t.services, ordinary, 'Dusty')).toEqual(ordinary);
+  });
+
+  it('a Finance answer deleted right after the screen read the conversation still shows as the line', async () => {
+    const race = deletedAfterRead(t.services);
+    const screen = createDeskTalk(race.services, host, { timings });
+    try {
+      const { id } = await screen.start({ text: 'And next week?', continue: false });
+      const root = await postedFor(id);
+      const auth = await phoneTurnReadingBooks(root.id);
+      const replied = await callTool(t.services, auth, 'reply_in_thread', {
+        messageId: root.id,
+        text: `You owe Acme Supplies B.V. €${FIGURE}.`,
+      });
+      const answerId = (replied.structuredContent as { messageId: string }).messageId;
+      await answered(id, screen);
+      race.arm(answerId, async () => {
+        expect((await t.commit(IDS.mara, deleteMessage, { messageId: answerId })).status).toBe('ok');
+      });
+      const session = await screen.session();
+      expect(race.fired()).toBe(true);
+      expect(session.messages.find((m) => m.id === answerId)?.paragraphs.join(' ')).toContain('Finance');
+      expect(JSON.stringify(session)).not.toContain(FIGURE);
+    } finally {
+      screen.close();
+    }
   });
 });
