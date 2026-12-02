@@ -182,6 +182,20 @@ export function routeFor(
   return { ...routing, candidates: [...first, ...rest] };
 }
 
+/**
+ * What a document's fields make of it, given where it came from: its kind and its routing over the businesses its
+ * sources allow. The one step the intake, leaving alone and a mailbox's test run share.
+ */
+export function kindAndRouting(
+  fields: InvoiceFields,
+  admins: readonly RoutingAdministration[],
+  sources: readonly { source: string; sourceRef: JsonObject }[],
+): { kind: DossierKind; routing: FinanceRouting } {
+  const hints = sourceHints(sources);
+  const kind = dossierKindFor(fields, admins, hints);
+  return { kind, routing: routeFor(kind, fields, admins, hints) };
+}
+
 /** Whether routing points at the owner's businesses on that side: assigned, or several of them match. */
 function ours(routing: FinanceRouting): boolean {
   return routing.decision === 'assigned' || routing.reason === 'several';

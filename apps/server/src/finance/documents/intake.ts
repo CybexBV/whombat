@@ -36,7 +36,7 @@ import {
 import { notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { financeCommand } from '../module';
-import { dossierKindFor, routeFor, routingAdministrations, sourceHints } from '../routing/facts';
+import { kindAndRouting, routingAdministrations } from '../routing/facts';
 import { leavesAlone } from './leave-alone';
 import { counterpartyFor, creditedInvoice, linkWaitingCreditNotes } from './plan';
 import { PDF_TEXT_MAX_CHARS } from './read';
@@ -269,9 +269,7 @@ export async function invoiceFacts(
   sources: readonly SourceRow[],
 ) {
   const admins = await routingAdministrations(tx, ctx.burrow.id);
-  const hints = sourceHints(sources);
-  const kind = dossierKindFor(fields, admins, hints);
-  const routing = routeFor(kind, fields, admins, hints);
+  const { kind, routing } = kindAndRouting(fields, admins, sources);
   return {
     kind,
     routing,

@@ -71,6 +71,7 @@ import {
 import { vatReport } from '../reports/vat';
 import { financeStatus } from '../status';
 import { toFinanceAdministration, toFinanceProposal } from '../views';
+import { testMailbox } from './mail-test';
 
 type In<N extends FinanceToolName> = z.output<(typeof MCP_TOOLS)[N]['input']>;
 type Out<N extends FinanceToolName> = McpToolOutput<N>;
@@ -193,6 +194,11 @@ async function overview(ctx: ToolContext, input: In<'finance_overview'>): Promis
     })),
     administration,
   };
+}
+
+async function mailTest(ctx: ToolContext, input: In<'finance_mail_test'>): Promise<Out<'finance_mail_test'>> {
+  await ownTurn(ctx);
+  return testMailbox(ctx.services, ctx.burrowId, input);
 }
 
 async function dossiers(ctx: ToolContext, input: In<'finance_dossiers'>): Promise<Out<'finance_dossiers'>> {
@@ -655,6 +661,7 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
 
 export const FINANCE_TOOL_HANDLERS = {
   finance_overview: read(overview),
+  finance_mail_test: read(mailTest),
   finance_dossiers: read(dossiers),
   finance_dossier: read(dossier),
   finance_document_text: read(documentText),
