@@ -70,6 +70,11 @@ export const StatementHead = z.object({
   linesTotal: MinorAmount,
   /** What the statement says, whole: its figures and every one of its lines (`statementFingerprint`). */
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  /**
+   * A copy of a statement the file holds before it (the same account, reference and fingerprint): counted as there
+   * already, with its lines. Absent on every other statement.
+   */
+  repeat: z.boolean().optional(),
 });
 
 export const BankLineIn = z.object({
