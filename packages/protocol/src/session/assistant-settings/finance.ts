@@ -28,6 +28,8 @@ export const FINANCE_SETTINGS = {
   'finance.documentsUpload': NONE,
   'finance.documentsGet': NONE,
   'finance.documentsContent': NONE,
+  'finance.archiveTree': NONE,
+  'finance.archiveList': NONE,
   'finance.dossiersList': NONE,
   'finance.dossiersGet': NONE,
   'finance.dossiersUpdateFields': NONE,

@@ -40,7 +40,7 @@ export function Overview({
   search: FinanceSearch;
   /** To do's counts for the business shown (all of them without); null on an older box. */
   counts: FinanceTodoCounts | null | undefined;
-  /** Whether the box has the figures (session minor 32). */
+  /** Whether the box has the figures (session minor 33). */
   figures: boolean;
   fmt: FinanceFormat;
 }) {

@@ -20,6 +20,7 @@ import {
   TeamReportId,
   thingId,
 } from '@whombat/core';
+import type { FinanceArchiveFolder } from '@whombat/core/contracts';
 import type { ConversationFilesTarget } from '../data/files';
 import { INBOX_TAB } from '../data/shell';
 import { mobileTranslator } from '../i18n/translate';
@@ -152,6 +153,14 @@ export type RootStackParamList = {
    */
   Files: { back?: string } | undefined;
   ConversationFiles: ConversationFilesTarget & { folder?: string };
+  /**
+   * Files → Finance (Whombat finance.md, “Documents in Files”): the owner's Finance archive, shown in Files. At the top
+   * its businesses, then a business's years, a year's folders and one folder's documents; each level is a screen of its
+   * own, so Back goes up one. `back`: the word on the back button.
+   */
+  FinanceFiles:
+    | { business?: string; year?: number; folder?: FinanceArchiveFolder; back?: string }
+    | undefined;
   /**
    * Managed only (AP-27): This Whombat's older names — the Overview (`Whombat`, where pushes about the Whombat itself
    * land; How it's doing now), Devices (Sign-in and security, `at` opening it at a section) — beside Backups (`setUp`

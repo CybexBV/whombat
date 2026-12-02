@@ -8,6 +8,7 @@ import type {
   DossierKind,
   FinanceAccount,
   FinanceAdministration,
+  FinanceArchiveFolder,
   FinanceBankAccount,
   FinanceDocument,
   FinanceDossier,
@@ -39,6 +40,8 @@ import {
   addDossier,
   addEntry,
   addProposal,
+  archiveListOf,
+  archiveTreeOf,
   CHART,
   comparisonRows,
   dayOf,
@@ -322,7 +325,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const b = await body<{
           name: string;
           size: number;
-          purpose: 'dossier' | 'import';
+          purpose: 'dossier' | 'import' | 'keep';
           administrationId?: string;
         }>(req);
         const documentId = addDocument(
@@ -332,7 +335,9 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           'upload',
           null,
         );
-        if (b.purpose === 'dossier') {
+        if (b.purpose === 'dossier' || b.purpose === 'keep') {
+          // A document to keep is no invoice, in the business it was added in, asking nothing.
+          const keep = b.purpose === 'keep';
           addDossier(world, {
             key: `up${world.next++}`,
             sup: b.name.replace(/\.[a-z]+$/i, ''),
@@ -340,8 +345,9 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             date: today(),
             gross: null,
             rate: null,
-            admin: null,
-            status: 'new',
+            admin: keep ? (b.administrationId ?? null) : null,
+            status: keep ? 'not_invoice' : 'new',
+            ...(keep ? { kind: 'other' as const } : {}),
           });
           const d = world.dossiers[world.dossiers.length - 1] as FinanceDossier;
           d.documents = [
@@ -384,6 +390,22 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           pages: text ? [{ page: 1, text }] : [],
           truncated: false,
         });
+      }
+      case f.archiveTree.id:
+        return json(archiveTreeOf(world));
+      case f.archiveList.id: {
+        const staging = q('staging') === 'true' || q('staging') === '1';
+        const admin = q('administrationId') ?? null;
+        if (!admin && !staging) return refuse(400, 'bad_request', 'no_business');
+        return json(
+          archiveListOf(world, {
+            admin: staging ? null : admin,
+            year: Number(q('year')),
+            folder: q('folder') as FinanceArchiveFolder,
+            cursor: Number(q('cursor')?.replace('p', '') ?? 0),
+            limit: Number(q('limit') ?? 100),
+          }),
+        );
       }
       case f.dossiersList.id: {
         const only = q('administrationId');

@@ -30,6 +30,7 @@ import {
   DISK_USAGE_MINOR,
   EXPOSURE_MINOR,
   FINANCE_ADDRESS_MINOR,
+  FINANCE_FILES_MINOR,
   FINANCE_MINOR,
   FINANCE_TODO_MINOR,
   FIND_MY_MINOR,
@@ -116,8 +117,9 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_TODO_MINOR });
+    expect(FINANCE_FILES_MINOR).toBe(32);
+    expect(FINANCE_TODO_MINOR).toBe(33);
     expect(FINANCE_ADDRESS_MINOR).toBe(31);
-    expect(FINANCE_TODO_MINOR).toBe(32);
     expect(FINANCE_MINOR).toBe(30);
     expect(IGNORE_QUESTION_MINOR).toBe(29);
     expect(HELPDESK_MINOR).toBe(28);

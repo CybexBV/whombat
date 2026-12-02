@@ -11,8 +11,9 @@ are stored on it. One box holds up to 50 administrations.
 Built: the switch and who may use it, settings, the archive, document uploads and downloads, mail intake, dossiers
 with their routing, questions and Inbox items, imports (opening balances, audit files, bank statements, payroll runs,
 the accountant's VAT return), the ledger and the database's guards, booking proposals and bank matching, the
-journal's trail, the reports with the VAT return and the comparison with the accountant, the assistant's tools, and
-the web screens. The phone has no Finance screens: its links open the web app.
+journal's trail, the reports with the VAT return and the comparison with the accountant, the assistant's tools, the
+web screens, and the archive shown in Files on web and phone. The phone has no other Finance screens: its links open
+the web app.
 
 ## Where it lives
 
@@ -28,7 +29,7 @@ the web screens. The phone has no Finance screens: its links open the web app.
   - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
     accounts, months, the ledger, open items);
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
-  - `archive.ts` and `uploads.ts`;
+  - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
@@ -209,6 +210,33 @@ An upload goes in two steps:
 per page once extraction has read it; until then the status is `pending`. A download stream of
 `{type: 'finance-document', documentId}` sends the original, resumable by range. It is served as its own type when
 that is PDF, XML, CSV, plain text or a common picture, and as plain bytes otherwise.
+
+## Documents in Files
+
+Files shows the archive as a folder of its own, Finance, for the owner while Finance is on, on a box at session minor
+32. Files only shows it: the documents stay Finance's, open and download through the same `finance-document` stream,
+and nothing there renames, moves or removes one.
+
+`shelf.ts` works out where each document sits; nothing is stored for it. One query places every document: a dossier's
+documents in the dossier's business (none: staging) under a folder by its kind (`purchases` for purchase invoices and
+their credit notes, `sales` for sales invoices and theirs, `receipts`, `other` for kind other or not an invoice), and
+an import's file in the import's business under `imports`. A copy marked duplicate is left out, and so are mail Finance
+put aside and a document nothing placed yet. A document's day is the invoice date Finance read, else the day it arrived on the box's clock; its
+calendar year is the year folder. `finance.archiveTree` counts per business, year and folder (every business, one
+without documents too, staging last when it holds any); `finance.archiveList` pages one folder, newest day first, with
+the dossier or import each document belongs to and who an invoice is from or to.
+
+Adding a file in Files is an upload like any other. In `other` it goes with purpose `keep`: once read, `intake.ts` makes
+it a dossier that is no invoice (kind `other`) in the business it was added in, or in staging, asking nothing and
+making no supplier; its text is kept, so *Reopen* starts from it. Elsewhere it goes as `dossier`, with the business as
+a hint, and Finance files it as it reads it. `imports` takes nothing.
+
+The apps share the rules in `@whombat/client/finance/files`: when the folder shows (`financeFilesShown`, and a business
+exists), its addresses on the web (`/files/finance/<business|staging>/<year>/<folder>`), the levels (`shelfYears`
+adds this year, `shelfFolders` the four folders a file can go into, empty or not) and what an upload at a place is for.
+The web's screen is `apps/web/src/features/files/FinanceFilesScreen.tsx`; the phone's is
+`apps/mobile/src/screens/FinanceFilesScreen.tsx`, which adds a file, a photo from the library or one taken with the
+camera, and opens an original through the share sheet.
 
 ## Dossiers, routing and questions
 

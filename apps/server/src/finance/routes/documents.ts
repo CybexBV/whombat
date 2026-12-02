@@ -1,7 +1,8 @@
 /**
  * Finance's document routes (docs/architecture/finance.md): reserving an upload (its bytes come over the session,
- * `finance/uploads.ts`), an archived document with its sources, and the text Whombat read from it; dossiers (staging
- * included) with what the owner does with them and the payment Whombat sees for one, and Finance's questions.
+ * `finance/uploads.ts`), an archived document with its sources, and the text Whombat read from it; the archive as Files
+ * shows it (`../shelf`); dossiers (staging included) with what the owner does with them and the payment Whombat sees for
+ * one, and Finance's questions.
  */
 import { api } from '@whombat/core';
 import { asc, desc, eq } from 'drizzle-orm';
@@ -15,6 +16,7 @@ import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } 
 import { toFinanceDossier } from '../documents/views';
 import { financeRoute } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
+import { archiveList, archiveTree } from '../shelf';
 
 const F = api.finance;
 
@@ -73,6 +75,14 @@ export const financeDocumentRoutes: RouteDef[] = [
 
   financeRoute(F.documentsContent, async ({ access, services, params, query }) =>
     documentContent(services.db, access.burrow.id, params.documentId, query, DOCUMENT_TEXT_MAX_CHARS),
+  ),
+
+  financeRoute(F.archiveTree, async ({ access, services }) =>
+    archiveTree(services.db, access.burrow.id, access.burrow.timeZone),
+  ),
+
+  financeRoute(F.archiveList, async ({ access, services, query }) =>
+    archiveList(services.db, access.burrow.id, access.burrow.timeZone, query),
   ),
 
   financeRoute(F.dossiersList, async ({ access, services, query }) => {

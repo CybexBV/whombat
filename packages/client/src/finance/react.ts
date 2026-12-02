@@ -24,6 +24,7 @@ import type {
 import {
   type AnyEndpoint,
   api,
+  type FinanceArchiveFolder,
   FinanceDocumentStored,
   type FinanceProposalPosted,
   type FinanceUploadPurpose,
@@ -92,6 +93,8 @@ export const useFinancePeriods = read(f.periodsList);
 export const useFinanceDocument = read(f.documentsGet);
 export const useFinanceDocumentContent = read(f.documentsContent);
 export const useFinanceDossiers = read(f.dossiersList);
+/** Files → Finance: every business with documents, by year and folder, with counts (null waits). */
+export const useFinanceArchive = read(f.archiveTree);
 export const useFinanceDossier = read(f.dossiersGet);
 export const useFinanceQuestions = read(f.questionsList);
 /** Everything that waits for the owner, one item per subject (a box at `FINANCE_TODO_MINOR` or later). */
@@ -218,8 +221,31 @@ type PagedRead =
   | typeof f.questionsList
   | typeof f.todo
   | typeof f.entriesList
-  | typeof f.proposalsList;
+  | typeof f.proposalsList
+  | typeof f.archiveList;
 export const useFinanceComparison = read(f.reportsComparison);
+
+/** One folder of Files → Finance, newest day first, a page at a time with Show more (null waits). */
+export function useFinanceArchiveFolder(
+  burrow: string,
+  at: { administrationId: string | null; year: number; folder: FinanceArchiveFolder } | null,
+) {
+  return useFinancePages(
+    f.archiveList,
+    at
+      ? {
+          params: { burrow },
+          query: {
+            ...(at.administrationId ? { administrationId: at.administrationId } : { staging: true }),
+            year: at.year,
+            folder: at.folder,
+            limit: 100,
+          },
+        }
+      : null,
+    (page) => page.nextCursor,
+  );
+}
 export const useFinanceMailSources = read(f.mailSourcesList);
 export const useFinanceMailFolders = read(f.mailSourcesFolders);
 
@@ -401,7 +427,7 @@ export interface FinanceUploaded {
 }
 
 export interface FinanceUploadOptions {
-  /** An invoice or receipt (`dossier`), or a file for an import (`import`). */
+  /** An invoice or receipt (`dossier`), a file for an import (`import`), or a document only to keep (`keep`). */
   purpose: FinanceUploadPurpose;
   /** The business it was added in: a hint for which business it is, never a decision. */
   administrationId?: string | undefined;

@@ -45,6 +45,11 @@ export const BURROW_ROUTES = [
   '/files/dm/$room',
   '/files/direct/$id',
   '/files/pr/$number',
+  // Finance's documents in Files: the businesses, a business's years, a year's folders, one folder.
+  '/files/finance',
+  '/files/finance/$business',
+  '/files/finance/$business/$year',
+  '/files/finance/$business/$year/$folder',
   // The one-Whombat shell (app one-whombat-shell.md AP-1258…AP-1261, AP-1269): Needs you (Watch's address opens it,
   // needs-you-list.md NYL-05), task chats, a thing's page, Skills as a page, and everything Whombat did.
   '/needs-you',

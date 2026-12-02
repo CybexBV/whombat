@@ -10,6 +10,9 @@ them once they have been tried on Beta.
   answer right in place.
 - In Finance, a document shows what gets booked and whether it was already paid, and from To do you step through
   documents and approve each with Enter. Reports open on profit and loss, and the VAT return gives its answer first.
+- Files has a Finance folder for your businesses’ invoices and documents, sorted per business, year and kind, on the
+  web and on your phone. Add contracts and letters to Other documents to keep them, or take a photo of a receipt with
+  your phone.
 - When Finance reads all your received mail or your inbox, it keeps only what looks like an invoice and puts the
   rest aside, so letters and tickets stay out of your books and go back to your assistant. Put aside shows them, and
   “It’s an invoice” keeps one, and later mail from that sender too.

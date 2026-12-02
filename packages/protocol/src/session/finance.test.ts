@@ -6,12 +6,18 @@ import { ADMIN_SESSION_OPS, MEMBER_SESSION_OPS } from './members.js';
 import { DownloadResource, UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, type OperationSafety } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, EXPORT_READ_OPS, SECRET_API_OPS } from './operations.js';
-import { FINANCE_ADDRESS_MINOR, FINANCE_MINOR, FINANCE_TODO_MINOR, SESSION_PROTOCOL } from './version.js';
+import {
+  FINANCE_ADDRESS_MINOR,
+  FINANCE_FILES_MINOR,
+  FINANCE_MINOR,
+  FINANCE_TODO_MINOR,
+  SESSION_PROTOCOL,
+} from './version.js';
 
 const finance = [...API_OPERATIONS.values()].filter((spec) => financeOp(spec.op));
 const safety = OPERATION_SAFETY as Record<string, OperationSafety>;
 
-describe('Whombat Finance over the session (minor 30, its address look-up 31)', () => {
+describe('Whombat Finance over the session (minor 30, its address look-up 31, its documents in Files 32)', () => {
   it('is one op per Finance endpoint, at the current minor', () => {
     expect(finance.map((s) => s.op).sort()).toEqual(
       Object.keys(api.finance)
@@ -19,9 +25,10 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31)', 
         .sort(),
     );
     expect(FINANCE_MINOR).toBe(30);
-    // Looking up an address came one minor later.
+    // Looking up an address came one minor later, the documents in Files one after that, To do, the figures and the
+    // VAT answer one more.
     expect(FINANCE_ADDRESS_MINOR).toBe(31);
-    // To do, the figures and the VAT answer one more.
+    expect(FINANCE_FILES_MINOR).toBe(32);
     expect(FINANCE_TODO_MINOR).toBe(SESSION_PROTOCOL.minor);
   });
 

@@ -30,6 +30,15 @@ import {
   removeFileText,
   renamedText,
 } from '@whombat/client';
+import {
+  FINANCE_FILES_PATH,
+  financeDocumentsCount,
+  financeFilesCopy,
+  shelfHasRow,
+  shelfTotals,
+} from '@whombat/client/finance/files';
+import { useFinanceArchive } from '@whombat/client/finance/react';
+import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useFileRemove, useFilesList, useFilesSummary, useFileUpdate } from '@whombat/client/react';
 import { attachmentPreview, type FileEntry, formatFileSize, formatRecent, isPageSet } from '@whombat/core';
 import {
@@ -42,6 +51,7 @@ import {
   FileVideo,
   Layers,
   type LucideIcon,
+  ReceiptEuro,
 } from 'lucide-react';
 import { type DragEvent, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
@@ -54,7 +64,7 @@ import { Icon } from '../../components/Icon';
 import { EmptyNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { liveT } from '../../i18n/live';
+import { liveT, liveTranslator } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import composer from '../messaging/Composer.module.css';
@@ -188,6 +198,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
   const where = home ? FILES_COPY.title : filesWhereText(row, currentLocale());
   const shortWhere = home ? FILES_COPY.title : row.label;
   const others = useOtherConversations(burrow, home && !rawFolder ? conversationId : null);
+  const finance = useFinanceShelf(burrow, home && !rawFolder);
   const navigateHref = useNavigateHref();
   const toast = useToast();
   const viewer = useBurrowViewer(burrow);
@@ -372,7 +383,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
         ) : (
           <SkeletonRows count={5} avatarSize={28} lines={2} />
         )
-      ) : view.folders.length === 0 && view.files.length === 0 && others.length === 0 ? (
+      ) : view.folders.length === 0 && view.files.length === 0 && others.length === 0 && !finance ? (
         folder ? (
           <EmptyNote className={styles.empty}>{FILES_COPY.folderEmpty}</EmptyNote>
         ) : (
@@ -386,10 +397,11 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
         <div>
           <SectionLabel as="h2" className={styles.groupLabel}>
             {[
-              view.folders.length + others.length
-                ? view.folders.length + others.length === 1
-                  ? '1 FOLDER'
-                  : `${view.folders.length + others.length} FOLDERS`
+              view.folders.length + others.length + (finance ? 1 : 0)
+                ? liveTranslator().tp(
+                    'files.foldersCount',
+                    view.folders.length + others.length + (finance ? 1 : 0),
+                  )
                 : '',
               view.files.length ? filesCountText(view.files.length, currentLocale()).toUpperCase() : '',
             ]
@@ -406,6 +418,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
                   : liveT('files.inFolder', { folder: where })
             }
           >
+            {finance && <FinanceFolder burrow={burrow} totals={finance} now={now} />}
             {others.map((other) => (
               <OtherConversation key={other.conversationId} burrow={burrow} row={other} now={now} />
             ))}
@@ -599,8 +612,56 @@ function OtherConversation({ burrow, row, now }: { burrow: string; row: FilesCon
   );
 }
 
+/**
+ * Finance's documents as a folder at the top of Files (Whombat finance.md, “Documents in Files”): for the owner with
+ * Finance on, once it has a business (so a first document can be added from here too). Null when it doesn't show.
+ */
+function useFinanceShelf(burrow: string, home: boolean): ReturnType<typeof shelfTotals> | null {
+  const status = useFinanceStatus(burrow);
+  const shown = home && status.files;
+  const { data } = useFinanceArchive(shown ? { params: { burrow } } : null);
+  const totals = useMemo(() => shelfTotals(data), [data]);
+  return shown && shelfHasRow(data) ? totals : null;
+}
+
+/** The Finance folder's row: Finance's own mark and name over how many documents, their size and the last added. */
+function FinanceFolder({
+  burrow,
+  totals,
+  now,
+}: {
+  burrow: string;
+  totals: ReturnType<typeof shelfTotals>;
+  now: number;
+}) {
+  const { tag: uiLocale } = useWebI18n();
+  const copy = useLocaleWords(financeFilesCopy);
+  const viewer = useBurrowViewer(burrow);
+  return (
+    <li className={cx(styles.row, styles.fileRow, styles.folderRow)} data-files-finance="">
+      <span className={styles.icon} aria-hidden="true">
+        <Icon icon={ReceiptEuro} size={15} />
+      </span>
+      <div className={styles.what}>
+        <AppLink href={FINANCE_FILES_PATH} className={styles.rowLink}>
+          {copy.title}
+        </AppLink>
+        <span className={styles.meta}>{financeDocumentsCount(totals.count, currentLocale())}</span>
+      </div>
+      <span className={cx(styles.cell, styles.cellEnd)}>
+        {totals.count ? formatFileSize(totals.bytes) : ''}
+      </span>
+      <span className={cx(styles.cell, styles.fileWho)} />
+      <span className={cx(styles.cell, styles.cellEnd, styles.fileWhen)}>
+        {totals.lastAddedAt ? formatRecent(totals.lastAddedAt, now, viewer.timeZone, uiLocale) : ''}
+      </span>
+      <span />
+    </li>
+  );
+}
+
 /** Uploads on their way, as the composer's chips (BP-A12): name, status, a progress bar, Retry and ×. */
-function UploadChips({
+export function UploadChips({
   items,
   retryable,
   onRetry,

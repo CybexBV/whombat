@@ -45,6 +45,8 @@
  *   /files                          the conversations with files (files-space.md AP-773)
  *   /files/dm/chat|feedback  /files/direct/:id  /files/pr/:number[?repo=]
  *                                   one conversation's Files, ?folder=A/B (AP-774)
+ *   /files/finance[/:business[/:year[/:folder]]]
+ *                                   Finance's documents in Files (owner only; `staging` for those waiting for a business)
  *   /automation-runs/:number
  *   /reports                        Your reports to the Whombat Team (Whombat team-reports.md); ?draft= → /reports/new
  *   /reports/new                    a new report, ?draft=<id> the assistant's draft (its card's Edit)
@@ -87,6 +89,7 @@ import {
   redirect,
   useLocation,
   useNavigate,
+  useParams,
   useRouter,
   useSearch,
 } from '@tanstack/react-router';
@@ -202,6 +205,10 @@ const FilesScreen = lazyRouteComponent(() => import('../features/files/FilesScre
 const FilesSpaceScreen = lazyRouteComponent(
   () => import('../features/files/FilesSpaceScreen'),
   'FilesSpaceScreen',
+);
+const FinanceFilesScreen = lazyRouteComponent(
+  () => import('../features/files/FinanceFilesScreen'),
+  'FinanceFilesScreen',
 );
 const FinanceScreen = lazyRouteComponent(() => import('../features/finance/FinanceScreen'), 'FinanceScreen');
 const AutomationsScreen = lazyRouteComponent(
@@ -1193,6 +1200,42 @@ const filesPrRoute = createRoute({
   }),
 });
 
+// Finance's documents in Files: the businesses, then a business's years, a year's folders and a folder's documents.
+const filesFinancePage = withScreens([FinanceFilesScreen], function FilesFinancePage() {
+  const burrow = useOpenBurrow();
+  const { business, year, folder } = useParams({ strict: false }) as {
+    business?: string;
+    year?: string;
+    folder?: string;
+  };
+  const parts = [business, year, folder].filter((p): p is string => !!p);
+  return <FinanceFilesScreen burrow={burrow} parts={parts} />;
+});
+
+const filesFinanceRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'files/finance',
+  component: filesFinancePage,
+});
+
+const filesFinanceBusinessRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'files/finance/$business',
+  component: filesFinancePage,
+});
+
+const filesFinanceYearRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'files/finance/$business/$year',
+  component: filesFinancePage,
+});
+
+const filesFinanceFolderRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'files/finance/$business/$year/$folder',
+  component: filesFinancePage,
+});
+
 // Supervised automations (docs/decisions/automation-chat.md): the overview, one automation, a run.
 const automationsRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -1388,6 +1431,10 @@ export const routeTree = rootRoute.addChildren([
     filesDmRoute,
     filesDirectRoute,
     filesPrRoute,
+    filesFinanceRoute,
+    filesFinanceBusinessRoute,
+    filesFinanceYearRoute,
+    filesFinanceFolderRoute,
     teamReportsRoute,
     newTeamReportRoute,
     teamReportRoute,
