@@ -19,6 +19,7 @@ import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import { messages, runs } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
+import { financeAnswerLine, financeMessageIds } from '../runtime/finance-line';
 import { publishRun } from './runs';
 
 /** `Run.attention`'s length (contracts CT-197). */
@@ -73,7 +74,12 @@ export const awaitAnswer = defineCommand({
       question.provenance
     )
       return { attention: row.attention };
-    const attention = questionAttention(question.text);
+    // A Finance answer that asks keeps its words in the owner's private Chat: the run card, its line, its page and Work
+    // say the fixed line instead.
+    const finance = (await financeMessageIds(tx, [input.messageId])).size > 0;
+    const attention = finance
+      ? questionAttention(await financeAnswerLine(ctx.services, ctx.actor.shortName || ctx.actor.name))
+      : questionAttention(question.text);
     if (!attention || attention === row.attention) return { attention: row.attention };
     await tx.update(runs).set({ attention, updatedAt: ctx.now }).where(eq(runs.id, row.id));
     const event = await ctx.emit({

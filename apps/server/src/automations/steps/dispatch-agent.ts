@@ -10,15 +10,16 @@ import {
 import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { automationDispatchRuntime } from '../../chats/runtime-rules';
 import type { ApplyContext } from '../../commit/types';
-import type { Db, Tx } from '../../db/client';
+import type { Database, Db, Tx } from '../../db/client';
 import { automationRunSteps, automationRuns, dispatches, messages } from '../../db/schema/index';
 import { postMessage } from '../../domain/messages';
 import { billedTokensSum } from '../../domain/turn-usage';
 import { linkAttachments } from '../../files/commands';
 import { loadConversationRow } from '../../read/conversations';
 import { loadMessageRow } from '../../read/messages';
-import { agentRuntimeOf } from '../../read/principals';
+import { agentRuntimeOf, loadPrincipalRow } from '../../read/principals';
 import { publishDispatch } from '../../runtime/activity';
+import { financeAnswerLine, financeMessageIds } from '../../runtime/finance-line';
 import { outsidersTurn } from '../../runtime/person';
 import { againInstructions, againMarkOf, earlierTokensOf, fixPlaceOf } from '../again';
 import { automationAgent } from '../authority';
@@ -525,9 +526,10 @@ async function tokensToday(tx: Tx, automationId: string, now: Date): Promise<num
 
 /**
  * A step reads what its own dispatch posted inside the prompt’s thread. Older outsiders’ replies without a
- * dispatch id must carry the outsiders’ mark and fall inside the claim. Files never leave an outsiders’ step.
+ * dispatch id must carry the outsiders’ mark and fall inside the claim. Files never leave an outsiders’ step. A Finance
+ * answer is read as the fixed line, without its files.
  */
-export async function dispatchResult(tx: Db, step: AutomationStepRow, agentId: string) {
+export async function dispatchResult(tx: Database, step: AutomationStepRow, agentId: string) {
   const none = {
     text: '',
     reply: '',
@@ -576,19 +578,35 @@ export async function dispatchResult(tx: Db, step: AutomationStepRow, agentId: s
     )
     .orderBy(asc(messages.ord))
     .limit(20);
-  const text = rows
-    .map((m) => m.text)
-    .join('\n\n')
-    .slice(0, 8000);
+  // A Finance answer or card the turn posted (its turn had the owner's books in view, in their private Chat) becomes
+  // the fixed line before anything reads it: the result is what later steps, templates, conditions and the run's page
+  // read, and a later step may post it anywhere. Its files stay behind.
+  const marked = await financeMessageIds(
+    tx,
+    rows.map((m) => m.id),
+  );
+  const line = marked.size ? await financeAnswerLine({ db: tx }, await agentNameOf(tx, agentId)) : '';
+  const said = rows.map((m) => (marked.has(m.id) ? line : m.text));
+  const text = said.join('\n\n').slice(0, 8000);
   return {
     text,
     /** Its last message only (`{{steps.<id>.reply}}`, CT-322): what a recipe comments on GitHub, without a first line. */
-    reply: keepEnds(rows.at(-1)?.text ?? '', 8000),
+    reply: keepEnds(said.at(-1) ?? '', 8000),
     messageIds: rows.map((m) => m.id),
-    attachmentIds: outside ? [] : rows.flatMap((m) => m.attachmentIds ?? []).slice(0, 10),
+    attachmentIds: outside
+      ? []
+      : rows
+          .filter((m) => !marked.has(m.id))
+          .flatMap((m) => m.attachmentIds ?? [])
+          .slice(0, 10),
     /** Each message on its own (a verdict is read from the reply that starts with one). */
-    messageTexts: rows.map((m) => m.text),
+    messageTexts: said,
   };
+}
+
+async function agentNameOf(db: Db, agentId: string): Promise<string | null> {
+  const agent = await loadPrincipalRow(db, agentId);
+  return agent ? (agent.shortName ?? agent.name) : null;
 }
 
 /**
