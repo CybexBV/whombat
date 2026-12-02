@@ -625,9 +625,9 @@ time it gives that doesn't read whole (the statement's, a balance's, a line's bo
 is no 1 January), one whose element is there but empty, a zone more than 14 hours from UTC (`+14:59`), and a line's
 status element that isn't booked, pending, information or future, a status in the bank's own words (`Prtry`) included:
 never made up from the rest, nor a line left out unseen. A line without a status element is booked. The statement's
-start and end times (`FrDtTm`, `ToDtTm`, else the date-time of the balance that gives that end's day) are kept beside
-its days (`from_at`, `to_at`; a time without a zone is read as UTC). A statement is
-known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
+start and end times (`FrDtTm`, `ToDtTm`, else the date-time of the balance that gives that end's day, unless both
+balances are stamped with one moment) are kept beside its days (`from_at`, `to_at`; a time without a zone is read as
+UTC). A statement is known by what it says, whole (`statementFingerprint`: its reference, account, currency, days, balances and every line).
 One already there (by bank account and reference) with the same fingerprint, and no time both give that differs, is the
 same statement: the lines it lacks go in and the rest are skipped, so a statement that stopped after its first chunk
 goes on after a restart. Another fingerprint or other times under that reference is another statement, refused on the
