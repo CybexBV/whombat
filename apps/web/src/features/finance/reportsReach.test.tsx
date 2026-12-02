@@ -3,10 +3,11 @@
  * lines, each line's entry opening where it came from, and the VAT return's lines to review past the first 500 with
  * their true count; both read the pages shown again from the first when the books change, so a line booked near the
  * top never pushes one out between two pages. An open invoice keeps its due date when it was corrected or part paid.
+ * The comparison says it all matches only when it does: every figure supplied and compared, and VAT waiting on nothing.
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceEntry, LedgerRow, OpenItem } from '@whombat/core';
+import type { ComparisonRow, FinanceComparison, FinanceEntry, LedgerRow, OpenItem } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -339,5 +340,71 @@ describe('an open invoice', () => {
     });
     expect(owed.textContent).not.toMatch(/Part paid/);
     expect(owed.textContent).toMatch(/Due /);
+  });
+});
+
+describe('the comparison’s header', () => {
+  const row = (
+    status: ComparisonRow['status'],
+    scope: ComparisonRow['scope'] = 'account',
+  ): ComparisonRow => ({
+    scope,
+    key: scope === 'account' ? '1100' : '1a',
+    ...(scope === 'vat_rubric' ? { column: 'vat' as const } : {}),
+    name: scope === 'account' ? 'Bank' : null,
+    ours: 101000,
+    theirs: status === 'same' ? 101000 : 100000,
+    difference: status === 'same' ? 0 : 1000,
+    differenceId: status === 'same' ? null : 'fdf_header',
+    status,
+    explanation: status === 'explained' ? 'Bank costs booked late' : null,
+    explainedAt: status === 'explained' ? '2026-04-10T10:00:00.000Z' : null,
+  });
+  const header = async (cmp: Partial<FinanceComparison>) => {
+    const services = fixtureServices({ finance: 'seeded' });
+    answer(services, {
+      [f.reportsComparison.id]: (q) => ({
+        administrationId: HOLD,
+        period: q.period,
+        hasReference: { vat: true, balances: true },
+        rows: [],
+        ...cmp,
+      }),
+    });
+    renderApp(`/finance/reports?report=compare&admin=${HOLD}`, services);
+    return waitFor(() => {
+      const line = document.querySelector('[data-differences]');
+      expect(line).not.toBeNull();
+      return line as HTMLElement;
+    });
+  };
+
+  it('doesn’t say everything matches while an explained difference remains', async () => {
+    const line = await header({ rows: [row('explained')], vatToReview: 0 });
+    expect(line.getAttribute('data-explained')).toBe('1');
+    expect(line.hasAttribute('data-all-same')).toBe(false);
+    expect(line.textContent).not.toContain('Everything matches');
+    expect(line.textContent).toContain('explained');
+  });
+
+  it('says which of the accountant’s figures weren’t supplied', async () => {
+    const line = await header({ rows: [row('same')], hasReference: { vat: false, balances: true } });
+    expect(line.hasAttribute('data-all-same')).toBe(false);
+    expect(document.querySelector('[data-comparison-missing="vat"]')).not.toBeNull();
+    expect(document.querySelector('[data-comparison-missing="balances"]')).toBeNull();
+  });
+
+  it('shows the VAT return’s lines to review beside a VAT match', async () => {
+    const line = await header({ rows: [row('same', 'vat_rubric'), row('same')], vatToReview: 3 });
+    expect(line.hasAttribute('data-all-same')).toBe(false);
+    expect(
+      document.querySelector('[data-comparison-vat-review]')?.getAttribute('data-comparison-vat-review'),
+    ).toBe('3');
+  });
+
+  it('says everything matches when every figure was compared and agrees', async () => {
+    const line = await header({ rows: [row('same', 'vat_rubric'), row('same')], vatToReview: 0 });
+    expect(line.hasAttribute('data-all-same')).toBe(true);
+    expect(line.textContent).toContain('Everything matches');
   });
 });

@@ -43,7 +43,7 @@ import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { EntryTrail } from './JournalTab';
-import { daysLate, openDifferences, vatCoverage, vatDueDate, vatLines } from './model';
+import { comparisonState, daysLate, vatCoverage, vatDueDate, vatLines } from './model';
 import {
   BusinessSelect,
   Dot,
@@ -679,26 +679,49 @@ function Compare({
       />
     );
   const rows = cmp.data.rows;
-  const open = openDifferences(rows);
+  const state = comparisonState(cmp.data);
   const vatRows = rows.filter((r) => r.scope === 'vat_rubric');
   const accountRows = rows.filter((r) => r.scope === 'account');
   if (!cmp.data.hasReference.vat && !cmp.data.hasReference.balances)
     return <EmptyCard title={t('fin.cmp.noReference')} />;
   return (
     <>
-      <p className={fin.stateLine} data-differences={open}>
-        <Dot tone={open ? 'warn' : 'ok'} />
+      <p
+        className={fin.stateLine}
+        data-differences={state.open}
+        data-explained={state.explained}
+        data-all-same={state.allSame ? '' : undefined}
+      >
+        {/* Green only when everything was compared and agrees; an explained difference is still a difference. */}
+        <Dot tone={state.open ? 'warn' : state.allSame ? 'ok' : 'off'} />
         <span>
-          {open === 0
-            ? t('fin.cmp.allSame')
-            : file.data && last
-              ? fmt.tp('fin.cmp.state', open, {
+          {state.open
+            ? file.data && last
+              ? fmt.tp('fin.cmp.state', state.open, {
                   file: file.data.document.name,
                   date: fmt.dayShort(last.createdAt),
                 })
-              : fmt.tp('fin.cmp.stateNoFile', open)}
+              : fmt.tp('fin.cmp.stateNoFile', state.open)
+            : state.allSame
+              ? t('fin.cmp.allSame')
+              : state.explained
+                ? fmt.tp('fin.cmp.allExplained', state.explained)
+                : t('fin.cmp.comparedSame')}
+          {state.open && state.explained ? ` ${fmt.tp('fin.cmp.alsoExplained', state.explained)}` : null}
         </span>
       </p>
+      {state.missing.map((side) => (
+        <p key={side} className={fin.shadow} data-comparison-missing={side}>
+          <Icon icon={Info} size={16} />
+          <span>{t(side === 'vat' ? 'fin.cmp.noVatFigures' : 'fin.cmp.noBalanceFigures')}</span>
+        </p>
+      ))}
+      {state.vatToReview ? (
+        <p className={fin.shadow} data-comparison-vat-review={state.vatToReview}>
+          <Icon icon={Info} size={16} />
+          <span>{fmt.tp('fin.cmp.vatToReview', state.vatToReview)}</span>
+        </p>
+      ) : null}
       {vatRows.length ? (
         <CompareTable
           title={t('fin.rep.vat')}

@@ -1061,6 +1061,11 @@ export const FinanceComparison = z.object({
     .nullable()
     .optional(),
   rows: z.array(ComparisonRow),
+  /**
+   * The lines the period's VAT return from the books still waits on (to review): while any stay, its figures can still
+   * change, also where they match the accountant's now. Absent from older servers and while the comparison waits.
+   */
+  vatToReview: z.number().int().min(0).optional(),
 });
 export type FinanceComparison = z.infer<typeof FinanceComparison>;
 

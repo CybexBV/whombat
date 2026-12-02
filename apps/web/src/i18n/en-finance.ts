@@ -480,6 +480,23 @@ export const EN_FINANCE = {
     other: '{n} differences to explain.',
   },
   'fin.cmp.allSame': 'Everything matches the accountant’s figures.',
+  'fin.cmp.allExplained': {
+    one: 'No differences left to explain: the 1 difference is explained.',
+    other: 'No differences left to explain: all {n} differences are explained.',
+  },
+  'fin.cmp.alsoExplained': {
+    one: '1 other difference is explained.',
+    other: '{n} other differences are explained.',
+  },
+  'fin.cmp.comparedSame': 'The figures compared match the accountant’s.',
+  'fin.cmp.noVatFigures':
+    'The accountant’s VAT return for this period isn’t here, so the VAT isn’t compared.',
+  'fin.cmp.noBalanceFigures':
+    'The accountant’s balances for this period aren’t here, so the accounts aren’t compared.',
+  'fin.cmp.vatToReview': {
+    one: 'This VAT return still has 1 line to review, so its figures can still change.',
+    other: 'This VAT return still has {n} lines to review, so its figures can still change.',
+  },
   'fin.cmp.noReference': 'No figures from your accountant for this period yet. Import them under Import.',
   'fin.cmp.waiting':
     'Your accountant’s figures for this period are still coming in. The comparison shows once their import is done.',

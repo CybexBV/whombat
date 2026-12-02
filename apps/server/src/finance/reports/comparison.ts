@@ -11,6 +11,9 @@
  *   (`finance_reference_balances`, from an audit file or a CSV). An account the accountant's figures lack counts as
  *   zero there.
  *
+ * Beside them, how many lines the books' VAT return still waits on (to review): a VAT figure that matches now can still
+ * change while any stay.
+ *
  * Each difference is kept in `finance_differences` until the owner explains it. Reading the comparison keeps them up
  * to date (`trackDifferences`, in a command): a new difference is added as open, one whose amounts changed opens
  * again (the earlier explanation kept as it was), and an open one that went away is removed.
@@ -68,6 +71,8 @@ export interface ComparisonWaiting {
 export interface ComparedFigures {
   rows: Compared[];
   hasReference: { balances: boolean; vat: boolean };
+  /** The lines the books' VAT return for the period still waits on; null while the comparison waits. */
+  vatToReview: number | null;
   /** Set while the accountant's balances for the period are half replaced (see the header): nothing is compared. */
   waiting: ComparisonWaiting | null;
 }
@@ -131,7 +136,7 @@ async function figuresOf(
         and(eq(financeReferenceVat.adminId, administration.id), eq(financeReferenceVat.periodKey, period)),
       )
       .limit(1);
-    return { rows: [], hasReference: { balances: true, vat: vat !== undefined }, waiting };
+    return { rows: [], hasReference: { balances: true, vat: vat !== undefined }, vatToReview: null, waiting };
   }
   const [vat, refVat, ourBalances, refBalances] = await Promise.all([
     vatReport(db, administration, period),
@@ -203,7 +208,12 @@ async function figuresOf(
       theirs: ref.balance,
     });
   }
-  return { rows, hasReference: { balances: hasBalances, vat: hasVat }, waiting: null };
+  return {
+    rows,
+    hasReference: { balances: hasBalances, vat: hasVat },
+    vatToReview: vat.toReviewCount ?? vat.toReview.length,
+    waiting: null,
+  };
 }
 
 export async function storedDifferences(
@@ -326,6 +336,7 @@ export function comparisonView(
     period,
     hasReference: figures.hasReference,
     ...(figures.waiting ? { waiting: figures.waiting } : {}),
+    ...(figures.vatToReview === null ? {} : { vatToReview: figures.vatToReview }),
     rows: figures.rows
       .filter((f) => !scope || f.scope === scope)
       .map((f): ComparisonRow => {
