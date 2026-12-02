@@ -332,6 +332,65 @@ describe('an opening balance’s open invoice corrected', () => {
     expect(approved.statusCode, approved.body).toBe(200);
     expect(await item()).toMatchObject({ open: 5000, original: 8000 });
   });
+
+  it('comes to the first amount again when the correction is reversed, and only a payment reads as paid', async () => {
+    const adminId = await administration('Correction undone', '2027-01-01');
+    const itemsFile = (amount: string) =>
+      Buffer.from(
+        [
+          'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort',
+          `Example Trading B.V.;R1;15-12-2026;;${amount};debiteur`,
+        ].join('\n'),
+      );
+    let correction = '';
+    for (const [name, amount] of [
+      ['first', '100,00'],
+      ['corrected', '80,00'],
+    ] as const) {
+      const doc = await upload(`openstaande-posten-undo-${name}.csv`, itemsFile(amount), adminId);
+      const imp = await preview({ administrationId: adminId, kind: 'opening_csv', documentId: doc });
+      expect(await run(imp.id), name).toMatchObject({ status: 'done' });
+      correction = imp.id;
+    }
+    const item = async () => {
+      const res = await call('GET', `/reports/open-items?administrationId=${adminId}&at=2027-12-31`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().items[0];
+    };
+    const [entry] = await t.services.db
+      .select({ id: financeEntries.id })
+      .from(financeEntries)
+      .where(eq(financeEntries.importId, correction));
+    if (!entry) throw new Error('the correction posted no entry');
+    const reversed = await call('POST', `/entries/${entry.id}/reverse`, {
+      entryDate: '2027-01-10',
+      reason: 'Wrong file',
+      idempotencyKey: `undo-${entry.id}`,
+    });
+    expect(reversed.statusCode, reversed.body).toBe(200);
+    const undone = await item();
+    expect(undone).toMatchObject({ invoiceNumber: 'R1', open: 10000, original: 10000 });
+
+    // €30 of it paid in cash: €30 paid of €100, €70 open.
+    const made = await call('POST', '/proposals', {
+      administrationId: adminId,
+      kind: 'memorial',
+      entryDate: '2027-02-01',
+      description: 'Paid in cash',
+      lines: [
+        { ...cashLine('1000', 3000, 0) },
+        { ...cashLine('1300', 0, 3000), itemRef: undone.itemRef, counterpartyId: undone.counterpartyId },
+      ],
+    });
+    expect(made.statusCode, made.body).toBeLessThan(300);
+    const id = made.json().proposal.id as string;
+    const approved = await call('POST', `/proposals/${id}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `approve-${id}`,
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(await item()).toMatchObject({ open: 7000, original: 10000 });
+  });
 });
 
 /** A plain journal line for a proposal of the test's own. */
