@@ -224,6 +224,35 @@ describe('a bank line that says what a line stored before says', () => {
     expect(await stored(adminId)).toEqual({ statements: 2, lines: 2 });
   });
 
+  it('is a movement of its own in a third statement of the day, which runs on from the first through the second', async () => {
+    const adminId = await administration('Three coffees');
+    const iban = 'NL44INGB0001234523';
+    await bankAccount(adminId, iban);
+    const { morning, afternoon } = morningAndAfternoon(iban);
+    const evening = statement(
+      iban,
+      'EV-1',
+      ['2026-01-05T18:00:00', '2026-01-05T23:59:59'],
+      ['80.00', '70.00'],
+      plain('10.00', 'DBIT', '2026-01-05', 'Koffie'),
+    );
+    for (const [name, bytes] of [
+      ['am.xml', morning],
+      ['ev.xml', evening],
+      ['pm.xml', afternoon],
+    ] as const) {
+      const imp = await preview(adminId, name, bytes);
+      expect(imp.preview.problems, name).toEqual([]);
+      expect(imp.preview.counts.bankLinesNew, name).toBe(1);
+      expect((await run(imp.id)).import.status, name).toBe('done');
+    }
+    expect(await stored(adminId)).toEqual({ statements: 3, lines: 3 });
+    const again = await preview(adminId, 'day.xml', together(morning, afternoon, evening));
+    expect(again.preview.problems).toEqual([]);
+    expect(again.preview.counts).toMatchObject({ bankLines: 3, bankLinesNew: 0, bankLinesRepeated: 0 });
+    expect(again.preview.bank).toMatchObject({ opening: 10000, closing: 7000, linesOut: 3, addsUp: true });
+  });
+
   it('is the line again in an extract inside a longer statement', async () => {
     const adminId = await administration('Month and extract');
     const iban = 'NL56INGB0001234501';

@@ -62,7 +62,7 @@ import {
   type Relation,
   relation,
   type Span,
-  sharedMoney,
+  sharedLines,
   storedOn,
   type Verdict,
   verdicts,
@@ -154,7 +154,9 @@ function relating(
     if (!meets(n, q, day)) return 'same';
     const said = known.get(key);
     if (said) return said;
-    const r = relation(n, q, day, sharedMoney(mine.get(day) ?? [], theirs.get(key) ?? []));
+    const r = relation(n, q, day, sharedLines(mine.get(day) ?? [], theirs.get(key) ?? []), [
+      ...spans.values(),
+    ]);
     known.set(key, r);
     if (r !== 'unclear') besides?.push({ ref: statement, day, apart: r === 'apart' });
     return r;

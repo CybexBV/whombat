@@ -9,9 +9,12 @@
  * one whose part of the day holds this line's (an extract inside a longer statement, two exports that overlap).
  *
  * A statement's days don't say its hours. On a day where one statement ends and the other starts, the balances tell: the
- * other closes where this one opens (they run on, so the lines are two movements), or the money between those balances
- * is that of the lines both hold (they overlap there, so the lines are one). When both fit or neither does, Whombat can't
- * tell, and the line keeps the import from running (`unclear_repeat`) rather than being skipped or stored twice.
+ * money between the one's closing and the other's opening is what moved in the hours both hold, if they overlap: when
+ * the lines both hold make it, they overlap there and the lines are one; when no set of them can, they can't share a
+ * line and the lines are two movements (two €10 coffees, morning and afternoon). When only some of them make it, or
+ * all do but the two also run on (the morning closes where the evening opens, straight or through the statements
+ * between), Whombat can't tell, and the line keeps the import from running (`unclear_repeat`) rather than being skipped
+ * or stored twice.
  */
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -65,28 +68,80 @@ export function meets(n: Span, q: Span, day: string): boolean {
 }
 
 /**
- * How statement `n` stands to `q` on a day both have a line on, from their balances. `shared` is the money of the lines
- * both have on that day, each line as often as both have it (`sharedMoney`).
+ * How statement `n` stands to `q` on a day both have a line on, from their balances. `shared` is the money of each line
+ * both have on that day, as often as both have it (`sharedLines`); `others` are the account's other statements, through
+ * which one may run on from the other.
+ *
+ * Where one ends the day and the other starts it, the money between the one's closing and the other's opening is what
+ * moved in the hours both hold, if they overlap. All the shared lines make it: they overlap, so the lines are one
+ * (unless the two also run on, when both fit). No set of them can make it: they can't share a line, so the lines are
+ * two movements. Only some of them make it: Whombat can't tell.
  */
-export function relation(n: Span, q: Span, day: string, shared: bigint): Relation {
+export function relation(
+  n: Span,
+  q: Span,
+  day: string,
+  shared: readonly number[],
+  others: readonly Span[] = [],
+): Relation {
   const after = q.toDate === day && n.fromDate === day;
   const before = n.toDate === day && q.fromDate === day;
   // Neither ends the day where the other starts it (both start or both end on it, or one has the whole day): the part
   // of the day one has lies inside the other's.
   if (!after && !before) return 'same';
-  const apart = (after && q.closing === n.opening) || (before && n.closing === q.opening);
-  const same =
-    (after && BigInt(q.closing) - BigInt(n.opening) === shared) ||
-    (before && BigInt(n.closing) - BigInt(q.opening) === shared);
-  if (apart === same) return 'unclear';
-  return apart ? 'apart' : 'same';
+  const between = [
+    ...(after ? [BigInt(q.closing) - BigInt(n.opening)] : []),
+    ...(before ? [BigInt(n.closing) - BigInt(q.opening)] : []),
+  ];
+  const all = shared.reduce((sum, a) => sum + BigInt(a), 0n);
+  if (between.some((money) => money !== 0n && money === all)) {
+    const runsOn = (after && runsOnTo(q, n, day, others)) || (before && runsOnTo(n, q, day, others));
+    return runsOn ? 'unclear' : 'same';
+  }
+  return between.some((money) => someMake(shared, money)) ? 'unclear' : 'apart';
 }
 
-/** The money of the lines two lists both have, each line as often as both have it. */
-export function sharedMoney(
+/** Whether some of the amounts (at least one) add up to `target`; past what can be counted, as if they could. */
+function someMake(amounts: readonly number[], target: bigint): boolean {
+  let sums = new Set<bigint>();
+  for (const a of amounts) {
+    const next = new Set(sums);
+    next.add(BigInt(a));
+    for (const sum of sums) next.add(sum + BigInt(a));
+    if (next.has(target) || next.size > 50_000) return true;
+    sums = next;
+  }
+  return false;
+}
+
+/**
+ * Whether `to` runs on from `from` on `day`, straight (it opens where `from` closes) or through statements of `others`
+ * that each open where the one before closed: each starts that day where the one before ended.
+ */
+function runsOnTo(from: Span, to: Span, day: string, others: readonly Span[]): boolean {
+  const seen = new Set([from.ref]);
+  let ends = [from];
+  while (ends.length > 0) {
+    const next: Span[] = [];
+    for (const x of ends) {
+      if (x.toDate !== day) continue;
+      if (to.fromDate === day && x.closing === to.opening) return true;
+      for (const y of others)
+        if (!seen.has(y.ref) && y.ref !== to.ref && y.fromDate === day && x.closing === y.opening) {
+          seen.add(y.ref);
+          next.push(y);
+        }
+    }
+    ends = next;
+  }
+  return false;
+}
+
+/** The amounts of the lines two lists both have, each line as often as both have it. */
+export function sharedLines(
   mine: readonly { key: string; amount: number }[],
   theirs: readonly { key: string; amount: number }[],
-): bigint {
+): number[] {
   const counted = (list: readonly { key: string; amount: number }[]) => {
     const out = new Map<string, { n: number; amount: number }>();
     for (const l of list) {
@@ -97,12 +152,12 @@ export function sharedMoney(
     return out;
   };
   const theirsCounted = counted(theirs);
-  let sum = 0n;
+  const out: number[] = [];
   for (const [key, a] of counted(mine)) {
     const b = theirsCounted.get(key);
-    if (b) sum += BigInt(Math.min(a.n, b.n)) * BigInt(a.amount);
+    for (let i = 0; b && i < Math.min(a.n, b.n); i++) out.push(a.amount);
   }
-  return sum;
+  return out;
 }
 
 /**
@@ -139,7 +194,7 @@ export function verdicts(
   });
 }
 
-/** Lines grouped by day, as `sharedMoney` compares them. */
+/** Lines grouped by day, as `sharedLines` compares them. */
 export function byDay<T extends { day: string }>(lines: readonly T[]): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const l of lines) out.set(l.day, [...(out.get(l.day) ?? []), l]);
