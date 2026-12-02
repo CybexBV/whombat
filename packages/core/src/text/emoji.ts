@@ -509,3 +509,62 @@ export function searchEmoji(query: string, limit = 48): Emoji[] {
     .slice(0, Math.max(0, limit))
     .map((s) => s.e);
 }
+
+/*
+ * Emoji in a message's text, as people mean them: a picture shown in colour, not a symbol a text font draws. A character
+ * that is a picture by default (`😀`, `✅`, `⭐`), or one that is text by default made a picture by U+FE0F (`❤️`, `☀️`),
+ * with a skin tone, a tag sequence (`🏴󠁧󠁢󠁳󠁣󠁴󠁿`) and joined by U+200D into one (`👩‍💻`); a flag is two regional indicators and a
+ * keycap is a digit, `#` or `*` with U+20E3. A bare `©`, `™` or `↔` stays text. Code-point ranges, not the emoji
+ * property escapes, so the phone's JavaScript engine reads the same pattern.
+ */
+/** Pictures by default outside the supplementary plane (Unicode's Emoji_Presentation=Yes there). */
+const BMP_PICTURE =
+  '\\u231A\\u231B\\u23E9-\\u23EC\\u23F0\\u23F3\\u25FD\\u25FE\\u2614\\u2615\\u2648-\\u2653\\u267F\\u2693\\u26A1' +
+  '\\u26AA\\u26AB\\u26BD\\u26BE\\u26C4\\u26C5\\u26CE\\u26D4\\u26EA\\u26F2\\u26F3\\u26F5\\u26FA\\u26FD\\u2705' +
+  '\\u270A\\u270B\\u2728\\u274C\\u274E\\u2753-\\u2755\\u2757\\u2795-\\u2797\\u27B0\\u27BF\\u2B1B\\u2B1C\\u2B50\\u2B55';
+/** Text by default; a picture only with U+FE0F after it. */
+const BMP_TEXT =
+  '\\u00A9\\u00AE\\u203C\\u2049\\u2122\\u2139\\u2194-\\u2199\\u21A9\\u21AA\\u2300-\\u23FF\\u24C2\\u25AA-\\u25FE' +
+  '\\u2600-\\u27BF\\u2934\\u2935\\u2B05-\\u2B55\\u3030\\u303D\\u3297\\u3299';
+const PICTURE = `(?:[\\u{1F000}-\\u{1FAFF}]|[${BMP_PICTURE}]|[${BMP_TEXT}]\\uFE0F)\\uFE0F?[\\u{1F3FB}-\\u{1F3FF}]?(?:[\\u{E0020}-\\u{E007E}]+\\u{E007F})?`;
+const EMOJI_SEQUENCE = `(?:[\\u{1F1E6}-\\u{1F1FF}]{2}|[#*0-9]\\uFE0F?\\u20E3|${PICTURE}(?:\\u200D${PICTURE})*)`;
+
+/** A run of text, or one emoji (its whole sequence). */
+export interface EmojiPart {
+  text: string;
+  emoji: boolean;
+}
+
+/** The text cut into plain runs and single emoji, in order; joined again they are the text. */
+export function splitEmoji(text: string): EmojiPart[] {
+  const parts: EmojiPart[] = [];
+  let at = 0;
+  for (const match of text.matchAll(new RegExp(EMOJI_SEQUENCE, 'gu'))) {
+    const start = match.index ?? 0;
+    if (start > at) parts.push({ text: text.slice(at, start), emoji: false });
+    parts.push({ text: match[0], emoji: true });
+    at = start + match[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), emoji: false });
+  return parts;
+}
+
+/** Most emoji a message can hold and still be shown large, the way chat apps show a message of only a smiley or two. */
+export const LARGE_EMOJI_MAX = 3;
+
+/**
+ * How many emoji the text is, when it is only emoji (spaces between them allowed) and at most `max` of them; otherwise
+ * 0. `👍` is 1, `🎉 🎉` is 2, `ok 👍` and four emoji are 0.
+ */
+export function emojiOnlyCount(text: string, max = LARGE_EMOJI_MAX): number {
+  let count = 0;
+  for (const part of splitEmoji(text.trim())) {
+    if (!part.emoji) {
+      if (part.text.trim()) return 0;
+      continue;
+    }
+    count += 1;
+    if (count > max) return 0;
+  }
+  return count;
+}

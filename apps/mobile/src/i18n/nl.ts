@@ -229,6 +229,8 @@ export const NL = {
   'ui.more-reactions': 'Meer reacties',
   'ui.reactions': 'Reacties',
   'ui.search-emoji': 'Emoji zoeken',
+  'ui.add-an-emoji': 'Emoji toevoegen',
+  'ui.emoji-for-your-message': 'Emoji voor je bericht',
   'ui.no-emoji-match-that': 'Geen passende emoji gevonden.',
   'ui.takes-your-reaction-back': 'Trekt je reactie in',
   'ui.adds-your-reaction': 'Voegt je reactie toe',
