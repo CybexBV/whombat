@@ -5,6 +5,7 @@
  * a document's page was opened from. Anything else is dropped, so a stale or hand-made link still opens the page. The
  * old tabs' addresses (`/finance/questions`, `/finance/journal`) still open what took their place (`financeAlias`).
  */
+import { notFound, redirect } from '@tanstack/react-router';
 import { FINANCE_VIEWS, type FinanceView } from '@whombat/client/finance';
 import { AccountCode, FinanceAdministrationId, ImportKind, PeriodKey, QuestionReason } from '@whombat/core';
 import { FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
@@ -82,4 +83,20 @@ export function financeAlias(
   if (raw === 'questions') return { tab: 'todo', search };
   if (raw === 'journal') return { tab: 'reports', search: { ...search, report: 'bookings' } };
   return null;
+}
+
+/**
+ * Before `/finance/<page>` opens: an old tab's address (an Inbox item, a saved link) goes to what took its place, with
+ * what it carried, and a name that is no page is not found.
+ */
+export function guardFinanceTab(raw: string, search: FinanceSearch): void {
+  const alias = financeAlias(raw, search);
+  if (alias)
+    throw redirect({
+      to: '/finance/$tab',
+      params: { tab: alias.tab },
+      search: alias.search,
+      replace: true,
+    } as never);
+  if (!isFinanceTabParam(raw)) throw notFound();
 }

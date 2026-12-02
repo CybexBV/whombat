@@ -1,0 +1,72 @@
+/**
+ * Finance's To do and overview (Whombat finance.md, session minor 33): everything that waits for the owner in one list,
+ * and how each business is doing from its own books. Part of `financeEndpoints` (`finance.todo`, `finance.overview`),
+ * kept in a file of its own so the Finance contract stays readable.
+ */
+import { z } from 'zod';
+import { Cursor } from '../domain/common.js';
+import {
+  FINANCE_ADMINISTRATIONS_MAX,
+  FINANCE_LIST_MAX,
+  FinanceAdministrationId,
+  FinanceBusinessFigures,
+  FinanceTodoCounts,
+  FinanceTodoItem,
+  QuestionReason,
+  TodoGroup,
+} from '../domain/finance.js';
+import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+
+// The same paging and path as the rest of Finance's contract.
+const B = z.object({ burrow: BurrowParam });
+const Page = { cursor: Cursor.optional(), limit: limitQuery(50, FINANCE_LIST_MAX) };
+const NextCursor = Cursor.nullable();
+const P = '/burrows/:burrow/finance';
+
+export const FinanceTodoQuery = z.object({
+  administrationId: FinanceAdministrationId.optional(),
+  /** Only what waits for a business. */
+  staging: QueryBool.optional(),
+  /** One group; absent gives every group, `ready` first, then `choice`, then `look`. */
+  group: TodoGroup.optional(),
+  /** Only the questions with this reason (what an Inbox item opens); the counts stay over everything. */
+  reason: QuestionReason.optional(),
+  ...Page,
+});
+export const FinanceTodoList = z.object({
+  items: z.array(FinanceTodoItem).max(FINANCE_LIST_MAX),
+  nextCursor: NextCursor,
+  /** Over every page and every group, for the same business filter. */
+  counts: FinanceTodoCounts,
+});
+export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
+
+export const FinanceOverviewQuery = z.object({ administrationId: FinanceAdministrationId.optional() });
+export const FinanceOverview = z.object({
+  /** One per business, in the administrations list's order. */
+  businesses: z.array(FinanceBusinessFigures).max(FINANCE_ADMINISTRATIONS_MAX),
+});
+export type FinanceOverview = z.infer<typeof FinanceOverview>;
+
+export const financeTodoEndpoints = {
+  todo: endpoint({
+    id: 'finance.todo',
+    method: 'GET',
+    path: `${P}/todo`,
+    summary:
+      'Everything that waits for the owner in one list, one item per subject, grouped by the effort it asks (ready, choice, look).',
+    params: B,
+    query: FinanceTodoQuery,
+    response: FinanceTodoList,
+  }),
+  overview: endpoint({
+    id: 'finance.overview',
+    method: 'GET',
+    path: `${P}/overview`,
+    summary:
+      'How each business is doing from its own books: bank, result this year, VAT this period, owed both ways.',
+    params: B,
+    query: FinanceOverviewQuery,
+    response: FinanceOverview,
+  }),
+};

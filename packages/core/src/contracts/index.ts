@@ -97,6 +97,7 @@ export * from './errors.js';
 export * from './feedback.js';
 export * from './files.js';
 export * from './finance.js';
+export * from './finance-todo.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
 export * from './github.js';

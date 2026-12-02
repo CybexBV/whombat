@@ -36,7 +36,6 @@ import {
   FinanceBankLine,
   FinanceBankLineId,
   FinanceBankStatement,
-  FinanceBusinessFigures,
   FinanceComparison,
   FinanceCounterpartyId,
   FinanceDate,
@@ -61,8 +60,6 @@ import {
   FinanceQuestion,
   FinanceStatementId,
   FinanceStatus,
-  FinanceTodoCounts,
-  FinanceTodoItem,
   FxRate,
   Iban,
   ImportKind,
@@ -77,7 +74,6 @@ import {
   ProposalLine,
   ProposalStatus,
   QuestionReason,
-  TodoGroup,
   TrialBalance,
   VatCode,
   VatReport,
@@ -88,6 +84,7 @@ import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { OkResponse } from './errors.js';
+import { financeTodoEndpoints } from './finance-todo.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
 
@@ -945,33 +942,6 @@ export const FinanceMailSourceAnswer = z.object({ source: FinanceMailSource });
 
 export const FinanceMailBackfillBody = z.strictObject({ from: FinanceDate });
 
-/* To do and the overview ----------------------------------------------------------------------------------------- */
-
-export const FinanceTodoQuery = z.object({
-  administrationId: FinanceAdministrationId.optional(),
-  /** Only what waits for a business. */
-  staging: QueryBool.optional(),
-  /** One group; absent gives every group, `ready` first, then `choice`, then `look`. */
-  group: TodoGroup.optional(),
-  /** Only the questions with this reason (what an Inbox item opens); the counts stay over everything. */
-  reason: QuestionReason.optional(),
-  ...Page,
-});
-export const FinanceTodoList = z.object({
-  items: z.array(FinanceTodoItem).max(FINANCE_LIST_MAX),
-  nextCursor: NextCursor,
-  /** Over every page and every group, for the same business filter. */
-  counts: FinanceTodoCounts,
-});
-export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
-
-export const FinanceOverviewQuery = z.object({ administrationId: FinanceAdministrationId.optional() });
-export const FinanceOverview = z.object({
-  /** One per business, in the administrations list's order. */
-  businesses: z.array(FinanceBusinessFigures).max(FINANCE_ADMINISTRATIONS_MAX),
-});
-export type FinanceOverview = z.infer<typeof FinanceOverview>;
-
 /* Endpoints ------------------------------------------------------------------------------------------------------- */
 
 const P = '/burrows/:burrow/finance';
@@ -1228,26 +1198,7 @@ export const financeEndpoints = {
   }),
 
   // To do and the overview (session minor 33).
-  todo: endpoint({
-    id: 'finance.todo',
-    method: 'GET',
-    path: `${P}/todo`,
-    summary:
-      'Everything that waits for the owner in one list, one item per subject, grouped by the effort it asks (ready, choice, look).',
-    params: B,
-    query: FinanceTodoQuery,
-    response: FinanceTodoList,
-  }),
-  overview: endpoint({
-    id: 'finance.overview',
-    method: 'GET',
-    path: `${P}/overview`,
-    summary:
-      'How each business is doing from its own books: bank, result this year, VAT this period, owed both ways.',
-    params: B,
-    query: FinanceOverviewQuery,
-    response: FinanceOverview,
-  }),
+  ...financeTodoEndpoints,
 
   // Booking.
   proposalsList: endpoint({

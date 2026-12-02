@@ -107,12 +107,7 @@ import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
 import type { ReactNode } from 'react';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
-import {
-  type FinanceSearch,
-  financeAlias,
-  isFinanceTabParam,
-  validateFinanceSearch,
-} from '../features/finance/search';
+import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
 import {
   isTeamReportId,
   validateTeamReportFormSearch,
@@ -1309,18 +1304,7 @@ const financeTabRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'finance/$tab',
   validateSearch: validateFinanceSearch,
-  beforeLoad: ({ params, search }) => {
-    // The old tabs' addresses (an Inbox item, a saved link) open what took their place, with what they carried.
-    const alias = financeAlias(params.tab, search as FinanceSearch);
-    if (alias)
-      throw redirect({
-        to: '/finance/$tab',
-        params: { tab: alias.tab },
-        search: alias.search,
-        replace: true,
-      } as never);
-    if (!isFinanceTabParam(params.tab)) throw notFound();
-  },
+  beforeLoad: ({ params, search }) => guardFinanceTab(params.tab, search as FinanceSearch),
   component: withScreens([FinanceScreen], function FinanceTabRoute() {
     const { tab } = financeTabRoute.useParams();
     return <FinancePage tab={tab as FinanceView} />;
