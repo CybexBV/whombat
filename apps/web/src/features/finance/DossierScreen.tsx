@@ -28,7 +28,7 @@ import type {
   InvoiceFields,
   VatCode,
 } from '@whombat/core';
-import { api } from '@whombat/core/contracts';
+import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import {
   CURRENCY_EXPONENTS,
   currencyExponent,
@@ -941,7 +941,7 @@ function SameAs({
   const { t } = fmt;
   const [choice, setChoice] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
-  const asked = useSettled(typed.trim());
+  const asked = useSettled(typed.slice(0, FINANCE_SEARCH_MAX).trim());
   const list = useFinancePages(
     f.dossiersList,
     {

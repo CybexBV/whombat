@@ -400,14 +400,19 @@ export function splitEvenly(total: number, parts: number): number[] {
 /**
  * An amount a person typed to find an invoice (`1391,50`, `1.391,50`, `1,391.50`, `€ 12`) in a currency's minor units,
  * or null when it isn't one or has more decimals than the currency. Either language's way is read: a separator followed
- * by at most two digits is the decimal one, any other separates thousands. The box and the apps find the same invoices.
+ * by at most two digits is the decimal one, any other separates thousands. In a currency with three decimals the
+ * separator before three digits is the decimal one too (`12,345` is how a 12.345 dinar invoice is shown), unless it also
+ * stands earlier (`1,391,500`). The box and the apps find the same invoices.
  */
 export function searchedAmount(text: string, exponent = 2): number | null {
   const t = text.replace(/[€\s]/g, '');
   if (!/^\d[\d.,]*$/.test(t) || t.length > 20) return null;
   const last = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
-  const decimals = last >= 0 && t.length - last - 1 <= 2 ? t.slice(last + 1) : '';
-  const whole = (last >= 0 && decimals === t.slice(last + 1) ? t.slice(0, last) : t).replace(/[.,]/g, '');
+  const after = last >= 0 ? t.slice(last + 1) : '';
+  const decimal =
+    last >= 0 && (after.length <= 2 || (after.length <= exponent && t.indexOf(t.charAt(last)) === last));
+  const decimals = decimal ? after : '';
+  const whole = (decimal ? t.slice(0, last) : t).replace(/[.,]/g, '');
   if (!whole || whole.length > 15) return null;
   const fraction = decimals.replace(/0+$/, '');
   if (fraction.length > exponent) return null;

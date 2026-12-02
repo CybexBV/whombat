@@ -387,6 +387,9 @@ export const FinanceDocumentContent = z.object({
 });
 export type FinanceDocumentContent = z.infer<typeof FinanceDocumentContent>;
 
+/** The longest search the Documents list and the “same as” picker send; the screens cut what was typed to it. */
+export const FINANCE_SEARCH_MAX = 100;
+
 export const FinanceDossiersQuery = z.object({
   administrationId: FinanceAdministrationId.optional(),
   /** Only the dossiers waiting for an administration. */
@@ -402,7 +405,7 @@ export const FinanceDossiersQuery = z.object({
    * What the owner typed: only dossiers whose supplier or customer or invoice number holds it, or whose total is that
    * amount (`1391,50`, `1.391,50`, `1391.50`), taken before the page is cut.
    */
-  q: z.string().trim().max(100).optional(),
+  q: z.string().trim().max(FINANCE_SEARCH_MAX).optional(),
   ...Page,
 });
 /** How many dossiers each Documents filter holds, over every page. */

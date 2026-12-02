@@ -24,15 +24,13 @@ import {
   type ImportPreview,
 } from '@whombat/core';
 import { api, FINANCE_ERROR_CODES } from '@whombat/core/contracts';
-import { periodRange } from '@whombat/core/finance';
 import { Copy, FileText, Landmark, Upload } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
-import { importSummaryParts } from './model';
+import { importSummaryParts, periodsSince } from './model';
 import { BusinessSelect, Dot, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
-import { recentPeriods } from './ReportsTab';
 import { type FinanceSearch, STAGING } from './search';
 
 const KINDS: readonly { kind: ImportKind; format: string }[] = [
@@ -59,10 +57,7 @@ export function filedPeriods(
   admin: Pick<FinanceAdministration, 'vatPeriod' | 'startDate'>,
   day: string,
 ): string[] {
-  const count = admin.vatPeriod === 'month' ? 24 : admin.vatPeriod === 'quarter' ? 8 : 4;
-  const all = recentPeriods(admin.vatPeriod, day, count);
-  const since = all.filter((p) => periodRange(p).to >= admin.startDate);
-  return since.length > 0 ? since : all.slice(0, 1);
+  return periodsSince(admin.vatPeriod, day, admin.startDate);
 }
 
 export function ImportTab({

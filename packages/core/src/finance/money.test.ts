@@ -240,6 +240,11 @@ describe('an amount typed to find an invoice', () => {
     expect(searchedAmount('1391,00', 0)).toBe(1391);
     expect(searchedAmount('1391,50', 0)).toBeNull();
     expect(searchedAmount('12,5', 3)).toBe(12500);
+    // A three-decimal currency's amount as the list shows it; a separator that repeats still separates thousands.
+    expect(searchedAmount('12,345', 3)).toBe(12345);
+    expect(searchedAmount('1.391,500', 3)).toBe(1391500);
+    expect(searchedAmount('1,391,500', 3)).toBe(1391500000);
+    expect(searchedAmount('12,345', 2)).toBe(1234500);
     expect(searchedAmount('99999999999999999999')).toBeNull();
   });
 });

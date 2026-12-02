@@ -43,11 +43,11 @@ async function first<T>(services: AppServices, ep: (typeof f)[keyof typeof f], q
 
 /**
  * The box's answers to `ep` replaced by `answer`; every other read answered by the fixture world. Each query asked is
- * kept, in order.
+ * kept, in order, and one the box's contract refuses is refused here too.
  */
 function answer(
   services: AppServices,
-  ep: { id: string },
+  ep: { id: string; query?: { safeParse(value: unknown): { success: boolean } } },
   respond: (query: Query) => unknown | Promise<unknown>,
 ): Query[] {
   const asked: Query[] = [];
@@ -56,6 +56,12 @@ function answer(
     if (e.id !== ep.id) return call(e, input, options);
     const query = (input.query ?? {}) as Query;
     asked.push(query);
+    if (ep.query && !ep.query.safeParse(query).success)
+      return {
+        status: 400,
+        body: { error: { code: 'invalid_request', message: 'Not a query the box takes.' } },
+        requestId: `req_${ep.id}`,
+      };
     return { status: 200, body: await respond(query), requestId: `req_${ep.id}` };
   });
   return asked;
@@ -311,6 +317,22 @@ describe('Same as another…', () => {
     await waitFor(() => expect(within(dialog).getAllByRole('radio').length).toBeLessThan(before));
     for (const option of within(dialog).getAllByRole('radio'))
       expect(option.closest('label')?.textContent).toContain('Telecom');
+  });
+});
+
+describe('Same as another…, searched with a long paste', () => {
+  it('cuts it to what the box takes, so it finds nothing instead of failing', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const asked = answer(services, f.dossiersList, () => ({ dossiers: [], nextCursor: null }));
+    renderApp('/finance/documents/fds_fxcloud', services);
+    await waitFor(() => expect(document.querySelector('[data-finance-dossier="fds_fxcloud"]')).toBeTruthy());
+    await user.click(screen.getAllByRole('button', { name: 'Same as another…' })[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('searchbox'));
+    await user.paste('x'.repeat(150));
+    await waitFor(() => expect(within(dialog).getByText(/^Nothing matches/)).toBeTruthy());
+    expect(String(asked.at(-1)?.q)).toHaveLength(100);
   });
 });
 

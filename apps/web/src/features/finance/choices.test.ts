@@ -30,6 +30,10 @@ describe('the periods an accountant’s VAT return can be for', () => {
       '2027-01',
       '2026-12',
     ]);
+    // Books kept for years reach their first quarter, however long ago.
+    const years = filedPeriods({ vatPeriod: 'quarter', startDate: '2023-01-01' }, '2026-12-02');
+    expect(years).toHaveLength(16);
+    expect(years.at(-1)).toBe('2023-Q1');
     // Books that start after today still offer the period they start in.
     expect(filedPeriods({ vatPeriod: 'quarter', startDate: '2027-01-01' }, '2026-12-01')).toEqual([
       '2026-Q4',

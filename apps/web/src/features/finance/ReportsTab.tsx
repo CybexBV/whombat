@@ -17,23 +17,9 @@ import {
   useFinanceTrialBalance,
 } from '@whombat/client/finance/react';
 import { useTheAgent } from '@whombat/client/react';
-import type {
-  ComparisonRow,
-  FinanceAdministration,
-  OpenItem,
-  VatPeriod,
-  VatReport,
-  VatRubric,
-} from '@whombat/core';
+import type { ComparisonRow, FinanceAdministration, OpenItem, VatReport, VatRubric } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import {
-  addDays,
-  fiscalYearOf,
-  fiscalYearRange,
-  periodRange,
-  rubricColumns,
-  vatPeriodOf,
-} from '@whombat/core/finance';
+import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import { Check, Ellipsis, Info, List } from 'lucide-react';
 import { Fragment, useState } from 'react';
@@ -74,18 +60,6 @@ type Props = {
 
 /** The lines of an account's ledger read at once; the rest come a page at a time. */
 const LEDGER_PAGE = 200;
-
-/** The VAT periods to choose from, newest first: this one and those before it. */
-export function recentPeriods(kind: VatPeriod, day: string, count: number): string[] {
-  const out: string[] = [];
-  let at = day;
-  for (let i = 0; i < count; i++) {
-    const key = vatPeriodOf(at, kind);
-    out.push(key);
-    at = addDays(periodRange(key).from, -1);
-  }
-  return out;
-}
 
 /**
  * The days a trial balance choice covers. The server keeps a trial balance to one fiscal year: a year choice is the

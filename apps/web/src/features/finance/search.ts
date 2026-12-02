@@ -6,6 +6,7 @@
  */
 import { FINANCE_TABS, type FinanceTab } from '@whombat/client/finance';
 import { AccountCode, FinanceAdministrationId, ImportKind, PeriodKey, QuestionReason } from '@whombat/core';
+import { FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 
 type Raw = Record<string, unknown>;
 
@@ -50,7 +51,7 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   const reason = QuestionReason.safeParse(raw.reason);
   if (reason.success) out.reason = reason.data;
   if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not') out.filter = raw.filter;
-  if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, 100);
+  if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, FINANCE_SEARCH_MAX);
   if (raw.report === 'open' || raw.report === 'vat' || raw.report === 'compare') out.report = raw.report;
   if (PeriodKey.safeParse(raw.period).success) out.period = raw.period as string;
   if (AccountCode.safeParse(raw.account).success) out.account = raw.account as string;
