@@ -45,7 +45,7 @@ import {
   messages,
   principals,
 } from '../db/schema/index';
-import { isDeskQuestion } from '../desk/talk-mark';
+import { turnFromDesk } from '../desk/origin';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { askedFrom } from '../domain/wake';
@@ -169,6 +169,7 @@ type TurnRow = Pick<
   | 'mode'
   | 'runId'
   | 'search'
+  | 'fromDesk'
 >;
 
 /** The turn a retry tries again, followed back to the first one; null when it is gone or the chain is too long. */
@@ -222,7 +223,7 @@ export async function pastSessionsOf(db: Db | Tx, burrowId: string): Promise<'op
 
 /**
  * What started a turn that may read Finance (`financeReader`): the turn itself, or for a retry the first try, and the
- * message it answers. Null when the turn may not.
+ * message it answers (absent once it is deleted). Null when the turn may not.
  */
 async function readerStart(
   db: Db | Tx,
@@ -242,9 +243,14 @@ async function readerStart(
         .from(messages)
         .where(eq(messages.id, started.messageId))
     : [];
-  // A question asked at the desk is answered on a screen in a room, maybe aloud: the books never come into it, also when
-  // a turn from the phone answered with them earlier in the same thread.
-  if (said && isDeskQuestion(said)) return null;
+  // A turn from the desk is answered on a screen in a room, maybe aloud: the books never come into it, also when a turn
+  // from the phone answered with them earlier in the same thread. Where it came from is what was stored when it was
+  // made, so deleting the question meanwhile changes nothing; a turn whose origin can't be told (made before that was
+  // stored, its question gone) gets no Finance either.
+  for (const at of started === turn ? [turn] : [turn, started]) {
+    const question = at.messageId === started.messageId ? (said ?? null) : undefined;
+    if ((await turnFromDesk(db, at, question)) !== false) return null;
+  }
   return { started, said };
 }
 

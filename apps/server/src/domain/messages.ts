@@ -405,6 +405,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
           ],
           at: createdAt,
           runId: run.id,
+          // Where the request came from (a desk question by its client id), without reading it again.
+          request: { clientId: args.clientId ?? null },
           ...behalf,
           ...asked,
         });
@@ -422,6 +424,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       threadRootId: rootId ?? (opensThread ? id : null),
       requests: requests.filter((r) => !onRuns.has(r.agentId)),
       at: createdAt,
+      request: { clientId: args.clientId ?? null },
       ...behalf,
       ...asked,
       ...(args.planStep ? { planStep: args.planStep } : {}),

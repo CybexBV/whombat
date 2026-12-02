@@ -38,6 +38,7 @@ export async function liveDispatch(t: TestServer, options: LiveDispatchOptions =
       threadRootId: options.threadRootId ?? null,
       runId: options.runId ?? null,
       state: options.state ?? 'running',
+      fromDesk: false,
       runnerId: RUNNER,
       attempts: 1,
       createdAt: t.services.clock(),

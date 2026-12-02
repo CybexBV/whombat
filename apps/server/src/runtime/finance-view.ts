@@ -52,6 +52,7 @@ export type FinanceViewTurn = Pick<
   | 'mode'
   | 'runId'
   | 'search'
+  | 'fromDesk'
 > & { finance?: boolean };
 
 /**

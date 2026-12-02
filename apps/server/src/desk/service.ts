@@ -168,6 +168,7 @@ import {
 import { DisplayProbe } from './hardware';
 import { DeskLock, DeskPairing, type UnlockRequest } from './lock';
 import { deskShowOptions } from './options';
+import { atTheDesk } from './origin';
 import { type DeskTarget, deskTarget } from './person';
 import { hashPin, newPinRefusal, PIN_DIGITS_BEFORE, PIN_FREE_TRIES, pinTriesLeft, verifyPin } from './pin';
 import type { HostPower } from './power';
@@ -1267,11 +1268,10 @@ export class DeskService {
     scope: 'task' | 'agent' | null = null,
   ): Promise<void> {
     try {
-      const res = await this.services.pipeline.commit(
-        decideApproval,
-        { number, decision, ...(scope ? { scope } : {}) },
-        { burrowId: place.burrow.id, actorId: place.person.id },
-      );
+      const input = { number, decision, ...(scope ? { scope } : {}) };
+      const as = { burrowId: place.burrow.id, actorId: place.person.id };
+      // A yes or no given at the desk wakes a turn from the desk (desk/origin.ts), which never gets Finance.
+      const res = await atTheDesk(() => this.services.pipeline.commit(decideApproval, input, as));
       if (res.status !== 'ok') throw new DeskRefused(403, 'on_phone', DESK_WORDS.onPhone);
     } catch (err) {
       if (err instanceof DeskRefused) throw err;
