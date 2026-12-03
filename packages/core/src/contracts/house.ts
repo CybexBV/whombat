@@ -74,6 +74,9 @@ export const HOUSE_ERROR_CODES = [
   'invalid_group',
   'room_required',
   'invalid_cursor',
+  'room_screens_full',
+  'camera_invalid',
+  'room_not_assigned',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;

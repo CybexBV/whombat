@@ -233,7 +233,24 @@ import {
 import { FINANCE_EXPORT_READ_OPS, FINANCE_SECRET_OPS } from './finance.js';
 import { HostHardwareInput, HostHardwareOutput } from './hardware.js';
 import { HostMetricsInput, HostMetricsOutput } from './host.js';
-import { HouseWatchInput, HouseWatchOutput } from './house.js';
+import {
+  HouseRoomScreensAddInput,
+  HouseRoomScreensAddOutput,
+  HouseRoomScreensListInput,
+  HouseRoomScreensListOutput,
+  HouseRoomScreensRemoveInput,
+  HouseRoomScreensUpdateInput,
+  HouseRoomScreensUpdateOutput,
+  HouseWatchInput,
+  HouseWatchOutput,
+  isRoomScreenOp,
+  ScreenHouseActInput,
+  ScreenHouseActOutput,
+  ScreenHouseImageInput,
+  ScreenHouseImageOutput,
+  ScreenHouseStateInput,
+  ScreenHouseStateOutput,
+} from './house.js';
 import {
   LicenceRefreshInput,
   LicenceRefreshOutput,
@@ -726,6 +743,22 @@ const SESSION_SPECS = [
   session('viewing.set', ViewingSetInput, OkOutput, 'app', true, true),
   // Which House room this session currently has open for live frames (minor 42): memory of this session only.
   session('house.watch', HouseWatchInput, HouseWatchOutput, 'app', true, true),
+  // Whombat House room screens (minor 49): owner management and strictly room-scoped screen operations.
+  session('house.roomScreens.list', HouseRoomScreensListInput, HouseRoomScreensListOutput, 'app', false),
+  session(
+    'house.roomScreens.add',
+    HouseRoomScreensAddInput,
+    HouseRoomScreensAddOutput,
+    'app',
+    true,
+    false,
+    true,
+  ),
+  session('house.roomScreens.update', HouseRoomScreensUpdateInput, HouseRoomScreensUpdateOutput, 'app'),
+  session('house.roomScreens.remove', HouseRoomScreensRemoveInput, OkOutput, 'app'),
+  session('screen.house.state', ScreenHouseStateInput, ScreenHouseStateOutput, 'screen', false),
+  session('screen.house.act', ScreenHouseActInput, ScreenHouseActOutput, 'screen'),
+  session('screen.house.image', ScreenHouseImageInput, ScreenHouseImageOutput, 'screen', false),
   // Your passkey (4.20, session minor 25; Whombat one-passkey.md): one passkey under the own-address zone for every
   // Whombat of yours. `begin` is ephemeral; `record` asks control for the passkey's list and changes nothing here.
   session('personalPasskey.begin', PersonalPasskeyBeginInput, PersonalPasskeyBeginOutput, 'app', true, true),
@@ -1015,19 +1048,35 @@ export class OperationAllowlist {
 
   /**
    * Resolves a request's `op` for a session: `unknown_op` when not allowlisted, `enrollment_required` when an
-   * unenrolled endpoint asks for an `app` operation. A screen's endpoint (`screen`) resolves only `screen` operations,
-   * and nobody else does. A member's session (`member`, minor 24) resolves only `MEMBER_SESSION_OPS`, an admin's
-   * (`member` and `admin`, minor 26) also `ADMIN_SESSION_OPS`.
+   * unenrolled endpoint asks for an `app` operation. A room screen (`roomScreen`) resolves only `screen.house.*`
+   * operations; a desk screen (`screen`) resolves only desk `screen` operations; nobody else resolves any `screen`
+   * operation. A member's session (`member`, minor 24) resolves only `MEMBER_SESSION_OPS`, an admin's (`member` and
+   * `admin`, minor 26) also `ADMIN_SESSION_OPS`.
    */
   resolve(
     op: string,
-    session: { enrolled: boolean; screen?: boolean; member?: boolean; admin?: boolean },
+    session: {
+      enrolled: boolean;
+      screen?: boolean;
+      roomScreen?: boolean;
+      member?: boolean;
+      admin?: boolean;
+    },
   ): { ok: true; spec: OperationSpec } | { ok: false; code: 'unknown_op' | 'enrollment_required' } {
     const spec = this.specs.get(op);
     if (!spec) return { ok: false, code: 'unknown_op' };
-    // A screen's endpoint sees only the `screen` channel, and only it does; anything else is as if it didn't exist.
-    if (session.screen === true)
-      return spec.channel === 'screen' ? { ok: true, spec } : { ok: false, code: 'unknown_op' };
+    // A House room screen sees only `screen.house.*`; nothing from personal desk screens or `app` exists for it.
+    if (session.roomScreen === true) {
+      return spec.channel === 'screen' && isRoomScreenOp(op)
+        ? { ok: true, spec }
+        : { ok: false, code: 'unknown_op' };
+    }
+    // A desk screen's endpoint sees only desk `screen` ops, never House room-screen ops or `app` ops.
+    if (session.screen === true) {
+      return spec.channel === 'screen' && !isRoomScreenOp(op)
+        ? { ok: true, spec }
+        : { ok: false, code: 'unknown_op' };
+    }
     if (spec.channel === 'screen') return { ok: false, code: 'unknown_op' };
     // A member's session is deny by default: what isn't on its list doesn't exist for it, so the owner's rooms,
     // settings and approvals can't be reached by an op someone forgot to guard.

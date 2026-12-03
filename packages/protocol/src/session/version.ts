@@ -137,9 +137,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
- * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House).
+ * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 49
+ * adds Whombat House room screens (`house.roomScreens.*`, `screen.house.*`, `welcome.screenKind`, room-screen enrollment
+ * via `enroll.display.status`, and read-only room-scoped `house` subscriptions).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 42 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 49 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -246,6 +248,12 @@ export const FINANCE_ADDRESS_MATCH_MINOR = 41;
  * connection page's Controls.
  */
 export const HOUSE_MINOR = 42;
+
+/**
+ * Session protocol minor (major 5) with Whombat House room screens (`house.roomScreens.*`, `screen.house.*`,
+ * `welcome.screenKind`, and read-only room-scoped `house` subscriptions).
+ */
+export const HOUSE_ROOM_SCREENS_MINOR = 49;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -2,6 +2,16 @@ import type { HouseApiOpName } from '@whombat/core/contracts';
 import type { AssistantSetting } from './types.js';
 import { NONE } from './types.js';
 
+type HouseSessionOpName =
+  | 'house.watch'
+  | 'house.roomScreens.list'
+  | 'house.roomScreens.add'
+  | 'house.roomScreens.update'
+  | 'house.roomScreens.remove'
+  | 'screen.house.state'
+  | 'screen.house.act'
+  | 'screen.house.image';
+
 /**
  * Whombat House operations stay out of the assistant's generic settings tools.
  */
@@ -21,4 +31,11 @@ export const HOUSE_SETTINGS = {
   'house.rooms.set': NONE,
   'house.devices.set': NONE,
   'house.people.set': NONE,
-} as const satisfies Record<HouseApiOpName | 'house.watch', AssistantSetting>;
+  'house.roomScreens.list': NONE,
+  'house.roomScreens.add': NONE,
+  'house.roomScreens.update': NONE,
+  'house.roomScreens.remove': NONE,
+  'screen.house.state': NONE,
+  'screen.house.act': NONE,
+  'screen.house.image': NONE,
+} as const satisfies Record<HouseApiOpName | HouseSessionOpName, AssistantSetting>;
