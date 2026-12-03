@@ -29,6 +29,7 @@ import {
   currencyExponent,
   isFxRate,
   knownCurrencyExponent,
+  MoneyRangeError,
   percentOf,
   sameFxRate,
   sumMinor,
@@ -624,7 +625,7 @@ export function fxMisfits(lines: readonly ProposalLine[], baseCurrency: string):
       return [index];
     const signed = signedAmount(line);
     const source = Math.sign(signed) * (line.sourceAmount as number);
-    return convertMinor(source, line.fxRate as string, { from, to }) === signed ? [] : [index];
+    return inRange(() => convertMinor(source, line.fxRate as string, { from, to })) === signed ? [] : [index];
   });
 }
 
@@ -1165,10 +1166,19 @@ function pairAtRateOf(
     if (!baseCurrency) return true;
     if (from === null || to === null) return false;
     const signed = signedAmount(l);
-    return (
-      convertMinor(Math.sign(signed) * l.sourceAmount, purchase.fxRate as string, { from, to }) === signed
-    );
+    const source = Math.sign(signed) * l.sourceAmount;
+    return inRange(() => convertMinor(source, purchase.fxRate as string, { from, to })) === signed;
   });
+}
+
+/** A sum that may pass what a number holds exactly, or null when it does: a line like that fits nothing. */
+function inRange(sum: () => number): number | null {
+  try {
+    return sum();
+  } catch (err) {
+    if (err instanceof MoneyRangeError) return null;
+    throw err;
+  }
 }
 
 /**
@@ -1185,8 +1195,13 @@ function foreignReverseChargeVat(
   const to = baseCurrency ? knownCurrencyExponent(baseCurrency) : null;
   if (line.sourceAmount === null || line.fxRate === null || line.fxSource === null) return null;
   if (line.sourceCurrency === baseCurrency || from === null || to === null) return null;
-  const amount = percentOf(line.sourceAmount, rate);
-  return { amount, booked: Math.abs(convertMinor(amount, line.fxRate, { from, to })) };
+  // A rate that isn't one (zero, say), or amounts past what a number holds: `fxMisfits` says the line doesn't fit.
+  if (!isFxRate(line.fxRate) || line.sourceAmount < 0) return null;
+  const sourceAmount = line.sourceAmount;
+  const fxRate = line.fxRate;
+  const amount = inRange(() => percentOf(sourceAmount, rate));
+  const booked = amount === null ? null : inRange(() => convertMinor(amount, fxRate, { from, to }));
+  return amount === null || booked === null ? null : { amount, booked: Math.abs(booked) };
 }
 
 /**

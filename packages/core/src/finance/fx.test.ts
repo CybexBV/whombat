@@ -325,6 +325,23 @@ describe('linesAtFxRate', () => {
     expect(back.lines.some((l) => l.accountCode === '1520' || l.accountCode === '1530')).toBe(false);
   });
 
+  it('reads a rate of nothing, or amounts past what a number holds, as lines that don’t fit, never a failure', () => {
+    // A purchase under reverse charge without its pair, as an API caller could send it.
+    const lines = draft({ fields: usdInvoice(), fx: { rate: '0.95', source: 'manual' } });
+    const index = lines.findIndex((l) => l.accountCode === '4500');
+    const chosen = lines.map((l, i) =>
+      i === index ? { ...l, vatCode: 'non_eu_services' as const, vatRate: '21' } : l,
+    );
+    const zero = chosen.map((l) => (l.sourceAmount === null ? l : { ...l, fxRate: '0' }));
+    expect(reverseChargeMisfits(zero, ACCOUNTS, 'EUR')).toContain(index);
+    expect(fxMisfits(zero, 'EUR')).toContain(index);
+    const huge = chosen.map((l) =>
+      l.sourceAmount === null ? l : { ...l, sourceAmount: Number.MAX_SAFE_INTEGER, fxRate: '999999999' },
+    );
+    expect(reverseChargeMisfits(huge, ACCOUNTS, 'EUR')).toContain(index);
+    expect(fxMisfits(huge, 'EUR')).toContain(index);
+  });
+
   it('refuses a rate whose amounts pass what a number holds, without throwing', () => {
     const big = draft({
       fields: usdInvoice({
