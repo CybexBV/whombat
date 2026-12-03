@@ -627,23 +627,44 @@ export function checkHouseSequenceAllowed(
 // Idempotency (for crash-interrupted actions)
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Whether an interrupted capability command comes out the same when sent twice and may safely replay. */
+/**
+ * Whether an interrupted capability command comes out the same when sent twice and may safely replay.
+ * Fails closed: any unlisted action kind returns `false` so new commands are never replayed blindly.
+ */
 export function isHouseActionIdempotent(
   command: HouseActionCommand,
   capabilityKind?: HouseCapabilityKind,
   opts?: { isSiren?: boolean },
 ): boolean {
-  if (command.kind === 'toggle' || command.kind === 'press' || command.kind === 'activate_scene') {
-    return false;
+  const raw = command as { kind: string; command?: unknown; volume?: unknown };
+  switch (raw.kind) {
+    case 'turn_off':
+    case 'set_brightness':
+    case 'set_color_temp':
+    case 'set_color':
+    case 'set_cover':
+    case 'set_temperature':
+    case 'set_climate_mode':
+    case 'set_value':
+      return true;
+    case 'turn_on':
+      return capabilityKind !== 'valve' && !opts?.isSiren;
+    case 'door':
+      return raw.command === 'lock' || raw.command === 'arm_home' || raw.command === 'arm_away';
+    case 'set_media':
+      if (raw.command === undefined) {
+        return typeof raw.volume === 'number' && Number.isFinite(raw.volume);
+      }
+      return (
+        raw.command === 'play' ||
+        raw.command === 'pause' ||
+        raw.command === 'mute' ||
+        raw.command === 'unmute' ||
+        raw.command === 'volume'
+      );
+    default:
+      return false;
   }
-  if (command.kind === 'door') {
-    return command.command === 'lock' || command.command === 'arm_home' || command.command === 'arm_away';
-  }
-  if (command.kind === 'turn_on') {
-    if (capabilityKind === 'valve' || opts?.isSiren) return false;
-    return true;
-  }
-  return true;
 }
 
 /** Whether a helper operation comes out the same when applied twice. */

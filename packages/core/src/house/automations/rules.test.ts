@@ -1126,8 +1126,15 @@ describe('house automation allowlist (safety limits)', () => {
   it('classifies idempotent vs non-idempotent capability and helper actions', () => {
     expect(isHouseActionIdempotent({ kind: 'turn_off' }, 'light')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'turn_on' }, 'light')).toBe(true);
+    expect(isHouseActionIdempotent({ kind: 'set_brightness', brightness: 60 }, 'light')).toBe(true);
+    expect(isHouseActionIdempotent({ kind: 'set_color_temp', colorTempK: 3000 }, 'light')).toBe(true);
+    expect(isHouseActionIdempotent({ kind: 'set_color', rgb: [255, 200, 150] }, 'light')).toBe(true);
+    expect(isHouseActionIdempotent({ kind: 'set_cover', position: 50 }, 'cover')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'set_temperature', temperature: 20 }, 'climate')).toBe(true);
+    expect(isHouseActionIdempotent({ kind: 'set_climate_mode', mode: 'heat' }, 'climate')).toBe(true);
+    expect(isHouseActionIdempotent({ kind: 'set_value', value: 'eco' }, 'sensor')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'door', command: 'lock' }, 'lock')).toBe(true);
+    expect(isHouseActionIdempotent({ kind: 'door', command: 'arm_home' }, 'alarm')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'door', command: 'arm_away' }, 'alarm')).toBe(true);
 
     expect(isHouseActionIdempotent({ kind: 'toggle' }, 'light')).toBe(false);
@@ -1135,6 +1142,8 @@ describe('house automation allowlist (safety limits)', () => {
     expect(isHouseActionIdempotent({ kind: 'turn_off' }, 'valve')).toBe(true);
     expect(isHouseActionIdempotent({ kind: 'turn_on' }, 'switch', { isSiren: true })).toBe(false);
     expect(isHouseActionIdempotent({ kind: 'press' }, 'button')).toBe(false);
+    expect(isHouseActionIdempotent({ kind: 'activate_scene' }, 'scene')).toBe(false);
+    expect(isHouseActionIdempotent({ kind: 'door', command: 'unlock' }, 'lock')).toBe(false);
 
     expect(isHelperOperationIdempotent({ op: 'mode_on' })).toBe(true);
     expect(isHelperOperationIdempotent({ op: 'mode_toggle' })).toBe(false);
@@ -1142,6 +1151,28 @@ describe('house automation allowlist (safety limits)', () => {
     expect(isHelperOperationIdempotent({ op: 'number_increment', by: 1 })).toBe(false);
     expect(isHelperOperationIdempotent({ op: 'timer_cancel' })).toBe(true);
     expect(isHelperOperationIdempotent({ op: 'timer_start' })).toBe(false);
+  });
+
+  it('treats unknown action kinds as non-idempotent by default and handles set_media commands', () => {
+    const asCmd = (value: unknown) => value as Parameters<typeof isHouseActionIdempotent>[0];
+
+    // Fail-closed default: unknown kinds are never replayed after a crash.
+    expect(isHouseActionIdempotent(asCmd({ kind: 'unlisted_future_action' }))).toBe(false);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'step_volume_up' }), 'media')).toBe(false);
+
+    // Media transport & volume: play/pause/mute/unmute/volume are idempotent; next/previous/unknown are not.
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'play' }), 'media')).toBe(true);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'pause' }), 'media')).toBe(true);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'mute' }), 'media')).toBe(true);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'unmute' }), 'media')).toBe(true);
+    expect(
+      isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'volume', volume: 40 }), 'media'),
+    ).toBe(true);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', volume: 40 }), 'media')).toBe(true);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'next' }), 'media')).toBe(false);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'previous' }), 'media')).toBe(false);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media', command: 'play_pause' }), 'media')).toBe(false);
+    expect(isHouseActionIdempotent(asCmd({ kind: 'set_media' }), 'media')).toBe(false);
   });
 });
 
