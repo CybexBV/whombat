@@ -197,14 +197,28 @@ export function shelfFolders(business: FinanceArchiveBusiness, year: number): Sh
   });
 }
 
+/** What is known of a file added in Files: whether it is a photo, and whether the app and box know receipts. */
+export interface ShelfUploadKind {
+  photo?: boolean | undefined;
+  /** Session minor 45 (`FINANCE_RECEIPTS_MINOR`) or later: a receipt has a purpose of its own. */
+  receipts?: boolean | undefined;
+}
+
 /**
- * What a file added at a place is for: in Other documents it is kept (no invoice, asking nothing); anywhere else Finance
- * reads it as an invoice or receipt and files it where it belongs. Imported files come only through Finance's Import
- * (null: no adding there).
+ * What a file added at a place is for: in Other documents it is kept (no invoice, asking nothing); in Receipts it is a
+ * receipt, and so is a photo added outside a folder (a photo is nearly always a till receipt); anywhere else Finance
+ * reads it as an invoice or receipt and files it where it belongs (a photo in Purchases or Sales is a paper invoice).
+ * Imported files come only through Finance's Import (null: no adding there).
  */
-export function shelfUploadPurpose(place: FinanceShelfPlace): FinanceUploadPurpose | null {
+export function shelfUploadPurpose(
+  place: FinanceShelfPlace,
+  kind: ShelfUploadKind = {},
+): FinanceUploadPurpose | null {
   if (place.folder === 'imports') return null;
-  return place.folder === 'other' ? 'keep' : 'dossier';
+  if (place.folder === 'other') return 'keep';
+  if (kind.receipts && (place.folder === 'receipts' || (kind.photo && place.folder === undefined)))
+    return 'receipt';
+  return 'dossier';
 }
 
 /** The business an upload at a place names: its own, none for staging or the top (Finance works it out). */

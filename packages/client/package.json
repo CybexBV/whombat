@@ -36,6 +36,7 @@
     "./host/fake": "./src/host/fake.ts",
     "./finance": "./src/finance/index.ts",
     "./finance/files": "./src/finance/files.ts",
+    "./finance/photo": "./src/finance/photo.ts",
     "./finance/react": "./src/finance/react.ts",
     "./finance/status": "./src/finance/status.ts",
     "./hosts": "./src/hosts/index.ts",
