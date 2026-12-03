@@ -197,7 +197,8 @@ export function linesAtFxRate(
 
     if (lines.some((l) => !foreignOf(l) && !isRounding(l))) return refuse('not_faithful');
     // Each conversion is off by half a cent at most: more on the rounding lines is something else.
-    if (sumMinor(rounding.map((l) => Math.abs(signedAmount(l)))) > foreign.length) return refuse('not_faithful');
+    if (sumMinor(rounding.map((l) => Math.abs(signedAmount(l)))) > foreign.length)
+      return refuse('not_faithful');
     // In their own currency the lines add up to nothing, unless one was changed or a rate left one out.
     const own = sumMinor(foreign.map((l) => Math.sign(signedAmount(l)) * (l.sourceAmount as number)));
     if (own !== 0) return refuse('not_faithful');
