@@ -568,6 +568,46 @@ describe('the year-end checklist', () => {
     expect(card.querySelector('[data-year-end-stale]')).toBeNull();
   });
 
+  it('keeps a changed dividend amount on screen under its Yes when the legal form changes, until a save leaves it out', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    // The dividend was answered earlier, on another device.
+    const other = await services.client.request(api.finance.yearEndSave, {
+      params: { burrow: BURROW },
+      body: {
+        administrationId: HOLD,
+        fiscalYear: 2026,
+        answers: { dividend: true, dividendAmount: 1_000_000 },
+        expectedVersion: 0,
+        expectedFormKind: 'bv',
+        ...SEEN,
+      },
+    } as never);
+    expect(other.status).toBe('ok');
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(value(card, 'dividendAmount')).toBe('10000.00'));
+    // Only the amount changes here, and the business becomes an eenmanszaak elsewhere.
+    await user.clear(field(card, 'dividendAmount'));
+    await user.type(field(card, 'dividendAmount'), '12000');
+    await setFormElsewhere(services, 'eenmanszaak');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(card.querySelector('[data-year-end-stale]')).not.toBeNull());
+    await waitFor(() => expect(field(card, 'hours')).not.toBeNull());
+    // Named, and still on screen with its value and the Yes it follows.
+    expect(card.querySelector('[data-year-end-left-out]')?.getAttribute('data-year-end-left-out')).toBe(
+      'dividend',
+    );
+    expect(value(card, 'dividendAmount')).toBe('12000');
+    expect(choose(card, 'dividend', 'true').getAttribute('aria-pressed')).toBe('true');
+    // The next save leaves it out, as the card said; then it leaves the screen.
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(3));
+    expect(sent(calls, 2)).toMatchObject({ expectedFormKind: 'eenmanszaak', answers: {} });
+    await waitFor(() => expect(field(card, 'dividendAmount')).toBeNull());
+    expect(card.querySelector('[data-year-end-left-out]')).toBeNull();
+  });
+
   it('keeps the questions the owner is typing in when the legal form changes elsewhere and the list is read again', async () => {
     const user = userEvent.setup();
     const { calls, services } = open(REPORTS);

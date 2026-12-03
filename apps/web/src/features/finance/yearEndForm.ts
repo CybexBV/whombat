@@ -161,15 +161,23 @@ export function editedAnswers(
   return out;
 }
 
-/** A newer checklist under the owner's edits: what they changed stays as typed, the rest is the box's now. */
+/**
+ * A newer checklist under the owner's edits: what they changed stays as typed, the rest is the box's now. What the new
+ * checklist's legal form doesn't hold stays as the form had it, so a changed answer that form leaves out still shows with
+ * its question and the answer it follows (a dividend's amount under its *Yes*) until a save leaves it out; it is never
+ * sent.
+ */
 export function rebaseYearEnd(
   next: FinanceYearEnd,
   form: YearEndForm,
   locale: string,
   exp: number,
 ): YearEndForm {
+  const own = yearEndFieldsFor(next.formKind);
   const draft: Record<string, unknown> = { ...next.answers };
   const texts = yearEndTexts(next.answers, locale, exp);
+  for (const [key, v] of Object.entries(form.draft)) if (!own.has(key)) draft[key] = v;
+  for (const key of YEAR_END_NUMBERS) if (!own.has(key)) texts[key] = form.texts[key];
   for (const key of form.edited) {
     if (isNumber(key)) texts[key] = form.texts[key];
     else draft[key] = (form.draft as Record<string, unknown>)[key];
