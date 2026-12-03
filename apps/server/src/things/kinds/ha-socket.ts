@@ -70,6 +70,8 @@ export interface HaLive extends HaCommands {
   readonly open: boolean;
   /** Settles once the socket closed, whoever closed it. */
   readonly closed: Promise<void>;
+  /** True when the socket closed because a frame exceeded `maxPayload` (or WS close code 1009). */
+  readonly payloadTooLarge?: boolean;
   /**
    * How far Home Assistant's clock is ahead of this box's (ms; behind when below 0), from the time its answer to the
    * socket said (`Date`); null when it said none. Its own times (`last_changed`) are judged against its own clock.
@@ -95,6 +97,18 @@ interface Pending {
   onClose(): void;
 }
 
+export interface HaCloseInfo {
+  payloadTooLarge: boolean;
+}
+
+function isPayloadTooLargeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  if (code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') return true;
+  const msg = (err as { message?: unknown }).message;
+  return typeof msg === 'string' && /max payload/i.test(msg);
+}
+
 /**
  * A socket's messages from the moment it was made (Home Assistant asks for the sign-in as soon as it opens, before
  * anyone may be listening): `next` takes them one by one, `each` hands over the rest and every later one.
@@ -102,7 +116,7 @@ interface Pending {
 export interface MessageBuffer {
   readonly ws: WebSocket;
   next(ms: number): Promise<Record<string, unknown>>;
-  each(handler: (message: Record<string, unknown>) => void, onClose: () => void): void;
+  each(handler: (message: Record<string, unknown>) => void, onClose: (info: HaCloseInfo) => void): void;
 }
 
 /** Buffers a socket's messages; call it right after making the socket. */
@@ -110,7 +124,8 @@ export function bufferMessages(ws: WebSocket): MessageBuffer {
   const queue: Record<string, unknown>[] = [];
   let waiter: ((m: Record<string, unknown> | null) => void) | null = null;
   let handler: ((m: Record<string, unknown>) => void) | null = null;
-  let closedHandler: (() => void) | null = null;
+  let closedHandler: ((info: HaCloseInfo) => void) | null = null;
+  let closeInfo: HaCloseInfo = { payloadTooLarge: false };
   let closed = false;
   ws.on('message', (data) => {
     let message: Record<string, unknown>;
@@ -134,10 +149,16 @@ export function bufferMessages(ws: WebSocket): MessageBuffer {
       waiter = null;
       w(null);
     }
-    closedHandler?.();
+    closedHandler?.(closeInfo);
   };
-  ws.on('close', onEnd);
-  ws.on('error', onEnd);
+  ws.on('close', (code) => {
+    if (code === 1009) closeInfo = { payloadTooLarge: true };
+    onEnd();
+  });
+  ws.on('error', (err) => {
+    if (isPayloadTooLargeError(err)) closeInfo = { payloadTooLarge: true };
+    onEnd();
+  });
   return {
     ws,
     next(ms) {
@@ -160,7 +181,7 @@ export function bufferMessages(ws: WebSocket): MessageBuffer {
       handler = h;
       closedHandler = onClose;
       for (const m of queue.splice(0)) h(m);
-      if (closed) onClose();
+      if (closed) onClose(closeInfo);
     },
   };
 }
@@ -185,6 +206,7 @@ export async function haSession(
 
   let nextId = 1;
   let isOpen = true;
+  let payloadTooLarge = false;
   const pending = new Map<number, Pending>();
   let ended: () => void = () => undefined;
   const closed = new Promise<void>((resolve) => {
@@ -195,8 +217,9 @@ export async function haSession(
       const id = typeof message.id === 'number' ? message.id : null;
       if (id !== null) pending.get(id)?.onMessage(message);
     },
-    () => {
+    (info) => {
       isOpen = false;
+      payloadTooLarge = info.payloadTooLarge;
       for (const p of [...pending.values()]) p.onClose();
       pending.clear();
       ended();
@@ -308,6 +331,9 @@ export async function haSession(
     haVersion,
     get open() {
       return isOpen;
+    },
+    get payloadTooLarge() {
+      return payloadTooLarge;
     },
     closed,
     subscribeHandle,
@@ -450,7 +476,8 @@ export async function openHomeAssistant(
       throw problemOf(err, 'Home Assistant');
     }
     try {
-      return { ...(await haSession(buffer, token)), clockAheadMs: buffer.clockAheadMs };
+      const session = await haSession(buffer, token);
+      return Object.assign(session, { clockAheadMs: buffer.clockAheadMs });
     } catch (err) {
       buffer.ws.terminate();
       throw err;

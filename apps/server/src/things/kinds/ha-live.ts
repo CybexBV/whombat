@@ -59,13 +59,15 @@ export interface HaSubscriptionSpec {
   /** Called once the subscription is confirmed (or immediately before its first event). */
   onSubscribed?: (clockAheadMs: number | null) => void;
   /** Called when the underlying socket drops before reconnecting. */
-  onDisconnected?: (downSince: Date) => void;
+  onDisconnected?: (downSince: Date, info?: { payloadTooLarge?: boolean }) => void;
 }
 
 export interface HaConnectionHealth {
   connected: boolean;
   downSince: Date | null;
   clockAheadMs: number | null;
+  /** True only on a disconnect notification caused by exceeding `maxPayload`. */
+  payloadTooLarge?: boolean;
 }
 
 export interface HaServiceCallResult {
@@ -339,6 +341,25 @@ class SharedHaConnection {
     }
   }
 
+  /**
+   * Schedules a quick reconnect after a subscriber narrowed its subscriptions in response to
+   * a `maxPayload` socket close. No-op if the socket is already open, opening, closed, or idle.
+   */
+  scheduleFastReconnect(): void {
+    if (this.#closed || this.idle || this.#ha?.open || this.#opening) return;
+    if (this.#timer) {
+      clearTimeout(this.#timer);
+      this.#timer = null;
+    }
+    this.#backoff = null;
+    const delay = Math.min(this.timing.backoffFirstMs, 25);
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      if (!this.#closed && !this.idle) void this.#openNow();
+    }, delay);
+    this.#timer.unref?.();
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
@@ -425,8 +446,10 @@ class SharedHaConnection {
     return this.#row;
   }
 
-  #notifyHealth(): void {
-    const h = this.health();
+  #notifyHealth(payloadTooLarge = false): void {
+    const h: HaConnectionHealth = payloadTooLarge
+      ? { ...this.health(), payloadTooLarge: true }
+      : this.health();
     for (const listener of this.#healthListeners) {
       try {
         listener(h);
@@ -512,10 +535,10 @@ class SharedHaConnection {
     this.#clockAheadMs = ha.clockAheadMs ?? null;
     this.#openedAt = this.services.clock().getTime();
     this.#downSince = null;
-    this.#notifyHealth();
 
     void ha.closed.then(() => {
       if (this.#ha !== ha) return;
+      const payloadTooLarge = Boolean(ha.payloadTooLarge);
       this.#ha = null;
       this.#haTarget = null;
       if (this.#pinger) {
@@ -531,12 +554,17 @@ class SharedHaConnection {
         entry.retryBackoff = null;
       }
       if (!this.#closed) {
-        this.#markDown();
-        const since = this.#downSince ?? this.services.clock();
-        for (const entry of this.#subs.values()) {
-          entry.spec.onDisconnected?.(since);
-        }
+        // Schedule reconnect before notifying so any subscription update inside listeners won't race `#openNow`.
         if (!this.idle) this.#scheduleReconnect();
+        this.#markDown(payloadTooLarge);
+        const since = this.#downSince ?? this.services.clock();
+        for (const entry of [...this.#subs.values()]) {
+          entry.spec.onDisconnected?.(since, { payloadTooLarge });
+        }
+        if (this.idle && this.#timer) {
+          clearTimeout(this.#timer);
+          this.#timer = null;
+        }
       }
     });
 
@@ -547,10 +575,12 @@ class SharedHaConnection {
     }, PING_EVERY_MS);
     this.#pinger.unref?.();
 
-    // Attach every registered subscription independently on this open socket.
+    // Attach pre-existing subscriptions before firing health listeners so a listener adding a new
+    // subscription on connect attaches once instead of twice.
     for (const [key, entry] of [...this.#subs.entries()]) {
       void this.#attachSub(ha, key, entry);
     }
+    this.#notifyHealth();
     return ha;
   }
 
@@ -619,9 +649,9 @@ class SharedHaConnection {
     markSubscribed();
   }
 
-  #markDown(): void {
+  #markDown(payloadTooLarge = false): void {
     if (!this.#downSince) this.#downSince = this.services.clock();
-    this.#notifyHealth();
+    this.#notifyHealth(payloadTooLarge);
   }
 
   #scheduleReconnect(): void {
@@ -811,6 +841,10 @@ export class HaLivePool {
     const raw = res.result as { context?: { id?: unknown } } | null;
     const contextId = typeof raw?.context?.id === 'string' ? raw.context.id : null;
     return { ok: true, contextId, code: null, message: null };
+  }
+
+  scheduleFastReconnect(connectionId: string): void {
+    this.#connections.get(connectionId)?.scheduleFastReconnect();
   }
 
   closeConnection(connectionId: string): void {
