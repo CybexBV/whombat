@@ -82,6 +82,7 @@ import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
+import { financeIcpEndpoints } from './finance-icp-kor.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePackageEndpoints } from './finance-package.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
@@ -940,6 +941,8 @@ export const FinanceCsvReport = z.enum([
   'vat',
   'comparison',
   'accountant',
+  'icp',
+  'eu_kor',
 ]);
 export const FinanceCsvQuery = z.object({
   administrationId: FinanceAdministrationId,
@@ -1467,6 +1470,7 @@ export const financeEndpoints = {
     contentType: 'text/csv',
   }),
   ...financePackageEndpoints,
+  ...financeIcpEndpoints,
 
   // Mail intake and its test run (session minor 35).
   ...financeMailEndpoints,

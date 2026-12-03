@@ -34,6 +34,7 @@ import {
   FINANCE_FILES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -124,7 +125,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PERIOD_PACKAGE_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ICP_MINOR });
+    expect(FINANCE_ICP_MINOR).toBe(50);
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(46);
     expect(FINANCE_VAT_SCHEME_MINOR).toBe(43);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);

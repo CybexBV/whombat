@@ -46,6 +46,8 @@ import {
   VatSchemePeriod,
 } from './finance-types.js';
 
+import { OverviewThresholdNote } from './finance-icp-kor.js';
+export * from './finance-icp-kor.js';
 export * from './finance-imports.js';
 export * from './finance-types.js';
 
@@ -100,6 +102,18 @@ export const FinanceAdministration = z.object({
     .array(z.lazy(() => AccountRole))
     .max(20)
     .optional(),
+  /** Chosen ICP listing cadence (omitted below FINANCE_ICP_MINOR; defaults to `quarter`). */
+  icpPeriod: VatPeriod.nullable().optional(),
+  /** Whether the business holds a written Belastingdienst permit for yearly ICP (omitted below FINANCE_ICP_MINOR). */
+  icpYearlyPermit: z.boolean().optional(),
+  /** Due date named on the yearly ICP permit (omitted below FINANCE_ICP_MINOR). */
+  icpYearlyPermitDue: FinanceDate.nullable().optional(),
+  /** Whether the business participates in EU-wide KOR (EU-KOR, €100,000 limit; omitted below FINANCE_ICP_MINOR). */
+  euKor: z.boolean().optional(),
+  /** Other EU countries where the business applies EU-KOR (omitted below FINANCE_ICP_MINOR). */
+  euKorCountries: z.array(CountryCode).max(30).optional(),
+  /** Whether the business charges foreign EU VAT on B2C distance sales from €0 (omitted below FINANCE_ICP_MINOR). */
+  distanceSalesOptedForeign: z.boolean().optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -804,6 +818,15 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   // A purchase drafted at the full amount (VAT as cost) dated on a standard VAT day (left out below
   // FINANCE_VAT_SCHEME_MINOR).
   z.object({ code: z.literal('vat_gross_in_returns') }),
+  // A sales draft in a KOR period that pushes calendar-year KOR turnover above €20,000 (from FINANCE_ICP_MINOR).
+  z.object({
+    code: z.literal('kor_threshold_crossed'),
+    turnoverBefore: MinorAmount,
+    saleAmount: MinorAmount,
+    limit: MinorAmount,
+    effectiveFrom: FinanceDate,
+    taxed: z.boolean(),
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -1440,6 +1463,8 @@ export const FinanceBusinessFigures = z.object({
   receivable: FinanceOwed,
   /** The business owes (payables) today. */
   payable: FinanceOwed,
+  /** VAT thresholds near or above their limit (omitted below FINANCE_ICP_MINOR or when none apply). */
+  thresholds: z.array(OverviewThresholdNote).max(10).optional(),
 });
 export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;
 

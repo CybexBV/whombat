@@ -1006,6 +1006,8 @@ const TABLE = {
   'finance.reportsVat': READ,
   'finance.reportsComparison': READ,
   'finance.reportsAccountant': READ,
+  'finance.reportsIcp': READ,
+  'finance.reportsThresholds': READ,
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,

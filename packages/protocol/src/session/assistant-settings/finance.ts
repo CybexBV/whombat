@@ -66,6 +66,8 @@ export const FINANCE_SETTINGS = {
   'finance.reportsVat': NONE,
   'finance.reportsComparison': NONE,
   'finance.reportsAccountant': NONE,
+  'finance.reportsIcp': NONE,
+  'finance.reportsThresholds': NONE,
   'finance.differencesExplain': NONE,
   'finance.referenceSetVat': NONE,
   'finance.exportsCsv': NONE,

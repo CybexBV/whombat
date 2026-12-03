@@ -137,9 +137,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 43 is dated VAT
  * schemes (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT
- * reporting; minor 46 is the streamed period package for the accountant (`finance.exportsPackage`).
+ * reporting; minor 46 is the streamed period package for the accountant (`finance.exportsPackage`); minor 50 is the
+ * Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters (`finance.reportsThresholds`, KOR €20,000, EU-KOR
+ * €100,000 + quarterly turnover report, €10,000 distance sales, €50,000 ICP goods), crossing-sale `look` reason,
+ * Overview threshold notes, and the `icp` period-package section.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 50 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -247,6 +250,14 @@ export const FINANCE_VAT_SCHEME_MINOR = 43;
  * ZIP export stream per quarter or year). Below it the web hides the period package action and the op is absent.
  */
 export const FINANCE_PERIOD_PACKAGE_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5) for Finance's ICP listing and VAT threshold counters (`finance.reportsIcp`,
+ * `finance.reportsThresholds`, CSV `'icp'` / `'eu_kor'`, `icp` period-package section, Overview `thresholds`,
+ * administration ICP/EU-KOR/distance-sales settings, and `kor_threshold_crossed` live `look` reason). Below it new
+ * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
+ */
+export const FINANCE_ICP_MINOR = 50;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

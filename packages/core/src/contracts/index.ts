@@ -98,6 +98,7 @@ export * from './feedback.js';
 export * from './files.js';
 export * from './finance.js';
 export * from './finance-answers.js';
+export * from './finance-icp-kor.js';
 export * from './finance-mail.js';
 export * from './finance-package.js';
 export * from './finance-pays-item.js';

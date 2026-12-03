@@ -42,7 +42,7 @@ export type FinancePackageQuery = z.infer<typeof FinancePackageQuery>;
  * Top-level sections inside a period package. `vat_filing` is reserved for future VAT filing/settlement
  * records so later releases can add files without changing the manifest shape.
  */
-export const FinancePackageSectionId = z.enum(['reports', 'accountant', 'originals', 'vat_filing']);
+export const FinancePackageSectionId = z.enum(['reports', 'accountant', 'originals', 'vat_filing', 'icp']);
 export type FinancePackageSectionId = z.infer<typeof FinancePackageSectionId>;
 
 /** Where a file inside the period package came from. */
@@ -91,6 +91,18 @@ export const FinancePackageFileSource = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('vat_filing'),
     period: z.string(),
+  }),
+  z.object({
+    kind: z.literal('icp'),
+    period: z.string(),
+    from: FinanceDate,
+    to: FinanceDate,
+  }),
+  z.object({
+    kind: z.literal('eu_kor'),
+    period: z.string(),
+    from: FinanceDate,
+    to: FinanceDate,
   }),
 ]);
 export type FinancePackageFileSource = z.infer<typeof FinancePackageFileSource>;

@@ -81,6 +81,8 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.reportsVat',
   'finance.reportsComparison',
   'finance.reportsAccountant',
+  'finance.reportsIcp',
+  'finance.reportsThresholds',
   'finance.mailSourcesList',
   'finance.mailSourcesFolders',
   'finance.mailSourcesTrialGet',
