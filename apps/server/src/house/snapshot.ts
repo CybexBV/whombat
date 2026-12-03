@@ -35,6 +35,7 @@ import {
   principals,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import { alarmRuntimeOfRow } from './alarm-runtime';
 import { houseServiceFor } from './service';
 import { outsideWeatherForHouse } from './weather';
 import { resolveLightCause, type WhombatActionCause } from './why-on';
@@ -287,16 +288,7 @@ export async function loadHouseSnapshot(
   // Append Whombat's built-in house alarm mode as a door-gated `alarm` capability when enabled.
   const alarmRow = alarmRows[0];
   if (alarmRow?.config.enabled) {
-    const liveAlarm = svc.alarm.runtimeStateFor(burrowId) ?? {
-      state: alarmRow.state,
-      targetMode: alarmRow.targetMode,
-      previousArmedMode: alarmRow.previousArmedMode,
-      stateChangedAt: alarmRow.stateChangedAt.toISOString(),
-      deadlineAt: alarmRow.deadlineAt?.toISOString() ?? null,
-      bypassedSensors: alarmRow.bypassedSensors ?? [],
-      trigger: alarmRow.triggerInfo ?? null,
-      changedBy: alarmRow.changedBy ?? null,
-    };
+    const liveAlarm = svc.alarm.runtimeStateFor(burrowId) ?? alarmRuntimeOfRow(alarmRow);
     const alarmSource = {
       engine: 'native' as const,
       sourceId: alarmRow.sourceId,

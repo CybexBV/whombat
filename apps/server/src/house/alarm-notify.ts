@@ -5,7 +5,8 @@
  * quiet. Recipients are always re-checked against current `alerts` permission (owner + members in
  * `house_permissions` with `see && alerts`, intersected with `config.notifyPrincipalIds` when set).
  * A paired camera in the sensor's room is passed to the injectable `stillFetcher` hook for
- * milestone 3 camera stills without ever delaying or blocking the alert push.
+ * milestone 3 camera stills: only after the push went out, and never waited for longer than
+ * `ALARM_STILL_TIMEOUT_MS`, so a camera that doesn't answer can't hold up the alert or the alarm.
  */
 import { type HouseAlarmFiredAlert, normalizeHousePermissions } from '@whombat/core';
 import { formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
@@ -98,6 +99,34 @@ export async function resolveAlarmAlertRecipients(
   return [...eligible].filter((id) => wanted.has(id));
 }
 
+/** How long a camera gets to hand over its still once the alarm's push went out. */
+export const ALARM_STILL_TIMEOUT_MS = 2_000;
+
+/** The still, or null when the camera gave none in time (or failed). */
+async function fetchStillWithin(
+  services: Services,
+  fetcher: HouseAlarmStillFetcher,
+  req: Parameters<HouseAlarmStillFetcher>[0],
+  timeoutMs: number,
+): Promise<HouseAlarmStill | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([fetcher(req), timedOut]);
+  } catch (err) {
+    services.log.warn(
+      { houseId: req.houseId, err: err instanceof Error ? err.message : String(err) },
+      'house alarm camera still fetch failed',
+    );
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface SendAlarmFiredResult {
   recipientIds: string[];
   stillFetched: boolean;
@@ -109,6 +138,7 @@ export async function sendAlarmFiredNotifications(
   burrowId: string,
   alert: HouseAlarmFiredAlert,
   stillFetcher?: HouseAlarmStillFetcher | null,
+  options: { stillTimeoutMs?: number } = {},
 ): Promise<SendAlarmFiredResult> {
   const recipientIds = await resolveAlarmAlertRecipients(
     services,
@@ -118,30 +148,11 @@ export async function sendAlarmFiredNotifications(
   );
   if (recipientIds.length === 0) return { recipientIds: [], stillFetched: false };
 
-  let stillFetched = false;
-  if (stillFetcher && alert.trigger.cameraDeviceId && alert.trigger.cameraCapabilityId) {
-    try {
-      const still = await stillFetcher({
-        burrowId,
-        houseId: alert.houseId,
-        roomId: alert.trigger.roomId,
-        cameraDeviceId: alert.trigger.cameraDeviceId,
-        cameraCapabilityId: alert.trigger.cameraCapabilityId,
-      });
-      stillFetched = still !== null && still.bytes.byteLength > 0;
-    } catch (err) {
-      services.log.warn(
-        { houseId: alert.houseId, err: err instanceof Error ? err.message : String(err) },
-        'house alarm camera still fetch failed',
-      );
-    }
-  }
-
   const [burrow] = await services.db
     .select({ slug: burrows.slug, timeZone: burrows.timeZone })
     .from(burrows)
     .where(eq(burrows.id, burrowId));
-  if (!burrow) return { recipientIds: [], stillFetched };
+  if (!burrow) return { recipientIds: [], stillFetched: false };
 
   const actorId = await smartHomePrincipal.ensure(services, burrowId);
   const recipientRows = await services.db
@@ -184,6 +195,24 @@ export async function sendAlarmFiredNotifications(
     };
   });
 
+  // The push goes out first; the still follows once the camera hands it over.
   await notify(services, drafts);
+
+  let stillFetched = false;
+  if (stillFetcher && alert.trigger.cameraDeviceId && alert.trigger.cameraCapabilityId) {
+    const still = await fetchStillWithin(
+      services,
+      stillFetcher,
+      {
+        burrowId,
+        houseId: alert.houseId,
+        roomId: alert.trigger.roomId,
+        cameraDeviceId: alert.trigger.cameraDeviceId,
+        cameraCapabilityId: alert.trigger.cameraCapabilityId,
+      },
+      options.stillTimeoutMs ?? ALARM_STILL_TIMEOUT_MS,
+    );
+    stillFetched = still !== null && still.bytes.byteLength > 0;
+  }
   return { recipientIds, stillFetched };
 }

@@ -54,7 +54,16 @@ export type HouseAlarmTransitionReason =
   | 'entry_delay_expired'
   | 'trigger_expired'
   | 'bypass_cleared'
+  | 'active_sensors_changed'
   | 'disabled';
+
+/** What the host hands `start()`: the stored state, with the active sensors it saved (none in an older row). */
+export type HouseAlarmRecoveryState = Omit<HouseAlarmRuntimeState, 'activeSensorIds'> & {
+  activeSensorIds?: HouseAlarmRuntimeState['activeSensorIds'];
+};
+
+/** The state the machine keeps; its active sensors live in their own set and join it when it is read. */
+type MachineRuntime = Omit<HouseAlarmRuntimeState, 'activeSensorIds'>;
 
 export interface HouseAlarmTransition {
   from: HouseAlarmState;
@@ -125,10 +134,15 @@ function isoAt(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function cloneRuntime(rt: HouseAlarmRuntimeState): HouseAlarmRuntimeState {
+function cloneRuntime(rt: MachineRuntime, active: Iterable<string>): HouseAlarmRuntimeState {
   return {
-    ...rt,
+    state: rt.state,
+    targetMode: rt.targetMode,
+    previousArmedMode: rt.previousArmedMode,
+    stateChangedAt: rt.stateChangedAt,
+    deadlineAt: rt.deadlineAt,
     bypassedSensors: rt.bypassedSensors.map((s) => ({ ...s })),
+    activeSensorIds: [...active].sort() as HouseAlarmRuntimeState['activeSensorIds'],
     trigger: rt.trigger ? { ...rt.trigger } : null,
     changedBy: rt.changedBy ? { ...rt.changedBy } : null,
   };
@@ -141,13 +155,24 @@ export class HouseAlarmMachine {
   private readonly host: HouseAlarmHost;
 
   private config: HouseAlarmConfig;
-  private runtime: HouseAlarmRuntimeState;
+  private runtime: MachineRuntime;
   private started = false;
   private timerHandle: HouseAlarmTimerHandle | null = null;
   private timerTargetMs: number | null = null;
 
   private readonly sensorInfo = new Map<string, HouseAlarmSensorInfo>();
   private readonly sensorStates = new Map<string, HouseCapabilityState>();
+  /**
+   * Sensors the alarm counts as active (safety sensors always, configured sensors while not disarmed). It is saved
+   * with every change, so after a restart a sensor whose first reading is still active doesn't fire again.
+   */
+  private activeSensorIds = new Set<string>();
+  /** Readings that arrived before `start()`: judged once the stored state is back. */
+  private pendingSensorChanges: Array<{
+    deviceId: string;
+    capabilityId: string;
+    state: HouseCapabilityState;
+  }> = [];
   private readonly inflight = new Set<Promise<void>>();
 
   constructor(options: HouseAlarmMachineOptions) {
@@ -168,7 +193,7 @@ export class HouseAlarmMachine {
   }
 
   getState(): HouseAlarmRuntimeState {
-    return cloneRuntime(this.runtime);
+    return cloneRuntime(this.runtime, this.activeSensorIds);
   }
 
   alarmStatus(): { armed: boolean; firing: boolean } {
@@ -186,69 +211,77 @@ export class HouseAlarmMachine {
   /**
    * Restores persisted alarm state on startup and resumes any stored deadline without resetting
    * delays to zero. Overdue `arming`, `pending`, or `triggered` deadlines settle immediately.
+   *
+   * Readings seeded with `syncSensors()` before start, and readings that arrived before it, are judged after the
+   * stored state is back, against the sensors stored as active: a sensor that was active before the restart and
+   * still is doesn't fire again, one that became active while Whombat was down does.
    */
-  async start(recovery?: HouseAlarmRuntimeState | null): Promise<HouseAlarmStartReport> {
+  async start(recovery?: HouseAlarmRecoveryState | null): Promise<HouseAlarmStartReport> {
     this.cancelTimer();
     const now = this.clock.now();
-    if (recovery) {
-      this.runtime = cloneRuntime(recovery);
-    } else {
-      this.runtime = initialHouseAlarmRuntimeState(isoAt(now));
-    }
+    this.runtime = recovery
+      ? { ...recovery, bypassedSensors: recovery.bypassedSensors.map((s) => ({ ...s })) }
+      : initialHouseAlarmRuntimeState(isoAt(now));
+    this.activeSensorIds = new Set(recovery?.activeSensorIds ?? []);
+    const seeded = [...this.sensorStates].filter(([, st]) => st.available);
+    const queued = this.pendingSensorChanges.splice(0, this.pendingSensorChanges.length);
     this.started = true;
 
     if (!this.config.enabled) {
+      const settledOverdue = this.runtime.state !== 'disarmed' || this.activeSensorIds.size > 0;
       if (this.runtime.state !== 'disarmed') {
-        const from = this.runtime.state;
-        this.runtime = initialHouseAlarmRuntimeState(isoAt(now));
-        this.track(Promise.resolve(this.host.onSilenceSirens('alarm_disarmed')));
-        this.emitTransition({ from, to: 'disarmed', reason: 'disabled', actor: null, at: now });
-        await this.flush();
-        return { state: 'disarmed', resumedFromDeadline: false, settledOverdue: true };
+        this.disableNow(now);
+      } else if (this.activeSensorIds.size > 0) {
+        this.activeSensorIds.clear();
+        this.emitActiveSensorsChanged(now);
       }
-      return { state: 'disarmed', resumedFromDeadline: false, settledOverdue: false };
+      await this.flush();
+      return { state: 'disarmed', resumedFromDeadline: false, settledOverdue };
     }
 
+    let resumedFromDeadline = false;
+    let settledOverdue = false;
     const st = this.runtime.state;
     const deadlineMs = this.runtime.deadlineAt ? Date.parse(this.runtime.deadlineAt) : null;
     const validDeadline = deadlineMs !== null && Number.isFinite(deadlineMs) ? deadlineMs : null;
 
-    if (st === 'arming') {
+    if (st === 'arming' || st === 'pending' || st === 'triggered') {
       if (validDeadline === null || validDeadline <= now) {
-        this.completeArming(now);
-        await this.flush();
-        return { state: this.runtime.state, resumedFromDeadline: false, settledOverdue: true };
+        if (st === 'arming') {
+          this.completeArming(now);
+        } else if (st === 'pending') {
+          this.enterTriggered(this.runtime.trigger ?? this.fallbackTrigger(now), 'entry_delay_expired', now);
+        } else {
+          this.finishTriggerWindow(now);
+        }
+        settledOverdue = true;
+      } else {
+        this.scheduleTimer(validDeadline);
+        resumedFromDeadline = true;
       }
-      this.scheduleTimer(validDeadline);
-      return { state: 'arming', resumedFromDeadline: true, settledOverdue: false };
     }
 
-    if (st === 'pending') {
-      if (validDeadline === null || validDeadline <= now) {
-        const trigger = this.runtime.trigger ?? this.fallbackTrigger(now);
-        this.enterTriggered(trigger, 'entry_delay_expired', now);
-        await this.flush();
-        return { state: 'triggered', resumedFromDeadline: false, settledOverdue: true };
-      }
-      this.scheduleTimer(validDeadline);
-      return { state: 'pending', resumedFromDeadline: true, settledOverdue: false };
+    for (const [k, reading] of seeded) {
+      const info = this.sensorInfo.get(k);
+      if (!info) continue;
+      this.judgeReading(
+        info.deviceId,
+        info.capabilityId,
+        reading,
+        this.activeSensorIds.has(info.capabilityId),
+      );
+    }
+    for (const ev of queued) {
+      this.onSensorStateChange(ev.deviceId, ev.capabilityId, ev.state);
     }
 
-    if (st === 'triggered') {
-      if (validDeadline === null || validDeadline <= now) {
-        this.finishTriggerWindow(now);
-        await this.flush();
-        return { state: this.runtime.state, resumedFromDeadline: false, settledOverdue: true };
-      }
-      this.scheduleTimer(validDeadline);
-      return { state: 'triggered', resumedFromDeadline: true, settledOverdue: false };
-    }
-
-    return { state: st, resumedFromDeadline: false, settledOverdue: false };
+    await this.flush();
+    return { state: this.runtime.state, resumedFromDeadline, settledOverdue };
   }
 
   stop(): void {
     this.started = false;
+    this.pendingSensorChanges = [];
     this.cancelTimer();
   }
 
@@ -262,7 +295,10 @@ export class HouseAlarmMachine {
   // World & Configuration Sync
   // -------------------------------------------------------------------------------------------------------------
 
-  /** Replaces known sensor metadata and baseline live states without firing rising-edge triggers. */
+  /**
+   * Replaces the known sensors. A reading only seeds a sensor the machine has none for: later changes come through
+   * `onSensorStateChange`, so a reload never swallows a door that opened in between without judging it.
+   */
   syncSensors(entries: readonly { info: HouseAlarmSensorInfo; state?: HouseCapabilityState | null }[]): void {
     this.sensorInfo.clear();
     const keep = new Set<string>();
@@ -270,7 +306,7 @@ export class HouseAlarmMachine {
       const k = sensorKey(entry.info.deviceId, entry.info.capabilityId);
       keep.add(k);
       this.sensorInfo.set(k, entry.info);
-      if (entry.state) this.sensorStates.set(k, entry.state);
+      if (entry.state && !this.sensorStates.has(k)) this.sensorStates.set(k, entry.state);
     }
     for (const k of [...this.sensorStates.keys()]) {
       if (!keep.has(k)) this.sensorStates.delete(k);
@@ -280,12 +316,13 @@ export class HouseAlarmMachine {
   updateConfig(nextConfig: HouseAlarmConfig): void {
     const now = this.clock.now();
     this.config = nextConfig;
-    if (!nextConfig.enabled && this.runtime.state !== 'disarmed') {
-      this.cancelTimer();
-      const from = this.runtime.state;
-      this.runtime = initialHouseAlarmRuntimeState(isoAt(now));
-      this.track(Promise.resolve(this.host.onSilenceSirens('alarm_disarmed')));
-      this.emitTransition({ from, to: 'disarmed', reason: 'disabled', actor: null, at: now });
+    if (!nextConfig.enabled) {
+      if (this.runtime.state !== 'disarmed') {
+        this.disableNow(now);
+      } else if (this.activeSensorIds.size > 0) {
+        this.activeSensorIds.clear();
+        if (this.started) this.emitActiveSensorsChanged(now);
+      }
       return;
     }
 
@@ -306,6 +343,10 @@ export class HouseAlarmMachine {
         this.runtime = { ...this.runtime, bypassedSensors: kept };
       }
     }
+
+    // Which sensors count may have changed (a sensor added or a safety kind turned on): what is active now is
+    // where the alarm starts from, not an edge that fires.
+    if (this.started && this.trackActiveNow()) this.emitActiveSensorsChanged(now);
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -352,6 +393,7 @@ export class HouseAlarmMachine {
         trigger: null,
         changedBy: actor,
       };
+      this.trackActiveNow();
       if (this.started) this.scheduleTimer(deadlineMs);
       this.emitTransition({
         from,
@@ -372,6 +414,7 @@ export class HouseAlarmMachine {
         trigger: null,
         changedBy: actor,
       };
+      this.trackActiveNow();
       this.emitTransition({
         from,
         to: mode,
@@ -417,6 +460,7 @@ export class HouseAlarmMachine {
       trigger: null,
       changedBy: actor,
     };
+    this.trackActiveNow();
     this.track(Promise.resolve(this.host.onSilenceSirens('alarm_disarmed')));
     this.emitTransition({ from, to: 'disarmed', reason: 'disarmed', actor, at: now });
     return { ok: true, state: this.getState() };
@@ -428,91 +472,19 @@ export class HouseAlarmMachine {
 
   /** Feeds a live binary sensor reading into the alarm state machine. */
   onSensorStateChange(deviceId: string, capabilityId: string, state: HouseCapabilityState): void {
+    if (!this.started) {
+      this.pendingSensorChanges.push({ deviceId, capabilityId, state });
+      return;
+    }
     const k = sensorKey(deviceId, capabilityId);
     const prevState = this.sensorStates.get(k);
-    const prevActive = isBinarySensorActive(prevState);
+    // A sensor with no usable last reading (unavailable, or none since the restart) is judged against what the
+    // alarm saved as active, so a leak still wet after a reconnect doesn't fire twice.
+    const prevActive = prevState?.available
+      ? isBinarySensorActive(prevState)
+      : this.activeSensorIds.has(capabilityId);
     this.sensorStates.set(k, state);
-
-    if (!this.config.enabled) return;
-
-    const now = this.clock.now();
-    const active = isBinarySensorActive(state);
-    const info = this.sensorInfo.get(k);
-
-    // 1. 24-hour safety sensors (smoke, CO, water leaks) fire immediately in EVERY state, including disarmed.
-    const matchedSafety = this.matchSafetySensor(capabilityId, info);
-    if (matchedSafety.matches) {
-      if (active && !prevActive && this.runtime.state !== 'triggered') {
-        const trigger = this.buildTriggerInfo(deviceId, capabilityId, info, matchedSafety.safetyKind, now);
-        this.enterTriggered(trigger, 'safety_triggered', now);
-      }
-      return;
-    }
-
-    // 2. A bypassed sensor that closes automatically rejoins monitoring for this armed session.
-    if (state.available && !active && this.runtime.bypassedSensors.length > 0) {
-      const idx = this.runtime.bypassedSensors.findIndex(
-        (b) => b.deviceId === deviceId && b.capabilityId === capabilityId,
-      );
-      if (idx >= 0) {
-        const removed = this.runtime.bypassedSensors[idx] as HouseAlarmBypassedSensor;
-        const remaining = this.runtime.bypassedSensors.filter((_, i) => i !== idx);
-        this.runtime = { ...this.runtime, bypassedSensors: remaining };
-        this.emitTransition({
-          from: this.runtime.state,
-          to: this.runtime.state,
-          reason: 'bypass_cleared',
-          actor: null,
-          at: now,
-          rejoinedSensors: [removed],
-        });
-        return;
-      }
-    }
-
-    // 3. Armed intrusion sensors only trip when actively armed (`armed_home`, `armed_away`, `armed_night`).
-    if (!isArmedMode(this.runtime.state)) return;
-    const mode = this.runtime.state;
-    const sensorCfg = this.config.sensors.find(
-      (s) => s.deviceId === deviceId && s.capabilityId === capabilityId && s.modes.includes(mode),
-    );
-    if (!sensorCfg) return;
-
-    // Still bypassed from arming: ignore until it closes.
-    if (
-      this.runtime.bypassedSensors.some((b) => b.deviceId === deviceId && b.capabilityId === capabilityId)
-    ) {
-      return;
-    }
-
-    if (!active || prevActive) return;
-
-    const trigger = this.buildTriggerInfo(deviceId, capabilityId, info, null, now);
-    const entryDelay = sensorCfg.instant ? 0 : this.config.entryDelaySeconds[mode];
-    if (entryDelay > 0) {
-      const deadlineMs = now + entryDelay * 1000;
-      this.cancelTimer();
-      this.runtime = {
-        ...this.runtime,
-        state: 'pending',
-        targetMode: mode,
-        previousArmedMode: mode,
-        stateChangedAt: isoAt(now),
-        deadlineAt: isoAt(deadlineMs),
-        trigger,
-        changedBy: null,
-      };
-      if (this.started) this.scheduleTimer(deadlineMs);
-      this.emitTransition({
-        from: mode,
-        to: 'pending',
-        reason: 'sensor_pending',
-        actor: null,
-        at: now,
-      });
-    } else {
-      this.enterTriggered(trigger, 'sensor_triggered', now);
-    }
+    this.judgeReading(deviceId, capabilityId, state, prevActive);
   }
 
   /** Evaluates any due deadline against the injected clock (invoked by the timer or directly in tests). */
@@ -543,6 +515,117 @@ export class HouseAlarmMachine {
   // Internal Transitions
   // -------------------------------------------------------------------------------------------------------------
 
+  /** Judges one reading against whether the sensor was active before, and saves a changed active set. */
+  private judgeReading(
+    deviceId: string,
+    capabilityId: string,
+    state: HouseCapabilityState,
+    prevActive: boolean,
+  ): void {
+    if (!state.available || !this.config.enabled) return;
+    const now = this.clock.now();
+    const info = this.sensorInfo.get(sensorKey(deviceId, capabilityId));
+    const active = isBinarySensorActive(state);
+
+    let setChanged = false;
+    if (active && !this.activeSensorIds.has(capabilityId)) {
+      if (this.tracksSensor(deviceId, capabilityId, info)) {
+        this.activeSensorIds.add(capabilityId);
+        setChanged = true;
+      }
+    } else if (!active && this.activeSensorIds.delete(capabilityId)) {
+      setChanged = true;
+    }
+
+    const emitted = this.reactToReading(deviceId, capabilityId, info, active, prevActive, now);
+    if (setChanged && !emitted) this.emitActiveSensorsChanged(now);
+  }
+
+  /** What a reading does to the alarm; true when it emitted a transition (which carries the active set too). */
+  private reactToReading(
+    deviceId: string,
+    capabilityId: string,
+    info: HouseAlarmSensorInfo | undefined,
+    active: boolean,
+    prevActive: boolean,
+    now: number,
+  ): boolean {
+    // 1. 24-hour safety sensors (smoke, CO, water leaks) fire immediately in EVERY state, including disarmed.
+    const matchedSafety = this.matchSafetySensor(capabilityId, info);
+    if (matchedSafety.matches) {
+      if (!active || prevActive || this.runtime.state === 'triggered') return false;
+      const trigger = this.buildTriggerInfo(deviceId, capabilityId, info, matchedSafety.safetyKind, now);
+      this.enterTriggered(trigger, 'safety_triggered', now);
+      return true;
+    }
+
+    // 2. A bypassed sensor that closes automatically rejoins monitoring for this armed session.
+    if (!active && this.runtime.bypassedSensors.length > 0) {
+      const idx = this.runtime.bypassedSensors.findIndex(
+        (b) => b.deviceId === deviceId && b.capabilityId === capabilityId,
+      );
+      if (idx >= 0) {
+        const removed = this.runtime.bypassedSensors[idx] as HouseAlarmBypassedSensor;
+        const remaining = this.runtime.bypassedSensors.filter((_, i) => i !== idx);
+        this.runtime = { ...this.runtime, bypassedSensors: remaining };
+        this.emitTransition({
+          from: this.runtime.state,
+          to: this.runtime.state,
+          reason: 'bypass_cleared',
+          actor: null,
+          at: now,
+          rejoinedSensors: [removed],
+        });
+        return true;
+      }
+    }
+
+    // 3. Armed intrusion sensors only trip when actively armed (`armed_home`, `armed_away`, `armed_night`).
+    if (!isArmedMode(this.runtime.state)) return false;
+    const mode = this.runtime.state;
+    const sensorCfg = this.config.sensors.find(
+      (s) => s.deviceId === deviceId && s.capabilityId === capabilityId && s.modes.includes(mode),
+    );
+    if (!sensorCfg) return false;
+
+    // Still bypassed from arming: ignore until it closes.
+    if (
+      this.runtime.bypassedSensors.some((b) => b.deviceId === deviceId && b.capabilityId === capabilityId)
+    ) {
+      return false;
+    }
+
+    if (!active || prevActive) return false;
+
+    const trigger = this.buildTriggerInfo(deviceId, capabilityId, info, null, now);
+    const entryDelay = sensorCfg.instant ? 0 : this.config.entryDelaySeconds[mode];
+    if (entryDelay > 0) {
+      const deadlineMs = now + entryDelay * 1000;
+      this.cancelTimer();
+      this.runtime = {
+        ...this.runtime,
+        state: 'pending',
+        targetMode: mode,
+        previousArmedMode: mode,
+        stateChangedAt: isoAt(now),
+        deadlineAt: isoAt(deadlineMs),
+        trigger,
+        changedBy: null,
+      };
+      if (this.started) this.scheduleTimer(deadlineMs);
+      this.emitTransition({
+        from: mode,
+        to: 'pending',
+        reason: 'sensor_pending',
+        actor: null,
+        at: now,
+      });
+    } else {
+      this.enterTriggered(trigger, 'sensor_triggered', now);
+    }
+    return true;
+  }
+
   private completeArming(now: number): void {
     const mode = this.runtime.targetMode ?? 'armed_away';
     const openNow = this.findOpenSensorsForMode(mode);
@@ -557,6 +640,7 @@ export class HouseAlarmMachine {
       trigger: null,
       changedBy: actor,
     };
+    this.trackActiveNow();
     this.emitTransition({
       from: 'arming',
       to: mode,
@@ -642,12 +726,61 @@ export class HouseAlarmMachine {
       trigger: null,
       changedBy: null,
     };
+    this.trackActiveNow();
 
     this.track(Promise.resolve(this.host.onSilenceSirens('expired')));
     this.emitTransition({
       from: 'triggered',
       to: nextState,
       reason: 'trigger_expired',
+      actor: null,
+      at: now,
+    });
+  }
+
+  /** Turning the alarm off disarms it without a person: sirens stop and nothing counts as active any more. */
+  private disableNow(now: number): void {
+    this.cancelTimer();
+    const from = this.runtime.state;
+    this.runtime = initialHouseAlarmRuntimeState(isoAt(now));
+    this.activeSensorIds.clear();
+    this.track(Promise.resolve(this.host.onSilenceSirens('alarm_disarmed')));
+    this.emitTransition({ from, to: 'disarmed', reason: 'disabled', actor: null, at: now });
+  }
+
+  /** Safety sensors always count; configured sensors count while the alarm isn't disarmed. */
+  private tracksSensor(
+    deviceId: string,
+    capabilityId: string,
+    info: HouseAlarmSensorInfo | undefined,
+  ): boolean {
+    if (this.matchSafetySensor(capabilityId, info).matches) return true;
+    if (this.runtime.state === 'disarmed') return false;
+    return this.config.sensors.some((s) => s.deviceId === deviceId && s.capabilityId === capabilityId);
+  }
+
+  /**
+   * Recounts the active sensors for the alarm's current state, from their readings (or what was saved, for a
+   * sensor with no usable reading). True when the set changed.
+   */
+  private trackActiveNow(): boolean {
+    const next = new Set<string>();
+    for (const [k, info] of this.sensorInfo) {
+      const st = this.sensorStates.get(k);
+      const active = st?.available ? isBinarySensorActive(st) : this.activeSensorIds.has(info.capabilityId);
+      if (active && this.tracksSensor(info.deviceId, info.capabilityId, info)) next.add(info.capabilityId);
+    }
+    const changed =
+      next.size !== this.activeSensorIds.size || [...next].some((id) => !this.activeSensorIds.has(id));
+    this.activeSensorIds = next;
+    return changed;
+  }
+
+  private emitActiveSensorsChanged(now: number): void {
+    this.emitTransition({
+      from: this.runtime.state,
+      to: this.runtime.state,
+      reason: 'active_sensors_changed',
       actor: null,
       at: now,
     });

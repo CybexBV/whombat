@@ -160,6 +160,8 @@ export const HouseAlarmRuntimeState = z
     deadlineAt: Timestamp.nullable(),
     /** Open sensors bypassed when arming; each rejoins monitoring as soon as it closes. */
     bypassedSensors: z.array(HouseAlarmBypassedSensor).default([]),
+    /** Sensors the alarm last saw active, saved so a restart doesn't fire one that is still active again. */
+    activeSensorIds: z.array(HouseCapabilityId).max(256).default([]),
     /** Sensor that caused the current `pending` or `triggered` state. */
     trigger: HouseAlarmTriggerInfo.nullable().default(null),
     changedBy: HouseAlarmActorRef.nullable().default(null),
@@ -202,6 +204,7 @@ export function initialHouseAlarmRuntimeState(nowIso: string): HouseAlarmRuntime
     stateChangedAt: nowIso,
     deadlineAt: null,
     bypassedSensors: [],
+    activeSensorIds: [],
     trigger: null,
     changedBy: null,
   };

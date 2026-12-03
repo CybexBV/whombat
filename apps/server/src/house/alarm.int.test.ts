@@ -13,7 +13,9 @@ import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   type HouseActionResult,
   type HouseAlarmConfig,
+  type HouseAlarmFiredAlert,
   type HouseAlarmSettingsResponse,
+  type HouseCapabilityState,
   type HouseOverview,
   type HouseViewer,
   newId,
@@ -22,8 +24,9 @@ import {
 } from '@whombat/core';
 import { HOUSE_ALARM_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
+import { smartHomePrincipal } from '../automations/home-triggers';
 import { sendMessage } from '../commands/messages';
 import {
   accounts,
@@ -45,7 +48,11 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { agentTokenFor } from '../test/tokens';
 import { houseAlarmSet } from './alarm-commands';
+import { sendAlarmFiredNotifications } from './alarm-notify';
+import { HouseAlarmManager } from './alarm-runtime';
+import { houseRemove, houseRoomsSet } from './commands';
 import { houseAct, houseDoor } from './commands-actions';
+import type { HouseEngine } from './engine';
 import { bindHouseService, closeHouseService } from './index';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
@@ -869,44 +876,24 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
     );
   });
 
-  it('enforces member doors permissions and Dusty arm-only / never-disarm rules', async () => {
-    // 1. Member WITHOUT doors cannot arm or disarm.
-    await expect(
-      m.t.services.pipeline.commit(
-        houseDoor,
-        {
-          deviceId: alarmDeviceId,
-          capabilityId: alarmCapabilityId,
-          action: { kind: 'door', command: 'arm_home' },
-        },
-        { burrowId: TEST_BURROW_ID, actorId: memberNoDoorsId },
-      ),
-    ).rejects.toThrow();
-
-    // 2. Member WITH doors can arm and disarm directly.
-    const memberArm = await m.t.services.pipeline.commit(
-      houseDoor,
-      {
-        deviceId: alarmDeviceId,
-        capabilityId: alarmCapabilityId,
-        action: { kind: 'door', command: 'arm_home' },
-      },
-      { burrowId: TEST_BURROW_ID, actorId: memberDoorsId },
-    );
-    expect(memberArm.status).toBe('ok');
-    if (memberArm.status === 'ok') expect(memberArm.result.outcome).toBe('done');
-
-    const memberDisarm = await m.t.services.pipeline.commit(
-      houseDoor,
-      {
-        deviceId: alarmDeviceId,
-        capabilityId: alarmCapabilityId,
-        action: { kind: 'door', command: 'disarm' },
-      },
-      { burrowId: TEST_BURROW_ID, actorId: memberDoorsId },
-    );
-    expect(memberDisarm.status).toBe('ok');
-    if (memberDisarm.status === 'ok') expect(memberDisarm.result.outcome).toBe('done');
+  it('keeps house.door owner-only for members on this branch, and Dusty arm-only / never-disarm', async () => {
+    // 1. Members are refused on house.door here, with or without doors: the members milestone brings their rules.
+    for (const memberId of [memberNoDoorsId, memberDoorsId]) {
+      for (const command of ['arm_home', 'disarm'] as const) {
+        await expect(
+          m.t.services.pipeline.commit(
+            houseDoor,
+            {
+              deviceId: alarmDeviceId,
+              capabilityId: alarmCapabilityId,
+              action: { kind: 'door', command },
+            },
+            { burrowId: TEST_BURROW_ID, actorId: memberId },
+          ),
+        ).rejects.toMatchObject({ code: 'forbidden' });
+      }
+    }
+    expect(houseServiceFor(m.t.services).alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
 
     // 3. Dusty in owner's turn: sees house_alarm_status and house_alarm_arm (NO disarm tool), arms without approval card.
     const ownerTurn = await createDustyTurn();
@@ -936,13 +923,14 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
     const refusedCall = await callTool(m.t.services, noDoorsTurn, 'house_alarm_arm', { mode: 'arm_home' });
     expect(refusedCall.isError).toBe(true);
 
-    // 5. Dusty in memberWithDoors's turn: tools ARE served and Dusty can arm on their behalf.
+    // 5. Dusty in memberWithDoors's turn: the same as house.door for them, so not served on this branch either.
     const doorsTurn = await createDustyTurn(memberDoorsId);
     const doorsTools = (await mcpToolList(m.t.services, doorsTurn.agentId, doorsTurn.dispatchId)).map(
       (t) => t.name,
     );
-    expect(doorsTools).toContain('house_alarm_status');
-    expect(doorsTools).toContain('house_alarm_arm');
+    expect(doorsTools).not.toContain('house_alarm_arm');
+    const refusedForMember = await callTool(m.t.services, doorsTurn, 'house_alarm_arm', { mode: 'arm_home' });
+    expect(refusedForMember.isError).toBe(true);
 
     // 6. Dusty can NEVER disarm even if invoking houseDoor directly on the commit pipeline!
     await expect(
@@ -967,5 +955,485 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       },
       { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
     );
+  });
+});
+
+describe('Whombat House alarm mode: review fixes (Postgres integration)', () => {
+  const doorAction = (command: 'arm_home' | 'arm_away' | 'arm_night' | 'disarm') => ({
+    deviceId: alarmDeviceId,
+    capabilityId: alarmCapabilityId,
+    action: { kind: 'door' as const, command },
+  });
+  const asOwner = { burrowId: TEST_BURROW_ID, actorId: IDS.mara };
+  const reading = (open: boolean): HouseCapabilityState => ({
+    available: true,
+    stale: false,
+    lastChanged: null,
+    contactOpen: open,
+    on: open,
+  });
+
+  const commandName = (command: string | { name: string }) =>
+    typeof command === 'string' ? command : command.name;
+
+  async function alarmRow() {
+    const [row] = await m.t.services.db
+      .select()
+      .from(houseAlarms)
+      .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+    if (!row) throw new Error('no alarm row');
+    return row;
+  }
+
+  async function saveConfig(change: (config: HouseAlarmConfig) => HouseAlarmConfig) {
+    const row = await alarmRow();
+    const res = await m.t.services.pipeline.commit(
+      houseAlarmSet,
+      { revision: row.revision, config: change(row.config) },
+      asOwner,
+    );
+    expect(res.status).toBe('ok');
+  }
+
+  /** Disarms as the owner and lets every save land. */
+  async function backToDisarmed() {
+    const svc = houseServiceFor(m.t.services);
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(false));
+    if (svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state !== 'disarmed') {
+      await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
+    }
+    await svc.alarm.flushBurrow(TEST_BURROW_ID);
+  }
+
+  async function seedSiren(name: string, onSourceId: string) {
+    const now = m.t.services.clock();
+    const devId = newId('houseDevice');
+    const capId = newId('houseCapability');
+    await m.t.services.db.insert(houseDevices).values({
+      id: devId,
+      houseId,
+      sourceId: onSourceId,
+      engine: 'native',
+      externalId: `dev_${capId}`,
+      name,
+      placement: 'room',
+      roomId: hallwayRoomId,
+      position: 9,
+      deviceClass: 'owner',
+      ownerSetClass: false,
+      hidden: false,
+      ambiguous: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await m.t.services.db.insert(houseCapabilities).values({
+      id: capId,
+      houseId,
+      deviceId: devId,
+      sourceId: onSourceId,
+      externalId: `cap_${capId}`,
+      entityId: `siren.${capId}`,
+      kind: 'switch',
+      name,
+      readOnly: false,
+      meta: {
+        deviceClass: 'siren',
+        unit: null,
+        min: null,
+        max: null,
+        step: null,
+        doorKind: null,
+        needsCode: false,
+      },
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { devId, capId };
+  }
+
+  it('lets a server automation arm the alarm and never disarm it', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const smartHomeId = await smartHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
+    const automationId = newId('principal');
+    const keys = m.t.services.custody.newPrincipalKeys(automationId);
+    await m.t.services.db.insert(principals).values({
+      id: automationId,
+      burrowId: TEST_BURROW_ID,
+      kind: 'system',
+      system: 'automation',
+      name: 'Bedtime',
+      handle: 'bedtime-automation',
+      publicKey: keys.publicKey,
+      fingerprint: keys.fingerprint,
+      secretKeyEnc: keys.secretKeyEnc,
+      createdAt: m.t.services.clock(),
+    });
+
+    for (const actorId of [smartHomeId, automationId]) {
+      const armed = await m.t.services.pipeline.commit(houseDoor, doorAction('arm_night'), {
+        burrowId: TEST_BURROW_ID,
+        actorId,
+      });
+      expect(armed.status).toBe('ok');
+      if (armed.status === 'ok') expect(armed.result.outcome).toBe('done');
+      expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
+      expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.changedBy?.kind).toBe('automation');
+
+      await expect(
+        m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), { burrowId: TEST_BURROW_ID, actorId }),
+      ).rejects.toMatchObject({ code: 'forbidden', extra: { details: { code: 'not_allowed' } } });
+      expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
+
+      await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
+    }
+  });
+
+  it('refuses turning the alarm off in settings until it is disarmed', async () => {
+    await m.t.services.pipeline.commit(houseDoor, doorAction('arm_home'), asOwner);
+    const row = await alarmRow();
+    await expect(
+      m.t.services.pipeline.commit(
+        houseAlarmSet,
+        { revision: row.revision, config: { ...row.config, enabled: false } },
+        asOwner,
+      ),
+    ).rejects.toMatchObject({ code: 'conflict', extra: { details: { code: 'alarm_not_disarmed' } } });
+    expect((await alarmRow()).config.enabled).toBe(true);
+    expect(houseServiceFor(m.t.services).alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_home');
+
+    // Disarmed first, it may be turned off; then back on for the tests after this one.
+    await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
+    await saveConfig((c) => ({ ...c, enabled: false }));
+    expect((await alarmRow()).config.enabled).toBe(false);
+    await saveConfig((c) => ({ ...c, enabled: true }));
+  });
+
+  it('stores the newest state when a door closes and a window opens in one batch', async () => {
+    const svc = houseServiceFor(m.t.services);
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, reading(false));
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, frontDoorDevId, frontDoorCapId, reading(true));
+    await m.t.services.pipeline.commit(houseDoor, doorAction('arm_away'), asOwner);
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.bypassedSensors.map((b) => b.capabilityId)).toEqual([
+      frontDoorCapId,
+    ]);
+
+    // Hold the older save (the door rejoining while armed away) until the newer one has landed, or a short while:
+    // saved side by side, the older "armed away" would land last and overwrite "triggered".
+    const pipeline = m.t.services.pipeline;
+    const commit = pipeline.commit.bind(pipeline);
+    let held = false;
+    let newerSaved: () => void = () => undefined;
+    const newer = new Promise<void>((resolve) => {
+      newerSaved = resolve;
+    });
+    const spy = vi.spyOn(pipeline, 'commit').mockImplementation((async (
+      ...args: Parameters<typeof commit>
+    ) => {
+      if (commandName(args[0]) !== 'house.alarm.persist_state') return commit(...args);
+      const savedState = (args[1] as { runtime: { state: string } }).runtime.state;
+      if (savedState === 'armed_away' && !held) {
+        held = true;
+        await Promise.race([newer, new Promise((resolve) => setTimeout(resolve, 150))]);
+        return commit(...args);
+      }
+      const res = await commit(...args);
+      if (savedState === 'triggered') newerSaved();
+      return res;
+    }) as typeof pipeline.commit);
+    try {
+      await Promise.all([
+        svc.alarm.pushSensorState(TEST_BURROW_ID, frontDoorDevId, frontDoorCapId, reading(false)),
+        svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, reading(true)),
+      ]);
+      await svc.alarm.flushBurrow(TEST_BURROW_ID);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(held).toBe(true);
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+    expect((await alarmRow()).state).toBe('triggered');
+
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, reading(false));
+    await backToDisarmed();
+  });
+
+  it('never switches a siren on whose deadline could not be saved, and still sounds the others', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const second = await seedSiren('Landing siren', sourceId);
+    await saveConfig((c) => ({
+      ...c,
+      sirens: [
+        { deviceId: sirenDevId, capabilityId: sirenCapId, durationSeconds: 300 },
+        { deviceId: second.devId, capabilityId: second.capId, durationSeconds: 300 },
+      ],
+    }));
+
+    const pipeline = m.t.services.pipeline;
+    const commit = pipeline.commit.bind(pipeline);
+    let failed = false;
+    const spy = vi.spyOn(pipeline, 'commit').mockImplementation((async (
+      ...args: Parameters<typeof commit>
+    ) => {
+      if (commandName(args[0]) === 'house.alarm.persist_deadlines' && !failed) {
+        failed = true;
+        throw new Error('database unreachable');
+      }
+      return commit(...args);
+    }) as typeof pipeline.commit);
+    sirenCalls.length = 0;
+    try {
+      await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+      await svc.alarm.flushBurrow(TEST_BURROW_ID);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(failed).toBe(true);
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+    const switchedOn = sirenCalls.filter((c) => c.command === 'turn_on').map((c) => c.capabilityId);
+    expect(switchedOn).toEqual([second.capId]);
+    expect((await alarmRow()).sirenDeadlines.map((d) => d.capabilityId)).toEqual([second.capId]);
+
+    await backToDisarmed();
+    await saveConfig((c) => ({
+      ...c,
+      sirens: [{ deviceId: sirenDevId, capabilityId: sirenCapId, durationSeconds: 300 }],
+    }));
+  });
+
+  it('judges readings at startup against the sensors stored as active', async () => {
+    const svc = houseServiceFor(m.t.services);
+    svc.alarm.stopBurrow(TEST_BURROW_ID);
+
+    // A runtime of its own whose engine hands out the readings this test sets.
+    const live = new Map<string, HouseCapabilityState>();
+    const engine = {
+      kind: 'native',
+      readOnly: false,
+      stateOf: (_sourceId: string, lookup: { externalId: string }) => {
+        const state = live.get(lookup.externalId);
+        return state ? { state, contextId: null } : null;
+      },
+    } as unknown as HouseEngine;
+    const manager = new HouseAlarmManager(m.t.services, {
+      engineFor: (kind) => (kind === 'native' ? engine : null),
+      onStateUpdated: () => undefined,
+      sirenExecutor: async () => ({ outcome: 'done' }),
+    });
+    const restart = async (stored: Partial<typeof houseAlarms.$inferInsert>) => {
+      await manager.flushBurrow(TEST_BURROW_ID);
+      manager.stopBurrow(TEST_BURROW_ID);
+      await m.t.services.db
+        .update(houseAlarms)
+        .set({ state: 'disarmed', previousArmedMode: null, deadlineAt: null, sirenDeadlines: [], ...stored })
+        .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+      return manager.startBurrow(TEST_BURROW_ID);
+    };
+
+    try {
+      // Smoke was active before the restart and still is: no second alarm.
+      live.set('cap_smoke', reading(true));
+      expect((await restart({ activeSensorIds: [smokeCapId] }))?.state).toBe('disarmed');
+
+      // Armed away, and the front door opened while Whombat was down: that is an entry.
+      live.set('cap_front_door', reading(true));
+      const armed = await restart({
+        state: 'armed_away',
+        previousArmedMode: 'armed_away',
+        activeSensorIds: [smokeCapId],
+      });
+      expect(armed?.state).toBe('pending');
+      expect(manager.runtimeStateFor(TEST_BURROW_ID)?.trigger?.capabilityId).toBe(frontDoorCapId);
+
+      // No readings at load (the bridge connects later): the first reading is judged against what was stored.
+      live.clear();
+      expect((await restart({ activeSensorIds: [smokeCapId] }))?.state).toBe('disarmed');
+      live.set('cap_smoke', reading(true));
+      await manager.onSourceStateChanged(TEST_BURROW_ID, sourceId);
+      expect(manager.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
+
+      live.clear();
+      await restart({ activeSensorIds: [] });
+      live.set('cap_smoke', reading(true));
+      await manager.onSourceStateChanged(TEST_BURROW_ID, sourceId);
+      expect(manager.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+      await manager.flushBurrow(TEST_BURROW_ID);
+      expect((await alarmRow()).activeSensorIds).toEqual([smokeCapId]);
+    } finally {
+      await manager.flushBurrow(TEST_BURROW_ID);
+      manager.close();
+      await m.t.services.db
+        .update(houseAlarms)
+        .set({
+          state: 'disarmed',
+          previousArmedMode: null,
+          deadlineAt: null,
+          sirenDeadlines: [],
+          activeSensorIds: [],
+        })
+        .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+      await svc.alarm.startBurrow(TEST_BURROW_ID);
+    }
+  });
+
+  it('sends the fired-alarm push without waiting for a camera that never answers', async () => {
+    const firedAt = m.t.services.clock().getTime();
+    const alert: HouseAlarmFiredAlert = {
+      houseId: houseId as HouseAlarmFiredAlert['houseId'],
+      alarmName: 'House alarm',
+      previousState: 'armed_away',
+      trigger: {
+        deviceId: frontDoorDevId as HouseAlarmFiredAlert['trigger']['deviceId'],
+        capabilityId: frontDoorCapId as HouseAlarmFiredAlert['trigger']['capabilityId'],
+        sensorName: 'Front door contact',
+        roomId: hallwayRoomId as HouseAlarmFiredAlert['trigger']['roomId'],
+        roomName: 'Hallway',
+        safetyKind: null,
+        triggeredAt: new Date(firedAt).toISOString(),
+        cameraDeviceId: cameraDevId as HouseAlarmFiredAlert['trigger']['deviceId'],
+        cameraCapabilityId: cameraCapId as HouseAlarmFiredAlert['trigger']['capabilityId'],
+      },
+      firedAt,
+      notifyPrincipalIds: null,
+    };
+    const dedupKey = `house-alarm:${houseId}:${alert.trigger.triggeredAt}`;
+    let alreadyNotified: Promise<number> | null = null;
+    const result = await sendAlarmFiredNotifications(
+      m.t.services,
+      TEST_BURROW_ID,
+      alert,
+      () => {
+        // What the camera is asked after: the notification is there by then.
+        alreadyNotified = (async () =>
+          (
+            await m.t.services.db
+              .select({ id: notifications.id })
+              .from(notifications)
+              .where(and(eq(notifications.principalId, IDS.mara), eq(notifications.dedupKey, dedupKey)))
+          ).length)();
+        return new Promise(() => undefined);
+      },
+      { stillTimeoutMs: 50 },
+    );
+
+    expect(result.recipientIds).toContain(IDS.mara);
+    expect(result.stillFetched).toBe(false);
+    expect(alreadyNotified).not.toBeNull();
+    expect(await alreadyNotified).toBe(1);
+  });
+
+  it('switches sirens off before their source is removed, and forgets their deadlines', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const now = m.t.services.clock();
+    const garageSourceId = newId('houseSource');
+    await m.t.services.db.insert(houseSources).values({
+      id: garageSourceId,
+      houseId,
+      burrowId: TEST_BURROW_ID,
+      engine: 'native',
+      connectionId: null,
+      name: 'Garage hub',
+      readOnly: false,
+      enabled: true,
+      temperatureUnit: 'C',
+      weatherEntityId: null,
+      discoveredAreas: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    const garage = await seedSiren('Garage siren', garageSourceId);
+    await saveConfig((c) => ({
+      ...c,
+      sirens: [
+        { deviceId: sirenDevId, capabilityId: sirenCapId, durationSeconds: 300 },
+        { deviceId: garage.devId, capabilityId: garage.capId, durationSeconds: 300 },
+      ],
+    }));
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+    await svc.alarm.flushBurrow(TEST_BURROW_ID);
+    expect((await alarmRow()).sirenDeadlines.map((d) => d.capabilityId).sort()).toEqual(
+      [sirenCapId, garage.capId].sort(),
+    );
+
+    const [house] = await m.t.services.db.select().from(houses).where(eq(houses.id, houseId));
+    const groups = await m.t.services.db.select().from(houseGroups).where(eq(houseGroups.houseId, houseId));
+    const rooms = await m.t.services.db.select().from(houseRooms).where(eq(houseRooms.houseId, houseId));
+    sirenCalls.length = 0;
+    const removed = await m.t.services.pipeline.commit(
+      houseRoomsSet,
+      {
+        revision: house?.revision ?? 1,
+        groups: groups
+          .filter((g) => g.kind === 'rooms')
+          .map((g) => ({ id: g.id, name: g.name, position: g.position })),
+        rooms: rooms.map((r) => ({ id: r.id, groupId: r.groupId, name: r.name, position: r.position })),
+        removeSourceIds: [garageSourceId],
+      },
+      asOwner,
+    );
+    expect(removed.status).toBe('ok');
+    await svc.alarm.flushBurrow(TEST_BURROW_ID);
+
+    // Only the garage siren is switched off by the removal; it is recorded with it.
+    expect(sirenCalls).toEqual([{ deviceId: garage.devId, capabilityId: garage.capId, command: 'turn_off' }]);
+    const [silenced] = await m.t.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.alarm_sirens_silenced')))
+      .orderBy(desc(events.createdAt))
+      .limit(1);
+    expect(silenced?.payload).toMatchObject({
+      removed: 'sources',
+      sirens: [{ capabilityId: garage.capId, outcome: 'done' }],
+    });
+    expect((await alarmRow()).sirenDeadlines.map((d) => d.capabilityId)).toEqual([sirenCapId]);
+
+    await backToDisarmed();
+    await saveConfig((c) => ({
+      ...c,
+      sirens: [{ deviceId: sirenDevId, capabilityId: sirenCapId, durationSeconds: 300 }],
+    }));
+  });
+
+  // Last: it removes the test house.
+  it('switches the sirens off before the house is removed and records it', async () => {
+    const svc = houseServiceFor(m.t.services);
+    // House removal is refused while native devices exist; these stand in for bridged ones.
+    await m.t.services.db
+      .update(houseDevices)
+      .set({ engine: 'homeassistant' })
+      .where(eq(houseDevices.houseId, houseId));
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+    await svc.alarm.flushBurrow(TEST_BURROW_ID);
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+
+    sirenCalls.length = 0;
+    const removed = await m.t.services.pipeline.commit(houseRemove, { name: 'Test House' }, asOwner);
+    expect(removed.status).toBe('ok');
+    expect(sirenCalls).toContainEqual({
+      deviceId: sirenDevId,
+      capabilityId: sirenCapId,
+      command: 'turn_off',
+    });
+
+    const [silenced] = await m.t.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.alarm_sirens_silenced')))
+      .orderBy(desc(events.createdAt))
+      .limit(1);
+    // Every siren in the house is switched off, also one the alarm no longer lists.
+    expect(silenced?.payload).toMatchObject({
+      removed: 'house',
+      sirens: expect.arrayContaining([
+        expect.objectContaining({ capabilityId: sirenCapId, outcome: 'done' }),
+      ]),
+    });
+    const left = await m.t.services.db
+      .select()
+      .from(houseAlarms)
+      .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+    expect(left).toEqual([]);
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)).toBeNull();
   });
 });

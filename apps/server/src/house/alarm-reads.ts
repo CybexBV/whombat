@@ -34,6 +34,7 @@ import { notFound } from '../lib/errors';
 import { shortName } from '../read/principals';
 import type { Services } from '../services';
 import { protocolKnowsHouseAlarm, requireHouseOwner } from './access';
+import { alarmRuntimeOfRow } from './alarm-runtime';
 import { houseServiceFor } from './service';
 
 export async function readHouseAlarmSettings(
@@ -169,18 +170,7 @@ export async function readHouseAlarmSettings(
   const liveRuntime = svc.alarm.runtimeStateFor(access.burrow.id);
   const runtime: HouseAlarmRuntimeState =
     liveRuntime ??
-    (alarmRow
-      ? {
-          state: alarmRow.state,
-          targetMode: alarmRow.targetMode,
-          previousArmedMode: alarmRow.previousArmedMode,
-          stateChangedAt: alarmRow.stateChangedAt.toISOString(),
-          deadlineAt: alarmRow.deadlineAt?.toISOString() ?? null,
-          bypassedSensors: alarmRow.bypassedSensors,
-          trigger: alarmRow.triggerInfo,
-          changedBy: alarmRow.changedBy,
-        }
-      : initialHouseAlarmRuntimeState(services.clock().toISOString()));
+    (alarmRow ? alarmRuntimeOfRow(alarmRow) : initialHouseAlarmRuntimeState(services.clock().toISOString()));
 
   return {
     houseId: house.id,

@@ -74,6 +74,7 @@ const KNOWN_ALARM_ERROR_CODES = new Set([
   'invalid_siren',
   'invalid_recipient',
   'alarm_disabled',
+  'alarm_not_disarmed',
   'not_allowed',
   'stale',
 ]);

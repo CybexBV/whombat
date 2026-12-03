@@ -14,9 +14,14 @@ import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { loadMessageRow } from '../read/messages';
 import type { DispatchRow } from '../runtime/context';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
-import { principalHasHouseDoors } from './access';
-import { houseDoor } from './commands-actions';
+import { houseDoor, viewerForActor } from './commands-actions';
 import { houseServiceFor } from './service';
+
+/** Whether the person asking may arm the alarm: the same check `house.door` makes for them. */
+async function askerHasDoors(db: Db, burrowId: string, askerId: string): Promise<boolean> {
+  const viewer = await viewerForActor(db, burrowId, askerId);
+  return viewer !== null && (viewer.role === 'owner' || viewer.permissions.doors);
+}
 
 async function askerPrincipalId(db: Db, dispatch: DispatchRow): Promise<string | null> {
   if (dispatch.askedById) return dispatch.askedById;
@@ -39,7 +44,7 @@ export async function houseAlarmServedIn(db: Db, burrowId: string, dispatch: Dis
   if (!alarm?.config.enabled) return false;
   const askerId = await askerPrincipalId(db, dispatch);
   if (!askerId) return false;
-  return principalHasHouseDoors(db, burrowId, askerId);
+  return askerHasDoors(db, burrowId, askerId);
 }
 
 async function resolveAskerWithDoors(ctx: ToolContext): Promise<{
@@ -48,7 +53,7 @@ async function resolveAskerWithDoors(ctx: ToolContext): Promise<{
 }> {
   const askerId = ctx.onBehalfOf.askedById ?? ctx.onBehalfOf.principalId;
   if (!askerId) throw forbidden('Only a person with Doors permission can use the house alarm.');
-  const allowed = await principalHasHouseDoors(ctx.services.db, ctx.burrowId, askerId);
+  const allowed = await askerHasDoors(ctx.services.db, ctx.burrowId, askerId);
   if (!allowed) throw notFound('Alarm');
 
   const [alarm] = await ctx.services.db

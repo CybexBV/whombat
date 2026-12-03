@@ -36,6 +36,7 @@ import {
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
+import { isAutomationPrincipal } from '../automations/principal';
 import { currentCommandScope, externalEffect } from '../commit/scope';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { callTarget } from '../connections/call-target';
@@ -51,10 +52,10 @@ import {
   houses,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
+import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
-import { houseViewerWithPermissions } from './access';
 import { houseServiceFor } from './service';
 
 function normalizeLimits(
@@ -93,7 +94,9 @@ export async function viewerForActor(
   burrowId: string,
   actorId: string,
 ): Promise<HouseViewer | null> {
-  return houseViewerWithPermissions(db, burrowId, actorId);
+  const owner = await thePerson(db, burrowId);
+  if (owner && owner.id === actorId) return { role: 'owner' };
+  return null;
 }
 
 const ALARM_COMMANDS: ReadonlySet<string> = new Set(['arm_home', 'arm_away', 'arm_night', 'disarm']);
@@ -138,7 +141,19 @@ async function resolveAlarmActorAndCheck(
   }
 
   const actorRow = await loadPrincipalRow(db, params.actorId);
-  if (!actorRow) throw ownerOnlyError('House is for household members only.');
+  if (actorRow?.burrowId !== params.burrowId) throw ownerOnlyError('House is for household members only.');
+
+  // An automation running on the server (its own signer, or the house's smart home signer) may arm, the safe
+  // direction, and may never disarm.
+  if (actorRow.kind === 'system' && (isAutomationPrincipal(actorRow) || smartHomePrincipal.is(actorRow))) {
+    if (command === 'disarm') {
+      throw taggedError('forbidden', 'not_allowed', 'Only a person in the app can disarm the alarm.');
+    }
+    return {
+      command,
+      alarmActor: { kind: 'automation', principalId: null, name: actorRow.name },
+    };
+  }
 
   if (actorRow.kind === 'agent') {
     // Dusty may arm when the asking person has `doors`, and may NEVER disarm.

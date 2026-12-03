@@ -299,6 +299,43 @@ export const houseSetup = defineCommand({
   },
 });
 
+/**
+ * Switches off once each siren on the sources about to go (`sourceIds` null: the whole house) when one may be
+ * sounding, and records every attempt with the removal; the removal goes on whatever the outcome.
+ */
+async function silenceSirensBeforeRemoval(
+  ctx: ApplyContext,
+  houseId: string,
+  sourceIds: readonly string[] | null,
+): Promise<void> {
+  const attempts = await houseServiceFor(ctx.services).alarm.silenceSirensBeforeRemoval(
+    ctx.burrow.id,
+    sourceIds,
+  );
+  if (attempts.length === 0) return;
+  const allOff = attempts.every((a) => a.outcome === 'done');
+  const removing = sourceIds === null ? 'the house' : 'their source';
+  await ctx.emit({
+    type: 'house.alarm_sirens_silenced',
+    kind: 'System',
+    text: allOff
+      ? `Switched the sirens off before removing ${removing}`
+      : `Couldn’t switch every siren off before removing ${removing}`,
+    where: 'House',
+    payload: {
+      houseId,
+      removed: sourceIds === null ? 'house' : 'sources',
+      sirens: attempts.map((a) => ({
+        deviceId: a.deviceId,
+        capabilityId: a.capabilityId,
+        name: a.name,
+        outcome: a.outcome,
+        errorCode: a.errorCode,
+      })),
+    },
+  });
+}
+
 /** Removes the house (confirmed by its name; refused while native devices exist). */
 export const houseRemove = defineCommand({
   name: 'house.remove',
@@ -331,6 +368,9 @@ export const houseRemove = defineCommand({
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
       .where(eq(houseSources.houseId, house.id));
+
+    // Nothing would be left to switch a sounding siren off once the house is gone.
+    await silenceSirensBeforeRemoval(ctx, house.id, null);
 
     await tx.delete(houses).where(eq(houses.id, house.id));
 
@@ -383,6 +423,11 @@ export const houseRoomsSet = defineCommand({
       throw new ApiError('conflict', 'The rooms changed meanwhile. Reload and try again.', {
         details: { code: 'stale', revision: house.revision },
       });
+    }
+
+    // A siren on a source being removed would be out of reach afterwards: switch it off first.
+    if (input.removeSourceIds && input.removeSourceIds.length > 0) {
+      await silenceSirensBeforeRemoval(ctx, house.id, input.removeSourceIds);
     }
 
     const nextRevision = house.revision + 1;
@@ -580,6 +625,7 @@ export const houseRoomsSet = defineCommand({
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
       }
+      if (detachedSources.length > 0) await svc.alarm.reloadBurrow(burrowId);
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, nextRevision, houseId);
     });

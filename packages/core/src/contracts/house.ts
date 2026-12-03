@@ -79,6 +79,7 @@ export const HOUSE_ERROR_CODES = [
   'invalid_siren',
   'invalid_recipient',
   'alarm_disabled',
+  'alarm_not_disarmed',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;

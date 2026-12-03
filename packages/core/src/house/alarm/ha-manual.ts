@@ -30,6 +30,7 @@ export const HaManualAlarmInput = z.object({
   delay_time: z.number().nonnegative().optional(),
   trigger_time: z.number().nonnegative().optional(),
   disarm_after_trigger: z.boolean().optional(),
+  disarmed: HaManualStateOverride.optional(),
   armed_home: HaManualStateOverride.optional(),
   armed_away: HaManualStateOverride.optional(),
   armed_night: HaManualStateOverride.optional(),
@@ -42,6 +43,7 @@ export type HaManualAlarmMigrationNote =
   | 'code_dropped'
   | 'vacation_mode_mapped_to_away'
   | 'custom_bypass_not_imported'
+  | 'disarmed_trigger_uses_safety_sensors'
   | 'delays_clamped'
   | 'trigger_time_clamped'
   | 'sensors_and_sirens_need_selection';
@@ -76,12 +78,21 @@ export function mapHaManualAlarmConfig(raw: HaManualAlarmInput): MappedHaManualA
     notes.add('custom_bypass_not_imported');
   }
 
-  // Home Assistant defaults: arming_time = 60 s (0 s for armed_home unless overridden), delay_time = 60 s, trigger_time = 120 s.
+  // Home Assistant defaults: arming_time = 60 s, delay_time = 60 s, trigger_time = 120 s
+  // (every armed state inherits the top-level values unless overridden per state).
   const baseArming = input.arming_time ?? 60;
   const baseDelay = input.delay_time ?? 60;
   const baseTrigger = input.trigger_time ?? 120;
 
-  const exitHome = clampInt(input.armed_home?.arming_time ?? 0, 0, ALARM_MAX_DELAY_SECONDS);
+  // Home Assistant's panel can be triggered while disarmed too (its `disarmed` block inherits `trigger_time`) unless
+  // that block's trigger time is 0. Whombat fires while disarmed only for the 24-hour safety sensors the owner picks,
+  // so the moving step says so and lets the owner pick them; it never turns them on by itself.
+  const disarmedTrigger = input.disarmed?.trigger_time ?? baseTrigger;
+  if (disarmedTrigger > 0) {
+    notes.add('disarmed_trigger_uses_safety_sensors');
+  }
+
+  const exitHome = clampInt(input.armed_home?.arming_time ?? baseArming, 0, ALARM_MAX_DELAY_SECONDS);
   const exitAway = clampInt(input.armed_away?.arming_time ?? baseArming, 0, ALARM_MAX_DELAY_SECONDS);
   const exitNight = clampInt(input.armed_night?.arming_time ?? baseArming, 0, ALARM_MAX_DELAY_SECONDS);
 
@@ -102,11 +113,12 @@ export function mapHaManualAlarmConfig(raw: HaManualAlarmInput): MappedHaManualA
 
   const triggerCandidates = [
     baseTrigger,
+    input.disarmed?.trigger_time,
     input.armed_home?.trigger_time,
     input.armed_away?.trigger_time,
     input.armed_night?.trigger_time,
-  ].filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  const rawTrigger = Math.max(...triggerCandidates);
+  ].filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+  const rawTrigger = triggerCandidates.length > 0 ? Math.max(...triggerCandidates) : baseTrigger;
   const trigger = clampInt(rawTrigger, ALARM_MIN_TRIGGER_SECONDS, ALARM_MAX_TRIGGER_SECONDS);
   if (trigger.clamped) notes.add('trigger_time_clamped');
 

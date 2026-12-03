@@ -5816,6 +5816,7 @@
   "client:houseAlarm.enableHint": "8c216bd8722f8727",
   "client:houseAlarm.enableLabel": "5a7aeceaf509aa77",
   "client:houseAlarm.errors.alarm_disabled": "c76b44428ecf8d5b",
+  "client:houseAlarm.errors.alarm_not_disarmed": "df6e5ce38e866fad",
   "client:houseAlarm.errors.failed": "a2da022739920fe4",
   "client:houseAlarm.errors.invalid_recipient": "a49e37f721ecd63e",
   "client:houseAlarm.errors.invalid_sensor": "b8f7b4e80569161f",

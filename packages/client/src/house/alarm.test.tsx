@@ -62,6 +62,7 @@ function sampleSettings(): HouseAlarmSettingsResponse {
       stateChangedAt: '2026-12-03T10:00:00.000Z',
       deadlineAt: null,
       bypassedSensors: [],
+      activeSensorIds: [],
       trigger: null,
       changedBy: null,
     },

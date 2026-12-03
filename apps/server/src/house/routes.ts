@@ -5,15 +5,9 @@
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op.
  */
 import { api } from '@whombat/core';
-import { ownerOnlyError } from '../domain/people-on-whombat';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
-import {
-  houseViewerWithPermissions,
-  protocolKnowsHouse,
-  protocolKnowsHouseAlarm,
-  requireHouseOwner,
-} from './access';
+import { protocolKnowsHouse, protocolKnowsHouseAlarm, requireHouseOwner } from './access';
 import { readHouseAlarmSettings } from './alarm-reads';
 import {
   discoverConnectionsForHouse,
@@ -80,8 +74,7 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house.door, async ({ services, access, body, protocolMinor }) => {
     if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
-    const viewer = await houseViewerWithPermissions(services.db, access.burrow.id, access.principal.id);
-    if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
+    await requireHouseOwner(services.db, access);
     return ok(
       await services.pipeline.commit(houseDoor, body, {
         burrowId: access.burrow.id,

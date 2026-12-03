@@ -12,6 +12,7 @@ CREATE TABLE "house_alarms" (
 	"state_changed_at" timestamp with time zone NOT NULL,
 	"deadline_at" timestamp with time zone,
 	"bypassed_sensors" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"active_sensor_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"trigger_info" jsonb,
 	"changed_by" jsonb,
 	"siren_deadlines" jsonb DEFAULT '[]'::jsonb NOT NULL,

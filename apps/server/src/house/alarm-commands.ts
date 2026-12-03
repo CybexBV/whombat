@@ -60,6 +60,7 @@ const TRANSITION_REASON = z.enum([
   'entry_delay_expired',
   'trigger_expired',
   'bypass_cleared',
+  'active_sensors_changed',
   'disabled',
 ]);
 
@@ -110,6 +111,7 @@ function alarmAuditText(
     case 'disabled':
       return `${alarmName} disabled`;
     case 'bypass_cleared':
+    case 'active_sensors_changed':
       return null;
   }
 }
@@ -250,9 +252,19 @@ export const houseAlarmSet = defineCommand({
       }
     }
 
+    // Turning the alarm off while it is armed, arming, or sounding would disarm it without the ask-first door
+    // path: the person disarms first.
+    if (existing && !input.config.enabled) {
+      const liveState = houseServiceFor(ctx.services).alarm.runtimeStateFor(ctx.burrow.id)?.state;
+      if ((liveState ?? existing.state) !== 'disarmed') {
+        throw new ApiError('conflict', 'Disarm the alarm before turning it off.', {
+          details: { code: 'alarm_not_disarmed' },
+        });
+      }
+    }
+
     const enabledChanged = (existing?.config.enabled ?? false) !== input.config.enabled;
     const nameChanged = (existing?.config.name ?? 'Alarm') !== input.config.name;
-    const disabling = !input.config.enabled && (existing?.state ?? 'disarmed') !== 'disarmed';
 
     let deviceId: string;
     let capabilityId: string;
@@ -291,18 +303,6 @@ export const houseAlarmSet = defineCommand({
         .set({
           revision: nextRevision,
           config: input.config,
-          ...(disabling
-            ? {
-                state: 'disarmed',
-                targetMode: null,
-                previousArmedMode: null,
-                stateChangedAt: ctx.now,
-                deadlineAt: null,
-                bypassedSensors: [],
-                triggerInfo: null,
-                changedBy: null,
-              }
-            : {}),
           updatedAt: ctx.now,
         })
         .where(eq(houseAlarms.houseId, house.id));
@@ -380,11 +380,15 @@ export const houseAlarmPersistState = defineCommand({
         stateChangedAt: new Date(input.runtime.stateChangedAt),
         deadlineAt: input.runtime.deadlineAt ? new Date(input.runtime.deadlineAt) : null,
         bypassedSensors: input.runtime.bypassedSensors,
+        activeSensorIds: input.runtime.activeSensorIds,
         triggerInfo: input.runtime.trigger,
         changedBy: input.runtime.changedBy,
         updatedAt: ctx.now,
       })
       .where(eq(houseAlarms.houseId, existing.houseId));
+
+    // Which sensors are active is bookkeeping for the next restart, not something that happened to the alarm.
+    if (input.reason === 'active_sensors_changed') return { persisted: true };
 
     const auditText = alarmAuditText(existing.config.name, input.reason, input.runtime);
     await ctx.emit({

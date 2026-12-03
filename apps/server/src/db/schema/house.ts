@@ -305,6 +305,7 @@ export const houseAlarms = pgTable('house_alarms', {
   stateChangedAt: ts('state_changed_at').notNull(),
   deadlineAt: ts('deadline_at'),
   bypassedSensors: jsonb('bypassed_sensors').$type<HouseAlarmBypassedSensor[]>().notNull().default([]),
+  activeSensorIds: jsonb('active_sensor_ids').$type<string[]>().notNull().default([]),
   triggerInfo: jsonb('trigger_info').$type<HouseAlarmTriggerInfo | null>(),
   changedBy: jsonb('changed_by').$type<HouseAlarmActorRef | null>(),
   sirenDeadlines: jsonb('siren_deadlines').$type<HouseAutomationDeadline[]>().notNull().default([]),

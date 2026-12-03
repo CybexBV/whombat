@@ -13,7 +13,7 @@ import {
   type HouseAlarmConfig,
   type HouseAlarmFiredAlert,
   HouseAlarmMachine,
-  type HouseAlarmRuntimeState,
+  type HouseAlarmRecoveryState,
   type HouseAlarmSensorInfo,
   type HouseAlarmTimers,
   type HouseAlarmTransition,
@@ -210,7 +210,9 @@ function makeConfig(overrides: Partial<HouseAlarmConfig> = {}): HouseAlarmConfig
   };
 }
 
-function createHarness(options: { config?: HouseAlarmConfig; startMs?: number } = {}) {
+function createHarness(
+  options: { config?: HouseAlarmConfig; startMs?: number; openAtStart?: string[] } = {},
+) {
   const sched = new FakeScheduler(options.startMs);
   const transitions: HouseAlarmTransition[] = [];
   const alerts: HouseAlarmFiredAlert[] = [];
@@ -237,7 +239,10 @@ function createHarness(options: { config?: HouseAlarmConfig; startMs?: number } 
     },
   });
 
-  machine.syncSensors(baseSensors().map((info) => ({ info, state: closedState() })));
+  const open = new Set(options.openAtStart ?? []);
+  machine.syncSensors(
+    baseSensors().map((info) => ({ info, state: open.has(info.capabilityId) ? openState() : closedState() })),
+  );
   return { sched, machine, transitions, alerts, sirenEvents };
 }
 
@@ -417,8 +422,9 @@ describe('restart recovery in every state', () => {
   it('keeps disarmed and armed_* states intact across restarts', async () => {
     const startMs = Date.parse('2026-12-03T12:00:00.000Z');
     for (const mode of ['disarmed', 'armed_home', 'armed_away', 'armed_night'] as const) {
-      const h = createHarness({ startMs });
-      const stored: HouseAlarmRuntimeState = {
+      // The bypassed kitchen window is still open after the restart, so it stays bypassed.
+      const h = createHarness({ startMs, openAtStart: mode === 'armed_away' ? [BACK_WINDOW_CAP] : [] });
+      const stored: HouseAlarmRecoveryState = {
         state: mode,
         targetMode: null,
         previousArmedMode: null,
@@ -436,6 +442,7 @@ describe('restart recovery in every state', () => {
                 },
               ]
             : [],
+        activeSensorIds: mode === 'armed_away' ? [BACK_WINDOW_CAP] : [],
         trigger: null,
         changedBy: OWNER,
       };
@@ -583,6 +590,133 @@ describe('restart recovery in every state', () => {
     });
     expect(rep2).toEqual({ state: 'disarmed', resumedFromDeadline: false, settledOverdue: true });
     expect(h2.sirenEvents.at(-1)).toMatchObject({ kind: 'silence', reason: 'expired' });
+  });
+});
+
+describe('readings around a restart', () => {
+  const leakConfig = () =>
+    makeConfig({ safetySensors: { smoke: true, carbonMonoxide: true, waterLeak: true, extraSensorIds: [] } });
+
+  function storedState(
+    state: HouseAlarmRecoveryState['state'],
+    activeSensorIds: string[] = [],
+  ): HouseAlarmRecoveryState {
+    return {
+      state,
+      targetMode: null,
+      previousArmedMode: state === 'disarmed' ? null : (state as 'armed_away'),
+      stateChangedAt: '2026-12-03T09:00:00.000Z',
+      deadlineAt: null,
+      bypassedSensors: [],
+      activeSensorIds: activeSensorIds as NonNullable<HouseAlarmRecoveryState['activeSensorIds']>,
+      trigger: null,
+      changedBy: OWNER,
+    };
+  }
+
+  it('holds a door that opens before start and judges it against the stored armed state', async () => {
+    const h = createHarness();
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, openState());
+    expect(h.transitions).toHaveLength(0);
+
+    await h.machine.start(storedState('armed_away'));
+    expect(h.machine.getState().state).toBe('pending');
+    expect(h.machine.getState().trigger?.capabilityId).toBe(FRONT_DOOR_CAP);
+  });
+
+  it('fires a door that opened while Whombat was down, armed', async () => {
+    const h = createHarness({ openAtStart: [FRONT_DOOR_CAP] });
+    await h.machine.start(storedState('armed_away'));
+    expect(h.machine.getState().state).toBe('pending');
+  });
+
+  it('does not fire a smoke or leak sensor again that was already active before the restart', async () => {
+    const h = createHarness({ config: leakConfig(), openAtStart: [SMOKE_CAP, LEAK_CAP] });
+    const report = await h.machine.start(storedState('disarmed', [LEAK_CAP, SMOKE_CAP]));
+    expect(report.state).toBe('disarmed');
+    expect(h.alerts).toHaveLength(0);
+    expect(h.sirenEvents).toHaveLength(0);
+    expect(h.machine.getState().activeSensorIds).toEqual([LEAK_CAP, SMOKE_CAP].sort());
+  });
+
+  it('fires a leak that started while Whombat was down', async () => {
+    const h = createHarness({ config: leakConfig(), openAtStart: [LEAK_CAP] });
+    await h.machine.start(storedState('disarmed'));
+    expect(h.machine.getState().state).toBe('triggered');
+    expect(h.alerts.at(-1)?.trigger.safetyKind).toBe('water_leak');
+  });
+
+  it('judges the first reading after a late connection against what was stored', async () => {
+    // Home Assistant isn't connected yet when the alarm loads: no readings at all.
+    const sched = new FakeScheduler();
+    const alerts: HouseAlarmFiredAlert[] = [];
+    const machine = new HouseAlarmMachine({
+      houseId: HOUSE_ID,
+      config: leakConfig(),
+      clock: sched.clock,
+      timers: sched.timersPort,
+      host: {
+        onStateChanged: () => undefined,
+        onSoundSirens: () => undefined,
+        onSilenceSirens: () => undefined,
+        onAlarmFired: (a) => {
+          alerts.push(a);
+        },
+      },
+    });
+    machine.syncSensors(baseSensors().map((info) => ({ info, state: null })));
+    await machine.start(storedState('disarmed', [LEAK_CAP]));
+
+    // The leak that was wet before the restart is still wet: no second alarm.
+    machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, openState());
+    expect(machine.getState().state).toBe('disarmed');
+    expect(alerts).toHaveLength(0);
+
+    // Smoke wasn't stored as active: it fires.
+    machine.onSensorStateChange(SMOKE_DEV, SMOKE_CAP, openState());
+    expect(machine.getState().state).toBe('triggered');
+    expect(alerts).toHaveLength(1);
+  });
+
+  it('lets a bypassed window that closed while Whombat was down rejoin monitoring', async () => {
+    const h = createHarness();
+    await h.machine.start({
+      ...storedState('armed_away', [BACK_WINDOW_CAP]),
+      bypassedSensors: [
+        {
+          deviceId: BACK_WINDOW_DEV,
+          capabilityId: BACK_WINDOW_CAP,
+          name: 'Kitchen window',
+          roomId: KITCHEN_ROOM,
+          roomName: 'Kitchen',
+        },
+      ],
+    });
+    expect(h.machine.getState().bypassedSensors).toEqual([]);
+    expect(h.transitions.at(-1)?.reason).toBe('bypass_cleared');
+    expect(h.machine.getState().activeSensorIds).toEqual([]);
+  });
+
+  it('saves the active sensors with each change so the next start knows them', async () => {
+    const h = createHarness();
+    await h.machine.start();
+
+    // A door opening while disarmed doesn't count, so nothing is saved.
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, openState());
+    expect(h.transitions).toHaveLength(0);
+
+    // Armed with the door open: it is bypassed and counted.
+    h.machine.arm('armed_home', OWNER);
+    expect(h.transitions.at(-1)?.state.activeSensorIds).toEqual([FRONT_DOOR_CAP]);
+
+    h.machine.onSensorStateChange(SMOKE_DEV, SMOKE_CAP, openState());
+    expect(h.machine.getState().state).toBe('triggered');
+    expect(h.transitions.at(-1)?.state.activeSensorIds).toEqual([FRONT_DOOR_CAP, SMOKE_CAP].sort());
+
+    // The smoke clears while the alarm still sounds: only the active set changes, and it is saved.
+    h.machine.onSensorStateChange(SMOKE_DEV, SMOKE_CAP, closedState());
+    expect(h.transitions.at(-1)?.reason).toBe('active_sensors_changed');
+    expect(h.transitions.at(-1)?.state.activeSensorIds).toEqual([FRONT_DOOR_CAP]);
   });
 });
 
@@ -846,6 +980,115 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
       await engine.soundAlarmSiren({ deviceId: SIREN_DEV, capabilityId: SIREN_CAP, durationSeconds: 60 }),
     ).toBe('failed');
   });
+  function racingEngine(hooks: {
+    onDeadlineSet?: () => Promise<void>;
+    execute?: (command: string) => Promise<void>;
+  }) {
+    const sched = new FakeScheduler(Date.parse('2026-12-03T14:00:00.000Z'));
+    const calls: string[] = [];
+    const engine = new HouseAutomationEngine({
+      clock: sched.clock,
+      timers: sched.timersPort,
+      host: {
+        // Recorded as each command finishes: the order the device ends up in.
+        executeCapabilityAction: async (req) => {
+          await hooks.execute?.(req.command.kind);
+          calls.push(req.command.kind);
+          return { outcome: 'done' };
+        },
+        emitNotice: () => undefined,
+        onDeadlineSet: async () => {
+          await hooks.onDeadlineSet?.();
+        },
+        onDeadlineCleared: async () => undefined,
+      },
+    });
+    engine.syncCapabilities([
+      { info: sirenCapability(), state: { available: true, stale: false, lastChanged: null, on: false } },
+    ]);
+    return { sched, calls, engine };
+  }
+
+  it('never switches a siren on when the alarm is disarmed while its deadline is being saved', async () => {
+    let releaseSave: () => void = () => undefined;
+    let saveStarted: () => void = () => undefined;
+    const started = new Promise<void>((r) => {
+      saveStarted = r;
+    });
+    const { sched, calls, engine } = racingEngine({
+      onDeadlineSet: () =>
+        new Promise<void>((r) => {
+          releaseSave = r;
+          saveStarted();
+        }),
+    });
+    await engine.start({ deadlines: [] });
+    engine.setAlarmStatus({ armed: true, firing: true, firingStartedAt: sched.nowMs });
+
+    const sounding = engine.soundAlarmSiren({
+      deviceId: SIREN_DEV,
+      capabilityId: SIREN_CAP,
+      durationSeconds: 300,
+    });
+    await started;
+    // The person disarms while the deadline save is still in flight.
+    engine.setAlarmStatus({ armed: false, firing: false });
+    await engine.silenceAlarmSirens('alarm_disarmed');
+    releaseSave();
+
+    expect(await sounding).toBe('failed');
+    await engine.flush();
+    expect(calls).not.toContain('turn_on');
+    expect(engine.snapshotDeadlines()).toEqual([]);
+  });
+
+  it('switches a siren off again when the alarm is disarmed while its switch-on is in flight', async () => {
+    let releaseOn: () => void = () => undefined;
+    let onStarted: () => void = () => undefined;
+    const started = new Promise<void>((r) => {
+      onStarted = r;
+    });
+    const { sched, calls, engine } = racingEngine({
+      execute: (command) =>
+        command === 'turn_on'
+          ? new Promise<void>((r) => {
+              releaseOn = r;
+              onStarted();
+            })
+          : Promise.resolve(),
+    });
+    await engine.start({ deadlines: [] });
+    engine.setAlarmStatus({ armed: true, firing: true, firingStartedAt: sched.nowMs });
+
+    const sounding = engine.soundAlarmSiren({
+      deviceId: SIREN_DEV,
+      capabilityId: SIREN_CAP,
+      durationSeconds: 300,
+    });
+    await started;
+    engine.setAlarmStatus({ armed: false, firing: false });
+    const silencing = engine.silenceAlarmSirens('alarm_disarmed');
+    releaseOn();
+    await Promise.all([sounding, silencing]);
+    await engine.flush();
+
+    expect(calls.at(-1)).toBe('turn_off');
+    expect(engine.snapshotDeadlines()).toEqual([]);
+  });
+
+  it('never switches a siren on when its deadline cannot be saved', async () => {
+    const { sched, calls, engine } = racingEngine({
+      onDeadlineSet: () => Promise.reject(new Error('database unreachable')),
+    });
+    await engine.start({ deadlines: [] });
+    engine.setAlarmStatus({ armed: true, firing: true, firingStartedAt: sched.nowMs });
+
+    await expect(
+      engine.soundAlarmSiren({ deviceId: SIREN_DEV, capabilityId: SIREN_CAP, durationSeconds: 300 }),
+    ).rejects.toThrow();
+    expect(calls).not.toContain('turn_on');
+    expect(engine.snapshotDeadlines()).toEqual([]);
+  });
 });
 
 describe('permissions, allowlist, and HA manual alarm mapping', () => {
@@ -971,6 +1214,42 @@ describe('permissions, allowlist, and HA manual alarm mapping', () => {
         allowCtx,
       ).allowed,
     ).toBe(false);
+  });
+
+  it('gives every armed state Home Assistant’s top-level arming time unless the state sets its own', () => {
+    // Home Assistant's own defaults: 60 s arming, 60 s delay, 120 s trigger, for armed_home too.
+    expect(mapHaManualAlarmConfig({}).config.exitDelaySeconds).toEqual({
+      armed_home: 60,
+      armed_away: 60,
+      armed_night: 60,
+    });
+    const mapped = mapHaManualAlarmConfig({ arming_time: 45, armed_night: { arming_time: 5 } });
+    expect(mapped.config.exitDelaySeconds).toEqual({ armed_home: 45, armed_away: 45, armed_night: 5 });
+    expect(mapped.config.triggerDurationSeconds).toBe(120);
+  });
+
+  it('notes that Home Assistant’s alarm could fire while disarmed, unless its disarmed trigger time is 0', () => {
+    expect(mapHaManualAlarmConfig({}).notes).toContain('disarmed_trigger_uses_safety_sensors');
+    expect(mapHaManualAlarmConfig({ trigger_time: 90 }).notes).toContain(
+      'disarmed_trigger_uses_safety_sensors',
+    );
+
+    const off = mapHaManualAlarmConfig({ disarmed: { trigger_time: 0 } });
+    expect(off.notes).not.toContain('disarmed_trigger_uses_safety_sensors');
+    // Moving never turns safety sensors on by itself: the owner picks them.
+    expect(off.config.safetySensors).toMatchObject({ smoke: false, carbonMonoxide: false, waterLeak: false });
+
+    // A disarmed trigger time counts towards how long the alarm sounds; a state that can't trigger (0) doesn't.
+    expect(mapHaManualAlarmConfig({ disarmed: { trigger_time: 600 } }).config.triggerDurationSeconds).toBe(
+      600,
+    );
+    expect(
+      mapHaManualAlarmConfig({
+        trigger_time: 0,
+        armed_away: { trigger_time: 0 },
+        armed_night: { trigger_time: 90 },
+      }).config.triggerDurationSeconds,
+    ).toBe(90);
   });
 
   it('maps Home Assistant manual alarm panel configuration cleanly without PIN codes', () => {
