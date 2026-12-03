@@ -1,0 +1,1 @@
+- A business's settings in Finance ask its legal form once: choosing B.V. or Eenmanszaak in the list is enough.
