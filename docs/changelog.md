@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance’s first read of your mail no longer stops for a moment with “The mailbox couldn’t be reached” when it runs
+  longer than Google’s sign-in lasts.
 - Finance’s mail reading waits when Gmail asks it to slow down and carries on where it was, so reading a year of mail
   doesn’t end in “Reading it failed last time”.
 - A business's settings in Finance ask its legal form once: choosing B.V. or Eenmanszaak in the list is enough.

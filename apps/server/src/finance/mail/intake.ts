@@ -94,7 +94,11 @@ interface Run {
   burrowId: string;
   actorId: string;
   provider: ConnectorProvider;
+  /** The mail connection's account, to buy a new sign-in with when Google refuses this run's. */
+  accountId: string;
   token: string;
+  /** Whether this run bought a new sign-in already. */
+  signedInAgain?: boolean;
   reader: FolderMailReader;
   workspace: GoogleWorkspace;
   /** The source's `updatedAt` as this run last saw or wrote it (the owner changing it stops the run). */
@@ -255,6 +259,7 @@ export class FinanceMailIntake {
     const run: Run = {
       ...base,
       provider: conn.provider,
+      accountId: conn.accountId,
       token,
       reader,
       workspace: providerWorkspace(services, conn.provider),
@@ -273,7 +278,7 @@ export class FinanceMailIntake {
       if (!cursor.feed) {
         // The feed starts before the first look through the folder, so mail arriving during that look is seen.
         cursor = {
-          feed: await this.ask(run, () => reader.folderFeedStart(token, row.folderId)),
+          feed: await this.ask(run, () => reader.folderFeedStart(run.token, row.folderId)),
           scan: startScan(cursor.scan, fromMs),
         };
         await this.save(run, cursor);
@@ -285,7 +290,7 @@ export class FinanceMailIntake {
         if (cursor.scan) {
           const scan = cursor.scan;
           const page = await this.ask(run, () =>
-            reader.folderPage(token, row.folderId, {
+            reader.folderPage(run.token, row.folderId, {
               since: new Date(scan.sinceMs),
               pageToken: scan.pageToken,
               limit: SCAN_PAGE,
@@ -298,7 +303,7 @@ export class FinanceMailIntake {
           continue;
         }
         const changes = await this.ask(run, () =>
-          reader.folderChanges(token, row.folderId, feed, { since: new Date(fromMs) }),
+          reader.folderChanges(run.token, row.folderId, feed, { since: new Date(fromMs) }),
         );
         if (changes.reset) {
           // The provider forgot where the feed was: look through the folder again from the start day. Messages
@@ -347,19 +352,32 @@ export class FinanceMailIntake {
 
   /**
    * A call to the mailbox that waits while it says it is busy, at most `RUN_WAIT_MAX_MS` in all this run. The last busy
-   * answer is thrown.
+   * answer is thrown. The call reads `run.token` when it runs: a run that waited or read a long while can outlive the
+   * sign-in it started with (Google's last an hour), so when Google refuses it the run buys a new one, once, and asks
+   * again.
    */
-  private ask<T>(run: Run, call: () => Promise<T>): Promise<T> {
-    return patiently(
-      call,
-      this.busyWaits,
-      (ms) => {
-        run.waitedMs += ms;
-        return this.sleep(ms);
-      },
-      (ms) => run.waitedMs + ms <= RUN_WAIT_MAX_MS,
-      () => this.services.clock().getTime(),
-    );
+  private async ask<T>(run: Run, call: () => Promise<T>): Promise<T> {
+    const patient = () =>
+      patiently(
+        call,
+        this.busyWaits,
+        (ms) => {
+          run.waitedMs += ms;
+          return this.sleep(ms);
+        },
+        (ms) => run.waitedMs + ms <= RUN_WAIT_MAX_MS,
+        () => this.services.clock().getTime(),
+      );
+    try {
+      return await patient();
+    } catch (err) {
+      if (!(err instanceof GoogleApiError && err.status === 401) || run.signedInAgain) throw err;
+      run.signedInAgain = true;
+      run.token = await this.services.google.tokens.accessFor(run.accountId, run.provider, {
+        forceRefresh: true,
+      });
+      return patient();
+    }
   }
 
   /**
