@@ -142,6 +142,41 @@ describe('routing a purchase by its buyer', () => {
     });
   });
 
+  it('assigns by the address alone where the business lets its address decide', () => {
+    const holding = { ...HOLDING, matchByAddress: true };
+    const administrations = [holding, TRADING];
+    expect(route({ name: 'J. Jansen', address: HOLDING_ADDRESS }, { administrations })).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_address',
+      candidates: [HOLDING.id],
+    });
+    expect(route({ address: HOLDING_ADDRESS }, { administrations })).toMatchObject({ rule: 'buyer_address' });
+    // A name that points to another business, or a buyer's VAT id that is nobody's, still asks.
+    expect(
+      route({ name: 'Example Trading B.V.', address: HOLDING_ADDRESS }, { administrations }),
+    ).toMatchObject({
+      decision: 'ask',
+    });
+    expect(route({ vatId: 'NL000099993B33', address: HOLDING_ADDRESS }, { administrations })).toMatchObject({
+      decision: 'ask',
+      reason: 'not_ours',
+    });
+    // Not where the business didn't choose it.
+    expect(route({ address: HOLDING_ADDRESS })).toMatchObject({ decision: 'ask', reason: 'weak_only' });
+  });
+
+  it('asks when two businesses that let their address decide share it', () => {
+    const administrations = [
+      { ...HOLDING, matchByAddress: true },
+      { ...TRADING, matchByAddress: true, addresses: [...TRADING.addresses, HOLDING_ADDRESS] },
+    ];
+    expect(route({ address: HOLDING_ADDRESS }, { administrations })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+      candidates: [HOLDING.id, TRADING.id],
+    });
+  });
+
   it('takes a former name until its end date', () => {
     expect(
       route({ name: 'Oude Voorbeeld BV', address: HOLDING_ADDRESS }, { date: '2026-11-03' }),
@@ -273,6 +308,16 @@ describe('addresses', () => {
     expect(addressMatches({ street: null, postcode: '1234 AB', city: null, country: 'BE' }, known)).toBe(
       false,
     );
+  });
+
+  it('tells house numbers apart by the letter after them, when both write one', () => {
+    const twelve = [{ street: 'Voorbeeldstraat 12G', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }];
+    const at = (street: string) =>
+      addressMatches({ street, postcode: '1234AB', city: null, country: null }, twelve);
+    expect(at('Voorbeeldstraat 12G')).toBe(true);
+    expect(at('Voorbeeldstraat 12 g')).toBe(true);
+    expect(at('Voorbeeldstraat 12H')).toBe(false);
+    expect(at('Voorbeeldstraat 12')).toBe(true);
   });
 
   it('matches by street, number and city without a postcode', () => {

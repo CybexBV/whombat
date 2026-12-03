@@ -596,6 +596,37 @@ describe('the owner’s own businesses on an invoice', () => {
     expect(guess.fields.buyer).toMatchObject({ name: 'J. Jansen', vatId: null });
   });
 
+  it('reads one of the owner’s addresses under a person’s name as the buyer’s address', () => {
+    const known = KNOWN.map((k, i) =>
+      i === 0
+        ? {
+            ...k,
+            addresses: [{ street: 'Thuisweg 7', postcode: '1000 AA', city: 'Amsterdam', country: 'NL' }],
+          }
+        : k,
+    );
+    const page = [
+      'KvK: 00099995',
+      'Btw: NL000099995B12',
+      'Acme Energie B.V.',
+      'Factuur',
+      'J. JANSEN',
+      'Thuisweg 7',
+      '1000 AA Amsterdam',
+      'NL',
+      'Factuurnummer: 1700000042',
+      'Totaal (incl. btw) EUR 34,47',
+    ].join('\n');
+    expect(guessPdfFields([page], [], known).fields.buyer.address).toEqual({
+      street: 'Thuisweg 7',
+      postcode: '1000 AA',
+      city: 'Amsterdam',
+      country: 'NL',
+    });
+    // An address that is none of the owner's stays unread, as before.
+    expect(guessPdfFields([page], [], KNOWN).fields.buyer.address).toBeNull();
+  });
+
   it('leaves the owner’s identifiers where they are on an invoice nobody else is named on', () => {
     const page = ['Factuur', 'Factuurnummer: 2026-0042', 'NL000099998B57', 'Totaal € 12,10'].join('\n');
     const guess = guessPdfFields([page], [], KNOWN);

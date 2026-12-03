@@ -73,7 +73,9 @@ describe('a business’s addresses', () => {
   it('keeps the other addresses when the first is cleared', async () => {
     const user = userEvent.setup();
     const sent = await formWith([FIRST, SECOND]);
-    for (const label of ['Postcode', 'House number']) await user.clear(await screen.findByLabelText(label));
+    // The first address's fields come first; the others have their own rows below.
+    for (const label of ['Postcode', 'House number'])
+      await user.clear((await screen.findAllByLabelText(label))[0] as HTMLElement);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ changes: { addresses: [SECOND] } });

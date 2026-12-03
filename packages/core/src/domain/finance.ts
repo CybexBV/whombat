@@ -96,6 +96,11 @@ export const FinanceAdministration = z.object({
     .array(z.lazy(() => AccountRole))
     .max(20)
     .optional(),
+  /**
+   * Whether an invoice sent to one of its addresses is its own, also when the invoice doesn't name it (off by default;
+   * omitted below FINANCE_ADDRESS_MATCH_MINOR).
+   */
+  matchByAddress: z.boolean().optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -385,6 +390,8 @@ export const RoutingRule = z.enum([
   'seller_vat_id',
   'seller_registration_id',
   'seller_legal_name_and_address',
+  /** Sent to one of the business's addresses, which it lets decide (`matchByAddress`); minor 41 and later. */
+  'buyer_address',
   'mail_source',
   'person',
   'assistant',

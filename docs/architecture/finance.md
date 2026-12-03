@@ -319,7 +319,9 @@ upload meant for an import.
   (`Voorbeeld Holding BV` under a contact person), else its first line. Once the buyer's VAT id is read, the one other
   VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above it; a buyer's VAT id
   is never worked out that way.
-- The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers and names).
+- The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers, names and
+  addresses). One of their addresses under a person's name or under none is the buyer's address, never on the
+  owner's own sale or in an issuer's footer.
   Their identifiers and their names with a legal form are the buyer's wherever they stand, once someone else is plainly
   the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK footer they stay the supplier's.
   The buyer's address is the street and postcode line right under that name. Then the one other VAT id and KvK number
@@ -359,7 +361,12 @@ the pages' text and works out the dossier:
    business's VAT tax number counts as its VAT id (a BV's is the same `NL…B01`, and owners often fill in only one). An
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
    `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
-   day the business had the VAT id its first saved change started from).
+   day the business had the VAT id its first saved change started from). An address matches by its postcode and house
+   number, the letter after the number too when both write one (`12G` is not `12H`). A business the owner lets its
+   address decide (`matchByAddress`, off by default; the business form's “Recognise invoices by address”, with the
+   business's other addresses below its first) gets an invoice sent to one of its addresses without its name (rule
+   `buyer_address`), unless a name on the invoice points to another business or two such businesses share the
+   address. An app below minor 41 gets that rule as none and never sees the field.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
@@ -567,7 +574,9 @@ stops by itself after 10 minutes, and lists at most 200 documents (`more` counts
 its settings and where each listed file came from, for root on the box: the root socket (`managed/root-socket.ts`)
 lists the runs, starts one the same way as another, as the newest or with the saved folders, and reads one file of a
 run again from the mailbox, answering everything Finance reads from it (fields, evidence, pages, the rows the field
-reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked.
+reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked. It also lists
+the businesses and changes, as the owner and through the commit pipeline, a business's addresses and whether its
+address decides, when the owner asked support to.
 
 The dialog offers **Test run** beside its buttons (only on a box at minor 35): it reads the folders ticked (or the
 source's one) with the businesses chosen, then shows the run in place of the form: progress and counts while it reads,

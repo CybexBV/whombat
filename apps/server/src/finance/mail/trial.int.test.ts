@@ -418,4 +418,57 @@ describe('a mailbox’s test run', () => {
     expect((await root('GET', '/finance/documents')).status).toBe(404);
     expect(await rows()).toEqual(before);
   });
+
+  it('lets root on the box let a business be found by its address, which a test run then goes by', async () => {
+    const root = async <T = Record<string, unknown>>(method: string, path: string, body: unknown = {}) =>
+      (await rootAnswer(t.services, method, path, body)) as { status: number; body: T };
+    type Business = { id: string; matchByAddress: boolean; addresses: unknown[] };
+    const home = { street: 'Thuisweg 7', postcode: '1000 AA', city: 'Amsterdam', country: 'NL' };
+    const person = ['J. Jansen', 'Thuisweg 7', '1000 AA Amsterdam'];
+    deliver('m-home', {
+      labels: ['INBOX'],
+      hoursAgo: 0.5,
+      file: { name: 'home.pdf', bytes: bill({ number: 'E-3', ...ENERGY, buyer: person }) },
+    });
+    deliver('m-home-private', {
+      labels: ['INBOX'],
+      hoursAgo: 0.6,
+      file: { name: 'home-private.pdf', bytes: bill({ number: 'V-3', ...VENDOR, buyer: person }) },
+    });
+
+    const listed = await root<{ businesses: Business[] }>('GET', '/finance/businesses');
+    expect(listed.body.businesses).toEqual([expect.objectContaining({ id: holding, matchByAddress: false })]);
+    const was = listed.body.businesses[0] as Business;
+    const changed = await root<Business>('POST', `/finance/businesses/${holding}`, {
+      matchByAddress: true,
+      addresses: [...was.addresses, home],
+    });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body).toMatchObject({ matchByAddress: true, addresses: [was.addresses[0], home] });
+    expect((await call('GET', `/administrations/${holding}`)).json().administration.matchByAddress).toBe(
+      true,
+    );
+
+    // Sent to the home address without the business's name: in, for the business; from the supplier the owner called
+    // private, still left alone.
+    const started = await root<{ trialId: string }>('POST', '/finance/mail-trials', {
+      connectionId,
+      folders: [{ folderId: MAIL_FOLDER_INBOX, administrationIds: [holding] }],
+    });
+    await t.services.background.settle();
+    type Run = { trial: { items: { fileName: string; outcome: string; administrationIds: string[] }[] } };
+    const run = (await root<Run>('GET', `/finance/mail-trials/${started.body.trialId}`)).body;
+    const item = (name: string) => run.trial.items.find((i) => i.fileName === name);
+    expect(item('home.pdf')).toMatchObject({ outcome: 'in', administrationIds: [holding] });
+    expect(item('home-private.pdf')).toMatchObject({ outcome: 'left_alone' });
+
+    expect((await root('POST', `/finance/businesses/${holding}`, {})).status).toBe(400);
+    expect((await root('POST', '/finance/businesses/fad_nobody', { matchByAddress: true })).status).toBe(404);
+    expect((await root('DELETE', `/finance/businesses/${holding}`)).status).toBe(405);
+    const back = await root<Business>('POST', `/finance/businesses/${holding}`, {
+      matchByAddress: false,
+      addresses: was.addresses,
+    });
+    expect(back.body).toMatchObject({ matchByAddress: false, addresses: was.addresses });
+  });
 });

@@ -15,20 +15,34 @@
  *   GET  /finance/mail-trials/<id>/files/<n>    the run's file n (its items count from 0) read again from the mailbox:
  *                                               everything Finance reads from it and what it would do with it;
  *                                               `?bytes=1` adds the file itself
+ *   GET  /finance/businesses                    the businesses: names, addresses, whether an address alone decides
+ *   POST /finance/businesses/<id>               change those as the owner would in the business form:
+ *                                               `{matchByAddress?, addresses?}`, saved through the commit pipeline as
+ *                                               the owner, so it shows in the business's history
  *
  * Each request is logged by what it asked, never by what it answered.
  */
 import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { FINANCE_MAIL_TRIAL_FOLDERS_MAX, FinanceMailTrialBody } from '@whombat/core';
+import { FINANCE_MAIL_TRIAL_FOLDERS_MAX, FinanceMailTrialBody, PostalAddress } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
+import { thePerson } from '../domain/the-person';
+import { financeUpdateAdministration } from '../finance/commands/settings';
 import { financeMailTrialsFor } from '../finance/mail/trial';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 
 const MAX_BODY = 64 * 1024;
+
+/** What support may change of a business: how invoices find it by its address. */
+const BusinessBody = z
+  .strictObject({
+    matchByAddress: z.boolean().optional(),
+    addresses: z.array(PostalAddress).min(1).max(5).optional(),
+  })
+  .refine((b) => b.matchByAddress !== undefined || b.addresses !== undefined, 'Nothing to change.');
 
 const StartBody = z.union([
   z.strictObject({ like: z.string().min(1).max(64) }),
@@ -95,6 +109,8 @@ export async function rootAnswer(
 ): Promise<Answer> {
   const { pathname, searchParams } = new URL(url, 'http://root');
   const parts = pathname.split('/').filter(Boolean);
+  if (parts[0] === 'finance' && parts[1] === 'businesses')
+    return businessAnswer(services, method, parts, body);
   const trials = financeMailTrialsFor(services);
   if (parts[0] !== 'finance' || parts[1] !== 'mail-trials') return problem(404, 'not_found', 'No such path.');
   const [, , id, what, n, ...extra] = parts;
@@ -150,6 +166,55 @@ export async function rootAnswer(
     return ok(file);
   }
   return problem(404, 'not_found', 'No such path.');
+}
+
+/** The businesses' paths (see the header). */
+async function businessAnswer(
+  services: Services,
+  method: string,
+  parts: string[],
+  body: unknown,
+): Promise<Answer> {
+  const [, , id, ...extra] = parts;
+  if (extra.length > 0) return problem(404, 'not_found', 'No such path.');
+  const burrowId = await financeBurrow(services);
+  const rows = await services.db
+    .select()
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId))
+    .orderBy(financeAdministrations.createdAt);
+  const shown = (r: (typeof rows)[number]) => ({
+    id: r.id,
+    name: r.name,
+    legalName: r.legalName,
+    addresses: r.addresses,
+    matchByAddress: r.matchByAddress,
+    version: r.version,
+  });
+  if (!id)
+    return method === 'GET'
+      ? ok({ businesses: rows.map(shown) })
+      : problem(405, 'method_not_allowed', 'GET.');
+  const row = rows.find((r) => r.id === id);
+  if (!row) return problem(404, 'not_found', 'There is no such business.');
+  if (method === 'GET') return ok(shown(row));
+  if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
+  const parsed = BusinessBody.safeParse(body);
+  if (!parsed.success)
+    return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'That isn’t a business’s change.');
+  const owner = await thePerson(services.db, burrowId);
+  if (!owner) return problem(404, 'not_found', 'This burrow has no owner.');
+  const res = await services.pipeline.commit(
+    financeUpdateAdministration,
+    { administrationId: row.id, expectedVersion: row.version, changes: parsed.data },
+    { burrowId, actorId: owner.id },
+  );
+  if (res.status !== 'ok') return problem(409, res.status, 'The change wasn’t saved.');
+  services.log.info(
+    { administrationId: row.id, fields: Object.keys(parsed.data) },
+    'root socket: changed how invoices find a business',
+  );
+  return ok(shown(res.result.administration));
 }
 
 export class RootSocket {
