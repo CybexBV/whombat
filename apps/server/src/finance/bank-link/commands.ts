@@ -177,7 +177,7 @@ export const financeBankLinkState = financeCommand({
     linkId: FinanceBankLinkId,
     /** The link's credentials as the read used them: new ones since make this read's word stale, and it writes nothing. */
     basedOn: z.string().datetime(),
-    problem: z.enum(['refused', 'can_pay', 'unavailable']).nullable(),
+    problem: z.enum(['refused', 'can_pay', 'unavailable', 'failed']).nullable(),
     nextReadAt: z.string().datetime().nullable(),
     accounts: z.array(AccountState).max(50).optional(),
     /** The read stopped partway: `accounts` are those it reached, and the others keep where they stood. */
@@ -415,15 +415,10 @@ export const financeBankLinkStore = financeCommand({
       bankLines: counts.bankLines ?? 0,
       bankLinesSkipped: counts.bankLinesSkipped ?? 0,
     };
+    // Only how far it is in: where the account stands (and since when it is behind) is the read's to say at its end.
     await tx
       .update(financeBankLinkAccounts)
-      .set({
-        through: input.through,
-        status: 'current',
-        behind: null,
-        behindSince: null,
-        updatedAt: ctx.now,
-      })
+      .set({ through: input.through, updatedAt: ctx.now })
       .where(
         and(
           eq(financeBankLinkAccounts.linkId, link.id),

@@ -4,20 +4,24 @@
  *
  * Where an account stands is what the last read recorded, set against the books as they are now: an account whose IBAN
  * and currency became one of a business's bank accounts since waits for the next read, and one that stopped being one is
- * out of the books. Its consent is weighed at the time of asking.
+ * out of the books. Its consent is weighed at the time of asking. And one check holds whatever the reads did or failed
+ * to write: an account in the books whose last day in them hasn't moved on for two days past when a working feed would
+ * have moved it (the link waiting every read, a read that keeps failing, no read at all) is behind (`stalled`).
  */
 import type { FinanceBankLink, FinanceDate, FinanceTodoBankLink } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
+import { zonedInstant } from '@whombat/core';
 import { FINANCE_BANK_LINK_MINOR } from '@whombat/protocol/session';
-import { and, asc, eq, inArray, min } from 'drizzle-orm';
+import { and, asc, eq, inArray, max, min } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
+  financeAdministrations,
   financeBankAccounts,
   financeBankLinkAccounts,
   financeBankLinks,
   financeBankStatements,
 } from '../../db/schema/index';
-import { consentAt } from './schedule';
+import { BRUSSELS, consentAt, PONTO_LOOKBACK_DAYS } from './schedule';
 
 /** Whether a session at `minor` shows the bank link (its To do row and Settings); outside a session, it does. */
 export const readsBankLink = (minor: number | undefined) =>
@@ -29,7 +33,16 @@ export const readsBankLink = (minor: number | undefined) =>
  */
 export const BEHIND_SAYS_AFTER_MS = 86_400_000;
 
-type Bank = { id: string; adminId: string; firstEnds: string | null };
+/** How long an account's last day in the books may stay where a working feed would have moved it on from. */
+export const STALL_MS = 2 * 86_400_000;
+
+type Bank = {
+  id: string;
+  adminId: string;
+  firstEnds: string | null;
+  lastEnds: string | null;
+  startDate: string;
+};
 
 /** The key a bank account of the books goes by for the link: its IBAN and currency (one IBAN can hold two currencies). */
 const bookKey = (iban: string | null, currency: string | null) => `${iban ?? ''}|${currency ?? ''}`;
@@ -72,17 +85,65 @@ async function rowsOf(db: Db, burrowId: string, linkIds?: readonly string[]) {
             iban: financeBankAccounts.iban,
             currency: financeBankAccounts.currency,
             firstEnds: min(financeBankStatements.toDate),
+            lastEnds: max(financeBankStatements.toDate),
+            startDate: financeAdministrations.startDate,
           })
           .from(financeBankAccounts)
+          .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankAccounts.adminId))
           .leftJoin(financeBankStatements, eq(financeBankStatements.bankAccountId, financeBankAccounts.id))
           .where(and(eq(financeBankAccounts.burrowId, burrowId), inArray(financeBankAccounts.iban, ibans)))
-          .groupBy(financeBankAccounts.id);
+          .groupBy(financeBankAccounts.id, financeAdministrations.startDate);
   const books = new Map<string, Bank>(bankRows.map((b) => [bookKey(b.iban, b.currency), b]));
   return { links, accounts, books };
 }
 
+/** When a working feed moves past `day`: at the start of the sixth day after it, which settles it (`schedule.ts`). */
+function movesPast(day: FinanceDate): number {
+  const [year, month, date] = addDays(day, PONTO_LOOKBACK_DAYS + 2)
+    .split('-')
+    .map(Number) as [number, number, number];
+  return zonedInstant({ year, month, day: date }, '00:00', BRUSSELS).getTime();
+}
+
+const latestDay = (...days: (string | null)[]) =>
+  days.reduce<string | null>((a, d) => (d !== null && (a === null || d > a) ? d : a), null);
+
+/**
+ * Since when an account in the books has stood still: its last day in the books (the link's last settled day, the day
+ * it started from, or the last statement) two days past when a working feed would have moved on from it, and never
+ * sooner than two days after the link first saw it. Without any such day, from when the business's first day could
+ * have started it. Null while it hasn't.
+ */
+export function stalledSince(
+  a: Pick<AccountRow, 'through' | 'startDay' | 'createdAt'>,
+  bank: Pick<Bank, 'lastEnds' | 'startDate'>,
+  now: Date,
+): Date | null {
+  const upTo = latestDay(a.through, a.startDay, bank.lastEnds);
+  const due = Math.max(
+    upTo ? movesPast(upTo as FinanceDate) : movesPast(addDays(bank.startDate as FinanceDate, -2)),
+    a.createdAt.getTime(),
+  );
+  return now.getTime() - due > STALL_MS ? new Date(due + STALL_MS) : null;
+}
+
 function accountView(a: AccountRow, bank: Bank | undefined, now: Date): FinanceBankLink['accounts'][number] {
-  const status = !bank ? 'not_in_books' : a.status === 'not_in_books' ? 'waiting' : a.status;
+  const stored = !bank ? 'not_in_books' : a.status === 'not_in_books' ? 'waiting' : a.status;
+  const consent = consentAt(now, a.consentEndsAt, a.consentInvalid);
+  // An account standing still is behind whatever the reads recorded; one behind already keeps its reason, since the
+  // earlier of the two. An ended consent speaks for itself.
+  const stall =
+    bank && (stored === 'current' || stored === 'behind') && a.behind !== 'consent' && consent !== 'ended'
+      ? stalledSince(a, bank, now)
+      : null;
+  const status = stall ? 'behind' : stored;
+  const behind = stored === 'behind' ? a.behind : stall ? 'stalled' : null;
+  const since =
+    stored === 'behind' && a.behindSince
+      ? stall && stall < a.behindSince
+        ? stall
+        : a.behindSince
+      : stall;
   // The link's first day, while no statement comes before it: the days before it come from a statement file.
   const from =
     bank && a.startDay && !(bank.firstEnds !== null && bank.firstEnds <= a.startDay)
@@ -95,10 +156,10 @@ function accountView(a: AccountRow, bank: Bank | undefined, now: Date): FinanceB
     bankAccountId: bank?.id ?? null,
     administrationId: bank?.adminId ?? null,
     status,
-    behind: status === 'behind' ? a.behind : null,
-    behindSince: status === 'behind' ? iso(a.behindSince) : null,
+    behind: status === 'behind' ? behind : null,
+    behindSince: status === 'behind' ? iso(since) : null,
     consentEndsAt: iso(a.consentEndsAt),
-    consent: consentAt(now, a.consentEndsAt, a.consentInvalid),
+    consent,
     through: bank ? a.through : null,
     from,
     fetchedAt: iso(a.fetchedAt),
@@ -148,9 +209,12 @@ export async function bankLinkView(
   return link ? linkView(link, accounts, books, now) : null;
 }
 
-/** Whether a provider that doesn't answer has kept a link from reading long enough to need the owner. */
+/** A problem that may pass by itself: the provider not answering, or a read failing on an error of Whombat's own. */
+export const passing = (problem: FinanceBankLink['problem']) => problem === 'unavailable' || problem === 'failed';
+
+/** Whether a problem that may pass by itself has kept a link from reading long enough to need the owner. */
 export const unavailableTooLong = (link: Pick<FinanceBankLink, 'problem' | 'problemSince'>, now: Date) =>
-  link.problem === 'unavailable' &&
+  passing(link.problem) &&
   link.problemSince !== null &&
   now.getTime() - Date.parse(link.problemSince) > BEHIND_SAYS_AFTER_MS;
 
@@ -173,7 +237,7 @@ export const endedOn = (a: Pick<FinanceBankLink['accounts'][number], 'consentEnd
 
 /**
  * The links that need the owner, as To do shows them: one that can't read (its credentials refused, able to pay, or the
- * provider not answering for over a day), one whose consent ends within 15 days or ended, and the accounts in the books
+ * provider not answering or its reads failing for over a day), one whose consent ends within 15 days or ended, and the accounts in the books
  * that have been behind for over a day. Only accounts in the books count, and only the asked business's when one is.
  */
 export function linkNeeds(
@@ -190,7 +254,7 @@ export function linkNeeds(
         (administrationId === undefined || a.administrationId === administrationId),
     );
     if (inBooks.length === 0) continue;
-    const problem = link.problem === 'unavailable' && !unavailableTooLong(link, now) ? null : link.problem;
+    const problem = passing(link.problem) && !unavailableTooLong(link, now) ? null : link.problem;
     const ending = inBooks.filter((a) => a.consent === 'ending' || a.consent === 'ended');
     const ended = ending.filter((a) => a.consent === 'ended');
     // An ended consent goes by its date only when every ended one has a date that passed.

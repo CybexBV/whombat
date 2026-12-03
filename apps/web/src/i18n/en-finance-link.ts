@@ -22,6 +22,7 @@ export const EN_FINANCE_LINK = {
   'fin.link.problem.refused': 'Ponto doesn’t accept the client ID and secret any more',
   'fin.link.problem.can_pay': 'Whombat can’t be sure the integration only reads, so it doesn’t use it',
   'fin.link.problem.unavailable': 'Ponto didn’t answer. Whombat tries again in half an hour.',
+  'fin.link.problem.failed': 'The last read stopped on an error. Whombat tries again after Ponto’s next run.',
   'fin.link.noAccounts': 'Ponto gives no accounts yet. Choose them for the integration in Ponto.',
   'fin.link.acct.current': 'In the books up to {date}',
   'fin.link.acct.currentSoon': 'Comes in after the bank’s next days settle',
@@ -36,8 +37,8 @@ export const EN_FINANCE_LINK = {
   'fin.link.why.overlap': 'Its days overlap a statement you imported.',
   'fin.link.why.unreadable': 'Ponto gave a line Whombat can’t read.',
   'fin.link.why.consent': 'The bank’s consent ended. Renew it in Ponto.',
-  'fin.link.why.stale':
-    'Ponto hasn’t read your bank for over two days. Check the bank’s connection in Ponto.',
+  'fin.link.why.stale': 'Ponto’s reading of your bank failed or stopped. Check the bank’s connection in Ponto.',
+  'fin.link.why.stalled': 'Whombat hasn’t been able to check this account’s lines with the bank for over two days.',
   'fin.link.why.gone': 'Ponto doesn’t give this account any more.',
   'fin.link.why.unfinished':
     'The last statement imported for it hasn’t finished. Once it has, the link carries on after it.',
@@ -99,6 +100,9 @@ export const EN_FINANCE_LINK = {
   'fin.todo.link.unavailable': 'Ponto hasn’t answered for a day',
   'fin.todo.link.unavailableLine':
     'Whombat keeps trying. Check in Ponto that it works; your bank lines come in once it answers.',
+  'fin.todo.link.failed': 'Whombat couldn’t read the bank link for a day',
+  'fin.todo.link.failedLine':
+    'Whombat tries again after each of Ponto’s runs. Your bank lines come in once a read works.',
   // Bank tab
   'fin.bank.link': 'Comes in through Ponto · in the books up to {date}',
   'fin.bank.linkSoon': 'Comes in through Ponto',

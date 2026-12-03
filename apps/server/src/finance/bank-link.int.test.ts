@@ -24,6 +24,7 @@ import { useTestServer } from '../test/harness';
 import { financeArchive } from './archive';
 import { statementFingerprint } from './bank/camt';
 import { readBankLinkFile } from './bank-link/envelope';
+import { bankLinkView } from './bank-link/views';
 import { setBankLinkReach } from './bank-link/provider';
 import { FinanceBankLinkReader } from './bank-link/reader';
 
@@ -560,6 +561,77 @@ describe('the bank link', () => {
     });
   });
 
+  it('says an account that stands still is behind, whatever keeps it, and tells the owner a day on', async () => {
+    // Ponto's balance and its lines always come from runs hours apart: every read waits, and the 25th never goes in.
+    const s = await w.setup('Link always apart', { linesSynchronizedAt: '2026-11-30T01:31:00.000Z' });
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    expect(await w.accountOf(s, '2026-12-01T09:00:00.000Z')).toMatchObject({ status: 'current' });
+    s.account.synchronizedAt = '2026-12-02T07:31:00.000Z';
+    s.account.linesSynchronizedAt = '2026-12-02T01:31:00.000Z';
+    await w.read(s, '2026-12-02T09:00:00.000Z');
+    // Two days after the link first read it, its days still end on the 20th: it stands still.
+    expect(await w.accountOf(s, '2026-12-02T10:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'stalled',
+      behindSince: '2026-12-02T09:00:00.000Z',
+    });
+    expect(await w.todoLinks(s.adminId, '2026-12-02T10:00:00.000Z')).toEqual([]);
+    expect((await w.todoLinks(s.adminId, '2026-12-03T10:00:00.000Z'))?.[0]?.behind).toMatchObject([
+      { behind: 'stalled' },
+    ]);
+  });
+
+  it('keeps an account behind, and its timer, when a read stores a day for it', async () => {
+    // Ponto's last fetch is three days old: what is settled goes in, and the account is behind.
+    const s = await w.setup('Link stale timer', { synchronizedAt: '2026-11-27T07:31:00.000Z' });
+    s.ponto.book(s.account.id, line('tx-1', '2026-11-21', '5.00'));
+    s.account.balance = '1005.00';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    // A day on, a line the bank booked late on the 22nd goes in; the account stays behind since the first read.
+    s.ponto.book(s.account.id, line('tx-2', '2026-11-22', '5.00'));
+    s.account.balance = '1010.00';
+    expect(await w.read(s, '2026-12-01T15:00:00.000Z')).toMatchObject({ lines: 1 });
+    expect(await w.accountOf(s, '2026-12-01T15:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'stale',
+      behindSince: '2026-11-30T09:00:00.000Z',
+    });
+    expect((await w.todoLinks(s.adminId, '2026-12-01T15:00:00.000Z'))?.[0]?.behind).toMatchObject([
+      { behind: 'stale' },
+    ]);
+  });
+
+  it('records a read that stops on an error of its own, and reads again only at the next read time', async () => {
+    const s = await w.setup('Link own error');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    s.ponto.book(s.account.id, line('tx-1', '2026-11-26', '5.00'));
+    s.account.balance = '1005.00';
+    s.account.synchronizedAt = '2026-12-01T07:31:00.000Z';
+    // The store breaks, as a bug or the database would.
+    const pipeline = Object.create(t.services.pipeline) as typeof t.services.pipeline;
+    pipeline.commit = ((cmd: { name: string }, ...rest: unknown[]) => {
+      if (cmd.name === 'finance_bank_link_store') throw new Error('broken store');
+      return (t.services.pipeline.commit as (...a: unknown[]) => unknown).call(t.services.pipeline, cmd, ...rest);
+    }) as typeof pipeline.commit;
+    const services = { ...t.services, pipeline };
+    setBankLinkReach(services, { fetch: s.ponto.fetch, base: s.ponto.base });
+    const reader = new FinanceBankLinkReader(services);
+    await expect(reader.readLink(s.linkId, new Date('2026-12-01T09:00:00.000Z'))).rejects.toThrow('broken store');
+    const [link] = await t.services.db
+      .select()
+      .from(financeBankLinks)
+      .where(eq(financeBankLinks.id, s.linkId));
+    expect(link).toMatchObject({ problem: 'failed' });
+    expect(link?.lastReadAt?.toISOString()).toBe('2026-12-01T09:00:00.000Z');
+    // Ten minutes on, the link isn't due: the full history isn't read again at every look.
+    s.ponto.calls.length = 0;
+    await reader.pollOnce(new Date('2026-12-01T09:10:00.000Z'));
+    expect(s.ponto.calls).toEqual([]);
+    // Within the day nobody is asked; after it, To do says so.
+    expect(await w.todoLinks(s.adminId, '2026-12-01T15:00:00.000Z')).toEqual([]);
+    expect((await w.todoLinks(s.adminId, '2026-12-02T10:00:00.000Z'))?.[0]).toMatchObject({ problem: 'failed' });
+  });
+
   it('waits for a provider that doesn’t answer, at the link, and asks the owner after a day', async () => {
     const s = await w.setup('Link outage');
     s.ponto.book(s.account.id, line('tx-1', '2026-11-21', '5.00'));
@@ -623,8 +695,8 @@ describe('the bank link', () => {
     s.account.balance = '1005.00';
     expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 1 });
     expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-eur']);
-    const view = (await w.call('GET', '/bank-links')).json().links[0];
-    expect(view.accounts.map((a: { status: string }) => a.status).sort()).toEqual([
+    const view = await bankLinkView(t.services.db, TEST_BURROW_ID, s.linkId, new Date('2026-11-30T09:00:00.000Z'));
+    expect(view?.accounts.map((a: { status: string }) => a.status).sort()).toEqual([
       'current',
       'not_in_books',
     ]);

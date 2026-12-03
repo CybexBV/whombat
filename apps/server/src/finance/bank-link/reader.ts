@@ -16,6 +16,8 @@
  * - The provider not answering, or refusing, anywhere in a read stops the read for the whole link: it tries again
  *   30 minutes on (`unavailable`) or waits for the owner (`refused`). The accounts read before it keep what that read
  *   found (a consent that ended above all); the others keep where they stood.
+ * - A read that stops on an error of Whombat's own records it as the link's problem (`failed`), so the link is read
+ *   again at its next read time, not at every look whether a link is due; after a day it needs the owner.
  * - A read whose credentials the owner replaced while it ran writes nothing more: the store and the state both check
  *   the credentials' revision under the lock.
  * - A box that was off reads what it missed at its next read: the days settle from where the feed opens, a chunk's
@@ -221,7 +223,10 @@ export class FinanceBankLinkReader {
         .innerJoin(financeModule, eq(financeModule.burrowId, financeBankLinks.burrowId))
         .where(eq(financeBankLinks.id, linkId));
       if (!found?.enabled) return null;
-      const result = await this.readOne(found.link, now);
+      const result = await this.readOne(found.link, now).catch(async (err: unknown) => {
+        if (!isFinanceOff(err)) await this.failedOn(found.link, now);
+        throw err;
+      });
       if (announce) await this.announce(linkId);
       return result;
     } catch (err) {
@@ -233,6 +238,28 @@ export class FinanceBankLinkReader {
       this.again.delete(linkId);
       if (more !== undefined && this.started)
         this.services.background.run('finance bank link again', () => this.readQuietly(linkId, more));
+    }
+  }
+
+  /**
+   * Records a read that stopped on an error of Whombat's own as the link's problem, read again at its next read time.
+   * Best effort: when even that can't be written, the error is still the caller's to log.
+   */
+  private async failedOn(link: LinkRow, now: Date): Promise<void> {
+    try {
+      const actorId = await financeSigner(this.services, link.burrowId);
+      await this.services.pipeline.commit(
+        financeBankLinkState,
+        {
+          linkId: link.id,
+          basedOn: link.updatedAt.toISOString(),
+          problem: 'failed',
+          nextReadAt: readSlots(now, link.id).next.toISOString(),
+        },
+        { burrowId: link.burrowId, actorId, now },
+      );
+    } catch {
+      // The read's own error says what went wrong.
     }
   }
 

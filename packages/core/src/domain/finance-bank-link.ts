@@ -22,9 +22,10 @@ export type BankLinkProvider = z.infer<typeof BankLinkProvider>;
  * What keeps a whole link from reading: `refused`, the provider refused the client ID and secret (the integration was
  * deleted or its secret made again); `can_pay`, the integration isn't proven to only read (it may also start payments),
  * so the box doesn't use it; `unavailable`, the provider didn't answer (tried again 30 minutes on; after a day it needs
- * the owner).
+ * the owner); `failed`, the last read stopped on an error of Whombat's own (tried again at the next read; after a day it
+ * needs the owner).
  */
-export const BankLinkProblem = z.enum(['refused', 'can_pay', 'unavailable']);
+export const BankLinkProblem = z.enum(['refused', 'can_pay', 'unavailable', 'failed']);
 export type BankLinkProblem = z.infer<typeof BankLinkProblem>;
 
 /**
@@ -40,7 +41,8 @@ export type BankLinkAccountStatus = z.infer<typeof BankLinkAccountStatus>;
  * file fills the days); `overlap`, the days overlap a statement imported before in a way Whombat can't tell apart;
  * `unreadable`, the provider's answer had a line Whombat can't read as the account's (another currency, a missing day);
  * `consent`, the bank's consent ended and the provider stopped reading the bank; `stale`, the provider hasn't fetched
- * from the bank for over two days, or its last fetch failed; `gone`, the provider stopped giving an account the link
+ * from the bank for over two days, or its last fetch failed; `stalled`, its last day in the books hasn't moved on for
+ * two days past when a working feed would have moved it, whatever the reason (a statement file fills the days); `gone`, the provider stopped giving an account the link
  * brought days for; `unfinished`, the last statement imported for the account didn't finish, so the link can't start
  * after it; `partial`, the last statement imported for it ends partway through its last day, so the link can't start
  * after it.
@@ -54,6 +56,7 @@ export const BankLinkBehind = z.enum([
   'gone',
   'unfinished',
   'partial',
+  'stalled',
 ]);
 export type BankLinkBehind = z.infer<typeof BankLinkBehind>;
 

@@ -26,6 +26,8 @@ export const NL_FINANCE_LINK = {
   'fin.link.problem.refused': 'Ponto accepteert de client-ID en het geheim niet meer',
   'fin.link.problem.can_pay': 'Whombat weet niet zeker dat de integratie alleen leest, dus gebruikt hem niet',
   'fin.link.problem.unavailable': 'Ponto gaf geen antwoord. Whombat probeert het over een halfuur opnieuw.',
+  'fin.link.problem.failed':
+    'Het laatste lezen stopte door een fout. Whombat probeert het opnieuw na de volgende ronde van Ponto.',
   'fin.link.noAccounts': 'Ponto geeft nog geen rekeningen. Kies ze voor de integratie in Ponto.',
   'fin.link.acct.current': 'In de boeken tot en met {date}',
   'fin.link.acct.currentSoon': 'Komt binnen zodra de volgende dagen bij de bank vastliggen',
@@ -41,7 +43,9 @@ export const NL_FINANCE_LINK = {
   'fin.link.why.unreadable': 'Ponto gaf een regel die Whombat niet kan lezen.',
   'fin.link.why.consent': 'De toestemming van de bank is afgelopen. Vernieuw hem in Ponto.',
   'fin.link.why.stale':
-    'Ponto heeft je bank al meer dan twee dagen niet gelezen. Kijk in Ponto naar de verbinding met de bank.',
+    'Ponto kon je bank niet lezen of is ermee gestopt. Kijk in Ponto naar de verbinding met de bank.',
+  'fin.link.why.stalled':
+    'Whombat kan de regels van deze rekening al meer dan twee dagen niet met de bank controleren.',
   'fin.link.why.gone': 'Ponto geeft deze rekening niet meer.',
   'fin.link.why.unfinished':
     'Het laatste afschrift dat ervoor is geïmporteerd, is nog niet klaar. Daarna gaat de koppeling verder.',
@@ -106,6 +110,9 @@ export const NL_FINANCE_LINK = {
   'fin.todo.link.unavailable': 'Ponto geeft al een dag geen antwoord',
   'fin.todo.link.unavailableLine':
     'Whombat blijft het proberen. Kijk in Ponto of het werkt; je bankregels komen binnen zodra het antwoordt.',
+  'fin.todo.link.failed': 'Whombat kon de bankkoppeling al een dag niet lezen',
+  'fin.todo.link.failedLine':
+    'Whombat probeert het na elke ronde van Ponto opnieuw. Je bankregels komen binnen zodra het lezen weer lukt.',
   // Tabblad Bank
   'fin.bank.link': 'Komt binnen via Ponto · in de boeken tot en met {date}',
   'fin.bank.linkSoon': 'Komt binnen via Ponto',

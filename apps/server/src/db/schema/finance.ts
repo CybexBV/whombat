@@ -762,8 +762,8 @@ export const financeBankLinks = pgTable('finance_bank_links', {
   clientSecretEnc: text('client_secret_enc').notNull(),
   /** The client ID's last characters, so the owner can find the integration on the provider's site. */
   clientIdEnd: text('client_id_end').notNull(),
-  /** What keeps the whole link from reading (`refused`, `can_pay`, `unavailable`), or null. */
-  problem: text('problem').$type<'refused' | 'can_pay' | 'unavailable'>(),
+  /** What keeps the whole link from reading (`refused`, `can_pay`, `unavailable`, `failed`), or null. */
+  problem: text('problem').$type<'refused' | 'can_pay' | 'unavailable' | 'failed'>(),
   /** Since when that problem has kept it from reading (a provider that doesn't answer for a day needs the owner). */
   problemSince: ts('problem_since'),
   lastReadAt: ts('last_read_at'),
@@ -802,7 +802,15 @@ export const financeBankLinkAccounts = pgTable(
     consentInvalid: boolean('consent_invalid').notNull().default(false),
     status: text('status').$type<'current' | 'behind' | 'waiting' | 'not_in_books'>().notNull(),
     behind: text('behind').$type<
-      'balance' | 'overlap' | 'unreadable' | 'consent' | 'stale' | 'gone' | 'unfinished' | 'partial'
+      | 'balance'
+      | 'overlap'
+      | 'unreadable'
+      | 'consent'
+      | 'stale'
+      | 'gone'
+      | 'unfinished'
+      | 'partial'
+      | 'stalled'
     >(),
     behindSince: ts('behind_since'),
     /** The last settled day read: its lines up to this day are in the books. */

@@ -158,7 +158,8 @@ export function fixtureTodoLinks(
     const ending = inBooks.filter((a) => a.consent === 'ending' || a.consent === 'ended');
     const behind = inBooks.filter((a) => a.status === 'behind' && a.behind !== 'consent');
     const longDown = link.problemSince !== null && now - Date.parse(link.problemSince) > DAY;
-    const problem = link.problem === 'unavailable' && !longDown ? null : link.problem;
+    const passing = link.problem === 'unavailable' || link.problem === 'failed';
+    const problem = passing && !longDown ? null : link.problem;
     if (inBooks.length === 0 || (!problem && ending.length === 0 && behind.length === 0)) return [];
     const ended = ending.filter((a) => a.consent === 'ended');
     const dateless = ended.some((a) => !a.consentEndsAt || Date.parse(a.consentEndsAt) > now);
