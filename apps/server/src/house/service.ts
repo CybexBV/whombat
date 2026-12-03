@@ -37,7 +37,7 @@ import {
 import type { Services } from '../services';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, HomeAssistantBridgeEngine } from './ha-bridge';
-import { NativeHouseEngine } from './native-engine';
+import { type HouseServiceAutomationPush, NativeHouseEngine } from './native-engine';
 import { VictronHouseEngine, type VictronReader } from './victron-engine';
 
 /** Minimum interval between live `house.update` frames per burrow / session (~1 frame/sec). */
@@ -77,6 +77,12 @@ export type SnapshotLoader = (
     resolveCausesForRoomIds?: readonly string[];
   },
 ) => Promise<HouseSnapshot | null>;
+
+export interface HouseAutomationHooks {
+  onConnected(): void;
+  onPush(push: HouseServiceAutomationPush): void;
+  onStateChanged(sourceId: string): void;
+}
 
 export class HouseService {
   /** Fresh id per server start so clients clear their live version store across clock-behind restarts. */
@@ -119,6 +125,7 @@ export class HouseService {
   #saveExclusions: ((sourceId: string, excluded: ExcludedEntityRecord[]) => Promise<void>) | null = null;
   #snapshotLoader: SnapshotLoader | null = null;
   #stopConnLifecycle: (() => void) | null = null;
+  #automations: HouseAutomationHooks | null = null;
   #closed = false;
 
   constructor(
@@ -172,6 +179,9 @@ export class HouseService {
       onHealthChanged: (sourceId) => {
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
+      syncAutomations: () => this.#automations !== null,
+      onConnected: () => this.#automations?.onConnected(),
+      onAutomationPush: (push) => this.#automations?.onPush(push),
     });
 
     this.#stopConnLifecycle = onConnectionLifecycle(services, (event) => {
@@ -196,6 +206,11 @@ export class HouseService {
     this.#cancelSyncRetry = hooks.cancelSyncRetry ?? null;
     this.#saveExclusions = hooks.saveExclusions ?? null;
     this.#snapshotLoader = hooks.loadSnapshot;
+  }
+
+  /** House automations listen here: the house service connected, what it says about them, a source's states. */
+  bindAutomations(hooks: HouseAutomationHooks | null): void {
+    this.#automations = hooks;
   }
 
   #triggerSync(sourceId: string): void {
@@ -1017,6 +1032,7 @@ export class HouseService {
 
   async #onSourceStateChanged(sourceId: string): Promise<void> {
     if (this.#closed) return;
+    this.#automations?.onStateChanged(sourceId);
     const cached = this.#sourceBurrows.get(sourceId);
     if (cached) {
       this.scheduleUpdate(cached);

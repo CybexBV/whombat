@@ -75,7 +75,20 @@ export interface NativeEngineOptions {
   onStateChanged?: (sourceId: string) => void;
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string) => void;
+  /**
+   * House automations: whether the server brings them in step after `hello` (the house service then holds new
+   * triggers until it has), told once the socket is up, and handed what the house service says about them.
+   */
+  syncAutomations?: () => boolean;
+  onConnected?: () => void;
+  onAutomationPush?: (push: HouseServiceAutomationPush) => void;
 }
+
+/** What the house service says about its automations: a run, a notice, a helper value, a valve or siren left on. */
+export type HouseServiceAutomationPush = Extract<
+  HouseServicePush,
+  { event: 'automation_run' | 'automation_notice' | 'automation_helper' | 'automation_deadline_failed' }
+>;
 
 interface PendingRpc {
   resolve: (value: unknown) => void;
@@ -186,6 +199,9 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #onStateChanged?: (sourceId: string) => void;
   readonly #onRegistryChanged?: (sourceId: string) => void;
   readonly #onHealthChanged?: (sourceId: string) => void;
+  readonly #syncAutomations?: () => boolean;
+  readonly #onConnected?: () => void;
+  readonly #onAutomationPush?: (push: HouseServiceAutomationPush) => void;
 
   /** Attached House sources: sourceId -> metadata. */
   readonly #sources = new Map<string, AttachedSource>();
@@ -230,6 +246,9 @@ export class NativeHouseEngine implements HouseEngine {
     this.#onStateChanged = options.onStateChanged;
     this.#onRegistryChanged = options.onRegistryChanged;
     this.#onHealthChanged = options.onHealthChanged;
+    this.#syncAutomations = options.syncAutomations;
+    this.#onConnected = options.onConnected;
+    this.#onAutomationPush = options.onAutomationPush;
 
     this.#stopQuarantineWatch =
       services.maintenance?.onQuarantineChange?.((quarantined) => {
@@ -784,6 +803,7 @@ export class NativeHouseEngine implements HouseEngine {
           token,
           quarantined: this.services.maintenance?.quarantined ?? false,
           ...(this.#localAddress !== undefined ? { localAddress: this.#localAddress } : {}),
+          ...(this.#syncAutomations?.() ? { syncAutomations: true } : {}),
         },
         DEFAULT_RPC_TIMEOUT_MS,
       );
@@ -816,6 +836,7 @@ export class NativeHouseEngine implements HouseEngine {
           this.#onRegistryChanged?.(src.sourceId);
         }
       }
+      this.#onConnected?.();
       return true;
     } catch (err) {
       this.services.log.warn(
@@ -933,6 +954,12 @@ export class NativeHouseEngine implements HouseEngine {
 
   #handlePush(push: HouseServicePush): void {
     switch (push.event) {
+      case 'automation_run':
+      case 'automation_notice':
+      case 'automation_helper':
+      case 'automation_deadline_failed':
+        this.#onAutomationPush?.(push);
+        return;
       case 'devices_changed': {
         this.#devices.set(push.instanceId, push.devices);
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {

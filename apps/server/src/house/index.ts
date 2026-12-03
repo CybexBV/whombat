@@ -7,6 +7,7 @@ import { and, eq, lt } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
+import { houseAutomationsFor } from './automations-service';
 import {
   housePruneActions,
   houseRecoverActions,
@@ -14,6 +15,7 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import './automations-watch';
 import { syncHouseNativeMarker } from './native-marker';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
@@ -319,6 +321,8 @@ export function startHouseService(services: Services): void {
   const startedAt = services.clock();
   bindHouseService(services);
   const svc = houseServiceFor(services);
+  // House automations listen before the house service connects: its first `hello` asks to be brought in step.
+  houseAutomationsFor(services).start();
   svc.native.start();
 
   void recoverPendingHouseActions(services, startedAt).catch((err) => {
@@ -387,10 +391,16 @@ export function closeHouseService(services: Services): void {
     }
     reg.slots.clear();
   }
+  houseAutomationsFor(services).close();
   houseServiceFor(services).close();
 }
 
 export * from './access';
+export * from './automations-commands';
+export * from './automations-lookup';
+export * from './automations-service';
+export * from './automations-state';
+export * from './automations-watch';
 export * from './commands';
 export * from './engine';
 export * from './ha-bridge';

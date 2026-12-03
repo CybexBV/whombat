@@ -164,6 +164,12 @@ export async function referenceCheck(
   forPublish: boolean,
 ): Promise<{ problems: string[]; definition: AutomationDefinition }> {
   const problems: string[] = [...outsiderDefinitionProblems(def)];
+  if (def.house) {
+    // A house automation acts only on what its house allows automations to touch, and runs where placement puts it.
+    const { checkHouseAutomationDefinition } = await import('../house/automations-lookup');
+    const house = await checkHouseAutomationDefinition(ctx.tx, ctx.services, ctx.burrow.id, def);
+    if (!house.ok) problems.push(...house.problems);
+  }
   if (hasWebhookTrigger(def)) problems.push(NO_WEBHOOK_TRIGGER_TEXT);
   problems.push(...(await triggerConnectionProblems(ctx.tx, ctx.burrow.id, def)));
   problems.push(...(await roomProblems(ctx.tx, ctx.burrow.id, def)));
@@ -205,6 +211,9 @@ export async function referenceCheck(
   );
   return { problems: [...problems, ...direct.problems], definition: direct.definition };
 }
+
+/** House automations' side of publishing, switching and deleting (loaded when used: house imports automations). */
+const houseCommands = () => import('../house/automations-commands');
 
 export function requirePerson(ctx: ApplyContext): void {
   if (ctx.actor.kind !== 'person') throw forbidden('Only you can do this.');
@@ -571,6 +580,11 @@ export async function publishVersion(
     })
     .where(eq(automations.id, row.id));
   await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
+  if (def.house)
+    await (await houseCommands()).applyHouseAutomationChange(ctx, row.id, def, {
+      enabled: enable,
+      newVersion: true,
+    });
   await ctx.emit({
     type: 'automation.published',
     kind: 'System',
@@ -960,6 +974,11 @@ export const setAutomationEnabled = defineCommand({
         })
         .where(eq(automations.id, row.id));
       await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
+      if (def.house)
+        await (await houseCommands()).applyHouseAutomationChange(ctx, row.id, def, {
+          enabled: true,
+          newVersion: true,
+        });
       await ctx.emit({
         type: 'automation.published',
         kind: 'System',
@@ -995,6 +1014,12 @@ export const setAutomationEnabled = defineCommand({
       })
       .where(eq(automations.id, row.id));
     if (input.enabled) await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
+    // A house automation the house service runs shows “Turning off…” until the house service confirmed it stopped.
+    if (def.house)
+      await (await houseCommands()).applyHouseAutomationChange(ctx, row.id, def, {
+        enabled: input.enabled,
+        newVersion: false,
+      });
     await ctx.emit({
       type: input.enabled ? 'automation.enabled' : 'automation.disabled',
       kind: 'System',
@@ -1122,6 +1147,8 @@ export const runAutomationNow = defineCommand({
       if (!input.test && !def.triggers.some((t) => t.kind === 'manual'))
         throw conflict('This automation starts on its own. Try it with a test run instead.');
     }
+    // A house automation runs in its engine when its trigger happens; it has no run by hand yet.
+    if (def.house) throw conflict('A house automation starts on its own when its trigger happens.');
     await ctx.services.newerAutomations.refuse(def);
     // A run acts in the rooms its definition names: each must still be the burrow's (BP-C19).
     await requireRoomsHere(ctx, def);
@@ -1349,6 +1376,7 @@ export async function removeAutomation(
     })
     .where(eq(automations.id, row.id));
   await tx.delete(grants).where(eq(grants.agentId, row.principalId));
+  await (await houseCommands()).dropHouseAutomation(ctx, row.id);
   await ctx.emit({
     type: 'automation.deleted',
     kind: 'System',
