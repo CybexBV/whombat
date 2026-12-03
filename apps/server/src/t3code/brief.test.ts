@@ -119,6 +119,14 @@ describe('plan-wait marker detection and stripping', () => {
     expect(stripPlanWait(PLAN_WAIT_MARKER)).toBe('');
   });
 
+  it('takes the marker dressed in Markdown', () => {
+    for (const dressed of [`\`${PLAN_WAIT_MARKER}\``, `**${PLAN_WAIT_MARKER}**`, `> ${PLAN_WAIT_MARKER}`]) {
+      const plan = `The plan.\n${dressed}`;
+      expect(isPlanWait(plan)).toBe(true);
+      expect(stripPlanWait(plan)).toBe('The plan.');
+    }
+  });
+
   it('ignores the marker when it is not the exact last non-empty line', () => {
     const inline = `Checked ${PLAN_WAIT_MARKER} in brief.ts.\nAll tests pass.`;
     expect(isPlanWait(inline)).toBe(false);

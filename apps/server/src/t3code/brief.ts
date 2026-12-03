@@ -98,13 +98,20 @@ export function withFinishLineUpdate(message: string, finishLine: T3FinishLine):
   return `${message.trimEnd()}\n\nUpdated finish line: ${HOW_FAR[finishLine]}`;
 }
 
+/**
+ * Whether a line is the marker. Coding agents often dress a last line up in Markdown (backticks, bold, quotes) despite
+ * being asked not to; that still counts.
+ */
+const isMarkerLine = (line: string) =>
+  line.trim().replace(/^[`*_"'“”>\s]+|[`*_"'“”\s]+$/g, '') === PLAN_WAIT_MARKER;
+
 /** Whether a thread's last answer stopped with a plan waiting for the person's go-ahead. */
 export function isPlanWait(answer: string | null | undefined): boolean {
   if (!answer) return false;
   const lines = answer.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
-    const line = (lines[i] as string).trim();
-    if (line) return line === PLAN_WAIT_MARKER;
+    const line = lines[i] as string;
+    if (line.trim()) return isMarkerLine(line);
   }
   return false;
 }
@@ -115,7 +122,7 @@ export function stripPlanWait(answer: string | null | undefined): string | null 
   const lines = answer.split(/\r?\n/);
   let last = lines.length - 1;
   while (last >= 0 && !(lines[last] as string).trim()) last--;
-  if (last < 0 || (lines[last] as string).trim() !== PLAN_WAIT_MARKER) return answer;
+  if (last < 0 || !isMarkerLine(lines[last] as string)) return answer;
   return lines.slice(0, last).join('\n').trimEnd();
 }
 

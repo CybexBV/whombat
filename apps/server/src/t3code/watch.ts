@@ -656,8 +656,10 @@ export class T3Watcher {
     await dbWrite(db, (w) => w.update(t3Watches).set({ prs: watching }).where(pk));
     // The agent saw the end itself in its turn, or the turn that handed it over is over: nothing to tell.
     if (key === watch.seenKey || !watch.wakes) {
-      if (watching.length || watch.goAheadSince) return;
+      if (watching.length) return;
       await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
+      // A plan that waits for the person's go-ahead isn't read every pass meanwhile, and stays unsettled.
+      if (watch.goAheadSince) return;
       return this.#settleLater(watch, state.status);
     }
     const ordinary = !watch.councilId && !watch.delegationTaskId;
