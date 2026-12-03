@@ -61,7 +61,7 @@ async function resolveHousePerson(
   opts: { memberOnly: boolean },
 ): Promise<string | null> {
   const entry = run.directory.get(sourcePrincipalId);
-  if (!entry || entry.type !== 'person') return null;
+  if (entry?.type !== 'person') return null;
 
   if (entry.member === null) {
     if (opts.memberOnly) return null;

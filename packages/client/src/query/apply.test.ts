@@ -2015,7 +2015,26 @@ cases.push(
     name: 'invalidates member house queries when permissions change',
     seed: (qc) => {
       qc.setQueryData(endpointKey(api.house.status, { params: B }), { exists: false });
-      qc.setQueryData(endpointKey(api.house.overview, { params: B }), { houseId: 'hse_1' });
+      qc.setQueryData(endpointKey(api.house.overview, { params: B }), {
+        houseId: 'hse_1',
+        name: 'Thuis',
+        serverStartId: 'srv_1',
+        revision: 1,
+        liveVersion: 1,
+        summary: {
+          lightsOn: 0,
+          lightsTotal: 0,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        forYou: [],
+        groups: [],
+        doors: [],
+        technical: [],
+        sourcesNotAnswering: [],
+      });
     },
     events: [[{ type: 'house.changed' }, 1]],
     check: (qc) => {

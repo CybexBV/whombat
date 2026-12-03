@@ -892,7 +892,7 @@ export const housePermissionsSet = defineCommand({
       type: 'house.permissions_set',
       kind: 'System',
       text: null,
-      where: null,
+      where: 'House',
       aboutId: target.id,
       payload: {
         houseId: house.id,

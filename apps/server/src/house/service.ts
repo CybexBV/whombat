@@ -355,8 +355,12 @@ export class HouseService {
           excludedEntities: src.excludedEntities,
         });
 
-        // Compute base subscription entities: lights, room summary temps/humidity, doors + contacts,
-        // Technical entities, inside sensors, For you device entities, and HA weather fallback.
+        // Compute base subscription entities: lights, room summary temps/humidity, doors + contacts
+        // (including paired contacts of pulse doors), Technical entities, inside sensors, For you
+        // device entities, and HA weather fallback.
+        const pairedContactIds = new Set(
+          caps.map((c) => c.pairedContactId).filter((id): id is string => Boolean(id)),
+        );
         const baseEntities: string[] = [];
         const roomEntityMap = new Map<string, string[]>();
         const weatherEid = this.ha.weatherEntityIdOf(src.id) ?? src.weatherEntityId;
@@ -371,8 +375,14 @@ export class HouseService {
             cap.kind === 'light' ||
             cap.kind === 'lock' ||
             cap.kind === 'alarm' ||
+            dev.deviceClass === 'door' ||
             cap.meta.doorKind != null ||
             cap.meta.isContact === true ||
+            pairedContactIds.has(cap.id) ||
+            (cap.kind === 'binary' &&
+              (cap.meta.deviceClass === 'door' ||
+                cap.meta.deviceClass === 'garage_door' ||
+                cap.meta.deviceClass === 'lock')) ||
             dev.placement === 'technical' ||
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
