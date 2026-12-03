@@ -16,6 +16,7 @@ import type {
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
+  HouseTextKey,
 } from '@whombat/core';
 import type { z } from 'zod';
 
@@ -90,6 +91,8 @@ export interface NativeCapability {
   key: string;
   kind: HouseCapabilityKind;
   name: string;
+  /** Optional catalog key when the integration names a capability itself so the apps phrase it. */
+  nameKey?: HouseTextKey;
   readOnly: boolean;
   meta: Partial<HouseCapabilityMeta>;
 }
