@@ -18,7 +18,14 @@
  * the manifest instead of going out with its metadata. Every other file passes through byte for byte.
  */
 import { crc32 } from 'node:zlib';
-import { abortError, type ByteSource, CannotClean, ChunkReader, withSignal } from './chunk-reader';
+import {
+  abortError,
+  type ByteSource,
+  CannotClean,
+  ChunkReader,
+  destroySource,
+  withSignal,
+} from './chunk-reader';
 import { type HeifPlan, isHeif, planHeif, writeHeif } from './heif-strip';
 
 export { CannotClean } from './chunk-reader';
@@ -576,8 +583,7 @@ export async function preparePackageCopy(
     return { ok: false, reason: 'unreadable' };
   }
   if (signal?.aborted) {
-    if (first && typeof (first as { destroy?: unknown }).destroy === 'function')
-      (first as { destroy: () => void }).destroy();
+    destroySource(first);
     throw abortError(signal);
   }
   if (!first) return { ok: false, reason: 'missing_file' };
@@ -643,8 +649,7 @@ export async function preparePackageCopy(
         if (signal?.aborted) throw abortError(signal);
         const again = await open(signal);
         if (signal?.aborted) {
-          if (again && typeof (again as { destroy?: unknown }).destroy === 'function')
-            (again as { destroy: () => void }).destroy();
+          destroySource(again);
           throw abortError(signal);
         }
         if (!again) throw new Error('The original could not be read again.');

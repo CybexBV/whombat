@@ -159,10 +159,10 @@ export function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Error('Stream aborted');
 }
 
-function destroySource(source: ByteSource): void {
-  if (typeof (source as { destroy?: unknown }).destroy === 'function') {
-    (source as { destroy: () => void }).destroy();
-  }
+export function destroySource(source: ByteSource | null | undefined): void {
+  if (!source) return;
+  const destroy = (source as { destroy?: unknown }).destroy;
+  if (typeof destroy === 'function') destroy.call(source);
 }
 
 /**
