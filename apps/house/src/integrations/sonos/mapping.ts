@@ -1,7 +1,13 @@
 // Pure mapping from Sonos visible room speakers, playback state and SOAP faults to Whombat's house model.
 import type { HouseCapabilityState } from '@whombat/core';
 import type { NativeActionResult, NativeDevice } from '../integration.js';
-import { SonosHttpError, type SonosMemberInfo, SonosNetworkError, SonosSoapFaultError } from './upnp.js';
+import {
+  SonosHttpError,
+  type SonosMemberInfo,
+  SonosNetworkError,
+  SonosSoapFaultError,
+  type SonosVanishedDevice,
+} from './upnp.js';
 
 export const MEDIA_CAPABILITY_KEY = 'media';
 
@@ -45,29 +51,34 @@ export function buildHouseholdTitle(roomNames: readonly string[]): string {
   return extra > 0 ? `${prefix}${shown} (+${extra})` : `${prefix}${shown}`;
 }
 
-export type MappedMediaState = 'playing' | 'paused' | 'idle' | 'buffering';
+export type MappedMediaState = 'playing' | 'paused' | 'idle';
 
-/** Maps Sonos `AVTransport` `TransportState` strings to Whombat House media states. */
-export function mapSonosTransportState(raw: string | null | undefined): MappedMediaState {
+/**
+ * Maps Sonos `AVTransport` `TransportState` strings to Whombat House media states, matching the Home Assistant
+ * Sonos bridge: `TRANSITIONING` maps to `playing`, and `STOPPED` with a loaded track maps to `paused` (keeping
+ * the track title) while `STOPPED` without a track maps to `idle`.
+ */
+export function mapSonosTransportState(raw: string | null | undefined, hasTrack = false): MappedMediaState {
   switch ((raw ?? '').trim().toUpperCase()) {
     case 'PLAYING':
+    case 'TRANSITIONING':
       return 'playing';
     case 'PAUSED_PLAYBACK':
       return 'paused';
-    case 'TRANSITIONING':
-      return 'buffering';
+    case 'STOPPED':
+      return hasTrack ? 'paused' : 'idle';
     default:
       return 'idle';
   }
 }
 
 /**
- * Maps one visible Sonos room (a standalone speaker, stereo-pair primary, or home-theater soundbar)
+ * Maps one visible Sonos room (active or vanished, e.g. a sleeping Roam/Move or speaker on Bluetooth)
  * to one Whombat `NativeDevice` keyed by that room's RINCON UUID, matching Home Assistant's per-room
- * `media_player` model so grouping and ungrouping never change device or capability identity.
+ * `media_player` model so grouping, ungrouping, or temporary sleep never changes device or capability identity.
  */
 export function mapRoomSpeakerToDevice(
-  member: SonosMemberInfo,
+  member: Pick<SonosMemberInfo | SonosVanishedDevice, 'uuid' | 'roomName'>,
   modelsByUuid: ReadonlyMap<string, string | null>,
   manufacturersByUuid: ReadonlyMap<string, string | null>,
 ): NativeDevice {

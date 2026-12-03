@@ -9,7 +9,7 @@ import { networkInterfaces } from 'node:os';
 import type { IntegrationContext } from '../integration.js';
 
 const MAX_NOTIFY_BODY_BYTES = 256 * 1024;
-const MAX_CONNECTIONS = 32;
+const MIN_CONNECTIONS_CAP = 16;
 const HEADERS_TIMEOUT_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const KEEP_ALIVE_TIMEOUT_MS = 5_000;
@@ -29,12 +29,15 @@ export interface GenaServer {
   readonly port: number;
   /** Returns the callback URL for `targetHost`, or `null` if no local address matches the speaker's subnet. */
   callbackUrl(path: string, targetHost: string): string | null;
+  /** Updates the concurrent connection cap as the subscription count changes. */
+  setMaxConnections(max: number): void;
   close(): Promise<void>;
 }
 
 export type GenaServerFactory = (opts: {
   port: number;
   localAddress?: string | null;
+  maxConnections?: number;
   authorizeNotify: (meta: {
     path: string;
     sid: string;
@@ -220,6 +223,7 @@ function handleNotifyRequest(
 export async function startHttpGenaServer(opts: {
   port: number;
   localAddress?: string | null;
+  maxConnections?: number;
   authorizeNotify: (meta: {
     path: string;
     sid: string;
@@ -229,6 +233,7 @@ export async function startHttpGenaServer(opts: {
   log: IntegrationContext['log'];
 }): Promise<GenaServer> {
   const sockets = new Set<Socket>();
+  let maxConnections = Math.max(MIN_CONNECTIONS_CAP, opts.maxConnections ?? MIN_CONNECTIONS_CAP);
   const server = createServer((req, res) => {
     handleNotifyRequest(req, res, opts.authorizeNotify, opts.onNotify, opts.log);
   });
@@ -237,11 +242,11 @@ export async function startHttpGenaServer(opts: {
   server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
   server.maxHeadersCount = MAX_HEADERS_COUNT;
-  server.maxConnections = MAX_CONNECTIONS;
+  server.maxConnections = maxConnections;
 
   server.on('connection', (socket: Socket) => {
-    if (sockets.size >= MAX_CONNECTIONS) {
-      opts.log.warn('sonos GENA callback connection cap reached', { maxConnections: MAX_CONNECTIONS });
+    if (sockets.size >= maxConnections) {
+      opts.log.warn('sonos GENA callback connection cap reached', { maxConnections });
       socket.destroy();
       return;
     }
@@ -276,6 +281,10 @@ export async function startHttpGenaServer(opts: {
       if (!host) return null;
       const normalizedPath = path.startsWith('/') ? path : `/${path}`;
       return `http://${formatHostForUrl(host)}:${boundPort}${normalizedPath}`;
+    },
+    setMaxConnections(max: number): void {
+      maxConnections = Math.max(MIN_CONNECTIONS_CAP, Math.floor(max));
+      server.maxConnections = maxConnections;
     },
     async close(): Promise<void> {
       if (closed) return;

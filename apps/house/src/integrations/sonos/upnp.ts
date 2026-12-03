@@ -70,6 +70,17 @@ export interface SonosZoneGroup {
   members: SonosMemberInfo[];
 }
 
+export interface SonosVanishedDevice {
+  uuid: string;
+  roomName: string;
+  reason: string | null;
+}
+
+export interface SonosTopologyState {
+  groups: SonosZoneGroup[];
+  vanished: SonosVanishedDevice[];
+}
+
 export interface SonosNowPlaying {
   title: string | null;
   artist: string | null;
@@ -78,6 +89,7 @@ export interface SonosNowPlaying {
 export interface SonosAvTransportUpdate {
   transportState?: string;
   nowPlaying?: SonosNowPlaying | null;
+  trackUri?: string | null;
 }
 
 export interface SonosVolumeUpdate {
@@ -301,6 +313,7 @@ export async function getHouseholdId(
   ctx: IntegrationContext,
   endpoint: SonosEndpoint,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<string> {
   const res = await soapCall(
     ctx,
@@ -310,6 +323,7 @@ export async function getHouseholdId(
     'GetHouseholdID',
     {},
     timeoutMs,
+    signal,
   );
   const id = childText(res, 'CurrentHouseholdID');
   if (!id) throw new SonosHttpError(200, 'Missing CurrentHouseholdID');
@@ -333,71 +347,108 @@ function stereoPairPrimaryUuid(channelMapSet: string | null): string | null {
   return firstUuid || null;
 }
 
+function parseTargetRoomNameFromMoreInfo(moreInfo: string | null): string | null {
+  if (!moreInfo) return null;
+  const match = /TargetRoomName:([^,;]+)/i.exec(moreInfo);
+  const name = match?.[1]?.trim();
+  return name && name.length > 0 ? name : null;
+}
+
 /**
- * Parses inner `ZoneGroupState` XML (from SOAP or GENA) into visible zone groups sorted deterministically.
+ * Parses inner `ZoneGroupState` XML (from SOAP or GENA) into visible zone groups and `<VanishedDevices>`
+ * (such as sleeping portable speakers or speakers currently on Bluetooth), sorted deterministically.
  * Excludes `Invisible="1"` bonded satellites (stereo-pair secondaries, HT surrounds/Subs) and Boost/Bridge units,
  * and deduplicates bonded stereo pairs by their `ChannelMapSet` primary if both speakers omit `Invisible`.
  */
-export function parseZoneGroupStateXml(rawXml: string): SonosZoneGroup[] {
+export function parseZoneGroupTopologyXml(rawXml: string): SonosTopologyState {
   const doc = parseXml(rawXml);
-  if (!doc) return [];
+  if (!doc) return { groups: [], vanished: [] };
+
   const zoneGroupsEl = doc.localName === 'ZoneGroups' ? doc : findDescendant(doc, 'ZoneGroups');
-  if (!zoneGroupsEl) return [];
-
   const groups: SonosZoneGroup[] = [];
-  for (const zg of childElements(zoneGroupsEl, 'ZoneGroup')) {
-    const coordinatorAttr = attr(zg, 'Coordinator')?.trim() ?? '';
-    const groupId = attr(zg, 'ID')?.trim() || coordinatorAttr;
-    const rawMembers = childElements(zg, 'ZoneGroupMember');
-    const presentUuids = new Set(
-      rawMembers.map((el) => attr(el, 'UUID')?.trim()).filter((u): u is string => Boolean(u)),
-    );
-    const members: SonosMemberInfo[] = [];
+  const activeUuids = new Set<string>();
 
-    for (const memberEl of rawMembers) {
-      // Bonded stereo-pair secondaries, Home Theater surrounds/Subs, and Boost/Bridge units carry Invisible="1".
-      if (attr(memberEl, 'Invisible') === '1') continue;
-      const uuid = attr(memberEl, 'UUID')?.trim();
-      const location = attr(memberEl, 'Location')?.trim();
-      const roomName = attr(memberEl, 'ZoneName')?.trim();
-      if (!uuid || !location || !roomName) continue;
+  if (zoneGroupsEl) {
+    for (const zg of childElements(zoneGroupsEl, 'ZoneGroup')) {
+      const coordinatorAttr = attr(zg, 'Coordinator')?.trim() ?? '';
+      const groupId = attr(zg, 'ID')?.trim() || coordinatorAttr;
+      const rawMembers = childElements(zg, 'ZoneGroupMember');
+      const presentUuids = new Set(
+        rawMembers.map((el) => attr(el, 'UUID')?.trim()).filter((u): u is string => Boolean(u)),
+      );
+      const members: SonosMemberInfo[] = [];
 
-      // Guard against firmware omitting Invisible="1" on a bonded stereo-pair secondary when its primary is present.
-      const pairPrimary = stereoPairPrimaryUuid(attr(memberEl, 'ChannelMapSet'));
-      if (pairPrimary && pairPrimary !== uuid && presentUuids.has(pairPrimary)) continue;
+      for (const memberEl of rawMembers) {
+        // Bonded stereo-pair secondaries, Home Theater surrounds/Subs, and Boost/Bridge units carry Invisible="1".
+        if (attr(memberEl, 'Invisible') === '1') continue;
+        const uuid = attr(memberEl, 'UUID')?.trim();
+        const location = attr(memberEl, 'Location')?.trim();
+        const roomName = attr(memberEl, 'ZoneName')?.trim();
+        if (!uuid || !location || !roomName) continue;
 
-      const endpoint = parseEndpointUrl(location);
-      if (!endpoint) continue;
-      members.push({ uuid, roomName, host: endpoint.host, port: endpoint.port });
+        // Guard against firmware omitting Invisible="1" on a bonded stereo-pair secondary when its primary is present.
+        const pairPrimary = stereoPairPrimaryUuid(attr(memberEl, 'ChannelMapSet'));
+        if (pairPrimary && pairPrimary !== uuid && presentUuids.has(pairPrimary)) continue;
+
+        const endpoint = parseEndpointUrl(location);
+        if (!endpoint) continue;
+        members.push({ uuid, roomName, host: endpoint.host, port: endpoint.port });
+        activeUuids.add(uuid);
+      }
+
+      if (members.length === 0) continue;
+      const coordinator = members.find((m) => m.uuid === coordinatorAttr) ?? (members[0] as SonosMemberInfo);
+      members.sort((a, b) => {
+        if (a.uuid === coordinator.uuid) return -1;
+        if (b.uuid === coordinator.uuid) return 1;
+        const rn = a.roomName.localeCompare(b.roomName);
+        return rn !== 0 ? rn : a.uuid.localeCompare(b.uuid);
+      });
+
+      groups.push({
+        id: groupId || coordinator.uuid,
+        coordinatorUuid: coordinator.uuid,
+        members,
+      });
     }
-
-    if (members.length === 0) continue;
-    const coordinator = members.find((m) => m.uuid === coordinatorAttr) ?? (members[0] as SonosMemberInfo);
-    members.sort((a, b) => {
-      if (a.uuid === coordinator.uuid) return -1;
-      if (b.uuid === coordinator.uuid) return 1;
-      const rn = a.roomName.localeCompare(b.roomName);
-      return rn !== 0 ? rn : a.uuid.localeCompare(b.uuid);
-    });
-
-    groups.push({
-      id: groupId || coordinator.uuid,
-      coordinatorUuid: coordinator.uuid,
-      members,
-    });
   }
 
   groups.sort((a, b) => a.coordinatorUuid.localeCompare(b.coordinatorUuid));
-  return groups;
+
+  const vanishedByUuid = new Map<string, SonosVanishedDevice>();
+  const vanishedEl = findDescendant(doc, 'VanishedDevices');
+  if (vanishedEl) {
+    const vanishedNodes = [
+      ...childElements(vanishedEl, 'Device'),
+      ...childElements(vanishedEl, 'ZoneGroupMember'),
+    ];
+    for (const node of vanishedNodes) {
+      if (attr(node, 'Invisible') === '1') continue;
+      const uuid = attr(node, 'UUID')?.trim();
+      if (!uuid || activeUuids.has(uuid) || vanishedByUuid.has(uuid)) continue;
+      const roomName =
+        attr(node, 'ZoneName')?.trim() || parseTargetRoomNameFromMoreInfo(attr(node, 'MoreInfo')) || uuid;
+      const reason = attr(node, 'Reason')?.trim() || null;
+      vanishedByUuid.set(uuid, { uuid, roomName, reason });
+    }
+  }
+
+  const vanished = [...vanishedByUuid.values()].sort((a, b) => a.uuid.localeCompare(b.uuid));
+  return { groups, vanished };
 }
 
-/** Reads the household's zone groups via `ZoneGroupTopology:1#GetZoneGroupState`. */
-export async function getZoneGroupState(
+/** Parses inner `ZoneGroupState` XML into visible zone groups sorted deterministically. */
+export function parseZoneGroupStateXml(rawXml: string): SonosZoneGroup[] {
+  return parseZoneGroupTopologyXml(rawXml).groups;
+}
+
+/** Reads the household's zone groups and vanished devices via `ZoneGroupTopology:1#GetZoneGroupState`. */
+export async function getZoneGroupTopology(
   ctx: IntegrationContext,
   endpoint: SonosEndpoint,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   signal?: AbortSignal,
-): Promise<SonosZoneGroup[]> {
+): Promise<SonosTopologyState> {
   const res = await soapCall(
     ctx,
     endpoint,
@@ -409,8 +460,18 @@ export async function getZoneGroupState(
     signal,
   );
   const inner = childRawText(res, 'ZoneGroupState');
-  if (!inner) return [];
-  return parseZoneGroupStateXml(inner);
+  if (!inner) return { groups: [], vanished: [] };
+  return parseZoneGroupTopologyXml(inner);
+}
+
+/** Reads the household's active zone groups via `ZoneGroupTopology:1#GetZoneGroupState`. */
+export async function getZoneGroupState(
+  ctx: IntegrationContext,
+  endpoint: SonosEndpoint,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal,
+): Promise<SonosZoneGroup[]> {
+  return (await getZoneGroupTopology(ctx, endpoint, timeoutMs, signal)).groups;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -777,6 +838,12 @@ export function parseAvTransportEvent(notifyXml: string): SonosAvTransportUpdate
   const tsVal = tsEl ? attr(tsEl, 'val')?.trim() : null;
   if (tsVal) update.transportState = tsVal;
 
+  const trackUriEl = childElement(inst, 'CurrentTrackURI');
+  if (trackUriEl) {
+    const uri = attr(trackUriEl, 'val')?.trim() ?? '';
+    update.trackUri = uri && uri !== 'NOT_IMPLEMENTED' ? uri : null;
+  }
+
   const trackMetaEl = childElement(inst, 'CurrentTrackMetaData');
   const mediaMetaEl =
     childElement(inst, 'EnqueuedTransportURIMetaData') ?? childElement(inst, 'AVTransportURIMetaData');
@@ -786,7 +853,11 @@ export function parseAvTransportEvent(notifyXml: string): SonosAvTransportUpdate
     update.nowPlaying = parseNowPlaying(trackMeta, mediaMeta);
   }
 
-  return update.transportState !== undefined || update.nowPlaying !== undefined ? update : null;
+  return update.transportState !== undefined ||
+    update.nowPlaying !== undefined ||
+    update.trackUri !== undefined
+    ? update
+    : null;
 }
 
 /** Parses a `RenderingControl/Event` GENA NOTIFY XML body (Master channel only). */
@@ -811,11 +882,11 @@ export function parseRenderingControlEvent(notifyXml: string): SonosVolumeUpdate
   return update.volume !== undefined || update.muted !== undefined ? update : null;
 }
 
-/** Parses a `ZoneGroupTopology/Event` GENA NOTIFY XML body. */
-export function parseZoneGroupTopologyEvent(notifyXml: string): SonosZoneGroup[] | null {
+/** Parses a `ZoneGroupTopology/Event` GENA NOTIFY XML body (active groups + vanished devices). */
+export function parseZoneGroupTopologyEvent(notifyXml: string): SonosTopologyState | null {
   const doc = parseXml(notifyXml);
   if (!doc) return null;
   const zgs = findDescendant(doc, 'ZoneGroupState');
   if (!zgs?.text.trim()) return null;
-  return parseZoneGroupStateXml(zgs.text);
+  return parseZoneGroupTopologyXml(zgs.text);
 }

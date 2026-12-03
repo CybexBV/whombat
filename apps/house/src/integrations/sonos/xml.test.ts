@@ -5,6 +5,7 @@ import {
   parseRenderingControlEvent,
   parseZoneGroupStateXml,
   parseZoneGroupTopologyEvent,
+  parseZoneGroupTopologyXml,
 } from './upnp.js';
 import { attr, childElement, childText, decodeXmlEntities, escapeXml, parseXml } from './xml.js';
 
@@ -98,6 +99,29 @@ describe('sonos UPnP payload parsers', () => {
     });
   });
 
+  it('parses VanishedDevices (sleeping Roam/Move, Bluetooth) while ignoring invisible or active duplicates', () => {
+    const xml = `<ZoneGroupState>
+      <ZoneGroups>
+        <ZoneGroup Coordinator="RINCON_000E58A0000101400" ID="RINCON_000E58A0000101400:1">
+          <ZoneGroupMember UUID="RINCON_000E58A0000101400" Location="http://192.0.2.10:1400/xml/device_description.xml" ZoneName="Living Room"/>
+        </ZoneGroup>
+      </ZoneGroups>
+      <VanishedDevices>
+        <Device UUID="RINCON_000E58A0000601400" ZoneName="Patio" Reason="Sleeping"/>
+        <Device UUID="RINCON_000E58A0000701400" MoreInfo="TargetRoomName:Garden,Foo:Bar" Reason="Bluetooth"/>
+        <Device UUID="RINCON_000E58A0009901400" ZoneName="Sub" Invisible="1" Reason="Sleeping"/>
+        <Device UUID="RINCON_000E58A0000101400" ZoneName="Living Room" Reason="Duplicate"/>
+      </VanishedDevices>
+    </ZoneGroupState>`;
+
+    const parsed = parseZoneGroupTopologyXml(xml);
+    expect(parsed.groups).toHaveLength(1);
+    expect(parsed.vanished).toEqual([
+      { uuid: 'RINCON_000E58A0000601400', roomName: 'Patio', reason: 'Sleeping' },
+      { uuid: 'RINCON_000E58A0000701400', roomName: 'Garden', reason: 'Bluetooth' },
+    ]);
+  });
+
   it('extracts title and artist only from DIDL-Lite, radio streams, and TV/Line-In inputs', () => {
     const trackDidl = `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">
       <item id="1">
@@ -140,10 +164,11 @@ describe('sonos UPnP payload parsers', () => {
   it('parses AVTransport, RenderingControl and ZoneGroupTopology GENA events', () => {
     const didl =
       '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>Song &amp; Echo</dc:title><dc:creator>Artist One</dc:creator></item></DIDL-Lite>';
-    const avInner = `<Event xmlns="urn:schemas-upnp-org:metadata-1-0/AVTransport/"><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(didl)}"/></InstanceID></Event>`;
+    const avInner = `<Event xmlns="urn:schemas-upnp-org:metadata-1-0/AVTransport/"><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackURI val="x-sonos-http:track1"/><CurrentTrackMetaData val="${escapeXml(didl)}"/></InstanceID></Event>`;
     const avNotify = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(avInner)}</LastChange></e:property></e:propertyset>`;
     expect(parseAvTransportEvent(avNotify)).toEqual({
       transportState: 'PLAYING',
+      trackUri: 'x-sonos-http:track1',
       nowPlaying: { title: 'Song & Echo', artist: 'Artist One' },
     });
 
@@ -153,10 +178,13 @@ describe('sonos UPnP payload parsers', () => {
     expect(parseRenderingControlEvent(rcNotify)).toEqual({ volume: 42, muted: true });
 
     const zgs =
-      '<ZoneGroups><ZoneGroup Coordinator="RINCON_000E58A0000101400" ID="RINCON_000E58A0000101400:1"><ZoneGroupMember UUID="RINCON_000E58A0000101400" Location="http://192.0.2.10:1400/xml/device_description.xml" ZoneName="Study"/></ZoneGroup></ZoneGroups>';
+      '<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator="RINCON_000E58A0000101400" ID="RINCON_000E58A0000101400:1"><ZoneGroupMember UUID="RINCON_000E58A0000101400" Location="http://192.0.2.10:1400/xml/device_description.xml" ZoneName="Study"/></ZoneGroup></ZoneGroups><VanishedDevices><Device UUID="RINCON_000E58A0000601400" ZoneName="Patio" Reason="Sleeping"/></VanishedDevices></ZoneGroupState>';
     const topoNotify = `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(zgs)}</ZoneGroupState></e:property></e:propertyset>`;
     const parsedTopo = parseZoneGroupTopologyEvent(topoNotify);
-    expect(parsedTopo).toHaveLength(1);
-    expect(parsedTopo?.[0]?.members[0]?.roomName).toBe('Study');
+    expect(parsedTopo?.groups).toHaveLength(1);
+    expect(parsedTopo?.groups[0]?.members[0]?.roomName).toBe('Study');
+    expect(parsedTopo?.vanished).toEqual([
+      { uuid: 'RINCON_000E58A0000601400', roomName: 'Patio', reason: 'Sleeping' },
+    ]);
   });
 });

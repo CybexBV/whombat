@@ -1,7 +1,8 @@
 // Running Sonos household instance: one device per visible room keyed by its RINCON UUID, with grouping treated
 // as live state (transport routes to the room's current coordinator from full topology; volume and mute use the
-// room's own RenderingControl). State follows UPnP GENA push with SEQ-0 liveness checks, pre-expiry renewal,
-// serialized reconciliation, automatic polling fallback, and backoff reconnect with SSDP IP recovery.
+// room's own RenderingControl). Vanished devices (sleeping Roam/Move, Bluetooth) stay as unavailable devices.
+// State follows UPnP GENA push with pre-registered pending callback paths, SEQ deduplication, non-destructive
+// initial-event watchdogs, serialized reconciliation, automatic polling fallback, and backoff reconnect.
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -38,7 +39,7 @@ import {
   getPositionInfo,
   getTransportInfo,
   getVolume,
-  getZoneGroupState,
+  getZoneGroupTopology,
   nextTrack,
   parseAvTransportEvent,
   parseEndpointUrl,
@@ -54,6 +55,8 @@ import {
   type SonosEndpoint,
   SonosHttpError,
   type SonosMemberInfo,
+  type SonosTopologyState,
+  type SonosVanishedDevice,
   type SonosZoneGroup,
   setMute,
   setVolume,
@@ -84,12 +87,12 @@ interface CoordinatorPlaybackState {
   mediaState: MappedMediaState | null;
   title: string | null;
   artist: string | null;
+  hasTrack: boolean;
 }
 
 interface RoomVolumeState {
   available: boolean;
   stale: boolean;
-  lastChanged: string | null;
   volume: number | null;
   muted: boolean | null;
 }
@@ -105,9 +108,11 @@ interface DesiredSubscription {
 }
 
 interface ActiveSubscription extends DesiredSubscription {
-  sid: string;
+  /** Null while `SUBSCRIBE` is in flight so an early `NOTIFY` on the pre-registered path is accepted. */
+  sid: string | null;
   path: string;
   receivedInitialEvent: boolean;
+  lastSeq: number | null;
   initialEventTimer: { cancel(): void } | null;
   renewTimer: { cancel(): void } | null;
 }
@@ -121,10 +126,16 @@ function validateVolumeNumber(value: number): number | null {
   return Math.round(value);
 }
 
-function latestTimestamp(a: string | null | undefined, b: string | null | undefined): string | null {
-  if (!a) return b ?? null;
-  if (!b) return a;
-  return a >= b ? a : b;
+/**
+ * Returns true when `incomingSeq` is older than or equal to `lastSeq` under UPnP GENA 32-bit sequence rules
+ * (0 is initial; subsequent events increment 1..4294967295 and wrap from 4294967295 to 1).
+ */
+export function isStaleGenaSeq(lastSeq: number | null, incomingSeq: number | null): boolean {
+  if (lastSeq === null || incomingSeq === null) return false;
+  if (incomingSeq === lastSeq) return true;
+  if (incomingSeq === 0) return true;
+  const diff = (incomingSeq - lastSeq) >>> 0;
+  return diff >= 0x8000_0000;
 }
 
 /** Starts one Sonos household instance and begins GENA event subscriptions (falling back to polling on failure). */
@@ -136,25 +147,31 @@ export async function startSonosInstance(
 ): Promise<IntegrationInstance> {
   const createGenaServer = options.createGenaServer ?? startHttpGenaServer;
   const includedSet = config.includedUuids ? new Set(config.includedUuids) : null;
+  const configuredUuids = new Set(config.speakers.map((s) => s.uuid));
 
   let stopped = false;
   let answering: boolean | null = null;
+  let loggedNoListenerPort = false;
 
   // Full live household topology (never filtered by `includedUuids` so excluded coordinators still work).
   let allGroups: SonosZoneGroup[] = [];
   let exposedRooms: SonosMemberInfo[] = [];
+  let vanishedRooms: SonosVanishedDevice[] = [];
   const coordinatorByRoomUuid = new Map<string, SonosMemberInfo>();
   let currentDevices: NativeDevice[] = [];
   let lastDevicesSignature = '';
+  const lastEmittedStateJson = new Map<string, string>();
 
   const modelsByUuid = new Map<string, string | null>();
   const manufacturersByUuid = new Map<string, string | null>();
+  const knownRoomNames = new Map<string, string>();
   const knownEndpoints = new Map<string, SonosEndpoint>();
   const coordStates = new Map<string, CoordinatorPlaybackState>();
   const roomVolumeStates = new Map<string, RoomVolumeState>();
 
   for (const seed of config.speakers) {
     knownEndpoints.set(seed.uuid, { host: seed.host, port: seed.port });
+    if (seed.roomName) knownRoomNames.set(seed.uuid, seed.roomName);
     if (seed.model !== undefined) modelsByUuid.set(seed.uuid, seed.model);
     if (seed.manufacturer !== undefined) manufacturersByUuid.set(seed.uuid, seed.manufacturer);
   }
@@ -175,7 +192,7 @@ export async function startSonosInstance(
   let reconnectInFlight = false;
   let healthCheckInFlight = false;
   let topologyReconcileInFlight = false;
-  let pendingTopology: SonosZoneGroup[] | null = null;
+  let pendingTopology: SonosTopologyState | null = null;
 
   // Serialize `reconcileSubscriptions`: at most one in flight plus a run-again flag so no SID or server leaks.
   let reconcileInFlight = false;
@@ -210,6 +227,22 @@ export async function startSonosInstance(
   };
 
   const buildRoomState = (roomUuid: string): HouseCapabilityState | null => {
+    const isVanished = vanishedRooms.some((v) => v.uuid === roomUuid);
+    if (isVanished) {
+      const playback = coordStates.get(roomUuid);
+      const vol = roomVolumeStates.get(roomUuid);
+      return buildMediaState({
+        available: false,
+        stale: true,
+        lastChanged: playback?.lastChanged ?? null,
+        mediaState: playback?.mediaState ?? null,
+        title: playback?.title ?? null,
+        artist: playback?.artist ?? null,
+        volume: vol?.volume ?? null,
+        muted: vol?.muted ?? null,
+      });
+    }
+
     const coord = coordinatorOf(roomUuid);
     const playback = coord ? coordStates.get(coord.uuid) : undefined;
     const vol = roomVolumeStates.get(roomUuid);
@@ -217,12 +250,11 @@ export async function startSonosInstance(
 
     const available = (vol?.available ?? true) && (playback?.available ?? true);
     const stale = (vol?.stale ?? false) || (playback?.stale ?? false);
-    const lastChanged = latestTimestamp(playback?.lastChanged, vol?.lastChanged);
 
     return buildMediaState({
       available,
       stale,
-      lastChanged,
+      lastChanged: playback?.lastChanged ?? null,
       mediaState: playback?.mediaState ?? null,
       title: playback?.title ?? null,
       artist: playback?.artist ?? null,
@@ -231,10 +263,14 @@ export async function startSonosInstance(
     });
   };
 
+  /** Emits a room's state only when its serialized state actually changed. */
   const emitRoomState = (roomUuid: string): void => {
     if (stopped) return;
     const state = buildRoomState(roomUuid);
     if (!state) return;
+    const serialized = JSON.stringify(state);
+    if (lastEmittedStateJson.get(roomUuid) === serialized) return;
+    lastEmittedStateJson.set(roomUuid, serialized);
     events.state(roomUuid, MEDIA_CAPABILITY_KEY, state);
   };
 
@@ -255,6 +291,7 @@ export async function startSonosInstance(
         mediaState: null,
         title: null,
         artist: null,
+        hasTrack: false,
       };
       coordStates.set(coordUuid, st);
     }
@@ -267,7 +304,6 @@ export async function startSonosInstance(
       st = {
         available: true,
         stale: false,
-        lastChanged: null,
         volume: null,
         muted: null,
       };
@@ -276,8 +312,37 @@ export async function startSonosInstance(
     return st;
   };
 
+  /** Updates coordinator playback state, moving `lastChanged` strictly when `mediaState` changes. */
+  const setCoordPlayback = (
+    st: CoordinatorPlaybackState,
+    rawTransport: string | undefined,
+    trackUpdate?: { title: string | null; artist: string | null; hasTrack: boolean },
+  ): void => {
+    if (trackUpdate) {
+      st.title = trackUpdate.title;
+      st.artist = trackUpdate.artist;
+      st.hasTrack = trackUpdate.hasTrack;
+    }
+    if (rawTransport !== undefined) {
+      const nextState = mapSonosTransportState(rawTransport, st.hasTrack);
+      if (st.mediaState !== nextState) {
+        st.mediaState = nextState;
+        st.lastChanged = nowIso();
+      }
+      if (nextState === 'idle') {
+        st.title = null;
+        st.artist = null;
+        st.hasTrack = false;
+      }
+    }
+  };
+
   const recomputeDevices = (emitIfChanged: boolean): void => {
-    const next = exposedRooms.map((r) => mapRoomSpeakerToDevice(r, modelsByUuid, manufacturersByUuid));
+    const allRoomDescriptors: Pick<SonosMemberInfo | SonosVanishedDevice, 'uuid' | 'roomName'>[] = [
+      ...exposedRooms,
+      ...vanishedRooms,
+    ].sort((a, b) => a.uuid.localeCompare(b.uuid));
+    const next = allRoomDescriptors.map((r) => mapRoomSpeakerToDevice(r, modelsByUuid, manufacturersByUuid));
     const sig = JSON.stringify(next);
     currentDevices = next;
     if (emitIfChanged && sig !== lastDevicesSignature && !stopped) {
@@ -286,6 +351,18 @@ export async function startSonosInstance(
     } else if (!emitIfChanged) {
       lastDevicesSignature = sig;
     }
+  };
+
+  const topologyMatchesConfiguredSpeakers = (topology: SonosTopologyState): boolean => {
+    for (const g of topology.groups) {
+      for (const m of g.members) {
+        if (configuredUuids.has(m.uuid)) return true;
+      }
+    }
+    for (const v of topology.vanished) {
+      if (configuredUuids.has(v.uuid)) return true;
+    }
+    return false;
   };
 
   const candidateEndpoints = (): SonosEndpoint[] => {
@@ -308,7 +385,8 @@ export async function startSonosInstance(
   const probeFirstTopologyInParallel = async (
     endpoints: readonly SonosEndpoint[],
     timeoutMs?: number,
-  ): Promise<SonosZoneGroup[] | null> => {
+    verifiedHousehold = false,
+  ): Promise<SonosTopologyState | null> => {
     if (endpoints.length === 0 || stopped) return null;
     const raceAc = new AbortController();
     const onParentAbort = () => raceAc.abort();
@@ -321,10 +399,19 @@ export async function startSonosInstance(
     try {
       const winner = await Promise.any(
         endpoints.map(async (ep) => {
-          const raw = await getZoneGroupState(ctx, ep, timeoutMs, raceAc.signal);
-          if (raw.length === 0) throw new Error('empty topology');
+          const topology = await getZoneGroupTopology(ctx, ep, timeoutMs, raceAc.signal);
+          if (topology.groups.length === 0 && topology.vanished.length === 0) {
+            throw new Error('empty topology');
+          }
+          // Reject a recycled/DHCP IP that now answers for a different Sonos system (e.g. S1 vs S2).
+          if (!verifiedHousehold && !topologyMatchesConfiguredSpeakers(topology)) {
+            const hid = await getHouseholdId(ctx, ep, timeoutMs, raceAc.signal);
+            if (hid !== config.householdId) {
+              throw new Error(`foreign household ${hid}`);
+            }
+          }
           raceAc.abort();
-          return raw;
+          return topology;
         }),
       );
       return winner;
@@ -367,16 +454,16 @@ export async function startSonosInstance(
     return found;
   };
 
-  /** Probes known speakers in parallel so startup never hangs on offline speakers; optionally falls back to SSDP. */
+  /** Probes known speakers in parallel (verifying household identity) and optionally falls back to SSDP. */
   const fetchTopology = async (
     allowSsdpFallback: boolean,
     timeoutMs?: number,
-  ): Promise<SonosZoneGroup[] | null> => {
-    const direct = await probeFirstTopologyInParallel(candidateEndpoints(), timeoutMs);
+  ): Promise<SonosTopologyState | null> => {
+    const direct = await probeFirstTopologyInParallel(candidateEndpoints(), timeoutMs, false);
     if (direct || !allowSsdpFallback || stopped) return direct;
 
     const ssdpEndpoints = await discoverHouseholdViaSsdp();
-    return probeFirstTopologyInParallel(ssdpEndpoints, timeoutMs);
+    return probeFirstTopologyInParallel(ssdpEndpoints, timeoutMs, true);
   };
 
   const enrichSpeakerDescriptions = async (rooms: readonly SonosMemberInfo[]): Promise<void> => {
@@ -409,15 +496,20 @@ export async function startSonosInstance(
       ]);
       if (stopped) return true;
 
-      const mediaState = mapSonosTransportState(transportRaw);
       const nowPlaying = parseNowPlaying(posInfo.trackMetaData, mediaInfo.currentUriMetaData);
+      const validTrackUri = Boolean(
+        posInfo.trackUri?.trim() && posInfo.trackUri.trim() !== 'NOT_IMPLEMENTED',
+      );
+      const hasTrack = Boolean(nowPlaying.title || nowPlaying.artist || validTrackUri);
+
       const st = ensureCoordState(coord.uuid);
       st.available = true;
       st.stale = false;
-      st.lastChanged = nowIso();
-      st.mediaState = mediaState;
-      st.title = nowPlaying.title;
-      st.artist = nowPlaying.artist;
+      setCoordPlayback(st, transportRaw, {
+        title: nowPlaying.title,
+        artist: nowPlaying.artist,
+        hasTrack,
+      });
       emitCoordinatorRooms(coord.uuid);
       return true;
     } catch {
@@ -441,7 +533,6 @@ export async function startSonosInstance(
       const st = ensureRoomVolumeState(room.uuid);
       st.available = true;
       st.stale = false;
-      st.lastChanged = nowIso();
       st.volume = vol;
       st.muted = muted;
       emitRoomState(room.uuid);
@@ -468,22 +559,24 @@ export async function startSonosInstance(
     return coordResults.some(Boolean) || volResults.some(Boolean);
   };
 
-  const applyTopology = async (rawGroups: SonosZoneGroup[], hydrateNew = true): Promise<void> => {
+  const applyTopology = async (topology: SonosTopologyState, hydrateNew = true): Promise<void> => {
     const prevCoordinatorByRoom = new Map<string, string>();
     for (const [roomUuid, coord] of coordinatorByRoomUuid) {
       prevCoordinatorByRoom.set(roomUuid, coord.uuid);
     }
     const prevKnownCoords = new Set(coordStates.keys());
     const prevKnownRooms = new Set(roomVolumeStates.keys());
+    const prevVanishedUuids = new Set(vanishedRooms.map((v) => v.uuid));
 
-    allGroups = rawGroups;
+    allGroups = topology.groups;
     coordinatorByRoomUuid.clear();
     const nextExposedByUuid = new Map<string, SonosMemberInfo>();
 
-    for (const g of rawGroups) {
+    for (const g of topology.groups) {
       const coord = g.members.find((m) => m.uuid === g.coordinatorUuid) ?? (g.members[0] as SonosMemberInfo);
       for (const m of g.members) {
         knownEndpoints.set(m.uuid, { host: m.host, port: m.port });
+        knownRoomNames.set(m.uuid, m.roomName);
         coordinatorByRoomUuid.set(m.uuid, coord);
         if (!includedSet || includedSet.has(m.uuid)) {
           nextExposedByUuid.set(m.uuid, m);
@@ -492,18 +585,39 @@ export async function startSonosInstance(
     }
 
     exposedRooms = [...nextExposedByUuid.values()].sort((a, b) => a.uuid.localeCompare(b.uuid));
+    vanishedRooms = topology.vanished
+      .filter((v) => !nextExposedByUuid.has(v.uuid) && (!includedSet || includedSet.has(v.uuid)))
+      .map((v) => {
+        if (v.roomName !== v.uuid) {
+          knownRoomNames.set(v.uuid, v.roomName);
+          return v;
+        }
+        const savedName = knownRoomNames.get(v.uuid);
+        return savedName ? { ...v, roomName: savedName } : v;
+      })
+      .sort((a, b) => a.uuid.localeCompare(b.uuid));
+
     await enrichSpeakerDescriptions(exposedRooms);
     if (stopped) return;
 
     recomputeDevices(true);
 
+    // Emit unavailable/stale state for rooms that moved into VanishedDevices.
+    for (const v of vanishedRooms) {
+      emitRoomState(v.uuid);
+    }
+
     if (!hydrateNew) return;
 
     const coordsToPoll: SonosMemberInfo[] = [];
     for (const coord of neededCoordinators()) {
-      if (!prevKnownCoords.has(coord.uuid)) coordsToPoll.push(coord);
+      if (!prevKnownCoords.has(coord.uuid) || prevVanishedUuids.has(coord.uuid)) {
+        coordsToPoll.push(coord);
+      }
     }
-    const roomsToPoll = exposedRooms.filter((r) => !prevKnownRooms.has(r.uuid));
+    const roomsToPoll = exposedRooms.filter(
+      (r) => !prevKnownRooms.has(r.uuid) || prevVanishedUuids.has(r.uuid),
+    );
 
     await Promise.all([
       ...coordsToPoll.map((c) => pollCoordinatorPlayback(c)),
@@ -522,7 +636,7 @@ export async function startSonosInstance(
   };
 
   // -------------------------------------------------------------------------------------------------------------
-  // GENA Subscription Management (serialized, SEQ-0 verified) & Polling Fallback
+  // GENA Subscription Management (pre-registered paths, SEQ check, non-destructive watchdog, serialized reconcile)
   // -------------------------------------------------------------------------------------------------------------
 
   const buildDesiredSubscriptions = (): DesiredSubscription[] => {
@@ -592,10 +706,11 @@ export async function startSonosInstance(
 
   const syncPollingMode = (): void => {
     if (stopped || answering === false) return;
-    const anyPendingInitial = [...activeSubs.values()].some((s) => !s.receivedInitialEvent);
-    if (!genaServer || failedSubKeys.size > 0 || anyPendingInitial) {
+    const anyAwaitingEvent = [...activeSubs.values()].some((s) => !s.receivedInitialEvent);
+    if (!genaServer || failedSubKeys.size > 0 || anyAwaitingEvent) {
       ensurePollingFallback();
-      if (!genaServer || failedSubKeys.size > 0) scheduleGenaRetry();
+      const canUseGena = ctx.listenerPorts?.[0] !== undefined;
+      if ((canUseGena && !genaServer) || failedSubKeys.size > 0) scheduleGenaRetry();
     } else {
       genaRetryAttempt = 0;
       stopGenaRetry();
@@ -616,7 +731,7 @@ export async function startSonosInstance(
       sub.renewTimer.cancel();
       sub.renewTimer = null;
     }
-    if (sendUnsub) {
+    if (sendUnsub && sub.sid) {
       await unsubscribeEvent(ctx, sub.endpoint, sub.eventPath, sub.sid);
     }
   };
@@ -628,17 +743,19 @@ export async function startSonosInstance(
     failedSubKeys.clear();
   };
 
-  const handleInitialEventTimeout = async (key: string, expectedSid: string): Promise<void> => {
+  /**
+   * When no initial NOTIFY arrives within the window, keep the subscription alive (it may still deliver later)
+   * and keep polling active until any event arrives.
+   */
+  const handleInitialEventTimeout = (key: string, expectedSub: ActiveSubscription): void => {
     if (stopped) return;
     const sub = activeSubs.get(key);
-    if (!sub || sub.sid !== expectedSid || sub.receivedInitialEvent) return;
-    ctx.log.warn('sonos GENA subscription received no initial SEQ 0 event; falling back to polling', {
+    if (!sub || sub !== expectedSub || sub.receivedInitialEvent) return;
+    sub.initialEventTimer = null;
+    ctx.log.warn('sonos GENA subscription has not received an initial event yet; keeping polling active', {
       key,
       sid: sub.sid,
     });
-    await removeActiveSub(key, true);
-    if (stopped) return;
-    failedSubKeys.add(key);
     syncPollingMode();
   };
 
@@ -674,30 +791,47 @@ export async function startSonosInstance(
       return false;
     }
 
+    // Register the callback path BEFORE sending SUBSCRIBE so an early NOTIFY on its own TCP connection is accepted.
+    const pending: ActiveSubscription = {
+      ...desired,
+      sid: null,
+      path,
+      receivedInitialEvent: false,
+      lastSeq: null,
+      initialEventTimer: null,
+      renewTimer: null,
+    };
+    activeSubs.set(desired.key, pending);
+    pathToSubKey.set(path, desired.key);
+
     try {
       const lease = await subscribeEvent(ctx, desired.endpoint, desired.eventPath, cbUrl);
-      if (stopped) {
+      if (stopped || activeSubs.get(desired.key) !== pending) {
+        if (activeSubs.get(desired.key) === pending) {
+          activeSubs.delete(desired.key);
+          pathToSubKey.delete(path);
+        }
         await unsubscribeEvent(ctx, desired.endpoint, desired.eventPath, lease.sid);
         return false;
       }
-      const active: ActiveSubscription = {
-        ...desired,
-        sid: lease.sid,
-        path,
-        receivedInitialEvent: false,
-        initialEventTimer: null,
-        renewTimer: null,
-      };
-      activeSubs.set(desired.key, active);
-      pathToSubKey.set(path, desired.key);
-      failedSubKeys.delete(desired.key);
 
-      active.initialEventTimer = ctx.setTimeout(() => {
-        void handleInitialEventTimeout(desired.key, lease.sid);
-      }, INITIAL_EVENT_TIMEOUT_MS);
-      scheduleRenewal(active, lease.timeoutSec);
+      pending.sid = lease.sid;
+      failedSubKeys.delete(desired.key);
+      scheduleRenewal(pending, lease.timeoutSec);
+
+      if (!pending.receivedInitialEvent) {
+        pending.initialEventTimer = ctx.setTimeout(() => {
+          handleInitialEventTimeout(desired.key, pending);
+        }, INITIAL_EVENT_TIMEOUT_MS);
+      } else {
+        syncPollingMode();
+      }
       return true;
     } catch (err) {
+      if (activeSubs.get(desired.key) === pending) {
+        activeSubs.delete(desired.key);
+        pathToSubKey.delete(path);
+      }
       ctx.log.warn('sonos GENA subscribe failed; will fall back to polling', {
         key: desired.key,
         err: err instanceof Error ? err.message : String(err),
@@ -709,7 +843,7 @@ export async function startSonosInstance(
 
   const renewActiveSub = async (key: string): Promise<void> => {
     const sub = activeSubs.get(key);
-    if (!sub || stopped) return;
+    if (!sub?.sid || stopped) return;
     sub.renewTimer = null;
     try {
       const lease = await renewSubscription(ctx, sub.endpoint, sub.eventPath, sub.sid);
@@ -741,12 +875,17 @@ export async function startSonosInstance(
     const subKey = pathToSubKey.get(meta.path);
     if (!subKey) return 'not_found';
     const sub = activeSubs.get(subKey);
-    if (!sub || sub.sid !== meta.sid) return 'not_found';
+    if (!sub) return 'not_found';
 
     const expectedIp = normalizeIpAddress(sub.endpoint.host);
     const actualIp = normalizeIpAddress(meta.remoteAddress);
     if (!expectedIp || !actualIp || expectedIp !== actualIp) {
       return 'forbidden';
+    }
+
+    // While SUBSCRIBE reply is still in flight (`sub.sid === null`), accept the early NOTIFY from that speaker.
+    if (sub.sid !== null && sub.sid !== meta.sid) {
+      return 'not_found';
     }
     return 'ok';
   };
@@ -754,11 +893,17 @@ export async function startSonosInstance(
   const reconcileSubscriptionsOnce = async (): Promise<void> => {
     if (stopped) return;
 
+    const desiredList = buildDesiredSubscriptions();
+    const desiredCap = Math.max(16, desiredList.length * 2 + 8);
+
     if (!genaServer) {
       const allocatedPort = ctx.listenerPorts?.[0];
       if (allocatedPort === undefined) {
         // Never bind an undeclared ephemeral port: the house service firewall drops inbound traffic to undeclared ports.
-        ctx.log.warn('sonos has no allocated listener port for GENA callbacks; using polling');
+        if (!loggedNoListenerPort) {
+          loggedNoListenerPort = true;
+          ctx.log.warn('sonos has no allocated listener port for GENA callbacks; using polling');
+        }
         ensurePollingFallback();
         return;
       }
@@ -766,6 +911,7 @@ export async function startSonosInstance(
         genaServer = await createGenaServer({
           port: allocatedPort,
           localAddress: ctx.localAddress ?? undefined,
+          maxConnections: desiredCap,
           authorizeNotify,
           onNotify: handleNotify,
           log: ctx.log,
@@ -786,9 +932,10 @@ export async function startSonosInstance(
         await srv.close();
         return;
       }
+    } else {
+      genaServer.setMaxConnections(desiredCap);
     }
 
-    const desiredList = buildDesiredSubscriptions();
     const desiredMap = new Map(desiredList.map((d) => [d.key, d]));
 
     // Tear down subscriptions that are no longer needed or moved to a different speaker endpoint.
@@ -848,7 +995,18 @@ export async function startSonosInstance(
     const subKey = pathToSubKey.get(notification.path);
     if (!subKey) return;
     const sub = activeSubs.get(subKey);
-    if (!sub || sub.sid !== notification.sid) return;
+    if (!sub) return;
+
+    if (sub.sid === null) {
+      sub.sid = notification.sid;
+    }
+
+    if (isStaleGenaSeq(sub.lastSeq, notification.seq)) {
+      return;
+    }
+    if (notification.seq !== null) {
+      sub.lastSeq = notification.seq;
+    }
 
     if (!sub.receivedInitialEvent) {
       sub.receivedInitialEvent = true;
@@ -863,7 +1021,7 @@ export async function startSonosInstance(
 
     if (sub.kind === 'topology') {
       const parsed = parseZoneGroupTopologyEvent(notification.body);
-      if (!parsed || parsed.length === 0) return;
+      if (!parsed || (parsed.groups.length === 0 && parsed.vanished.length === 0)) return;
       pendingTopology = parsed;
       if (topologyReconcileInFlight) return;
       topologyReconcileInFlight = true;
@@ -892,18 +1050,22 @@ export async function startSonosInstance(
       const st = ensureCoordState(sub.targetUuid);
       st.available = true;
       st.stale = false;
-      st.lastChanged = nowIso();
-      if (upd.transportState !== undefined) {
-        st.mediaState = mapSonosTransportState(upd.transportState);
-      }
+
+      let trackUpdate: { title: string | null; artist: string | null; hasTrack: boolean } | undefined;
       if (upd.nowPlaying !== undefined) {
-        st.title = upd.nowPlaying?.title ?? null;
-        st.artist = upd.nowPlaying?.artist ?? null;
+        const nextTitle = upd.nowPlaying?.title ?? null;
+        const nextArtist = upd.nowPlaying?.artist ?? null;
+        const nextHasTrack = Boolean(nextTitle || nextArtist || upd.trackUri);
+        trackUpdate = { title: nextTitle, artist: nextArtist, hasTrack: nextHasTrack };
+      } else if (upd.trackUri !== undefined) {
+        if (upd.trackUri === null) {
+          trackUpdate = { title: null, artist: null, hasTrack: false };
+        } else {
+          trackUpdate = { title: st.title, artist: st.artist, hasTrack: true };
+        }
       }
-      if (st.mediaState === 'idle') {
-        st.title = null;
-        st.artist = null;
-      }
+
+      setCoordPlayback(st, upd.transportState, trackUpdate);
       emitCoordinatorRooms(sub.targetUuid);
       return;
     }
@@ -914,7 +1076,6 @@ export async function startSonosInstance(
       const st = ensureRoomVolumeState(sub.targetUuid);
       st.available = true;
       st.stale = false;
-      st.lastChanged = nowIso();
       if (upd.volume !== undefined) st.volume = upd.volume;
       if (upd.muted !== undefined) st.muted = upd.muted;
       emitRoomState(sub.targetUuid);
@@ -942,6 +1103,9 @@ export async function startSonosInstance(
     }
     for (const room of exposedRooms) {
       emitRoomState(room.uuid);
+    }
+    for (const vanished of vanishedRooms) {
+      emitRoomState(vanished.uuid);
     }
     scheduleReconnect();
   };
@@ -1084,10 +1248,10 @@ export async function startSonosInstance(
   // -------------------------------------------------------------------------------------------------------------
 
   if (!stopped) {
-    const initialGroups = await fetchTopology(false, STARTUP_PROBE_TIMEOUT_MS);
+    const initialTopology = await fetchTopology(false, STARTUP_PROBE_TIMEOUT_MS);
     if (!stopped) {
-      if (initialGroups) {
-        await applyTopology(initialGroups, false);
+      if (initialTopology) {
+        await applyTopology(initialTopology, false);
         await hydrateAllStates();
         if (!stopped) {
           setHealth(true);
@@ -1115,6 +1279,7 @@ export async function startSonosInstance(
           if (!includedSet || includedSet.has(m.uuid)) seededRooms.push(m);
         }
         exposedRooms = seededRooms.sort((a, b) => a.uuid.localeCompare(b.uuid));
+        vanishedRooms = [];
         recomputeDevices(true);
         for (const room of exposedRooms) {
           const cs = ensureCoordState(room.uuid);
@@ -1148,6 +1313,10 @@ export async function startSonosInstance(
     if (req.capabilityKey !== MEDIA_CAPABILITY_KEY) {
       return { outcome: 'failed', errorCode: 'no_entity', detail: null };
     }
+    const vanished = vanishedRooms.find((v) => v.uuid === req.deviceKey);
+    if (vanished) {
+      return { outcome: 'failed', errorCode: 'unavailable', detail: vanished.reason };
+    }
     const room = exposedRooms.find((r) => r.uuid === req.deviceKey);
     if (!room) {
       return { outcome: 'failed', errorCode: 'no_entity', detail: null };
@@ -1169,8 +1338,11 @@ export async function startSonosInstance(
         const st = ensureCoordState(coord.uuid);
         st.available = true;
         st.stale = false;
-        st.lastChanged = nowIso();
-        st.mediaState = cmd === 'play' ? 'playing' : 'paused';
+        const nextState: MappedMediaState = cmd === 'play' ? 'playing' : 'paused';
+        if (st.mediaState !== nextState) {
+          st.mediaState = nextState;
+          st.lastChanged = nowIso();
+        }
         emitCoordinatorRooms(coord.uuid);
       }
     };
@@ -1199,7 +1371,6 @@ export async function startSonosInstance(
               const st = ensureRoomVolumeState(room.uuid);
               st.available = true;
               st.stale = false;
-              st.lastChanged = nowIso();
               st.volume = vol;
               emitRoomState(room.uuid);
             }
@@ -1212,7 +1383,6 @@ export async function startSonosInstance(
               const st = ensureRoomVolumeState(room.uuid);
               st.available = true;
               st.stale = false;
-              st.lastChanged = nowIso();
               st.muted = muted;
               emitRoomState(room.uuid);
             }
@@ -1244,7 +1414,12 @@ export async function startSonosInstance(
 
     stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null {
       if (capabilityKey !== MEDIA_CAPABILITY_KEY) return null;
-      if (!exposedRooms.some((r) => r.uuid === deviceKey)) return null;
+      if (
+        !exposedRooms.some((r) => r.uuid === deviceKey) &&
+        !vanishedRooms.some((v) => v.uuid === deviceKey)
+      ) {
+        return null;
+      }
       return buildRoomState(deviceKey);
     },
 

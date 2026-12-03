@@ -24,7 +24,8 @@ import {
   SonosConfigSchema,
   sonos,
 } from './index.js';
-import { startSonosInstance } from './runtime.js';
+import { mapSonosTransportState } from './mapping.js';
+import { isStaleGenaSeq, startSonosInstance } from './runtime.js';
 import { escapeXml } from './xml.js';
 
 // Made-up Sonos speakers on RFC 5737 documentation ranges only.
@@ -114,6 +115,13 @@ function zoneGroupStateXml(
       channelMapSet?: string;
     }[];
   }[],
+  vanished: {
+    uuid: string;
+    roomName?: string;
+    moreInfo?: string;
+    reason?: string;
+    invisible?: boolean;
+  }[] = [],
 ): string {
   const body = groups
     .map(
@@ -126,7 +134,16 @@ function zoneGroupStateXml(
           .join('')}</ZoneGroup>`,
     )
     .join('');
-  return `<ZoneGroupState><ZoneGroups>${body}</ZoneGroups></ZoneGroupState>`;
+  const vanishedXml =
+    vanished.length > 0
+      ? `<VanishedDevices>${vanished
+          .map(
+            (v) =>
+              `<Device UUID="${v.uuid}"${v.roomName ? ` ZoneName="${escapeXml(v.roomName)}"` : ''}${v.moreInfo ? ` MoreInfo="${escapeXml(v.moreInfo)}"` : ''}${v.reason ? ` Reason="${escapeXml(v.reason)}"` : ''}${v.invisible ? ' Invisible="1"' : ''}/>`,
+          )
+          .join('')}</VanishedDevices>`
+      : '';
+  return `<ZoneGroupState><ZoneGroups>${body}</ZoneGroups>${vanishedXml}</ZoneGroupState>`;
 }
 
 interface CapturedRequest {
@@ -146,6 +163,7 @@ interface MockSpeakerConfig {
   transportState?: string;
   trackTitle?: string | null;
   trackArtist?: string | null;
+  trackUri?: string | null;
   volume?: number;
   muted?: boolean;
   offline?: boolean;
@@ -156,13 +174,13 @@ interface MockSpeakerConfig {
 /** Builds a recorded-reply `IntegrationContext` backed by `fakeContext` for deterministic Sonos UPnP tests. */
 function buildSonosTestHarness(opts: {
   speakers: MockSpeakerConfig[];
-  topology: () => string;
+  topology: (speaker: MockSpeakerConfig) => string;
   ssdpReplies?: () => SsdpReply[];
   genaEnabled?: boolean;
   genaTimeoutSec?: number;
   listenerPorts?: readonly number[];
   localAddress?: string | null;
-  onSubscribe?: (req: CapturedRequest) => Response | null;
+  onSubscribe?: (req: CapturedRequest) => Promise<Response | null> | Response | null;
   onFetch?: (req: CapturedRequest) => Promise<Response | null> | Response | null;
 }) {
   const base = fakeContext();
@@ -247,7 +265,7 @@ function buildSonosTestHarness(opts: {
 
       if (method === 'SUBSCRIBE') {
         if (opts.onSubscribe) {
-          const custom = opts.onSubscribe(captured);
+          const custom = await opts.onSubscribe(captured);
           if (custom) return custom;
         }
         if (opts.genaEnabled === false) {
@@ -298,7 +316,7 @@ function buildSonosTestHarness(opts: {
               soapResp(
                 'ZoneGroupTopology',
                 'GetZoneGroupState',
-                `<ZoneGroupState>${escapeXml(opts.topology())}</ZoneGroupState>`,
+                `<ZoneGroupState>${escapeXml(opts.topology(speaker))}</ZoneGroupState>`,
               ),
             );
           case 'GetTransportInfo':
@@ -314,11 +332,12 @@ function buildSonosTestHarness(opts: {
               speaker.trackTitle && speaker.trackArtist
                 ? escapeXml(trackDidl(speaker.trackTitle, speaker.trackArtist))
                 : '';
+            const uri = speaker.trackUri ? escapeXml(speaker.trackUri) : '';
             return new Response(
               soapResp(
                 'AVTransport',
                 'GetPositionInfo',
-                `<TrackURI></TrackURI><TrackMetaData>${meta}</TrackMetaData>`,
+                `<TrackURI>${uri}</TrackURI><TrackMetaData>${meta}</TrackMetaData>`,
               ),
             );
           }
@@ -376,13 +395,23 @@ function buildSonosTestHarness(opts: {
 function makeFakeGenaServer() {
   let serverCount = 0;
   let closedCount = 0;
+  let maxConnections = 0;
+  const maxConnectionsHistory: number[] = [];
   let authorize:
     | ((meta: { path: string; sid: string; remoteAddress: string | null }) => GenaNotifyAuthResult)
     | null = null;
   let deliver: ((n: GenaNotification) => void) | null = null;
 
-  const factory: GenaServerFactory = async ({ port, localAddress, authorizeNotify, onNotify }) => {
+  const factory: GenaServerFactory = async ({
+    port,
+    localAddress,
+    maxConnections: initialMax,
+    authorizeNotify,
+    onNotify,
+  }) => {
     serverCount++;
+    maxConnections = initialMax ?? 16;
+    maxConnectionsHistory.push(maxConnections);
     authorize = authorizeNotify;
     deliver = onNotify;
     return {
@@ -392,6 +421,10 @@ function makeFakeGenaServer() {
         if (!host) return null;
         return `http://${host}:${port}${path}`;
       },
+      setMaxConnections(max: number): void {
+        maxConnections = max;
+        maxConnectionsHistory.push(max);
+      },
       async close() {
         closedCount++;
       },
@@ -400,7 +433,7 @@ function makeFakeGenaServer() {
 
   return {
     factory,
-    stats: () => ({ serverCount, closedCount }),
+    stats: () => ({ serverCount, closedCount, maxConnections, maxConnectionsHistory }),
     push(
       sub: { callbackUrl: string; sid: string },
       body: string,
@@ -1395,7 +1428,7 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
     }
   });
 
-  it('drops a SUBSCRIBE whose initial SEQ 0 event never arrives and keeps polling', async () => {
+  it('keeps a SUBSCRIBE whose initial event is delayed, keeps polling, and stops polling once an event arrives', async () => {
     const speaker: MockSpeakerConfig = {
       uuid: LIVING_UUID,
       host: LIVING_HOST,
@@ -1433,10 +1466,11 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
       // Subscriptions succeeded (200 OK), but NO SEQ 0 NOTIFY arrives.
       expect(ctx.subs.size).toBe(3);
 
-      // After 5 s, initial-event watchdog drops the silent subscriptions and sends UNSUBSCRIBE.
+      // After 5 s, initial-event watchdog keeps subscriptions alive (NO UNSUBSCRIBE) and keeps polling active.
       ctx.advance(5_000);
-      await waitForEvent(() => ctx.requests.some((r) => r.method === 'UNSUBSCRIBE'));
-      expect(ctx.subs.size).toBe(0);
+      await waitForEvent(() => ctx.warns.some((w) => w.msg.includes('has not received an initial event')));
+      expect(ctx.requests.some((r) => r.method === 'UNSUBSCRIBE')).toBe(false);
+      expect(ctx.subs.size).toBe(3);
 
       // Polling fallback stays active and picks up external changes at 10 s!
       speaker.transportState = 'PLAYING';
@@ -1453,8 +1487,681 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
         mediaArtist: 'Artist Two',
         volume: 38,
       });
+
+      // Once late events arrive on the kept subscriptions, they are accepted and fallback polling stops.
+      for (const sub of ctx.subs.values()) {
+        expect(
+          fakeGena.push(sub, '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>', LIVING_HOST, 1),
+        ).toBe('ok');
+      }
+      const pollsBefore = ctx.requests.filter((r) => r.soapAction?.endsWith('#GetTransportInfo')).length;
+      ctx.advance(10_000);
+      await waitForEvent(() => false, 10);
+      expect(ctx.requests.filter((r) => r.soapAction?.endsWith('#GetTransportInfo')).length).toBe(
+        pollsBefore,
+      );
     } finally {
       await inst.stop();
+    }
+  });
+
+  it('accepts an early NOTIFY before the SUBSCRIBE reply returns and drops older or duplicate SEQ events', async () => {
+    // Direct unit checks on 32-bit UPnP GENA SEQ monotonicity and wrap-around.
+    expect(isStaleGenaSeq(null, 0)).toBe(false);
+    expect(isStaleGenaSeq(0, 0)).toBe(true);
+    expect(isStaleGenaSeq(0, 1)).toBe(false);
+    expect(isStaleGenaSeq(2, 1)).toBe(true);
+    expect(isStaleGenaSeq(2, 2)).toBe(true);
+    expect(isStaleGenaSeq(2, 0)).toBe(true);
+    expect(isStaleGenaSeq(0xffff_ffff, 1)).toBe(false);
+    expect(isStaleGenaSeq(1, 0xffff_ffff)).toBe(true);
+
+    const speaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PAUSED_PLAYBACK',
+      trackTitle: 'Initial Song',
+      trackArtist: 'Initial Artist',
+      volume: 25,
+      muted: false,
+    };
+
+    const earlyAvSid = 'uuid:early-av-sid-1';
+    let capturedAvCallbackUrl = '';
+    let resolveAvSubscribe: (() => void) | null = null;
+    const fakeGena = makeFakeGenaServer();
+
+    const ctx = buildSonosTestHarness({
+      speakers: [speaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [14111],
+      localAddress: '192.0.2.5',
+      async onSubscribe(req) {
+        if (!req.headers.sid && req.url.endsWith('/MediaRenderer/AVTransport/Event')) {
+          const cbMatch = /^<(.+)>$/.exec(req.headers.callback ?? '');
+          capturedAvCallbackUrl = cbMatch?.[1] ?? '';
+          await new Promise<void>((resolve) => {
+            resolveAvSubscribe = resolve;
+          });
+          return new Response('', {
+            status: 200,
+            headers: { SID: earlyAvSid, TIMEOUT: 'Second-1800' },
+          });
+        }
+        return null;
+      },
+    });
+    const ev = recordEvents();
+
+    // Kick off start; AVTransport SUBSCRIBE is suspended in flight while callback path is already registered.
+    const startPromise = startSonosInstance(
+      ctx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+
+    await waitForEvent(() => capturedAvCallbackUrl.length > 0);
+
+    // Wrong IP is still rejected on the pending callback path!
+    expect(
+      fakeGena.push(
+        { callbackUrl: capturedAvCallbackUrl, sid: earlyAvSid },
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          '<Event><InstanceID val="0"><TransportState val="STOPPED"/></InstanceID></Event>',
+        )}</LastChange></e:property></e:propertyset>`,
+        '198.51.100.77',
+        0,
+      ),
+    ).toBe('forbidden');
+
+    // Speaker delivers SEQ 0 NOTIFY on a separate TCP connection BEFORE SUBSCRIBE returns 200 OK!
+    expect(
+      fakeGena.push(
+        { callbackUrl: capturedAvCallbackUrl, sid: earlyAvSid },
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Early Bird', 'First Artist'))}"/></InstanceID></Event>`,
+        )}</LastChange></e:property></e:propertyset>`,
+        LIVING_HOST,
+        0,
+      ),
+    ).toBe('ok');
+
+    // Now let SUBSCRIBE reply complete with the same SID.
+    const finishSub = resolveAvSubscribe as (() => void) | null;
+    finishSub?.();
+    const inst = await startPromise;
+    try {
+      // Early NOTIFY already applied before SUBSCRIBE returned!
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        mediaState: 'playing',
+        mediaTitle: 'Early Bird',
+        mediaArtist: 'First Artist',
+      });
+
+      // Deliver initial events on topology and RC too, then advance past 5 s watchdog: no warning!
+      for (const sub of ctx.subs.values()) {
+        fakeGena.push(sub, '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>', LIVING_HOST, 0);
+      }
+      ctx.advance(6_000);
+      await waitForEvent(() => false, 10);
+      expect(ctx.warns.some((w) => w.msg.includes('has not received an initial event'))).toBe(false);
+
+      // After SUBSCRIBE bound earlyAvSid, a mismatched SID on the same path is rejected.
+      expect(
+        fakeGena.push(
+          { callbackUrl: capturedAvCallbackUrl, sid: 'uuid:wrong-sid' },
+          '<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"/>',
+          LIVING_HOST,
+          1,
+        ),
+      ).toBe('not_found');
+
+      // SEQ 2 updates state; late SEQ 1, duplicate SEQ 2, and stale SEQ 0 are all dropped!
+      const avTarget = { callbackUrl: capturedAvCallbackUrl, sid: earlyAvSid };
+      expect(
+        fakeGena.push(
+          avTarget,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+            `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Track Two', 'Artist Two'))}"/></InstanceID></Event>`,
+          )}</LastChange></e:property></e:propertyset>`,
+          LIVING_HOST,
+          2,
+        ),
+      ).toBe('ok');
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle).toBe('Track Two');
+
+      for (const [staleSeq, staleTitle] of [
+        [1, 'Late Out-Of-Order Track'],
+        [2, 'Duplicate Seq Track'],
+        [0, 'Late Init Track'],
+      ] as const) {
+        fakeGena.push(
+          avTarget,
+          `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+            `<Event><InstanceID val="0"><TransportState val="PAUSED_PLAYBACK"/><CurrentTrackMetaData val="${escapeXml(trackDidl(staleTitle, 'Ignored'))}"/></InstanceID></Event>`,
+          )}</LastChange></e:property></e:propertyset>`,
+          LIVING_HOST,
+          staleSeq,
+        );
+      }
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        mediaState: 'playing',
+        mediaTitle: 'Track Two',
+        mediaArtist: 'Artist Two',
+      });
+    } finally {
+      await inst.stop();
+    }
+  });
+
+  it('rejects a foreign S1 household answering at a saved S2 speaker address and recovers via sibling or SSDP', async () => {
+    const HOUSEHOLD_S1 = 'Sonos_LegacyS1Household0099';
+    const S1_UUID = 'RINCON_000E58S1000101400';
+
+    // Case 1: Saved IP 192.0.2.10 now belongs to an S1 system while 192.0.2.11 still answers for S2 HOUSEHOLD_A.
+    const s1Speaker: MockSpeakerConfig = {
+      uuid: S1_UUID,
+      host: LIVING_HOST,
+      roomName: 'Old Play:5',
+      modelName: 'Sonos Play:5 (Gen 1)',
+      householdId: HOUSEHOLD_S1,
+      transportState: 'PLAYING',
+      trackTitle: 'Wrong S1 Song',
+      trackArtist: 'S1 Artist',
+      volume: 50,
+    };
+    const s2Kitchen: MockSpeakerConfig = {
+      uuid: KITCHEN_UUID,
+      host: KITCHEN_HOST,
+      roomName: 'Kitchen',
+      modelName: 'Sonos Era 100',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Right S2 Song',
+      trackArtist: 'S2 Artist',
+      volume: 30,
+    };
+    const s1Topology = zoneGroupStateXml([
+      {
+        coordinator: S1_UUID,
+        members: [{ uuid: S1_UUID, host: LIVING_HOST, roomName: 'Old Play:5' }],
+      },
+    ]);
+    const s2Topology = zoneGroupStateXml([
+      {
+        coordinator: KITCHEN_UUID,
+        members: [{ uuid: KITCHEN_UUID, host: KITCHEN_HOST, roomName: 'Kitchen' }],
+      },
+    ]);
+
+    const ctx1 = buildSonosTestHarness({
+      speakers: [s1Speaker, s2Kitchen],
+      topology: (speaker) => (speaker.householdId === HOUSEHOLD_S1 ? s1Topology : s2Topology),
+      genaEnabled: false,
+    });
+    const ev1 = recordEvents();
+    const inst1 = await startSonosInstance(
+      ctx1,
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: [
+          { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 },
+          { uuid: KITCHEN_UUID, host: KITCHEN_HOST, port: 1400 },
+        ],
+      },
+      ev1,
+    );
+    try {
+      expect(ev1.healths).toEqual([true]);
+      // S1 speaker was rejected; only real S2 household room is exposed.
+      expect(inst1.devices().map((d) => d.key)).toEqual([KITCHEN_UUID]);
+      expect(inst1.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)?.mediaTitle).toBe('Right S2 Song');
+    } finally {
+      await inst1.stop();
+    }
+
+    // Case 2: Only saved address answers for S1; startup refuses S1, stays offline, then recovers S2 via SSDP!
+    const newS2Host = '198.51.100.55';
+    const movedS2Living: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: newS2Host,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Recovered S2 Song',
+      trackArtist: 'S2 Artist',
+      volume: 32,
+    };
+    let ssdpReady = false;
+    const ctx2 = buildSonosTestHarness({
+      speakers: [s1Speaker, movedS2Living],
+      topology: (speaker) =>
+        speaker.householdId === HOUSEHOLD_S1
+          ? s1Topology
+          : zoneGroupStateXml([
+              {
+                coordinator: LIVING_UUID,
+                members: [{ uuid: LIVING_UUID, host: newS2Host, roomName: 'Living Room' }],
+              },
+            ]),
+      ssdpReplies: () =>
+        ssdpReady
+          ? [
+              {
+                location: `http://${LIVING_HOST}:1400/xml/device_description.xml`,
+                usn: `uuid:${S1_UUID}::${SONOS_SSDP_TARGET}`,
+                st: SONOS_SSDP_TARGET,
+                server: 'Linux UPnP/1.0 Sonos/57.1',
+                address: LIVING_HOST,
+              },
+              {
+                location: `http://${newS2Host}:1400/xml/device_description.xml`,
+                usn: `uuid:${LIVING_UUID}::${SONOS_SSDP_TARGET}`,
+                st: SONOS_SSDP_TARGET,
+                server: 'Linux UPnP/1.0 Sonos/80.1',
+                address: newS2Host,
+              },
+            ]
+          : [],
+      genaEnabled: false,
+    });
+    const ev2 = recordEvents();
+    const inst2 = await startSonosInstance(
+      ctx2,
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400, roomName: 'Living Room' }],
+      },
+      ev2,
+    );
+    try {
+      expect(ev2.healths).toEqual([false]);
+      expect(inst2.devices().map((d) => d.key)).toEqual([LIVING_UUID]);
+      expect(inst2.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.available).toBe(false);
+
+      ssdpReady = true;
+      ctx2.advance(2_000);
+      await waitForEvent(() => ev2.healths.length >= 2);
+      expect(ev2.healths).toEqual([false, true]);
+      expect(inst2.devices().map((d) => d.key)).toEqual([LIVING_UUID]);
+      expect(inst2.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        available: true,
+        mediaTitle: 'Recovered S2 Song',
+      });
+    } finally {
+      await inst2.stop();
+    }
+  });
+
+  it('matches HA bridge parity for STOPPED/TRANSITIONING, lastChanged movement, and emits only when state changes', async () => {
+    expect(mapSonosTransportState('TRANSITIONING', false)).toBe('playing');
+    expect(mapSonosTransportState('STOPPED', true)).toBe('paused');
+    expect(mapSonosTransportState('STOPPED', false)).toBe('idle');
+
+    const speaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'STOPPED',
+      trackTitle: 'Loaded Track',
+      trackArtist: 'Loaded Artist',
+      volume: 25,
+      muted: false,
+    };
+    const fakeGena = makeFakeGenaServer();
+    const ctx = buildSonosTestHarness({
+      speakers: [speaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      listenerPorts: [14112],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+    const inst = await startSonosInstance(
+      ctx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      // STOPPED with a loaded track maps to `paused` and keeps title/artist.
+      const initial = inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY);
+      expect(initial).toMatchObject({
+        mediaState: 'paused',
+        mediaTitle: 'Loaded Track',
+        mediaArtist: 'Loaded Artist',
+        volume: 25,
+      });
+      const t0 = initial?.lastChanged;
+      expect(t0).not.toBeNull();
+
+      // Unchanged 10 s poll must emit ZERO state events!
+      const emissionsBeforePoll = ev.states.length;
+      ctx.advance(10_000);
+      await waitForEvent(
+        () => ctx.requests.filter((r) => r.soapAction?.endsWith('#GetTransportInfo')).length >= 2,
+      );
+      expect(ev.states.length).toBe(emissionsBeforePoll);
+
+      // Volume change emits state but does NOT move lastChanged.
+      speaker.volume = 45;
+      ctx.advance(10_000);
+      await waitForEvent(() => inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.volume === 45);
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.lastChanged).toBe(t0);
+
+      // Deliver AVTransport GENA event with TRANSITIONING -> playing, moving lastChanged.
+      const avSub = [...ctx.subs.values()].find((s) => s.url.endsWith('/MediaRenderer/AVTransport/Event'));
+      if (!avSub) throw new Error('expected AVTransport sub');
+      ctx.advance(3_000);
+      fakeGena.push(
+        avSub,
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          '<Event><InstanceID val="0"><TransportState val="TRANSITIONING"/></InstanceID></Event>',
+        )}</LastChange></e:property></e:propertyset>`,
+        LIVING_HOST,
+        0,
+      );
+      const afterTransition = inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY);
+      expect(afterTransition?.mediaState).toBe('playing');
+      expect(afterTransition?.mediaTitle).toBe('Loaded Track');
+      const t1 = afterTransition?.lastChanged;
+      expect(t1).not.toBe(t0);
+
+      // Track change while still playing emits state without moving lastChanged!
+      ctx.advance(3_000);
+      fakeGena.push(
+        avSub,
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          `<Event><InstanceID val="0"><TransportState val="PLAYING"/><CurrentTrackMetaData val="${escapeXml(trackDidl('Next Song', 'Next Artist'))}"/></InstanceID></Event>`,
+        )}</LastChange></e:property></e:propertyset>`,
+        LIVING_HOST,
+        1,
+      );
+      expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        mediaState: 'playing',
+        mediaTitle: 'Next Song',
+        mediaArtist: 'Next Artist',
+        lastChanged: t1,
+      });
+
+      // STOPPED with empty metadata and empty TrackURI -> idle, clears title/artist, moves lastChanged.
+      ctx.advance(3_000);
+      fakeGena.push(
+        avSub,
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><LastChange>${escapeXml(
+          '<Event><InstanceID val="0"><TransportState val="STOPPED"/><CurrentTrackURI val=""/><CurrentTrackMetaData val=""/></InstanceID></Event>',
+        )}</LastChange></e:property></e:propertyset>`,
+        LIVING_HOST,
+        2,
+      );
+      const afterIdle = inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY);
+      expect(afterIdle).toMatchObject({
+        mediaState: 'idle',
+        mediaTitle: null,
+        mediaArtist: null,
+      });
+      expect(afterIdle?.lastChanged).not.toBe(t1);
+    } finally {
+      await inst.stop();
+    }
+  });
+
+  it('keeps VanishedDevices (sleeping Roam/Move, Bluetooth) as unavailable devices until they wake', async () => {
+    const PATIO_UUID = 'RINCON_000E58A0000601400';
+    const PATIO_HOST = '192.0.2.16';
+    const living: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos Arc',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      trackTitle: 'Living Song',
+      trackArtist: 'Living Artist',
+      volume: 35,
+    };
+    const patio: MockSpeakerConfig = {
+      uuid: PATIO_UUID,
+      host: PATIO_HOST,
+      roomName: 'Patio',
+      modelName: 'Sonos Roam',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PAUSED_PLAYBACK',
+      trackTitle: 'Patio Chill',
+      trackArtist: 'Roam Artist',
+      volume: 28,
+    };
+
+    let patioSleeping = false;
+    const topology = () =>
+      patioSleeping
+        ? zoneGroupStateXml(
+            [
+              {
+                coordinator: LIVING_UUID,
+                members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+              },
+            ],
+            [{ uuid: PATIO_UUID, roomName: 'Patio', reason: 'Sleeping' }],
+          )
+        : zoneGroupStateXml([
+            {
+              coordinator: LIVING_UUID,
+              members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+            },
+            {
+              coordinator: PATIO_UUID,
+              members: [{ uuid: PATIO_UUID, host: PATIO_HOST, roomName: 'Patio' }],
+            },
+          ]);
+
+    const fakeGena = makeFakeGenaServer();
+    const ctx = buildSonosTestHarness({
+      speakers: [living, patio],
+      topology,
+      genaEnabled: true,
+      listenerPorts: [14113],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+    const inst = await startSonosInstance(
+      ctx,
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: [
+          { uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 },
+          { uuid: PATIO_UUID, host: PATIO_HOST, port: 1400 },
+        ],
+      },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      expect(inst.devices().map((d) => [d.key, d.name])).toEqual([
+        [LIVING_UUID, 'Living Room'],
+        [PATIO_UUID, 'Patio'],
+      ]);
+      expect(inst.stateOf(PATIO_UUID, MEDIA_CAPABILITY_KEY)?.available).toBe(true);
+
+      const topoSub = [...ctx.subs.values()].find((s) => s.url.endsWith('/ZoneGroupTopology/Event'));
+      if (!topoSub) throw new Error('expected topology sub');
+
+      // Patio Roam goes to sleep and moves to <VanishedDevices>.
+      patioSleeping = true;
+      patio.offline = true;
+      const devicesBeforeSleep = ev.deviceLists.length;
+      fakeGena.push(
+        topoSub,
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
+          topology(),
+        )}</ZoneGroupState></e:property></e:propertyset>`,
+        topoSub.host,
+        1,
+      );
+      await waitForEvent(() => inst.stateOf(PATIO_UUID, MEDIA_CAPABILITY_KEY)?.available === false);
+
+      // Patio stays in devices() (no device drop/churn), marked unavailable/stale, and rejects commands cleanly.
+      expect(inst.devices().map((d) => d.key)).toEqual([LIVING_UUID, PATIO_UUID]);
+      expect(ev.deviceLists.length).toBe(devicesBeforeSleep);
+      expect(inst.stateOf(PATIO_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        available: false,
+        stale: true,
+      });
+      expect(
+        await inst.act({
+          deviceKey: PATIO_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', command: 'play' },
+        }),
+      ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: 'Sleeping' });
+
+      // Patio wakes up and returns to <ZoneGroups>.
+      patioSleeping = false;
+      patio.offline = false;
+      patio.volume = 42;
+      fakeGena.push(
+        topoSub,
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
+          topology(),
+        )}</ZoneGroupState></e:property></e:propertyset>`,
+        topoSub.host,
+        2,
+      );
+      await waitForEvent(() => inst.stateOf(PATIO_UUID, MEDIA_CAPABILITY_KEY)?.available === true);
+      expect(inst.stateOf(PATIO_UUID, MEDIA_CAPABILITY_KEY)).toMatchObject({
+        available: true,
+        stale: false,
+        volume: 42,
+      });
+    } finally {
+      await inst.stop();
+    }
+  });
+
+  it('scales callback connection cap dynamically with subscription count and logs missing listenerPort only once', async () => {
+    // 18 ungrouped rooms => 1 topology + 18 AV + 18 RC = 37 desired subscriptions => cap = 37 * 2 + 8 = 82 (> 32).
+    const speakers: MockSpeakerConfig[] = Array.from({ length: 18 }, (_, idx) => ({
+      uuid: `RINCON_000E58B000${String(idx + 1).padStart(2, '0')}01400`,
+      host: `192.0.2.${idx + 10}`,
+      roomName: `Room ${idx + 1}`,
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'STOPPED',
+      volume: 20,
+    }));
+    let allGrouped = false;
+    const topology = () =>
+      allGrouped
+        ? zoneGroupStateXml([
+            {
+              coordinator: speakers[0]?.uuid ?? LIVING_UUID,
+              members: speakers.map((s) => ({ uuid: s.uuid, host: s.host, roomName: s.roomName })),
+            },
+          ])
+        : zoneGroupStateXml(
+            speakers.map((s) => ({
+              coordinator: s.uuid,
+              members: [{ uuid: s.uuid, host: s.host, roomName: s.roomName }],
+            })),
+          );
+
+    const fakeGena = makeFakeGenaServer();
+    const ctx = buildSonosTestHarness({
+      speakers,
+      topology,
+      genaEnabled: true,
+      listenerPorts: [14114],
+      localAddress: '192.0.2.5',
+    });
+    const ev = recordEvents();
+    const inst = await startSonosInstance(
+      ctx,
+      {
+        householdId: HOUSEHOLD_A,
+        speakers: speakers.map((s) => ({ uuid: s.uuid, host: s.host, port: 1400 })),
+      },
+      ev,
+      { createGenaServer: fakeGena.factory },
+    );
+    try {
+      expect(fakeGena.stats().maxConnections).toBe(82);
+
+      // Grouping all 18 speakers drops desired subs to 1 + 1 + 18 = 20 => cap shrinks dynamically to 48.
+      allGrouped = true;
+      const topoSub = [...ctx.subs.values()].find((s) => s.url.endsWith('/ZoneGroupTopology/Event'));
+      if (!topoSub) throw new Error('expected topology sub');
+      fakeGena.push(
+        topoSub,
+        `<e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0"><e:property><ZoneGroupState>${escapeXml(
+          topology(),
+        )}</ZoneGroupState></e:property></e:propertyset>`,
+        topoSub.host,
+        1,
+      );
+      await waitForEvent(() => fakeGena.stats().maxConnections === 48);
+      expect(fakeGena.stats().maxConnections).toBe(48);
+    } finally {
+      await inst.stop();
+    }
+
+    // Missing listenerPorts logs once across multiple 60 s health checks.
+    const singleSpeaker: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'STOPPED',
+      volume: 20,
+    };
+    const noPortCtx = buildSonosTestHarness({
+      speakers: [singleSpeaker],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: true,
+      // No listenerPorts allocated.
+    });
+    const noPortEv = recordEvents();
+    const noPortInst = await startSonosInstance(
+      noPortCtx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      noPortEv,
+    );
+    try {
+      for (let i = 0; i < 3; i++) {
+        noPortCtx.advance(60_000);
+        await waitForEvent(() => false, 15);
+      }
+      const noPortWarns = noPortCtx.warns.filter((w) => w.msg.includes('no allocated listener port'));
+      expect(noPortWarns).toHaveLength(1);
+    } finally {
+      await noPortInst.stop();
     }
   });
 
