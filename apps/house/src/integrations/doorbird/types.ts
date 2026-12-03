@@ -7,8 +7,14 @@ export const DOORBIRD_MDNS_SERVICE = '_axis-video._tcp';
 /** Bird Home Automation GmbH IEEE OUI prefix used to separate DoorBird stations from Axis cameras. */
 export const DOORBIRD_OUI = '1ccae3';
 
-/** Documented UDP broadcast ports for DoorBird encrypted event datagrams. */
-export const DOORBIRD_UDP_PORTS = [6524, 35344] as const;
+/** DoorBird's local HTTP LAN API port (always 80). */
+export const DOORBIRD_HTTP_PORT = 80;
+
+/** Coalescing grace window for an unnumbered `monitor.cgi` ring when doorbell callbacks are active. */
+export const MONITOR_RING_COALESCE_MS = 1_500;
+
+/** Deduplication window for rings and motion seen on both `monitor.cgi` and HTTP callbacks. */
+export const DUAL_PATH_DEDUP_WINDOW_MS = 5_000;
 
 /** Auto-clear window for motion reported through one-shot HTTP callbacks (DoorBird sends no motion-cleared hook). */
 export const MOTION_CALLBACK_CLEAR_MS = 30_000;
@@ -26,19 +32,17 @@ export const MONITOR_BACKOFF_INITIAL_MS = 2_000;
 export const MONITOR_BACKOFF_MAX_MS = 30_000;
 export const MONITOR_BUSY_BACKOFF_MS = 30_000;
 
-/** Maximum buffered bytes/chars for a single unterminated line from `monitor.cgi`. */
+/** Maximum buffered chars for a single unterminated line from `monitor.cgi`. */
 export const MAX_MONITOR_BUFFER_CHARS = 8_192;
 
 /** Default HTTP timeout for single-shot CGI requests. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 
-/** Discovery listen windows for mDNS and passive UDP broadcast listening. */
+/** Discovery listen window for mDNS. */
 export const MDNS_DISCOVERY_WAIT_MS = 2_000;
-export const UDP_DISCOVERY_WAIT_MS = 8_000;
 
 export const DoorBirdConfigSchema = z.object({
   host: z.string().min(1).max(255),
-  port: z.number().int().min(1).max(65535).default(80),
   username: z.string().min(1).max(128),
   password: z.string().min(1).max(256),
   /** Normalized 12-char lowercase hex MAC (`PRIMARY_MAC_ADDR`, falling back to `WIFI_MAC_ADDR`). */
@@ -60,7 +64,6 @@ export type DoorBirdConfig = z.infer<typeof DoorBirdConfigSchema>;
 
 export interface DoorBirdTarget {
   host: string;
-  port: number;
   username: string;
   password: string;
 }
@@ -107,7 +110,11 @@ export interface DoorBirdScheduleEntry {
 }
 
 export type DoorBirdMonitorEvent =
-  | { kind: 'doorbell'; param: string; active: boolean }
+  | {
+      kind: 'doorbell' /** Explicit button param when present, or null for an unnumbered ring. */;
+      param: string | null;
+      active: boolean;
+    }
   | { kind: 'motion'; active: boolean };
 
 export type DoorBirdCallbackEvent = { kind: 'doorbell'; param: string } | { kind: 'motion' };

@@ -1,37 +1,16 @@
-// Discovery for DoorBird stations:
-// - mDNS `_axis-video._tcp` filtered by Bird Home Automation's `1CCAE3` OUI (observed station
-//   behaviour matching Home Assistant, not documented in DoorBird's LAN API PDF)
-// - Passive UDP broadcast listening on DoorBird's documented ports 6524 and 35344 (`0xDE 0xAD 0xBE`
-//   event header; no probes are sent from ephemeral ports).
-import dgram from 'node:dgram';
+// Discovery for DoorBird stations via observed mDNS `_axis-video._tcp` filtered by Bird Home
+// Automation's `1CCAE3` OUI (matching Home Assistant's zeroconf matching, not DoorBird's LAN API PDF).
+// Ignores the announced mDNS port (DoorBird's local HTTP LAN API always runs on port 80) and
+// normalizes MACs to 12-char lowercase hex matching `PRIMARY_MAC_ADDR` / `WIFI_MAC_ADDR`.
 import type { HouseNativeFound } from '@whombat/core';
 import type { IntegrationContext, MdnsService } from '../integration.js';
 import {
+  DOORBIRD_HTTP_PORT,
   DOORBIRD_MDNS_SERVICE,
   DOORBIRD_OUI,
-  DOORBIRD_UDP_PORTS,
   MDNS_DISCOVERY_WAIT_MS,
   normalizeMac,
-  UDP_DISCOVERY_WAIT_MS,
 } from './types.js';
-
-export interface DoorBirdUdpEventPacket {
-  kind: 'event';
-  version: 1 | 2;
-  host: string;
-}
-
-export interface UdpPacketInfo {
-  data: Uint8Array;
-  address: string;
-  port: number;
-}
-
-export type UdpBroadcastCollector = (
-  ctx: IntegrationContext,
-  waitMs: number,
-  ports: readonly number[],
-) => Promise<UdpPacketInfo[]>;
 
 function txtValue(txt: Record<string, string>, key: string): string | null {
   const lower = key.toLowerCase();
@@ -58,7 +37,7 @@ function pickBestAddress(addresses: readonly string[], host: string): string | n
 
 /**
  * Converts an observed `_axis-video._tcp` mDNS announcement into a found DoorBird, or null for
- * non-DoorBird Axis devices. Normalizes MACs to the same 12-char lowercase hex form as `info.cgi`.
+ * non-DoorBird Axis devices. Ignores mDNS's announced port and always reports HTTP port 80.
  */
 export function parseMdnsService(svc: MdnsService): HouseNativeFound | null {
   const mac = normalizeMac(txtValue(svc.txt, 'macaddress')) ?? extractOuiMacFromName(svc.name);
@@ -69,9 +48,7 @@ export function parseMdnsService(svc: MdnsService): HouseNativeFound | null {
   }
 
   const host = pickBestAddress(svc.addresses, svc.host);
-  const port = Number.isInteger(svc.port) && svc.port >= 1 && svc.port <= 65535 ? svc.port : 80;
-  // Match `deviceKeyFor`: normalized 12-char lowercase MAC, falling back to `host:port`.
-  const key = mac ?? (host ? `${host}:${port}` : `mdns:${svc.name.toLowerCase()}`);
+  const key = mac ?? (host || `mdns:${svc.name.toLowerCase()}`);
   const model = txtValue(svc.txt, 'model');
   const name = svc.name.trim() || (mac ? `DoorBird (${mac.toUpperCase()})` : 'DoorBird');
 
@@ -81,174 +58,39 @@ export function parseMdnsService(svc: MdnsService): HouseNativeFound | null {
     name: name.slice(0, 120),
     model: model ? model.slice(0, 120) : null,
     host,
-    port,
+    port: DOORBIRD_HTTP_PORT,
     alreadySetUp: false,
   };
 }
 
-/**
- * Parses a documented DoorBird UDP event broadcast header on port 6524 or 35344:
- * magic bytes `0xDE 0xAD 0xBE` followed by encryption version `0x01` or `0x02`.
- */
-export function parseUdpPacket(data: Uint8Array, remoteAddress: string): DoorBirdUdpEventPacket | null {
-  if (data.byteLength < 16 || !remoteAddress) return null;
-  if (data[0] === 0xde && data[1] === 0xad && data[2] === 0xbe) {
-    const version = data[3];
-    if (version === 1 || version === 2) {
-      return { kind: 'event', version, host: remoteAddress };
-    }
-  }
-  return null;
-}
-
-/** Passively listens on DoorBird's declared UDP broadcast ports and closes every socket on exit or abort. */
-export async function collectUdpBroadcasts(
-  ctx: IntegrationContext,
-  waitMs: number,
-  ports: readonly number[] = DOORBIRD_UDP_PORTS,
-): Promise<UdpPacketInfo[]> {
-  if (ctx.signal.aborted || waitMs <= 0) return [];
-
-  const packets: UdpPacketInfo[] = [];
-  const sockets: dgram.Socket[] = [];
-
-  for (const port of ports) {
-    if (ctx.signal.aborted) break;
-    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    sock.on('message', (msg, rinfo) => {
-      packets.push({ data: new Uint8Array(msg), address: rinfo.address, port });
-    });
-    const bound = await new Promise<boolean>((resolve) => {
-      const onError = (err: Error) => {
-        ctx.log.warn('doorbird: unable to listen for UDP discovery broadcasts', {
-          port,
-          error: err.message,
-        });
-        try {
-          sock.close();
-        } catch {
-          // ignore close errors on unbound socket
-        }
-        resolve(false);
-      };
-      sock.once('error', onError);
-      sock.bind(port, () => {
-        sock.off('error', onError);
-        sock.on('error', (err) => {
-          ctx.log.warn('doorbird: UDP discovery socket error', { port, error: err.message });
-        });
-        resolve(true);
-      });
-    });
-    if (bound) sockets.push(sock);
-  }
-
-  if (sockets.length === 0) return [];
-
-  const closeAll = () => {
-    for (const sock of sockets) {
-      try {
-        sock.close();
-      } catch {
-        // already closed
-      }
-    }
-  };
-
-  if (ctx.signal.aborted) {
-    closeAll();
-    return [];
-  }
-
-  await new Promise<void>((resolve) => {
-    let settled = false;
-    let timer: { cancel(): void } | null = null;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      ctx.signal.removeEventListener('abort', onAbort);
-      timer?.cancel();
-      closeAll();
-      resolve();
-    };
-    const onAbort = () => finish();
-    ctx.signal.addEventListener('abort', onAbort, { once: true });
-    if (ctx.signal.aborted) {
-      finish();
-      return;
-    }
-    timer = ctx.setTimeout(finish, waitMs);
-  });
-
-  return packets;
-}
-
 export interface DiscoverOptions {
   mdnsWaitMs?: number;
-  udpWaitMs?: number;
-  collectUdp?: UdpBroadcastCollector;
 }
 
-/** Finds DoorBird stations via mDNS and passive UDP broadcast listening, deduplicating by MAC and host. */
+/** Finds DoorBird stations on the local network via mDNS, deduplicated by normalized MAC. */
 export async function discoverDoorBirds(
   ctx: IntegrationContext,
   options: DiscoverOptions = {},
 ): Promise<HouseNativeFound[]> {
   const mdnsWaitMs = options.mdnsWaitMs ?? MDNS_DISCOVERY_WAIT_MS;
-  const udpWaitMs = options.udpWaitMs ?? UDP_DISCOVERY_WAIT_MS;
-  const collectUdp = options.collectUdp ?? collectUdpBroadcasts;
 
-  const [mdnsServices, udpPackets] = await Promise.all([
-    ctx.mdns(DOORBIRD_MDNS_SERVICE, mdnsWaitMs).catch((err: unknown) => {
-      ctx.log.warn('doorbird: mDNS discovery failed', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-      return [] as MdnsService[];
-    }),
-    collectUdp(ctx, udpWaitMs, DOORBIRD_UDP_PORTS).catch((err: unknown) => {
-      ctx.log.warn('doorbird: UDP discovery failed', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-      return [] as UdpPacketInfo[];
-    }),
-  ]);
+  const mdnsServices = await ctx.mdns(DOORBIRD_MDNS_SERVICE, mdnsWaitMs).catch((err: unknown) => {
+    ctx.log.warn('doorbird: mDNS discovery failed', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return [] as MdnsService[];
+  });
 
   const byKey = new Map<string, HouseNativeFound>();
-  const keyByHost = new Map<string, string>();
-
-  // mDNS carries the normalized hardware MAC matching `PRIMARY_MAC_ADDR` / `WIFI_MAC_ADDR`.
   for (const svc of mdnsServices) {
     const found = parseMdnsService(svc);
     if (!found) continue;
     const existing = byKey.get(found.key);
     if (!existing) {
       byKey.set(found.key, found);
-      if (found.host) keyByHost.set(found.host, found.key);
     } else if (!existing.host && found.host) {
-      byKey.set(found.key, { ...existing, host: found.host, port: found.port });
-      keyByHost.set(found.host, found.key);
+      byKey.set(found.key, { ...existing, host: found.host });
     }
-  }
-
-  for (const raw of udpPackets) {
-    const parsed = parseUdpPacket(raw.data, raw.address);
-    if (!parsed) continue;
-    if (keyByHost.has(parsed.host)) continue;
-
-    // Host fallback uses `host:port` to match `deviceKeyFor` when MAC isn't known yet.
-    const key = `${parsed.host}:80`;
-    if (byKey.has(key)) continue;
-
-    byKey.set(key, {
-      integration: 'doorbird',
-      key,
-      name: `DoorBird (${parsed.host})`,
-      model: null,
-      host: parsed.host,
-      port: 80,
-      alreadySetUp: false,
-    });
-    keyByHost.set(parsed.host, key);
   }
 
   return [...byKey.values()];

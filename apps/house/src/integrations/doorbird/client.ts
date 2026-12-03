@@ -1,8 +1,7 @@
-// DoorBird LAN-2-LAN local HTTP API client built on `ctx.fetch` with HTTP Basic Auth.
-// Covers info.cgi, open-door.cgi (strictly single-shot, never retried), light-on.cgi, image.cgi,
-// favorites.cgi (matched strictly by this instance's token), schedule.cgi (non-destructive slot
-// checks + read-back verification so another app's HTTP slot is never overwritten), and a
-// buffer-bounded monitor.cgi multipart stream parser.
+// DoorBird LAN-2-LAN local HTTP API client (port 80) built on `ctx.fetch` with HTTP Basic Auth.
+// Guards every HTTP body read so truncated/broken responses never throw out of start() or act().
+// Sends `@` unescaped in `open-door.cgi?r=` for peripheral controllers, matches favorites by exact
+// URL/pathname, detects Home Assistant favorites, and verifies every schedule.cgi write on read-back.
 import { createHash } from 'node:crypto';
 import type { IntegrationContext } from '../integration.js';
 import {
@@ -25,17 +24,17 @@ export type DoorBirdErrorKind =
   | 'busy'
   | 'timed_out'
   | 'unreachable'
+  | 'unconfirmed'
   | 'bad_response';
 
 export type DoorBirdResult<T> =
   | { ok: true; value: T }
   | { ok: false; kind: DoorBirdErrorKind; status: number | null; detail: string | null };
 
-/** Formats the DoorBird HTTP base URL, omitting default port 80 and bracketing bare IPv6 literals. */
-export function buildBaseUrl(target: Pick<DoorBirdTarget, 'host' | 'port'>): string {
+/** Formats the DoorBird local HTTP base URL (always port 80), bracketing bare IPv6 literals. */
+export function buildBaseUrl(target: Pick<DoorBirdTarget, 'host'>): string {
   const host = target.host.includes(':') && !target.host.startsWith('[') ? `[${target.host}]` : target.host;
-  const portPart = target.port === 80 ? '' : `:${target.port}`;
-  return `http://${host}${portPart}`;
+  return `http://${host}`;
 }
 
 export function basicAuthHeader(username: string, password: string): string {
@@ -51,27 +50,6 @@ function clipDetail(text: string | null | undefined): string | null {
 
 function statusDetail(res: Response): string {
   return res.statusText ? `${res.status} ${res.statusText}` : `HTTP ${res.status}`;
-}
-
-async function readErrorBodyDetail(res: Response): Promise<string> {
-  try {
-    const text = await res.text();
-    const clipped = clipDetail(text);
-    if (clipped) {
-      const parsed = parseJsonSafe(clipped);
-      if (parsed.ok && parsed.value && typeof parsed.value === 'object' && 'BHA' in parsed.value) {
-        const bha = (parsed.value as { BHA?: unknown }).BHA;
-        if (bha && typeof bha === 'object' && !Array.isArray(bha)) {
-          const bhaDetail = extractBhaErrorDetail(bha as Record<string, unknown>);
-          if (bhaDetail) return bhaDetail;
-        }
-      }
-      return clipped;
-    }
-  } catch {
-    // ignore body read failures on error status
-  }
-  return statusDetail(res);
 }
 
 function classifyFetchError(err: unknown): { kind: 'timed_out' | 'unreachable'; detail: null } {
@@ -96,6 +74,45 @@ function classifyFetchError(err: unknown): { kind: 'timed_out' | 'unreachable'; 
     }
   }
   return { kind: 'unreachable', detail: null };
+}
+
+async function readTextSafe(
+  res: Response,
+): Promise<{ ok: true; text: string } | { ok: false; kind: 'timed_out' | 'unreachable'; detail: null }> {
+  try {
+    return { ok: true, text: await res.text() };
+  } catch (err) {
+    return { ok: false, ...classifyFetchError(err) };
+  }
+}
+
+async function readBytesSafe(
+  res: Response,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; kind: 'timed_out' | 'unreachable'; detail: null }> {
+  try {
+    return { ok: true, bytes: new Uint8Array(await res.arrayBuffer()) };
+  } catch (err) {
+    return { ok: false, ...classifyFetchError(err) };
+  }
+}
+
+async function readErrorBodyDetail(res: Response): Promise<string> {
+  const body = await readTextSafe(res);
+  if (body.ok) {
+    const clipped = clipDetail(body.text);
+    if (clipped) {
+      const parsed = parseJsonSafe(clipped);
+      if (parsed.ok && parsed.value && typeof parsed.value === 'object' && 'BHA' in parsed.value) {
+        const bha = (parsed.value as { BHA?: unknown }).BHA;
+        if (bha && typeof bha === 'object' && !Array.isArray(bha)) {
+          const bhaDetail = extractBhaErrorDetail(bha as Record<string, unknown>);
+          if (bhaDetail) return bhaDetail;
+        }
+      }
+      return clipped;
+    }
+  }
+  return statusDetail(res);
 }
 
 function combineSignals(a: AbortSignal | undefined, b: AbortSignal | undefined): AbortSignal | undefined {
@@ -132,8 +149,7 @@ async function rawRequest(
     });
     return { ok: true, res };
   } catch (err) {
-    const classified = classifyFetchError(err);
-    return { ok: false, kind: classified.kind, detail: classified.detail };
+    return { ok: false, ...classifyFetchError(err) };
   }
 }
 
@@ -174,17 +190,17 @@ function extractBhaErrorDetail(bha: Record<string, unknown>): string | null {
 
 function parseBhaSuccess(
   json: unknown,
-): { ok: true; bha: Record<string, unknown> } | { ok: false; detail: string | null } {
+): { ok: true; bha: Record<string, unknown> } | { ok: false; hasBha: boolean; detail: string | null } {
   if (!json || typeof json !== 'object' || Array.isArray(json)) {
-    return { ok: false, detail: null };
+    return { ok: false, hasBha: false, detail: null };
   }
   const bha = (json as Record<string, unknown>).BHA;
   if (!bha || typeof bha !== 'object' || Array.isArray(bha)) {
-    return { ok: false, detail: null };
+    return { ok: false, hasBha: false, detail: null };
   }
   const bhaObj = bha as Record<string, unknown>;
   if (String(bhaObj.RETURNCODE ?? '') !== '1') {
-    return { ok: false, detail: extractBhaErrorDetail(bhaObj) };
+    return { ok: false, hasBha: true, detail: extractBhaErrorDetail(bhaObj) };
   }
   return { ok: true, bha: bhaObj };
 }
@@ -212,8 +228,10 @@ export async function fetchInfo(
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+
+  const parsed = parseJsonSafe(body.text);
   if (!parsed.ok) {
     return { ok: false, kind: 'not_found', status: 200, detail: null };
   }
@@ -263,7 +281,9 @@ export async function fetchInfo(
 
 /**
  * Triggers a door relay once via `/bha-api/open-door.cgi?r=<relayId>`.
- * Never retries on timeout or network failure so a pulse relay cannot fire twice.
+ * Sends `@` unescaped for peripheral controllers (e.g. `r=gggaaa@1`).
+ * Never retries, and treats any body read or parse failure after HTTP 200 as `unconfirmed`
+ * (`not_confirmed`) so nobody ever re-triggers a door pulse.
  */
 export async function openDoor(
   ctx: IntegrationContext,
@@ -271,20 +291,27 @@ export async function openDoor(
   relayId: string,
   signal?: AbortSignal,
 ): Promise<DoorBirdResult<void>> {
-  const path = `/bha-api/open-door.cgi?r=${encodeURIComponent(relayId)}`;
+  const encodedRelay = encodeURIComponent(relayId).replace(/%40/gi, '@');
+  const path = `/bha-api/open-door.cgi?r=${encodedRelay}`;
   const req = await rawRequest(ctx, target, path, { timeoutMs: REQUEST_TIMEOUT_MS, signal });
   if (!req.ok) return { ok: false, kind: req.kind, status: null, detail: req.detail };
 
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) {
+    return { ok: false, kind: 'unconfirmed', status: 200, detail: null };
+  }
+  const parsed = parseJsonSafe(body.text);
   if (!parsed.ok) {
-    return { ok: false, kind: 'bad_response', status: 200, detail: clipDetail(text) };
+    return { ok: false, kind: 'unconfirmed', status: 200, detail: null };
   }
   const bhaCheck = parseBhaSuccess(parsed.value);
   if (!bhaCheck.ok) {
+    if (!bhaCheck.hasBha) {
+      return { ok: false, kind: 'unconfirmed', status: 200, detail: null };
+    }
     return { ok: false, kind: 'refused', status: 200, detail: bhaCheck.detail };
   }
   return { ok: true, value: undefined };
@@ -305,10 +332,12 @@ export async function turnLightOn(
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+
+  const parsed = parseJsonSafe(body.text);
   if (!parsed.ok) {
-    return { ok: false, kind: 'bad_response', status: 200, detail: clipDetail(text) };
+    return { ok: false, kind: 'bad_response', status: 200, detail: clipDetail(body.text) };
   }
   const bhaCheck = parseBhaSuccess(parsed.value);
   if (!bhaCheck.ok) {
@@ -332,12 +361,13 @@ export async function fetchStill(
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.byteLength === 0) {
+  const body = await readBytesSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+  if (body.bytes.byteLength === 0) {
     return { ok: false, kind: 'bad_response', status: 200, detail: null };
   }
   const contentType = res.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg';
-  return { ok: true, value: { contentType, bytes } };
+  return { ok: true, value: { contentType, bytes: body.bytes } };
 }
 
 /** Reads HTTP favorites from `/bha-api/favorites.cgi` (handling both root and BHA-wrapped replies). */
@@ -355,9 +385,11 @@ export async function fetchHttpFavorites(
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  if (!text.trim()) return { ok: true, value: [] };
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+  if (!body.text.trim()) return { ok: true, value: [] };
+
+  const parsed = parseJsonSafe(body.text);
   if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
     return { ok: false, kind: 'bad_response', status: 200, detail: null };
   }
@@ -415,9 +447,11 @@ export async function saveHttpFavorite(
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  if (!text.trim()) return { ok: true, value: undefined };
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+  if (!body.text.trim()) return { ok: true, value: undefined };
+
+  const parsed = parseJsonSafe(body.text);
   if (parsed.ok && parsed.value && typeof parsed.value === 'object' && 'BHA' in parsed.value) {
     const bhaCheck = parseBhaSuccess(parsed.value);
     if (!bhaCheck.ok) {
@@ -448,9 +482,11 @@ export async function removeHttpFavorite(
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  if (!text.trim()) return { ok: true, value: undefined };
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+  if (!body.text.trim()) return { ok: true, value: undefined };
+
+  const parsed = parseJsonSafe(body.text);
   if (parsed.ok && parsed.value && typeof parsed.value === 'object' && 'BHA' in parsed.value) {
     const bhaCheck = parseBhaSuccess(parsed.value);
     if (!bhaCheck.ok) {
@@ -481,9 +517,11 @@ export async function fetchSchedules(
   }
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  if (!text.trim()) return { ok: true, value: [] };
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+  if (!body.text.trim()) return { ok: true, value: [] };
+
+  const parsed = parseJsonSafe(body.text);
   if (!parsed.ok || !Array.isArray(parsed.value)) {
     return { ok: false, kind: 'bad_response', status: 200, detail: null };
   }
@@ -522,9 +560,11 @@ export async function saveSchedule(
   const { res } = req;
   if (res.status !== 200) return mapHttpErrorStatus(res);
 
-  const text = await res.text();
-  if (!text.trim()) return { ok: true, value: undefined };
-  const parsed = parseJsonSafe(text);
+  const body = await readTextSafe(res);
+  if (!body.ok) return { ok: false, kind: body.kind, status: 200, detail: null };
+  if (!body.text.trim()) return { ok: true, value: undefined };
+
+  const parsed = parseJsonSafe(body.text);
   if (parsed.ok && parsed.value && typeof parsed.value === 'object' && 'BHA' in parsed.value) {
     const bhaCheck = parseBhaSuccess(parsed.value);
     if (!bhaCheck.ok) {
@@ -559,19 +599,39 @@ export function motionFavoriteTitle(callbackToken: string): string {
   return `whombat_${instanceFavoriteTag(callbackToken)}_motion`;
 }
 
-/** True only when a DoorBird HTTP favorite belongs to this exact Whombat instance (matched by token). */
-export function isOwnFavorite(favorite: DoorBirdFavorite, callbackToken: string): boolean {
-  return favorite.value.includes(`/doorbird/${callbackToken}/`);
+function favoritePathname(value: string): string | null {
+  try {
+    return new URL(value).pathname;
+  } catch {
+    return null;
+  }
 }
 
-/** Finds this instance's favorite for a specific trigger path suffix, matched strictly on token. */
+/** True when any HTTP favorite belongs to Home Assistant (so Whombat stays hands-off on schedules). */
+export function hasHomeAssistantFavorite(favorites: readonly DoorBirdFavorite[]): boolean {
+  return favorites.some((f) => f.title.trim().startsWith('Home Assistant'));
+}
+
+/** True only when a DoorBird HTTP favorite belongs to this exact Whombat instance (matched by token path). */
+export function isOwnFavorite(favorite: DoorBirdFavorite, callbackToken: string): boolean {
+  const pathname = favoritePathname(favorite.value);
+  return Boolean(pathname?.startsWith(`/doorbird/${callbackToken}/`));
+}
+
+/**
+ * Finds this instance's favorite for a trigger by exact whole URL first, then exact full pathname
+ * (so a box IP/port change updates in place without `/doorbell/1` ever prefix-matching `/doorbell/10`).
+ */
 export function findOwnFavorite(
   favorites: readonly DoorBirdFavorite[],
   callbackToken: string,
+  desiredUrl: string,
   urlPathSuffix: string,
 ): DoorBirdFavorite | null {
-  const needle = `/doorbird/${callbackToken}/${urlPathSuffix}`;
-  return favorites.find((f) => f.value.includes(needle)) ?? null;
+  const exactUrl = favorites.find((f) => f.value === desiredUrl);
+  if (exactUrl) return exactUrl;
+  const expectedPath = `/doorbird/${callbackToken}/${urlPathSuffix}`;
+  return favorites.find((f) => favoritePathname(f.value) === expectedPath) ?? null;
 }
 
 function coversFullWeek(output: DoorBirdScheduleOutput): boolean {
@@ -595,6 +655,15 @@ export function hasForeignHttpOutput(
 ): boolean {
   if (!entry) return false;
   return entry.output.some((o) => o.event === 'http' && !ownFavIds.has(String(o.param ?? '')));
+}
+
+/** True when a schedule entry contains any HTTP output pointing to one of `ownFavIds`. */
+export function hasOwnHttpOutput(
+  entry: DoorBirdScheduleEntry | undefined,
+  ownFavIds: ReadonlySet<string>,
+): boolean {
+  if (!entry) return false;
+  return entry.output.some((o) => o.event === 'http' && ownFavIds.has(String(o.param ?? '')));
 }
 
 /** True when `entry` already triggers HTTP favorite `favId` continuously all week. */
@@ -699,6 +768,19 @@ export function removeHttpScheduleOutputs(
   return { changed: true, entry: { ...entry, output: kept } };
 }
 
+/** Collects every HTTP favorite ID currently referenced by any entry in `schedules`. */
+export function referencedHttpFavoriteIds(schedules: readonly DoorBirdScheduleEntry[]): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of schedules) {
+    for (const o of entry.output) {
+      if (o.event === 'http' && o.param !== undefined && o.param !== '') {
+        ids.add(String(o.param));
+      }
+    }
+  }
+  return ids;
+}
+
 /** Opens the DoorBird `monitor.cgi` multipart event stream for doorbell and motion updates. */
 export async function openMonitorStream(
   ctx: IntegrationContext,
@@ -793,7 +875,7 @@ export function parseMonitorLine(line: string): DoorBirdMonitorEvent | null {
   const match = /^(doorbell|motionsensor)([0-9]*):([HL])$/i.exec(line);
   if (!match) return null;
   const sensor = match[1]?.toLowerCase();
-  const suffix = match[2] || '1';
+  const suffix = match[2] || null;
   const active = match[3]?.toUpperCase() === 'H';
   if (sensor === 'doorbell') {
     return { kind: 'doorbell', param: suffix, active };

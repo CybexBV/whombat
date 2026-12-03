@@ -1,24 +1,35 @@
 // Mapping from a DoorBird door station to Whombat's native house device and capabilities model.
-// Matches the Home Assistant bridge's capability kinds (`button` for relays and IR light) and sets
-// shared `meta.nameKey` values from `HOUSE_NAME_KEYS` (with `meta.nameNumber` for numbered items) so
-// the apps translate Whombat-given names in English and Dutch.
+// Matches the Home Assistant bridge's capability kinds (`button` for relays and IR light), sets
+// shared `meta.nameKey` values from `HOUSE_NAME_KEYS` (with `meta.nameNumber` for numbered items),
+// and keeps an unnumbered `doorbell` capability on multi-button stations so buttonless `monitor.cgi`
+// rings are never misattributed to "Doorbell 1".
 import type { HouseCapabilityState } from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import type { DoorBirdConfig, DoorBirdInfo } from './types.js';
 
+export const DOORBELL_CAPABILITY_KEY = 'doorbell';
 export const CAMERA_CAPABILITY_KEY = 'camera';
 export const MOTION_CAPABILITY_KEY = 'motion';
 export const IR_LIGHT_CAPABILITY_KEY = 'ir_light';
 export const RELAY_CAPABILITY_PREFIX = 'relay:';
 
-/** Stable station key: normalized 12-char MAC (`PRIMARY_MAC_ADDR` then `WIFI_MAC_ADDR`), else `host:port`. */
-export function deviceKeyFor(config: Pick<DoorBirdConfig, 'mac' | 'host' | 'port'>): string {
-  return config.mac ?? `${config.host}:${config.port}`;
+/** Stable station key: normalized 12-char MAC (`PRIMARY_MAC_ADDR` then `WIFI_MAC_ADDR`), else host. */
+export function deviceKeyFor(config: Pick<DoorBirdConfig, 'mac' | 'host'>): string {
+  return config.mac ?? config.host;
 }
 
-export function doorbellCapabilityKey(param: string): string {
-  const clean = param.trim() || '1';
-  return clean === '1' ? 'doorbell' : `doorbell:${clean}`;
+/**
+ * Capability key for a doorbell ring:
+ * - `null` (unnumbered `monitor.cgi` ring) always maps to the buttonless `doorbell` capability.
+ * - Single-button stations map button `1` to `doorbell`.
+ * - Multi-button stations map explicit button `param` to `doorbell:<param>`.
+ */
+export function doorbellCapabilityKey(param: string | null, multiButton: boolean): string {
+  if (param === null) return DOORBELL_CAPABILITY_KEY;
+  const clean = param.trim();
+  if (!clean) return DOORBELL_CAPABILITY_KEY;
+  if (!multiButton && clean === '1') return DOORBELL_CAPABILITY_KEY;
+  return `doorbell:${clean}`;
 }
 
 export function relayCapabilityKey(relayId: string): string {
@@ -44,26 +55,43 @@ export function buildDoorBirdDevice(
   doorbellParams: readonly string[],
 ): NativeDevice {
   const buttons = doorbellParams.length > 0 ? [...doorbellParams] : ['1'];
+  const multiButton = buttons.length > 1 || (buttons.length === 1 && buttons[0] !== '1');
   const relays = info ? info.relays : config.relays;
   const model = info?.deviceType ?? config.deviceType ?? null;
   const name = model ?? `DoorBird (${config.host})`;
 
   const capabilities: NativeCapability[] = [];
 
-  for (const param of buttons) {
-    const num = buttons.length > 1 ? parsePositiveInt(param) : null;
-    capabilities.push({
-      key: doorbellCapabilityKey(param),
-      kind: 'button',
-      name: buttons.length === 1 && param === '1' ? 'Doorbell' : `Doorbell ${param}`,
-      readOnly: true,
-      meta: {
-        deviceClass: 'doorbell',
-        matter: true,
-        nameKey: 'doorbell',
-        ...(num !== null ? { nameNumber: num } : {}),
-      },
-    });
+  // Always include the buttonless `doorbell` capability: it is the sole bell on 1-button stations
+  // and receives unnumbered `monitor.cgi` rings on multi-button stations (never "Doorbell 1").
+  capabilities.push({
+    key: DOORBELL_CAPABILITY_KEY,
+    kind: 'button',
+    name: 'Doorbell',
+    readOnly: true,
+    meta: {
+      deviceClass: 'doorbell',
+      matter: true,
+      nameKey: 'doorbell',
+    },
+  });
+
+  if (multiButton) {
+    for (const param of buttons) {
+      const num = parsePositiveInt(param);
+      capabilities.push({
+        key: doorbellCapabilityKey(param, true),
+        kind: 'button',
+        name: `Doorbell ${param}`,
+        readOnly: true,
+        meta: {
+          deviceClass: 'doorbell',
+          matter: true,
+          nameKey: 'doorbell',
+          ...(num !== null ? { nameNumber: num } : {}),
+        },
+      });
+    }
   }
 
   capabilities.push({
