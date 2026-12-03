@@ -17066,7 +17066,29 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "finance_opening_item_dates_admin_idx": {
+          "name": "finance_opening_item_dates_admin_idx",
+          "columns": [
+            {
+              "expression": "admin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item_ref",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "finance_opening_item_dates_burrow_id_burrows_id_fk": {
           "name": "finance_opening_item_dates_burrow_id_burrows_id_fk",
@@ -17112,7 +17134,7 @@
         "finance_opening_item_dates_pk": {
           "name": "finance_opening_item_dates_pk",
           "columns": [
-            "admin_id",
+            "import_id",
             "item_ref"
           ]
         }

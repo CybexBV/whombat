@@ -28,7 +28,7 @@ import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { balanceLines, itemLines } from './opening';
-import { syncOpeningItemDates } from './opening-dates';
+import { stageOpeningItemDates } from './opening-dates';
 import { payrollProposal, payrollRunHash } from './payroll';
 import { changedRunProblem, saidRuns } from './payroll-said';
 import { postedBalances, postedItems } from './posted';
@@ -181,24 +181,16 @@ async function postOpening(
     const posted = await postedBalances(tx, c.admin.id, work.date, chart.opening.id, work.balances);
     lines.push(...balanceLines(work.balances.figures, posted, chart.opening.code, c.imp.documentId));
   }
-  let datesChanged = false;
   if (work.items) {
     const posted = await postedItems(tx, c.admin.id, work.date, work.items);
     lines.push(...itemLines(work.items.figures, posted, c.imp.documentId));
-    datesChanged = await syncOpeningItemDates(
-      tx,
-      ctx,
-      c.admin.id,
-      c.imp.id,
-      chart.receivables?.code ?? null,
-      work,
-      posted,
-    );
+    // Kept under this import until it finishes: the dates read stay the finished opening's meanwhile.
+    await stageOpeningItemDates(tx, ctx, c.admin.id, c.imp.id, chart.receivables?.code ?? null, work, posted);
   }
   const openItems = work.items?.figures.length ?? 0;
   if (lines.length === 0) {
     await keepOpeningParts(tx, ctx, work, c, false);
-    return { counts: { openItems }, entryIds: [], areas: datesChanged ? ['reports'] : [] };
+    return { counts: { openItems }, entryIds: [], areas: [] };
   }
   const draft = await storeDraftProposal(
     tx,

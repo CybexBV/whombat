@@ -42,6 +42,7 @@ import { publishHomeChanged } from '../../home/notify';
 import { notFound } from '../../lib/errors';
 import { applyChunk } from '../imports/apply';
 import { dependsChanged } from '../imports/depends';
+import { switchOpeningItemDates } from '../imports/opening-dates';
 import { otherOpeningImports } from '../imports/posted';
 import { scheduleImport } from '../imports/runner';
 import type { ImportRow } from '../imports/views';
@@ -410,11 +411,9 @@ export const financeImportChunk = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['imports', ...done.areas]);
-    // An opening chunk that posted or changed a due date can add or settle an overdue invoice, the last one included.
-    if (
-      done.areas.includes('bank') ||
-      (input.work.type === 'opening' && (done.entryIds.length > 0 || done.areas.length > 0))
-    )
+    // An opening chunk that posted can add or settle an overdue invoice, the last one included, also when its range
+    // holds no open item any more; its due dates are read once the import finishes.
+    if (done.areas.includes('bank') || (input.work.type === 'opening' && done.entryIds.length > 0))
       publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { import: updated ?? row, skipped: false };
   },
@@ -450,6 +449,8 @@ export const financeFinishImport = financeCommand({
         ? await otherOpeningImports(tx, row.adminId, admin.startDate, row.id)
         : [];
     const summary = { ...counts, entryIds, corrects: corrects.slice(0, 50) };
+    // A finished opening holding open items is the opening in force: its own due dates are read from this commit on.
+    const dates = isOpening(row) ? await switchOpeningItemDates(tx, row.adminId, row.id) : null;
     const [done] = await tx
       .update(financeImports)
       .set({
@@ -461,6 +462,7 @@ export const financeFinishImport = financeCommand({
       })
       .where(eq(financeImports.id, row.id))
       .returning();
+    if (dates && counts.openItems > 0) await dates.apply();
     await ctx.emit({
       type: 'finance.import_finished',
       kind: 'System',
@@ -475,7 +477,7 @@ export const financeFinishImport = financeCommand({
         ...(corrects.length > 0 ? { corrects } : {}),
       },
     });
-    // A finished opening import is the opening in force: its receivables' due dates are the ones read from now on.
+    // A finished opening import may be the opening in force now: its receivables' due dates are the ones read.
     publishFinanceChanged(ctx, ownerId, row.adminId, isOpening(row) ? ['imports', 'reports'] : ['imports']);
     if (isOpening(row)) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return done ?? row;

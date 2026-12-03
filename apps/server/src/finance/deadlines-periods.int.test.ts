@@ -8,7 +8,8 @@
  * - two imported invoices with long numbers keep their own To do row, amount and page; a partial credit note leaves
  *   the imported invoice overdue;
  * - opening due dates follow the opening import in force (a correction by a release that kept no dates included),
- *   go with a receivable a definitive file drops, and a date-only correction makes another file's preview stale.
+ *   switch when a correction finishes (never while it runs, stops or fails), go with a receivable a definitive file
+ *   drops (its chunk tells the Inbox), and a date-only correction makes another file's preview stale.
  *
  * Needs Postgres: the dated settings history, the journal's open items, opening imports run through the runner and
  * their previews' staleness checks, Inbox items and bus events.
@@ -20,7 +21,9 @@ import { financeDeadlines, financeImports, financeOpeningItemDates } from '../db
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeDeadlinesKit, line } from '../test/finance-deadlines';
 import { useTestServer } from '../test/harness';
+import { financeFailImport, financeRunImport } from './commands/imports';
 import { financeSetEnabled } from './commands/settings';
+import { runImport } from './imports/runner';
 import { createWaitingReminderRefresher, financeNeedsYou, registerFinanceInboxSource } from './inbox';
 
 const t = useTestServer({ seed: true });
@@ -342,20 +345,79 @@ describe('opening due dates follow the opening in force', () => {
     expect(await kit.runPreviewed(again)).toBe('done');
     expect(await overdueCount(biz.id)).toBe(1);
 
-    // A definitive file without that receivable takes its date away and tells the Inbox.
+    // A definitive file without that receivable settles it: the chunk that posts it tells the Inbox by itself, and
+    // its date goes when the import finishes.
     const definitive = await kit.previewOpeningCsv(biz.id, 'opening-c.csv', [
       'Example Supplier B.V.;SUP-1;2026-08-20;2026-12-31;50,00;crediteur',
     ]);
+    const started = await t.commit(IDS.mara, financeRunImport, { importId: definitive, start: false });
+    expect(started.status).toBe('ok');
     const seen = await watchBus(async () => {
-      expect(await kit.runPreviewed(definitive)).toBe('done');
+      expect(await runImport(t.services, TEST_BURROW_ID, definitive, { holdFinish: true })).toBe('stopped');
     });
     expect(seen.home).toBeGreaterThan(0);
+    expect(await overdueCount(biz.id)).toBe(0);
+    expect(await runImport(t.services, TEST_BURROW_ID, definitive)).toBe('done');
     expect(await overdueCount(biz.id)).toBe(0);
     const dates = await t.services.db
       .select()
       .from(financeOpeningItemDates)
       .where(eq(financeOpeningItemDates.adminId, biz.id));
     expect(dates).toEqual([]);
+  });
+
+  it('keeps the finished opening’s dates while a correction runs, stops or fails, and switches when it finishes', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Opening Switch BV', { startDate: '2026-09-01' });
+    const item = (no: string, due: string) =>
+      `Example Opening Customer B.V.;${no};2026-08-11;${due};121,00;debiteur`;
+    const first = await kit.previewOpeningCsv(biz.id, 'switch-a.csv', [
+      item('OPEN-2026-01', '2026-09-10'),
+      item('OPEN-2026-02', '2026-09-12'),
+      item('OPEN-2026-03', '2026-09-14'),
+    ]);
+    expect(await kit.runPreviewed(first)).toBe('done');
+    expect(await overdueCount(biz.id)).toBe(3);
+    const datesOf = async (importId: string) =>
+      (
+        await t.services.db
+          .select({ itemRef: financeOpeningItemDates.itemRef, dueDate: financeOpeningItemDates.dueDate })
+          .from(financeOpeningItemDates)
+          .where(eq(financeOpeningItemDates.importId, importId))
+      )
+        .map((r) => `${r.itemRef.slice(-2)} ${r.dueDate}`)
+        .sort();
+
+    // A correction of the dates only: the first one later, the second without a date, the third as it was. One
+    // receivable a chunk, stopped after the first two (the counterparties' chunk comes first).
+    currentNow = new Date('2026-09-23T11:00:00Z');
+    const correction = await kit.previewOpeningCsv(biz.id, 'switch-b.csv', [
+      item('OPEN-2026-01', '2026-09-30'),
+      item('OPEN-2026-02', ''),
+      item('OPEN-2026-03', '2026-09-14'),
+    ]);
+    const started = await t.commit(IDS.mara, financeRunImport, {
+      importId: correction,
+      chunkRows: 1,
+      start: false,
+    });
+    expect(started.status).toBe('ok');
+    expect(await runImport(t.services, TEST_BURROW_ID, correction, { maxChunks: 3 })).toBe('stopped');
+    expect(await datesOf(correction)).toEqual(['01 2026-09-30']);
+    expect(await overdueCount(biz.id)).toBe(3);
+
+    // It fails there: the finished opening's dates still remind.
+    const failed = await t.commit(IDS.mara, financeFailImport, { importId: correction, code: 'internal' });
+    expect(failed.status).toBe('ok');
+    expect(await overdueCount(biz.id)).toBe(3);
+    expect(await inboxIds()).toContain(`${biz.id}:overdue_sales`);
+
+    // Run again to the end, its dates are the ones read, and the first import's are gone.
+    currentNow = new Date('2026-09-23T12:00:00Z');
+    expect(await kit.runPreviewed(correction)).toBe('done');
+    expect(await overdueCount(biz.id)).toBe(1);
+    expect(await datesOf(correction)).toEqual(['01 2026-09-30', '03 2026-09-14']);
+    expect(await datesOf(first)).toEqual([]);
   });
 
   it('makes another file’s preview stale after a date-only correction, and a no-op leaves it as it was', async () => {

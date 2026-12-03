@@ -27,6 +27,8 @@ const importKey = (burrowId: string) => `finance-import:${burrowId}`;
 export interface RunOptions {
   /** Stop after committing this many chunks, leaving the import running (tests stand in for a restart this way). */
   maxChunks?: number;
+  /** Stop after the last chunk, before the import finishes (tests look at what its chunks alone did). */
+  holdFinish?: boolean;
 }
 
 export type RunOutcome = 'done' | 'failed' | 'stopped' | 'idle';
@@ -151,6 +153,7 @@ export async function runImport(
       index++;
       committed++;
     }
+    if (options.holdFinish) return 'stopped';
     const finished = await services.pipeline.commit(financeFinishImport, { importId, chunk: index }, as);
     return finished.status === 'ok' && finished.result.status === 'done' ? 'done' : 'idle';
   } catch (err) {

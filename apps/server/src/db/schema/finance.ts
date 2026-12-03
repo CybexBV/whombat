@@ -1004,10 +1004,11 @@ export const financeDeadlineFilers = pgTable(
 );
 
 /**
- * Payment due date carried by an opening-balance receivable import (CSV or XAF), per `(admin_id, item_ref)`, with the
- * import it came from. Used by `openItems` when no dossier exists for the item so imported unpaid sales invoices join
- * To do and Inbox, and only while that import is the opening in force (`openingDatesInForce`): a later opening file
- * run by a release that kept no dates makes these dates stale, and stale ones are never read.
+ * Payment due date an opening-balance import (CSV or XAF) gives a receivable, per `(import_id, item_ref)`: each import
+ * keeps its own while it runs. Used by `openItems` when no dossier exists for the item so imported unpaid sales
+ * invoices join To do and Inbox, and only for the import that is the opening in force (`openingDatesInForce`): an
+ * import's dates become the ones read when it finishes, a stopped or failed one never hides them, and a later opening
+ * file run by a release that kept no dates makes them stale, so they are never read again.
  */
 export const financeOpeningItemDates = pgTable(
   'finance_opening_item_dates',
@@ -1023,5 +1024,8 @@ export const financeOpeningItemDates = pgTable(
       .references(() => financeImports.id),
     updatedAt: ts('updated_at').notNull(),
   },
-  (t) => [primaryKey({ name: 'finance_opening_item_dates_pk', columns: [t.adminId, t.itemRef] })],
+  (t) => [
+    primaryKey({ name: 'finance_opening_item_dates_pk', columns: [t.importId, t.itemRef] }),
+    index('finance_opening_item_dates_admin_idx').on(t.adminId, t.itemRef),
+  ],
 );

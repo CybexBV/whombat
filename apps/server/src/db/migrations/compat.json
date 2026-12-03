@@ -488,7 +488,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat Finance (docs/decisions/finance.md): finance_deadlines, finance_deadline_filers and finance_opening_item_dates tables for owner-entered tax, KVK and accountant-handover dates, done marks, per-obligation filers, and opening-import receivable due dates (each row naming the import it came from), and a nullable finance_imports.opening_dates_revision column. The release before it never reads or writes any of these tables or the column; an opening import it runs leaves the column empty and becomes the opening in force, so the dates of an earlier import are no longer read. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_deadlines, finance_deadline_filers and finance_opening_item_dates tables for owner-entered tax, KVK and accountant-handover dates, done marks, per-obligation filers, and opening-import receivable due dates (keyed by the import they came from and the item, so each import keeps its own until it finishes), and a nullable finance_imports.opening_dates_revision column. The release before it never reads or writes any of these tables or the column; an opening import it runs leaves the column empty and becomes the opening in force, so the dates of an earlier import are no longer read. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }
