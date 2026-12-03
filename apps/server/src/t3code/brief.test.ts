@@ -87,6 +87,9 @@ describe('finishBriefLines and withFinishBrief', () => {
     expect(text).toContain('scheduled run');
     expect(text).toContain('never sit a council');
     expect(text).toContain('never ask a question');
+    // A change that is hard to take back stops at a pull request, as nobody is there to give the go-ahead.
+    expect(text).toContain('migration');
+    expect(text).toContain('pull request whatever the finish line');
     expect(text).not.toContain(PLAN_WAIT_MARKER);
     expect(text).not.toContain('council skill');
   });

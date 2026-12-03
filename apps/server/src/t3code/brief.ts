@@ -44,8 +44,10 @@ const BIG_JOB_LINE = `Big job: if this changes a contract, the protocol, a migra
 const COUNCIL_LINE =
   'Council: sit the council (your council skill) before building a change to a contract, the protocol, a migration, security, keys, the commit pipeline or money, or work across several areas; when two credible diagnoses disagree and the choice changes the fix; or when the person asks. Skip it for a clear bug with a failing test, copy, dependency bumps whose tests pass, small changes that are easy to undo, factual questions, or something it settled this week.';
 
+// A scheduled run lands and releases with nobody awake to look; a change that is hard to take back waits for the
+// person at a pull request instead, as the plan stop makes it wait in their own turns.
 const AUTOMATION_LINE =
-  'This is a scheduled run: never sit a council and never ask a question; when unsure, stop and report what you found.';
+  'This is a scheduled run, with nobody to ask: never sit a council and never ask a question; when unsure, stop and report what you found. When the change touches a contract, the protocol, a migration, security, keys, the commit pipeline or money, finish with a pull request whatever the finish line, and say so.';
 
 export type TakenFinishLine =
   | { ok: true; finishLine: T3FinishLine | undefined; args: Record<string, unknown> }
