@@ -14,6 +14,7 @@ import {
   financeEntries,
   financeImports,
   financeOpeningGaps,
+  financeOpeningItemDates,
   financePayrollRuns,
   financeReferenceBalances,
   financeReferenceVat,
@@ -184,10 +185,11 @@ async function postOpening(
     const posted = await postedItems(tx, c.admin.id, work.date, work.items);
     lines.push(...itemLines(work.items.figures, posted, c.imp.documentId));
   }
+  const updatedDates = await syncOpeningItemDates(tx, ctx, c.admin.id, chart.receivables?.code ?? null, work);
   const openItems = work.items?.figures.length ?? 0;
   if (lines.length === 0) {
     await keepOpeningParts(tx, ctx, work, c, false);
-    return { counts: { openItems }, entryIds: [], areas: [] };
+    return { counts: { openItems }, entryIds: [], areas: updatedDates ? ['reports'] : [] };
   }
   const draft = await storeDraftProposal(
     tx,
@@ -225,6 +227,47 @@ async function postOpening(
     entryIds: [posted.entryId],
     areas: ['entries', 'proposals', 'reports'],
   };
+}
+
+async function syncOpeningItemDates(
+  tx: Tx,
+  ctx: ApplyContext,
+  adminId: string,
+  receivablesCode: string | null,
+  work: Extract<ChunkWork, { type: 'opening' }>,
+): Promise<boolean> {
+  if (!work.items || !receivablesCode) return false;
+  const withDue = work.items.figures.filter((f) => f.accountCode === receivablesCode && Boolean(f.dueDate));
+  const withoutDue = work.items.figures.filter((f) => f.accountCode === receivablesCode && !f.dueDate);
+  if (withDue.length > 0) {
+    await tx
+      .insert(financeOpeningItemDates)
+      .values(
+        withDue.map((f) => ({
+          burrowId: ctx.burrow.id,
+          adminId,
+          itemRef: f.itemRef,
+          dueDate: f.dueDate as string,
+          updatedAt: ctx.now,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [financeOpeningItemDates.adminId, financeOpeningItemDates.itemRef],
+        set: { dueDate: sql`excluded.due_date`, updatedAt: ctx.now },
+      });
+  }
+  if (withoutDue.length > 0) {
+    await tx.delete(financeOpeningItemDates).where(
+      and(
+        eq(financeOpeningItemDates.adminId, adminId),
+        inArray(
+          financeOpeningItemDates.itemRef,
+          withoutDue.map((f) => f.itemRef),
+        ),
+      ),
+    );
+  }
+  return withDue.length > 0 || withoutDue.length > 0;
 }
 
 /**

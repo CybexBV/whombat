@@ -49,6 +49,7 @@ export const OpeningItemsWork = z.object({
         itemRef: z.string().min(1).max(140),
         counterpartyId: z.string().min(1).max(40),
         invoiceNumber: z.string().max(80),
+        dueDate: Day.nullable().optional(),
         amount: MinorAmount,
       }),
     )

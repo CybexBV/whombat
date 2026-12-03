@@ -488,7 +488,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat Finance (docs/decisions/finance.md): finance_deadlines and finance_deadline_filers tables for owner-entered tax, KVK and accountant-handover dates, done marks and per-obligation filers. The release before it never reads or writes either table. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_deadlines, finance_deadline_filers and finance_opening_item_dates tables for owner-entered tax, KVK and accountant-handover dates, done marks, per-obligation filers, and opening-import receivable due dates. The release before it never reads or writes any of these tables. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

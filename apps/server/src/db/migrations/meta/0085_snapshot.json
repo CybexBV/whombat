@@ -1,5 +1,5 @@
 {
-  "id": "759d42e2-f82f-47fd-975f-2f57576910b2",
+  "id": "1df66156-5664-4ea4-a057-76555b822c0f",
   "prevId": "6a8f87cd-da5d-40c2-8054-81f1c5169520",
   "version": "7",
   "dialect": "postgresql",
@@ -17017,6 +17017,84 @@
           "value": "\"finance_opening_gaps\".\"part\" in ('balances', 'items')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.finance_opening_item_dates": {
+      "name": "finance_opening_item_dates",
+      "schema": "",
+      "columns": {
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_ref": {
+          "name": "item_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "due_date": {
+          "name": "due_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_opening_item_dates_burrow_id_burrows_id_fk": {
+          "name": "finance_opening_item_dates_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_opening_item_dates",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_opening_item_dates_admin_id_finance_administrations_id_fk": {
+          "name": "finance_opening_item_dates_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_opening_item_dates",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_opening_item_dates_pk": {
+          "name": "finance_opening_item_dates_pk",
+          "columns": [
+            "admin_id",
+            "item_ref"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.finance_payroll_runs": {

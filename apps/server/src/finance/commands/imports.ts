@@ -410,7 +410,8 @@ export const financeImportChunk = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['imports', ...done.areas]);
-    if (done.areas.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    if (done.areas.includes('bank') || (done.counts.openItems ?? 0) > 0)
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { import: updated ?? row, skipped: false };
   },
 });

@@ -996,3 +996,21 @@ export const financeDeadlineFilers = pgTable(
   },
   (t) => [primaryKey({ name: 'finance_deadline_filers_pk', columns: [t.adminId, t.kind] })],
 );
+
+/**
+ * Payment due date carried by an opening-balance receivable import (CSV or XAF), per `(admin_id, item_ref)`.
+ * Used by `openItems` when no dossier exists for the item so imported unpaid sales invoices join To do and Inbox.
+ */
+export const financeOpeningItemDates = pgTable(
+  'finance_opening_item_dates',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    itemRef: text('item_ref').notNull(),
+    dueDate: day('due_date').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'finance_opening_item_dates_pk', columns: [t.adminId, t.itemRef] })],
+);

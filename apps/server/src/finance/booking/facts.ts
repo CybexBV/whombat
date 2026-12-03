@@ -40,6 +40,7 @@ import {
   financeDossiers,
   financeEntries,
   financeLines,
+  financeOpeningItemDates,
   financePeriods,
   financePostings,
   financeProposals,
@@ -136,7 +137,7 @@ export interface OpenItemRow extends OpenItemFacts {
    */
   original: number;
   dossierId: string | null;
-  /** The invoice's due date, from its dossier's fields. */
+  /** The invoice's due date, from its dossier's fields or an opening import's receivable date. */
   dueDate: string | null;
   /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one. */
   documentKind: DossierKind | null;
@@ -242,7 +243,7 @@ async function readOpenItems(
     activeEntry,
   );
   const partyIds = [...new Set(sums.flatMap((s) => (s.counterpartyId ? [s.counterpartyId] : [])))];
-  const [firsts, docCounts, parties, books] = await Promise.all([
+  const [firsts, docCounts, parties, books, openingDates] = await Promise.all([
     db
       .selectDistinctOn([financeLines.adminId, financeLines.itemRef, financeAccounts.role], {
         adminId: financeLines.adminId,
@@ -300,11 +301,27 @@ async function readOpenItems(
       .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
       .from(financeAdministrations)
       .where(inArray(financeAdministrations.id, [...new Set(sums.map((s) => s.adminId))])),
+    roles.includes('receivables')
+      ? db
+          .select({
+            adminId: financeOpeningItemDates.adminId,
+            itemRef: financeOpeningItemDates.itemRef,
+            dueDate: financeOpeningItemDates.dueDate,
+          })
+          .from(financeOpeningItemDates)
+          .where(
+            and(
+              inArray(financeOpeningItemDates.adminId, [...adminIds]),
+              inArray(financeOpeningItemDates.itemRef, refs),
+            ),
+          )
+      : [],
   ]);
   const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef} ${f.role}`, f]));
   const docCount = new Map(docCounts.map((c) => [`${c.adminId} ${c.itemRef} ${c.role}`, c.count]));
   const party = new Map(parties.map((p) => [p.id, p]));
   const currencyOf = new Map(books.map((b) => [b.id, b.currency]));
+  const openingDueOf = new Map(openingDates.map((d) => [`${d.adminId} ${d.itemRef}`, d.dueDate]));
 
   return sums
     .map((s): OpenItemRow => {
@@ -328,8 +345,13 @@ async function readOpenItems(
         endToEndId: null,
         entryDate: f?.entryDate ?? s.firstDate,
         dossierId: f?.dossierId ?? null,
-        // The fields were checked against the contract when stored; a value that isn't a day is no date.
-        dueDate: f?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(f.dueDate) ? f.dueDate : null,
+        // The fields were checked against the contract when stored; fall back to an opening import's receivable due date.
+        dueDate:
+          f?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(f.dueDate)
+            ? f.dueDate
+            : side === 'receivable'
+              ? (openingDueOf.get(`${s.adminId} ${s.itemRef}`) ?? null)
+              : null,
         documentKind: (f?.documentKind as DossierKind | null) ?? null,
         documentDate: f?.documentDate && /^\d{4}-\d{2}-\d{2}$/.test(f.documentDate) ? f.documentDate : null,
         documentCount: docCount.get(key) ?? 0,
